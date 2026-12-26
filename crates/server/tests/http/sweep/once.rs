@@ -1,0 +1,153 @@
+//! Every route that changes something is called twice with one `Change-Key`: the second time nothing changes.
+//!
+//! The second request is told `already_done`, and what was made if something was. A route where it is not has a
+//! line in [`NOT_TOLD`], which says why.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, ensure};
+use axum::http::{Method, StatusCode};
+use serde_json::Value;
+use zettel_api::{ApiErrorCode, ChangeKey};
+use zettel_ops::Effect;
+
+use super::world::{Credential, all_rows};
+use super::{Case, Promise, SUCCEEDS_ELSEWHERE, Sweep};
+use crate::support::Answer;
+
+/// What the second request leaves behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Second {
+    Nothing,
+    ASession,
+    /// When it was.
+    ATime,
+    TheSameAgain,
+}
+
+/// Routes that take no notice of a key, with the status of the second answer. Setting the server up has its test
+/// in `http_rules/once.rs`.
+const NOT_TOLD: [(&str, StatusCode, Second); 7] = [
+    // The text of a page is stored by its room, and the key does not go there yet: see `TAKE_NO_NOTICE` in
+    // `http/once.rs`. These two add to the end, and do it twice.
+    (
+        "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body",
+        StatusCode::OK,
+        Second::TheSameAgain,
+    ),
+    (
+        "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
+        StatusCode::OK,
+        Second::TheSameAgain,
+    ),
+    // It is not damaged any more.
+    (
+        "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover",
+        StatusCode::CONFLICT,
+        Second::Nothing,
+    ),
+    // Whoever signs in is known only afterwards. The one before is a session that nobody holds.
+    ("POST /api/auth/login", StatusCode::OK, Second::ASession),
+    // Signed out is signed out.
+    (
+        "POST /api/auth/logout",
+        StatusCode::NO_CONTENT,
+        Second::Nothing,
+    ),
+    // The question is dropped, and stays so. There is no transaction.
+    (
+        "DELETE /api/auth/connect",
+        StatusCode::NO_CONTENT,
+        Second::Nothing,
+    ),
+    // Two visits within a minute are one. There is no transaction.
+    (
+        "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit",
+        StatusCode::NO_CONTENT,
+        Second::ATime,
+    ),
+];
+
+/// Its link takes the place of the one before, and has no id.
+const MAKES_NOTHING_WITH_AN_ID: &str = "POST /api/admin/users/{user_id}/reset-link";
+
+pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
+    let is_elsewhere = SUCCEEDS_ELSEWHERE.contains(&case.op);
+    let is_a_change = promise.operation.is_some() && promise.effect() != Some(Effect::Read);
+    if is_elsewhere || !is_a_change || case.op.starts_with(Method::GET.as_str()) {
+        return Ok(());
+    }
+    let sweep = Sweep::new(case, promise).await?;
+    let checked = twice(&sweep).await;
+    sweep.db.close().await?;
+    checked.context("twice with one key")
+}
+
+async fn twice(sweep: &Sweep<'_>) -> Result<()> {
+    let caller = sweep.caller().await?;
+    let key = ChangeKey::generate();
+    let first = send(sweep, &caller, key).await?;
+    let went_through = first.status == sweep.case.success;
+    ensure!(went_through, "the first one failed: {first:?}");
+    let before = all_rows(&sweep.db).await?;
+    let second = send(sweep, &caller, key).await?;
+    let after = all_rows(&sweep.db).await?;
+    let line = NOT_TOLD.iter().find(|(op, ..)| *op == sweep.case.op);
+    if let Some((_, status, then)) = line {
+        let is_as_said = second.status == *status;
+        ensure!(is_as_said, "not as `NOT_TOLD` says: {second:?}");
+        let is_same = before == after;
+        ensure!(is_same == (*then == Second::Nothing), "it leaves {then:?}");
+        return Ok(());
+    }
+    ensure!(
+        second.refused_as()? == (409, ApiErrorCode::AlreadyDone),
+        "it was not told that this is done: {second:?}"
+    );
+    let mut new = left_behind(&before, &after)?;
+    // What a second upload had stored goes a moment after its answer.
+    for _ in 0..200 {
+        if new.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        new = left_behind(&before, &all_rows(&sweep.db).await?)?;
+    }
+    ensure!(new.is_empty(), "the second one changed {new:?}");
+    let made = second.error()?.made;
+    if first.status == StatusCode::CREATED && sweep.case.op != MAKES_NOTHING_WITH_AN_ID {
+        let made = made.context("it does not say what was made")?;
+        let id = made.id().to_string();
+        let is_shown = String::from_utf8_lossy(&first.body).contains(&id);
+        ensure!(is_shown, "{made:?} is not in {first:?}");
+    }
+    Ok(())
+}
+
+/// The rows that differ, but for bytes that belong to no file, count for nothing and wait to be deleted.
+fn left_behind(before: &BTreeSet<String>, after: &BTreeSet<String>) -> Result<Vec<String>> {
+    let mut changed: Vec<_> = after.symmetric_difference(before).cloned().collect();
+    let on_their_way_out: Vec<_> = (changed.iter())
+        .filter_map(|row| row.strip_prefix("dropped_blobs "))
+        .map(|row| Ok(serde_json::from_str::<Value>(row)?["blob_id"].to_string()))
+        .collect::<Result<_>>()?;
+    changed.retain(|row| !on_their_way_out.iter().any(|blob| row.contains(blob)));
+    Ok(changed)
+}
+
+async fn send(sweep: &Sweep<'_>, caller: &Credential, key: ChangeKey) -> Result<Answer> {
+    let call = caller.add_to(sweep.call(&sweep.params())?);
+    call.key(key).send().await
+}
+
+/// A line that is of no use any more would hide a route that forgets the key.
+#[test]
+fn every_exception_is_a_route() -> Result<()> {
+    let promises = super::promises()?;
+    for (op, ..) in NOT_TOLD {
+        assert!(promises.contains_key(op), "{op}");
+    }
+    assert!(promises.contains_key(MAKES_NOTHING_WITH_AN_ID));
+    Ok(())
+}

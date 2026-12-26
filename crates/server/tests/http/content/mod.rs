@@ -1,4 +1,14 @@
-//! Reading and writing what is on a page, as programs do.
+//! Reading and writing what is on a page, as programs do, also while people type on it.
+
+mod access;
+mod backlinks;
+mod copies;
+mod markdown;
+mod reading;
+mod recovery;
+mod support;
+mod typing;
+mod writing;
 
 use anyhow::Result;
 use axum::http::Method;

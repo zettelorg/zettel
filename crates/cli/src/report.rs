@@ -6,6 +6,7 @@ use zettel_ops::{Operation, Schemas};
 
 use crate::arguments::how_to_say;
 use crate::client::{ClientError, Code, Refusal, Sent};
+use crate::done_before;
 use crate::exit::Exit;
 use crate::output::{self, Form};
 use crate::problem::{Problem, checked};
@@ -48,6 +49,9 @@ pub(crate) fn line(problem: &Problem, route: Option<(&Schemas, &Operation)>) -> 
             "It may have been done: check first, and do not simply repeat it{}",
             checked(check.as_deref())
         )),
+        Problem::Client(ClientError::Refused(refusal)) if refusal.is_done() => {
+            Some(done_before::next(refusal.made, route))
+        }
         Problem::Client(error) => next_step(error).map(str::to_owned),
         Problem::Usage(_)
         | Problem::SignedOut(_)
@@ -125,14 +129,17 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::ImportRunning => Some("Try again when that import is done"),
         ApiErrorCode::Internal => Some("The server's log has the reason"),
         // After a change, `Problem::Unsure` has said more than this.
-        ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable | ApiErrorCode::RateLimited => {
-            Some("Try again later")
-        }
+        ApiErrorCode::OutcomeUnknown
+        | ApiErrorCode::Unavailable
+        | ApiErrorCode::RateLimited
+        | ApiErrorCode::PageBusy => Some("Try again later"),
         ApiErrorCode::BadRequest
         | ApiErrorCode::InvalidCredentials
         | ApiErrorCode::UnknownRoute
         | ApiErrorCode::MethodNotAllowed
         | ApiErrorCode::Conflict
+        // `done_before` says more.
+        | ApiErrorCode::AlreadyDone
         | ApiErrorCode::EmailTaken
         | ApiErrorCode::SlugTaken
         | ApiErrorCode::LastOwner
@@ -175,6 +182,7 @@ mod tests {
                 code: Code::Known(*code),
                 message: String::new(),
                 field: None,
+                made: None,
                 status: reqwest::StatusCode::CONFLICT,
                 sent: String::new(),
             };

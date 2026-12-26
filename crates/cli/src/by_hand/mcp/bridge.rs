@@ -8,10 +8,11 @@ use reqwest::{Method, Url};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
+use zettel_api::ChangeKey;
 
 use super::message::{Kind, Message, Passed, no_answer};
 use crate::aftermath::Aftermath;
-use crate::client::{Client, ClientError, Reply, deliver};
+use crate::client::{Client, ClientError, Reply, deliver, named};
 use crate::output::note;
 use crate::problem::Problem;
 use crate::report;
@@ -125,6 +126,9 @@ impl<'a> Bridge<'a> {
             .body(line.to_vec());
         for (name, value) in &passed.headers {
             request = request.header(*name, value);
+        }
+        if passed.kind == Kind::Call {
+            request = named(request, ChangeKey::generate());
         }
         let address = self.client.address_of_server();
         let id = passed.id.clone();

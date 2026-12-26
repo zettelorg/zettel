@@ -12,7 +12,7 @@ export {
 // settings too, and are built from the same parts.
 export { useChange } from "./shared/change";
 export { AuditLog, useAuditLog } from "./shared/audit-log";
-export { Confirm, type Question } from "./shared/confirm";
+export { Confirm, type Confirmable, type Question } from "./shared/confirm";
 export type { Column } from "./shared/data-table";
 export { Failures } from "./shared/failures";
 export { FormDialog, type FormDialogProps } from "./shared/form-dialog";

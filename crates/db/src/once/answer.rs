@@ -1,0 +1,166 @@
+//! What is said to the second request of a change.
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+use zettel_api::{Made, UserId, WorkspaceId};
+
+use super::NamedChange;
+use crate::access::as_reader;
+use crate::tags::seen_tags;
+use crate::{Authority, Db, DbError, Principal, Refusal, Scope};
+
+/// A change that was made before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DoneAlready {
+    /// What it made, as long as it is there and whoever asks can see it.
+    pub made: Option<Made>,
+}
+
+/// Why nothing is done for a key that is stored already.
+pub(super) async fn refusal(
+    conn: &mut PgConnection,
+    user: UserId,
+    key: &[u8; 32],
+    request: &[u8; 32],
+) -> Result<Refusal, DbError> {
+    let is_same: Option<bool> = sqlx::query_scalar(
+        "SELECT request_sha256 = $3 FROM done_changes WHERE user_id = $1 AND key_sha256 = $2",
+    )
+    .bind(user.0)
+    .bind(key.as_slice())
+    .bind(request.as_slice())
+    .fetch_optional(conn)
+    .await?;
+    match is_same {
+        Some(true) => Ok(Refusal::DONE_ALREADY),
+        Some(false) => Ok(Refusal::KEY_USED),
+        // Its day was over at this very moment.
+        None => Err(DbError::Unavailable(anyhow::anyhow!(
+            "a key was cleaned up while somebody used it"
+        ))),
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct DoneRow {
+    made_kind: Option<String>,
+    made_id: Option<Uuid>,
+    made_in: Option<Uuid>,
+    made_count: Option<i32>,
+}
+
+impl DoneRow {
+    fn made(self) -> Option<(Made, WorkspaceId)> {
+        let count = u32::try_from(self.made_count?).ok()?;
+        let made = Made::read(&self.made_kind?, self.made_id?, count)?;
+        Some((made, WorkspaceId(self.made_in?)))
+    }
+}
+
+impl Db {
+    /// Whether the request that `caller` sends was done before. For a request that was refused: one that comes
+    /// twice may be refused for what the first one did, and never get as far as its key.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn done_already(&self, caller: &Principal) -> Result<Option<DoneAlready>, DbError> {
+        let Some(NamedChange { key, request }) = caller.change() else {
+            return Ok(None);
+        };
+        let row: Option<DoneRow> = sqlx::query_as(
+            "SELECT made_kind, made_id, made_in, made_count FROM done_changes
+              WHERE user_id = $1 AND key_sha256 = $2 AND request_sha256 = $3",
+        )
+        .bind(caller.user_id().0)
+        .bind(key.as_slice())
+        .bind(request.as_slice())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let made = match row.made() {
+            Some((made, workspace)) if self.can_see(caller, made, workspace).await? => Some(made),
+            Some(_) | None => None,
+        };
+        Ok(Some(DoneAlready { made }))
+    }
+
+    /// The same for a request whose sender is not known: they are not signed in, or not any more. Whoever has
+    /// the random key and the very same request, with the link or the password in it, is who sent the first
+    /// one. All the same they only hear that it was done.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn done_already_by_somebody(
+        &self,
+        NamedChange { key, request }: NamedChange,
+    ) -> Result<Option<DoneAlready>, DbError> {
+        let is_done: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM done_changes
+                             WHERE key_sha256 = $1 AND request_sha256 = $2)",
+        )
+        .bind(key.as_slice())
+        .bind(request.as_slice())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(is_done.then_some(DoneAlready { made: None }))
+    }
+
+    async fn can_see(
+        &self,
+        caller: &Principal,
+        made: Made,
+        workspace: WorkspaceId,
+    ) -> Result<bool, DbError> {
+        match self.enter(caller, workspace).await {
+            Ok(scope) => self.sees(&scope, made).await,
+            Err(DbError::Refused(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
+    /// what kind it looks for. `$6` is whether a person asks: no program sees an invite or a token.
+    async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
+        let (is_visible,) = as_reader(
+            concat!(
+                seen_tags!(),
+                "SELECT EXISTS (
+                   SELECT 1 FROM pages p JOIN readable r ON r.id = p.access_list_id
+                    WHERE p.workspace_id = $1 AND p.id = $5
+                   UNION ALL
+                   SELECT 1 FROM access_lists l JOIN readable r ON r.id = l.id
+                    WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NULL
+                   UNION ALL
+                   SELECT 1 FROM groups g CROSS JOIN me
+                    WHERE g.workspace_id = $1 AND g.id = $5 AND me.role <> 'guest' AND $4 IS NULL
+                   UNION ALL
+                   SELECT 1 FROM files f JOIN pages p ON p.workspace_id = $1 AND p.id = f.page_id
+                     JOIN readable r ON r.id = p.access_list_id
+                    WHERE f.workspace_id = $1 AND f.id = $5
+                   UNION ALL
+                   SELECT 1 FROM seen WHERE id = $5
+                   UNION ALL
+                   SELECT 1 WHERE $1 = $5
+                   UNION ALL
+                   SELECT 1 FROM invites i CROSS JOIN me
+                     LEFT JOIN pages p ON p.workspace_id = $1 AND p.id = i.page_id
+                     LEFT JOIN readable r ON r.id = p.access_list_id
+                    WHERE i.workspace_id = $1 AND i.id = $5 AND $6
+                      AND CASE WHEN i.page_id IS NULL THEN me.role IN ('owner', 'admin')
+                               ELSE r.level = 40 END
+                   UNION ALL
+                   SELECT 1 FROM api_tokens t
+                    WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6
+                 )"
+            ),
+            scope,
+        )
+        .bind(made.id())
+        .bind(scope.authority() == Authority::Session)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(is_visible)
+    }
+}

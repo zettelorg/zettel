@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage, UserId};
+use zettel_api::{AccessLevel, Block, BodyPoint, EditRefusal, PageServerMessage, UserId};
 use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
 use zettel_collab::{
     Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
@@ -15,6 +15,7 @@ use zettel_doc::engine::{Applied, ClientId, DocEngine, MessageLimits, UnseenText
 
 use super::browser::{Browser, Down, Link};
 use super::oracle::Oracle;
+use super::programs::Asked;
 use crate::support::db::Db;
 use crate::support::editor::Editor;
 use crate::support::fragile::Fragile;
@@ -68,9 +69,17 @@ pub(crate) struct World {
     pub(super) saving: Option<Saving>,
     /// A batch that the saver has lost, and whose commit is still under way.
     pub(super) late: Option<Arc<Batch>>,
+    /// The batch of a room that has died, and whose commit is still under way.
+    pub(super) of_the_dead: Option<Arc<Batch>>,
+    /// What was asked of a room that has died while its last batch was out.
+    pub(super) asked_of_the_dead: Vec<Asked>,
+    /// Whether such a batch was stored past a room, which may then find other entries under its numbers.
+    pub(super) was_passed: bool,
     pub(super) work: VecDeque<Work>,
-    /// Words that the API writes, by the ticket that is not answered yet.
-    pub(super) api: BTreeMap<EditTicket, String>,
+    /// What the API writes, by the ticket that is not answered yet.
+    pub(super) api: BTreeMap<EditTicket, Asked>,
+    /// What the programs have read last.
+    pub(super) read: Option<(BodyPoint, Vec<Block>)>,
     pub(crate) oracle: Oracle,
     pub(super) next_peer: u64,
     pub(super) next_client: u64,
@@ -111,8 +120,12 @@ impl World {
             broken: VecDeque::new(),
             saving: None,
             late: None,
+            of_the_dead: None,
+            asked_of_the_dead: Vec::new(),
+            was_passed: false,
             work: VecDeque::new(),
             api: BTreeMap::new(),
+            read: None,
             oracle: Oracle::default(),
             next_peer: 0,
             next_client: 1_000,
@@ -353,11 +366,12 @@ impl World {
         self.saving = None;
         // The next server has another epoch, so this can never be committed.
         self.late = None;
+        self.of_the_dead = None;
         self.joining.clear();
         self.broken.clear();
         self.not_read.clear();
         self.forget_the_room();
-        self.api.clear();
+        self.forget_programs();
     }
 
     /// The rule that everything follows from: whatever is sent is stored.

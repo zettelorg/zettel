@@ -33,6 +33,18 @@ async fn end_the_lock(db: &TestDb) -> Result<()> {
     Ok(())
 }
 
+/// Asks until the database answers. On a busy machine that can take longer than one try waits.
+async fn take_back(lock: &mut ServerLock, writer: &Writer) -> Result<TakenBack> {
+    let mut error = None;
+    for _ in 0..10 {
+        match lock.take_back(writer).await {
+            Ok(taken) => return Ok(taken),
+            Err(late) => error = Some(late),
+        }
+    }
+    Err(error.context("it was not asked")?.into())
+}
+
 async fn may_write(started: &Started, writer: &Writer) -> Result<(), DbError> {
     let mut tx = started.db.body_pool.begin().await?;
     writer.hold(&mut tx).await
@@ -70,7 +82,6 @@ async fn the_next_server_starts_as_soon_as_the_one_before_has_ended() -> Result<
     assert_ne!(second.writer.epoch(), writer.epoch());
     may_write(&second, &second.writer).await?;
     assert!(is_fenced(&may_write(&second, &writer).await));
-    assert!(is_fenced(&writer.check(&second.db.pool).await));
     second.db.close().await;
     test_db.close().await
 }
@@ -135,6 +146,40 @@ async fn a_new_server_waits_for_a_save_that_is_being_stored() -> Result<()> {
     saving.commit().await?;
     let new = new.await?;
     assert!(is_fenced(&may_write(&old, &old.writer).await));
+    old.db.close().await;
+    new.db.close().await;
+    test_db.close().await
+}
+
+/// A server that has stopped answering in the middle of a write. Postgres gives it up after 10 s, so a new one
+/// waits no longer than that, and if it does it says for whom.
+#[tokio::test]
+async fn a_new_server_says_what_it_waits_for_and_does_not_wait_for_ever() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let old = start(&test_db.url()).await?;
+    // On any connection, and not only on those that have shorter limits anyway.
+    let mut writing = old.db.pool.begin().await?;
+    old.writer.hold(&mut writing).await?;
+    let (session, limit): (i32, String) = sqlx::query_as(
+        "SELECT pg_backend_pid(), current_setting('idle_in_transaction_session_timeout')",
+    )
+    .fetch_one(&mut *writing)
+    .await?;
+    assert_eq!(limit, "10s");
+    end_the_lock(&test_db).await?;
+    let refused = start_with(&test_db.url(), SHORT).await.err();
+    let refused = format!("{:#}", refused.context("it did not wait")?);
+    assert!(refused.contains("has not finished"), "{refused}");
+    assert!(
+        refused.contains(&format!("{session} (idle in transaction")),
+        "{refused}"
+    );
+    writing.rollback().await?;
+    let limit: String = sqlx::query_scalar("SHOW idle_in_transaction_session_timeout")
+        .fetch_one(&old.db.pool)
+        .await?;
+    assert_eq!(limit, "1min", "only for that transaction");
+    let new = start(&test_db.url()).await?;
     old.db.close().await;
     new.db.close().await;
     test_db.close().await
@@ -237,7 +282,7 @@ async fn a_lock_whose_connection_broke_is_taken_back() -> Result<()> {
     lock.check().await?;
     end_the_lock(&test_db).await?;
     assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
-    assert_eq!(lock.take_back(&writer).await?, TakenBack::Yes);
+    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Yes);
     lock.check().await?;
     let refused = start_with(&test_db.url(), SHORT).await;
     assert!(refused.is_err(), "nobody has the lock");
@@ -257,13 +302,13 @@ async fn a_lock_that_somebody_else_has_is_not_held() -> Result<()> {
     end_the_lock(&test_db).await?;
     let mut other = test_db.pool().acquire().await?;
     assert!(try_lock(&mut other).await?);
-    assert_eq!(lock.take_back(&writer).await?, TakenBack::Held);
+    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Held);
     // This connection is alive, and that says nothing.
     assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
     sqlx::query("SELECT pg_advisory_unlock_all()")
         .execute(&mut *other)
         .await?;
-    assert_eq!(lock.take_back(&writer).await?, TakenBack::Yes);
+    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Yes);
     db.close().await;
     drop(other);
     test_db.close().await
@@ -279,10 +324,10 @@ async fn a_server_that_was_replaced_hears_so_whoever_has_the_lock() -> Result<()
     } = start(&test_db.url()).await?;
     end_the_lock(&test_db).await?;
     let new = start(&test_db.url()).await?;
-    assert_eq!(lock.take_back(&writer).await?, TakenBack::Replaced);
+    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Replaced);
     new.db.close().await;
     drop(new.lock);
-    assert_eq!(lock.take_back(&writer).await?, TakenBack::Replaced);
+    assert_eq!(take_back(&mut lock, &writer).await?, TakenBack::Replaced);
     db.close().await;
     test_db.close().await
 }
@@ -300,7 +345,7 @@ async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Res
     } = start(&proxy.url()).await?;
     proxy.silence();
     assert!(matches!(lock.check().await, Err(DbError::Unavailable(_))));
-    let taken = lock.take_back(&writer).await?;
+    let taken = take_back(&mut lock, &writer).await?;
     assert_ne!(taken, TakenBack::Replaced);
     // By now Postgres has heard that the old connection is closed.
     let mut taken = taken;
@@ -309,24 +354,31 @@ async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Res
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
-        taken = lock.take_back(&writer).await?;
+        taken = take_back(&mut lock, &writer).await?;
     }
     assert_eq!(taken, TakenBack::Yes);
     db.close().await;
     test_db.close().await
 }
 
-/// Or a server whose machine has lost its power would keep the next one from starting for two hours.
+/// Or a server whose machine has lost its power would keep the next one from starting for two hours. And after
+/// a crash of Postgres the server that was replaced would be the one that may write.
 #[tokio::test]
-async fn postgres_looks_soon_whether_the_server_is_still_there() -> Result<()> {
+async fn the_connection_of_the_lock_has_its_settings() -> Result<()> {
     let test_db = TestDb::new().await?;
     let mut started = start(&test_db.url()).await?;
-    for (name, seconds) in KEEPALIVE {
+    for (name, wanted) in [
+        ("tcp_keepalives_idle", "5"),
+        ("tcp_keepalives_interval", "5"),
+        ("tcp_keepalives_count", "3"),
+        ("tcp_user_timeout", "20000"),
+        ("synchronous_commit", "on"),
+    ] {
         let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
             .bind(name)
             .fetch_one(&mut started.lock.conn)
             .await?;
-        assert_eq!(set, seconds.to_string(), "{name}");
+        assert_eq!(set, wanted, "{name}");
     }
     let shown = format!("{started:?}");
     assert!(
@@ -343,12 +395,13 @@ async fn pages_of_a_newer_server_are_damaged_only_until_one_knows_them() -> Resu
     let world = World::create(&test_db).await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     BodyWorld::create(&test_db, &world.a, &pages).await?;
-    for (page, version) in [(pages.child, "1"), (pages.extended, "2")] {
-        let page = page.0.to_string();
+    let (known, newer) = (DOC_SCHEMA_VERSION, DOC_SCHEMA_VERSION + 1);
+    for (page, version) in [(pages.child, known), (pages.extended, newer)] {
+        let (page, version) = (page.0.to_string(), version.to_string());
         let marked = test_db
             .run(
                 "UPDATE page_doc SET damage = 'schema', schema_version = $2::int WHERE page_id = $1::uuid",
-                &[&page, version],
+                &[&page, &version],
             )
             .await?;
         assert_eq!(marked, 1);

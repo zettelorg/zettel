@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 
 import type { RouteKey } from "../api/request";
-import type { ApiErrorBody, ApiErrorCode, ApiRoutes } from "../api/types";
+import type { ApiErrorBody, ApiErrorCode, ApiRoutes, Made } from "../api/types";
 import { errorStatuses } from "./error-statuses";
 import { passwordOnly } from "./sign-in";
 
@@ -9,6 +9,8 @@ interface FailureOptions {
   message?: string;
   /** The part of the request that has to change. */
   field?: string;
+  /** What the change made that was done before. */
+  made?: Made;
   /** Seconds, sent as `Retry-After`. */
   retryAfter?: number;
 }
@@ -23,10 +25,10 @@ class MockFailure {
   }
 
   toResponse(): Response {
-    const { message = `mocked ${this.code}`, field = null, retryAfter } = this.options;
+    const { message = `mocked ${this.code}`, field = null, made = null, retryAfter } = this.options;
     const headers = new Headers();
     if (retryAfter !== undefined) headers.set("Retry-After", String(retryAfter));
-    const body: ApiErrorBody = { code: this.code, message, field };
+    const body: ApiErrorBody = { code: this.code, message, field, made };
     return Response.json(body, { status: errorStatuses[this.code], headers });
   }
 }

@@ -49,6 +49,11 @@ token.
 `ztl whoami` shows at any time where your commands go and as whom. `ztl logout` ends the session and forgets the token here. The token itself
 stays valid until you revoke it, in the browser or with `ztl tokens revoke`.
 
+**A profile keeps one token.** `ztl login` with another token under the same profile asks before it puts the new one in
+the place of the old one, and says what each may do: whatever uses the profile, such as an AI client that starts
+`ztl mcp`, would go on with the new one. Where nobody can answer, it stops. `--replace` says yes beforehand, and
+`--profile` with another name keeps both. A token that has ended is replaced without a question.
+
 **Several servers or workspaces:** each is a profile. `ztl login --profile work` makes another one, `--profile work` uses it for one command, and
 `ZTL_PROFILE=work` for all that follow. The first one is the default; change that in `~/.config/ztl/config.toml`.
 
@@ -150,11 +155,16 @@ The exit code says how it went. These numbers stay as they are:
 | 4    | you, or this token, may not do that                                                                         |
 | 5    | not there, or you cannot see it                                                                             |
 | 6    | it clashes with how things are, for example a name that is taken                                            |
-| 7    | too many requests, and waiting did not help                                                                 |
+| 7    | too many requests, or a page that is busy, and waiting did not help                                         |
 | 8    | no answer. After a change, **look first before you repeat it:** it may have been done. The message says how |
 | 9    | the server is older than this command                                                                       |
+| 10   | the change was made before, by this very request, and not a second time. **Do not repeat it**               |
 
 Too many requests are waited for, up to 30 seconds. After a lost connection only commands that read are tried again.
+
+**Every change is made once.** `ztl` gives each one a key, and the server makes a change with one key once, however often the request
+arrives: a proxy may send it again by itself. The answer to the second one is `already_done`, with the id of what was made in `made`, and
+the exit code is 10. A new invite or token cannot be shown then, so take it back and make another.
 
 ## 5. AI clients: `ztl mcp`
 
@@ -165,8 +175,10 @@ named in the answer to the client.
 For Claude Code:
 
 ```sh
-claude mcp add zettel -- ztl mcp --profile ai
+claude mcp add --scope user zettel -- ztl mcp --profile ai
 ```
+
+`--scope user` is for every folder. Without it Claude Code knows the server only in the folder where the line was run.
 
 Most others want this in a settings file:
 
@@ -174,7 +186,8 @@ Most others want this in a settings file:
 { "mcpServers": { "zettel": { "command": "ztl", "args": ["mcp", "--profile", "ai"] } } }
 ```
 
-**Give it a token and a profile of its own,** with `ztl login --profile ai`. What an AI client may do is decided by the token and by nothing
+**Give it a token and a profile of its own,** with `ztl login --profile ai`, and each further client another one: two
+clients on one profile are one token. What an AI client may do is decided by the token and by nothing
 else. Over MCP a token for the whole workspace only reads, unless you ticked _AI assistants may write through Zettel's built-in connection_ when
 you made it. Think twice about that: a page it reads can talk it into something you did not ask for.
 

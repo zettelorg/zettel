@@ -16,7 +16,8 @@ use zettel_test_support::fixtures::{Actor, World};
 
 use super::*;
 use crate::connect::connect;
-use crate::{ClientInfo, SecretHash, SessionSecret};
+use crate::once::Unnamed;
+use crate::{ClientInfo, Db, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
 pub(crate) const A_MOMENT: Duration = Duration::from_millis(150);
@@ -77,7 +78,7 @@ async fn set_role(db: &Db, actor: &Actor, role: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn workspace_name(db: &Db, id: WorkspaceId) -> Result<String> {
+pub(crate) async fn workspace_name(db: &Db, id: WorkspaceId) -> Result<String> {
     Ok(
         sqlx::query_scalar("SELECT name FROM workspaces WHERE id = $1")
             .bind(id.0)
@@ -86,7 +87,7 @@ pub(super) async fn workspace_name(db: &Db, id: WorkspaceId) -> Result<String> {
     )
 }
 
-pub(super) async fn rename(tx: &mut WorkspaceTx, name: &str) -> Result<()> {
+pub(crate) async fn rename(tx: &mut WorkspaceTx, name: &str) -> Result<()> {
     let id = tx.scope().workspace_id();
     sqlx::query("UPDATE workspaces SET name = $2 WHERE id = $1")
         .bind(id.0)
@@ -107,7 +108,10 @@ async fn someone_who_was_removed_cannot_write() -> Result<()> {
     let refused = db.write_in(&member).await.err().context("it was let in")?;
     assert_eq!(code(&refused), Some(ApiErrorCode::NotFound));
 
-    let elsewhere = db.write_as_invitee(WorkspaceId::generate()).await.err();
+    let elsewhere = db
+        .write_as_invitee(WorkspaceId::generate(), Unnamed::Machine)
+        .await
+        .err();
     let elsewhere = elsewhere.context("there is no such workspace")?;
     assert_eq!(elsewhere.to_string(), refused.to_string());
     test_db.close().await
@@ -337,6 +341,8 @@ async fn commits_of_one_workspace_are_announced_in_order() -> Result<()> {
 /// What happens at `COMMIT` of a transaction that renamed a workspace.
 pub(crate) enum Trigger {
     Fail,
+    /// As when the disk does not say whether it has written the record of the commit.
+    DiskError,
     /// For half a second.
     Slow,
     /// For 4 seconds, longer than [`COMMIT_LIMIT`] in tests.
@@ -349,6 +355,10 @@ pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
         Trigger::Fail => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
              $$ BEGIN RAISE EXCEPTION 'refused'; END $$"
+        }
+        Trigger::DiskError => {
+            "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'fdatasync' USING ERRCODE = 'io_error'; END $$"
         }
         Trigger::Slow => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
@@ -421,7 +431,7 @@ async fn cross(
     tries: &AtomicU32,
     both_hold_one: &Barrier,
 ) -> Result<(), DbError> {
-    let mut tx = db.write().await?;
+    let mut tx = db.write(Unnamed::Machine).await?;
     lock(&mut tx, first).await?;
     if tries.fetch_add(1, Ordering::SeqCst) < 2 {
         both_hold_one.wait().await;
@@ -488,7 +498,7 @@ async fn joining_is_logged_in_the_name_of_who_joined_and_announced() -> Result<(
     let (test_db, world, db) = world().await?;
     let mut signals = db.signals();
     let new = world.outsider.id;
-    let tx = db.write_as_invitee(world.a.id).await?;
+    let tx = db.write_as_invitee(world.a.id, Unnamed::Machine).await?;
     let tx = tx.join(new, WorkspaceRole::Guest).await?;
     assert_eq!(
         (tx.scope().user_id(), tx.scope().shown_role()),
@@ -514,7 +524,7 @@ async fn joining_is_logged_in_the_name_of_who_joined_and_announced() -> Result<(
     scope(&db, &world.outsider, world.a.id).await?;
 
     // Joining again neither fails as a bug nor changes the role.
-    let tx = db.write_as_invitee(world.a.id).await?;
+    let tx = db.write_as_invitee(world.a.id, Unnamed::Machine).await?;
     let again = tx.join(new, WorkspaceRole::Admin).await.err();
     let again = again.context("joined twice")?;
     assert_eq!(code(&again), Some(ApiErrorCode::Conflict));
@@ -526,7 +536,7 @@ async fn joining_is_logged_in_the_name_of_who_joined_and_announced() -> Result<(
 #[tokio::test]
 async fn a_new_workspace_does_not_swallow_signals_of_accounts() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let mut tx = db.write().await?;
+    let mut tx = db.write(Unnamed::Machine).await?;
     tx.signal(AccountSignal::UserDisabled(world.outsider.id));
     let name = WorkspaceName::try_from("Work".to_owned())?;
     let slug = WorkspaceSlug::from_name("Work");

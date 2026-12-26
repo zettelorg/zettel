@@ -1,0 +1,271 @@
+import type { PageId } from "@/api/types";
+import {
+  questionKey,
+  type OpenFilter,
+  type TextAnswer,
+  type TextQuestion,
+  type TextState,
+} from "@/features/search";
+import type { IndexState } from "@/lib/title-index";
+
+import { matchingActions, newNamed, type Typed } from "./actions";
+import { foundByTitle, resting } from "./found";
+import { switcherRows, type Groups, type Row } from "./rows";
+import type { Lists, Note, TextNote } from "./view";
+
+/**
+ * What the list holds for what is typed, as pure functions of what is known. The model calls them
+ * whenever something changes, and decides what of it is shown, selected and said.
+ */
+
+export const noGroups: Groups = { recent: [], favourites: [], pages: [], actions: [] };
+
+/** How many pages found by their title are listed while the text of pages is searched too. */
+export const TITLES_SHOWN = 5;
+/** How many pages the index of titles finds at most: with so many listed, there may be more. */
+export const TITLES_FOUND = 50;
+
+/**
+ * Whether a row may be selected without a key or the pointer, so that Enter alone runs it.
+ *
+ * A page may, however it was found, unless its row belongs to an earlier question: opening one
+ * changes nothing. So may one of the choices for a filter. An action may only after a `>`, which
+ * asks for actions; among titles, the words were meant for a page, and Enter must not run what
+ * happens to share a word with one. And what creates or changes something, as a new page does,
+ * only when words after the `>` have named it: never by being first in a list. Every action says
+ * which of the two it is (`Action.effect`), so no new one comes past this.
+ */
+export function selectedByItself(row: Row, typed: Typed): boolean {
+  switch (row.kind) {
+    case "page":
+    case "choice":
+      return true;
+    case "text":
+      return !row.stale;
+    case "more":
+      return false;
+    case "action":
+      if (typed.only !== "actions") return false;
+      return row.action.effect === "opens" || typed.any;
+  }
+}
+
+/**
+ * The row that is selected when none was: after a `>` the first row, if it may be. Among pages
+ * the first one that may be, which is the first page: actions and offers stand above what the
+ * server found, and Enter passes over them.
+ */
+export function firstByItself(rows: readonly Row[], typed: Typed): Row | null {
+  const candidate =
+    typed.only === "actions" ? rows[0] : rows.find((row) => selectedByItself(row, typed));
+  return candidate !== undefined && selectedByItself(candidate, typed) ? candidate : null;
+}
+
+/**
+ * Whether a row can be selected at all, by a key or the pointer. A row of an earlier question
+ * cannot. The row that asks for more can while it is busy, so that the selection keeps its place
+ * until the rows it asked for are there.
+ */
+export const canBeSelected = (row: Row): boolean => !(row.kind === "text" && row.stale);
+
+/** Whether Enter or a click does something with a row that is selected. */
+export const canBeChosen = (row: Row): boolean =>
+  canBeSelected(row) && !(row.kind === "more" && row.busy);
+
+/**
+ * Where the selection is once the part that "More results" asked for is there, or did not come.
+ * From that row it goes to the first page of the part. Without one it stays on the row, to ask
+ * again, and where there is no such row any more it is nowhere. Anywhere else, it stays.
+ */
+export function selectedAfterMore(
+  rows: readonly Row[],
+  had: number,
+  selected: Row["key"] | null,
+): Row["key"] | null {
+  if (selected !== "more:text") return selected;
+  const first = rows.filter((row) => row.kind === "text")[had];
+  return first?.key ?? (rows.some((row) => row.key === "more:text") ? "more:text" : null);
+}
+
+export interface LocalInput {
+  typed: Typed;
+  lists: Lists;
+  titles: IndexState<PageId>;
+  /** A filter is being typed: the rows are the choices for it. */
+  open: OpenFilter | null;
+  /** A list that what was typed names is not there yet: nothing can be answered. */
+  waits: boolean;
+  /** Filters are chosen: the server lists everything, and this browser nothing. */
+  filtered: boolean;
+  /**
+   * The server is asked about the text of pages as well: the pages found by title are cut down to
+   * the first few, and what it finds counts.
+   */
+  asked: boolean;
+  /** The person asked for all pages found by title. */
+  all: boolean;
+}
+
+export interface LocalAnswer {
+  rows: readonly Row[];
+  /** Whether anything was found. An offer to make a page is no find. */
+  found: boolean;
+}
+
+function choices({ lists }: LocalInput, open: OpenFilter): LocalAnswer {
+  const rows = lists.known.choices(open).map(({ chip, label, hint }): Row => ({
+    kind: "choice",
+    group: `pick_${open.kind}`,
+    key: `choice:${chip.key}`,
+    chip,
+    label,
+    hint,
+  }));
+  return { rows, found: rows.length > 0 };
+}
+
+/** The pages found by title, cut down to the first few with a row that asks for the rest. */
+function titleRows(rows: Row[], capped: boolean): Row[] {
+  const pages = rows.filter((row) => row.kind === "page");
+  if (!capped || pages.length <= TITLES_SHOWN) return rows;
+  const more: Row = {
+    kind: "more",
+    group: "pages",
+    key: "more:pages",
+    // The index stops looking at so many: there may be more, and nobody knows how many.
+    label:
+      pages.length < TITLES_FOUND
+        ? `All ${pages.length} pages with this in their title`
+        : "More pages with this in their title",
+    busy: false,
+  };
+  const kept = new Set(pages.slice(0, TITLES_SHOWN));
+  const shown = rows.filter((row) => row.kind !== "page" || kept.has(row));
+  return [...shown.slice(0, TITLES_SHOWN), more, ...shown.slice(TITLES_SHOWN)];
+}
+
+/**
+ * What this browser finds by itself for the text as it is, or `null` while its index of titles
+ * has not answered.
+ */
+export function localAnswer(input: LocalInput): LocalAnswer | null {
+  const { typed, lists, titles, open, filtered, asked, all } = input;
+  const { sources, recent, favourites, actions, offers, onScreen } = lists;
+  if (input.waits) return null;
+  if (typed.only === "actions") {
+    const matching = matchingActions(typed, actions);
+    return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
+  }
+  if (open !== null) return choices(input, open);
+  if (filtered) return { rows: [], found: false };
+  if (!typed.any) {
+    if (sources === null) return { rows: [], found: true };
+    const rows = switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
+    return { rows, found: true };
+  }
+  const matching = matchingActions(typed, actions);
+  const withNew = [...matching, ...newNamed(typed, offers)];
+  // Without titles the actions are all there is to show, and the note says why.
+  if (titles.status === "unavailable") {
+    const rows = switcherRows({ ...noGroups, actions: withNew });
+    return { rows, found: matching.length > 0 || !asked };
+  }
+  // An answer from titles that are not all read yet is no answer: a page may be missing in it.
+  const { status, answer } = titles;
+  if (status === "loading" || sources === null || answer?.text !== typed.words) return null;
+  const pages = foundByTitle(sources, answer.hits);
+  return {
+    rows: titleRows(switcherRows({ ...noGroups, pages, actions: withNew }), asked && !all),
+    found: pages.length + matching.length > 0,
+  };
+}
+
+export interface TextInput {
+  /** What the server is asked, or `null` when it is asked nothing. */
+  question: TextQuestion | null;
+  state: TextState;
+  /** The pages that are listed above already. */
+  listed: ReadonlySet<string>;
+  /** The pages that left the workspace's tree while the list was open. */
+  gone: ReadonlySet<PageId>;
+}
+
+export interface TextRows {
+  rows: readonly Row[];
+  /** How many of them are the answer to the question as it is. */
+  fresh: number;
+  /** The answer to the question as it is has not come yet. */
+  waiting: boolean;
+}
+
+/**
+ * The rows for what the server found in the text of pages. A page that is listed above is not
+ * repeated. Until the answer to the question is there, the rows of the one before stay, marked as
+ * stale: they hold their place, and cannot be chosen.
+ */
+export function textRows({ question, state, listed, gone }: TextInput): TextRows {
+  const { answer, status } = state;
+  if (question === null || answer === null) {
+    return { rows: [], fresh: 0, waiting: question !== null && status === "waiting" };
+  }
+  const stale = answerTo(question, state) === null;
+  const group = question.filters.length > 0 ? "results" : "text";
+  const rows: Row[] = answer.hits
+    .filter(({ page }) => !listed.has(page.id) && !gone.has(page.id))
+    .map((hit) => ({ kind: "text", group, key: hit.page.id, hit, stale }));
+  if (!stale && answer.next !== null) {
+    const label = state.more ? "Looking for more…" : "More results";
+    rows.push({ kind: "more", group, key: "more:text", label, busy: state.more });
+  }
+  return { rows, fresh: stale ? 0 : rows.length, waiting: status === "waiting" };
+}
+
+/** The server's answer to the question as it is, or `null` while there is none. */
+export function answerTo(question: TextQuestion | null, state: TextState): TextAnswer | null {
+  const { answer, status } = state;
+  if (question === null || answer === null || status !== "answered") return null;
+  return answer.question === questionKey(question) ? answer : null;
+}
+
+/** The line about the search in the text of pages, if there is something to say. */
+export function textNote(
+  question: TextQuestion | null,
+  state: TextState,
+  shown: number,
+): TextNote | null {
+  if (question === null) return null;
+  if (state.status === "failed" && state.failure !== null) return { note: state.failure };
+  // While rows of the question before hold the place, nothing needs saying.
+  if (state.status === "waiting") return shown === 0 ? { note: "searching" } : null;
+  const index = state.answer?.index;
+  if (index?.index === "building") return { note: "building", percent: index.percent };
+  return state.moreFailed ? { note: "more_failed" } : null;
+}
+
+export interface NoteInput {
+  typed: Typed;
+  lists: Lists;
+  titles: IndexState<PageId>;
+  rows: readonly Row[];
+  /** Nothing was found, and the typing has rested. */
+  nothing: boolean;
+  /** The rows are choices for a filter, or what the server lists for filters. */
+  elsewhere: boolean;
+  /** The server has answered for all titles of the workspace, however many this browser holds. */
+  covered: boolean;
+}
+
+/** The line about what this browser searches by itself. */
+export function localNote(input: NoteInput): Note | null {
+  const { typed, lists, titles, rows, nothing, elsewhere, covered } = input;
+  const { sources, complete } = lists;
+  if (nothing) return "nothing";
+  if (typed.only === "actions" || elsewhere) return null;
+  if (!typed.any) {
+    if (sources === null) return "reading";
+    return rows.length === 0 ? "empty" : null;
+  }
+  if (titles.status === "unavailable") return "unavailable";
+  if (titles.status === "loading" || sources === null) return "reading";
+  return complete || covered ? null : "incomplete";
+}

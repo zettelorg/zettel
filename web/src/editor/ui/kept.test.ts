@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { keep, type Kept, placeOf, rangeOf } from "./kept";
+import { keep, type Kept, rangeOf } from "./kept";
 import { caretAt, closePagesAfterEach, openPair, press, typeText, type OpenPage } from "./testing";
 
 closePagesAfterEach();
@@ -38,10 +38,55 @@ it("survives a block that is moved or split, and is gone when its text is", () =
   press(b, "Mod-Shift-ArrowUp");
   sync();
   expect(textOf(a, kept)).toBe("docs");
-  expect(placeOf(a.editor.state, kept)).toBe(rangeOf(a.editor.state, kept)?.from);
   caretAt(b, [0, 9], [0, 13], { focus: false });
   press(b, "Backspace");
   sync();
   expect(a.editor.state.doc.firstChild?.textContent).toBe("read the ");
   expect(rangeOf(a.editor.state, kept)).toBeNull();
+});
+
+it("finds its words again in a block that somebody moved, which is written anew", () => {
+  const { a, b, sync } = openPair(["one", "read the docs today", "two", "three"]);
+  const kept = keep(a.editor.state, { from: 15, to: 19 });
+  expect(textOf(a, kept)).toBe("docs");
+  // The moved block is the one the binding deletes and writes again: its letters are new ones.
+  caretAt(b, [1, 0], [1, 0], { focus: false });
+  press(b, "Mod-Shift-ArrowDown");
+  press(b, "Mod-Shift-ArrowDown");
+  sync();
+  expect(a.editor.state.doc.child(3).textContent).toBe("read the docs today");
+  const range = rangeOf(a.editor.state, kept);
+  expect(textOf(a, kept)).toBe("docs");
+  expect(range && a.editor.state.doc.resolve(range.from).index(0)).toBe(3);
+});
+
+it("finds its words in the new block when somebody splits the line before them", () => {
+  const { a, b, sync } = openPair(["read the docs today"]);
+  const kept = keep(a.editor.state, { from: 10, to: 14 });
+  caretAt(b, [0, 9], [0, 9], { focus: false });
+  press(b, "Enter");
+  sync();
+  expect(a.editor.state.doc.child(1).textContent).toBe("docs today");
+  const range = rangeOf(a.editor.state, kept);
+  expect(textOf(a, kept)).toBe("docs");
+  expect(range && a.editor.state.doc.resolve(range.from).index(0)).toBe(1);
+});
+
+it("takes the nearest of the same words in its block, and none when it cannot tell", () => {
+  const { a, b, sync } = openPair(["docs and docs", "x", "y"]);
+  const kept = keep(a.editor.state, { from: 10, to: 14 });
+  caretAt(b, [0, 0], [0, 0], { focus: false });
+  press(b, "Mod-Shift-ArrowDown");
+  press(b, "Mod-Shift-ArrowDown");
+  sync();
+  const range = rangeOf(a.editor.state, kept);
+  expect(range && a.editor.state.doc.resolve(range.from).parentOffset).toBe(9);
+  // The block is deleted, and the same words stand in two others: nobody can say which were meant.
+  const gone = openPair(["read docs", "docs", "more docs"]);
+  const lost = keep(gone.a.editor.state, { from: 6, to: 10 });
+  caretAt(gone.b, [0, 0], [0, 0], { focus: false });
+  press(gone.b, "Escape");
+  press(gone.b, "Delete");
+  gone.sync();
+  expect(rangeOf(gone.a.editor.state, lost)).toBeNull();
 });

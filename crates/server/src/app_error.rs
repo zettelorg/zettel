@@ -12,8 +12,8 @@ use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
 use zettel_db::{DbError, NotBuilt, Refusal};
 
-use crate::ApiError;
 use crate::auth::HashError;
+use crate::{ApiError, CpuPanic};
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +36,9 @@ pub(crate) enum AppError {
         /// How long to wait before the next attempt can succeed.
         wait: Duration,
     },
+    /// A page takes no change at this moment. Always 429, and nothing was changed.
+    #[error("the page is busy")]
+    PageBusy,
     /// A failure of something that was a part of the request, called `parent`
     /// there. See [`AppError::within`].
     #[error("{error}")]
@@ -81,7 +84,8 @@ impl AppError {
                 | DbError::Refused(_),
             )
             | Self::BadRequest { .. }
-            | Self::RateLimited { .. } => false,
+            | Self::RateLimited { .. }
+            | Self::PageBusy => false,
         }
     }
 
@@ -100,6 +104,12 @@ impl From<HashError> for AppError {
             },
             HashError::Failed(cause) => Self::Internal(cause),
         }
+    }
+}
+
+impl From<CpuPanic> for AppError {
+    fn from(panic: CpuPanic) -> Self {
+        Self::Internal(panic.into())
     }
 }
 
@@ -161,6 +171,7 @@ impl From<AppError> for ApiError {
         match error {
             AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
+            AppError::PageBusy => Self::page_busy(),
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");

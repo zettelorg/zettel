@@ -1,9 +1,12 @@
 //! Saves whose connection breaks, goes silent or is refused, at every step. What was typed is stored once
 //! in the end, and nobody was told "Saved" before.
 
+use std::pin::pin;
+
 use anyhow::{Context as _, Result, bail};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 use zettel_api::PageId;
+use zettel_collab::OpenBody;
 use zettel_test_support::fixtures::{PageWorld, World};
 use zettel_test_support::open_page::{OpenPage, lines};
 use zettel_test_support::{Proxy, TestDb};
@@ -83,6 +86,40 @@ impl Typed {
              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
         )
         .await
+    }
+
+    /// The `COMMIT` of a save of this page does not end before [`Typed::unstick`].
+    async fn stick(&self, body: BodyRef) -> Result<()> {
+        self.sql("CREATE TABLE stuck (page_id UUID)").await?;
+        self.sql(
+            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                  WHILE EXISTS (SELECT 1 FROM stuck WHERE page_id = NEW.page_id) LOOP
+                      PERFORM pg_sleep(0.01);
+                  END LOOP;
+                  RETURN NULL;
+                END $$",
+        )
+        .await?;
+        self.sql(
+            "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT ON page_doc_update
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
+        )
+        .await?;
+        sqlx::query("INSERT INTO stuck VALUES ($1)")
+            .bind(body.page.0)
+            .execute(self.test_db.pool())
+            .await?;
+        Ok(())
+    }
+
+    async fn unstick(&self) -> Result<()> {
+        self.sql("DELETE FROM stuck").await
+    }
+
+    async fn open(&self, body: BodyRef) -> Result<Opened<OpenBody>, DbError> {
+        let Started { db, writer, .. } = &self.started;
+        db.open_body(writer, &body).await
     }
 
     async fn sql(&self, sql: &'static str) -> Result<()> {
@@ -259,38 +296,32 @@ async fn a_full_disk_stores_nothing_and_says_so() -> Result<()> {
     typed.end().await
 }
 
+/// Postgres cannot tell whether the record of the commit got there, and starts again. It may be there.
+#[tokio::test]
+async fn an_error_of_the_disk_in_a_commit_leaves_it_open() -> Result<()> {
+    let typed = typed().await?;
+    typed.at_commit(Trigger::DiskError).await?;
+    let saved = typed.save(&typed.batches).await;
+    assert!(matches!(saved, Err(SaveError::Unclear(_))), "{saved:?}");
+    typed
+        .sql("DROP TRIGGER at_commit ON page_doc_update")
+        .await?;
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
+    typed.end().await
+}
+
 /// Neither other pages nor the next try of this one wait for a commit that is stuck.
 #[tokio::test]
 async fn a_commit_that_is_stuck_holds_up_nobody() -> Result<()> {
     let typed = typed().await?;
-    typed.sql("CREATE TABLE stuck (page_id UUID)").await?;
-    typed
-        .sql(
-            "CREATE FUNCTION wait() RETURNS trigger LANGUAGE plpgsql AS
-             $$ BEGIN
-                  WHILE EXISTS (SELECT 1 FROM stuck WHERE page_id = NEW.page_id) LOOP
-                      PERFORM pg_sleep(0.01);
-                  END LOOP;
-                  RETURN NULL;
-                END $$",
-        )
-        .await?;
-    typed
-        .sql(
-            "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT ON page_doc_update
-             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION wait()",
-        )
-        .await?;
+    typed.stick(typed.bodies[0]).await?;
     let [one, two] = &typed.batches;
-    let page = typed.bodies[0].page.0;
-    sqlx::query("INSERT INTO stuck VALUES ($1)")
-        .bind(page)
-        .execute(typed.test_db.pool())
-        .await?;
     let both = async {
         typed.during_commit(A_COMMIT).await?;
         let saved = typed.save(&typed.batches).await?;
-        typed.sql("DELETE FROM stuck").await?;
+        typed.unstick().await?;
         anyhow::Ok(saved)
     };
     let (stuck, both) = tokio::join!(typed.save(std::slice::from_ref(one)), both);
@@ -302,6 +333,69 @@ async fn a_commit_that_is_stuck_holds_up_nobody() -> Result<()> {
     }
     typed.save_until_it_is(one).await?;
     typed.save_until_it_is(two).await?;
+    typed.end().await
+}
+
+/// Whoever opens the page again while its last save is still under way would build on what is no longer so.
+/// The other page opens meanwhile.
+#[tokio::test]
+async fn a_page_is_not_read_past_a_save_that_is_running() -> Result<()> {
+    let typed = typed().await?;
+    let [stuck, other] = typed.bodies;
+    typed.stick(stuck).await?;
+    let first = std::slice::from_ref(&typed.batches[0]);
+    let again = async {
+        typed.during_commit(A_COMMIT).await?;
+        assert!(matches!(typed.open(other).await?, Opened::Body(_)));
+        let mut opening = pin!(typed.open(stuck));
+        let early = timeout(Duration::from_millis(300), &mut opening).await;
+        assert!(early.is_err(), "it did not wait: {early:?}");
+        typed.unstick().await?;
+        anyhow::Ok(opening.await?)
+    };
+    let (saved, opened) = tokio::join!(typed.save(first), again);
+    let Opened::Body(opened) = opened? else {
+        bail!("not whole");
+    };
+    assert_eq!(lines(&opened.content)?, ["What was typed"]);
+    assert_eq!(saved?, [SaveResult::Saved]);
+    typed.save_until_it_is(&typed.batches[1]).await?;
+    typed.end().await
+}
+
+/// If it takes too long, the answer is to ask again, and never what was there before. Whoever waits has no
+/// connection meanwhile.
+#[tokio::test]
+async fn waiting_for_a_save_ends_and_says_to_ask_again() -> Result<()> {
+    let typed = typed().await?;
+    let [stuck, _] = typed.bodies;
+    typed.stick(stuck).await?;
+    let first = std::slice::from_ref(&typed.batches[0]);
+    let again = async {
+        typed.during_commit(A_COMMIT).await?;
+        let opening = async {
+            let all = (0..40).map(|_| typed.open(stuck));
+            (futures_util::future::join_all(all).await, Instant::now())
+        };
+        let used = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            typed.started.db.ping().await.map(|()| Instant::now())
+        };
+        let ((opened, ended), used) = tokio::join!(opening, used);
+        assert!(used? < ended, "whoever waits has kept the connections");
+        typed.unstick().await?;
+        anyhow::Ok(opened)
+    };
+    let (_, opened) = tokio::join!(typed.save(first), again);
+    for opened in opened? {
+        let Err(DbError::Unavailable(why)) = opened else {
+            panic!("{opened:?}");
+        };
+        assert!(why.to_string().contains("still being saved"), "{why:?}");
+    }
+    for batch in &typed.batches {
+        typed.save_until_it_is(batch).await?;
+    }
     typed.end().await
 }
 

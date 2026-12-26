@@ -70,6 +70,9 @@ pub(crate) mod attribute {
     pub(crate) const FILE_ID: &str = "fileId";
     pub(crate) const ALT: &str = "alt";
     pub(crate) const WIDTH: &str = "width";
+    /// How large a picture is in its own pixels, so that its place is known before it has loaded.
+    pub(crate) const NATURAL_WIDTH: &str = "naturalWidth";
+    pub(crate) const NATURAL_HEIGHT: &str = "naturalHeight";
     pub(crate) const NAME: &str = "name";
     pub(crate) const PAGE_ID: &str = "pageId";
     pub(crate) const USER_ID: &str = "userId";

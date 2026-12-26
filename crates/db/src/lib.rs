@@ -18,6 +18,7 @@ pub mod files;
 mod identity;
 pub mod imports;
 mod last_used;
+mod once;
 mod password;
 mod personal;
 mod principal;
@@ -39,6 +40,7 @@ pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
+pub use once::{DoneAlready, NamedChange};
 pub use password::{NotAHash, PasswordHash, VerifiedPassword};
 pub use principal::{
     Channel, ClientInfo, Credential, InstanceAdmin, Principal, Reach, SessionPrincipal,

@@ -53,6 +53,19 @@ struct Cleanup {
     name: DbName,
 }
 
+/// The Postgres that all tests share.
+fn shared() -> anyhow::Result<PgConnectOptions> {
+    let url = std::env::var(ADMIN_URL_ENV).with_context(|| {
+        format!(
+            "{ADMIN_URL_ENV} is not set. Database tests run under cargo-nextest \
+             (`mise run test:rust`), whose setup script starts Postgres and sets it. \
+             Plain `cargo test` does not run setup scripts."
+        )
+    })?;
+    url.parse()
+        .with_context(|| format!("{ADMIN_URL_ENV} is not a Postgres URL"))
+}
+
 impl TestDb {
     /// Clones the template into a new uniquely named database and connects a
     /// pool to it.
@@ -62,7 +75,13 @@ impl TestDb {
     /// Fails if [`ADMIN_URL_ENV`] is unset (the tests were not started through
     /// nextest's setup script) or the clone cannot be created.
     pub async fn new() -> anyhow::Result<Self> {
-        Self::copy_of(DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?).await
+        Self::on(&shared()?).await
+    }
+
+    /// The same in the Postgres that `admin` leads to. It has the template too.
+    pub(crate) async fn on(admin: &PgConnectOptions) -> anyhow::Result<Self> {
+        let template = DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?;
+        Self::copy_of(template, admin).await
     }
 
     /// A database as an older version left it: with the migrations up to `version` and no later ones.
@@ -73,7 +92,8 @@ impl TestDb {
     /// Fails as [`TestDb::new`] does, and if there is no such migration.
     pub async fn left_at(version: Option<i64>) -> anyhow::Result<Self> {
         // The empty database that every Postgres has.
-        let db = Self::copy_of(DbName::new("template0").context("a valid name")?).await?;
+        let empty = DbName::new("template0").context("a valid name")?;
+        let db = Self::copy_of(empty, &shared()?).await?;
         if let Some(version) = version {
             anyhow::ensure!(MIGRATOR.version_exists(version), "no migration {version}");
             MIGRATOR.run_to(version, &db.pool).await?;
@@ -81,20 +101,10 @@ impl TestDb {
         Ok(db)
     }
 
-    async fn copy_of(template: DbName) -> anyhow::Result<Self> {
-        let url = std::env::var(ADMIN_URL_ENV).with_context(|| {
-            format!(
-                "{ADMIN_URL_ENV} is not set. Database tests run under cargo-nextest \
-                 (`mise run test:rust`), whose setup script starts Postgres and sets it. \
-                 Plain `cargo test` does not run setup scripts."
-            )
-        })?;
-        let admin: PgConnectOptions = url
-            .parse()
-            .with_context(|| format!("{ADMIN_URL_ENV} is not a Postgres URL"))?;
+    async fn copy_of(template: DbName, admin: &PgConnectOptions) -> anyhow::Result<Self> {
         let name = DbName::unique_test_name();
 
-        let mut conn = PgConnection::connect_with(&admin)
+        let mut conn = PgConnection::connect_with(admin)
             .await
             .context("connecting to the admin database")?;
         ddl(
@@ -112,7 +122,7 @@ impl TestDb {
         let connected = PgPoolOptions::new()
             .max_connections(POOL_SIZE)
             .acquire_timeout(Duration::from_secs(10))
-            .connect_with(admin.database(name.as_str()))
+            .connect_with(admin.clone().database(name.as_str()))
             .await;
         match connected {
             Ok(pool) => Ok(Self {

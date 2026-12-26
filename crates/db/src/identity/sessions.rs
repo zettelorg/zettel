@@ -8,6 +8,7 @@ use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, SessionKind, UserId};
 
+use crate::once::Unnamed;
 use crate::sso::accounts::password_counts;
 use crate::write::{WriteTx, retry};
 use crate::{
@@ -82,7 +83,7 @@ impl Db {
         policy: PasswordSignIn,
         replaces: Option<&SecretHash<SessionSecret>>,
     ) -> Result<Me, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::SigningIn).await?;
         if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
             return Err(Refusal::WRONG_CREDENTIALS.into());
         }
@@ -101,7 +102,7 @@ impl Db {
     ///
     /// Fails if a query fails.
     pub async fn end_session(&self, secret: &SecretHash<SessionSecret>) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::SigningOut).await?;
         end_replaced(&mut tx, Some(secret)).await?;
         tx.commit().await
     }

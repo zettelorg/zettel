@@ -3,7 +3,7 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, Grantee, Group, GroupId, GroupName, UserId, WorkspaceId, WorkspaceRole,
+    ApiErrorCode, Grantee, Group, GroupId, GroupName, Made, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::{commit_people, read_all};
@@ -121,7 +121,7 @@ impl Db {
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
-        tx.tell_made(group.0);
+        tx.tell_made(Made::Group { group_id: group });
         tx.tell_name(Named::NewGroup).await?;
         commit_people(tx, None, &WorkspaceAudit::GroupCreated { group, name }).await?;
         Ok(Group {

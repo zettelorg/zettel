@@ -1,25 +1,20 @@
 import { useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
+import type { PageId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import type { Named } from "@/features/search";
 import { copyPageLink, pagePath, pageRef } from "@/features/tree";
 import { modKey } from "@/lib/platform";
 import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
-import type { Note, SwitcherModel, Target } from "./model";
+import { FilterBar } from "./FilterBar";
+import type { SwitcherModel, Target } from "./model";
+import { notesFor } from "./notes";
 import { takeTypedEarly } from "./open-store";
 import { RowView } from "./row-view";
-import { described, groupsOf, type PageRow, type Row } from "./rows";
-
-const notes = {
-  nothing: (words) => `Nothing found for “${words}”.`,
-  reading: () => "Reading the titles of this workspace…",
-  unavailable: () =>
-    "Titles cannot be searched in this browser. Recent pages and favourites still work.",
-  incomplete: () => "This workspace has more pages than can be searched here: some are missing.",
-  empty: () => "Pages you open and your favourites are listed here. Type to find any page.",
-} as const satisfies Record<Note, (words: string) => string>;
+import { described, groupsOf, type Row } from "./rows";
 
 function Hint({ keys, children }: { keys: readonly string[]; children: ReactNode }) {
   return (
@@ -49,6 +44,8 @@ function Footer({ rows }: { rows: readonly Row[] }) {
 
 export interface SwitcherDialogProps {
   model: SwitcherModel;
+  /** The page that is open, when it has pages below it. */
+  here: Named<PageId> | null;
   open: boolean;
   /** When it was opened: the times in its rows are counted from then. */
   since: string;
@@ -56,11 +53,17 @@ export interface SwitcherDialogProps {
 }
 
 /** The switcher itself: the box, the rows of the model, and what choosing one does. */
-export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogProps) {
+export function SwitcherDialog({ model, here, open, since, onClose }: SwitcherDialogProps) {
   const view = useSyncExternalStore(model.subscribe, model.view);
   const { slug } = useWorkspace();
   const router = useRouter();
-  const hrefOf = ({ page }: PageRow) => pagePath(slug, page);
+  /** The page of a row that is one, however it was found. */
+  const pageOf = (row: Row) =>
+    row.kind === "page" ? row.page : row.kind === "text" ? row.hit.page : null;
+  const hrefOf = (row: Row) => {
+    const page = pageOf(row);
+    return page === null ? undefined : pagePath(slug, page);
+  };
 
   const close = () => {
     onClose();
@@ -68,14 +71,19 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
   };
 
   const choose = (row: Row, target: Target) => {
+    // A filter, and a row that asks for more, change the list and leave it open.
+    if (row.kind === "choice") model.addChip(row.chip);
+    else if (row.kind === "more") model.more(row.key);
+    else leave(row, target);
+  };
+  const leave = (row: Row, target: Target) => {
+    const page = pageOf(row);
     close();
     if (row.kind === "action") row.action.run();
-    else if (target === "new_tab") window.open(hrefOf(row), "_blank", "noopener");
+    else if (page === null) return;
+    else if (target === "new_tab") window.open(pagePath(slug, page), "_blank", "noopener");
     else {
-      void router.navigate({
-        to: "/w/$slug/p/$pageRef",
-        params: { slug, pageRef: pageRef(row.page) },
-      });
+      void router.navigate({ to: "/w/$slug/p/$pageRef", params: { slug, pageRef: pageRef(page) } });
     }
   };
   // The model says which row Enter opens, and when: an Enter may wait for its answer.
@@ -92,12 +100,20 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
   }, [open, model]);
 
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    // Backspace before the first letter takes the last filter back, as it would a letter.
+    if (event.key === "Backspace" && selectionStart === 0 && selectionEnd === 0) {
+      model.removeLastChip();
+      return;
+    }
     if (event.key.toLowerCase() !== "l" || !(event.metaKey || event.ctrlKey)) return;
     // Also without a row, so that the browser does not take the key for its address bar.
     event.preventDefault();
     const row = view.rows.find((one) => one.key === view.selected);
-    if (row?.kind === "page") void copyPageLink(slug, row.page);
+    const page = row === undefined ? null : pageOf(row);
+    if (page !== null) void copyPageLink(slug, page);
   };
+  const actions = readText(view.text).only === "actions";
 
   return (
     <Palette
@@ -106,21 +122,43 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
         if (!next) close();
       }}
       label="Find a page"
-      placeholder="Find a page, or type > for actions"
+      placeholder="Search, or type > for actions"
       text={view.text}
-      onTextChange={(text) => model.type(text)}
+      caret={view.caret}
+      onTextChange={(text, caret) => model.type(text, caret ?? text.length)}
       groups={groupsOf(view.rows)}
       rowKey={(row) => row.key}
-      rowHref={(row) => (row.kind === "page" ? hrefOf(row) : undefined)}
+      rowHref={hrefOf}
       renderRow={(row) => <RowView row={row} now={since} />}
       dimmed={view.dimmed}
+      rowDimmed={(row) => row.kind === "text" && row.stale}
+      onComposing={(now) => model.composing(now)}
+      // Escape takes back one thing at a time: the filter that is being typed, then the text,
+      // which the palette empties itself, then the filters, and only then does it close.
+      onEscape={() => {
+        if (model.cancelFilter()) return true;
+        if (view.text !== "" || view.chips.length === 0) return false;
+        model.removeChip(null);
+        return true;
+      }}
+      below={
+        actions ? null : (
+          <FilterBar
+            chips={view.chips}
+            here={here}
+            onAdd={(chip) => model.addChip(chip)}
+            onRemove={(chipKey) => model.removeChip(chipKey)}
+            onStart={(kind) => model.startFilter(kind)}
+          />
+        )
+      }
       selected={view.selected}
       onSelect={(row) => model.select(row.key)}
       onMove={(by) => model.move(by)}
       onEnter={(target) => model.enter(target)}
       onChoose={(row) => choose(row, "here")}
       onKey={key}
-      note={view.note === null ? null : notes[view.note](readText(view.text).words)}
+      note={notesFor({ view, onDropFilters: () => model.removeChip(null) })}
       announcement={view.announcement}
       footer={<Footer rows={view.dimmed ? [] : view.rows} />}
     />

@@ -7,7 +7,18 @@ import { testId } from "@/test/ids";
 import { renderApp } from "@/test/render-app";
 
 import { aToken, queryToast } from "../test-data";
-import { backup, openForm, path, row, secret, serve, unused, W } from "./tokens-setup";
+import {
+  backup,
+  chooseWhere,
+  EVERYWHERE,
+  openForm,
+  path,
+  row,
+  secret,
+  serve,
+  unused,
+  W,
+} from "./tokens-setup";
 
 describe("what an AI assistant may do with a new token", () => {
   const box = { name: "AI assistants may write through Zettel's built-in connection" };
@@ -17,8 +28,13 @@ describe("what an AI assistant may do with a new token", () => {
     await user.type(within(form).getByLabelText("Name"), "Claude Code on the laptop");
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: scope }));
+    // The box is about a token for the whole workspace.
+    if (fitsInSpace(scope)) await chooseWhere(user, form, EVERYWHERE);
     return form;
   }
+
+  /** A token that shares or administers is for the whole workspace without being asked. */
+  const fitsInSpace = (scope: string) => scope === "Read only" || scope === "Read and write";
 
   const sent = (api: ReturnType<typeof serve>["api"]) => api.calls(`POST ${W}/tokens`)[0]?.body;
   const made = { [`POST ${W}/tokens`]: () => ({ token: backup, secret }) };
@@ -49,8 +65,9 @@ describe("what an AI assistant may do with a new token", () => {
     expect(within(form).getAllByRole("note")).toHaveLength(1);
 
     await user.click(within(form).getByRole("checkbox", box));
+    // Word for word as the documentation has it, with what else this scope can do.
     expect(within(form).getAllByRole("note")[1]).toHaveTextContent(
-      "An AI assistant with this token can copy anything you can read into any page you can write, also one that guests read, replace or remove what is written on pages and move pages or put them in the trash. A page it reads can talk it into that. Leave this off unless you need it.",
+      "An AI client with this token can copy anything you can read into any page you can write, also one that guests read. It can also replace or remove what is written on pages and move pages or put them in the trash. A page it reads can talk it into that. Choose one space unless you need this.",
     );
   });
 
@@ -70,7 +87,7 @@ describe("what an AI assistant may do with a new token", () => {
   it.each([
     [
       "Read, write, share and delete",
-      "move pages or put them in the trash, share pages and spaces with other people and delete pages and spaces for good.",
+      "It can also replace or remove what is written on pages, move pages or put them in the trash, share pages and spaces with other people and delete pages and spaces for good.",
     ],
     [
       "Everything, and administer",
@@ -86,6 +103,9 @@ describe("what an AI assistant may do with a new token", () => {
     const warning = within(form).getAllByRole("note")[1];
     expect(warning).toHaveTextContent(harm);
     expect(warning).toHaveTextContent("copy anything you can read into any page you can write");
+    expect(warning).toHaveTextContent(
+      "Choose “Read and write” and one space unless you need this.",
+    );
     // No token can do this, so nothing says it can.
     expect(warning).not.toHaveTextContent(/add or remove members/);
   });
@@ -118,6 +138,7 @@ describe("what an AI assistant may do with a new token", () => {
     await user.click(within(form).getByRole("checkbox", box));
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read only" }));
+    expect(within(form).queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
     await screen.findByRole("dialog", { name: "Copy your new token" });
@@ -147,17 +168,19 @@ describe("what an AI assistant may do with a new token", () => {
     expect(within(form).getByLabelText("Name")).toBeValid();
   });
 
-  // Nobody can choose a space yet, so "not found" is not about one.
-  it("does not blame a space for a refusal while no space can be chosen", async () => {
+  it("says that the space was closed to the person meanwhile, and to choose another place", async () => {
     const user = userEvent.setup();
     serve("member", { [`POST ${W}/tokens`]: () => apiFailure("not_found") });
     renderApp(path);
 
-    const form = await fill(user, "Read and write");
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Name"), "Importer");
+    await chooseWhere(user, form, /^Recipes/);
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
-    expect(await within(form).findByRole("alert")).toHaveTextContent("Mocked not_found");
-    expect(form).not.toHaveTextContent("space");
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "This space is gone, or you can no longer open it. Choose another place for the token.",
+    );
     expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
   });
 });
@@ -186,8 +209,10 @@ describe("where a token may go", () => {
     expect(consented).toHaveTextContent("Built-in AI connection: may write");
     expect(within(consented).getByText("AI may write")).toBeInTheDocument();
 
+    // By the name of its space, which is one the person can open.
     const confined = await row("Space bot");
-    expect(confined).toHaveTextContent("One space");
+    expect(confined).toHaveTextContent("Recipes");
+    expect(confined).toHaveTextContent("This space only");
     expect(confined).not.toHaveTextContent("AI");
   });
 });

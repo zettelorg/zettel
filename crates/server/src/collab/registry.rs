@@ -10,7 +10,7 @@ use zettel_collab::{CloseReason, Generation, PeerId, StateVector};
 use zettel_db::body::BodyRef;
 
 use super::Rooms;
-use super::budgets::SOCKETS_ON_PAGE;
+use super::budgets::{Budgets, SOCKETS_ON_PAGE};
 use super::course::Phase;
 use super::room::{self, ToRoom};
 use super::saver::RoomId;
@@ -192,6 +192,10 @@ pub(super) struct Seat {
 impl Seat {
     pub(super) fn bytes(&self) -> usize {
         self.handle.bytes()
+    }
+
+    pub(super) fn budgets(&self) -> &Budgets {
+        &self.rooms.budgets
     }
 
     /// Waits until the page is loaded, and says which of its documents it is.

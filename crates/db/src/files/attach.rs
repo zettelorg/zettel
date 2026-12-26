@@ -2,7 +2,7 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, AccessListId, CopiedFile, FileId, PageId};
+use zettel_api::{AccessLevel, AccessListId, CopiedFile, FileId, Made, PageId};
 
 use super::check_page;
 use super::read::FileRow;
@@ -106,6 +106,10 @@ impl Db {
         .await?;
         tx.tell_files(from.page_id(), to.page_id(), copies.len())
             .await?;
+        tx.tell_made(Made::Files {
+            page_id: to.page_id(),
+            copied: u32::try_from(copies.len()).unwrap_or(u32::MAX),
+        });
         let copied = copies.into_iter().zip(sources).map(|(copy, source)| {
             let from = FileId(source.file.id);
             let id = copy.0;

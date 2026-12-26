@@ -34,7 +34,7 @@ impl Db {
         by: ResetIssuer<'_>,
         token: &SecretHash<ResetToken>,
     ) -> Result<Timestamp, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(by).await?;
         let (user, actor) = lock_account(tx.conn(), by).await?;
         let expires_at: OffsetDateTime = sqlx::query_scalar(
             "INSERT INTO password_resets (token_sha256, user_id, created_by, expires_at)

@@ -2,9 +2,9 @@ import { Extension } from "@tiptap/core";
 import { type Command, TextSelection } from "@tiptap/pm/state";
 
 /**
- * Mod-A marks the text of the block with the caret first, and of the cell in a table: the next
- * letter then replaces a line, not the page. With all of that text marked already, and in a block
- * without any, the key is left to those who mark the whole page.
+ * Mod-A marks the text of the block with the caret first: a line, the code of a code block, the cell
+ * in a table. The next letter then replaces that, not the page. With all of that text marked
+ * already, and in a block without any, the key is left to those who mark the whole page.
  */
 export const selectOwnText: Command = (state, dispatch) => {
   const { selection } = state;

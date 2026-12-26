@@ -8,7 +8,7 @@ use zettel_api::{
 use zettel_db::PageIds;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
-use crate::support::{refused_as, scope, world};
+use crate::support::{copy_pages, refused_as, scope, world};
 
 fn ids(ids: &[PageId]) -> Result<PageIds> {
     Ok(PageIds::try_from(ids.to_vec())?)
@@ -161,7 +161,7 @@ async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> 
     }
     // They lead to one page, so a copy does not have them.
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let copy = db.duplicate_page(&member, page, SubpageCopy::None).await?;
+    let copy = copy_pages(&db, &member, page, SubpageCopy::None).await?;
     assert_eq!(names(&copy.page.node), [""; 0]);
     test_db.close().await
 }

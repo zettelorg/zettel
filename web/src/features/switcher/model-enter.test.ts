@@ -208,7 +208,7 @@ describe("what a screen reader is told while the titles are still read", () => {
     model.type("bud");
     answer("bud");
     pass(ANNOUNCE_MS);
-    expect(model.view().announcement).toBe("Nothing found");
+    expect(model.view().announcement).toBe("Nothing found for “bud”.");
     answer("bud", budget);
     expect(model.view().announcement).toBe("1 page");
   });

@@ -4,6 +4,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { Invite, NewInvite } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { inviteId, useRemake } from "@/features/changes";
 
 import { useChange } from "../shared/change";
 import { refusals } from "../shared/refusals";
@@ -33,18 +34,28 @@ export function useCreateInvite(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
   const whileHere = useWhileHere();
-  return useChange({
+  const remake = useRemake({
+    idOf: inviteId,
+    takeBack: (invite_id) =>
+      request("DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", {
+        path: { workspace_id: id, invite_id },
+      }),
+  });
+  const change = useChange({
     send: async (invite: NewInvite) => {
-      const { link } = await request("POST /api/workspaces/{workspace_id}/invites", {
-        path: { workspace_id: id },
-        body: invite,
-      });
+      const { link } = await remake.instead(() =>
+        request("POST /api/workspaces/{workspace_id}/invites", {
+          path: { workspace_id: id },
+          body: invite,
+        }),
+      );
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     notDone: () => "The invite was not made.",
     known: () => whileHere(),
     settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
+  return { ...change, remakes: remake.needed };
 }
 
 const gone = "This invite is gone: someone has revoked it in the meantime.";

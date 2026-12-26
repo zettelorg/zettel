@@ -1,10 +1,23 @@
-import type { Editor } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
-
 import { type BlockPart, type Portals, ReactBlockView } from "../blocks/portals";
-import type { BlockViewProps } from "../blocks/view";
+import { type BlockViewProps, control } from "../blocks/view";
 import type { MakeBlockView } from "../blocks/views";
+import { canEdit } from "../steps";
+import { focusCode, selectAllCode } from "./caret";
 import { CodeHead } from "./CodeHead";
+
+/** How far an arrow key scrolls code from the stop in front of it. */
+const SCROLL_STEP = 40;
+
+/** The keys that scroll code sideways from that stop, and how many steps each of them goes. */
+const SCROLLS: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  Home: -Infinity,
+  End: Infinity,
+};
+
+const SCROLLED = "Code. The arrow keys scroll it.";
+const ENTERED = "Code. The arrow keys scroll it, and Enter puts the caret in it.";
 
 /**
  * A block of code: a head with its language, and the code itself, which never wraps and always
@@ -22,29 +35,46 @@ class CodeBlockView extends ReactBlockView {
     this.contentDOM = document.createElement("code");
     // Spelling marks under code are noise.
     this.contentDOM.spellcheck = false;
-    pre.append(this.contentDOM);
+    pre.append(this.wayIn(pre), this.contentDOM);
     frame.append(this.mount, pre);
     this.dom.append(frame);
   }
-}
 
-/** Selects all the code of the block at that place, with the focus in the text. */
-function selectAll(editor: Editor, getPos: () => number | undefined): void {
-  const pos = getPos();
-  const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
-  if (pos === undefined || !node) return;
-  const { state, view } = editor;
-  const all = TextSelection.create(state.doc, pos + 1, pos + 1 + node.content.size);
-  view.dispatch(state.tr.setSelection(all));
-  view.focus();
+  /**
+   * Long lines scroll sideways, and what scrolls has to be reached by the Tab key. The code itself
+   * cannot be the stop: a click on it would give the focus to that stop and not to the text, which
+   * then would not know it is typed in. So a stop of its own stands in front of the code. From it
+   * the arrow keys scroll the code, and Enter goes into the code where that can be changed. It keeps
+   * the focus until then, so that Shift and Tab go on to the head of the block.
+   */
+  private wayIn(pre: HTMLElement): HTMLElement {
+    const stop = control("button", "blk-code-keys");
+    stop.tabIndex = 0;
+    const name = () => stop.setAttribute("aria-label", canEdit(this.editor) ? ENTERED : SCROLLED);
+    name();
+    // A page says that it may no longer be changed without telling its blocks.
+    stop.addEventListener("focus", name);
+    stop.addEventListener("click", () => {
+      if (canEdit(this.editor)) focusCode(this.editor, this.getPos);
+    });
+    stop.addEventListener("keydown", (event) => {
+      const steps = SCROLLS[event.key];
+      if (steps === undefined) return;
+      event.preventDefault();
+      const wanted = pre.scrollLeft + steps * SCROLL_STEP;
+      pre.scrollLeft = Math.max(0, Math.min(wanted, pre.scrollWidth));
+    });
+    return stop;
+  }
 }
 
 /** Makes the element of a code block, whose head is drawn with the editor's other React parts. */
 export const codeBlockView =
   (portals: Portals): MakeBlockView =>
   (props) => {
-    const onSelect = () => selectAll(props.editor, props.getPos);
+    const onSelect = () => selectAllCode(props.editor, props.getPos);
+    const onCode = () => focusCode(props.editor, props.getPos);
     return new CodeBlockView(props, portals, (part) => (
-      <CodeHead {...part} editor={props.editor} onSelect={onSelect} />
+      <CodeHead {...part} editor={props.editor} onSelect={onSelect} onCode={onCode} />
     ));
   };

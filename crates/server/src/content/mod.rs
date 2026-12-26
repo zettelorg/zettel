@@ -2,13 +2,20 @@
 
 mod backlinks;
 mod blocks;
+mod copies;
 mod markdown;
+mod names;
 mod recovery;
+mod refused;
+mod stored;
+mod writing;
 
 use axum::extract::DefaultBodyLimit;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::WIRE_LIMITS;
+
+pub(crate) use copies::duplicate;
 
 use crate::AppState;
 

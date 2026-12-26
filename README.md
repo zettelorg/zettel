@@ -73,6 +73,9 @@ counts as unset.
 | `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
 | `RUST_LOG`               | `info`                      | log filter                                            |
 
+The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
+with PgBouncer's `pool_mode = transaction` it does not start.
+
 **AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does

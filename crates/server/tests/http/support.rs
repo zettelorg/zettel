@@ -3,16 +3,22 @@
 //! Helpers return `anyhow::Result`: clippy's test allowances cover `#[test]` bodies, not what they
 //! call.
 
+use std::sync::Arc;
+
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
+use tokio::runtime::Handle;
+use tokio::task::spawn_blocking;
 use tower::ServiceExt as _;
-use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
+use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
-use zettel_server::{AppState, Config};
+use zettel_server::collab::WriterDb;
+use zettel_server::{AppState, Collab, Config, Cpu};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -21,10 +27,20 @@ use crate::described;
 /// Which site the page belongs to that a request comes from. Browsers add it to every request.
 pub(crate) const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 
+pub(crate) const CHANGE_KEY: HeaderName = HeaderName::from_static("change-key");
+
 /// The application, served to one test.
 #[derive(Debug, Clone)]
 pub(crate) struct App {
     router: Router,
+    /// What keeps the right to write the text of pages, for as long as the application is there.
+    rooms: Option<Arc<Rooms>>,
+}
+
+#[derive(Debug)]
+struct Rooms {
+    state: AppState,
+    _lock: ServerLock,
 }
 
 impl App {
@@ -40,6 +56,39 @@ impl App {
     pub(crate) fn with_state(state: AppState) -> Self {
         Self {
             router: zettel_server::router(state),
+            rooms: None,
+        }
+    }
+
+    /// One on which pages can be opened and their text changed, as on the real server. It takes that right
+    /// from whoever has had it on this database, so there is one of them at a time.
+    pub(crate) async fn with_rooms(db: &TestDb) -> Result<Self> {
+        // On a thread of its own: the compiler cannot tell that this may go from one thread to another, as a
+        // test that goes through several worlds at once would need.
+        let (url, runtime) = (db.url(), Handle::current());
+        let started = spawn_blocking(move || runtime.block_on(zettel_db::body::start(&url)));
+        let Started { db, lock, writer } = started.await??;
+        let collab = Collab::new(WriterDb::new(db.clone(), writer), Cpu::default());
+        let state = AppState::new(db, Config::for_tests()).with_collab(collab);
+        let app = Self::with_state(state.clone());
+        let rooms = Rooms { state, _lock: lock };
+        Ok(Self {
+            rooms: Some(Arc::new(rooms)),
+            ..app
+        })
+    }
+
+    /// What the server has, for one with rooms.
+    pub(crate) fn state(&self) -> Result<&AppState> {
+        let rooms = self.rooms.as_ref().context("it has no rooms")?;
+        Ok(&rooms.state)
+    }
+
+    /// Saves everything and gives the connections back. Only one with rooms does something by itself.
+    pub(crate) async fn stop(self) {
+        if let Some(rooms) = &self.rooms {
+            rooms.state.collab().stop().await;
+            rooms.state.db().close().await;
         }
     }
 
@@ -61,6 +110,7 @@ impl App {
         let app = Self::with_state(AppState::new(db, Config::for_tests()));
         Self {
             router: app.router.layer(Extension(Channel::Mcp)),
+            ..app
         }
     }
 
@@ -115,6 +165,11 @@ impl Call {
     /// Signs the request in as `actor`, with the cookie for plain HTTP.
     pub(crate) fn cookie(self, actor: &Actor) -> Self {
         self.header(header::COOKIE, actor.cookie())
+    }
+
+    /// Names the change that is asked for.
+    pub(crate) fn key(self, key: ChangeKey) -> Self {
+        self.header(CHANGE_KEY, key.0.to_string())
     }
 
     /// Sends `body` as JSON, whether it is or not.

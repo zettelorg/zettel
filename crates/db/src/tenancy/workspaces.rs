@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
+    ApiErrorCode, Made, NewWorkspace, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
 };
 
 use crate::approval::Named;
@@ -54,20 +54,23 @@ impl Db {
         new: &NewWorkspace,
     ) -> Result<WorkspaceSummary, DbError> {
         let owner = admin.user_id();
-        let mut tx = self.write().await?;
+        let mut tx = self.write(admin).await?;
         // Waits for whoever changes admins, and not for others who make a workspace.
         sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
             .execute(tx.conn())
             .await?;
         still_admin(tx.conn(), admin).await?;
         let tx = tx.new_workspace(&new.name, &new.slug, owner).await?;
-        let tx = tx.join(owner, WorkspaceRole::Owner).await?;
+        let mut tx = tx.join(owner, WorkspaceRole::Owner).await?;
         let created = WorkspaceSummary {
             id: tx.scope().workspace_id(),
             name: new.name.clone(),
             slug: new.slug.clone(),
             role: tx.scope().shown_role(),
         };
+        tx.tell_made(Made::Workspace {
+            workspace_id: created.id,
+        });
         tx.commit().await?;
         Ok(created)
     }
@@ -108,7 +111,7 @@ impl Db {
             let name = decode(name.fetch_one(tx.conn()).await?)?;
             tx.tell_name(Named::Workspace(name)).await?;
         }
-        tx.tell_made(scope.workspace_id().0);
+        tx.tell_subject(scope.workspace_id().0);
         let slug: String =
             sqlx::query_scalar("UPDATE workspaces SET name = $2 WHERE id = $1 RETURNING slug")
                 .bind(scope.workspace_id().0)

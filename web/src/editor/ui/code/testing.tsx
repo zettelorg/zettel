@@ -8,6 +8,7 @@ import { BlockPortals, createPortals } from "../blocks/portals";
 import { BlockViews } from "../blocks/views";
 import { Layer } from "../layer";
 import { type OpenPage, pageFrom } from "../testing";
+import { SelectText } from "../text/selectText";
 import { codeBlockView } from "./CodeBlockView";
 import { CodeHighlight, type CodeHighlightOptions } from "./highlight";
 import { CodeKeys } from "./keys";
@@ -48,6 +49,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
       BlockViews.configure({ more: { codeBlock: codeBlockView(portals) } }),
       load ? CodeHighlight.configure({ load }) : CodeHighlight,
       CodeKeys,
+      SelectText,
       Layer.configure({
         parts: [{ name: "blocks", Part: () => <BlockPortals portals={portals} /> }],
       }),

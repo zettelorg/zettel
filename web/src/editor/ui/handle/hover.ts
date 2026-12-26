@@ -6,16 +6,14 @@ import { BlockSelection } from "../select/blockSelection";
 import { blockWithId, canEdit, idAt } from "../steps";
 import { type Drags, isBlockDrag, watchDrags } from "./drag";
 import { blockIndexOf, type HandleState } from "./held";
-
-/** How far beside the text the pointer still means the block on its line. */
-const REACH = 72;
+import { isBeside } from "./place";
 
 const HANDLE = "[data-block-handle]";
 
 /** The block on the line of the pointer: the margin beside a block belongs to it. */
 function blockUnder(editor: Editor, { clientX, clientY }: MouseEvent): string | null {
+  if (!isBeside(editor, clientX)) return null;
   const box = editor.view.dom.getBoundingClientRect();
-  if (clientX < box.left - REACH || clientX > box.right + REACH) return null;
   const inside = Math.min(Math.max(clientX, box.left + 2), box.right - 2);
   const index = blockIndexOf(editor, document.elementFromPoint(inside, clientY));
   return index === null ? null : idAt(editor, index);

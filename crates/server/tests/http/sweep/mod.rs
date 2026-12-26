@@ -23,7 +23,9 @@ mod cases_tenancy;
 mod confined;
 mod effects;
 mod levels;
+mod once;
 mod promise;
+mod rooms;
 mod tools;
 mod world;
 
@@ -86,7 +88,7 @@ impl<'a> Sweep<'a> {
             promise,
             is_built: is_built(case.op),
             world: World::create(&db).await?,
-            app: App::new(&db),
+            app: rooms::app_for(case.op, &db).await?,
             db,
         })
     }
@@ -443,7 +445,6 @@ impl Sweep<'_> {
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
     let areas = [
-        cases_bodies::NOT_BUILT,
         cases_files::NOT_BUILT,
         cases_imports::NOT_BUILT,
         cases_search::NOT_BUILT,
@@ -467,6 +468,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         let mut found = vec![swept];
         if is_built(case.op) {
             found.push(levels::check(case, promise).await);
+            found.push(once::check(case, promise).await);
         }
         if promise.in_space() {
             found.push(confined::check(case, promise).await);

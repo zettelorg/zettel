@@ -7,18 +7,22 @@ import type {
   ApiTokenId,
   AuditEntryId,
   BlockId,
+  ChangeKey,
   ConnectionId,
+  Day,
   EditRefusal,
   FileId,
   GroupId,
   ImportId,
   InviteId,
   InviteToken,
+  Made,
   PageId,
   PageNode,
   PageServerMessage,
   Position,
   ResetToken,
+  SearchCursor,
   SessionId,
   SetupToken,
   SpaceId,
@@ -79,15 +83,30 @@ export function parseId<Brand extends keyof WireIds>(
 }
 
 /**
+ * A new name for a change: a random UUID. Made of random bytes, because `crypto.randomUUID` is only
+ * there on a page that came over HTTPS, and a server at home is often reached without.
+ */
+export function newChangeKey(): ChangeKey {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // The bits that say which kind of UUID it is: version 4, variant 1.
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") as ChangeKey;
+}
+
+/**
  * Other branded text that does not come in a response: what a person brings along, in a link or by
  * typing it, the names that a document gives its blocks and comments, and a position as a test or a saved
  * answer holds it. The server makes every position; nothing here can make a new one.
  */
 interface WireTexts {
   BlockId: BlockId;
+  Day: Day;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
+  SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   ThreadId: ThreadId;
   TrashCursor: TrashCursor;
@@ -100,9 +119,13 @@ const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
 
 const shapes = {
   BlockId: nameInDocument,
+  // The form alone: whether the month has that day is for whoever read it from somebody's typing.
+  Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
+  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   ThreadId: nameInDocument,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
@@ -168,6 +191,37 @@ function object(text: string): object | null {
 }
 
 const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
+
+/** Everything a change can make, with the field that names it. */
+const idOfMade = {
+  page: "page_id",
+  copy: "page_id",
+  space: "space_id",
+  group: "group_id",
+  workspace: "workspace_id",
+  file: "file_id",
+  files: "page_id",
+  tag: "tag_id",
+  invite: "invite_id",
+  token: "token_id",
+} as const satisfies Record<Made["kind"], string>;
+
+/** Those that come with a number. */
+const countOfMade = new Map([
+  ["copy", "skipped_restricted"],
+  ["files", "copied"],
+]);
+
+/** What an error says that a change has made, or `null` when it is nothing this build knows. */
+export function madeBy(value: unknown): Made | null {
+  if (typeof value !== "object" || value === null || !("kind" in value)) return null;
+  const { kind } = value;
+  if (typeof kind !== "string" || !Object.hasOwn(idOfMade, kind)) return null;
+  const ids = new Map<string, unknown>(Object.entries(value));
+  const count = countOfMade.get(kind);
+  const hasAll = count === undefined || typeof ids.get(count) === "number";
+  return hasAll && isId(ids.get(idOfMade[kind as Made["kind"]])) ? (value as Made) : null;
+}
 
 /**
  * Reads one frame of the workspace socket, or `null` when it is not an event this build knows, as

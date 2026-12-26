@@ -1,9 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AllSelection } from "@tiptap/pm/state";
 import { describe, expect, it, vi } from "vitest";
 
-import { caret, caretAt, press, shown, typeText, type OpenPage } from "../testing";
+import { caretAt, press, shown, typeText, type OpenPage } from "../testing";
 import { LANGUAGES, languageOf } from "./languages";
 import { closeCodePagesAfterEach, openCodePage, openCodePair } from "./testing";
 import { tokenize } from "./tokenizer";
@@ -211,6 +210,50 @@ describe("the head of a code block", () => {
     expect(within(code(page)).getByRole("button", { name: "Copy code" })).toBeEnabled();
   });
 
+  /** Types as a keyboard does: into the text when the focus is there, else into whatever has it. */
+  async function keys(page: OpenPage, text: string): Promise<void> {
+    if (page.editor.view.hasFocus()) typeText(page, text);
+    else await userEvent.keyboard(text);
+  }
+
+  it.each([
+    ["the mouse", async () => userEvent.click(await screen.findByRole("option", { name: "Go" }))],
+    ["the keyboard", () => userEvent.keyboard("go{Enter}")],
+  ])("gives the keyboard back to the code after a choice with %s", async (_, choose) => {
+    const page = openCodePage(["codeBlock:let x"]);
+    caretAt(page, [0, 3]);
+    await userEvent.click(within(code(page)).getByRole("combobox", { name: "Language" }));
+    await choose();
+    expect(page.editor.state.doc.firstChild?.attrs["language"]).toBe("go");
+    // The list has closed by the next frame, sooner than anybody types.
+    await waitFor(() => expect(page.editor.view.hasFocus()).toBe(true));
+    await keys(page, "print(1)");
+    // Written where the caret was, and no letter picked another language.
+    expect(shown(page)).toEqual(["codeBlock:letprint(1) x"]);
+    expect(page.editor.state.doc.firstChild?.attrs["language"]).toBe("go");
+    expect(page.editor.view.hasFocus()).toBe(true);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("gives the keyboard to its code after a choice, also when the caret was elsewhere or the choice the same", async () => {
+    const page = openCodePage(["above", "codeBlock:let x"]);
+    caretAt(page, [0, 2]);
+    const language = () => within(code(page)).getByRole("combobox", { name: "Language" });
+    await userEvent.click(language());
+    await userEvent.click(await screen.findByRole("option", { name: "Plain text" }));
+    await keys(page, ";");
+    expect(shown(page)).toEqual(["above", "codeBlock:let x;"]);
+    expect(page.editor.state.doc.child(1).attrs["language"]).toBeNull();
+    // A letter on the button itself is a choice of its own, and stays there for the next one. The
+    // button is reached a moment after the choice: until the next frame it hands the keyboard on.
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    act(() => language().focus());
+    await userEvent.keyboard("r");
+    expect(page.editor.state.doc.child(1).attrs["language"]).toMatch(/^r/);
+    expect(language()).toHaveFocus();
+    expect(shown(page)).toEqual(["above", "codeBlock:let x;"]);
+  });
+
   it("copies the code and says so", async () => {
     const user = userEvent.setup();
     const page = openCodePage(["codeBlock:let x = 1;"]);
@@ -237,56 +280,5 @@ describe("the head of a code block", () => {
     expect(head?.contentEditable).toBe("false");
     expect(code(page).querySelector<HTMLElement>(".blk-code")?.dir).toBe("ltr");
     expect(code(page).querySelector("pre > code")?.textContent).toBe("x");
-  });
-});
-
-describe("keys in code", () => {
-  it("Tab is a tab at the caret", () => {
-    const page = openCodePage(["codeBlock:ab"]);
-    caretAt(page, [0, 1]);
-    expect(press(page, "Tab")).toBe(true);
-    expect(shown(page)).toEqual(["codeBlock:a\tb"]);
-    expect(caret(page)).toEqual([0, 2]);
-  });
-
-  it("Tab and Shift-Tab move every selected line, and not one that is only touched", () => {
-    const page = openCodePage(["codeBlock:a\nb\nc"]);
-    caretAt(page, [0, 0], [0, 4]);
-    press(page, "Tab");
-    expect(shown(page)).toEqual(["codeBlock:\ta\n\tb\nc"]);
-    press(page, "Shift-Tab");
-    expect(shown(page)).toEqual(["codeBlock:a\nb\nc"]);
-  });
-
-  it("Shift-Tab takes a tab or up to four spaces from the line with the caret", () => {
-    const page = openCodePage(["codeBlock:      a\n\t\tb\nc"]);
-    caretAt(page, [0, 7]);
-    press(page, "Shift-Tab");
-    expect(shown(page)).toEqual(["codeBlock:  a\n\t\tb\nc"]);
-    press(page, "Shift-Tab");
-    caretAt(page, [0, 4]);
-    press(page, "Shift-Tab");
-    expect(shown(page)).toEqual(["codeBlock:a\n\tb\nc"]);
-    // With nothing to take away the key does nothing, and does not move the block either.
-    caretAt(page, [0, 5]);
-    expect(press(page, "Shift-Tab")).toBe(true);
-    expect(shown(page)).toEqual(["codeBlock:a\n\tb\nc"]);
-  });
-
-  it("Mod-A selects the code of the block, and leaves the page to the next Mod-A", () => {
-    const page = openCodePage(["a", "codeBlock:let x;"]);
-    caretAt(page, [1, 2]);
-    expect(press(page, "Mod-a")).toBe(true);
-    const { from, to } = page.editor.state.selection;
-    expect(page.editor.state.doc.textBetween(from, to)).toBe("let x;");
-    press(page, "Mod-a");
-    expect(page.editor.state.selection).toBeInstanceOf(AllSelection);
-  });
-
-  it("are the keys of any block outside code", () => {
-    const page = openCodePage(["a", "b"]);
-    caretAt(page, [1, 0]);
-    press(page, "Tab");
-    expect(shown(page)).toEqual(["a", ">b"]);
   });
 });

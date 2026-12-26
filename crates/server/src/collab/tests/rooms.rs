@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use futures_util::future::join_all;
+use tokio::time::timeout;
 use zettel_api::{PageServerMessage, UserId};
 use zettel_collab::frames::ClientFrame;
 use zettel_collab::{CloseReason, EditRefused, Generation, Have, OriginalUpdate, Plan, Policy};
@@ -121,10 +122,7 @@ async fn a_fault_in_a_room_ends_this_room_and_no_other() -> Result<()> {
     ana.write("saved").await?;
     ana.saved().await?;
     let plan = Plan::new(0, |_, _| panic!("a bug in a plan"));
-    let answer = rig
-        .collab
-        .edit(rig.bodies[0], UserId::generate(), plan)
-        .await;
+    let answer = rig.edit(rig.bodies[0], UserId::generate(), plan).await;
     let expected = EditRefused::Ended(CloseReason::Restarting);
     assert_eq!(answer, Err(expected));
     assert_eq!(ana.end().await?, CloseReason::Restarting);
@@ -132,6 +130,38 @@ async fn a_fault_in_a_room_ends_this_room_and_no_other() -> Result<()> {
     ben.saved().await?;
     let again = rig.open(0, 3).await?;
     assert_eq!(again.lines(), ["saved"]);
+    Ok(())
+}
+
+/// The room has a fault while its last save is on its way to the database. Whoever opened the page with what
+/// was there before that would type into a document that nobody has.
+#[tokio::test]
+async fn a_page_is_opened_again_only_when_its_last_save_has_ended() -> Result<()> {
+    for fate in [
+        Fate::Slow(Duration::from_secs(9)),
+        // Nobody hears of these any more, but they end.
+        Fate::Hangs,
+        Fate::Panics,
+    ] {
+        let rig = Rig::new(2).await?;
+        let mut ana = rig.open(0, 1).await?;
+        rig.store.decide(move |_| fate);
+        ana.write("on its way").await?;
+        ana.listen(ms(50)).await?;
+        assert_eq!(rig.store.calls().len(), 1);
+        let plan = Plan::new(0, |_, _| panic!("a bug in a plan"));
+        let answer = rig.edit(rig.bodies[0], UserId::generate(), plan).await;
+        assert!(answer.is_err());
+        rig.store.decide(|_| Fate::Stored);
+        // Another page has nothing to do with it.
+        timeout(ms(500), rig.open(1, 2)).await??;
+        let again = timeout(Duration::from_secs(60), rig.open(0, 3)).await??;
+        let is_stored = matches!(fate, Fate::Slow(_));
+        let expected: &[&str] = if is_stored { &["on its way"] } else { &[] };
+        assert_eq!(again.lines(), expected, "{fate:?}");
+        // For the database of the next one.
+        tokio::time::resume();
+    }
     Ok(())
 }
 
@@ -202,7 +232,6 @@ async fn a_change_by_the_server_answers_when_it_is_stored() -> Result<()> {
     rig.store.decide(|_| Fate::Slow(ms(300)));
     let author = UserId::generate();
     let point = rig
-        .collab
         .edit(rig.bodies[0], author, insert("from outside"))
         .await;
     assert_eq!(point.unwrap(), point_of(&rig, 0).into());
@@ -214,7 +243,7 @@ async fn a_change_by_the_server_answers_when_it_is_stored() -> Result<()> {
 
     // Refused, and nobody has seen anything of it.
     let refused = half_a_change();
-    let answer = rig.collab.edit(rig.bodies[0], author, refused).await;
+    let answer = rig.edit(rig.bodies[0], author, refused).await;
     assert!(
         matches!(
             answer,
@@ -258,12 +287,7 @@ async fn a_page_that_has_to_be_read_again_waits_for_the_database() -> Result<()>
     rig.store.go_away(true);
     let refused = half_a_change();
     let author = UserId::generate();
-    assert!(
-        rig.collab
-            .edit(rig.bodies[0], author, refused)
-            .await
-            .is_err()
-    );
+    assert!(rig.edit(rig.bodies[0], author, refused).await.is_err());
     ana.write("while it is away").await?;
     ana.listen(Duration::from_secs(60)).await?;
     assert_eq!((ana.browser.unsettled(), ana.closed), (1, None));

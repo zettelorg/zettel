@@ -68,7 +68,7 @@ class FakeWorker implements IndexPort<PageId> {
     const wanted = text.toLowerCase();
     return [...this.#titles].flatMap(([id, title]) => {
       const at = title.toLowerCase().indexOf(wanted);
-      return at === -1 ? [] : [{ id, marks: [at, at + wanted.length] }];
+      return at === -1 ? [] : [{ id, name: null, marks: [at, at + wanted.length] }];
     });
   }
 

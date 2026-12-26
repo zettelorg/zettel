@@ -9,7 +9,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const s = testId("SpaceId", 3);
   const t = testId("TagId", 4);
   const i = testId("ImportId", 5);
-  const { workspace, spaceAccess, ...inWorkspaces } = keys;
+  const { workspace, spaceAccess, spaceAudience, ...inWorkspaces } = keys;
   const { page, access, pageInvites, pageFiles, backlinks, recovery, ...rest } = inWorkspaces;
   const { session, devices, adminUsers, adminAudit, adminSso, invitePreview, ...others } = rest;
   const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
@@ -17,6 +17,7 @@ it("puts every key of a workspace below that workspace's own", () => {
   const below = [
     ...Object.values(ofWorkspace).map((key) => key(w)),
     spaceAccess(w, s),
+    spaceAudience(w, s),
     ...[page, access, pageInvites, pageFiles, backlinks, recovery, pageTags].map((key) =>
       key(w, p),
     ),

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { claim, newPerson, signIn } from "./support/app.ts";
 import { heading, makePage, ownSpace, row, titleField, tree } from "./support/pages.ts";
+import { answer, line } from "./support/search.ts";
 import { comeToRest } from "./support/rest.ts";
 
 /**
@@ -19,7 +20,9 @@ function writes(page: Page): string[] {
   const sent: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/") && request.method() !== "GET") {
+    // A search is asked with a POST, and changes nothing.
+    const changes = request.method() !== "GET" && !pathname.endsWith("/search");
+    if (pathname.startsWith("/api/") && changes) {
       sent.push(`${request.method()} ${pathname}`);
     }
   });
@@ -86,9 +89,18 @@ test("the selected row is in sight wherever the arrow keys take it", async ({ pa
 
   await openSwitcher(page);
   await page.keyboard.type("shelf");
-  await expect(
-    page.getByRole("group", { name: "Pages" }).getByRole("option").nth(15),
-  ).toBeVisible();
+  // The first five, and a row that asks for the rest: down to it, and Enter.
+  const pages = page.getByRole("group", { name: "Pages" }).getByRole("option");
+  await expect(pages).toHaveCount(6);
+  for (let step = 1; step <= 5; step += 1) await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^All \d+ pages/);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => pages.count()).toBeGreaterThanOrEqual(20);
+  // The first of those that were not shown is selected, where the row that asked for them was.
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^Shel/);
+  await expect(pages.nth(5)).toHaveAttribute("aria-selected", "true");
+  expect(await page.evaluate(selectedRowIsInSight), "after asking for all").toBe("in sight");
+  for (let step = 1; step <= 5; step += 1) await page.keyboard.press("ArrowUp");
   for (let step = 1; step <= 15; step += 1) {
     await page.keyboard.press("ArrowDown");
     expect(await page.evaluate(selectedRowIsInSight), `${step} down`).toBe("in sight");
@@ -102,7 +114,7 @@ test("the selected row is in sight wherever the arrow keys take it", async ({ pa
   expect(await page.evaluate(selectedRowIsInSight), "a page up").toBe("in sight");
 });
 
-test("the focus stays in its box, and Tab finds only the box and the close button", async ({
+test("the focus stays in its box, and Tab goes around its box, its close button and its filters", async ({
   page,
 }) => {
   await signIn(page, ana);
@@ -119,10 +131,18 @@ test("the focus stays in its box, and Tab finds only the box and the close butto
 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
+  // Then the filters, one by one, and from the last of them back to the box.
+  const filters = page.getByRole("group", { name: "Filters" }).getByRole("button");
+  const count = await filters.count();
+  expect(count).toBeGreaterThan(0);
+  for (let at = 0; at < count; at += 1) {
+    await page.keyboard.press("Tab");
+    await expect(filters.nth(at)).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
+  await expect(filters.nth(count - 1)).toBeFocused();
 });
 
 test("put away, it gives the focus back: to a title, a heading, and the tree", async ({ page }) => {
@@ -214,6 +234,8 @@ test("a new page is offered where she is, and made by an arrow key and Enter, no
   await expect(tree(page)).toBeVisible();
   await row(page, "Apple pie").click();
   await expect(heading(page, "Apple pie")).toBeFocused();
+  // The server finds nothing in the text of pages either.
+  await answer(page, () => []);
   const sent = writes(page);
   await page.waitForLoadState("networkidle");
   sent.length = 0;
@@ -235,7 +257,7 @@ test("a new page is offered where she is, and made by an arrow key and Enter, no
 
   await page.keyboard.press("Control+a");
   await page.keyboard.type("tile samplez");
-  await expect(page.getByText("Nothing found for “tile samplez”.")).toBeVisible();
+  await expect(line(page, "Nothing found for “tile samplez”.")).toBeVisible();
   // The row says where: inside the page she is on first, then where she keeps her own.
   await expect(offers(page)).toHaveText([
     "New page “tile samplez” in “Apple pie”",
@@ -260,6 +282,8 @@ test("on a phone, Close is large enough for a finger", async ({ browser }) => {
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
+    // As every other test here: nothing is measured half way through a transition.
+    reducedMotion: "reduce",
   });
   await signIn(phone, ana);
   await phone.getByRole("button", { name: "Search" }).tap();

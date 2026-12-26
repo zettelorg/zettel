@@ -28,12 +28,17 @@ export function writeStored(name: string, value: string | null, area: Area = "lo
   }, undefined);
 }
 
-/** Forgets everything under the prefix, in `sessionStorage` too. */
-export function eraseStored(): void {
+/**
+ * Forgets everything under the prefix, in `sessionStorage` too. The value named `kept` is never
+ * touched, not even for a moment: another tab may be writing or reading it.
+ */
+export function eraseStored(kept?: string): void {
   for (const area of ["localStorage", "sessionStorage"] as const) {
     attempt(() => {
       const names = Object.keys(window[area]).filter((name) => name.startsWith(prefix));
-      for (const name of names) window[area].removeItem(name);
+      for (const name of names) {
+        if (kept === undefined || name !== prefix + kept) window[area].removeItem(name);
+      }
     }, undefined);
   }
 }

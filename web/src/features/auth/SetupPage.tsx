@@ -7,7 +7,7 @@ import { FormError, TextField } from "@/ui";
 import { AuthPage } from "@/lib/auth-page";
 
 import { AccountFields } from "./AccountFields";
-import { CodeLine, HowToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
+import { ActionLink, CodeLine, HowToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
 import { linkKey, type LinkToken } from "./fragment-token";
 import { suggestSlug } from "./slug";
 import { setupLink, useSetup } from "./use-setup";
@@ -125,10 +125,26 @@ function AlreadySetUp() {
   );
 }
 
+/** It is set up by this very person, and this browser could not be signed in. */
+const ready = (
+  <AuthPage
+    title="Zettel is set up"
+    lead={
+      <p>
+        Your account and your workspace are there. Signing you in did not work this time, so sign in
+        with the address and password you just chose.
+      </p>
+    }
+  >
+    <ActionLink to="/login">Sign in</ActionLink>
+  </AuthPage>
+);
+
 function Setup({ link }: { link: LinkToken<SetupToken> }) {
   const session = useSession();
   const setup = useSetup(link.status === "present" ? link.token : null);
 
+  if (setup.failure === "already_done") return ready;
   // While the new account is on its way into the app, the form stays, busy.
   if (session.state !== "setup_required" && !setup.pending) {
     return <AlreadySetUp />;

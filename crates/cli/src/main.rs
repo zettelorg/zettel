@@ -11,6 +11,7 @@ mod by_hand;
 mod client;
 mod credentials;
 mod document;
+mod done_before;
 mod exit;
 mod files;
 mod generated;

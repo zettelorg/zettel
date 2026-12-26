@@ -2,16 +2,11 @@ import { useState, type SyntheticEvent } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { useMe } from "@/app/session";
-import { problemIn, refusals, Section } from "@/features/settings";
+import { problemIn, Section } from "@/features/settings";
 import { newPasswordProblem, newPasswordRule } from "@/lib/new-password";
 import { Button, FormError, PasswordField } from "@/ui";
 
-import { useChangePassword } from "./use-security";
-
-const known = refusals([
-  "invalid_credentials",
-  "That is not your current password. Check it and try again.",
-]);
+import { passwordRefusals, useChangePassword } from "./use-security";
 
 /** The current password and a new one. Changing it signs every other device out. */
 export function PasswordSection() {
@@ -25,7 +20,7 @@ export function PasswordSection() {
     change.error,
     // A wrong password is about the first field, whether or not the server names it.
     { inputs: { current: "current", new: "new" }, about: { invalid_credentials: "current" } },
-    known,
+    passwordRefusals,
   );
 
   const submit = (event: SyntheticEvent) => {

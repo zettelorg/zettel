@@ -100,7 +100,20 @@ impl Assistant {
     ///
     /// Fails if the server does not want it.
     pub async fn through_ztl(shell: &Shell, speaks: Speaks) -> Result<Self> {
-        let mut bridge = shell.command(&["mcp"]);
+        Self::bridged(shell, &["mcp"], speaks).await
+    }
+
+    /// The same with one of several profiles of the shell, as each program has its own.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server does not want it.
+    pub async fn through_ztl_as(shell: &Shell, profile: &str, speaks: Speaks) -> Result<Self> {
+        Self::bridged(shell, &["mcp", "--profile", profile], speaks).await
+    }
+
+    async fn bridged(shell: &Shell, words: &[&str], speaks: Speaks) -> Result<Self> {
+        let mut bridge = shell.command(words);
         let mut bridge = bridge
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

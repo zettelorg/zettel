@@ -3,11 +3,11 @@
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ActivityOutcome, ApiErrorCode, ParentRef, TokenActivity, TokenActivityPage, TokenReads,
-    TokenScope, TokenVia,
+    ActivityOutcome, ApiErrorCode, ChangeKey, ParentRef, TokenActivity, TokenActivityPage,
+    TokenReads, TokenScope, TokenVia,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -184,9 +184,34 @@ async fn a_change_of_who_can_read_a_page_is_called_that() -> Result<()> {
     scene.db.close().await
 }
 
-/// A program that is not let in has changed nothing, and has no line.
+/// The line about a copy is about the copy: whoever undoes it must not put the original in the trash.
 #[tokio::test]
-async fn whoever_is_not_let_in_leaves_no_line() -> Result<()> {
+async fn a_copy_is_named_and_not_what_it_was_made_from() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let token = trusted(&scene.db, a, member, TokenScope::Write).await?;
+    let original = scene.pages.child;
+    let copy = json!({ "page_id": original, "subpages": "none" });
+    let assistant = Assistant::new(&scene.app, &token);
+    let by_mcp = assistant.insist("duplicate_page", copy).await?.done()?;
+    let uri = uri(a, &format!("/pages/{}/duplicate", original.0));
+    let body = json!({ "subpages": "none" });
+    let by_rest = send_with_token(&scene.app, &token, Method::POST, &uri, body).await?;
+    let by_rest: Value = by_rest.json()?;
+
+    let lines = scene.settled(member).await?;
+    let subjects: Vec<_> = lines.iter().rev().map(|it| it.subject.clone()).collect();
+    let made = |copied: &Value| copied["page"]["node"]["id"].as_str().map(str::to_owned);
+    assert!(made(&by_mcp).is_some(), "{by_mcp}");
+    assert_eq!(subjects, [made(&by_mcp), made(&by_rest)]);
+    assert!(!subjects.contains(&Some(original.0.to_string())));
+    scene.db.close().await
+}
+
+/// A change beyond what a token may do, or where it may go, is what its owner most wants to see: it has a
+/// line, over MCP and otherwise, though nothing was begun. Trying again adds to the line.
+#[tokio::test]
+async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
     let scene = Scene::new().await?;
     let (a, member) = (&scene.world.a, &scene.world.a.member);
     let reads = a.api_token(&scene.db, member, TokenScope::Read).await?;
@@ -194,20 +219,119 @@ async fn whoever_is_not_let_in_leaves_no_line() -> Result<()> {
     let confined = a
         .space_token(&scene.db, member, TokenScope::Write, space)
         .await?;
+    let page = scene.pages.child.0.to_string();
+    let edit = json!({ "edit": "set_title", "title": "Budget 2027" });
     let name = json!({ "name": "Parents" });
-    for token in [reads, confined] {
-        let groups = uri(a, "/groups");
+
+    // A token that only reads, on a page: three times over REST, once as an AI client.
+    let title = uri(a, &format!("/pages/{page}"));
+    for _ in 0..3 {
         let answer =
-            send_with_token(&scene.app, &token, Method::POST, &groups, name.clone()).await?;
+            send_with_token(&scene.app, &reads, Method::PATCH, &title, edit.clone()).await?;
         assert_eq!(answer.status, StatusCode::FORBIDDEN);
     }
-    // Nor has a person at a browser, whose changes are nobody's program.
-    send(&scene.app, &a.admin, Method::POST, &uri(a, "/groups"), name).await?;
-    let lines = scene
-        .db
-        .texts("SELECT operation FROM token_activity", &[])
+    let change = json!({ "page_id": page, "body": edit });
+    let told = Assistant::new(&scene.app, &reads)
+        .call("change_page", change)
         .await?;
-    assert_eq!(lines, []);
+    assert_eq!(told.code(), "forbidden");
+    // One for a single space, on what is not in any space. And its owner is no admin.
+    let groups = uri(a, "/groups");
+    for token in [&confined, &reads] {
+        let answer =
+            send_with_token(&scene.app, token, Method::POST, &groups, name.clone()).await?;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    }
+    // Reading what it may not read is refused and not listed, like all reading.
+    let log = uri(a, "/audit");
+    let log = send_with_token(&scene.app, &reads, Method::GET, &log, Value::Null).await?;
+    assert_eq!(log.status, StatusCode::FORBIDDEN);
+    // Nor is a person at a browser, whose attempts are nobody's program.
+    let guest = &a.guest;
+    let refused = send(&scene.app, guest, Method::POST, &groups, name).await?;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    let forbidden = ActivityOutcome::Refused {
+        code: ApiErrorCode::Forbidden,
+    };
+    let mcp = TokenVia::Mcp;
+    let mut found = Vec::new();
+    for _ in 0..200 {
+        found = scene.activity(member).await?;
+        if found.iter().map(|it| it.attempts).sum::<u32>() == 6 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let mut lines: Vec<_> = found
+        .iter()
+        .map(|it| {
+            assert_eq!(it.outcome, forbidden);
+            let subject = it.subject.as_deref();
+            (it.operation.as_str(), it.via == mcp, it.attempts, subject)
+        })
+        .collect();
+    lines.sort_unstable();
+    let mut wanted = [
+        ("change_page", false, 3, Some(page.as_str())),
+        ("change_page", true, 1, Some(page.as_str())),
+        // Two tokens, so two lines.
+        ("create_group", false, 1, None),
+        ("create_group", false, 1, None),
+    ];
+    wanted.sort_unstable();
+    assert_eq!(lines, wanted);
+    assert!(
+        scene.activity(&a.owner).await?.is_empty(),
+        "somebody else sees it"
+    );
+    scene.db.close().await
+}
+
+/// The first request has its line. The second is no change and no refusal, also where the first one took away
+/// what the token would need to be let in again.
+#[tokio::test]
+async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, admin) = (&scene.world.a, &scene.world.a.admin);
+    let token = a.api_token(&scene.db, admin, TokenScope::Admin).await?;
+    let role = uri(a, &format!("/members/{}", admin.id.0));
+    for (method, uri, body) in [
+        (Method::POST, uri(a, "/groups"), json!({ "name": "Cooks" })),
+        (Method::PATCH, role, json!({ "role": "member" })),
+    ] {
+        let key = ChangeKey::generate();
+        let bearer = format!("Bearer {token}");
+        let send = || {
+            let call = scene.app.call(method.clone(), &uri).key(key);
+            let call = call.header(header::AUTHORIZATION, bearer.clone());
+            call.json(body.to_string()).send()
+        };
+        let first = send().await?;
+        assert!(first.status.is_success(), "{first:?}");
+        let second = send().await?;
+        assert_eq!(second.refused_as()?, (409, ApiErrorCode::AlreadyDone));
+    }
+    // What is written after an answer is written in no order, so a line of the second could come last.
+    let mut lines = Vec::new();
+    for _ in 0..200 {
+        lines = scene.activity(admin).await?;
+        if lines.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    lines = scene.activity(admin).await.unwrap_or(lines);
+    let found: Vec<_> = lines
+        .iter()
+        .map(|it| (it.operation.as_str(), it.outcome))
+        .collect();
+    let done = ActivityOutcome::Done;
+    assert_eq!(
+        found,
+        [("change_member_role", done), ("create_group", done)]
+    );
     scene.db.close().await
 }
 
@@ -239,27 +363,46 @@ async fn what_cannot_be_written_down_does_not_happen() -> Result<()> {
     scene.db.close().await
 }
 
-/// Calls `trash_page` while every change in the workspace has to wait, and leaves before it is done.
+/// Calls `trash_page` while every change in a workspace has to wait, and leaves once it is waiting.
 async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Result<()> {
-    let hold = "WITH held AS MATERIALIZED
-                  (SELECT id FROM workspaces WHERE id = $1::uuid FOR UPDATE)
-                SELECT pg_sleep(1.5)::text FROM held";
-    let id = scene.world.a.id.0.to_string();
-    let id = [id.as_str()];
+    let hold = "DO $$ BEGIN
+                  PERFORM 1 FROM workspaces FOR UPDATE;
+                  WHILE NOT EXISTS (SELECT FROM pg_class WHERE relname = 'has_left') LOOP
+                    PERFORM pg_sleep(0.01);
+                  END LOOP;
+                END $$";
+    let holds = "SELECT pid::text FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event = 'PgSleep'";
+    let waits = "SELECT pid::text FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'";
     let leaves = async {
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let call = assistant.call("trash_page", page);
-        tokio::time::timeout(Duration::from_millis(700), call).await
+        some(&scene.db, holds).await?;
+        tokio::select! {
+            told = assistant.call("trash_page", page) => anyhow::bail!("it did not wait: {told:?}"),
+            waiting = some(&scene.db, waits) => waiting?,
+        }
+        // Dropped by now, as when a client closes its connection.
+        scene.db.run("CREATE TABLE has_left ()", &[]).await
     };
-    let (held, left) = tokio::join!(scene.db.texts(hold, &id), leaves);
-    held?;
-    assert!(left.is_err(), "it did not wait: {left:?}");
+    tokio::try_join!(scene.db.run(hold, &[]), leaves)?;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let trashed = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NOT NULL";
     let child = scene.pages.child.0.to_string();
     let trashed = scene.db.texts(trashed, &[&child]).await?;
     assert_eq!(trashed, [], "it was done all the same");
     Ok(())
+}
+
+/// Returns once the question finds something, however slow the machine is.
+async fn some(db: &TestDb, question: &'static str) -> Result<()> {
+    let found = async {
+        while db.texts(question, &[]).await?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        anyhow::Ok(())
+    };
+    let limit = Duration::from_secs(20);
+    tokio::time::timeout(limit, found).await.context(question)?
 }
 
 /// A client that leaves half way has the line, and nobody says what became of it.

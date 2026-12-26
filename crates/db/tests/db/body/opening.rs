@@ -1,12 +1,11 @@
 //! Reading a body whole, and finding out that it is not.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_collab::{LogSeq, SettledSoFar};
 use zettel_db::body::{
-    Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Restart, RevisionCause,
+    Beginning, Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Projection,
+    Recovery, RevisionCause,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -109,11 +108,7 @@ async fn a_page_is_read_as_it_was_at_one_moment() -> Result<()> {
         .execute(&mut *other)
         .await?;
     let changing = async {
-        let waiting = "SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        while server.test_db.run(waiting, &[]).await? == 0 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        server.until_somebody_waits().await?;
         for sql in [
             "UPDATE page_doc SET snapshot_seq = 1 WHERE page_id = $1",
             "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 1",
@@ -257,6 +252,53 @@ async fn entries_that_are_missing_at_the_end_are_noticed() -> Result<()> {
     server.close().await
 }
 
+/// The same if nothing but the projection knows of them.
+#[tokio::test]
+async fn an_entry_that_only_the_projection_knows_is_missed() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Told saved"]).await?;
+    let body = server.body(page).await?;
+    let projection = Projection {
+        at: end(&server.read(page).await?),
+        content: PageContent::new(vec![paragraph("Told saved")]),
+    };
+    let stored = server
+        .db()
+        .store_projection(server.writer(), &body, &projection);
+    assert!(stored.await?);
+    server
+        .run(
+            "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 3",
+            page,
+        )
+        .await?;
+    assert_eq!(damage_of(&server, page).await?, Some(Damage::Gap));
+    server.close().await
+}
+
+/// It is deleted for good while somebody opens it for the first time, and gets its row.
+#[tokio::test]
+async fn a_page_that_goes_while_it_is_opened_is_gone() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let body = server.body(page).await?;
+    let mut other = server.test_db.pool().begin().await?;
+    sqlx::query("DELETE FROM pages WHERE id = $1")
+        .bind(page.0)
+        .execute(&mut *other)
+        .await?;
+    let deleted = async {
+        server.until_somebody_waits().await?;
+        anyhow::Ok(other.commit().await?)
+    };
+    let (opened, deleted) = tokio::join!(server.db().open_body(server.writer(), &body), deleted);
+    deleted?;
+    let opened = opened?;
+    assert!(matches!(opened, Opened::Gone), "{opened:?}");
+    server.close().await
+}
+
 /// A part of the snapshot is missing on the disk. Postgres then answers with an error, and the page has to
 /// be recoverable all the same.
 #[tokio::test]
@@ -284,16 +326,19 @@ async fn a_snapshot_that_postgres_cannot_read_is_damaged_and_can_be_replaced() -
     .await?;
     assert_eq!(damage_of(&server, page).await?, Some(Damage::Checksum));
 
-    let body = server.body(page).await?;
     let content = vec![paragraph("Recovered")];
     let new = NewBody {
         snapshot: seed(&content)?,
         content: PageContent::new(content),
     };
-    let restart = Restart::Recovery { damaged: FIRST };
+    let recovery = Recovery {
+        damaged: FIRST,
+        with: Beginning::Empty,
+        kept: None,
+    };
     let at = server
         .db()
-        .start_over(server.writer(), &body, restart, &new)
+        .recover_body(server.writer(), &server.scope, page, &recovery, &new)
         .await?;
     assert_eq!(at.context("not recovered")?.generation.get(), 2);
     assert_eq!(server.lines(page).await?, ["Recovered"]);

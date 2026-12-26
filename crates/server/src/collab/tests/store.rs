@@ -16,11 +16,11 @@ use zettel_collab::{
     Batch, BatchOutcome, Generation, LogEntry, LogSeq, LogView, Note, NoteChange, NoteKey,
     OpenBody, Position, SaveResult, SettledSoFar, StoredBody, StoredUpdate, WriterEpoch,
 };
-use zettel_db::DbError;
 use zettel_db::body::{
     Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Restart, SaveError,
+    ReadBody, Recovery, Restart, SaveError,
 };
+use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
 
 use crate::collab::{BodyStore, Stored};
@@ -497,10 +497,7 @@ impl BodyStore for FakeStore {
     ) -> Stored<'_, Option<Position>> {
         let store = move |page: &mut Page| {
             let from = Position::new(page.generation, page.last());
-            let Restart::Room { from: wanted, .. } = restart else {
-                return None;
-            };
-            if wanted != from {
+            if restart.from != from {
                 return None;
             }
             let start = LogEntry {
@@ -523,6 +520,16 @@ impl BodyStore for FakeStore {
             }
             Ok(begun)
         })
+    }
+
+    fn recover_body<'a>(
+        &'a self,
+        _scope: &'a Scope,
+        _page: PageId,
+        _recovery: Recovery,
+        _new: NewBody,
+    ) -> Stored<'a, Option<Position>> {
+        Box::pin(async { Err(DbError::Internal(anyhow!("nobody recovers a page here"))) })
     }
 
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>> {

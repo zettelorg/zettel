@@ -27,7 +27,13 @@ function daysSince(time: string, now: number): number {
   return Number.isFinite(days) ? Math.max(0, days) : 0;
 }
 
-const none = (): TitleColumns<string> => ({ ids: [], titles: [], edited: [], above: [] });
+const none = (): TitleColumns<string> => ({
+  ids: [],
+  titles: [],
+  edited: [],
+  above: [],
+  names: [],
+});
 
 /**
  * The worker's side: the index of titles, and which page each of its rows is. A row's number is
@@ -85,6 +91,7 @@ export class Engine {
     for (const title of part.titles) arriving.titles.push(title);
     for (const time of part.edited) arriving.edited.push(time);
     for (const id of part.above) arriving.above.push(id);
+    for (const names of part.names) arriving.names.push(names);
     this.#arriving = arriving;
     if (part.more) return [];
     this.#arriving = null;
@@ -134,13 +141,14 @@ export class Engine {
   }
 
   /** The row of the page at `at` of the columns, which has its number already. */
-  #row({ ids, titles, edited, above }: TitleColumns<string>, at: number, now: number): TitleRow {
+  #row(columns: TitleColumns<string>, at: number, now: number): TitleRow {
+    const { ids, titles, edited, above, names } = columns;
     const number = this.#numbers.get(ids[at] ?? "") ?? 0;
     const parent = above[at];
     return new this.#matcher.TitleRow(
       number,
       titles[at] ?? "",
-      [],
+      names[at] ?? [],
       daysSince(edited[at] ?? "", now),
       parent == null ? undefined : this.#numbers.get(parent),
     );
@@ -197,7 +205,7 @@ export class Engine {
     for (const hit of this.#index.search(text)) {
       const id = this.#pages[hit.number];
       // A hit is the matcher's own object: what it holds is copied, and it is given back.
-      if (id != null) hits.push({ id, marks: [...hit.marks] });
+      if (id != null) hits.push({ id, name: hit.name ?? null, marks: [...hit.marks] });
       hit.free();
     }
     return { type: "hits", number, hits };

@@ -2,7 +2,13 @@
 import type { MarkdownLoss } from "./MarkdownLoss";
 import type { MarkdownVersion } from "./MarkdownVersion";
 
-export type WrittenMarkdown = { version: MarkdownVersion, 
+export type WrittenMarkdown = { 
+/**
+ * The version with the change. After `append`, and when a name in the text has changed since it was read,
+ * it only does for the next `exchange`. Before a `replace` the page has to be read: it has something
+ * in it that the caller may not know.
+ */
+version: MarkdownVersion, 
 /**
  * What the Markdown said and a page cannot hold, and what changed blocks had to give up.
  */
