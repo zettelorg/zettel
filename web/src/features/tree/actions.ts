@@ -79,7 +79,7 @@ export interface ActionContext {
    * No answer came to a change, or none that says what happened: it may have been made. The tree
    * is being read again, and the person is told to look before doing anything else.
    */
-  lost: () => void;
+  lost: (error: unknown) => void;
 }
 
 /** What an answer says about the tree. */
@@ -142,7 +142,7 @@ function runChange<Output>(
         // No answer, or none that says what happened: the change may have been made. It is
         // never called failed. The tree is read again, and shows what is true.
         store.changedMuch();
-        context.lost();
+        context.lost(error);
         throw withCode(error);
       }
     },

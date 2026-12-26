@@ -11,7 +11,7 @@ const tooMany = (seconds: number | null) =>
   new ApiError(
     429,
     "too many",
-    { code: "rate_limited", message: "too many", field: null },
+    { code: "rate_limited", message: "too many", field: null, made: null },
     seconds,
   );
 

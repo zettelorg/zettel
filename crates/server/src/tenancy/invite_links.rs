@@ -10,7 +10,7 @@ use zettel_db::{Invitee, NewAccount, Refusal, SecretHash, SessionSecret};
 use crate::app_error::AppError;
 use crate::auth::{MaybeSession, SetCookie, random_bytes};
 use crate::error::PublicRefusals;
-use crate::http::{Body, Client};
+use crate::http::{Body, Client, Named};
 use crate::sso::policy::new_password_account_allowed;
 use crate::{ApiError, AppState};
 
@@ -68,6 +68,7 @@ pub(crate) async fn accept_invite(
     State(state): State<AppState>,
     MaybeSession(viewer): MaybeSession,
     client: Client,
+    Named(change): Named,
     Body(AcceptInvite { token, account }): Body<AcceptInvite>,
 ) -> Result<(Option<SetCookie>, Json<WorkspaceSummary>), AppError> {
     let token = SecretHash::of(&token);
@@ -96,6 +97,7 @@ pub(crate) async fn accept_invite(
                     password_hash: &password_hash,
                 },
                 session: client.new_session(&session),
+                change,
             };
             let joined = state.db().accept_invite(&token, invitee).await;
             // The database says `email`, and this is where the client sent it.

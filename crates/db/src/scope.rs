@@ -12,7 +12,7 @@ use crate::approval::{Approver, Deed};
 use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::codec::decode;
 use crate::tenancy::ActivityLine;
-use crate::{Channel, Credential, Db, DbError, Principal, Reach, Refusal};
+use crate::{Channel, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub struct Scope {
     entered_with: EnteredWith,
     /// Who has to agree to what this caller changes, before it is committed.
     approver: Option<Arc<dyn Approver>>,
+    /// How this caller names what they ask for.
+    change: Option<NamedChange>,
 }
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
@@ -140,6 +142,20 @@ impl Scope {
         Self {
             approver: Some(approver),
             ..self
+        }
+    }
+
+    pub(crate) fn change(&self) -> Option<NamedChange> {
+        self.change
+    }
+
+    /// The same caller, for a transaction that is not the change that they ask for but comes before it: it
+    /// takes room, or asks somebody. It must not store the name of the change, which may still fail.
+    #[must_use]
+    pub(crate) fn beforehand(&self) -> Self {
+        Self {
+            change: None,
+            ..self.clone()
         }
     }
 
@@ -253,6 +269,7 @@ impl Scope {
             role,
             entered_with: EnteredWith::Joining,
             approver: None,
+            change: None,
         }
     }
 
@@ -440,6 +457,7 @@ impl Db {
             role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
             entered_with,
             approver: None,
+            change: principal.change(),
         })
     }
 }

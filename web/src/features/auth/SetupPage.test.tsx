@@ -63,6 +63,30 @@ describe("setting the server up", () => {
     expect(readStored("person")).toBe(aPerson().user_id);
   });
 
+  it("signs in, or says how to, when only the answer got lost", async () => {
+    const login = [() => aPerson(), () => apiFailure("unavailable")];
+    mockApi({
+      "GET /api/session": unclaimed,
+      "POST /api/setup": () => apiFailure("already_done"),
+      "POST /api/auth/login": () => login.shift()?.() ?? apiFailure("internal"),
+    });
+    const first = await open();
+    await fillIn(first.user);
+    await first.user.click(button());
+    await waitFor(() => expect(first.router.state.location.pathname).toBe("/w/family"));
+    first.unmount();
+    first.queryClient.clear();
+
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(button());
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Zettel is set up" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(screen.queryByText(/Somebody else/)).not.toBeInTheDocument();
+  });
+
   it("takes the token out of the address before anything is typed", async () => {
     mockApi({ "GET /api/session": unclaimed });
     const { router } = await open();

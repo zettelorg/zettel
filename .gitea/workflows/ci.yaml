@@ -287,7 +287,8 @@ jobs:
     needs: [lint, build, test, web, image]
     if: always()
     runs-on: duck-runner-small
-    timeout-minutes: 5
+    # It takes a few seconds. The rest is the wait for a runner, which counts too.
+    timeout-minutes: 30
     steps:
       - name: All jobs succeeded
         env:

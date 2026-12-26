@@ -60,7 +60,7 @@ async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
     );
     assert_eq!(
         &answer.body[..],
-        br#"{"code":"unknown_route","message":"no such API route: /api/nope","field":null}"#
+        br#"{"code":"unknown_route","message":"no such API route: /api/nope","field":null,"made":null}"#
     );
     db.close().await
 }

@@ -81,7 +81,7 @@ impl Plot {
     /// Asks both before and after the hash, and expects the same.
     async fn works(&self) -> Result<bool> {
         let works = self.db.reset_link_valid(&token(1)).await?;
-        let reset = self.db.reset_password(&token(1), &new_hash()?).await;
+        let reset = self.db.reset_password(&token(1), &new_hash()?, None).await;
         match reset {
             Ok(_) => assert!(works, "refused before the hash, and used after it"),
             refused => {
@@ -187,7 +187,7 @@ async fn taking_an_account_back_ends_the_links_that_were_made_with_it() -> Resul
     let own = SecretHash::of(&ResetToken::from_bytes(&[2; 32]));
     let by = ResetIssuer::Admin(&plot.root, plot.eve.id);
     plot.db.create_reset(by, &own).await?;
-    plot.db.reset_password(&own, &new_hash()?).await?;
+    plot.db.reset_password(&own, &new_hash()?, None).await?;
     // Eve is an admin as before.
     assert!(!plot.works().await?);
     plot.test_db.close().await
@@ -195,7 +195,7 @@ async fn taking_an_account_back_ends_the_links_that_were_made_with_it() -> Resul
 
 fn reset(db: &Db, link: SecretHash<ResetToken>, new: PasswordHash) -> JoinSet<Result<(), DbError>> {
     let (db, mut tasks) = (db.clone(), JoinSet::new());
-    tasks.spawn(async move { db.reset_password(&link, &new).await.map(drop) });
+    tasks.spawn(async move { db.reset_password(&link, &new, None).await.map(drop) });
     tasks
 }
 

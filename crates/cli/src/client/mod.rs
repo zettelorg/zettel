@@ -8,10 +8,10 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
-use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect};
+use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, retry};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
 use zettel_ops::{Answer, Catalog, Operation};
 
 pub(crate) use self::call::{
@@ -148,10 +148,14 @@ impl<'a> Client<'a> {
     }
 
     /// Sends one request, again if that can help, and judges the answer. Everything goes through here.
+    ///
+    /// A change has one key however often it is sent, so that nothing on the way can make it happen twice.
     pub(crate) async fn exchange(&self, outgoing: &Outgoing) -> Result<Reply, ClientError> {
-        let mut patience = Patience::new(outgoing.method == Method::GET);
+        let only_reads = outgoing.method == Method::GET;
+        let mut patience = Patience::new(only_reads);
+        let key = (!only_reads).then(ChangeKey::generate);
         loop {
-            let (error, pause) = match self.once(outgoing).await {
+            let (error, pause) = match self.once(outgoing, key).await {
                 Ok(reply) if reply.status.is_success() => return Ok(reply),
                 Ok(reply) => {
                     let pause = patience.after_answer(reply.status, &reply.headers);
@@ -168,12 +172,16 @@ impl<'a> Client<'a> {
         }
     }
 
-    async fn once(&self, outgoing: &Outgoing) -> Result<Reply, Failed> {
+    async fn once(&self, outgoing: &Outgoing, key: Option<ChangeKey>) -> Result<Reply, Failed> {
         let request = self.request(outgoing.method.clone(), outgoing.url.clone());
         let request = match &outgoing.body {
             Some(body) => request
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.clone()),
+            None => request,
+        };
+        let request = match key {
+            Some(key) => named(request, key),
             None => request,
         };
         let request = request.header(header::ACCEPT, "application/json");
@@ -283,7 +291,8 @@ impl<'a> Client<'a> {
         let method = method(operation);
         let url = self.server.at(&ApiPath::of(&operation.path, &[]).ok()?);
         let body = None;
-        let reply = self.once(&Outgoing { method, url, body }).await.ok()?;
+        let outgoing = Outgoing { method, url, body };
+        let reply = self.once(&outgoing, None).await.ok()?;
         let info: zettel_api::Info = serde_json::from_slice(&reply.body).ok()?;
         Some(info.version)
     }
@@ -294,6 +303,11 @@ fn builder(server: &Server) -> ClientBuilder {
         .user_agent(format!("ztl/{}", crate::VERSION))
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
+        // Only `Patience` repeats a request, and never one that changes something. The library repeats what it
+        // could not begin to send on a connection that was kept, and what the server refused in HTTP/2. That
+        // is safe as long as it is right about both. Without connections that are kept there is no such case.
+        .retry(retry::never())
+        .pool_max_idle_per_host(0)
         // A token must not follow to wherever somebody points.
         .redirect(redirect::Policy::none())
         .referer(false);
@@ -307,6 +321,11 @@ fn builder(server: &Server) -> ClientBuilder {
         SocketAddr::from((Ipv6Addr::LOCALHOST, 0)),
     ];
     builder.no_proxy().resolve_to_addrs("localhost", &here)
+}
+
+/// The request for a change, with the key that the server knows it by.
+pub(crate) fn named(request: RequestBuilder, key: ChangeKey) -> RequestBuilder {
+    request.header(CHANGE_KEY, key.0.to_string())
 }
 
 /// A request without a complete answer.

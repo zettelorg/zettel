@@ -5,6 +5,7 @@ use uuid::Uuid;
 use zettel_api::{PasswordSignIn, UnlinkedAccount, UserId};
 
 use crate::codec::decode;
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit};
 
@@ -68,7 +69,7 @@ impl Db {
         policy: PasswordSignIn,
     ) -> Result<Vec<UnlinkedAccount>, DbError> {
         let issuer = provider.map(|provider| provider.issuer);
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::Machine).await?;
         sqlx::query(
             "DELETE FROM sessions s USING sso_sessions o
               WHERE o.session_id = s.id AND o.issuer IS DISTINCT FROM $1",

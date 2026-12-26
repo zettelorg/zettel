@@ -11,8 +11,8 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, GuestLevel, Invite, InviteGrant, InviteId, InviteLabel,
-    InviteLifetime, InviteRole, InviteStatus, InviteToken, NewInvite, PageId, Timestamp, UserId,
-    WorkspaceId, WorkspaceRole,
+    InviteLifetime, InviteRole, InviteStatus, InviteToken, Made, NewInvite, PageId, Timestamp,
+    UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::{person, read_all};
@@ -247,6 +247,7 @@ pub(super) async fn store(
         InviteGrant::Page { .. } => WorkspaceAudit::PageInviteCreated { invite: id },
     };
     tx.audit(&entry).await?;
+    tx.tell_made(Made::Invite { invite_id: id });
     Ok(Invite {
         id,
         grant,

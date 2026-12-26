@@ -86,6 +86,26 @@ describe("the audit log of a workspace", () => {
     expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
   });
 
+  it("says through which API token a program did it, next to who it did it for", async () => {
+    const byProgram = anEntry(5, {
+      action: "group_created",
+      detail: "Design",
+      via: { kind: "mcp", token: "Claude Code on the laptop" },
+    });
+    mockApi({
+      "GET /api/session": () => anaAs("admin"),
+      [`GET ${W}/audit`]: () => ({ entries: [byProgram, second], next: null }),
+    });
+    renderApp(path);
+
+    const table = await screen.findByRole("table", { name: "Audit log of Family" });
+    const [, program, person] = within(table).getAllByRole("row");
+    expect(program).toHaveTextContent(
+      "Ana created the group Design.Through the API token “Claude Code on the laptop”, as an AI client.",
+    );
+    expect(person).not.toHaveTextContent("Through");
+  });
+
   it("says that an account was deleted when the entry cannot name it", async () => {
     mockApi({
       "GET /api/session": () => anaAs("admin"),

@@ -86,7 +86,7 @@ impl Db {
         principal: &SessionPrincipal,
         id: SessionId,
     ) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(principal).await?;
         lock_own_account(tx.conn(), principal).await?;
         let ended = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
             .bind(id.0)
@@ -111,7 +111,7 @@ impl Db {
     }
 
     async fn end_other_sessions_once(&self, principal: &SessionPrincipal) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(principal).await?;
         lock_own_account(tx.conn(), principal).await?;
         end_all_but(&mut tx, principal).await?;
         tx.commit().await
@@ -148,7 +148,7 @@ impl Db {
         secret: &SecretHash<SessionSecret>,
     ) -> Result<(), DbError> {
         let user = principal.user_id();
-        let mut tx = self.write().await?;
+        let mut tx = self.write(principal).await?;
         lock_own_account(tx.conn(), principal).await?;
         if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
             return Err(Refusal::WRONG_CURRENT_PASSWORD.into());

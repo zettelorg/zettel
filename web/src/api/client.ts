@@ -1,4 +1,4 @@
-import { responseBody } from "./boundary";
+import { madeBy, newChangeKey, responseBody } from "./boundary";
 import { PATIENCE } from "@/lib/patience";
 
 import { ApiError, errorBehaviour, NoAnswer } from "./errors";
@@ -23,7 +23,8 @@ function asApiErrorBody(value: unknown): ApiErrorBody | null {
   if (!("code" in value && "message" in value && "field" in value)) return null;
   const { code, message, field } = value;
   if (!isApiErrorCode(code) || typeof message !== "string") return null;
-  return field === null || typeof field === "string" ? { code, message, field } : null;
+  if (field !== null && typeof field !== "string") return null;
+  return { code, message, field, made: "made" in value ? madeBy(value.made) : null };
 }
 
 /** Reads a failed response's body as an `ApiErrorBody`, tolerating non-JSON. */
@@ -108,7 +109,11 @@ function outgoing(
     headers.set("Content-Type", "application/json");
     init.body = text;
   }
-  if (method === "GET" || endsWithPage) return { init, over: () => undefined };
+  if (method === "GET") return { init, over: () => undefined };
+  // A browser may send a request a second time by itself: when a connection that it had kept
+  // breaks before the answer. The name is the same then, and the server changes something once.
+  headers.set("Change-Key", newChangeKey());
+  if (endsWithPage) return { init, over: () => undefined };
   const kept = keepAlive(new TextEncoder().encode(text ?? "").length);
   init.keepalive = kept.keepalive;
   return { init, over: kept.over };
@@ -248,6 +253,7 @@ function send(
     xhr.open(to.method, to.url);
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("Change-Key", newChangeKey());
     xhr.upload.onprogress = (event) => on.progress(event.loaded);
     xhr.onload = () => resolve(answerOf(xhr));
     xhr.onerror = () => reject(new TypeError(`${to.method} ${to.path} failed: network error`));

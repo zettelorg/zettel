@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { errorCode } from "@/api/errors";
 import { LOOK_FIRST, UNKNOWN, wasRefused, withCode } from "@/api/outcome";
 import { refusals, settle, useChange, type Refusals } from "@/features/settings";
 
@@ -39,7 +40,7 @@ export function useSureChange<Input, Answer>({
       try {
         answer = await options.send(input);
       } catch (error) {
-        if (wasRefused(error)) throw error;
+        if (wasRefused(error) || errorCode(error) === "already_done") throw error;
         lost.current.add(input);
         // With a code, so that the sentence about it is the one for an unknown outcome.
         throw withCode(error);

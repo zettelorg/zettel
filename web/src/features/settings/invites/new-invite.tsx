@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import type { InviteLifetime, InviteRole } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -32,7 +33,7 @@ export function NewInviteDialog({ onCreated, onClose }: NewInviteDialogProps) {
     <FormDialog
       title="New invite"
       description={`Makes a link that lets one person join ${workspace.name}. Anyone who has the link can use it, once.`}
-      submitLabel="Create invite"
+      submitLabel={create.remakes ? REMAKE : "Create invite"}
       pending={create.isPending}
       error={messageAt(problem, "form")}
       onSubmit={() => create.mutate({ role, label: label.trim(), lifetime })}

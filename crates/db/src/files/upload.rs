@@ -1,6 +1,6 @@
 //! Putting new files on pages.
 
-use zettel_api::{AccessLevel, FileId, FileName, PageId, StoredFile};
+use zettel_api::{AccessLevel, FileId, FileName, Made, PageId, StoredFile};
 
 use super::check_page;
 use super::incoming::{Incoming, check_room};
@@ -66,7 +66,8 @@ impl Db {
         page: &PageAccess,
         announced: u64,
     ) -> Result<Incoming, DbError> {
-        let mut tx = self.write_in(page.scope()).await?;
+        // Room is not the file, which may never come.
+        let mut tx = self.write_in(&page.scope().beforehand()).await?;
         tx.live_page(page.page_id(), AccessLevel::Edit).await?;
         check_page(&mut tx, page.page_id(), 1).await?;
         let incoming = self.take_room(&mut tx, announced).await?;
@@ -122,6 +123,8 @@ impl Db {
         .execute(tx.conn())
         .await?;
         let file = stored_file(id, upload.name.clone(), stored.media, stored.size)?;
+        tx.tell_subject(upload.page.0);
+        tx.tell_made(Made::File { file_id: id });
         tx.commit().await?;
         Ok(file)
     }

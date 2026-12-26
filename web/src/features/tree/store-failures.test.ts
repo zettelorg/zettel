@@ -49,7 +49,9 @@ describe("a request that fails", () => {
   ] as const)("waits for the socket when $name", async ({ status, code }) => {
     const { store, parts, retry } = aStore();
     store.reload();
-    await parts[0]?.fail(new ApiError(status, code, { code, message: code, field: null }));
+    await parts[0]?.fail(
+      new ApiError(status, code, { code, message: code, field: null, made: null }),
+    );
     expect(retry).not.toHaveBeenCalled();
   });
 

@@ -208,7 +208,7 @@ mod tests {
         sqlx::query("SELECT 1 FROM workspaces FOR UPDATE")
             .execute(&mut *held)
             .await?;
-        let waited = db.write_as_invitee(id).await;
+        let waited = db.write_as_invitee(id, crate::once::Unnamed::Machine).await;
         assert!(matches!(waited, Err(DbError::Unavailable(_))), "{waited:?}");
         drop(held);
         db.close().await;

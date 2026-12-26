@@ -140,7 +140,11 @@ describe("whether the provider works", () => {
     expect(within(addresses).getByLabelText("Back-channel logout URI")).toHaveValue(
       "https://notes.example.org/api/auth/sso/oidc/logout",
     );
-    expect(within(addresses).getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+    expect(
+      within(addresses)
+        .getAllByRole("button", { name: /^Copy / })
+        .map((button) => button.textContent),
+    ).toEqual(["Copy Redirect URI", "Copy Back-channel logout URI"]);
   });
 });
 

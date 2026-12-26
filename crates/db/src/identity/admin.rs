@@ -172,7 +172,7 @@ impl Db {
         change: UserChange,
         policy: PasswordSignIn,
     ) -> Result<AdminUser, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(admin).await?;
         // First, so that two admins who remove each other take turns: the second one is none any more.
         sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
             .execute(tx.conn())

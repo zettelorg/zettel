@@ -3,7 +3,7 @@
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, McpWrites,
+    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, Made, McpWrites,
     NewApiToken, Person, SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
 };
 
@@ -230,6 +230,7 @@ impl Db {
             scope: new.scope,
         };
         tx.audit(&entry).await?;
+        tx.tell_made(Made::Token { token_id: id });
         tx.commit().await?;
         row.try_into()
     }

@@ -5,6 +5,8 @@ mod asking;
 #[cfg(test)]
 mod credentials;
 #[cfg(test)]
+mod keys;
+#[cfg(test)]
 mod login;
 #[cfg(test)]
 mod mcp;
@@ -12,6 +14,8 @@ mod mcp;
 mod output;
 #[cfg(test)]
 mod places;
+#[cfg(test)]
+mod replace;
 #[cfg(test)]
 mod requests;
 #[cfg(test)]

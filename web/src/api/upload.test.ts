@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { mockApi } from "../test/api-mock";
 import { testId } from "../test/ids";
 import { ApiError, errorMessage } from "./errors";
 import { limits } from "./limits";
-import type { ApiErrorBody, StoredFile } from "./types";
+import type { ApiErrorBody, FileId, StoredFile } from "./types";
 import { uploadFile, uploadName } from "./upload";
 
 /** The upload that the code under test started last. A test plays the server with it. */
@@ -110,10 +111,38 @@ describe("uploadFile", () => {
     expect(sent.sent.headers).toEqual({
       Accept: "application/json",
       "Content-Type": "application/octet-stream",
+      // So that the server stores it once if the browser sends it twice.
+      "Change-Key": expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     expect(sent.sent.body).toBe(file);
     sent.answer(201, stored);
     await expect(done).resolves.toEqual(stored);
+  });
+
+  it("answers with the file that is there when only the answer got lost", async () => {
+    const other = { ...stored, id: testId("FileId", 9) };
+    const route = "GET /api/workspaces/{workspace_id}/pages/{page_id}/files";
+    const api = mockApi({
+      [route]: ({ query }) =>
+        query["after"] === other.id
+          ? { files: [stored], next: null }
+          : { files: [other], next: other.id },
+    });
+    const lost = (file_id: FileId): ApiErrorBody => ({
+      code: "already_done",
+      message: "done",
+      field: null,
+      made: { kind: "file", file_id },
+    });
+    const { done, sent } = start();
+    sent.answer(409, lost(stored.id));
+    await expect(done).resolves.toEqual(stored);
+    expect(api.calls(route)).toHaveLength(2);
+
+    const second = start();
+    second.sent.answer(409, lost(testId("FileId", 77)));
+    const gone = await failure(second.done);
+    expect(errorMessage(gone)).toMatch(/^This was done, but the answer got lost/);
   });
 
   it("sends three at a time, which is what the server takes from one person", async () => {
@@ -147,6 +176,7 @@ describe("uploadFile", () => {
       code: "quota_exceeded",
       message: "The workspace is full",
       field: null,
+      made: null,
     };
     sent.answer(413, body, { "Retry-After": "30" });
     const error = await failure(done);

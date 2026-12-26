@@ -1,5 +1,5 @@
 import { errorCode, errorMessage } from "@/api/errors";
-import type { InviteToken, WorkspaceSummary } from "@/api/types";
+import type { InviteToken } from "@/api/types";
 import { Button, FormError, Skeleton } from "@/ui";
 import { AuthPage } from "@/lib/auth-page";
 
@@ -22,30 +22,51 @@ const dead = (
   </UnusableInvite>
 );
 
+interface AccountReadyProps {
+  /** What it is called, if that is known still. */
+  name: string | undefined;
+  /** Where to go once they are signed in. */
+  next?: string;
+}
+
 /** The account was made, and this browser could not be signed in to it. */
-function AccountReady({ workspace }: { workspace: WorkspaceSummary }) {
+function AccountReady({ name = "the workspace", next }: AccountReadyProps) {
   return (
     <AuthPage
       title="Your account is ready"
       lead={
         <p>
-          You have joined {workspace.name}. Signing you in did not work this time, so sign in with
-          the address and password you just chose.
+          You have joined {name}. Signing you in did not work this time, so sign in with the address
+          and password you just chose.
         </p>
       }
     >
-      <ActionLink to="/login" search={{ next: `/w/${workspace.slug}` }}>
+      <ActionLink to="/login" search={next === undefined ? {} : { next }}>
         Sign in
       </ActionLink>
     </AuthPage>
   );
 }
 
+/** It was accepted, and the answer got lost: whoever was signed in is in the workspace. */
+const joined = (
+  <AuthPage title="You have joined" lead={<p>The invite was accepted.</p>}>
+    <WayOn />
+  </AuthPage>
+);
+
 function Invite({ token, serial }: { token: InviteToken; serial: number }) {
   const accept = useAcceptInvite(token);
   const preview = useInvitePreview(token, serial, accept.pending || accept.succeeded);
 
-  if (accept.stranded !== null) return <AccountReady workspace={accept.stranded} />;
+  if (accept.stranded !== null) {
+    const { name, slug } = accept.stranded;
+    return <AccountReady name={name} next={`/w/${slug}`} />;
+  }
+  if (accept.failure === "already_done") {
+    if (accept.sent?.kind === "current") return joined;
+    return <AccountReady name={preview.data?.workspace_name} />;
+  }
   if (accept.failure === "link_invalid" || errorCode(preview.error) === "link_invalid") return dead;
   if (preview.data !== undefined) {
     return <InviteOffer invite={preview.data} token={token} accept={accept} />;

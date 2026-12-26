@@ -16,6 +16,7 @@ use crate::cleanup::{SSO_ATTEMPTS, SSO_QUESTIONS};
 use crate::codec::decode;
 use crate::identity::locks::lock_own_account;
 use crate::identity::sessions::lock_if_unchanged;
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Secret, SecretHash, SessionPrincipal, VerifiedPassword};
 
@@ -119,7 +120,7 @@ impl Db {
         issuer: &str,
         purpose: NewPurpose<'_>,
     ) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::SigningIn).await?;
         let columns = columns(tx.conn(), issuer, purpose).await?;
         let connecting = columns.connecting;
         let proof = connecting.as_ref().map(|it| &it.with);
