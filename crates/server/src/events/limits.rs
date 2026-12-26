@@ -3,15 +3,14 @@
 //! A connection gives its place back when it becomes a WebSocket (`serve.rs`), so sockets need a limit of
 //! their own.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use zettel_api::{UserId, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::http::{Share, Shares};
+use crate::http::{Lanes, Share, Shares};
 
 /// In all.
 const TOTAL: usize = 1000;
@@ -36,7 +35,7 @@ pub(crate) struct SocketLimits {
     open: Shares<Counted>,
     loads: Arc<Semaphore>,
     /// For each workspace with an open socket, which keeps it alive.
-    by_workspace: Arc<Mutex<HashMap<WorkspaceId, Weak<Semaphore>>>>,
+    by_workspace: Lanes<WorkspaceId>,
 }
 
 /// Where the sockets of one workspace wait before they ask the database.
@@ -70,7 +69,7 @@ impl Default for SocketLimits {
         Self {
             open: Shares::default(),
             loads: Arc::new(Semaphore::new(LOADS)),
-            by_workspace: Arc::default(),
+            by_workspace: Lanes::default(),
         }
     }
 }
@@ -86,19 +85,8 @@ impl SocketLimits {
     }
 
     pub(super) fn loads(&self, workspace: WorkspaceId) -> Loads {
-        let mut known = self
-            .by_workspace
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let of_workspace = known.get(&workspace).and_then(Weak::upgrade);
-        let of_workspace = of_workspace.unwrap_or_else(|| {
-            known.retain(|_, loads| loads.strong_count() > 0);
-            let new = Arc::new(Semaphore::new(LOADS_PER_WORKSPACE));
-            known.insert(workspace, Arc::downgrade(&new));
-            new
-        });
         Loads {
-            of_workspace,
+            of_workspace: self.by_workspace.lane(workspace, LOADS_PER_WORKSPACE),
             of_all: Arc::clone(&self.loads),
         }
     }
@@ -140,7 +128,7 @@ mod tests {
         // Nobody is remembered for nothing.
         drop(turns);
         let _loads = limits.loads(WorkspaceId::generate());
-        assert_eq!(limits.by_workspace.lock().unwrap().len(), 1);
+        assert_eq!(limits.by_workspace.len(), 1);
     }
 
     #[tokio::test]

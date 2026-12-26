@@ -1,5 +1,6 @@
 //! What happens to every request and response, whatever the route.
 
+mod callers;
 mod client_ip;
 mod connections;
 mod extract;
@@ -8,11 +9,14 @@ mod layers;
 mod origin;
 mod rate_limit;
 mod shares;
+mod turns;
 
+pub(crate) use callers::admit;
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
+pub(crate) use turns::Lanes;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -35,7 +39,8 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // The last layer added is the outermost, so read this from the end. A request passes them in
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
-    app.layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
+    app.layer(from_fn_with_state(state.clone(), admit))
+        .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())
         // Rewrites the request before `compression::layer` reads it.

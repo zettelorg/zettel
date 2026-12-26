@@ -18,10 +18,23 @@ use crate::http::client_info;
 
 /// What a request shows to prove who sent it.
 #[derive(Debug)]
-enum Presented {
+pub(crate) enum Presented {
     Nothing,
     Session(SecretHash<SessionSecret>),
     Token(SecretHash<ApiTokenSecret>),
+}
+
+impl Presented {
+    /// The SHA-256 of the secret, if there is one.
+    pub(crate) fn hash(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Nothing => None,
+            Self::Session(secret) => Some(secret.as_bytes()),
+            Self::Token(secret) => Some(secret.as_bytes()),
+        }?
+        .try_into()
+        .ok()
+    }
 }
 
 /// Reads the credentials without asking the database.
@@ -29,7 +42,7 @@ enum Presented {
 /// The cookie counts only without an `Authorization` header, even a useless one. The cross-site
 /// rule lets a request with that header pass, so if its cookie counted too, any junk in the header
 /// would switch that rule off.
-fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
+pub(crate) fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
     let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
     match (authorization.next(), authorization.next()) {
         (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
@@ -68,22 +81,6 @@ fn channel(parts: &Parts) -> Channel {
     channel.unwrap_or(Channel::Rest)
 }
 
-/// The program with this API token. Every request that gets this far counts for the token's limit.
-async fn program(
-    secret: &SecretHash<ApiTokenSecret>,
-    parts: &Parts,
-    state: &AppState,
-) -> Result<Option<Principal>, AppError> {
-    let program = state.db().principal_by_token(secret, channel(parts));
-    let Some(program) = program.await? else {
-        return Ok(None);
-    };
-    if let Credential::Token { id, .. } = program.credential() {
-        state.limits().token(*id)?;
-    }
-    Ok(Some(program))
-}
-
 /// Whoever sent the request, a person or a program.
 pub(super) async fn principal(
     parts: &Parts,
@@ -94,7 +91,10 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => program(&secret, parts, state).await,
+        Presented::Token(secret) => Ok(state
+            .db()
+            .principal_by_token(&secret, channel(parts))
+            .await?),
     }
 }
 
@@ -159,7 +159,11 @@ impl FromRequestParts<AppState> for CurrentSession {
         let person = match presented(&parts.headers, state.session_cookie()) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
-            Presented::Token(secret) => match program(&secret, parts, state).await? {
+            Presented::Token(secret) => match state
+                .db()
+                .principal_by_token(&secret, channel(parts))
+                .await?
+            {
                 None => None,
                 Some(_program) => {
                     return Err(AppError::refused(
