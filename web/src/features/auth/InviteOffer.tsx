@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import type { InvitePreview, InviteRole, InviteToken } from "@/api/types";
-import { Button, FormError } from "@/ui";
+import { FormError } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
 import { ActionLink, AuthPage, SubmitButton, textLink } from "./AuthPage";
@@ -75,16 +75,9 @@ function JoinAsCurrent({ invite, accept, name }: InviteOfferProps & { name: stri
       footer={<p>Not {name}? Sign out first, then open the invite link again.</p>}
     >
       <FormError>{at(problem, "form")}</FormError>
-      <Button
-        variant="primary"
-        size="lg"
-        loading={pending}
-        disabled={waiting}
-        focusableWhenDisabled
-        onClick={joinAsCurrent}
-      >
+      <SubmitButton pending={pending} waiting={waiting} onClick={joinAsCurrent}>
         Join as {name}
-      </Button>
+      </SubmitButton>
     </AuthPage>
   );
 }

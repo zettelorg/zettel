@@ -4,7 +4,7 @@ import { useSession } from "@/app/session";
 import { FormError, TextField } from "@/ui";
 
 import { AccountFields } from "./AccountFields";
-import { ActionLink, AuthPage, CodeLine, SubmitButton } from "./AuthPage";
+import { AuthPage, CodeLine, howToGetAnAccount, SubmitButton, WayOn } from "./AuthPage";
 import { at } from "./form";
 import { setupLink, useSetup } from "./use-setup";
 import { suggestSlug } from "./slug";
@@ -109,22 +109,15 @@ function DeadLink() {
   );
 }
 
-function AlreadySetUp({ signedIn }: { signedIn: boolean }) {
+function AlreadySetUp() {
+  const signedIn = useSession().state === "authenticated";
   return (
     <AuthPage
       title="Zettel is already set up"
       lead={<p>The setup link is no longer valid, because the first account exists.</p>}
-      footer={
-        signedIn ? null : (
-          <p>No account? Accounts are made from invite links. Ask someone who is here.</p>
-        )
-      }
+      footer={signedIn ? null : howToGetAnAccount}
     >
-      {signedIn ? (
-        <ActionLink to="/">Open Zettel</ActionLink>
-      ) : (
-        <ActionLink to="/login">Sign in</ActionLink>
-      )}
+      <WayOn />
     </AuthPage>
   );
 }
@@ -137,7 +130,7 @@ export function SetupPage() {
 
   // While the new account is on its way into the app, the form stays, busy.
   if (session.state !== "setup_required" && !setup.pending) {
-    return <AlreadySetUp signedIn={session.state === "authenticated"} />;
+    return <AlreadySetUp />;
   }
   if (setup.failure === "link_invalid") return <DeadLink />;
   if (link.status !== "present") return <NoLink malformed={link.status === "malformed"} />;

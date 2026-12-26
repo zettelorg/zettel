@@ -2,7 +2,7 @@ import { useSearch } from "@tanstack/react-router";
 
 import { Callout } from "@/ui";
 
-import { AuthPage, CodeLine } from "./AuthPage";
+import { AuthPage, CodeLine, howToGetAnAccount } from "./AuthPage";
 import { LoginForm } from "./LoginForm";
 import { SignedOutNotice, SignInOptions } from "./sso";
 
@@ -27,10 +27,7 @@ function ForgotPassword() {
 export function LoginPage() {
   const { next, signed_out: signedOut } = useSearch({ from: "/login" });
   return (
-    <AuthPage
-      title="Sign in"
-      footer={<p>No account yet? Accounts are made from invite links. Ask someone who is here.</p>}
-    >
+    <AuthPage title="Sign in" footer={howToGetAnAccount}>
       {signedOut === true && (
         <>
           <Callout tone="ok">You are signed out.</Callout>

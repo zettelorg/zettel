@@ -1,21 +1,10 @@
 import { errorCode, errorMessage } from "@/api/errors";
 import type { InviteToken, WorkspaceSummary } from "@/api/types";
-import { useSession } from "@/app/session";
 import { Button, FormError, Skeleton } from "@/ui";
 
-import { ActionLink, AuthPage } from "./AuthPage";
+import { ActionLink, AuthPage, WayOn } from "./AuthPage";
 import { InviteOffer } from "./InviteOffer";
 import { inviteLink, useAcceptInvite, useInvitePreview } from "./use-invite";
-
-/** The way on from an invite that leads nowhere: into the app, or to the sign-in page. */
-function WayOn() {
-  const signedIn = useSession().state === "authenticated";
-  return signedIn ? (
-    <ActionLink to="/">Open Zettel</ActionLink>
-  ) : (
-    <ActionLink to="/login">Sign in</ActionLink>
-  );
-}
 
 function UnusableInvite({ title, children }: { title: string; children: string }) {
   return (
