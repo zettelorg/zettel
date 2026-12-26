@@ -109,7 +109,10 @@ async fn a_new_account_joins_and_is_signed_in() -> Result<()> {
     );
     assert_eq!(me.workspaces, [joined]);
     assert!(session.instance_admin().is_none());
-    assert_eq!(announced(&mut signals), [people_changed(world.a.id)]);
+    assert_eq!(
+        announced(&mut signals),
+        [people_changed(world.a.id, me.user_id)]
+    );
     assert_eq!(log(&test_db, world.a.id).await?, ["member_joined member"]);
 
     // The link is used up, also for whoever used it.

@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, DuplicatedPage, Grantee, PageId, PageOrder, SubpageCopy,
 };
-use zettel_db::{PageSet, Scope, WorkspaceSignal};
+use zettel_db::{PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
 use super::support::{EDIT, FULL, Stage, VIEW, announced, below};
@@ -182,12 +182,13 @@ async fn the_copy_of_a_restricted_page_is_for_the_caller_alone() -> Result<()> {
     }
     let told = announced(&mut signals)?;
     let [
-        WorkspaceSignal::AccessChanged,
+        WorkspaceSignal::AccessChanged(readers),
         WorkspaceSignal::Pages(PageSet::Appeared { after, page_ids }),
     ] = told.as_slice()
     else {
         panic!("{told:?}");
     };
+    assert_eq!(*readers, Readers::People(vec![user_id]));
     // No reader of `Budget` hears that there is a new page.
     assert!(![pages.team.list, pages.restricted_list].contains(after));
     assert_eq!(page_ids.len(), 2);

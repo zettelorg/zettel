@@ -33,6 +33,8 @@ const providerButton = (page: Page) =>
   page.getByRole("button", { name: `Continue with ${NAME}`, exact: true });
 const methods = (page: Page) => page.getByRole("region", { name: "Sign-in methods" });
 const connection = (page: Page) => methods(page).getByRole("listitem", { name: NAME });
+const connectButton = (page: Page) =>
+  connection(page).getByRole("button", { name: `Connect ${NAME}` });
 
 /** The provider, started by the first test. After a failure the tests go on in a new process. */
 async function withProvider(): Promise<Provider> {
@@ -101,17 +103,35 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   await expect(connection(page)).toContainText("Not connected");
   await expectAccessible(page);
 
-  await connection(page)
-    .getByRole("button", { name: `Connect ${NAME}` })
-    .click();
-  await signInAtProvider(page, "ana");
+  // She starts to connect in another tab first, and is asked there.
+  const other = await page.context().newPage();
+  await other.goto("/account/security");
+  await connectButton(other).click();
+  await signInAtProvider(other, "ana");
+  await expect(other).toHaveURL(/\/connect$/);
+  await expect(other.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
 
-  // Nothing is connected yet: first the question, with whose account it is on both sides.
+  // Then she starts again in this tab. The provider knows her from a moment ago and asks nothing.
+  // The server keeps one question for a browser: this newer one.
+  await connectButton(page).click();
   await expect(page).toHaveURL(/\/connect$/);
   const question = page.getByRole("main");
   await expect(question).toContainText(known.ana.email);
   await expect(question).toContainText(ana.email);
   await expectAccessible(page);
+
+  // A yes in the other tab names the older question. It connects nothing, and says so.
+  await other.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(
+    other.getByRole("heading", { level: 1, name: "This question is no longer open" }),
+  ).toBeVisible();
+  await expect(other.getByRole("main")).toContainText("Nothing was connected from this page");
+  await expectAccessible(other);
+  await other.goto("/account/security");
+  await expect(connection(other)).toContainText("Not connected");
+  await other.close();
+
+  // The yes to the open question is the one that counts.
   await page.getByRole("button", { name: "Connect", exact: true }).click();
 
   await expect(page).toHaveURL(/\/account\/security$/);

@@ -9,7 +9,7 @@ use zettel_api::{
 use zettel_db::{PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
-use super::support::{EDIT, FULL, Stage, announced, below, changed, gone, refusal};
+use super::support::{EDIT, FULL, Stage, access_moved, announced, below, changed, gone, refusal};
 use crate::support::refused_as;
 
 const ASK: AccessChangeConsent = AccessChangeConsent::Ask;
@@ -196,7 +196,10 @@ async fn the_trash_is_no_way_around_the_rules_of_a_move() -> Result<()> {
         .await?;
     assert_eq!(restored.node.space_id, Some(pages.empty.id));
     let told = announced(&mut signals)?;
-    assert!(told.contains(&WorkspaceSignal::AccessChanged), "{told:?}");
+    assert!(
+        told.contains(&access_moved(pages.team.list, pages.empty.list)),
+        "{told:?}"
+    );
     assert_eq!(stage.read(member, pages.child).await, None);
     // The page below that is the member's own went along.
     let restricted = stage.read(member, pages.restricted).await;

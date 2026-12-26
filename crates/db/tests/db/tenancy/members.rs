@@ -109,7 +109,10 @@ async fn a_new_role_is_logged_and_announced_and_the_same_role_is_no_change() -> 
     assert_eq!((changed.user_id, changed.role), (world.a.member.id, role));
     let again = db.change_role(&admin, world.a.member.id, role).await?;
     assert_eq!(again, changed);
-    assert_eq!(announced(&mut signals), [people_changed(world.a.id)]);
+    assert_eq!(
+        announced(&mut signals),
+        [people_changed(world.a.id, world.a.member.id)]
+    );
     let lines = log(&test_db, world.a.id).await?;
     assert_eq!(lines, ["member_role_changed member → guest"]);
     let now = scope(&db, &world.a.member, world.a.id).await?;
@@ -237,7 +240,10 @@ async fn leaving_ends_everything_that_came_with_the_membership() -> Result<()> {
     let own = scope(&db, admin, world.a.id).await?;
     db.remove_member(&own, admin.id).await?;
     assert_eq!(belongings(&test_db, admin).await?, (0, 0, 0));
-    assert_eq!(announced(&mut signals), [people_changed(world.a.id)]);
+    assert_eq!(
+        announced(&mut signals),
+        [people_changed(world.a.id, admin.id)]
+    );
     assert_eq!(log(&test_db, world.a.id).await?, ["member_left"]);
     let entered = scope(&db, admin, world.a.id).await;
     assert!(entered.is_err(), "still a member");

@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, McpWrites, TokenReach, WorkspaceId};
-use zettel_db::{Committed, DbError, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, McpWrites, TokenReach, UserId, WorkspaceId};
+use zettel_db::{Committed, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
 
 use crate::support::token_scope;
@@ -77,13 +77,13 @@ fn announced(signals: &mut Receiver<Arc<Committed>>) -> Vec<Committed> {
         .collect()
 }
 
-/// What any change to members and groups announces.
-fn people_changed(workspace: WorkspaceId) -> Committed {
+/// What a change to the role or the groups of `person` announces.
+fn people_changed(workspace: WorkspaceId, person: UserId) -> Committed {
     Committed::Workspace {
         id: workspace,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![person])),
         ],
     }
 }

@@ -9,7 +9,7 @@ use zettel_api::{
     ParentRef, SpaceId, TokenScope,
 };
 use zettel_db::{
-    Channel, Committed, Db, DbError, PageSet, Refusal, Scope, SecretHash, WorkspaceSignal,
+    Channel, Committed, Db, DbError, PageSet, Readers, Refusal, Scope, SecretHash, WorkspaceSignal,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, World};
@@ -160,6 +160,11 @@ pub(super) fn changed(
         after,
         page_ids,
     })
+}
+
+/// Whoever reads one of the two may read more or less than before.
+pub(super) fn access_moved(from: AccessListId, to: AccessListId) -> WorkspaceSignal {
+    WorkspaceSignal::AccessChanged(Readers::Of(vec![from, to]))
 }
 
 /// Pages that went to the trash, or for good.

@@ -36,8 +36,8 @@ use zettel_api::{AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
 use crate::{
-    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit,
-    WorkspaceSignal,
+    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
+    WorkspaceAudit, WorkspaceSignal,
 };
 
 /// How long a `COMMIT` may take before its outcome counts as unknown. Tests do not wait that long.
@@ -310,7 +310,7 @@ impl LockedTx {
         };
         tx.audit(entry).await?;
         tx.signal(WorkspaceSignal::MembersChanged);
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.signal(WorkspaceSignal::AccessChanged(Readers::People(vec![user])));
         Ok(tx)
     }
 }

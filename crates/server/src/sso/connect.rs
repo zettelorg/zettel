@@ -31,7 +31,7 @@ use crate::{ApiError, AppState};
         (status = 404, response = ApiError),
     )
 )]
-pub(crate) async fn pending_connection(
+pub(crate) async fn get_pending_connection(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<PendingConnection>, AppError> {
@@ -51,7 +51,9 @@ pub(crate) async fn pending_connection(
     }))
 }
 
-/// Says yes. For `sign_in`, the browser is signed in to the account afterwards.
+/// Says yes to connecting the account that this browser is asked about.
+///
+/// For `sign_in`, the browser is signed in to the account afterwards.
 ///
 /// `not_found`: there is nothing to confirm, it took too long, or another tab has asked something else
 /// since. `unauthenticated`: the session that asked has ended, or this is another one. `conflict`: one
@@ -60,7 +62,7 @@ pub(crate) async fn pending_connection(
     post,
     path = "/api/auth/connect",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     request_body = ConfirmConnection,
     responses(
         (status = 204, description = "The account is connected"),
@@ -104,12 +106,14 @@ pub(crate) async fn confirm_connection(
     Ok((question.cookie.clear(), signed_in, StatusCode::NO_CONTENT))
 }
 
-/// Says no, and forgets the question. Also succeeds when there is none.
+/// Says no to connecting the account that this browser is asked about, and forgets the question.
+///
+/// Also succeeds when there is none.
 #[utoipa::path(
     delete,
     path = "/api/auth/connect",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("change"))),
     responses(
         (status = 204, description = "Nothing was connected"),
         PublicRefusals,

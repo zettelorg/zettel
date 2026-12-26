@@ -2,7 +2,9 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{AcceptInvite, InvitePreview, InviteTokenInput, InviteeAccount, WorkspaceSummary};
+use zettel_api::{
+    AcceptInvite, InvitePreview, InviteTokenInput, InviteeAccount, NewInvitee, WorkspaceSummary,
+};
 use zettel_db::{Invitee, NewAccount, Refusal, SecretHash, SessionSecret};
 
 use crate::app_error::AppError;
@@ -20,7 +22,7 @@ use crate::{ApiError, AppState};
     post,
     path = "/api/auth/invites/preview",
     tag = "invites",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("read"))),
     request_body = InviteTokenInput,
     responses(
         (status = 200, description = "The invite", body = InvitePreview),
@@ -49,7 +51,7 @@ pub(crate) async fn preview_invite(
     post,
     path = "/api/auth/invites/accept",
     tag = "invites",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("share"))),
     request_body = AcceptInvite,
     responses(
         (status = 200, description = "The joined workspace", body = WorkspaceSummary),
@@ -74,11 +76,11 @@ pub(crate) async fn accept_invite(
             let joined = state.db().accept_invite(&token, invitee).await?;
             Ok((None, Json(joined)))
         }
-        InviteeAccount::New {
+        InviteeAccount::New(NewInvitee {
             email,
             display_name,
             password,
-        } => {
+        }) => {
             new_password_account_allowed(&state)?;
             // Hashing is slow, so a made-up link must not get that far.
             state.db().preview_invite(&token, None).await?;

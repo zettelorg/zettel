@@ -47,16 +47,16 @@ pub(crate) struct ProviderPath {
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(methods::sign_in_methods))
-        .routes(routes!(start::start))
-        .routes(routes!(callback::callback))
+        .routes(routes!(methods::list_sign_in_methods))
+        .routes(routes!(start::start_sso_sign_in))
+        .routes(routes!(callback::finish_sso_sign_in))
         .routes(routes!(
-            connect::pending_connection,
+            connect::get_pending_connection,
             connect::confirm_connection,
             connect::drop_connection
         ))
-        .routes(routes!(logout::provider_logout))
-        .routes(routes!(account::account_sign_in))
-        .routes(routes!(account::disconnect))
-        .routes(routes!(admin::overview))
+        .routes(routes!(logout::end_provider_sessions))
+        .routes(routes!(account::get_sign_in))
+        .routes(routes!(account::disconnect_provider))
+        .routes(routes!(admin::get_sso_overview))
 }

@@ -16,8 +16,8 @@ use zettel_api::{
     AccessListId, ApiTokenId, PageId, SessionId, WorkspaceEvent, WorkspaceId, WorkspaceRole,
 };
 use zettel_db::{
-    AccountSignal, Committed, Credential, PageIds, PageSet, Principal, ReadableLists, Scope,
-    WorkspaceSignal,
+    AccountSignal, Committed, Credential, PageIds, PageSet, Principal, ReadableLists, Readers,
+    Scope, WorkspaceSignal,
 };
 
 use super::goodbye::Goodbye;
@@ -32,6 +32,14 @@ pub(super) struct Access {
 impl Access {
     fn reads(&self, list: AccessListId) -> bool {
         self.lists.level(list).is_some()
+    }
+
+    fn is_among(&self, readers: &Readers) -> bool {
+        match readers {
+            Readers::People(people) => people.contains(&self.scope.user_id()),
+            Readers::Everyone => self.scope.shown_role() > WorkspaceRole::Guest,
+            Readers::Of(lists) => lists.iter().any(|list| self.reads(*list)),
+        }
     }
 
     fn is_the_same_as(&self, other: &Self) -> bool {
@@ -104,7 +112,7 @@ impl Listener {
                 WorkspaceSignal::TokenEnded(id) if self.has_token(*id) => {
                     return Err(Goodbye::SignedOut);
                 }
-                WorkspaceSignal::AccessChanged => changes_access = true,
+                WorkspaceSignal::AccessChanged(_) => changes_access = true,
                 WorkspaceSignal::TokenEnded(_)
                 | WorkspaceSignal::WorkspaceChanged
                 | WorkspaceSignal::MembersChanged
@@ -166,6 +174,7 @@ pub(super) fn tell(
         is_uncertain: false,
     };
     let mut others = Others::default();
+    let mut is_touched = false;
     // A program for one space hears of pages and spaces that it can read, and nothing else.
     let is_confined = after.scope.is_confined();
     let signals = backlog.commits.iter().filter_map(|commit| match &**commit {
@@ -187,13 +196,16 @@ pub(super) fn tell(
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
             // `hear` has seen to these.
-            WorkspaceSignal::AccessChanged
-            | WorkspaceSignal::WorkspaceDeleted
-            | WorkspaceSignal::TokenEnded(_) => {}
+            WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
+            WorkspaceSignal::AccessChanged(readers) => {
+                is_touched |= before.is_among(readers) || after.is_among(readers);
+            }
         }
     }
-    // After two changes, the client may hold what the caller could read only between them.
-    others.access = !after.is_the_same_as(before) || backlog.access_changes > 1;
+    // After two changes, the client may hold what the caller could read only between them. Whoever none
+    // of them touches could read the same all along, and is not told that others share something.
+    let may_be_stale = is_touched && backlog.access_changes > 1;
+    others.access = !after.is_the_same_as(before) || may_be_stale;
     let mut events = pages.events();
     events.extend(others.events());
     events

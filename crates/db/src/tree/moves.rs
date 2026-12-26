@@ -16,7 +16,7 @@ use super::read::read_page;
 use super::{Container, LivePage, relabel};
 use crate::access::{PageList, list_in, prune_page_invites};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageSet, Refusal, Scope, WorkspaceSignal};
+use crate::{Db, DbError, PageSet, Readers, Refusal, Scope, WorkspaceSignal};
 
 impl Refusal {
     /// For a page that would be somewhere below itself.
@@ -36,7 +36,11 @@ impl Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AccessEffect {
     None,
-    Changes,
+    /// The page takes its access from `to`, and no more from `from`.
+    Changes {
+        from: AccessListId,
+        to: AccessListId,
+    },
 }
 
 /// `list` is the one of the page, and `destination` the one that applies where it goes. Whatever a page
@@ -46,7 +50,10 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
         PageList::Inherited(above) | PageList::Extended { parent: above, .. }
             if above != destination =>
         {
-            AccessEffect::Changes
+            AccessEffect::Changes {
+                from: above,
+                to: destination,
+            }
         }
         PageList::Inherited(_) | PageList::Extended { .. } | PageList::Restricted(_) => {
             AccessEffect::None
@@ -70,12 +77,12 @@ pub(super) async fn relocate(
     let effect = access_effect(page.list(), list_in(tx, &place).await?);
     match (effect, page.level(), to.access_change) {
         (AccessEffect::None, _, _)
-        | (AccessEffect::Changes, AccessLevel::Full, AccessChangeConsent::Accept) => {}
-        (AccessEffect::Changes, AccessLevel::Full, AccessChangeConsent::Ask) => {
+        | (AccessEffect::Changes { .. }, AccessLevel::Full, AccessChangeConsent::Accept) => {}
+        (AccessEffect::Changes { .. }, AccessLevel::Full, AccessChangeConsent::Ask) => {
             return Err(Refusal::ACCESS_WOULD_CHANGE.into());
         }
         (
-            AccessEffect::Changes,
+            AccessEffect::Changes { .. },
             AccessLevel::View | AccessLevel::Comment | AccessLevel::Edit,
             _,
         ) => {
@@ -89,9 +96,11 @@ pub(super) async fn relocate(
     let mode = page.list().mode();
     let relabelled: HashSet<PageId> = relabel(tx, &mut page, mode).await?.into_iter().collect();
     announce_moved(tx, moved, &relabelled, before, page.list().effective());
-    if effect == AccessEffect::Changes {
+    if let AccessEffect::Changes { from, to } = effect {
         // Also lists further down may have other readers now, though no page there has another list.
-        tx.signal(WorkspaceSignal::AccessChanged);
+        // They are among the readers of these two: who is on such a list itself still is.
+        let readers = Readers::Of(vec![from, to]);
+        tx.signal(WorkspaceSignal::AccessChanged(readers));
         prune_page_invites(tx).await?;
     }
     Ok(())
@@ -231,15 +240,16 @@ mod tests {
     fn what_a_page_takes_from_above_decides_whether_a_move_changes_its_readers() {
         let [own, above, elsewhere] = [(); 3].map(|()| AccessListId::generate());
         let extended = PageList::Extended { own, parent: above };
+        let changes = |to| AccessEffect::Changes { from: above, to };
         for (list, destination, effect) in [
-            (PageList::Inherited(above), elsewhere, AccessEffect::Changes),
-            (extended, elsewhere, AccessEffect::Changes),
+            (PageList::Inherited(above), elsewhere, changes(elsewhere)),
+            (extended, elsewhere, changes(elsewhere)),
             (PageList::Restricted(own), elsewhere, AccessEffect::None),
             (PageList::Inherited(above), above, AccessEffect::None),
             (extended, above, AccessEffect::None),
             (PageList::Restricted(own), above, AccessEffect::None),
             // It adds to the list above, and not to itself.
-            (extended, own, AccessEffect::Changes),
+            (extended, own, changes(own)),
         ] {
             assert_eq!(access_effect(list, destination), effect, "{list:?}");
         }

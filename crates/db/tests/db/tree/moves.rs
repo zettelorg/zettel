@@ -7,10 +7,11 @@ use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageId,
     PageOrder, ParentRef, Placement,
 };
-use zettel_db::WorkspaceSignal;
 use zettel_test_support::fixtures::Tree;
 
-use super::support::{EDIT, FULL, Stage, VIEW, announced, below, changed, refusal, same_list};
+use super::support::{
+    EDIT, FULL, Stage, VIEW, access_moved, announced, below, changed, refusal, same_list,
+};
 use crate::support::refused_as;
 
 const ASK: AccessChangeConsent = AccessChangeConsent::Ask;
@@ -413,7 +414,7 @@ async fn everything_below_goes_to_the_other_space() -> Result<()> {
     let (team, empty) = (pages.team.list, pages.empty.list);
     let expected = [
         changed(team, empty, &[pages.root, pages.child, old]),
-        WorkspaceSignal::AccessChanged,
+        access_moved(team, empty),
         same_list(pages.restricted_list, &[pages.restricted]),
         same_list(pages.extended_list, &[pages.extended]),
     ];
@@ -453,7 +454,7 @@ async fn a_page_that_adds_people_tells_that_access_changed() -> Result<()> {
     moved.await?;
     let told = [
         same_list(pages.extended_list, &[pages.extended]),
-        WorkspaceSignal::AccessChanged,
+        access_moved(pages.team.list, pages.empty.list),
     ];
     assert_eq!(announced(&mut signals)?, told);
     stage.close().await

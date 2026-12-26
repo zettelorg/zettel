@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
 import { onErase } from "@/lib/erasers";
+import { choseToStay, markSignedOut, rememberStay, signedOutHere } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
 import { aPerson, signedIn } from "@/test/people";
@@ -110,6 +111,16 @@ describe("claimBrowser", () => {
     await claimBrowser(ana);
     expect(readStored("last-workspace")).toBe("family");
     expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("ends the notes about staying signed out, also when the same person comes back", async () => {
+    // Ana's session ran out. She said "Stay here" and then signed in again in this tab.
+    markSignedOut();
+    rememberStay();
+    await claimBrowser(ana);
+    expect(signedOutHere()).toBe(false);
+    expect(choseToStay()).toBe(false);
+    expect(readStored("last-workspace")).toBe("family");
   });
 
   it("erases what another person left, before anything of it can be read", async () => {

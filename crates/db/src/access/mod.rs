@@ -10,6 +10,7 @@ mod invite_rights;
 mod level;
 mod lists;
 mod orphans;
+mod readers;
 mod restrict;
 mod spaces;
 
@@ -19,3 +20,4 @@ pub use level::ReadableLists;
 pub(crate) use level::{as_person, as_reader, readable_cte};
 pub use lists::PageList;
 pub(crate) use lists::{list_in, stored_list};
+pub use readers::readers_of;

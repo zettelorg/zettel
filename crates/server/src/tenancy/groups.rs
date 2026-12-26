@@ -37,7 +37,7 @@ pub(crate) struct GroupMemberPath {
         Refusals,
     )
 )]
-pub(crate) async fn groups(
+pub(crate) async fn list_groups(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMember>,
 ) -> Result<Json<Vec<Group>>, AppError> {
@@ -52,7 +52,11 @@ pub(crate) async fn groups(
     post,
     path = "/api/workspaces/{workspace_id}/groups",
     tag = "groups",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("add")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -79,7 +83,11 @@ pub(crate) async fn create_group(
     patch,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",
     tag = "groups",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("change")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("group_id" = GroupId, Path),
@@ -106,7 +114,11 @@ pub(crate) async fn rename_group(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",
     tag = "groups",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("destroy")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("group_id" = GroupId, Path),
@@ -125,13 +137,18 @@ pub(crate) async fn delete_group(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Puts a member of the workspace in a group. Also succeeds when they are in
-/// it.
+/// Puts a member of the workspace in a group.
+///
+/// Also succeeds when they are in it.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
     tag = "groups",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("group_id" = GroupId, Path),
@@ -152,12 +169,18 @@ pub(crate) async fn add_group_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes someone out of a group. Also succeeds when they are not in it.
+/// Takes someone out of a group.
+///
+/// Also succeeds when they are not in it.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
     tag = "groups",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("group_id" = GroupId, Path),

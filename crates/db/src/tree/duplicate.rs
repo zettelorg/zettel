@@ -23,7 +23,7 @@ use super::{Container, LivePage, relabel};
 use crate::access::{as_reader, list_in, readable_cte};
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceSignal};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
 /// How many pages one call copies.
 const MOST: usize = 1000;
@@ -122,7 +122,9 @@ async fn keep_to_the_caller(tx: &mut WorkspaceTx, copy: PageId) -> Result<Access
     .bind(AccessLevel::Full.as_i16())
     .execute(tx.conn())
     .await?;
-    tx.signal(WorkspaceSignal::AccessChanged);
+    tx.signal(WorkspaceSignal::AccessChanged(Readers::People(vec![
+        scope.user_id(),
+    ])));
     Ok(list)
 }
 
