@@ -8,6 +8,7 @@ import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { aPage, aSpace, positions } from "@/test/sharing";
+import { workspaceSockets } from "@/test/socket-mock";
 
 import { select } from "../fuzz/client";
 import { FakeSite } from "../session/testing/fake-site";
@@ -67,7 +68,7 @@ export async function openApp({
   });
   const app = renderApp(addressOf(at));
   await waitFor(() => {
-    if (sockets.length === 0) throw new Error("no socket of the workspace yet");
+    if (workspaceSockets(sockets).length === 0) throw new Error("no socket of the workspace yet");
   });
   act(() => {
     for (const socket of sockets) {

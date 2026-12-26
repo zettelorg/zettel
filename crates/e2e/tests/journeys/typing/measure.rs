@@ -32,7 +32,7 @@ fn percentile(sorted: &[Duration], percent: usize) -> Duration {
     sorted[(sorted.len() * percent / 100).min(sorted.len() - 1)]
 }
 
-fn show(what: &str, mut times: Vec<Duration>) -> Result<()> {
+pub(crate) fn show(what: &str, mut times: Vec<Duration>) -> Result<()> {
     times.sort_unstable();
     let [p50, p95, p99] = [50, 95, 99].map(|percent| percentile(&times, percent));
     let mut out = std::io::stdout();
@@ -103,7 +103,7 @@ async fn people(stage: &Stage, count: usize) -> Result<Vec<Actor>> {
 }
 
 /// The memory of the server in MiB.
-fn memory(stage: &Stage) -> Result<usize> {
+pub(crate) fn memory(stage: &Stage) -> Result<usize> {
     let status = std::fs::read_to_string(format!("/proc/{}/status", stage.server.id()?))?;
     let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
     let kib = line.context("no memory")?.trim().trim_end_matches(" kB");

@@ -20,15 +20,18 @@
 //!
 //! **Nobody here asks whether somebody may do this, or has agreed to it.** [`seed_body`] writes in a
 //! transaction of the workspace, which asks when it is committed. The others do not: whoever calls them has
-//! asked before. For an edit that is before it goes to the room. A batch has the text of several people in
+//! asked before, with
+//! [`Db::agree_to_text`](crate::Db::agree_to_text). For an edit that is before it goes to the room. A batch has the text of several people in
 //! it, and none of it may be thrown away because of what one of them was not to do.
 
+mod agree;
 mod behind;
 mod catch_up;
 mod cleanup;
 mod column;
 mod damage;
 mod json;
+mod links;
 mod notes;
 mod open;
 mod projection;
@@ -41,6 +44,7 @@ mod start_over;
 mod told;
 mod writer;
 
+pub use agree::{Beginning, TextChange};
 pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
 pub use damage::{Damage, DamagedBody};
@@ -48,7 +52,8 @@ pub use open::{Opened, ReadBody};
 pub use projection::{PROJECTOR_VERSION, PageContent, Projection};
 pub use revisions::{NewRevision, RevisionCause};
 pub use save::SaveError;
-pub use seed::seed_body;
+pub(crate) use seed::seed_bodies;
+pub use seed::{FirstBody, seed_body};
 pub use snapshot::NewSnapshot;
 pub use start_over::{NewBody, Restart};
 pub(crate) use told::Told;
@@ -57,11 +62,11 @@ pub use writer::{Fenced, ServerLock, Started, TakenBack, Writer, start};
 use zettel_api::{PageId, WorkspaceId};
 use zettel_collab::{BodyId, Generation};
 
-use crate::PageAccess;
+use crate::{PageAccess, Scope};
 
 /// The body of a page that somebody was allowed to open.
 ///
-/// Only [`PageAccess::body`] and this module make one. The first of these two compiles, so nothing but the
+/// Only [`PageAccess::body`] and this crate make one. The first of these two compiles, so nothing but the
 /// private fields can be what is wrong with the second.
 ///
 /// ```
@@ -86,6 +91,14 @@ pub struct BodyRef {
 }
 
 impl BodyRef {
+    /// Of a page that a query for `scope` has found.
+    pub(crate) fn found(scope: &Scope, page: PageId) -> Self {
+        Self {
+            workspace: scope.workspace_id(),
+            page,
+        }
+    }
+
     #[must_use]
     pub fn workspace_id(self) -> WorkspaceId {
         self.workspace
@@ -112,9 +125,6 @@ impl PageAccess {
     /// it, nor whether they still may.
     #[must_use]
     pub fn body(&self) -> BodyRef {
-        BodyRef {
-            workspace: self.scope().workspace_id(),
-            page: self.page_id(),
-        }
+        BodyRef::found(self.scope(), self.page_id())
     }
 }

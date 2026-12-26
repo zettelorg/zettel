@@ -11,7 +11,7 @@ import { daysFromNow, testId } from "@/test/ids";
 import { aNode, aPart, aSpace } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
-import { mockSockets } from "@/test/socket-mock";
+import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { App } from "../App";
 import { createAppRouter } from "./router";
@@ -72,8 +72,9 @@ it("drops a saved page that is gone once the server's tree is there, from every 
   const { client, sockets, send, user } = startFromCopy();
   await screen.findByRole("treeitem", { name: "Taken away" });
   await waitFor(() => expect(sockets).toHaveLength(1));
-  sockets[0]?.accept();
-  sockets[0]?.deliver({ type: "ready" });
+  const [socket] = workspaceSockets(sockets);
+  socket?.accept();
+  socket?.deliver({ type: "ready" });
   // The saved tree stays until the whole new one is read.
   expect(screen.getByRole("treeitem", { name: "Taken away" })).toBeInTheDocument();
   send(aPart([kept]));

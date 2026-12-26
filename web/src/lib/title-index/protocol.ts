@@ -7,6 +7,11 @@
 /** A hit of a search: the page, and what to mark in its title as offsets of the string. */
 export interface TitleHit<Id> {
   id: Id;
+  /**
+   * Which of the page's other names was found, by its place among them, or `null` when it was
+   * the title. `marks` are in that name then.
+   */
+  name: number | null;
   /** A start and an end, then the next pair. */
   marks: readonly number[];
 }
@@ -19,6 +24,8 @@ export interface TitleColumns<Id> {
   edited: string[];
   /** The page each one is in, or `null` at the top of a space. */
   above: (Id | null)[];
+  /** What else each is called. A page is found by these as by its title. */
+  names: string[][];
 }
 
 /** A page the person opened: `RecentPage` as the server sends it. */

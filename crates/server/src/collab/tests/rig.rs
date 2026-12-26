@@ -6,9 +6,12 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::body::Bytes;
 use tokio::time::timeout;
-use zettel_api::{AccessLevel, DisplayName, PageServerMessage, PresentPerson, UserId, WorkspaceId};
+use zettel_api::{
+    AccessLevel, BodyPoint, DisplayName, PageServerMessage, PresentPerson, UserId, WorkspaceId,
+};
 use zettel_collab::{
-    CloseReason, Entering, Have, History, PeerId, Policy, Position, Reserve, StateVector,
+    CloseReason, EditRefused, Entering, Have, History, PeerId, Plan, Policy, Position, Reserve,
+    StateVector,
 };
 use zettel_db::body::BodyRef;
 use zettel_db::{ClientInfo, Db, SecretHash, SessionSecret};
@@ -65,6 +68,16 @@ impl Rig {
 
     pub(super) fn rooms(&self) -> &Arc<Rooms> {
         self.collab.rooms.as_ref().unwrap()
+    }
+
+    /// The server changes a page for somebody.
+    pub(super) async fn edit(
+        &self,
+        body: BodyRef,
+        author: UserId,
+        plan: Plan,
+    ) -> Result<BodyPoint, EditRefused> {
+        self.collab.open(body, author).await?.edit(plan).await
     }
 
     /// Somebody new opens a page to edit it.

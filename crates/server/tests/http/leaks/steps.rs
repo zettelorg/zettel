@@ -183,6 +183,45 @@ impl Steps {
         Some((caller, step))
     }
 
+    /// What stands on pages. New text names a page that its author can see, or none.
+    pub(super) fn on_texts<'a>(
+        &mut self,
+        truth: &Truth,
+        callers: &'a [Caller],
+    ) -> Option<(&'a Caller, Step)> {
+        let what = self.chance.below(8);
+        let page = self.page(truth, |page| page.trash_root.is_none())?;
+        let caller = self.caller(callers, |it| truth.on_page(it, page) >= EDIT);
+        let at = |rest: &str| format!("/pages/{}{rest}", page.id);
+        if what == 0 {
+            let (rest, body) = (at("/body/recover"), json!({ "from": null }));
+            let step = self.step("recover", Method::POST, &rest, body, Gain::Nobody);
+            return Some((caller, step));
+        }
+        let named = self.page(truth, |page| truth.on_page(caller, page) > 0)?;
+        let link = match truth.hides(self.workspace, caller, named.id) {
+            true => String::new(),
+            false => format!(" See [it](zettel:page/{}).", named.id),
+        };
+        let text = self.name("TEXT") + &link;
+        let (what, rest, body) = match what {
+            // As blocks, so that the new word is stored as one: `texts.rs` looks for it.
+            1 | 2 => {
+                let text = json!({ "type": "text", "text": text, "marks": [] });
+                let content = json!({ "type": "paragraph", "text": [text] });
+                let block = json!({ "id": null, "indent": 0, "content": content });
+                let all = json!({ "mode": "replace", "blocks": [block], "expected": null });
+                ("write anew", "/body", all)
+            }
+            _ => {
+                let more = json!({ "mode": "append", "markdown": text });
+                ("write", "/markdown", more)
+            }
+        };
+        let step = self.step(what, Method::PUT, &at(rest), body, Gain::Nobody);
+        Some((caller, step))
+    }
+
     fn place(&mut self, truth: &Truth) -> Option<Value> {
         if self.chance.one_in(3) {
             let space_id = self.space(truth)?.id;

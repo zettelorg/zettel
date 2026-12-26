@@ -5,9 +5,10 @@ import { isApple, modKey } from "@/lib/platform";
 import { MenuItem, MenuSeparator, MenuSub } from "@/ui";
 
 import { idOf } from "../../flat/model";
-import { deleteBlocks, duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
+import { duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
 import { turnInto } from "../../flat/turnInto";
 import { colourName, COLOURS } from "../format/colours";
+import { deleteChosen } from "../select/deleting";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { TableMenuItems } from "../table/TableMenu";
 import { useEditorValue } from "../useEditorValue";
@@ -46,7 +47,8 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
               key={choice}
               icon={icon}
               onClick={() => {
-                if (make.is === "text") onBlock(editor, id, turnInto(make.target), "alone");
+                if (make.is === "text")
+                  onBlock(editor, id, "turnInto", turnInto(make.target), "alone");
               }}
             >
               {label}
@@ -57,7 +59,10 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
       {isCallout && (
         <MenuSub label="Colour" icon={Palette}>
           {COLOURS.map((color) => (
-            <MenuItem key={color} onClick={() => onBlock(editor, id, paint(color), "alone")}>
+            <MenuItem
+              key={color}
+              onClick={() => onBlock(editor, id, "blockColour", paint(color), "alone")}
+            >
               {colourName(color)}
             </MenuItem>
           ))}
@@ -68,7 +73,7 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
         icon={Copy}
         shortcut={`${mod.shown} D`}
         aria-keyshortcuts={`${mod.named}+D`}
-        onClick={() => onBlock(editor, id, duplicateBlocks)}
+        onClick={() => onBlock(editor, id, "duplicate", duplicateBlocks)}
       >
         Duplicate
       </MenuItem>
@@ -76,7 +81,7 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
         icon={ArrowUp}
         shortcut={`${mod.shown} Shift ↑`}
         aria-keyshortcuts={`${mod.named}+Shift+ArrowUp`}
-        onClick={() => onBlock(editor, id, moveUp)}
+        onClick={() => onBlock(editor, id, "moveUp", moveUp)}
       >
         Move up
       </MenuItem>
@@ -84,7 +89,7 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
         icon={ArrowDown}
         shortcut={`${mod.shown} Shift ↓`}
         aria-keyshortcuts={`${mod.named}+Shift+ArrowDown`}
-        onClick={() => onBlock(editor, id, moveDown)}
+        onClick={() => onBlock(editor, id, "moveDown", moveDown)}
       >
         Move down
       </MenuItem>
@@ -94,7 +99,7 @@ export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
         tone="danger"
         shortcut="Del"
         aria-keyshortcuts="Delete"
-        onClick={() => onBlock(editor, id, deleteBlocks)}
+        onClick={() => onBlock(editor, id, "delete", deleteChosen)}
       >
         Delete
       </MenuItem>

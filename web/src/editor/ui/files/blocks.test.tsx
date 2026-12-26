@@ -19,6 +19,8 @@ import {
   pdf,
   picture,
   png,
+  refusal,
+  REFUSED,
   settle,
   stubPreviews,
 } from "./testing";
@@ -149,9 +151,9 @@ describe("an upload", () => {
 
   it("that fails can be given up, which removes its block", async () => {
     const { page, upload } = await started();
-    act(() => upload.fail(new TypeError("network error")));
+    act(() => upload.fail(refusal()));
     await settle();
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach the server");
+    expect(screen.getByRole("alert")).toHaveTextContent(REFUSED);
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(shown(page)).toEqual(["a", "b"]);
   });

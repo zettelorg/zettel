@@ -131,7 +131,7 @@ impl<F: Fn(Pair) -> bool> Matcher<'_, F> {
 }
 
 /// The content without the ids of mentions, which Markdown does not have.
-fn comparable(content: &BlockContent) -> BlockContent {
+pub(super) fn comparable(content: &BlockContent) -> BlockContent {
     let mut content = content.clone();
     for line in lines_mut(&mut content) {
         for inline in line {

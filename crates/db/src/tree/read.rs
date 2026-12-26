@@ -179,6 +179,41 @@ pub(crate) async fn tagged_part(
     Ok(PageList { pages, next })
 }
 
+/// The live pages that link to `page`, by id: a part of them, as `Db::backlinks` answers with it. None for
+/// somebody who cannot read `page` itself any more.
+///
+/// See [`tagged_part`] for the shape of the query.
+pub(crate) async fn linking_part(
+    conn: impl PgExecutor<'_>,
+    page: &PageAccess,
+    after: Option<PageId>,
+) -> Result<PageList, DbError> {
+    let sql = nodes!(
+        "",
+        "",
+        chosen(
+            "SELECT p.* FROM (
+               SELECT l.source_page_id FROM page_link l JOIN pages target
+                   ON target.workspace_id = $1 AND target.id = l.target_page_id
+                  AND target.access_list_id IN (SELECT id FROM readable)
+                WHERE l.workspace_id = $1 AND l.target_page_id = $5 AND l.source_page_id > $6
+                ORDER BY l.source_page_id OFFSET 0
+             ) linking CROSS JOIN LATERAL (
+               SELECT * FROM pages
+                WHERE workspace_id = $1 AND id = linking.source_page_id AND trashed_at IS NULL
+                  AND (access_list_id IN (SELECT id FROM readable)) IS TRUE OFFSET 0
+             ) p ORDER BY linking.source_page_id LIMIT $7"
+        )
+    );
+    let rows = as_reader::<NodeRow>(sql, page.scope())
+        .bind(page.page_id().0)
+        .bind(after.map_or(Uuid::nil(), |page| page.0))
+        .bind(part::limit(SHORT_PART));
+    let pages: Vec<PageNode> = read_all(rows.fetch_all(conn).await?)?;
+    let (pages, next) = part::cut(pages, SHORT_PART, |page| page.id);
+    Ok(PageList { pages, next })
+}
+
 impl Db {
     /// The live pages the caller can see, by id: the first 5,000, or those that follow `after`.
     ///

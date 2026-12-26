@@ -4,7 +4,7 @@ use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, Inline, Mark, TableCell, TableRow,
     ThreadId,
 };
-use zettel_doc::blocks::{SeedError, WriteError, read, seed, write};
+use zettel_doc::blocks::{SeedError, WriteError, read, seed, seed_again, write};
 use zettel_doc::engine::{AttrValue, ClientId, DocEngine, Element, Node, OctoEngine, Stored};
 use zettel_doc::schema::{engine_config, text_holders};
 
@@ -247,4 +247,37 @@ fn a_page_that_is_too_large_is_refused() {
     };
     let error = seed(&[Block::new(content)]).unwrap_err();
     assert!(matches!(error, SeedError::Edit(_)), "{error}");
+}
+
+/// All that is left of a page is its blocks, and nothing of them may stop it from beginning again.
+#[test]
+fn a_page_begins_again_with_everything_that_could_be_read() {
+    let comment = Mark::Comment {
+        thread_id: "t1".to_owned().try_into().unwrap(),
+    };
+    let commented = BlockContent::Paragraph {
+        text: vec![marked("word", &[comment])],
+    };
+    let unknown = BlockContent::Unsupported {
+        name: "fromTheFuture".to_owned(),
+        text: "one\n\ntwo".to_owned(),
+    };
+    let had = [block("a", 0, commented), block("b", 1, unknown)];
+    assert!(seed(&had).is_err());
+
+    let snapshot = seed_again(&had).unwrap();
+    let stored = Stored {
+        snapshot: Some(snapshot.as_bytes()),
+        log: Vec::new(),
+    };
+    let page = OctoEngine::load(ClientId::random(), &stored, engine_config()).unwrap();
+    let text = vec![
+        text("one"),
+        Inline::LineBreak,
+        Inline::LineBreak,
+        text("two"),
+    ];
+    let mut expected = had.clone();
+    expected[1].content = BlockContent::Paragraph { text };
+    assert_eq!(read(&page.tree().unwrap()), expected);
 }

@@ -6,13 +6,14 @@ import { Icon } from "@/ui";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
-import { fileIdOf } from "./known";
+import { backToText, leaveOnEscape } from "./controls";
+import { fileIdOf } from "./kinds";
+import { rememberShape, usePictureLoad } from "./loading";
 import {
-  backToText,
+  AGAIN_SOON,
   Empty,
   Failed,
   type FilePartProps,
-  leaveOnEscape,
   Missing,
   pageOf,
   Unsure,
@@ -21,8 +22,9 @@ import {
   Waiting,
 } from "./pieces";
 import type { Upload } from "./record";
-import { COPYING, UNCHECKED, UNCOPIED, useStanding } from "./standing";
-import { useWidth, WIDTH } from "./width";
+import { storedShape, WIDTH } from "./shape";
+import { COPYING, UNCHECKED, UNCOPIED } from "./standing";
+import { useWidth } from "./width";
 
 const altOf = (part: FilePartProps): string => {
   const alt: unknown = part.node.attrs["alt"];
@@ -42,7 +44,8 @@ function Description({ part }: { part: FilePartProps }) {
   // Enter and Escape decide, and then leave the field: its blur has nothing left to do.
   const isDecided = useRef(false);
   const keep = () => {
-    if (draft !== null && draft !== alt) part.setAttribute("alt", draft === "" ? null : draft);
+    if (draft !== null && draft !== alt)
+      part.setAttribute("description", "alt", draft === "" ? null : draft);
     setDraft(null);
   };
   const decide = (kept: boolean) => {
@@ -78,6 +81,8 @@ function Description({ part }: { part: FilePartProps }) {
 interface PictureProps {
   part: FilePartProps;
   src: string;
+  /** What the size of the picture is remembered by: its file, or its preview while it is sent. */
+  known: string;
   /** Called when the picture cannot be loaded. A picture that is on its way has no such call. */
   onBroken?: () => void;
   children?: ReactNode;
@@ -107,25 +112,42 @@ function WidthHandle({ part, width, handle }: { part: FilePartProps } & HandlePr
   );
 }
 
-/** The picture at its width. Whoever may change the page gets the handle that changes it. */
-function Picture({ part, src, onBroken, children }: PictureProps) {
+/**
+ * The picture at its width. Whoever may change the page gets the handle that changes it. It is
+ * loaded when it comes near what is seen, and its room is kept until then: as large as its block
+ * says it is, or as it was when it was last seen, or in the shape of a photograph for one that
+ * nobody has seen yet.
+ */
+function Picture({ part, src, known, onBroken, children }: PictureProps) {
   const room = useRef<HTMLDivElement>(null);
   const { width, isSized, handle } = useWidth(part, room);
   const mayEdit = useCanEdit(part.editor);
+  const shapes = pageOf(part)?.record.shapes;
+  const [isLoaded, setLoaded] = useState(false);
+  const shape = storedShape(part.node) ?? shapes?.get(known);
   return (
     <div ref={room} className="blk-figure-room">
       <figure
         className="blk-figure"
         data-sized={isSized || undefined}
+        data-unshaped={(!isLoaded && !shape) || undefined}
         style={isSized ? { inlineSize: `${width}%` } : undefined}
       >
         <img
           className="blk-picture"
-          src={src}
-          alt={altOf(part) || UNDESCRIBED}
+          // A browser that reads the address first loads the picture at once. React writes the
+          // address of a picture last, wherever it stands here.
           loading="lazy"
           decoding="async"
+          src={src}
+          width={shape?.width}
+          height={shape?.height}
+          alt={altOf(part) || UNDESCRIBED}
           draggable={false}
+          onLoad={(event) => {
+            if (shapes) rememberShape(shapes, known, event.currentTarget);
+            setLoaded(true);
+          }}
           onError={onBroken}
         />
         {mayEdit && <WidthHandle part={part} width={width} handle={handle} />}
@@ -140,10 +162,10 @@ const gone = <Icon icon={ImageOff} />;
 
 function Sending({ part, upload }: { part: FilePartProps; upload: Upload }) {
   if (upload.is === "failed") return <Failed part={part} upload={upload} />;
-  const status = <Uploading upload={upload} />;
+  const status = <Uploading part={part} upload={upload} />;
   if (upload.preview === null) return status;
   return (
-    <Picture part={part} src={upload.preview}>
+    <Picture part={part} src={upload.preview} known={upload.preview}>
       <figcaption className="blk-figure-status">{status}</figcaption>
     </Picture>
   );
@@ -160,12 +182,11 @@ interface NamedProps {
 
 /**
  * A block that names a picture. It is shown from its address. Only when that fails is the page
- * asked whether it has the file, and a page that cannot be asked has not said no.
+ * asked whether it has the file, and a page that cannot be asked has not said no: the picture is
+ * loaded again by itself a few times before anybody has to ask for it.
  */
 function Named({ part, page, file }: NamedProps) {
-  const [broken, setBroken] = useState<FileId | null>(null);
-  const isBroken = broken === file;
-  const { shown, again } = useStanding(page, file, isBroken);
+  const { shown, isBroken, isWaiting, broke, again } = usePictureLoad(page, file);
   const mayEdit = useCanEdit(part.editor);
   const text = altOf(part) || "Image";
   if (shown === "copying") return <Waiting icon={glyph} text={text} note={COPYING} />;
@@ -174,20 +195,18 @@ function Named({ part, page, file }: NamedProps) {
     return <Unsure part={part} icon={gone} text={text} note={UNCOPIED} again={copy} />;
   }
   if (!isBroken) {
+    const src = page.store.url(file, "inline");
     return (
-      <Picture part={part} src={page.store.url(file, "inline")} onBroken={() => setBroken(file)}>
+      <Picture part={part} src={src} known={file} onBroken={broke}>
         {mayEdit && <Description part={part} />}
       </Picture>
     );
   }
   if (shown === "missing") return <Missing icon={gone} text={text} />;
   if (shown === "unknown") return <Waiting icon={gone} text={text} note={CHECKING} />;
-  const load = () => {
-    again();
-    setBroken(null);
-  };
+  if (isWaiting) return <Waiting icon={gone} text={text} note={AGAIN_SOON} />;
   const note = shown === "here" ? UNLOADED : UNCHECKED;
-  return <Unsure part={part} icon={gone} text={text} note={note} again={load} />;
+  return <Unsure part={part} icon={gone} text={text} note={note} again={again} />;
 }
 
 /** A picture: on its way, failed, named, or still to be chosen. */
@@ -196,7 +215,7 @@ export function ImageBlock(part: FilePartProps) {
   const page = pageOf(part);
   const file = fileIdOf(part.node.attrs["fileId"]);
   if (upload) return <Sending part={part} upload={upload} />;
-  if (page && file !== null) return <Named part={part} page={page} file={file} />;
+  if (page && file !== null) return <Named key={file} part={part} page={page} file={file} />;
   const alt = altOf(part);
   if (page && alt === "") {
     return (

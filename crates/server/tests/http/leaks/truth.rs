@@ -1,7 +1,7 @@
 //! Who may open what, worked out a second time: from the rows alone, going from page to page up to the
 //! space. It never looks at the list that a page has stored, which is what the server goes by.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
@@ -10,6 +10,7 @@ use zettel_api::AuditAction;
 use zettel_test_support::TestDb;
 
 use super::people::Caller;
+use super::texts;
 
 pub(super) const VIEW: i16 = 10;
 pub(super) const EDIT: i16 = 30;
@@ -194,10 +195,13 @@ pub(super) struct Truth {
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
+    /// What stands on each page, or has stood there.
+    #[serde(skip)]
+    texts: BTreeMap<Uuid, Known>,
 }
 
 /// Everything that an answer to somebody may name.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Known {
     pub(super) ids: BTreeSet<Uuid>,
     /// Titles of pages and names of spaces.
@@ -219,6 +223,7 @@ impl Truth {
         let mut truth: Self = serde_json::from_str(&row)?;
         let members = truth.members.iter();
         truth.ever = members.map(|it| (it.workspace, it.user)).collect();
+        truth.texts = texts::read(db).await?;
         Ok(truth)
     }
 
@@ -431,6 +436,8 @@ impl Truth {
                 known.ids.insert(page.id);
                 known.marks.extend(marks(&page.title));
                 known.marks.extend(marks(&page.other_names.concat()));
+                // The ids in it as well: whoever wrote a link to another page has told its readers of it.
+                known = known.and(self.texts.get(&page.id).cloned().unwrap_or_default());
                 for file in self.files.iter().filter(|file| file.page == page.id) {
                     known.ids.insert(file.id);
                     known.marks.extend(marks(&file.name));
@@ -526,7 +533,9 @@ impl Truth {
 /// on.
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in ["SECRET-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-"] {
+    for word in [
+        "SECRET-", "TEXT-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+    ] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());

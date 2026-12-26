@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage, UserId};
+use zettel_api::{AccessLevel, Block, BodyPoint, EditRefusal, PageServerMessage, UserId};
 use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
 use zettel_collab::{
     Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
@@ -15,6 +15,7 @@ use zettel_doc::engine::{Applied, ClientId, DocEngine, MessageLimits, UnseenText
 
 use super::browser::{Browser, Down, Link};
 use super::oracle::Oracle;
+use super::programs::Asked;
 use crate::support::db::Db;
 use crate::support::editor::Editor;
 use crate::support::fragile::Fragile;
@@ -69,8 +70,10 @@ pub(crate) struct World {
     /// A batch that the saver has lost, and whose commit is still under way.
     pub(super) late: Option<Arc<Batch>>,
     pub(super) work: VecDeque<Work>,
-    /// Words that the API writes, by the ticket that is not answered yet.
-    pub(super) api: BTreeMap<EditTicket, String>,
+    /// What the API writes, by the ticket that is not answered yet.
+    pub(super) api: BTreeMap<EditTicket, Asked>,
+    /// What the programs have read last.
+    pub(super) read: Option<(BodyPoint, Vec<Block>)>,
     pub(crate) oracle: Oracle,
     pub(super) next_peer: u64,
     pub(super) next_client: u64,
@@ -113,6 +116,7 @@ impl World {
             late: None,
             work: VecDeque::new(),
             api: BTreeMap::new(),
+            read: None,
             oracle: Oracle::default(),
             next_peer: 0,
             next_client: 1_000,
@@ -357,7 +361,7 @@ impl World {
         self.broken.clear();
         self.not_read.clear();
         self.forget_the_room();
-        self.api.clear();
+        self.forget_programs();
     }
 
     /// The rule that everything follows from: whatever is sent is stored.

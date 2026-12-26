@@ -15,13 +15,13 @@ import { Icon } from "@/ui";
 
 import { useCanEdit } from "../useCanEdit";
 import type { PageFiles } from "./context";
-import { fileIdOf } from "./known";
+import { leaveOnEscape } from "./controls";
+import { fileIdOf } from "./kinds";
 import { plainName } from "./names";
 import {
   Empty,
   Failed,
   type FilePartProps,
-  leaveOnEscape,
   Missing,
   Name,
   pageOf,
@@ -120,7 +120,7 @@ export function FileBlock(part: FilePartProps) {
   const upload = useUpload(part);
   const page = pageOf(part);
   const file = fileIdOf(part.node.attrs["fileId"]);
-  if (upload?.is === "uploading") return <Uploading upload={upload} />;
+  if (upload?.is === "uploading") return <Uploading part={part} upload={upload} />;
   if (upload) return <Failed part={part} upload={upload} />;
   if (page && file !== null) return <Named part={part} page={page} file={file} />;
   const name = nameOf(part);

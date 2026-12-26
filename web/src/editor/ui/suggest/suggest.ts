@@ -103,12 +103,12 @@ const ask = (state: EditorState, source: Source, from: number, misses = 0): Open
 
 /**
  * Typing is the only thing that opens a menu. Not a word that an input method is still composing,
- * whose letters are not final; not what others write; and not what is pasted.
+ * whose letters are not final; not what others write; and not what is pasted, cut or dropped, which
+ * ProseMirror names as the event it came from.
  */
 const isTyped = (tr: Transaction): boolean =>
   tr.docChanged &&
   tr.getMeta("composition") === undefined &&
-  tr.getMeta("paste") === undefined &&
   tr.getMeta("uiEvent") === undefined &&
   !causedByYjs([tr]);
 

@@ -51,6 +51,34 @@ test("the field of a link writes to its text, wherever somebody else has pushed 
   }
 });
 
+test("the field of a link stays open when somebody moves its block, and no letter of the address is written into the page", async ({
+  page,
+}) => {
+  await openPage(page, "moved");
+  await lines(page, "first", "read the docs today", "last");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  for (let step = 0; step < 6; step++) await page.keyboard.press("ArrowLeft");
+  for (let step = 0; step < 4; step++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+k");
+  const address = page.getByRole("textbox", { name: "Address" });
+  await expect(address).toBeFocused();
+  await page.keyboard.type("exam");
+  const other = await openSame(page, "moved");
+  await blocks(other).nth(1).locator(".blk-text").click();
+  await other.keyboard.press("ControlOrMeta+Shift+ArrowDown");
+  await page.bringToFront();
+  await expect(blocks(page).last()).toHaveText("read the docs today");
+  await expect(address).toBeFocused();
+  await page.keyboard.type("ple.org");
+  await page.keyboard.press("Enter");
+  for (const tab of [page, other]) {
+    expect(await shown(tab)).toEqual(["first", "last", "read the docs today"]);
+    await expect(blocks(tab).last().locator("a")).toHaveText("docs");
+    await expect(blocks(tab).last().locator("a")).toHaveAttribute("href", "https://example.org");
+  }
+});
+
 test("somebody who may only read can open a toggle and follow a link, and change nothing", async ({
   page,
   browser,

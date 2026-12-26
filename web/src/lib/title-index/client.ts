@@ -8,6 +8,8 @@ export interface Titled<Id> {
   readonly updated_at: string;
   /** The page it is in, or `null` at the top of a space. */
   readonly above: Id | null;
+  /** What else it is called. */
+  readonly names: readonly string[];
 }
 
 /**
@@ -41,6 +43,7 @@ function columns<Id>(rows: readonly Titled<Id>[]): TitleColumns<Id> {
     titles: rows.map(({ title }) => title),
     edited: rows.map(({ updated_at }) => updated_at),
     above: rows.map(({ above }) => above),
+    names: rows.map(({ names }) => [...names]),
   };
 }
 

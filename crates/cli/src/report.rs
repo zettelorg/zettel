@@ -125,9 +125,10 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::ImportRunning => Some("Try again when that import is done"),
         ApiErrorCode::Internal => Some("The server's log has the reason"),
         // After a change, `Problem::Unsure` has said more than this.
-        ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable | ApiErrorCode::RateLimited => {
-            Some("Try again later")
-        }
+        ApiErrorCode::OutcomeUnknown
+        | ApiErrorCode::Unavailable
+        | ApiErrorCode::RateLimited
+        | ApiErrorCode::PageBusy => Some("Try again later"),
         ApiErrorCode::BadRequest
         | ApiErrorCode::InvalidCredentials
         | ApiErrorCode::UnknownRoute

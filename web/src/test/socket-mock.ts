@@ -48,3 +48,8 @@ export function mockSockets(): MockSocket[] {
   );
   return opened;
 }
+
+/** Those that tell what happens in a workspace. The text of a page has a socket of its own. */
+export function workspaceSockets(opened: readonly MockSocket[]): MockSocket[] {
+  return opened.filter(({ url }) => url.endsWith("/events"));
+}

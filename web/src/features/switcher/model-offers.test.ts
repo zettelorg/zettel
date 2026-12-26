@@ -128,7 +128,7 @@ describe("making a page of what was typed", () => {
     answer("zzz");
     pass(ANNOUNCE_MS);
     expect(model.view().announcement).toBe(
-      "Nothing found. Arrow down for: New page “zzz” in “Kitchen”",
+      "Nothing found for “zzz”. Arrow down for: New page “zzz” in “Kitchen”",
     );
   });
 });
