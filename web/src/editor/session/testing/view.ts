@@ -6,6 +6,7 @@ import { whenTestEnds } from "@/test/rest";
 import type { AccessLevel, PresentPerson } from "@/api/types";
 
 import { pageBodyOptions } from "../../collab/body";
+import { carets } from "../../extensions";
 import { select } from "../../fuzz/client";
 import type { CopyOffer } from "../copy-offer";
 import type { PageAnswer } from "../machine";
@@ -43,6 +44,12 @@ export function openView(
       told.signedOut += 1;
     },
   });
+  /** In the window, so that the text can have the focus, as it has for whoever types. */
+  const place = () => {
+    const element = document.createElement("div");
+    document.body.append(element);
+    return element;
+  };
   let editor: Editor | null = null;
   let mounted: Body | null = null;
   const draw = () => {
@@ -55,8 +62,8 @@ export function openView(
           ? null
           : new Editor({
               ...pageBodyOptions,
-              element: document.createElement("div"),
-              extensions: body.extensions,
+              element: place(),
+              extensions: [...body.extensions, carets(body)],
               editable,
             });
     }

@@ -6,8 +6,8 @@ import { whenTestEnds } from "@/test/rest";
 
 import { pageBodyOptions } from "../collab/body";
 import { select } from "../fuzz/client";
-import { board } from "./board";
-import { KeptOpen, Pool, PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
+import { board, KeptOpen } from "./board";
+import { Pool, PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
 import type { Session } from "./session";
 import { FakeSite } from "./testing/fake-site";
 

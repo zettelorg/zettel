@@ -255,9 +255,9 @@ describe("who else is on the page", () => {
     const server = new FakeServer();
     const ana = openView(server);
     await server.quiet();
-    expect(server.last.presences).toEqual(["{}"]);
+    expect(server.last.presences).toEqual(['{"cursor":null}']);
     ana.close();
-    expect(server.last.presences).toEqual(["{}", "null"]);
+    expect(server.last.presences).toEqual(['{"cursor":null}', "null"]);
   });
 
   it("forgets everybody when the connection is gone", async () => {

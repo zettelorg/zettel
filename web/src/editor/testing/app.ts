@@ -1,0 +1,105 @@
+import { Editor } from "@tiptap/core";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import type { AccessLevel, Page } from "@/api/types";
+import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
+import { testId } from "@/test/ids";
+import { signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+import { aPage, aSpace, positions } from "@/test/sharing";
+
+import { select } from "../fuzz/client";
+import { FakeSite } from "../session/testing/fake-site";
+// jsdom lays nothing out: this gives whatever asks where the caret is an answer.
+import "../ui/testing";
+
+const W = "/api/workspaces/{workspace_id}";
+const P = `${W}/pages/{page_id}`;
+
+/** "Plan" and "Notes", two pages at the top of the space General. */
+export const plan = aPage({ placement: { at: "root" }, position: positions[0] });
+export const notes = aPage({
+  id: testId("PageId", 11),
+  title: "Notes",
+  placement: { at: "root" },
+  position: positions[1],
+});
+
+const digits = (page: Page) => page.node.id.replaceAll("-", "");
+export const addressOf = (page: Page) => `/w/family/p/${digits(page)}`;
+
+export interface Opening {
+  at?: Page;
+  /** What the socket of a page says the person may do. */
+  level?: AccessLevel;
+  more?: MockHandlers;
+}
+
+/**
+ * The whole app on a page, against a server that answers for the pages and has a socket for the
+ * text of each. `pages` are the ones the server knows: taking one out makes it "not found".
+ */
+export async function openApp({ at = plan, level = "edit", more = {} }: Opening = {}) {
+  const site = new FakeSite();
+  site.level = level;
+  const sockets = site.install();
+  const known = new Map([plan, notes].map((page) => [page.node.id, page]));
+  const api = mockApi({
+    "GET /api/session": () => signedIn(),
+    [`GET ${W}/tree`]: () => ({ pages: [...known.values()].map(({ node }) => node), next: null }),
+    [`GET ${W}/spaces`]: () => [aSpace()],
+    [`GET ${W}/favorites`]: () => [],
+    [`GET ${W}/recent`]: () => [],
+    [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
+    [`PUT ${P}/visit`]: () => null,
+    [`GET ${P}/files`]: () => [],
+    ...more,
+  });
+  const app = renderApp(addressOf(at));
+  await waitFor(() => {
+    if (sockets.length === 0) throw new Error("no socket of the workspace yet");
+  });
+  act(() => {
+    for (const socket of sockets) {
+      socket.accept();
+      socket.deliver({ type: "ready" });
+    }
+  });
+  return { ...app, site, api, known, server: site.server(at.node.id), user: userEvent.setup() };
+}
+
+export type OpenApp = Awaited<ReturnType<typeof openApp>>;
+
+/** The text of the page on screen, once it is there. */
+export const pageText = () => screen.findByRole("textbox", { name: "Page text" });
+
+/** The editor behind the text on screen. Tiptap keeps it on its element. */
+export async function shownEditor(): Promise<Editor> {
+  const text = await pageText();
+  const editor: unknown = "editor" in text ? text.editor : null;
+  if (!(editor instanceof Editor)) throw new Error("The text has no editor");
+  return editor;
+}
+
+/** Types at an offset of a line, as a person would with the caret there. */
+export async function typeAt(line: number, offset: number, text: string): Promise<void> {
+  const editor = await shownEditor();
+  act(() => {
+    select({ editor }, line, offset);
+    editor.view.dispatch(editor.state.tr.insertText(text));
+  });
+}
+
+/** What the top bar says about the changes on the page, or `null` while it says nothing. */
+export function saveState(): string | null {
+  const said = document.querySelector("[data-save-state]");
+  return said?.getAttribute("title") ?? null;
+}
+
+/** Lets what is on its way arrive, and the screen follow. */
+export async function settle({ site }: Pick<OpenApp, "site">): Promise<void> {
+  await act(async () => {
+    await site.quiet();
+  });
+}

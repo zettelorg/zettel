@@ -6,11 +6,13 @@ import {
   frame,
   HISTORIES,
   KIND,
+  type PresenceEntry as Presence,
   Reader,
   Unreadable,
   UPDATE,
   varuint,
   withLength,
+  writePresence,
   type Join,
   type ServerFrame,
 } from "../codec";
@@ -97,13 +99,6 @@ export function encodeServerFrame(sent: Exclude<ServerFrame, { type: "unreadable
   }
 }
 
-/** One entry of an awareness update: whose it is, how often it changed, and the state as JSON. */
-export interface Presence {
-  client: number;
-  clock: number;
-  state: string;
-}
-
 export function readPresence(update: Uint8Array): Presence[] {
   const reader = new Reader(update);
   return Array.from({ length: reader.varuint() }, () => ({
@@ -112,15 +107,6 @@ export function readPresence(update: Uint8Array): Presence[] {
     state: new TextDecoder().decode(reader.bytes()),
   }));
 }
-
-export const writePresence = (entries: readonly Presence[]): Uint8Array =>
-  frame(
-    varuint(entries.length),
-    ...entries.flatMap(({ client, clock, state }) => [
-      [...varuint(client), ...varuint(clock)],
-      withLength(new TextEncoder().encode(state)),
-    ]),
-  );
 
 /** The 24 bytes of a point: the generation, the number of the entry, and who wrote it. */
 export function writePoint(generation: number, { seq, epoch }: Entry): Uint8Array {
@@ -139,3 +125,6 @@ export function readPoint(point: Uint8Array): { generation: number; entry: Entry
     entry: { seq: view.getUint32(4), epoch: view.getUint32(20) },
   };
 }
+
+export { writePresence };
+export type { Presence };

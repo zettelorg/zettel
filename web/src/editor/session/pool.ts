@@ -4,7 +4,7 @@ import { onWake } from "@/lib/backoff";
 import { sessionHasEnded } from "@/lib/session-end";
 
 import { askPage } from "./ask";
-import { board, type UnsentPage } from "./board";
+import { board, KeptOpen, type UnsentPage } from "./board";
 import type { PageAnswer } from "./machine";
 import { type Connect, Session } from "./session";
 
@@ -14,14 +14,6 @@ export const WARM_PAGES = 5;
 export const PREFETCH_MS = 15_000;
 /** How long changes on their way get to arrive before closing the pages is asked about. */
 export const SETTLE_MS = 2000;
-
-/** The person chose to keep the pages open, because of changes that are not saved. */
-export class KeptOpen extends Error {
-  constructor() {
-    super("The pages stay open: they have changes that are not saved");
-    this.name = "KeptOpen";
-  }
-}
 
 /**
  * Whether a page has work of the person that would be gone with it: it is then never closed to make
@@ -59,12 +51,30 @@ export class Pool {
   /** The one page that is open only because somebody pointed at it. */
   private ahead: { page: PageId; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly stop = new AbortController();
+  private readonly listeners = new Set<() => void>();
 
   constructor(hooks: PoolHooks = { connect: openPageSocket, ask: askPage }) {
     this.hooks = hooks;
     const { signal } = this.stop;
     onWake(() => this.each((session) => session.wake()), signal);
     window.addEventListener("beforeunload", (event) => this.onUnload(event), { signal });
+  }
+
+  /** Calls back when a page is opened or closed. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** The session of a page that is open, or `null`. */
+  get(page: PageId): Session | null {
+    return this.entries.get(page)?.session ?? null;
+  }
+
+  private changed(): void {
+    for (const listener of [...this.listeners]) listener();
   }
 
   /** How many pages are open. */
@@ -142,6 +152,7 @@ export class Pool {
     const entry: Entry = { session, holders: 0, usedAt: this.use(), stop: session.subscribe(tell) };
     this.entries.set(page, entry);
     tell();
+    this.changed();
     return entry;
   }
 
@@ -163,6 +174,7 @@ export class Pool {
     entry.stop();
     entry.session.close();
     board.forget(page);
+    this.changed();
   }
 
   private each(act: (session: Session) => void): void {

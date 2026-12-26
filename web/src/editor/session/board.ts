@@ -26,6 +26,14 @@ export interface Leaving {
   decide: (leave: boolean) => void;
 }
 
+/** The person chose to keep the pages open, because of changes that are not saved. */
+export class KeptOpen extends Error {
+  constructor() {
+    super("The pages stay open: they have changes that are not saved");
+    this.name = "KeptOpen";
+  }
+}
+
 const OPENING: PageNews = { save: { is: "opening" }, present: [] };
 
 const pages = new Map<PageId, PageNews>();
@@ -39,7 +47,7 @@ function changed(): void {
 }
 
 export const board = {
-  subscribe(listener: () => void): () => void {
+  subscribe: (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
@@ -49,14 +57,14 @@ export const board = {
   /** What a page says. One that is not open says that it is opening. */
   news: (page: PageId): PageNews => pages.get(page) ?? OPENING,
 
-  tell(page: PageId, news: PageNews): void {
+  tell: (page: PageId, news: PageNews): void => {
     const was = pages.get(page);
     if (was?.save === news.save && was.present === news.present) return;
     pages.set(page, news);
     changed();
   },
 
-  forget(page: PageId): void {
+  forget: (page: PageId): void => {
     if (pages.delete(page)) changed();
   },
 
@@ -64,13 +72,13 @@ export const board = {
   offers: (): readonly CopyOffer[] => offers,
 
   /** Puts unsent text on screen. It stays until the person closes it. */
-  offer(offer: Omit<CopyOffer, "id">): void {
+  offer: (offer: Omit<CopyOffer, "id">): void => {
     made += 1;
     offers = [...offers, { ...offer, id: made }];
     changed();
   },
 
-  closeOffer(id: number): void {
+  closeOffer: (id: number): void => {
     offers = offers.filter((offer) => offer.id !== id);
     changed();
   },
@@ -78,7 +86,7 @@ export const board = {
   leaving: (): Leaving | null => leaving,
 
   /** Asks whether the pages may be closed over what is unsent. Resolves with the answer. */
-  askToLeave(unsent: readonly UnsentPage[]): Promise<boolean> {
+  askToLeave: (unsent: readonly UnsentPage[]): Promise<boolean> => {
     return new Promise((resolve) => {
       leaving?.decide(false);
       leaving = {
@@ -94,7 +102,7 @@ export const board = {
   },
 
   /** The person at this browser changes: nothing of the last one stays on screen. */
-  erase(): void {
+  erase: (): void => {
     pages.clear();
     offers = [];
     leaving?.decide(false);

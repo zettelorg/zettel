@@ -1,0 +1,84 @@
+/* The carets of the others on a page, and what they have selected. The colour is one of the eight
+   that the server gives people, the same for a person everywhere. */
+@layer components {
+  .caret-1 {
+    --caret: var(--cursor-1);
+  }
+  .caret-2 {
+    --caret: var(--cursor-2);
+  }
+  .caret-3 {
+    --caret: var(--cursor-3);
+  }
+  .caret-4 {
+    --caret: var(--cursor-4);
+  }
+  .caret-5 {
+    --caret: var(--cursor-5);
+  }
+  .caret-6 {
+    --caret: var(--cursor-6);
+  }
+  .caret-7 {
+    --caret: var(--cursor-7);
+  }
+  .caret-8 {
+    --caret: var(--cursor-8);
+  }
+
+  /* As wide as nothing: the line is drawn beside the place, and moves no letter. */
+  .caret {
+    position: relative;
+    margin-inline: -1px;
+    border-inline-start: 2px solid var(--caret);
+    pointer-events: none;
+    word-break: normal;
+  }
+
+  /* The name stands above the line where the caret is, and steps back once it has been read: a
+     page that several people type in is not covered in labels. It is placed by its edges, since
+     nothing around the text may be moved by a transform. */
+  .caret-name {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-start: -2px;
+    padding: 1px 5px;
+    border-radius: 4px 4px 4px 0;
+    background: var(--caret);
+    color: var(--on-cursor);
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: 0;
+    white-space: nowrap;
+    user-select: none;
+    animation: caret-name 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  [dir="rtl"] .caret-name {
+    border-radius: 4px 4px 0 4px;
+  }
+
+  .caret-range {
+    background: color-mix(in srgb, var(--caret) 22%, transparent);
+  }
+
+  @keyframes caret-name {
+    0%,
+    72% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .caret-name {
+      animation-duration: 0.01ms;
+      animation-delay: 3.2s;
+    }
+  }
+}

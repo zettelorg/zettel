@@ -119,6 +119,23 @@ export const encodeUpdate = (update: Uint8Array): Frame =>
 export const encodeAwareness = (update: Uint8Array): Frame =>
   frame([KIND.awareness], withLength(update));
 
+/** One entry of an awareness update: whose it is, how often it changed, and the state as JSON. */
+export interface PresenceEntry {
+  client: number;
+  clock: number;
+  state: string;
+}
+
+/** The inside of a presence frame, in the format of y-protocols. */
+export const writePresence = (entries: readonly PresenceEntry[]): Uint8Array =>
+  frame(
+    varuint(entries.length),
+    ...entries.flatMap(({ client, clock, state }) => [
+      [...varuint(client), ...varuint(clock)],
+      withLength(new TextEncoder().encode(state)),
+    ]),
+  );
+
 /** "The next update puts back these characters of mine", by the clocks they were first typed with. */
 export const encodeRescue = (clocks: readonly ClockRange[]): Frame =>
   frame([

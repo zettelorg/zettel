@@ -1,13 +1,10 @@
-import {
-  applyAwarenessUpdate,
-  Awareness,
-  encodeAwarenessUpdate,
-  removeAwarenessStates,
-} from "y-protocols/awareness";
+import { applyAwarenessUpdate, Awareness, removeAwarenessStates } from "y-protocols/awareness";
 import type * as Y from "yjs";
 
 import { parseId } from "@/api/boundary";
 import type { PresentPerson } from "@/api/types";
+
+import { writePresence } from "./codec";
 
 /** Marks what came from the server, so that it is not sent back. */
 const FROM_SERVER = { name: "server" };
@@ -26,9 +23,42 @@ function personIn(state: Record<string, unknown> | undefined): PresentPerson | n
   return known ? { user_id: userId, name, color } : null;
 }
 
-/** Somebody's caret on this page, for whoever draws it. */
-export const caretOwner = (user: unknown): PresentPerson | null =>
-  typeof user === "object" && user !== null ? personIn({ user }) : null;
+/** What the caret plugin gets as `user`: a name, and which of the eight colours. */
+export interface CaretUser {
+  name: string;
+  /**
+   * The plugin draws nobody without a colour written as `#rrggbb`. Ours are tokens that differ by
+   * theme, chosen by `tone`, so this is the same for everybody and nothing reads it.
+   */
+  color: "#000000";
+  /** 1 to 8. */
+  tone: number;
+}
+
+/** Which of the eight colours a caret has, read from what the plugin hands its builders. */
+export function caretTone(user: unknown): number {
+  const tone: unknown = typeof user === "object" && user !== null && "tone" in user ? user.tone : 1;
+  return typeof tone === "number" ? tone : 1;
+}
+
+/**
+ * The states of a page as y-protocols keeps them, and as the caret plugin can draw them. The server
+ * writes who somebody is as a `PresentPerson`, whose colour is a number. The plugin asks `getStates`
+ * and wants a name and a colour as text, so there each state has a `CaretUser` in place of the
+ * person. A state without a person the server vouches for is left out: no caret is drawn for it.
+ */
+class Carets extends Awareness {
+  override getStates(): Map<number, Record<string, unknown>> {
+    const drawn = new Map<number, Record<string, unknown>>();
+    for (const [client, state] of this.states) {
+      const person = personIn(state);
+      if (person === null) continue;
+      const user: CaretUser = { name: person.name, color: "#000000", tone: person.color };
+      drawn.set(client, { ...state, user });
+    }
+    return drawn;
+  }
+}
 
 /**
  * Who else has the page open, and where their carets are. A state is per page view, so two tabs of one
@@ -44,7 +74,7 @@ export class Presence {
   private readonly changed: () => void;
 
   constructor(doc: Y.Doc, send: (update: Uint8Array) => void, changed: () => void) {
-    this.awareness = new Awareness(doc);
+    this.awareness = new Carets(doc);
     this.send = send;
     this.changed = changed;
     this.awareness.setLocalState(null);
@@ -68,7 +98,7 @@ export class Presence {
 
   private read(): PresentPerson[] {
     const seen = new Map<string, PresentPerson>();
-    for (const [client, state] of this.awareness.getStates()) {
+    for (const [client, state] of this.awareness.states) {
       const person = client === this.awareness.clientID ? null : personIn(state);
       if (person !== null && !seen.has(person.user_id)) seen.set(person.user_id, person);
     }
@@ -80,10 +110,24 @@ export class Presence {
     return this.people;
   }
 
-  /** Sends where this page view is, or that it is gone. */
+  /**
+   * Sends where this page view is, or that it is gone. Of its state only the caret goes out: the
+   * plugin also notes when the text last had the focus, which is nobody else's to know.
+   */
   tell(): void {
     const { awareness } = this;
-    this.send(encodeAwarenessUpdate(awareness, [awareness.clientID]));
+    const client = awareness.clientID;
+    const state = awareness.getLocalState();
+    const cursor: unknown = state?.["cursor"] ?? null;
+    this.send(
+      writePresence([
+        {
+          client,
+          clock: awareness.meta.get(client)?.clock ?? 0,
+          state: JSON.stringify(state === null ? null : { cursor }),
+        },
+      ]),
+    );
   }
 
   /** Somebody looks at the page. From now on others see this page view. */
@@ -103,7 +147,7 @@ export class Presence {
 
   /** The connection is gone, and with it everything that is known of the others. */
   forgetOthers(): void {
-    const others = [...this.awareness.getStates().keys()].filter(
+    const others = [...this.awareness.states.keys()].filter(
       (client) => client !== this.awareness.clientID,
     );
     removeAwarenessStates(this.awareness, others, FROM_SERVER);
