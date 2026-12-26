@@ -43,6 +43,10 @@ describe("whoever types goes on in the same text when somebody else", () => {
     expect(bare).not.toBe(kept);
   });
 
+  it("joins it to the one above before the last words have arrived", () => {
+    expect(typeOn(joinWithAbove(1), { typed: "AB" })[1]).toBe("onetwo words | AB! | three");
+  });
+
   it("deletes it", () => {
     expect(typeOn(deleteBlocks)[1]).toBe("one! | three");
   });

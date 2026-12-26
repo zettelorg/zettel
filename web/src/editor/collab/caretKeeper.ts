@@ -76,6 +76,9 @@ function isInPlace(end: End, now: End | null): boolean {
 /** So much more has to agree in a block that has nothing to do with the end. */
 const ENOUGH = 3;
 
+/** More than can agree around a place: whoever types stays with their last words. */
+const OWN = 100;
+
 /**
  * Where the end belongs after a change: in its block or the live copy of it, or in another block that
  * has the text around it now, as after a split or a join. Else at the end of the block above.
@@ -88,9 +91,10 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
     const content = units(element);
     const { at, agreement } = placeIn(element, end.context);
     if (!isCopy && agreement === 0) return [];
-    // A block with nothing else in it was split off.
-    const isKin = agreement > 0 && (isCopy || agreement === content.length);
-    return [{ pos: start + at, agreement, score: agreement + (isKin ? ENOUGH : 0) }];
+    // A new block with nothing else in it was split off, or was made for what was typed last.
+    const isWhole = !isCopy && agreement === content.length;
+    const lead = isWhole ? OWN : isCopy && agreement > 0 ? ENOUGH : 0;
+    return [{ pos: start + at, agreement, score: agreement + lead }];
   });
   const [best] = matches.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);
   if (best) return best.pos;

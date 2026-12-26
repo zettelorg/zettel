@@ -142,3 +142,16 @@ it("undoing the last of two edits leaves what was put back of the first one", ()
   pair.b.editor.commands.undo();
   expect(pair.merged()).toBe("one | codeBlock:twoend");
 });
+
+it("an edit that only deleted something can still be undone after others were put back", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  select(pair.b, 1, 0, 2);
+  pair.b.editor.commands.deleteSelection();
+  stopCapturing(pair.b);
+  type(pair.b, 0, 3, "!");
+  runAt(pair.a, 1, 0, moveUp);
+  expect(pair.merged()).toBe("o | one!");
+  pair.b.editor.commands.undo();
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toContain("one");
+});

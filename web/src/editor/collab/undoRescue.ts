@@ -38,11 +38,11 @@ function ownPart(insertions: DeleteSet, client: number, { original, written }: C
  */
 function adopt(stack: Stack, client: number, copies: readonly Copy[]): void {
   for (const edit of stack) {
+    const parts = copies.flatMap((copy) => ownPart(edit.insertions, client, copy));
+    // Yjs cannot read a set with an empty list in it.
+    if (parts.length === 0) continue;
     const added = Y.createDeleteSet();
-    added.clients.set(
-      client,
-      copies.flatMap((copy) => ownPart(edit.insertions, client, copy)),
-    );
+    added.clients.set(client, parts);
     edit.insertions = Y.mergeDeleteSets([edit.insertions, added]);
   }
 }

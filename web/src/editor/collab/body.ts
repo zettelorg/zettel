@@ -6,6 +6,7 @@ import { blockEditing } from "../flat/editing";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { BlockIdentity } from "./blockIdentity";
 import { CaretKeeper } from "./caretKeeper";
+import { Composition, CompositionGate } from "./composition";
 import { InlineIdentity } from "./inlineIdentity";
 import { MergeGuard } from "./mergeGuard";
 import { TEXT_HOLDERS, TextSlots } from "./textSlots";
@@ -38,11 +39,14 @@ export function createBody(former: Y.Doc | null, create = () => new Y.Doc()): Y.
 export interface PageBody {
   /** Everything that arrives from others goes through it. */
   guard: MergeGuard;
+  /** When to give it that: not while somebody composes a word with an input method. */
+  gate: CompositionGate;
   extensions: AnyExtension[];
 }
 
 export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageBody {
   const guard = new MergeGuard(bodyOf(doc), { createId });
+  const gate = new CompositionGate();
   const extensions = [
     ...blockEditing(createId),
     Collaboration.configure({
@@ -55,8 +59,9 @@ export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageB
     TextSlots,
     UndoRescue.configure({ guard }),
     CaretKeeper.configure({ guard, body: bodyOf(doc) }),
+    Composition.configure({ gate }),
   ];
-  return { guard, extensions };
+  return { guard, gate, extensions };
 }
 
 /** Options the extensions above depend on. */
