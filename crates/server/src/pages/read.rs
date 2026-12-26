@@ -11,14 +11,8 @@ use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{PathParams, Query};
+use crate::http::{After, PathParams, Query};
 use crate::pages::PagePath;
-
-/// `?after=`, for the next part of the tree.
-#[derive(Debug, Deserialize)]
-pub(crate) struct After {
-    after: Option<PageId>,
-}
 
 /// `?ids=a,b,c`
 #[derive(Debug, Deserialize)]

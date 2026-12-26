@@ -30,6 +30,8 @@ embed-ui = ["dep:rust-embed"]
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+# `gen` writes the bytes of documents into JSON.
+base64 = { workspace = true }
 futures-util = { workspace = true }
 getrandom = { workspace = true }
 hyper = { workspace = true }
@@ -54,7 +56,9 @@ utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
+zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
+zettel-doc = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
 

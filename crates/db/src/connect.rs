@@ -19,6 +19,9 @@ const OLDEST_SERVER: i32 = 180_000;
 
 const POOL_SIZE: u32 = 20;
 
+/// For bodies: four that save, one that tries again, and three that settle.
+const BODY_POOL_SIZE: u32 = 8;
+
 /// Fail requests fast while the database is down instead of queueing them
 /// behind sqlx's 30 s default.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -55,8 +58,10 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     migrate(&one).await?;
     one.close().await;
     let limits = LIMITS.map(|(name, limit)| (name, format!("{}ms", limit.as_millis())));
-    Ok(Db::from_pool(
-        connect(options.options(limits), POOL_SIZE).await?,
+    let options = options.options(limits);
+    Ok(Db::from_pools(
+        connect(options.clone(), POOL_SIZE).await?,
+        connect(options, BODY_POOL_SIZE).await?,
     ))
 }
 
@@ -66,7 +71,7 @@ const SIGN_OF_LIFE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 
 /// Asks a connection that is given back for a sign of life. sqlx does so too, but waits for as long
 /// as it takes, and a connection whose other end went silent would be missing from the pool until
 /// the operating system gives up on it, many minutes later. An error makes the pool close it.
-async fn is_alive(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
+pub(crate) async fn is_alive(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
     match tokio::time::timeout(SIGN_OF_LIFE, conn.ping()).await {
         Ok(answer) => answer.map(|()| true),
         Err(elapsed) => Err(sqlx::Error::Io(elapsed.into())),

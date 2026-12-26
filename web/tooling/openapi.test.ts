@@ -7,9 +7,20 @@ import { errorStatuses } from "../src/test/error-statuses";
 const openapi = readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8");
 
 /** Each `pattern` in the document, read as a JSON Schema validator does: as a Unicode RegExp. */
-const patterns = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)].map(([, quoted]) => {
+const all = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)].map(([, quoted]) => {
   const pattern: unknown = JSON.parse(quoted ?? "");
   return new RegExp(String(pattern), "u");
+});
+/** A version of a page is written in hex digits, and all others are for names. */
+const isOfVersion = ({ source }: RegExp) => source.startsWith("^[0-9a-f]{");
+const patterns = all.filter((pattern) => !isOfVersion(pattern));
+
+it("documents the version of a page as hex digits, a fixed number of them", () => {
+  const versions = all.filter(isOfVersion);
+  expect(versions.map(({ source }) => source).toSorted()).toEqual([
+    "^[0-9a-f]{48}$",
+    "^[0-9a-f]{64}$",
+  ]);
 });
 
 it("documents names with patterns that JavaScript reads as the server means them", () => {

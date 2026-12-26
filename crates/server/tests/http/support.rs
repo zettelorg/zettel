@@ -12,7 +12,7 @@ use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 use zettel_db::{Channel, Db};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
-use zettel_server::{AppState, Config};
+use zettel_server::{AppState, Config, NotBuilt};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -88,7 +88,7 @@ impl App {
             method,
             uri: uri.to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
         }
     }
 }
@@ -99,7 +99,7 @@ pub(crate) struct Call {
     method: Method,
     uri: String,
     headers: Vec<(HeaderName, String)>,
-    body: String,
+    body: Vec<u8>,
 }
 
 impl Call {
@@ -118,13 +118,21 @@ impl Call {
     }
 
     /// Sends `body` as JSON, whether it is or not.
-    pub(crate) fn json(mut self, body: impl Into<String>) -> Self {
+    pub(crate) fn json(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.header(header::CONTENT_TYPE, "application/json")
     }
 
+    /// Sends `body` as the bytes of a file, with its length as a browser gives it.
+    pub(crate) fn bytes(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.body = body.into();
+        let length = self.body.len().to_string();
+        self.header(header::CONTENT_TYPE, "application/octet-stream")
+            .header(header::CONTENT_LENGTH, length)
+    }
+
     /// Sends `body` as an HTML form does.
-    pub(crate) fn form(mut self, body: impl Into<String>) -> Self {
+    pub(crate) fn form(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
     }
@@ -145,11 +153,12 @@ impl Call {
             .await?;
         let answer = Answer {
             status: response.status(),
+            is_stub: response.extensions().get::<NotBuilt>().is_some(),
             headers: response.headers().clone(),
             body: to_bytes(response.into_body(), usize::MAX).await?,
         };
         if let Some(operation) = operation {
-            let compared = described::exchange(operation, (&query, sent.as_bytes()), &answer);
+            let compared = described::exchange(operation, (&query, &sent), &answer);
             compared.with_context(|| format!("{} {}", operation.method, operation.path))?;
         }
         Ok(answer)
@@ -159,6 +168,8 @@ impl Call {
 #[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) status: StatusCode,
+    /// Whether the handler is not written yet.
+    pub(crate) is_stub: bool,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
 }

@@ -7,8 +7,11 @@ use tokio_util::task::TaskTracker;
 use zettel_db::Db;
 
 use crate::auth::{PasswordHasher, SessionCookie};
+use crate::collab::Collab;
 use crate::config::Config;
+use crate::cpu::Cpu;
 use crate::events::EventSockets;
+use crate::files::Files;
 use crate::http::Limits;
 use crate::sso::SsoProviderState;
 
@@ -20,19 +23,29 @@ pub struct AppState {
     hasher: PasswordHasher,
     limits: Arc<Limits>,
     event_sockets: EventSockets,
+    cpu: Cpu,
+    collab: Collab,
+    files: Files,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
 }
 
 impl AppState {
+    /// A server on which nobody can open the content of a page, until [`AppState::with_collab`] says where
+    /// it is saved.
+    ///
     /// Also makes ring the TLS provider of this process. Without one, making any
     /// `reqwest::Client` panics, in the tests as well.
     #[must_use]
     pub fn new(db: Db, config: Config) -> Self {
         zettel_oidc::use_ring();
         let sso = config.sso.clone().map(SsoProviderState::new);
+        let cpu = Cpu::default();
         Self {
+            collab: Collab::closed(cpu.clone()),
+            cpu,
+            files: Files::default(),
             db,
             sso: sso.map(Arc::new),
             config: Arc::new(config),
@@ -48,6 +61,16 @@ impl AppState {
     #[must_use]
     pub fn with_hasher(self, hasher: PasswordHasher) -> Self {
         Self { hasher, ..self }
+    }
+
+    /// The same with these open pages, and the processor that they use.
+    #[must_use]
+    pub fn with_collab(self, collab: Collab) -> Self {
+        Self {
+            cpu: collab.cpu().clone(),
+            collab,
+            ..self
+        }
     }
 
     /// The same with event sockets that a test can hold back and announce things to.
@@ -82,6 +105,24 @@ impl AppState {
 
     pub(crate) fn event_sockets(&self) -> &EventSockets {
         &self.event_sockets
+    }
+
+    /// For work that takes longer than a moment.
+    #[must_use]
+    pub fn cpu(&self) -> &Cpu {
+        &self.cpu
+    }
+
+    /// The pages that people have open.
+    #[must_use]
+    pub fn collab(&self) -> &Collab {
+        &self.collab
+    }
+
+    /// What uploads and downloads share.
+    #[must_use]
+    pub fn files(&self) -> &Files {
+        &self.files
     }
 
     /// The provider people can sign in through, if there is one.

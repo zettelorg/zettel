@@ -9,12 +9,14 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 11] = [
+const GLOBAL: [&str; 13] = [
     "_sqlx_migrations",
+    "blob_stores",
     "identities",
     "instance_audit_log",
     "instance_settings",
     "password_resets",
+    "server_writer",
     "sessions",
     "sso_attempts",
     "sso_pending_links",
@@ -24,16 +26,27 @@ const GLOBAL: [&str; 11] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 14] = [
+const TENANT: [&str; 25] = [
     "access_grants",
     "access_lists",
     "api_tokens",
     "audit_log",
+    "blob_chunks",
+    "blobs",
+    "files",
     "group_members",
     "groups",
     "invites",
     "memberships",
+    "page_doc",
+    "page_doc_client",
+    "page_doc_damaged",
+    "page_doc_unseen",
+    "page_doc_update",
     "page_favorites",
+    "page_link",
+    "page_projection",
+    "page_revision",
     "page_visits",
     "pages",
     "spaces",
@@ -207,9 +220,10 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 
 /// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
-/// transaction, a row that is replaced on purpose (`password_resets_user_key`), or the tree of pages
-/// and their access lists, which only changes under the workspace's lock.
-const ONLY_A_BUG: [&str; 54] = [
+/// transaction, a row that is replaced on purpose (`password_resets_user_key`), the tree of pages and
+/// their access lists and files, which only change under the workspace's lock, or what is on a page,
+/// which is stored by statements that find the page first.
+const ONLY_A_BUG: [&str; 71] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -226,6 +240,14 @@ const ONLY_A_BUG: [&str; 54] = [
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
     "audit_log.audit_log_workspace_id_fkey",
+    "blob_chunks.blob_chunks_blob_fkey",
+    "blob_stores.blob_stores_default",
+    "blobs.blobs_content_key",
+    "blobs.blobs_store_id_fkey",
+    "blobs.blobs_workspace_id_fkey",
+    "files.files_blob_fkey",
+    "files.files_created_by_fkey",
+    "files.files_page_fkey",
     "groups.groups_workspace_id_fkey",
     "identities.identities_user_id_fkey",
     "identities.identities_user_issuer_key",
@@ -237,6 +259,15 @@ const ONLY_A_BUG: [&str; 54] = [
     "invites.invites_workspace_id_fkey",
     "memberships.memberships_user_id_fkey",
     "memberships.memberships_workspace_id_fkey",
+    "page_doc.page_doc_page_fkey",
+    "page_doc_client.page_doc_client_doc_fkey",
+    "page_doc_damaged.page_doc_damaged_page_fkey",
+    "page_doc_unseen.page_doc_unseen_doc_fkey",
+    "page_doc_update.page_doc_update_doc_fkey",
+    "page_link.page_link_source_fkey",
+    "page_link.page_link_target_fkey",
+    "page_projection.page_projection_page_fkey",
+    "page_revision.page_revision_page_fkey",
     "pages.pages_access_list_fkey",
     "pages.pages_created_by_fkey",
     "pages.pages_parent_fkey",
@@ -316,10 +347,11 @@ async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
     db.close().await
 }
 
-/// The tables whose keys decide who can read a page.
-const ACCESS: [&str; 7] = [
+/// The tables whose keys decide who can read a page or a file.
+const ACCESS: [&str; 8] = [
     "access_grants",
     "access_lists",
+    "files",
     "invites",
     "page_favorites",
     "page_visits",
@@ -370,6 +402,18 @@ const DEFINITIONS: &[(&str, &str)] = &[
     (
         "access_lists.access_lists_workspace_id_fkey",
         "FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE",
+    ),
+    (
+        "files.files_blob_fkey",
+        "FOREIGN KEY (workspace_id, blob_id) REFERENCES blobs(workspace_id, id)",
+    ),
+    (
+        "files.files_created_by_fkey",
+        "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+    ),
+    (
+        "files.files_page_fkey",
+        "FOREIGN KEY (workspace_id, page_id) REFERENCES pages(workspace_id, id) ON DELETE CASCADE",
     ),
     (
         "invites.invites_accepted_by_fkey",

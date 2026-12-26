@@ -4,6 +4,8 @@
 //! page of HTML that is served as a picture runs its scripts. So a file is what its bytes say, or
 //! unknown.
 
+use zettel_api::FileKind;
+
 /// The formats we know. Everything else, HTML included, is only offered as a download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MediaType {
@@ -46,6 +48,51 @@ impl MediaType {
             Self::Pdf => "application/pdf",
             Self::Zip => "application/zip",
             Self::Unknown => "application/octet-stream",
+        }
+    }
+}
+
+impl MediaType {
+    const ALL: [Self; 16] = [
+        Self::Png,
+        Self::Jpeg,
+        Self::Gif,
+        Self::WebP,
+        Self::Avif,
+        Self::Bmp,
+        Self::Svg,
+        Self::Mp4,
+        Self::WebM,
+        Self::Mp3,
+        Self::Ogg,
+        Self::Wav,
+        Self::Flac,
+        Self::Pdf,
+        Self::Zip,
+        Self::Unknown,
+    ];
+
+    /// What [`Self::mime`] gave. A type that this version does not know is unknown.
+    #[must_use]
+    pub fn from_mime(mime: &str) -> Self {
+        let known = Self::ALL.into_iter().find(|media| media.mime() == mime);
+        known.unwrap_or(Self::Unknown)
+    }
+
+    /// How such a file is shown.
+    #[must_use]
+    pub const fn kind(self) -> FileKind {
+        match self {
+            Self::Png
+            | Self::Jpeg
+            | Self::Gif
+            | Self::WebP
+            | Self::Avif
+            | Self::Bmp
+            | Self::Svg => FileKind::Image,
+            Self::Mp4 | Self::WebM => FileKind::Video,
+            Self::Mp3 | Self::Ogg | Self::Wav | Self::Flac => FileKind::Audio,
+            Self::Pdf | Self::Zip | Self::Unknown => FileKind::Document,
         }
     }
 }

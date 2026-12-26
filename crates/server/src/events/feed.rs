@@ -135,6 +135,7 @@ impl Listener {
                 | WorkspaceSignal::MembersChanged
                 | WorkspaceSignal::SpacesChanged(_)
                 | WorkspaceSignal::Pages(_)
+                | WorkspaceSignal::BodyProjected(_)
                 | WorkspaceSignal::FavoritesChanged(_) => {}
             }
         }
@@ -218,6 +219,8 @@ pub(super) fn tell(
             }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
+            // Not for browsers: they hear of the page itself.
+            WorkspaceSignal::BodyProjected(_) => {}
             WorkspaceSignal::AccessChanged(readers) => {
                 is_touched |= before.is_among(readers) || after.is_among(readers);
             }

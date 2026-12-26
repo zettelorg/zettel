@@ -9,6 +9,7 @@
 # drift, so a formatter must never touch them. ts-rs output is not oxfmt-clean.
 api/openapi.json
 web/src/api/generated/
+web/src/editor/contract/generated/
 
 # git-cliff prepends to this on every release.
 CHANGELOG.md

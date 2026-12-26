@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { routeUrl } from "./route";
+import type { RouteKey } from "./request";
+import { routeUrl, type JsonRoutes } from "./route";
 
 describe("routeUrl", () => {
   it("splits the route into its method and path", () => {
@@ -37,5 +38,31 @@ describe("routeUrl", () => {
   it("joins an array with commas", () => {
     const { url } = routeUrl("GET /api/pages", { query: { ids: ["a", "b,c", "d"] } });
     expect(url).toBe("/api/pages?ids=a,b%2Cc,d");
+  });
+});
+
+describe("JsonRoutes", () => {
+  interface Json {
+    path: null;
+    query: null;
+    body: { title: string };
+    response: string[];
+  }
+  interface Upload extends Omit<Json, "body"> {
+    body: Blob;
+  }
+  interface Download extends Omit<Json, "response"> {
+    response: Blob;
+  }
+
+  it("leaves out what `fetch` with JSON cannot send or read", () => {
+    expectTypeOf<
+      JsonRoutes<{ "PUT /a": Json; "POST /b": Upload; "GET /c": Download }>
+    >().toEqualTypeOf<{ "PUT /a": Json }>();
+    type Files = Extract<RouteKey, `${string} ${string}/files${string}`>;
+    expectTypeOf<Files>().toEqualTypeOf<
+      | "GET /api/workspaces/{workspace_id}/pages/{page_id}/files"
+      | "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy"
+    >();
   });
 });

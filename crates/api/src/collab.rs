@@ -8,23 +8,23 @@ use uuid::Uuid;
 
 use crate::{AccessLevel, DisplayName, UserId};
 
-/// One **stored** state of the body of a page: its generation, the number of its last log entry,
-/// and which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in
-/// the frames of the page's socket.
-///
-/// The start of the server is part of it because an entry number can come up twice after a backup
-/// was restored. So two points are equal or they are not: there is no order, and comparing the
-/// numbers alone says nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
-#[serde(try_from = "String", into = "String")]
-#[schema(value_type = String, min_length = 48, max_length = 48, pattern = "^[0-9a-f]{48}$")]
-#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
-pub struct BodyPoint([u8; Self::BYTES]);
+crate::newtypes::wire_bytes! {
+    /// One **stored** state of the body of a page: its generation, the number of its last log entry,
+    /// and which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in
+    /// the frames of the page's socket.
+    ///
+    /// The start of the server is part of it because an entry number can come up twice after a backup
+    /// was restored. So two points are equal or they are not: there is no order, and comparing the
+    /// numbers alone says nothing.
+    BodyPoint {
+        bytes: 24,
+        digits: 48,
+        pattern: "^[0-9a-f]{48}$",
+        what: "a version of a page",
+    }
+}
 
 impl BodyPoint {
-    /// How long it is in a frame.
-    pub const BYTES: usize = 24;
-
     /// Both numbers are written with the high byte first.
     #[must_use]
     pub fn new(generation: u32, seq: u32, writer: Uuid) -> Self {
@@ -45,44 +45,7 @@ impl BodyPoint {
             Uuid::from_bytes(writer),
         )
     }
-
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; Self::BYTES] {
-        &self.0
-    }
 }
-
-impl From<[u8; Self::BYTES]> for BodyPoint {
-    fn from(bytes: [u8; Self::BYTES]) -> Self {
-        Self(bytes)
-    }
-}
-
-/// The string is not 48 lower-case hex digits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("this is not a version of a page")]
-pub struct BodyPointError;
-
-impl TryFrom<String> for BodyPoint {
-    type Error = BodyPointError;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        let mut bytes = [0; Self::BYTES];
-        let is_lower_case = !text.bytes().any(|byte| byte.is_ascii_uppercase());
-        match hex::decode_to_slice(&text, &mut bytes) {
-            Ok(()) if is_lower_case => Ok(Self(bytes)),
-            Ok(()) | Err(_) => Err(BodyPointError),
-        }
-    }
-}
-
-impl From<BodyPoint> for String {
-    fn from(point: BodyPoint) -> Self {
-        hex::encode(point.0)
-    }
-}
-
-crate::newtypes::branded!(BodyPoint);
 
 /// What the server says about the page and about this socket's edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -145,6 +108,11 @@ impl PresentPerson {
     }
 }
 
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    PageServerMessage::export_all(config)?;
+    PresentPerson::export_all(config)
+}
+
 #[cfg(test)]
 mod tests {
     use ts_rs::Config;
@@ -179,7 +147,7 @@ mod tests {
             &format!("{HEX}00"),
             &HEX.to_uppercase(),
         ] {
-            assert_eq!(BodyPoint::try_from(bad.to_owned()), Err(BodyPointError));
+            assert!(BodyPoint::try_from(bad.to_owned()).is_err(), "{bad}");
         }
         assert_eq!(
             BodyPoint::decl(&Config::new()),

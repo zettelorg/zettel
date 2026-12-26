@@ -9,6 +9,20 @@ export interface RouteShape {
 /** A table of routes: `{ "GET /api/pages/{page_id}": RouteShape, … }`. */
 export type RouteTable<Routes> = { [Route in keyof Routes]: RouteShape };
 
+/**
+ * The routes that send and answer with JSON. For the others, which take or give the bytes of a file,
+ * `request` is not made.
+ */
+export type JsonRoutes<Routes extends RouteTable<Routes>> = {
+  [
+    Route in keyof Routes as Routes[Route]["body"] extends Blob
+      ? never
+      : Routes[Route]["response"] extends Blob
+        ? never
+        : Route
+  ]: Routes[Route];
+};
+
 type InputPart = "path" | "query" | "body";
 
 /** Exactly the parts of the route that are not `null`: `{}` for a route that takes nothing. */

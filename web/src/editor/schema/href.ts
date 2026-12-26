@@ -1,6 +1,8 @@
 import { Mark, mergeAttributes } from "@tiptap/core";
 
-const short = /^.{1,2048}$/su;
+import { limits } from "@/api/limits";
+
+const short = new RegExp(`^.{1,${limits.link_chars}}$`, "su");
 
 /** White space, control characters and text direction. Browsers drop some of them from an address. */
 const forbidden = /[\p{White_Space}\p{Cc}\u2028-\u202e\u2066-\u2069]/u;

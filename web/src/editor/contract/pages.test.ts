@@ -62,13 +62,14 @@ function opened(update: Uint8Array) {
   return { writes, errors: client.contentErrors };
 }
 
-/** Every text in the blocks of a fixture, in order. */
+/** Every text in the blocks of a fixture, in order. A mark has a `text` as well: its colour. */
 function textsIn(value: unknown): string[] {
   if (typeof value !== "object" || value === null) return [];
   if (Array.isArray(value)) return value.flatMap((entry: unknown) => textsIn(entry));
-  return Object.entries(value).flatMap(([name, entry]: [string, unknown]) =>
-    name === "text" && typeof entry === "string" ? [entry] : textsIn(entry),
-  );
+  return Object.entries(value).flatMap(([name, entry]: [string, unknown]) => {
+    if (name === "marks") return [];
+    return name === "text" && typeof entry === "string" ? [entry] : textsIn(entry);
+  });
 }
 
 describe("what the server writes opens without a change", () => {
