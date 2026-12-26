@@ -1,0 +1,121 @@
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
+import { testId } from "@/test/ids";
+
+import { addressOf, budget, open, P, plan, roadmap, serve, titleField, trashed } from "./testing";
+
+const notFound = () => screen.findByRole("heading", { level: 1, name: "Not found" });
+
+/** Nothing on the screen or around it names the page any more. */
+function expectNoTrace(title: string, path: string) {
+  expect(document.body).not.toHaveTextContent(title);
+  expect(document.title).toBe("Not found · Zettel");
+  expect(path.toLowerCase()).not.toContain(title.toLowerCase());
+}
+
+describe("a page that is not there", () => {
+  it("is not found when the address names no page", async () => {
+    await open("/w/family/p/nonsense", serve());
+    expect(await notFound()).toBeInTheDocument();
+  });
+
+  it("is not found when the server does not know it, and the address keeps no title", async () => {
+    const unknown = { id: testId("PageId", 404) };
+    const { router } = await open(addressOf(unknown, "secret-plan"), serve());
+    expect(await notFound()).toBeInTheDocument();
+    expectNoTrace("secret", router.state.location.pathname);
+    expect(router.state.location.pathname).toBe(addressOf(unknown));
+  });
+
+  it("says that it could not be loaded when the server cannot be asked, and tries again", async () => {
+    let down = true;
+    const served = serve({ pages: [] });
+    served.api.mock({ [`GET ${P}`]: () => (down ? apiFailure("unavailable") : plan) });
+    const { user } = await open(addressOf(plan.node), served);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Something went wrong" }),
+    ).toBeInTheDocument();
+    down = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
+  });
+});
+
+describe("a page that is taken away while it is open", () => {
+  it("closes to not found, and leaves its title nowhere", async () => {
+    const served = serve();
+    const { router } = await open(addressOf(plan.node, "plan"), served);
+    await titleField();
+    expect(document.title).toBe("Plan · Zettel");
+
+    served.remove(plan);
+    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+
+    expect(await notFound()).toBeInTheDocument();
+    expectNoTrace("Plan", router.state.location.pathname);
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
+    // The entry of the history that Back leads to is the one without the title.
+    expect(router.history.location.pathname).toBe(addressOf(plan.node));
+  });
+
+  it("shows nothing of it from the moment the tree lost it, before the server has said why", async () => {
+    const answer = deferred();
+    const served = serve();
+    await open(addressOf(plan.node, "plan"), served);
+    await titleField();
+    served.remove(plan);
+    served.api.mock({
+      [`GET ${P}`]: async () => {
+        await answer.promise;
+        return apiFailure("not_found");
+      },
+    });
+    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
+    );
+    expect(document.body).not.toHaveTextContent("Plan");
+    expect(document.title).toBe("Zettel");
+    expect(screen.queryByRole("heading", { name: "Not found" })).not.toBeInTheDocument();
+    answer.resolve();
+    expect(await notFound()).toBeInTheDocument();
+  });
+
+  it("closes too when the tree is read again and no longer holds it", async () => {
+    const served = serve();
+    const { router } = await open(addressOf(budget.node, "budget"), served);
+    await titleField();
+    served.remove(budget);
+    served.say({ type: "access_changed" });
+    expect(await notFound()).toBeInTheDocument();
+    expectNoTrace("Budget", router.state.location.pathname);
+  });
+
+  it("turns into the page in the trash when that is what became of it", async () => {
+    const served = serve();
+    await open(addressOf(plan.node), served);
+    await titleField();
+    served.change(trashed(plan));
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the other pages as they were", async () => {
+    const served = serve();
+    await open(addressOf(plan.node), served);
+    await titleField();
+    served.remove(roadmap);
+    served.say({ type: "pages_removed", page_ids: [roadmap.node.id] });
+    await waitFor(() =>
+      expect(screen.queryByRole("treeitem", { name: "Roadmap" })).not.toBeInTheDocument(),
+    );
+    expect(await titleField()).toHaveValue("Plan");
+  });
+});

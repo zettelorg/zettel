@@ -1,4 +1,4 @@
-import { notFound, useRouter } from "@tanstack/react-router";
+import { notFound, useRouter, useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect } from "react";
 
 import type { PageId } from "@/api/types";
@@ -25,6 +25,12 @@ export function Missing({ id, address }: MissingProps) {
   const { slug } = useWorkspace();
   const bare = id === null ? address : pageRef({ id, title: "" });
   const clean = address === bare;
+  // The screen that says "not found" starts anew when a navigation ends, and would lose the focus
+  // it took: it is shown once the router has come to rest at the bare address.
+  const arrived = useRouterState({
+    select: ({ status, location, resolvedLocation }) =>
+      status === "idle" && resolvedLocation?.pathname === location.pathname,
+  });
 
   useLayoutEffect(() => {
     if (clean) return;
@@ -35,7 +41,7 @@ export function Missing({ id, address }: MissingProps) {
     });
   }, [router, slug, bare, clean]);
 
-  if (clean) throw notFound();
-  // One empty frame, until the address is the bare one.
+  if (clean && arrived) throw notFound();
+  // Empty for a moment, until the address is the bare one.
   return null;
 }

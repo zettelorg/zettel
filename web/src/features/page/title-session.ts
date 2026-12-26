@@ -86,7 +86,8 @@ export class TitleSession {
     if (due === null) return;
     this.#timer = setTimeout(
       () => {
-        this.#apply({ type: "tick", server: this.#server, now: Date.now() });
+        // A timer may ring a moment before its time by the other clock: it rang for `due`.
+        this.#apply({ type: "tick", server: this.#server, now: Math.max(Date.now(), due) });
       },
       Math.max(0, due - Date.now()),
     );

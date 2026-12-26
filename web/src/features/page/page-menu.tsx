@@ -5,7 +5,7 @@ import type { PageNode } from "@/api/types";
 import { PagePicker } from "@/features/tree";
 import { Dialog, IconButton, Menu, MenuItem, MenuSeparator, MenuSub } from "@/ui";
 
-import { called, shownName } from "./names";
+import { called } from "./names";
 import type { PageMenuState } from "./use-page-menu";
 
 function FavoriteItem({ favorite }: Pick<PageMenuState, "favorite">) {
@@ -76,10 +76,7 @@ export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }
   const [moving, setMoving] = useState(false);
   return (
     <>
-      <Menu
-        align="end"
-        trigger={<IconButton icon={Ellipsis} label={`More for ${shownName(node.title)}`} />}
-      >
+      <Menu align="end" trigger={<IconButton icon={Ellipsis} label="Page actions" />}>
         <FavoriteItem favorite={menu.favorite} />
         <MenuItem icon={Link2} onClick={menu.copyLink}>
           Copy link

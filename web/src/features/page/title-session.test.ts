@@ -43,6 +43,16 @@ describe("a title that is typed", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("is sent when its timer rings a moment early by the clock", async () => {
+    const { session, asked } = serve();
+    session.typed("Plan B");
+    // Timers and the clock are two things: the timer is due, the clock says not quite.
+    const early = Date.now() + SAVE_AFTER_MS - 1;
+    vi.spyOn(Date, "now").mockReturnValue(early);
+    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
+    expect(asked.map((one) => one.title)).toEqual(["Plan B"]);
+  });
+
   it("is sent at once when the field is left, and tells whoever watches", () => {
     const { session, asked } = serve();
     const seen = vi.fn();
