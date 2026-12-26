@@ -1,11 +1,12 @@
 //! The same changes as [`super::writer`] makes, made by an AI assistant whose person says yes to all.
 
 use anyhow::{Result, anyhow};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use zettel_api::{PageId, ParentRef};
+use zettel_api::ParentRef;
 use zettel_e2e::{Assistant, CallError, Told};
 
-use super::book::{Book, Change};
+use super::book::{Book, Change, Made, TagChange};
 
 /// The tool for a change, and what it is called with. `top` is the space of the writer.
 fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
@@ -17,6 +18,7 @@ fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
     };
     let title = book.next_title();
     let only = |page| json!({ "page_id": book.id(page) });
+    let on_page = |page, tag| json!({ "page_id": book.id(page), "tag_id": book.tag_id(tag) });
     match change {
         Change::Write { below } => (
             "create_page",
@@ -46,21 +48,37 @@ fn call(book: &Book, top: ParentRef, change: Change) -> (&'static str, Value) {
             json!({ "page_id": book.id(page), "subpages": "all" }),
         ),
         Change::MakeGroup => ("create_group", json!({ "name": title })),
+        Change::Tag(TagChange::Make) => ("create_tag", json!({ "name": title, "color": "blue" })),
+        Change::Tag(TagChange::Rename(tag)) => (
+            "change_tag",
+            json!({ "tag_id": book.tag_id(tag), "body": { "edit": "rename", "name": title } }),
+        ),
+        Change::Tag(TagChange::Delete(tag)) => {
+            ("delete_tag", json!({ "tag_id": book.tag_id(tag) }))
+        }
+        Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
+        Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
     }
 }
 
-/// Makes the change. The id of the page that is new with it.
+/// Makes the change, and says what is new with it.
 pub(super) async fn send(
     assistant: &Assistant,
     book: &Book,
     top: ParentRef,
     change: Change,
-) -> Result<Option<PageId>, CallError> {
+) -> Result<Option<Made>, CallError> {
     let (tool, arguments) = call(book, top, change);
     match assistant.call_with_a_yes(tool, arguments).await? {
         Told::Done(made) => {
-            let is_new = matches!(change, Change::Write { .. });
-            Ok(is_new.then(|| new_page(&made)).transpose()?)
+            // Everything else answers with nothing new, or with something that nobody goes on with.
+            Ok(if matches!(change, Change::Write { .. }) {
+                Some(Made::Page(new_id(&made)?))
+            } else if matches!(change, Change::Tag(TagChange::Make)) {
+                Some(Made::Tag(new_id(&made)?))
+            } else {
+                None
+            })
         }
         Told::Refused(why) => Err(match serde_json::from_value(why.clone()) {
             Ok(body) => CallError::Refused(body),
@@ -70,8 +88,8 @@ pub(super) async fn send(
     }
 }
 
-fn new_page(made: &Value) -> Result<PageId> {
+fn new_id<T: DeserializeOwned>(made: &Value) -> Result<T> {
     let id = made.pointer("/node/id").or(made.get("id"));
-    let id = id.ok_or_else(|| anyhow!("no page in {made}"))?;
+    let id = id.ok_or_else(|| anyhow!("no id in {made}"))?;
     Ok(serde_json::from_value(id.clone())?)
 }

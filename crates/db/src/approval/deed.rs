@@ -158,7 +158,6 @@ pub enum Named {
     Workspace(WorkspaceName),
     Group(Label<GroupName>),
     NewGroup,
-    Tag(Label<TagName>),
     NewTag,
 }
 
@@ -277,6 +276,12 @@ pub enum Deed {
         to: WorkspaceRole,
         opens: Opens,
         returned: Option<Returned>,
+    },
+    /// These people see the new name.
+    RenameTag {
+        /// With the name that it has had.
+        tag: Label<TagName>,
+        seen_by: Readers,
     },
     /// These people see the new colour.
     ColorTag {

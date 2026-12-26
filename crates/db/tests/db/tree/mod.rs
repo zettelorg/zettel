@@ -14,7 +14,7 @@ mod random;
 mod read;
 mod search_version;
 mod steps;
-mod support;
+pub(crate) mod support;
 mod titles;
 mod trash;
 mod worlds;

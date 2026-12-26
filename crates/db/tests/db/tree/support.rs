@@ -16,24 +16,24 @@ use zettel_test_support::fixtures::{PageWorld, World};
 
 use crate::support::{scope, world};
 
-pub(super) const VIEW: AccessLevel = AccessLevel::View;
-pub(super) const EDIT: AccessLevel = AccessLevel::Edit;
-pub(super) const FULL: AccessLevel = AccessLevel::Full;
+pub(crate) const VIEW: AccessLevel = AccessLevel::View;
+pub(crate) const EDIT: AccessLevel = AccessLevel::Edit;
+pub(crate) const FULL: AccessLevel = AccessLevel::Full;
 
 /// Two workspaces with pages in the first, and the people in that one.
-pub(super) struct Stage {
-    pub(super) test_db: TestDb,
-    pub(super) world: World,
-    pub(super) db: Db,
-    pub(super) pages: PageWorld,
-    pub(super) owner: Scope,
-    pub(super) admin: Scope,
-    pub(super) member: Scope,
-    pub(super) guest: Scope,
+pub(crate) struct Stage {
+    pub(crate) test_db: TestDb,
+    pub(crate) world: World,
+    pub(crate) db: Db,
+    pub(crate) pages: PageWorld,
+    pub(crate) owner: Scope,
+    pub(crate) admin: Scope,
+    pub(crate) member: Scope,
+    pub(crate) guest: Scope,
 }
 
 impl Stage {
-    pub(super) async fn new() -> Result<Self> {
+    pub(crate) async fn new() -> Result<Self> {
         let (test_db, world, db) = world().await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
         let a = &world.a;
@@ -50,7 +50,7 @@ impl Stage {
     }
 
     /// A program of the member's that writes, and only goes into `space`.
-    pub(super) async fn program_for(&self, space: SpaceId) -> Result<Scope> {
+    pub(crate) async fn program_for(&self, space: SpaceId) -> Result<Scope> {
         let (a, write) = (&self.world.a, TokenScope::Write);
         let secret = a
             .space_token(&self.test_db, &a.member, write, space)
@@ -61,12 +61,12 @@ impl Stage {
     }
 
     /// The page as `reader` sees it, or `None` if they do not.
-    pub(super) async fn read(&self, reader: &Scope, page: PageId) -> Option<Page> {
+    pub(crate) async fn read(&self, reader: &Scope, page: PageId) -> Option<Page> {
         let access = self.db.page_access(reader, page, VIEW).await.ok()?;
         self.db.page(&access).await.ok()
     }
 
-    pub(super) async fn create(
+    pub(crate) async fn create(
         &self,
         who: &Scope,
         parent: ParentRef,
@@ -77,7 +77,7 @@ impl Stage {
     }
 
     /// The titles of all pages in `place`, in order, whether or not they are in the trash.
-    pub(super) async fn titles(&self, place: ParentRef) -> Result<Vec<String>> {
+    pub(crate) async fn titles(&self, place: ParentRef) -> Result<Vec<String>> {
         let (space, page) = match place {
             ParentRef::Space { space_id } => (Some(space_id.0), None),
             ParentRef::Page { page_id } => (None, Some(page_id.0)),
@@ -91,12 +91,12 @@ impl Stage {
         Ok(titles.fetch_all(self.test_db.pool()).await?)
     }
 
-    pub(super) async fn close(self) -> Result<()> {
+    pub(crate) async fn close(self) -> Result<()> {
         self.test_db.close().await
     }
 }
 
-pub(super) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<NewPage, DbError> {
+pub(crate) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<NewPage, DbError> {
     let title = PageTitle::try_from(title.to_owned());
     Ok(NewPage {
         parent,
@@ -106,12 +106,12 @@ pub(super) fn new(parent: ParentRef, order: PageOrder, title: &str) -> Result<Ne
     })
 }
 
-pub(super) fn below(page_id: PageId) -> ParentRef {
+pub(crate) fn below(page_id: PageId) -> ParentRef {
     ParentRef::Page { page_id }
 }
 
 /// All that a client is told, to see whether two refusals can be told apart.
-pub(super) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
+pub(crate) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
     if let Err(DbError::Refused(refusal)) = result {
         Some(refusal)
     } else {
@@ -120,7 +120,7 @@ pub(super) fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
 }
 
 /// What the last commit announced, with the ids of pages in order. Fails if there was none.
-pub(super) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<WorkspaceSignal>> {
+pub(crate) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<WorkspaceSignal>> {
     let mut last = None;
     while let Ok(committed) = signals.try_recv() {
         last = Some(committed);
@@ -144,11 +144,11 @@ pub(super) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<Wo
 }
 
 /// Pages that keep their list and are to be read again.
-pub(super) fn same_list(list: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
+pub(crate) fn same_list(list: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
     changed(list, list, page_ids)
 }
 
-pub(super) fn changed(
+pub(crate) fn changed(
     before: AccessListId,
     after: AccessListId,
     page_ids: &[PageId],
@@ -163,12 +163,12 @@ pub(super) fn changed(
 }
 
 /// Whoever reads one of the two may read more or less than before.
-pub(super) fn access_moved(from: AccessListId, to: AccessListId) -> WorkspaceSignal {
+pub(crate) fn access_moved(from: AccessListId, to: AccessListId) -> WorkspaceSignal {
     WorkspaceSignal::AccessChanged(Readers::Of(vec![from, to]))
 }
 
 /// Pages that went to the trash, or for good.
-pub(super) fn gone(before: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
+pub(crate) fn gone(before: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
     let mut page_ids = page_ids.to_vec();
     page_ids.sort();
     WorkspaceSignal::Pages(PageSet::Disappeared { before, page_ids })

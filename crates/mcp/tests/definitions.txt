@@ -2548,7 +2548,7 @@ Puts a page and everything below it in the trash.
 === untag_page
 Takes a tag off a page.
 
-A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {

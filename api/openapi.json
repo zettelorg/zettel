@@ -6546,7 +6546,7 @@
             "type": "object"
           },
           {
-            "description": "A tag was made, changed or deleted. A page that gets or loses one is in `pages_changed`.",
+            "description": "A tag that the reader knows of was made, changed or deleted. A page that gets or loses one is in `pages_changed`.",
             "properties": {
               "type": {
                 "enum": [
@@ -12617,7 +12617,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": {
       "delete": {
-        "description": "A page that does not have it stays as it is. `page_trashed`: the page is in the trash.",
+        "description": "A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.",
         "operationId": "untag_page",
         "parameters": [
           {
