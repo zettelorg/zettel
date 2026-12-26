@@ -30,7 +30,7 @@ async fn an_upload_that_is_given_up_leaves_nothing() -> Result<()> {
     let stage = Stage::new().await?;
     drop(begun(&stage, 700_000).await?);
     // Whoever cleans up need not look every moment.
-    tokio::time::timeout(Duration::from_secs(5), stage.db.chunks_dropped()).await?;
+    tokio::time::timeout(Duration::from_secs(5), stage.db.dropped()).await?;
     assert_eq!(stage.blobs("uploading").await?, 0);
     assert_eq!(stage.chunks().await?, 3);
     stage.db.clean_up_dropped().await;

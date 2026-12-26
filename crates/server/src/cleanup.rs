@@ -1,12 +1,16 @@
-//! Tidying up once an hour, and when the server starts. The bytes of files go as soon as nobody has them.
+//! Tidying up once an hour, and when the server starts. What was deleted, and the bytes of files that nobody has,
+//! go at once.
 
 use std::time::Duration;
 
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 use tokio_util::sync::CancellationToken;
 use zettel_db::Db;
 
 const EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// When what was deleted is still there, because the database was gone.
+const AGAIN: Duration = Duration::from_secs(60);
 
 /// Goes on until `stop` is cancelled. A clean-up that is under way then is given up, which leaves nothing
 /// half done.
@@ -14,11 +18,13 @@ pub(crate) async fn run(db: Db, stop: CancellationToken) {
     let work = async {
         let mut times = interval(EVERY);
         times.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut is_done = true;
         loop {
-            tokio::select! {
+            is_done = tokio::select! {
                 _ = times.tick() => db.clean_up().await,
-                () = db.chunks_dropped() => db.clean_up_dropped().await,
-            }
+                () = db.dropped() => db.clean_up_dropped().await,
+                () = sleep(AGAIN), if !is_done => db.clean_up_dropped().await,
+            };
         }
     };
     // `None`: it was stopped, the only way out.

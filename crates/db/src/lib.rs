@@ -22,6 +22,7 @@ mod password;
 mod personal;
 mod principal;
 mod queue;
+mod removal;
 mod scope;
 pub mod search;
 mod secret;
@@ -79,8 +80,8 @@ pub struct Db {
     body_pool: PgPool,
     /// For the chunks of files, which must not take every connection either.
     chunk_turns: Arc<Semaphore>,
-    /// Somebody has dropped the blob of some chunks: see `files/dropped.rs`.
-    chunks_dropped: Arc<Notify>,
+    /// Something is gone, and much of it is still stored: see `removal.rs` and `files/dropped.rs`.
+    dropped: Arc<Notify>,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
@@ -104,7 +105,7 @@ impl Db {
             pool,
             body_pool,
             chunk_turns: Arc::new(Semaphore::new(files::CHUNKS_AT_ONCE)),
-            chunks_dropped: Arc::default(),
+            dropped: Arc::default(),
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),

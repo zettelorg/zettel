@@ -30,7 +30,7 @@ impl Db {
             "SELECT w.slug, w.id, m.user_id IS NOT NULL
                FROM workspaces w LEFT JOIN memberships m
                  ON m.workspace_id = w.id AND m.user_id = $1
-              WHERE w.slug = ANY($2)",
+              WHERE w.slug = ANY($2) AND w.deleted_at IS NULL",
         )
         .bind(user.0)
         .bind(slugs)

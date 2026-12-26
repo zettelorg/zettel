@@ -12,6 +12,7 @@ mod identity;
 mod imports;
 mod personal;
 mod principal;
+mod removal;
 mod spelling;
 mod sso;
 mod stored;

@@ -32,9 +32,9 @@ impl TestSpace {
 /// it: there is no code here that changes the lists of a subtree.
 #[derive(Debug, Clone, Copy)]
 pub struct Tree<'a> {
-    pool: &'a PgPool,
-    workspace: WorkspaceId,
-    author: UserId,
+    pub(super) pool: &'a PgPool,
+    pub(super) workspace: WorkspaceId,
+    pub(super) author: UserId,
 }
 
 impl<'a> Tree<'a> {

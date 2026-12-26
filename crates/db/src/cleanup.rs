@@ -137,27 +137,45 @@ impl Expired {
 
 impl Db {
     /// Deletes what has expired and is of no use to anybody. If that fails for one kind of row, the
-    /// others go all the same. It can be stopped at any time, and done again.
-    pub async fn clean_up(&self) {
+    /// others go all the same. It can be stopped at any time, and done again. Returns as
+    /// [`Db::clean_up_dropped`] does.
+    pub async fn clean_up(&self) -> bool {
         for expired in &ALL {
-            report(expired.what, expired.delete_all(self).await);
+            let _ = report(expired.what, expired.delete_all(self).await);
         }
         let dropped = self.drop_dead_uploads().await;
-        report("uploads that broke off", dropped.map_err(Into::into));
-        self.clean_up_dropped().await;
+        let _ = report("uploads that broke off", dropped.map_err(Into::into));
+        self.clean_up_dropped().await
     }
 
-    /// The part that need not wait for the next hour: what deleted workspaces and uploads left behind.
-    pub async fn clean_up_dropped(&self) {
-        let deleted = self.delete_dropped_chunks().await;
-        report("files that are gone", deleted.map_err(Into::into));
+    /// Waits until there is something for [`Db::clean_up_dropped`], since this was called the last time.
+    pub async fn dropped(&self) {
+        self.dropped.notified().await;
+    }
+
+    /// The part that need not wait for the next hour: what deleted workspaces, pages and uploads left behind.
+    /// `false`: some of it could not be removed now.
+    pub async fn clean_up_dropped(&self) -> bool {
+        let removed = self.remove_deleted().await;
+        let removed = report(
+            "workspaces and trees of pages that were deleted",
+            removed.map_err(Into::into),
+        );
+        // After that, because their files are among these.
+        let chunks = self.delete_dropped_chunks().await;
+        report("files that are gone", chunks.map_err(Into::into)) && removed
     }
 }
 
-fn report(what: &str, deleted: anyhow::Result<u64>) {
+/// Returns whether that worked.
+fn report(what: &str, deleted: anyhow::Result<u64>) -> bool {
     match deleted {
         Ok(0) => {}
         Ok(deleted) => tracing::info!(deleted, "cleaned up {what}"),
-        Err(error) => tracing::warn!(?error, "cannot clean up {what}"),
+        Err(error) => {
+            tracing::warn!(?error, "cannot clean up {what}");
+            return false;
+        }
     }
+    true
 }

@@ -20,7 +20,7 @@ pub(super) async fn summary(
     scope: &Scope,
 ) -> Result<WorkspaceSummary, DbError> {
     let row: Option<(String, String)> =
-        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1")
+        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1 AND deleted_at IS NULL")
             .bind(scope.workspace_id().0)
             .fetch_optional(conn)
             .await?;
@@ -130,6 +130,8 @@ impl Db {
 
     /// Deletes the workspace and everything in it. `confirm` is its address, typed by the caller.
     ///
+    /// From then on nobody finds it, and its address is free. Its rows go afterwards: see `removal.rs`.
+    ///
     /// # Errors
     ///
     /// `forbidden` below owner, `bad_request` if `confirm` is not the address. Otherwise fails if a
@@ -139,9 +141,10 @@ impl Db {
         scope: &Scope,
         confirm: &WorkspaceSlug,
     ) -> Result<(), DbError> {
-        retry(|| self.delete_workspace_once(scope, confirm)).await?;
-        self.chunks_dropped.notify_one();
-        Ok(())
+        let deleted = retry(|| self.delete_workspace_once(scope, confirm)).await;
+        // Also if nobody knows whether it was stored.
+        self.dropped.notify_one();
+        deleted
     }
 
     async fn delete_workspace_once(
@@ -156,12 +159,21 @@ impl Db {
             let wrong = "`confirm` is not the address of this workspace";
             return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
         }
-        // Every table of a workspace refers to this row, and goes with it. Only the bytes of files stay,
-        // because there can be too many for one transaction: see `files/dropped.rs`.
-        sqlx::query("DELETE FROM workspaces WHERE id = $1")
+        sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
             .bind(doomed.id.0)
             .execute(tx.conn())
             .await?;
+        // Nobody gets into a workspace without being a member, not even to look. With them go their tokens, and
+        // what was given to them.
+        for sql in [
+            "DELETE FROM memberships WHERE workspace_id = $1",
+            "DELETE FROM invites WHERE workspace_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(doomed.id.0)
+                .execute(tx.conn())
+                .await?;
+        }
         // In the server's log, because the workspace's own is gone.
         let entry = InstanceAudit::WorkspaceDeleted {
             workspace: doomed.id,

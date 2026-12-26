@@ -1,0 +1,361 @@
+//! What was deleted, while its rows are still there: nobody finds it, no job does anything with it but remove
+//! it, and in the end nothing is left.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, ensure};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, InviteRole, NewWorkspace, Placement,
+    RestorePage, TokenScope, WorkspaceName, WorkspaceSlug,
+};
+use zettel_db::body::start;
+use zettel_db::{Channel, Db, SecretHash};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
+
+use crate::support::{eventually, handle, principal, refusal, refused_as, scope, session, world};
+use crate::tenancy::{tenant_rows, until_waiting};
+
+/// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
+/// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
+const UNTIL_REMOVED: [&str; 23] = [
+    "access_grants",
+    "access_lists",
+    "audit_log",
+    // Only by the id of a file that somebody was let at.
+    "blob_chunks",
+    "blobs",
+    "files",
+    "groups",
+    // `Db::claim_import` has to leave out deleted workspaces once it is there.
+    "import_items",
+    "imports",
+    // `Db::clean_log` removes old rows of these, whosever they are.
+    "page_doc",
+    "page_doc_client",
+    "page_doc_damaged",
+    "page_doc_unseen",
+    "page_doc_update",
+    "page_link",
+    "page_projection",
+    "page_revision",
+    "pages",
+    "properties",
+    "property_options",
+    "property_values",
+    "spaces",
+    "workspace_storage",
+];
+
+async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
+    let pages = PageWorld::create(test_db, workspace).await?;
+    BodyWorld::create(test_db, workspace, &pages).await?;
+    TagWorld::create(test_db, workspace, &pages).await?;
+    ImportWorld::create(test_db, workspace, &pages).await?;
+    Ok(pages)
+}
+
+/// The tables that have rows of this workspace.
+async fn filled(test_db: &TestDb, workspace: &Fixture) -> Result<BTreeSet<String>> {
+    let rows = tenant_rows(test_db, workspace.id).await?;
+    let filled = rows.into_iter().filter(|(_, rows)| !rows.is_empty());
+    Ok(filled.map(|(table, _)| table).collect())
+}
+
+async fn count(test_db: &TestDb, sql: &'static str) -> Result<usize> {
+    let found = test_db.texts(sql, &[]).await?;
+    let found = found.into_iter().flatten().next().context("no number")?;
+    Ok(found.parse()?)
+}
+
+/// The pages of [`Tree::many`].
+async fn left(test_db: &TestDb) -> Result<usize> {
+    count(
+        test_db,
+        "SELECT count(*)::text FROM pages WHERE title LIKE 'Page %'",
+    )
+    .await
+}
+
+/// Removes some of what was deleted, and is stopped in the middle, as when the server ends.
+async fn remove_a_part(test_db: &TestDb, db: &Db) -> Result<()> {
+    let before = left(test_db).await?;
+    let begun = eventually(async || Ok(left(test_db).await? < before));
+    tokio::select! {
+        done = db.remove_deleted() => anyhow::bail!("it was done at once: {done:?}"),
+        begun = begun => begun?,
+    }
+    let now = left(test_db).await?;
+    ensure!(0 < now && now < before, "{now} of {before} are left");
+    Ok(())
+}
+
+fn slug(slug: &str) -> Result<WorkspaceSlug> {
+    Ok(WorkspaceSlug::try_from(slug.to_owned())?)
+}
+
+/// Goes over everything that has a workspace: in the moment when it is deleted, and with half of it removed.
+#[tokio::test]
+async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = furnish(&test_db, &world.a).await?;
+    furnish(&test_db, &world.b).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    tree.many(pages.root, 900).await?;
+    let started = start(&test_db.url()).await?;
+    // Of the import that is over, in both.
+    db.clean_up_dropped().await;
+    let others = tenant_rows(&test_db, world.b.id).await?;
+    let everything = filled(&test_db, &world.a).await?;
+    let a = &world.a;
+    let actors = [&a.owner, &a.admin, &a.member, &a.guest];
+    let secret = a.api_token(&test_db, &a.member, TokenScope::Write).await?;
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+    ensure!(
+        db.principal_by_token(&secret, Channel::Rest)
+            .await?
+            .is_some()
+    );
+    // Everything there is a job for.
+    for sql in [
+        "UPDATE page_projection SET projector_version = 0",
+        "UPDATE invites SET expires_at = now() + interval '1 day', accepted_at = NULL, accepted_by = NULL",
+    ] {
+        test_db.run(sql, &[]).await?;
+    }
+    let held = scope(&db, &a.owner, a.id).await?;
+    let member = scope(&db, &a.member, a.id).await?;
+    db.delete_workspace(&held, &slug("a")?).await?;
+
+    let look = async |when: &str| -> Result<()> {
+        let still = filled(&test_db, a).await?;
+        let kept = BTreeSet::from(UNTIL_REMOVED.map(str::to_owned));
+        let found: Vec<_> = still.difference(&kept).collect();
+        ensure!(found.is_empty(), "{when}, {found:?} still have rows");
+        for actor in actors {
+            let caller = principal(&db, actor).await?;
+            let entered = db.enter(&caller, a.id).await;
+            assert_eq!(refused_as(entered), Some(ApiErrorCode::NotFound), "{when}");
+            let me = session(&db, actor).await?.context("signed in")?;
+            let me = db.me(&me).await?;
+            ensure!(
+                me.workspaces.iter().all(|it| it.id != a.id),
+                "{when}: {me:?}"
+            );
+        }
+        // Whoever was let in a moment before.
+        assert_eq!(
+            refused_as(db.workspace(&held).await),
+            Some(ApiErrorCode::NotFound)
+        );
+        let again = db.delete_workspace(&held, &slug("a")?).await;
+        assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound));
+        let page = db.page_access(&member, pages.root, AccessLevel::View);
+        assert_eq!(refused_as(page.await), Some(ApiErrorCode::NotFound));
+        ensure!(
+            db.tree_page(&member, None).await?.pages.is_empty(),
+            "{when}"
+        );
+        ensure!(
+            db.principal_by_token(&secret, Channel::Rest)
+                .await?
+                .is_none()
+        );
+        // Whoever is not in it yet.
+        let joined = [(slug("a")?, InviteRole::Member)];
+        let unknown = db.join_by_group(world.outsider.id, &joined).await?;
+        assert_eq!(unknown, [slug("a")?], "{when}");
+        // The jobs.
+        let behind = started.db.bodies_behind(None, 1000).await?;
+        ensure!(
+            !behind.is_empty(),
+            "there is nothing to do in the other one"
+        );
+        for behind in behind {
+            ensure!(
+                behind.body.workspace_id() == world.b.id,
+                "{when}: {behind:?}"
+            );
+        }
+        started.db.clean_log(&started.writer).await?;
+        Ok(())
+    };
+    look("at once").await?;
+    remove_a_part(&test_db, &db).await?;
+    look("with a part removed").await?;
+
+    // Its address is free, also while its rows are there.
+    let root = session(&db, &world.instance_admin)
+        .await?
+        .context("signed in")?;
+    let new = NewWorkspace {
+        name: WorkspaceName::try_from("Another".to_owned())?,
+        slug: slug("a")?,
+    };
+    let admin = root.instance_admin().context("an admin")?;
+    let another = db.create_workspace(&admin, &new).await?;
+
+    // Another server goes on with it.
+    ensure!(handle(&test_db).clean_up().await, "it failed");
+    assert_eq!(filled(&test_db, a).await?, BTreeSet::new());
+    let kept = count(&test_db, "SELECT count(*)::text FROM workspaces").await?;
+    assert_eq!(kept, 2);
+    ensure!(everything.len() > 25, "{everything:?}");
+    let undone = "UPDATE page_projection SET projector_version = 1";
+    test_db.run(undone, &[]).await?;
+    let now = tenant_rows(&test_db, world.b.id).await?;
+    for (before, now) in others.iter().zip(&now) {
+        if before.0 != "invites" {
+            assert_eq!(before, now);
+        }
+    }
+    let there = scope(&db, &world.instance_admin, another.id).await?;
+    assert_eq!(db.workspace(&there).await?.name.as_str(), "Another");
+    started.db.close().await;
+    test_db.close().await
+}
+
+/// A page in the trash with so many below it that they cannot all go at once. One belongs to somebody else, and
+/// one was put in the trash by itself before.
+#[tokio::test]
+async fn deleted_pages_are_there_for_nobody() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = furnish(&test_db, &world.a).await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let a = &world.a;
+    tree.many(pages.child, 1100).await?;
+    tree.invite(pages.child, AccessLevel::View, &a.owner)
+        .await?;
+    let owner = scope(&db, &a.owner, a.id).await?;
+    let member = scope(&db, &a.member, a.id).await?;
+    let admin = scope(&db, &a.admin, a.id).await?;
+    let spaces = db.orphans(&admin).await?;
+    db.trash_page(&owner, pages.root).await?;
+    let invites = "SELECT count(*)::text FROM invites WHERE page_id IS NOT NULL";
+    let others = count(&test_db, invites).await?;
+    let tag = db.tags(&owner).await?.first().context("no tag")?.id;
+    let started = start(&test_db.url()).await?;
+    let projections = "UPDATE page_projection SET projector_version = 0";
+    test_db.run(projections, &[]).await?;
+
+    // Only a part of what is in the trash.
+    db.delete_page(&owner, pages.child).await?;
+    assert_eq!(count(&test_db, invites).await?, others - 1);
+    let look = async |when: &str| -> Result<()> {
+        for reader in [&owner, &admin, &member] {
+            let page = db.page_access(reader, pages.child, AccessLevel::View);
+            assert_eq!(
+                refused_as(page.await),
+                Some(ApiErrorCode::NotFound),
+                "{when}"
+            );
+            for page in db.trash(reader, None).await?.pages {
+                ensure!(
+                    !page.title.as_str().starts_with("Page "),
+                    "{when}: {page:?}"
+                );
+            }
+        }
+        assert_eq!(db.orphans(&admin).await?, spaces, "{when}");
+        for behind in started.db.bodies_behind(None, 1000).await? {
+            ensure!(behind.body.page_id() != pages.child, "{when}");
+        }
+        let back = db.restore_page(&owner, pages.child, &RestorePage::Original);
+        assert_eq!(
+            refused_as(back.await),
+            Some(ApiErrorCode::NotFound),
+            "{when}"
+        );
+        let again = db.delete_page(&owner, pages.child).await;
+        assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound), "{when}");
+        // The page of somebody else is theirs still.
+        let kept = db.page_access(&member, pages.restricted, AccessLevel::Full);
+        assert_eq!(kept.await?.placement(), Placement::Root, "{when}");
+        Ok(())
+    };
+    look("at once").await?;
+    remove_a_part(&test_db, &db).await?;
+    look("with a part removed").await?;
+
+    // Theirs alone are left in a space.
+    let empty = tree.team_space("Empty").await?;
+    tree.grant(empty.list, Grantee::Everyone, AccessLevel::Full)
+        .await?;
+    let many = tree.page(empty.top(), "Many").await?;
+    tree.many(many, 1100).await?;
+    db.trash_page(&owner, many).await?;
+    let full = refusal(db.delete_space(&owner, empty.id).await)?;
+    db.delete_page(&owner, many).await?;
+    let soon = refusal(db.delete_space(&owner, empty.id).await)?;
+    assert_eq!(
+        (full.code, soon.code),
+        (ApiErrorCode::Conflict, ApiErrorCode::Conflict)
+    );
+    ensure!(
+        soon.message != full.message && soon.message.contains("try again"),
+        "{soon:?}"
+    );
+
+    // What they were in goes for good, or comes back, as if they were gone.
+    db.restore_page(&owner, pages.root, &RestorePage::Original)
+        .await?;
+    db.trash_page(&owner, pages.root).await?;
+    db.delete_page(&owner, pages.root).await?;
+    ensure!(db.clean_up_dropped().await, "it failed");
+    assert_eq!(left(&test_db).await?, 0);
+    look("in the end").await?;
+    db.delete_space(&owner, empty.id).await?;
+    let marks = "SELECT count(*)::text FROM access_lists WHERE deleted_at IS NOT NULL";
+    assert_eq!(count(&test_db, marks).await?, 0);
+    let wrong = "SELECT count(*)::text FROM pages_with_wrong_list";
+    assert_eq!(count(&test_db, wrong).await?, 0);
+    db.delete_tag(&owner, tag).await?;
+    started.db.close().await;
+    test_db.close().await
+}
+
+/// Each page has one below it, so they can only go one after the other.
+#[tokio::test]
+async fn a_deep_tree_goes_from_its_lowest_page_up() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    Tree::new(&test_db, &world.a).many(pages.root, 60).await?;
+    // The ids say the opposite of what is below what.
+    let deep = "WITH chain AS (
+                  SELECT id, lead(id) OVER (ORDER BY id) AS above FROM pages WHERE title LIKE 'Page %')
+                UPDATE pages p SET parent_id = coalesce(chain.above, p.parent_id) FROM chain
+                 WHERE p.id = chain.id";
+    test_db.run(deep, &[]).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    assert_eq!(db.remove_deleted().await?, 1);
+    assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
+    test_db.close().await
+}
+
+/// Somebody signs in whom a group at the provider lets in, and waits for the workspace while it is deleted.
+#[tokio::test]
+async fn nobody_joins_a_workspace_that_was_deleted_meanwhile() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let mut deleting = test_db.pool().begin().await?;
+    for sql in [
+        "UPDATE workspaces SET deleted_at = now() WHERE id = $1",
+        "DELETE FROM memberships WHERE workspace_id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(world.a.id.0)
+            .execute(&mut *deleting)
+            .await?;
+    }
+    let joined = [(slug("a")?, InviteRole::Member)];
+    let deleting = async {
+        until_waiting(&test_db, 1).await?;
+        anyhow::Ok(deleting.commit().await?)
+    };
+    let (joined, deleted) = tokio::join!(db.join_by_group(world.outsider.id, &joined), deleting);
+    deleted?;
+    joined?;
+    assert!(!filled(&test_db, &world.a).await?.contains("memberships"));
+    test_db.close().await
+}

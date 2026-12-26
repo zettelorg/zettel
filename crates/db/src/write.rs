@@ -369,11 +369,12 @@ impl Db {
         let mut open = Open::begin(self, &self.pool, Some(turn), Row::Locked, began).await?;
         // A statement of its own: everything else is read by later ones, and so sees what was
         // committed while this one waited. One statement that locks and reads sees old rows.
-        let found: Option<i32> =
-            sqlx::query_scalar("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
-                .bind(workspace.0)
-                .fetch_optional(open.conn())
-                .await?;
+        let found: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM workspaces WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
+        )
+        .bind(workspace.0)
+        .fetch_optional(open.conn())
+        .await?;
         found.ok_or(Refusal::NO_WORKSPACE)?;
         Ok(LockedTx {
             open,
