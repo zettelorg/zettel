@@ -58,7 +58,7 @@ function useUnfoldTo(tree: Tree, current: PageId | null, unfold: TreeUi["unfold"
 }
 
 /** The menu of the row that was last asked for one. One menu serves every row. */
-function useRowMenu(list: RowList, focus: (key: string) => void) {
+function useRowMenu(list: RowList, focus: (key: string) => void, take: (key: string) => void) {
   const [state, setState] = useState<{ key: string | null; open: boolean }>({
     key: null,
     open: false,
@@ -76,7 +76,19 @@ function useRowMenu(list: RowList, focus: (key: string) => void) {
     focus(asked.key);
     setState({ key: asked.key, open: true });
   };
-  const onOpenChange = (open: boolean) => setState((was) => ({ ...was, open }));
+  const onOpenChange = (open: boolean) => {
+    setState((was) => ({ ...was, open }));
+    const { key } = state;
+    if (open || key === null) return;
+    // A menu that closes gives focus back to what it was opened on, which is not always the row.
+    // Unless a field or a dialog has taken it by then, the row gets it.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body || active.querySelector("[role=tree]")) {
+        take(key);
+      }
+    });
+  };
   /** The button on a row opens the same menu, below itself. */
   const openAt = useCallback((_key: string, button: HTMLElement) => {
     const { left, bottom } = button.getBoundingClientRect();
@@ -125,7 +137,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const step = (row: PageRow, by: Step) => {
     commands.move(row, stepMove(list, row, by));
   };
-  const menu = useRowMenu(list, ui.focus);
+  const menu = useRowMenu(list, ui.focus, ui.take);
   const drag = useTreeDrag(
     list,
     useCallback(
@@ -207,6 +219,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
           label="Pages"
           list={list}
           focused={ui.focused ?? currentKey}
+          take={ui.taking}
           onFocus={ui.focus}
           onToggle={ui.toggle}
           onIntent={(intent) => {

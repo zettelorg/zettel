@@ -36,7 +36,7 @@ interface Tools {
 }
 
 /** Opens the row of `parent`, so that what was put into it is seen. */
-function unfolding(parent: ParentRef) {
+export function unfolding(parent: ParentRef) {
   const key = parentKey(parent);
   return parent.in === "page" ? { pages: [key], groups: [] } : { pages: [], groups: [key] };
 }
@@ -48,7 +48,8 @@ function add({ actions, ui }: Tools, parent: ParentRef): void {
 
 function move({ actions, ui }: Tools, row: PageRow, drop: Drop | null): void {
   if (drop === null) return;
-  if ("on" in drop.mark && drop.mark.on !== row.key) ui.unfold(unfolding(drop.parent));
+  // Wherever the page goes, it stays in sight: a closed page it is put into opens.
+  ui.unfold(unfolding(drop.parent));
   actions.move.mutate({ page: row.node.id, parent: drop.parent, order: drop.order });
 }
 

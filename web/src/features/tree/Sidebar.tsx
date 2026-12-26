@@ -14,7 +14,8 @@ import { PageTree } from "./PageTree";
 import { useSpaces } from "./places";
 import { useLive, useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
-import { useTreeUi } from "./use-tree-ui";
+import { unfolding } from "./use-tree-commands";
+import { useTreeUi, type TreeUi } from "./use-tree-ui";
 
 // The dialog is another feature's, and that feature reads the spaces from this one: it is fetched
 // when somebody first asks who a page is shared with.
@@ -75,6 +76,20 @@ function MoveConsent() {
   );
 }
 
+/** "Move to…" for the page that was asked about. Focus goes back to its row, wherever it is then. */
+function Moving({ ui }: { ui: TreeUi }) {
+  const page = ui.moving;
+  if (page === null) return null;
+  const close = () => {
+    ui.move(null);
+    // Once the dialog has let go of focus.
+    requestAnimationFrame(() => ui.take(parentKey({ in: "page", page_id: page })));
+  };
+  return (
+    <MoveDialog page={page} onMoved={(parent) => ui.unfold(unfolding(parent))} onClose={close} />
+  );
+}
+
 /**
  * What the pages put into the sidebar, and the dialogs that belong to it. It stays while the
  * sidebar comes and goes, and so holds what the person did to the tree.
@@ -90,7 +105,7 @@ function SidebarOf() {
       <SidebarSlot place="tree">
         <PageTree ui={ui} />
       </SidebarSlot>
-      {ui.moving !== null && <MoveDialog page={ui.moving} onClose={() => ui.move(null)} />}
+      <Moving ui={ui} />
       {ui.sharing !== null && <SharingDialog page={ui.sharing} onClose={() => ui.share(null)} />}
       <MoveConsent />
     </>
