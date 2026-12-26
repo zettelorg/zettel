@@ -25,6 +25,8 @@
 //! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
 //! `reset_password` and `delete_workspace` need it.
 
+mod attempts;
+
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -37,6 +39,7 @@ use zettel_api::{
 };
 
 use crate::access::{open_general, welcome};
+use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
 use crate::queue::Turn;
@@ -44,6 +47,9 @@ use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
 };
+
+use attempts::began;
+pub(crate) use attempts::retry;
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
 const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(12);
@@ -355,6 +361,7 @@ impl LockedTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
+            told: Told::default(),
         };
         welcome(&mut tx, general).await?;
         tx.audit(entry).await?;
@@ -375,6 +382,7 @@ impl LockedTx {
             id: TxId::next(),
             scope: Scope::newcomer(self.workspace, user, role),
             locked: self,
+            told: Told::default(),
         })
     }
 }
@@ -404,6 +412,7 @@ pub struct WorkspaceTx {
     id: TxId,
     locked: LockedTx,
     scope: Scope,
+    told: Told,
 }
 
 /// Tells the transactions of this process apart. A value that was read in one holds it, because it may
@@ -438,7 +447,14 @@ impl WorkspaceTx {
         self.signal(WorkspaceSignal::AccessChanged(readers));
     }
 
-    pub(crate) async fn commit(self) -> Result<(), DbError> {
+    /// What the functions that write in it have said about it.
+    pub(crate) fn told(&mut self) -> &mut Told {
+        &mut self.told
+    }
+
+    /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
+    pub(crate) async fn commit(mut self) -> Result<(), DbError> {
+        approval::conclude(&mut self).await?;
         self.locked.commit().await
     }
 
@@ -505,7 +521,7 @@ impl Db {
     /// A transaction outside any workspace.
     pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
         Ok(WriteTx {
-            open: self.open(None, Instant::now()).await?,
+            open: self.open(None, began()).await?,
             signals: Vec::new(),
         })
     }
@@ -515,7 +531,7 @@ impl Db {
         &self,
         workspace: WorkspaceId,
     ) -> Result<LockedTx, DbError> {
-        let began = Instant::now();
+        let began = began();
         // Before a connection is taken: see `queue.rs`.
         let turn = self.queue.turn(workspace).await?;
         let mut open = self.open(Some(turn), began).await?;
@@ -546,25 +562,9 @@ impl Db {
             id: TxId::next(),
             locked,
             scope,
+            told: Told::default(),
         })
     }
-}
-
-/// Runs `attempt`, a whole transaction, again when Postgres undid it to resolve a deadlock.
-pub(crate) async fn retry<T, F, Fut>(mut attempt: F) -> Result<T, DbError>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, DbError>>,
-{
-    for _ in 0..2 {
-        match attempt().await {
-            Err(error) if error.is_retryable() => {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            outcome => return outcome,
-        }
-    }
-    attempt().await
 }
 
 #[cfg(test)]

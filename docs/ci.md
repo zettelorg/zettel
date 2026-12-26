@@ -2,11 +2,10 @@
 
 CI runs on Gitea Actions, on self-hosted runners. The workflows are in `.gitea/workflows/`:
 
-| File                      | What it does                                                 | Required |
-| ------------------------- | ------------------------------------------------------------ | -------- |
-| `ci.yaml`                 | every gate of `mise run ci`                                  | yes      |
-| `pr-title.yaml`           | the pull request title is a Conventional Commit (`pr:title`) | yes      |
-| `claude-code-review.yaml` | an AI review of the pull request                             | no       |
+| File            | What it does                                                 | Required |
+| --------------- | ------------------------------------------------------------ | -------- |
+| `ci.yaml`       | every gate of `mise run ci`                                  | yes      |
+| `pr-title.yaml` | the pull request title is a Conventional Commit (`pr:title`) | yes      |
 
 Gitea ignores `.github/workflows/` as soon as `.gitea/workflows/` exists, so a workflow left there
 never runs. `ci:parity` fails when it finds one.
@@ -108,28 +107,6 @@ about whether it is still needed. For `artifacts/nextest/`, `tools/mise/`, `tool
 and `web/node_modules/` keep the newest few of each. For `sccache/` and `buildx/` keep two weeks. A
 missing object is only a slower job.
 
-## Claude review
-
-`claude-code-review.yaml` runs Claude Code on every pull request that is ready for review, as the bot
-account `claude`. It keeps one summary comment up to date and posts its findings on their lines. A push
-to the pull request is reviewed incrementally. It skips drafts, Renovate's pull requests, changes to
-generated files only, and any pull request with `[skip-review]` in its title or body.
-
-Its instructions are in `.gitea/prompts/` and are read from the pull request's base branch, so an edit of
-those files does not change how that pull request is judged. **That protects the prompts and nothing
-else.** The workflow itself runs as the branch has it: a pull request that edits
-`claude-code-review.yaml` can drop the review, change its rules or post a verdict of its own. The review
-is advice, and a change to `.gitea/` needs a human to read it. To try a new rubric, start the workflow by
-hand with `pr_number` and `rubric_ref`; the comments it posts are real.
-
-The model reads the checkout and nothing else. It has the tools Read, Grep, Glob and Task, and no shell,
-because text in a pull request could make it publish a token it can reach:
-
-- The diff and its own earlier findings are put into the checkout, in `.review-input/`, by a step that
-  runs before it, and every write to the forge is a step that runs after it. It needs no forge command.
-- The action writes the bot's token into the URL of git's `origin`. A step moves the git directory to
-  the runner's temporary directory first, where the model may not read, so the checkout has no token.
-
 ## Settings
 
 Under Settings → Actions, of the repository or of its owner:
@@ -140,19 +117,5 @@ Under Settings → Actions, of the repository or of its owner:
 | `S3_SECRET_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | secret           | read and write access to the bucket `zettel-ci-cache`            |
 | `CARGO_MIRROR_INDEX`, `KELLNR_TOKEN`              | variable, secret | the crates.io mirror                                             |
 | `MISE_GITHUB_TOKEN`                               | secret           | a github.com token with no scopes, against its rate limit        |
-| `CLAUDE_BOT_TOKEN`                                | secret           | the review: an access token of the `claude` account              |
-| `CLAUDE_CODE_OAUTH_TOKEN`                         | secret           | the review: a `claude setup-token` token                         |
 
-Only the last two are needed for something to work at all, and only for the review.
-
-`CLAUDE_BOT_TOKEN` is readable by everyone with write access ([Trust](#trust)), so keep it small:
-
-- **Scopes:** `write:issue` (the summary comment), `read:repository` and `read:user`. No others. Without
-  `write:repository` Gitea refuses the comments on single lines, and the findings are listed in the
-  summary instead. That scope would let whoever holds the token push to every repository that the
-  account can write to.
-- **Account:** a token reaches every repository that its account reaches. Make `claude` a collaborator
-  of the repositories it reviews and of nothing else, and not an administrator.
-
-The review's actions come from a private repository of the same owner, which has to be listed under the
-owner's Settings → Actions → General → Cross-Repository Access.
+None of them is needed for something to work at all: without them CI is slower.

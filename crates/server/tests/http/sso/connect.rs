@@ -42,7 +42,7 @@ async fn an_account_is_connected_after_a_yes_to_both_addresses() -> Result<()> {
     );
     let answer = rig.say_yes(&mut browser).await?;
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
-    assert!(!browser.cookies.contains_key("zettel_sso_connect"));
+    assert!(!browser.cookies.kept.contains_key("zettel_sso_connect"));
     assert_eq!(rig.count(IDENTITIES).await?, 1);
     assert!(rig.me(&mut browser).await?.is_some());
 
@@ -59,17 +59,17 @@ async fn a_yes_from_somewhere_else_or_to_something_else_connects_nothing() -> Re
     let rig = Rig::new().await?;
     let mut browser = Browser::of(&rig.ana);
     rig.go(&mut browser, link(), &rig.who).await?;
-    let pending = browser.cookies["zettel_sso_connect"].clone();
+    let pending = browser.cookies.kept["zettel_sso_connect"].clone();
 
     let mut nobody = Browser::default();
     let with = |actor: &Actor| {
         let mut browser = Browser::of(actor);
         let name = "zettel_sso_connect".to_owned();
-        browser.cookies.insert(name, pending.clone());
+        browser.cookies.kept.insert(name, pending.clone());
         browser
     };
     let mut signed_out = with(&rig.ana);
-    signed_out.cookies.remove("zettel_session");
+    signed_out.cookies.kept.remove("zettel_session");
     let elsewhere = rig.ana.elsewhere(rig.db.pool()).await?;
     let question: PendingConnection = browser.get(&rig.app, CONNECT).await?.json()?;
     let yes = || super::rig::yes(question.id);

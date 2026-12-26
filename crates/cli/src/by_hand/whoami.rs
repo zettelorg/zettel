@@ -35,34 +35,33 @@ pub(super) async fn run(
     form: Form,
 ) -> Result<(), Problem> {
     let target = Target::find(matches)?;
-    let token = credentials::token(&target)?.map(Credential::Token);
-    let session = credentials::session(&target)?.map(Credential::Session);
+    // One of the two may be of use while the other cannot even be read.
+    let token = credentials::token(&target).transpose();
+    let session = credentials::session(&target).transpose();
     if token.is_none() && session.is_none() {
         // The same words as from any other command.
         credentials::find(&target, Wanted::TokenOrSession)?;
     }
     let client = |credential| Client::new(target.server.clone(), Some(credential), catalog);
     let token = match token {
-        Some(token) => Some(client(token)?.send(&GET_TOKEN, &[], &()).await),
+        Some(Ok(token)) => {
+            let client = client(Credential::Token(token))?;
+            let current = client.send(&GET_TOKEN, &[], &()).await;
+            Some(current.map_err(Problem::from))
+        }
+        Some(Err(problem)) => Some(Err(problem)),
         None => None,
     };
     let session = match session {
-        Some(session) => Some(client(session)?.send(&GET_SESSION, &[], &()).await),
+        Some(Ok(session)) => Some(signed_in(&client(Credential::Session(session))?).await),
+        Some(Err(problem)) => Some(Err(problem)),
         None => None,
     };
-    let session = session.map(|state| {
-        state.map_err(Problem::from).and_then(|state| match state {
-            SessionState::Authenticated { me } => Ok(me),
-            SessionState::Anonymous | SessionState::SetupRequired => Err(Problem::SignedOut(
-                "the session has ended: sign in again with `ztl login --password`".to_owned(),
-            )),
-        })
-    });
     let (profile, plain_http) = match &target.chosen {
         Chosen::Ours(profile) => (Some(profile.name.to_string()), profile.plain_http),
         Chosen::Nothing | Chosen::Elsewhere(_) => (None, PlainHttp::Refused),
     };
-    let (token, no_token) = split(token.map(|token| token.map_err(Problem::from)));
+    let (token, no_token) = split(token);
     let (session, no_session) = split(session);
     write(
         form,
@@ -81,6 +80,15 @@ pub(super) async fn run(
         }
         (Some(only), None) | (None, Some(only)) => Err(only),
         (None, None) => Ok(()),
+    }
+}
+
+async fn signed_in(client: &Client<'_>) -> Result<Me, Problem> {
+    match client.send(&GET_SESSION, &[], &()).await? {
+        SessionState::Authenticated { me } => Ok(me),
+        SessionState::Anonymous | SessionState::SetupRequired => Err(Problem::SignedOut(
+            "the session has ended: sign in again with `ztl login --password`".to_owned(),
+        )),
     }
 }
 

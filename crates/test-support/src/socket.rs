@@ -1,14 +1,14 @@
-//! The client's end of an event socket, for the tests here and in `tests/events.rs`.
+//! The client's end of an event socket.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use anyhow::{Context as _, Result, bail, ensure};
 use futures_util::StreamExt as _;
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::{Error, Message};
 use zettel_api::{WorkspaceEvent, WorkspaceId};
 
@@ -17,7 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(15);
 
 /// What the server said.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Heard {
+pub enum Heard {
     Event(WorkspaceEvent),
     /// Goodbye, with this code.
     Closed(u16),
@@ -26,13 +26,17 @@ pub(crate) enum Heard {
 }
 
 #[derive(Debug)]
-pub(crate) struct Client {
-    pub(crate) stream: WebSocketStream<TcpStream>,
+pub struct Client {
+    pub stream: WebSocketStream<TcpStream>,
 }
 
 /// Opens the event socket of a workspace, or returns the status of the refusal. `receive_buffer` is
 /// how much the operating system takes for a client that does not read.
-pub(crate) async fn open(
+///
+/// # Errors
+///
+/// Fails if there is no HTTP answer.
+pub async fn open(
     server: SocketAddr,
     workspace: WorkspaceId,
     headers: &[(HeaderName, &str)],
@@ -56,7 +60,11 @@ pub(crate) async fn open(
 
 impl Client {
     /// The next thing the server says, other than pings.
-    pub(crate) async fn next(&mut self) -> Result<Heard> {
+    ///
+    /// # Errors
+    ///
+    /// Fails if it says nothing for a long time, or something that is no event.
+    pub async fn next(&mut self) -> Result<Heard> {
         loop {
             let message = tokio::time::timeout(PATIENCE, self.stream.next()).await;
             return Ok(match message.context("the server says nothing")? {
@@ -69,5 +77,29 @@ impl Client {
                 Some(Err(_)) | None => Heard::Lost,
             });
         }
+    }
+
+    /// Fails unless this is the next thing the server says.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Client::next`] does as well.
+    pub async fn hears(&mut self, expected: WorkspaceEvent) -> Result<()> {
+        self.is_told(&Heard::Event(expected)).await
+    }
+
+    /// Fails if there is an event before the end.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Client::next`] does as well.
+    pub async fn ends_with(&mut self, code: u16) -> Result<()> {
+        self.is_told(&Heard::Closed(code)).await
+    }
+
+    async fn is_told(&mut self, expected: &Heard) -> Result<()> {
+        let heard = self.next().await?;
+        ensure!(heard == *expected, "{heard:?} instead of {expected:?}");
+        Ok(())
     }
 }

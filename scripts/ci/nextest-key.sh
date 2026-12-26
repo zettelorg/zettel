@@ -7,6 +7,7 @@
 #   - the compiler, and the platform whose libc and linker the binaries were made with
 #   - the environment cargo builds with (not the number of jobs)
 #   - manifests, the lockfile, .cargo/, sources, migrations (`sqlx::migrate!`)
+#   - what sources read when they are compiled (`include_str!`): api/, docs/ and README.md
 #   - the tool pins, the nextest configuration, and the scripts that build and unpack the archives
 #
 # Not web/: a debug build of rust-embed reads web/dist when it runs.
@@ -18,7 +19,7 @@ source scripts/ci/lib.sh
 files=$(cache_tmp)
 trap 'rm -f "$files"' EXIT
 git ls-files -z -- Cargo.lock Cargo.toml .cargo .config crates migrations rust-toolchain.toml \
-  .mise/config.toml .mise/mise.lock scripts/ci >"$files"
+  README.md api docs .mise/config.toml .mise/mise.lock scripts/ci >"$files"
 if [[ ! -s "$files" ]]; then
   echo "nextest-key: git lists no source files" >&2
   exit 1

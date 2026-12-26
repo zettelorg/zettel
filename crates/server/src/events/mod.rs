@@ -5,8 +5,6 @@ mod goodbye;
 mod limits;
 mod setup;
 mod socket;
-#[cfg(test)]
-mod test_client;
 mod watch;
 
 use std::convert::Infallible;

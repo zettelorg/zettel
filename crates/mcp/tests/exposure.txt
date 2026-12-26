@@ -1,0 +1,89 @@
+list_instance_audit              Refused  read     no: RefusesTokens  -
+get_sso_overview                 Refused  read     no: RefusesTokens  -
+list_accounts                    Refused  read     no: RefusesTokens  -
+change_account                   Refused  share    no: RefusesTokens  -
+create_reset_link                Refused  share    no: RefusesTokens  -
+get_pending_connection           NotAsked read     no: NeedsNoToken   -
+confirm_connection               NotAsked change   no: NeedsNoToken   -
+drop_connection                  NotAsked change   no: NeedsNoToken   -
+accept_invite                    NotAsked share    no: NeedsNoToken   -
+preview_invite                   NotAsked read     no: NeedsNoToken   -
+start_session                    NotAsked change   no: NeedsNoToken   -
+end_current_session              NotAsked change   no: NeedsNoToken   -
+list_sign_in_methods             NotAsked read     no: NeedsNoToken   -
+reset_password                   NotAsked share    no: NeedsNoToken   -
+finish_sso_sign_in               NotAsked read     no: NeedsNoToken   -
+start_sso_sign_in                NotAsked change   no: NeedsNoToken   -
+get_health                       NotAsked read     no: NeedsNoToken   -
+get_info                         NotAsked read     no: NeedsNoToken   -
+change_profile                   Refused  change   no: RefusesTokens  -
+change_password                  Refused  change   no: RefusesTokens  -
+list_sessions                    Refused  read     no: RefusesTokens  -
+end_other_sessions               Refused  change   no: RefusesTokens  -
+end_session                      Refused  change   no: RefusesTokens  -
+get_sign_in_settings             Refused  read     no: RefusesTokens  -
+disconnect_provider              Refused  share    no: RefusesTokens  -
+get_readiness                    NotAsked read     no: NeedsNoToken   -
+get_session                      NotAsked read     no: NeedsNoToken   -
+claim_instance                   NotAsked add      no: NeedsNoToken   -
+get_token                        Read     read     core               in a space
+create_workspace                 Refused  add      no: RefusesTokens  -
+get_workspace                    Read     read     listed             -
+rename_workspace                 Admin    change   by name            -
+delete_workspace                 Refused  destroy  no: RefusesTokens  -
+list_audit                       Admin    read     listed             -
+watch_events                     Read     read     no: Socket         in a space
+list_favorites                   Read     read     listed             in a space
+list_groups                      Read     read     listed             -
+create_group                     Admin    add      by name            -
+rename_group                     Admin    change   by name            -
+delete_group                     Admin    destroy  by name            -
+add_group_member                 Admin    share    by name            -
+remove_group_member              Admin    share    by name            -
+list_invites                     Admin    read     listed             -
+create_invite                    Refused  share    no: RefusesTokens  -
+revoke_invite                    Refused  share    no: RefusesTokens  -
+renew_invite_link                Refused  share    no: RefusesTokens  -
+list_members                     Read     read     listed             -
+change_member_role               Admin    share    by name            -
+remove_member                    Refused  share    no: RefusesTokens  -
+list_orphans                     Refused  read     no: RefusesTokens  -
+take_over_orphan                 Refused  share    no: RefusesTokens  -
+list_pages                       Read     read     listed             in a space
+create_page                      Write    add      core               in a space
+get_page                         Read     read     core               in a space
+change_page                      Write    change   core               in a space
+delete_page                      Full     destroy  by name            -
+get_page_access                  Read     read     listed             -
+set_page_access                  Full     share    by name            -
+inherit_page_access              Full     share    by name            -
+restrict_page                    Full     share    by name            -
+get_page_audience                Read     read     listed             in a space
+duplicate_page                   Write    add      listed             in a space
+set_favorite                     Refused  change   no: RefusesTokens  -
+remove_favorite                  Refused  change   no: RefusesTokens  -
+list_guest_invites               Refused  read     no: RefusesTokens  -
+create_guest_invite              Refused  share    no: RefusesTokens  -
+revoke_guest_invite              Refused  share    no: RefusesTokens  -
+renew_guest_invite_link          Refused  share    no: RefusesTokens  -
+move_page                        Write    change   core               in a space
+restore_page                     Write    change   listed             in a space
+trash_page                       Write    change   core               in a space
+record_page_visit                Refused  change   no: RefusesTokens  -
+list_recent_pages                Read     read     core               in a space
+list_spaces                      Read     read     core               in a space
+create_space                     Admin    share    by name            -
+change_space                     Full     change   by name            -
+delete_space                     Full     destroy  by name            -
+get_space_access                 Read     read     listed             -
+set_space_access                 Full     share    by name            -
+get_space_audience               Read     read     listed             in a space
+list_token_activity              Refused  read     no: RefusesTokens  -
+list_token_reads                 Refused  read     no: RefusesTokens  -
+list_tokens                      Refused  read     no: RefusesTokens  -
+create_token                     Refused  share    no: RefusesTokens  -
+revoke_token                     Refused  share    no: RefusesTokens  -
+list_trashed_pages               Read     read     listed             in a space
+list_page_tree                   Read     read     core               in a space
+move_page_changing_access        Full     share    by name            -
+restore_page_changing_access     Full     share    by name            -

@@ -50,6 +50,7 @@
 //! from `Debug`. Text with other rules is in `text.rs`.
 
 mod account;
+mod activity;
 mod admin;
 mod audience;
 mod audit;
@@ -82,6 +83,7 @@ pub use account::{
     ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
     ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
 };
+pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
@@ -89,7 +91,7 @@ pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, GroupId, InviteId, PageId, SessionId,
-    SpaceId, UserId, WorkspaceId,
+    SpaceId, TokenActivityId, UserId, WorkspaceId,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
@@ -97,7 +99,7 @@ pub use invite::{
     NewInvite, NewInvitee,
 };
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
-pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
+pub use newtypes::{Branded, NameError, SecretError, is_hex_secret, is_invisible};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
     PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPart,
@@ -122,7 +124,7 @@ pub use text::{
     Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE, SINGLE_LINE_PATTERN, SpaceName,
     TakeoverReason, TextError, TokenName, WorkspaceName, WorkspaceSlug,
 };
-pub use time::Timestamp;
+pub use time::{Day, Timestamp};
 pub use token::{
     ApiToken, CreatedApiToken, CurrentToken, McpWrites, NewApiToken, TokenLifetime, TokenReach,
     TokenScope,
@@ -187,6 +189,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     token::export(&config)?;
     audience::export(&config)?;
     audit::export(&config)?;
+    activity::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;
     tree::export(&config)?;

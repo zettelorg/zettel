@@ -1,0 +1,291 @@
+//! Somebody who changes one thing after the other, and notes what was answered.
+
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, ensure};
+use proptest::test_runner::{RngAlgorithm, TestRng};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use zettel_api::{
+    AccessChangeConsent, AccessLevel, ApiErrorCode, DuplicatePage, DuplicatedPage, Grantee, Group,
+    GroupInput, MovePage, Page, PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep,
+    RestrictPage, SubpageCopy,
+};
+use zettel_e2e::{CallError, Member, Person, Stage, refused, typed, until};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
+
+use super::book::{Book, Change, PICTURE};
+
+/// What became of a change that was not answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Fate {
+    Stored,
+    Undone,
+}
+
+/// Somebody with a space of their own, so that nobody else changes what they have written.
+#[derive(Debug)]
+pub(crate) struct Writer {
+    member: Member,
+    space: TestSpace,
+    book: Book,
+    /// The book with the change that was sent and not answered.
+    unanswered: Option<(Change, Book)>,
+}
+
+impl Writer {
+    /// Five people in two workspaces, all of whom may do everything there.
+    pub(crate) async fn several(stage: &Stage) -> Result<Vec<Self>> {
+        Self::several_at(stage, &[stage.server.url()]).await
+    }
+
+    /// The same, spread over several servers.
+    pub(crate) async fn several_at(stage: &Stage, servers: &[String]) -> Result<Vec<Self>> {
+        let world = &stage.world;
+        let (a, b) = (&world.a, &world.b);
+        let people = [
+            (a, &a.owner),
+            (a, &a.admin),
+            (a, &world.both),
+            (b, &b.owner),
+            (b, &b.admin),
+        ];
+        let mut writers = Vec::new();
+        for ((workspace, actor), server) in people.into_iter().zip(servers.iter().cycle()) {
+            writers.push(Self::new(&stage.db, server.clone(), workspace, actor).await?);
+        }
+        Ok(writers)
+    }
+
+    async fn new(db: &TestDb, server: String, workspace: &Fixture, actor: &Actor) -> Result<Self> {
+        let name = format!(
+            "{}-{}",
+            actor.email.split('@').next().unwrap(),
+            workspace.slug
+        );
+        let tree = Tree::new(db, workspace);
+        let space = tree.team_space(&name).await?;
+        let user = Grantee::User { user_id: actor.id };
+        tree.grant(space.list, user, AccessLevel::Full).await?;
+        Ok(Self {
+            member: Person::signed_in(server, actor)?.member_of(workspace.id),
+            space,
+            book: Book::of(&name),
+            unanswered: None,
+        })
+    }
+
+    /// Writes until there is no answer, or `is_over` says so. `seed` decides what. `answered` counts the
+    /// answers of everybody.
+    async fn write(
+        mut self,
+        seed: u64,
+        answered: watch::Sender<u32>,
+        is_over: watch::Receiver<bool>,
+    ) -> Result<Self> {
+        let mut dice = dice(seed);
+        while !*is_over.borrow() {
+            let change = self.book.change(&mut dice);
+            match self.send(change).await {
+                Ok(id) => {
+                    self.book = self.book.after(change, id);
+                    answered.send_modify(|count| *count += 1);
+                }
+                // A promise: nothing was done.
+                Err(CallError::Refused { body, .. }) if body.code == ApiErrorCode::Unavailable => {}
+                Err(CallError::Refused { body, .. })
+                    if body.code == ApiErrorCode::OutcomeUnknown =>
+                {
+                    self.unanswered = Some((change, self.book.after(change, None)));
+                    return Ok(self);
+                }
+                Err(CallError::Lost(error)) => {
+                    // Somebody who never got through has changed nothing.
+                    self.unanswered =
+                        (!error.is_connect()).then(|| (change, self.book.after(change, None)));
+                    return Ok(self);
+                }
+                Err(other @ (CallError::Refused { .. } | CallError::Wrong(_))) => {
+                    return Err(other).with_context(|| format!("{change:?} of {:?}", self.book));
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    /// Makes a change of every kind while `lose_answer` sees to it that the server never learns how its
+    /// `COMMIT` went. Returns what became of each.
+    pub(crate) async fn lose_every_answer(
+        &mut self,
+        db: &TestDb,
+        lose_answer: impl Fn(),
+    ) -> Result<Vec<Fate>> {
+        let mut dice = dice(0);
+        let mut fates = Vec::new();
+        for kind in 0..Book::KINDS {
+            // Until there is something that it can be done with.
+            let change = loop {
+                if let Some(change) = self.book.think_of(kind, &mut dice) {
+                    break change;
+                }
+                let other = self.book.change(&mut dice);
+                self.book = self.book.after(other, self.send(other).await?);
+            };
+            lose_answer();
+            let code = refused(self.send(change).await)?;
+            ensure!(code == ApiErrorCode::OutcomeUnknown, "{change:?}: {code:?}");
+            self.unanswered = Some((change, self.book.after(change, None)));
+            fates.extend(self.compare(db).await?);
+        }
+        Ok(fates)
+    }
+
+    /// Asks the server for a change. The id of the page that is new with it.
+    async fn send(&self, change: Change) -> Result<Option<PageId>, CallError> {
+        let call = |operation, page| self.member.call(operation, &[&self.book.id(page)]);
+        let place = |below: Option<u32>| match below {
+            Some(page) => ParentRef::Page {
+                page_id: self.book.id(page),
+            },
+            None => self.space.top(),
+        };
+        let title = self.book.next_title();
+        match change {
+            Change::Write { below } => {
+                let page = self.member.write_page(place(below), &title);
+                return page.await.map(Some);
+            }
+            Change::Rename(page) => {
+                let title = typed(&title)?;
+                let edit = PageEdit::SetTitle { title };
+                call("change_page", page).body(&edit).get::<Page>().await?;
+            }
+            Change::Move { page, below } => {
+                let to = MovePage {
+                    parent: place(below),
+                    order: PageOrder::First,
+                    access_change: AccessChangeConsent::Accept,
+                };
+                call("move_page", page).body(&to).get::<Page>().await?;
+            }
+            Change::Restrict(page) => {
+                let keep = RestrictKeep::OnlyMe;
+                let restrict = call("restrict_page", page).body(&RestrictPage { keep });
+                restrict.done().await?;
+            }
+            Change::Inherit(page) => call("inherit_page_access", page).done().await?,
+            Change::Trash(page) => call("trash_page", page).done().await?,
+            Change::Restore(page) => {
+                let restore = call("restore_page", page).body(&RestorePage::Original);
+                restore.get::<Page>().await?;
+            }
+            Change::Delete(page) => call("delete_page", page).done().await?,
+            Change::Duplicate(page) => {
+                let subpages = SubpageCopy::All;
+                let copy = call("duplicate_page", page).body(&DuplicatePage { subpages });
+                copy.get::<DuplicatedPage>().await?;
+            }
+            Change::MakeGroup => {
+                let name = typed(&title)?;
+                let group = self.member.call("create_group", &[]);
+                group.body(&GroupInput { name }).get::<Group>().await?;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Compares what is stored with the book. A change without an answer is stored as a whole or not at all,
+    /// and the book goes on with what it was. `None` if there was no such change, or nothing shows it.
+    pub(crate) async fn compare(&mut self, db: &TestDb) -> Result<Option<Fate>> {
+        let space = self.space.id.0.to_string();
+        let stored = db.texts(PICTURE, &[&space, self.book.name()]).await?;
+        let mut stored: Vec<String> = stored.into_iter().flatten().collect();
+        stored.sort();
+        let Some((change, with_it)) = self.unanswered.take() else {
+            ensure!(
+                stored == self.book.picture(),
+                "{}",
+                difference(&stored, &self.book)
+            );
+            return Ok(None);
+        };
+        if stored == with_it.picture() {
+            // Somebody may move a page to where it is. Then nothing tells the two apart.
+            let shows = with_it.picture() != self.book.picture();
+            self.book = with_it;
+            return Ok(shows.then_some(Fate::Stored));
+        }
+        ensure!(
+            stored == self.book.picture(),
+            "{change:?} was not answered, and is stored in part, or something else is not stored.\n\
+             Without it: {}\nWith it: {}",
+            difference(&stored, &self.book),
+            difference(&stored, &with_it)
+        );
+        Ok(Some(Fate::Undone))
+    }
+
+    /// The server shows them as many pages as there are in the book.
+    pub(crate) async fn read(&self) -> Result<()> {
+        let tree = self.member.tree().await?.into_iter();
+        let own = tree.filter(|page| page.space_id == Some(self.space.id));
+        let (seen, written) = (own.count(), self.book.live_pages());
+        ensure!(seen == written, "{seen} pages instead of {written}");
+        Ok(())
+    }
+}
+
+/// The same numbers for the same `seed`.
+fn dice(seed: u64) -> TestRng {
+    let mut bytes = [0; 16];
+    // The generator does not get going from nothing but zeros.
+    bytes[..8].copy_from_slice(&(seed + 1).to_le_bytes());
+    TestRng::from_seed(RngAlgorithm::XorShift, &bytes)
+}
+
+/// Everybody writes while `happens` happens, and stops after it. It begins after some answers, at a moment
+/// when most of them wait for another one. `round` decides when, and what is written.
+///
+/// Then Postgres has finished what it was asked to do: a `COMMIT` of a server that is dead still counts.
+pub(crate) async fn everybody_writes(
+    db: &TestDb,
+    writers: Vec<Writer>,
+    round: u32,
+    happens: impl AsyncFnOnce() -> Result<()>,
+) -> Result<Vec<Writer>> {
+    let (answered, mut count) = watch::channel(0);
+    let over = watch::Sender::new(false);
+    let mut writing = JoinSet::new();
+    for (index, writer) in writers.into_iter().enumerate() {
+        let seed = u64::from(round) << 8 | u64::try_from(index)?;
+        writing.spawn(writer.write(seed, answered.clone(), over.subscribe()));
+    }
+    drop(answered);
+    let enough = 10 + round.wrapping_mul(7919) % 60;
+    let enough = count.wait_for(|count| *count >= enough).await;
+    enough.context("everybody stopped writing")?;
+    // Up to a few milliseconds, which is what a change takes: every part of it gets its turn.
+    let moment = Duration::from_micros(u64::from(round.wrapping_mul(1571) % 6000));
+    tokio::time::sleep(moment).await;
+    happens().await?;
+    over.send_replace(true);
+    let mut writers = Vec::new();
+    while let Some(writer) = writing.join_next().await {
+        writers.push(writer??);
+    }
+    let busy = "SELECT pid::text FROM pg_stat_activity
+                 WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle'";
+    until("Postgres is done", async || {
+        Ok(db.texts(busy, &[]).await?.is_empty())
+    })
+    .await?;
+    Ok(writers)
+}
+
+fn difference(stored: &[String], book: &Book) -> String {
+    let written = book.picture();
+    let lost: Vec<_> = written.iter().filter(|it| !stored.contains(it)).collect();
+    let extra: Vec<_> = stored.iter().filter(|it| !written.contains(it)).collect();
+    format!("not stored: {lost:#?}, not written: {extra:#?}")
+}

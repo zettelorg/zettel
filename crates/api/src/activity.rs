@@ -1,0 +1,99 @@
+//! What programs did with API tokens, for whoever made those tokens. Nobody else sees it, admins included: a
+//! line would tell them that a private page exists.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::words::words;
+use crate::{ApiErrorCode, ApiTokenId, Day, ParentRef, Timestamp, TokenActivityId, TokenName};
+
+/// How a program reached the server: `rest` for a script or the command line, `mcp` for an AI client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenVia {
+    Rest,
+    Mcp,
+}
+
+words! { TokenVia { Rest = "rest", Mcp = "mcp" } }
+
+/// What became of a change that a program asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ActivityOutcome {
+    Done,
+    Refused {
+        code: ApiErrorCode,
+    },
+    /// It was begun. The program left before it had its answer, or the server stopped, so it may have been
+    /// done or not.
+    Unknown,
+}
+
+/// Something that a program changed, or tried to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TokenActivity {
+    pub id: TokenActivityId,
+    pub at: Timestamp,
+    pub token_id: ApiTokenId,
+    /// What the token was called then. It may be gone.
+    pub token_name: TokenName,
+    pub via: TokenVia,
+    /// The operation, as it is called in the description of the API: `move_page`.
+    pub operation: String,
+    /// The id of what it is about: a page, a group, an account and so on, which is why it has no id type
+    /// of its own.
+    pub subject: Option<String>,
+    /// Where a page was before it was moved; `null` for everything else, and for a place that is gone or
+    /// that the reader cannot see.
+    pub moved_from: Option<ParentRef>,
+    pub outcome: ActivityOutcome,
+}
+
+/// Up to 100 entries, newest first. They are kept for 90 days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TokenActivityPage {
+    pub entries: Vec<TokenActivity>,
+    /// Where the next page starts; `null` on the last one.
+    pub next: Option<TokenActivityId>,
+}
+
+/// How much one token read on one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TokenReads {
+    pub token_id: ApiTokenId,
+    pub token_name: TokenName,
+    pub day: Day,
+    /// How often it got the text of a page or a file. The same page twice counts twice.
+    pub pages: u32,
+    /// How often it searched.
+    pub searches: u32,
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    TokenActivityPage::export_all(config)?;
+    TokenReads::export_all(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_outcome_says_the_code_only_when_there_is_one() {
+        let code = ApiErrorCode::NotFound;
+        for (outcome, expected) in [
+            (ActivityOutcome::Done, json!({ "kind": "done" })),
+            (
+                ActivityOutcome::Refused { code },
+                json!({ "kind": "refused", "code": "not_found" }),
+            ),
+            (ActivityOutcome::Unknown, json!({ "kind": "unknown" })),
+        ] {
+            assert_eq!(serde_json::to_value(outcome).unwrap(), expected);
+        }
+    }
+}

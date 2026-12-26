@@ -252,6 +252,22 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "GET /api/workspaces/{workspace_id}/token-activity",
+            path: |w| vec![("workspace_id", w.a.id.0.to_string())],
+            query: before_the_end,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/token-reads",
+            path: |w| vec![("workspace_id", w.a.id.0.to_string())],
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/audit",
             path: |w| vec![("workspace_id", w.a.id.0.to_string())],
             query: before_the_end,

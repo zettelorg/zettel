@@ -72,6 +72,12 @@ fn is_from(own: &str, headers: &HeaderMap) -> bool {
     says_only(headers, &header::ORIGIN, own)
 }
 
+/// Whether a browser says that a page of another site sent the request. For what never reads the cookie:
+/// there a client that is no browser need not say anything.
+pub(crate) fn is_from_elsewhere(own: &str, headers: &HeaderMap) -> bool {
+    headers.contains_key(header::ORIGIN) && !says_only(headers, &header::ORIGIN, own)
+}
+
 /// Whether the header is there and has this value in every line.
 fn says_only(headers: &HeaderMap, name: &HeaderName, expected: &str) -> bool {
     let mut lines = headers.get_all(name).iter().peekable();
@@ -165,6 +171,28 @@ mod tests {
             for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
                 assert!(passes(&method, "/api/session", sent), "{method} {sent:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_program_need_not_say_where_it_comes_from_and_a_browser_must() {
+        let own = OWN.as_bytes();
+        for (origins, expected) in [
+            (&[][..], false),
+            (&[own], false),
+            (&[b"https://notes.example.org:8443"], true),
+            (&[b"http://notes.example.org"], true),
+            (&[b"null"], true),
+            (&[b""], true),
+            (&[b"\xff"], true),
+            (&[own, b"https://evil.test"], true),
+        ] {
+            let mut headers = HeaderMap::new();
+            for origin in origins {
+                let origin = HeaderValue::from_bytes(origin).unwrap();
+                headers.append(header::ORIGIN, origin);
+            }
+            assert_eq!(is_from_elsewhere(OWN, &headers), expected, "{origins:?}");
         }
     }
 
