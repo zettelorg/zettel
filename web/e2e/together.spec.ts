@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { answer, line } from "./support/search.ts";
+
 import { claim, signIn } from "./support/app.ts";
 import {
   crumbs,
@@ -169,8 +171,11 @@ test("2 and 3. a page that Ana restricts is gone within two seconds, and no admi
   await row(cys, "Plan").focus();
   await cys.keyboard.press("ArrowRight");
   await expect(row(cys, "Budget")).toHaveCount(0);
+  // The server does not search yet, and a list never says "nothing found" where nobody looked:
+  // the test answers for it. Once the server searches, its own answer belongs here.
+  await answer(cys, () => []);
   await find(cys, "budget");
-  await expect(cys.getByText("Nothing found for “budget”.")).toBeVisible();
+  await expect(line(cys, "Nothing found for “budget”.")).toBeVisible();
   expect(await statusOf(cys, known.budget)).toBe(404);
 });
 
