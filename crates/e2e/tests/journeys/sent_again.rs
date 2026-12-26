@@ -1,7 +1,7 @@
 //! A request that is sent again, as Chrome does by itself when a connection that it had kept ends before the
 //! answer. The change is there once, wherever the first one broke, and whatever became of the server.
 
-use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
@@ -159,9 +159,13 @@ async fn a_server_that_is_killed_at_any_moment_has_done_it_once_in_the_end() -> 
     for rounds in rounds(12)? {
         let mut stage = Stage::new().await?;
         let member = stage.member(&stage.world.a.member)?;
+        // The moments go from the start of a change to a little after its end, however fast this machine is.
+        let before = Instant::now();
+        write(&member, &stage, "To measure", ChangeKey::generate()).await?;
+        let took = before.elapsed();
         for round in rounds {
             let (title, key) = (format!("Round {round}"), ChangeKey::generate());
-            let moment = Duration::from_millis(u64::from(round % 12) * 3);
+            let moment = took * (round % 12) / 8;
             let sent = write(&member, &stage, &title, key);
             let first = tokio::time::timeout(moment, sent).await;
             stage.server.kill().await?;
