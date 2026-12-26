@@ -51,6 +51,7 @@ pub(crate) async fn create_page(
 
 /// Changes the title or the icon of a page.
 ///
+/// `title_changed`: the page has a title that is not among the `expected` ones.
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     patch,

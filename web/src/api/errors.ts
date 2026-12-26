@@ -31,6 +31,7 @@ export const errorBehaviour = {
   inherited_access_is_wider: "inline",
   access_would_change: "inline",
   page_trashed: "toast",
+  title_changed: "inline",
   parent_trashed: "inline",
   link_invalid: "inline",
   payload_too_large: "toast",

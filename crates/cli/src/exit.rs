@@ -66,6 +66,7 @@ impl Exit {
             | ApiErrorCode::InheritedAccessIsWider
             | ApiErrorCode::AccessWouldChange
             | ApiErrorCode::PageTrashed
+            | ApiErrorCode::TitleChanged
             | ApiErrorCode::ParentTrashed => Self::Clash,
             ApiErrorCode::RateLimited => Self::TooFast,
             ApiErrorCode::Internal => Self::Other,

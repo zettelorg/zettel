@@ -449,6 +449,7 @@
           "inherited_access_is_wider",
           "access_would_change",
           "page_trashed",
+          "title_changed",
           "parent_trashed",
           "link_invalid",
           "payload_too_large",
@@ -482,6 +483,7 @@
           "rate_limited": 429,
           "reauthenticate": 403,
           "slug_taken": 409,
+          "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
           "unknown_route": 404
@@ -1585,6 +1587,14 @@
           }
         ]
       },
+      "KnownTitles": {
+        "description": "At most 20 titles.",
+        "items": {
+          "$ref": "#/components/schemas/PageTitle"
+        },
+        "maxItems": 20,
+        "type": "array"
+      },
       "LinkState": {
         "description": "Whether an account is connected to a provider.",
         "oneOf": [
@@ -2053,6 +2063,10 @@
                   "set_title"
                 ],
                 "type": "string"
+              },
+              "expected": {
+                "$ref": "#/components/schemas/KnownTitles",
+                "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins."
               },
               "title": {
                 "$ref": "#/components/schemas/PageTitle"
@@ -7274,7 +7288,7 @@
         "x-token": "read"
       },
       "patch": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`title_changed`: the page has a title that is not among the `expected` ones.\n`page_trashed`: the page is in the trash.",
         "operationId": "change_page",
         "parameters": [
           {

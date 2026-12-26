@@ -76,6 +76,7 @@ export type { InviteTokenInput } from "./generated/InviteTokenInput";
 export type { InviteViewer } from "./generated/InviteViewer";
 export type { InviteeAccount } from "./generated/InviteeAccount";
 export type { LinkState } from "./generated/LinkState";
+export type { KnownTitles } from "./generated/KnownTitles";
 export type { LoginRequest } from "./generated/LoginRequest";
 export type { McpWrites } from "./generated/McpWrites";
 export type { Me } from "./generated/Me";

@@ -127,6 +127,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::InheritedAccessIsWider
         | ApiErrorCode::AccessWouldChange
         | ApiErrorCode::PageTrashed
+        | ApiErrorCode::TitleChanged
         | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
         ApiErrorCode::LinkInvalid => StatusCode::GONE,
         ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
