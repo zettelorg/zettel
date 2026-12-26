@@ -151,9 +151,7 @@ async fn admit(
             return Ok(None);
         }
     };
-    // An answer in two small parts would otherwise wait with the second until the client has confirmed the
-    // first, for which that takes its time: 40 ms.
-    if let Err(error) = stream.set_nodelay(true) {
+    if let Err(error) = prepare(&stream) {
         // The client has gone already.
         tracing::debug!(%error, "a connection ended early");
         return Ok(None);
@@ -161,6 +159,19 @@ async fn admit(
     let trusted = &state.config().trusted_proxies;
     let connection = connections.admit(place, peer.ip(), trusted);
     Ok(connection.map(|connection| (stream, peer, connection)))
+}
+
+/// How many bytes may wait in the system until they can be sent. Without this it is up to 4 MiB for a client that
+/// does not read, for each connection, and that counts for the limit of the container.
+#[cfg(target_os = "linux")]
+const UNSENT: u32 = 128 << 10;
+
+fn prepare(stream: &TcpStream) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    socket2::SockRef::from(stream).set_tcp_notsent_lowat(UNSENT)?;
+    // An answer in two small parts would otherwise wait with the second until the client has confirmed the
+    // first, for which that takes its time: 40 ms.
+    stream.set_nodelay(true)
 }
 
 /// After a failed `accept`. Some say that one client is gone, and the others that something is used up,

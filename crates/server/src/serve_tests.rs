@@ -216,6 +216,26 @@ async fn many_connections_can_wait_to_be_accepted() {
     }
 }
 
+/// What the system holds for a client counts for the server.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn little_waits_in_the_system_for_a_client_that_does_not_read() {
+    let listener = listen((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let client = TcpSocket::new_v4().unwrap();
+    client.set_recv_buffer_size(4096).unwrap();
+    let address = listener.local_addr().unwrap();
+    let (_client, accepted) = tokio::join!(client.connect(address), listener.accept());
+    let (stream, _) = accepted.unwrap();
+    prepare(&stream).unwrap();
+    let mut taken = 0;
+    let waits = Duration::from_millis(200);
+    while let Ok(writable) = tokio::time::timeout(waits, stream.writable()).await {
+        writable.unwrap();
+        taken += stream.try_write(&[0; 16 << 10]).unwrap_or_default();
+    }
+    assert!((64 << 10..512 << 10).contains(&taken), "{taken}");
+}
+
 /// Somebody asks for something large and does not read it.
 #[tokio::test]
 async fn an_answer_that_nobody_reads_is_given_up() {
