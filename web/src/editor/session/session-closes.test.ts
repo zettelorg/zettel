@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { countSignIn, sessionOver } from "@/lib/session-end";
 
@@ -93,6 +93,31 @@ describe("a page that started over (4412)", () => {
     ana.session.wake();
     await server.quiet();
     expect(ana.lines()).toEqual(["first", "second"]);
+  });
+});
+
+describe("text that the guard has rescued and not placed yet", () => {
+  it("goes on into the document that takes the place of the one given up", async () => {
+    const { server, ana } = await opened();
+    const { body } = ana.session.view;
+    if (!body) throw new Error("The page has no text");
+    // As when a block was moved under her last letter, and the move waits for a change before it.
+    vi.spyOn(body.guard, "held").mockReturnValue([
+      {
+        client: body.doc.clientID,
+        erased: [],
+        blockId: "a",
+        indent: 0,
+        context: { before: Array.from("first"), after: [], offset: 5 },
+        after: null,
+        pieces: [{ clock: 0, piece: { type: "text", text: "!", marks: {} } }],
+      },
+    ]);
+    server.startOver();
+    await server.quiet();
+    expect(ana.lines().join("")).toContain("!");
+    expect(server.text().join("")).toContain("!");
+    expect(ana.save()).toEqual({ is: "saved" });
   });
 });
 
