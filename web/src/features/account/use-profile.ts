@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { SessionState } from "@/api/types";
+import { shownHere } from "@/features/settings";
 
 /**
  * Saves the person's name. The answer is the whole account, so it replaces what the session
@@ -16,5 +17,6 @@ export function useRenameMe() {
       const session: SessionState = { state: "authenticated", me };
       client.setQueryData(keys.session, session);
     },
+    meta: shownHere,
   });
 }

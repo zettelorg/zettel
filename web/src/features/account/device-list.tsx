@@ -1,15 +1,17 @@
 import { MonitorSmartphone } from "lucide-react";
 
+import { errorCode } from "@/api/errors";
 import type { SessionDevice, SessionInfo } from "@/api/types";
 import {
   ListSection,
   onSingleClick,
   RowTitle,
+  said,
   Section,
   When,
   type Column,
 } from "@/features/settings";
-import { Badge, Button } from "@/ui";
+import { Badge, Button, FormError } from "@/ui";
 
 import { describeDevice } from "./devices";
 import { useDevices, useSignOut } from "./use-security";
@@ -54,6 +56,10 @@ export function DevicesSection() {
       title="Devices"
       description="The browsers that are signed in to your account. If you do not recognise one, sign it out and change your password."
     >
+      {/* "No such session" is what was wanted: the list, asked again, shows it. */}
+      {signOut.isError && errorCode(signOut.error) !== "not_found" && (
+        <FormError className="mb-4">Nothing was signed out. {said(signOut.error)}</FormError>
+      )}
       <ListSection
         query={devices}
         what="your devices"

@@ -12,8 +12,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 - `crates/api` (`zettel-api`): DTOs shared by the server and the UI (serde + utoipa + ts-rs), one
   module per area.
-- `crates/doc` (`zettel-doc`): page content. Pure: no I/O and no async. So far it holds `search`, the
-  text analyzer, whose output is stored: bump `ANALYZER_VERSION` with any change to that output.
+- `crates/text` (`zettel-text`): the text analyzer (words, folding, stemming, queries, snippets). Its
+  output is stored: bump `ANALYZER_VERSION` with any change to that output.
+- `crates/find` (`zettel-find`): matching and ranking titles. The browser runs the same code:
+  `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
+  is generated and **not** committed. Every task that compiles `web/` runs it by itself.
+- `crates/doc` (`zettel-doc`): page content. Empty so far. `crates/{text,find,doc}` are pure: no I/O
+  and no async, and `text` and `find` depend on no other app crate but each other.
+- `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
+  tests sign in at, never a normal dependency.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
@@ -48,6 +55,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
+| `build:find`                                                            | title search as WebAssembly, for `web/`        |
 | `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
 | the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |

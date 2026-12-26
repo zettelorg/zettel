@@ -5,7 +5,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { AdminUser, UserChange, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
-import { refusals, settle, useAttempts, type Secret } from "@/features/settings";
+import { refusals, settle, shownHere, useAttempts, type Secret } from "@/features/settings";
 
 /** Every account on the server. */
 export const usersQuery = queryOptions({
@@ -62,7 +62,7 @@ export function useChangeUser() {
       }
       await settle(client, error, keys.adminUsers);
     },
-    meta: { handles: changeRefusals.handles },
+    meta: shownHere,
   });
   return { ...mutation, attempts };
 }
@@ -84,6 +84,6 @@ export function useResetLink(show: (secret: Secret) => void) {
     },
     // Refused: the account was disabled in the meantime, and the list should say so.
     onError: (error) => settle(client, error, keys.adminUsers),
-    meta: { handles: resetRefusals.handles },
+    meta: shownHere,
   });
 }

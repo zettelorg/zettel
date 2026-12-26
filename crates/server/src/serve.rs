@@ -12,21 +12,23 @@ use anyhow::Result;
 use axum::Router;
 use axum::extract::{ConnectInfo, Request};
 use hyper::body::Incoming;
+use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use hyper_util::server::conn::auto::Builder;
-use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tower::ServiceExt as _;
 use zettel_server::AppState;
 
+use crate::stall::StallLimit;
+
 /// How long the server waits for others.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Patience {
-    /// For the head of a request, and so also for the next one on a connection that is kept open. The
-    /// rest of a request has a limit of its own (`http/layers.rs`).
-    pub(crate) head: Duration,
+    /// For a client that does nothing: one that does not finish the head of a request, or send the next
+    /// one on a connection that is kept open, and one that does not read its answer. The body of a
+    /// request has a limit of its own (`http/layers.rs`).
+    pub(crate) idle: Duration,
     /// For everything that is still under way when the server is told to stop.
     pub(crate) stop: Duration,
 }
@@ -34,13 +36,16 @@ pub(crate) struct Patience {
 impl Patience {
     /// Docker kills a container 10 seconds after it asked it to stop.
     pub(crate) const DEFAULT: Self = Self {
-        head: Duration::from_secs(30),
+        idle: Duration::from_secs(30),
         stop: Duration::from_secs(8),
     };
 }
 
 /// Serves `app` until `stop` is ready. Then nobody new gets in, requests that are under way are finished
 /// as far as `patience` allows, and the rest is cut off.
+///
+/// Only HTTP/1.1. HTTP/2 would need limits of its own for clients that open a connection and say nothing. A
+/// proxy that speaks it with browsers speaks HTTP/1.1 with this server.
 ///
 /// A connection that is upgraded to a WebSocket leaves here with its first answer, and gives its place
 /// back. Whoever serves it runs in [`AppState::sockets`] and ends when [`AppState::shutdown`] is
@@ -52,11 +57,11 @@ pub(crate) async fn serve(
     patience: Patience,
     stop: impl Future<Output = ()>,
 ) -> Result<()> {
-    let mut http = Builder::new(TokioExecutor::new()).http1_only();
-    http.http1()
-        .timer(TokioTimer::new())
-        .header_read_timeout(patience.head);
-    let running = GracefulShutdown::new();
+    // Not the `auto` builder of hyper-util: for connections that can be upgraded it ignores
+    // `http1_only`, and speaks HTTP/2 all the same.
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(patience.idle);
     let mut tasks = JoinSet::new();
     let mut stop = pin!(stop);
     loop {
@@ -75,12 +80,22 @@ pub(crate) async fn serve(
             request.extensions_mut().insert(ConnectInfo(peer));
             app.clone().oneshot(request)
         });
-        let served = http.serve_connection_with_upgrades(TokioIo::new(stream), service);
-        let served = running.watch(served.into_owned());
+        let stream = TokioIo::new(StallLimit::new(stream, patience.idle));
+        let served = http.serve_connection(stream, service).with_upgrades();
+        let stopping = state.shutdown().clone();
         tasks.spawn(async move {
-            if let Err(error) = served.await {
+            let mut served = pin!(served);
+            let ended = tokio::select! {
+                ended = served.as_mut() => ended,
+                () = stopping.cancelled() => {
+                    // Finishes the request that is under way, and takes no other.
+                    served.as_mut().graceful_shutdown();
+                    served.await
+                }
+            };
+            if let Err(error) = ended {
                 // The client went away, or sent something that is not HTTP.
-                tracing::debug!(error, "a connection ended early");
+                tracing::debug!(%error, "a connection ended early");
             }
             drop(connection);
         });
@@ -88,7 +103,7 @@ pub(crate) async fn serve(
     drop(listener);
     state.shutdown().cancel();
     let finished = async {
-        running.shutdown().await;
+        while tasks.join_next().await.is_some() {}
         state.sockets().close();
         state.sockets().wait().await;
     };

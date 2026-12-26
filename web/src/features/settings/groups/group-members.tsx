@@ -7,7 +7,7 @@ import { Button, Checkbox, Dialog, DialogClose, FormError, Icon, Spinner, TextFi
 
 import { failures } from "../shared/attempts";
 import { LoadFailure, type ListState } from "../shared/list";
-import { failureOf } from "../shared/refusals";
+import { said } from "../shared/refusals";
 import { RowTitle } from "../shared/row";
 import { membershipRefusals, useGroupMembership } from "./use-groups";
 
@@ -50,7 +50,7 @@ function Picker({ group, people }: PickerProps) {
         <FormError key={person.user_id}>
           {person.display_name} was not{" "}
           {group.member_ids.includes(person.user_id) ? "removed from" : "added to"} {group.name}.{" "}
-          {failureOf(error, membershipRefusals)?.message}
+          {said(error, membershipRefusals)}
         </FormError>
       ))}
       {shown.length === 0 ? (

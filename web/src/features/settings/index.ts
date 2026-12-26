@@ -21,7 +21,7 @@ export { LoadFailure } from "./shared/list";
 export { NameForm } from "./shared/name-form";
 export { onSingleClick } from "./shared/once";
 export { showAtOnce } from "./shared/optimistic";
-export { errorAt, errorBeside, failureOf, refusals } from "./shared/refusals";
+export { problemIn, refusals, said, shownHere } from "./shared/refusals";
 export { atLeast } from "./shared/roles";
 export { RowMenu, RowTitle } from "./shared/row";
 export { SecretDialog, type Secret } from "./shared/secret";

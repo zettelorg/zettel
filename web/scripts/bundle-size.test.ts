@@ -78,6 +78,16 @@ describe("every other file", () => {
     ]);
   });
 
+  it("may be larger when it is WebAssembly, which is no part of the initial load", () => {
+    const { summary, problems } = check({ "assets/find.wasm": 150 });
+    expect(problems).toEqual([]);
+    expect(summary).toContain("initial: 100.0 kB of 170 kB (4 files)");
+    expect(summary).toContain("assets/find.wasm: 150.0 kB of 150 kB");
+    expect(check({ "assets/find.wasm": 150.001 }).problems).toEqual([
+      "assets/find.wasm: 150.1 kB is over 150 kB",
+    ]);
+  });
+
   it("may be larger when it is the editor", () => {
     const chunks = { ...manifest, "src/editor.ts": { file: "assets/editor.js", name: "editor" } };
     expect(check({ "assets/editor.js": 220 }, chunks).problems).toEqual([]);

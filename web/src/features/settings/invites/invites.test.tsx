@@ -355,6 +355,20 @@ describe("revoking", () => {
     expect(queryToast("Mocked not_found")).not.toBeInTheDocument();
   });
 
+  it("says above the list why an expired one could not be removed", async () => {
+    const user = userEvent.setup();
+    serve({ [`DELETE ${W}/invites/{invite_id}`]: () => apiFailure("unavailable") });
+    renderApp(path);
+
+    await choose(user, "Old one", "Remove from the list");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The invite was not removed. Something went wrong on the server. Try again.",
+    );
+    expect(await row("Old one")).toBeInTheDocument();
+    expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
+  });
+
   it("removes an expired one without asking: nothing is lost", async () => {
     const user = userEvent.setup();
     const { api, change } = serve({

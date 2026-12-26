@@ -83,7 +83,7 @@ impl Plot {
         let works = self.db.reset_link_valid(&token(1)).await?;
         let reset = self.db.reset_password(&token(1), &new_hash()?).await;
         match reset {
-            Ok(()) => assert!(works, "refused before the hash, and used after it"),
+            Ok(_) => assert!(works, "refused before the hash, and used after it"),
             refused => {
                 assert_eq!(refused_as(refused), Some(ApiErrorCode::LinkInvalid));
                 assert!(!works, "let through before the hash");
@@ -195,7 +195,7 @@ async fn taking_an_account_back_ends_the_links_that_were_made_with_it() -> Resul
 
 fn reset(db: &Db, link: SecretHash<ResetToken>, new: PasswordHash) -> JoinSet<Result<(), DbError>> {
     let (db, mut tasks) = (db.clone(), JoinSet::new());
-    tasks.spawn(async move { db.reset_password(&link, &new).await });
+    tasks.spawn(async move { db.reset_password(&link, &new).await.map(drop) });
     tasks
 }
 

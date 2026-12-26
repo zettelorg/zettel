@@ -5,7 +5,7 @@ import { request } from "@/api/request";
 import type { ApiTokenId, NewApiToken } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { refusals, refusalsAbout } from "../shared/refusals";
+import { refusals, refusalsAbout, shownHere } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
 
@@ -39,7 +39,7 @@ export function useCreateToken(show: (secret: Secret) => void) {
       show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
     },
     onSettled: (_nothing, error) => settle(client, error, keys.tokens(id)),
-    meta: { handles: scopeRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -55,6 +55,6 @@ export function useRevokeToken() {
         path: { workspace_id: id, token_id: token },
       }),
     onSettled: (_nothing, error) => settle(client, error, keys.tokens(id)),
-    meta: { handles: revokeRefusals.handles },
+    meta: shownHere,
   });
 }

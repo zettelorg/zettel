@@ -1,20 +1,22 @@
-import { ApiError, behaviourOf, errorCode, errorMessage } from "@/api/errors";
+import { ApiError, behaviourOf, errorCode } from "@/api/errors";
+import { problemOf, type FormWords, type OwnWords, type Problem } from "@/api/form-problem";
 import type { ApiErrorCode } from "@/api/types";
 
 /**
- * The refusals a screen explains itself, each with what to do next. `handles` goes into the
- * mutation's `meta`, so that no toast repeats what the screen says already: sentence and "no
- * toast" come from the same list, and cannot drift apart.
+ * For the `meta` of every mutation on these screens: whatever comes of it is said where the
+ * person is looking, in a dialog, next to a field or above the list, and so not in a toast as
+ * well. Only a session that has ended is still the sign-in dialog's.
  */
+export const shownHere = { handles: "form" } as const;
+
+/** The refusals a screen has its own words for, each with what to do next. */
 export interface Refusals {
-  readonly handles: readonly ApiErrorCode[];
   /** The screen's own sentence for `error`, or `null` when it has none. */
   explain(error: unknown): string | null;
 }
 
 /** Refusals whose sentences name somebody or something that is known only on the screen. */
 export interface RefusalsAbout<About> {
-  readonly handles: readonly ApiErrorCode[];
   /** The same refusals, with `what` they are about filled in. */
   about(what: About): Refusals;
 }
@@ -34,11 +36,8 @@ export function refusalsAbout<About>(
   ...entries: readonly (readonly [ApiErrorCode, Sentence<About>])[]
 ): RefusalsAbout<About> {
   const sentences = new Map(entries);
-  const handles = [...sentences.keys()];
   return {
-    handles,
     about: (what) => ({
-      handles,
       explain: (error) => {
         const code = errorCode(error);
         const sentence = code === null ? undefined : sentences.get(code);
@@ -55,49 +54,32 @@ export function refusals(...entries: readonly (readonly [ApiErrorCode, string])[
 
 const none = refusals();
 
-/** What a form or a dialog says about a failed request, and the input it is about. */
-export interface Failure {
-  message: string;
-  /** The name of the request's field to change, when the server named one. */
-  field: string | null;
-}
-
-function waitFor(seconds: number | null): string {
-  if (seconds === null) return "Too many attempts. Wait a moment, then try again.";
-  const wait = seconds === 1 ? "1 second" : `${seconds} seconds`;
-  return `Too many attempts. Wait ${wait}, then try again.`;
+/** The screen's sentence for this failure, in the form the shared reading of a failure takes. */
+function ownWords(error: unknown, known: Refusals): OwnWords {
+  const own: OwnWords = {};
+  const code = errorCode(error);
+  const sentence = known.explain(error);
+  if (code !== null && sentence !== null) own[code] = sentence;
+  return own;
 }
 
 /**
- * What the screen itself has to show of `error`: a refusal it explains, or one that belongs next
- * to the form. `null` when a toast or the sign-in dialog says it already, and when nothing failed.
+ * What a form shows of a failed request, and at which of its inputs: the screen's own sentence
+ * where it has one, the server's otherwise. `null` while nothing failed, and for a session that
+ * has ended, which the sign-in dialog says.
  */
-export function failureOf(error: unknown, known: Refusals = none): Failure | null {
-  if (error == null) return null;
-  const field = fieldOf(error);
-  const explained = known.explain(error);
-  if (explained !== null) return { message: explained, field };
-  if (behaviourOf(error) !== "inline") return null;
-  if (error instanceof ApiError && error.code === "rate_limited") {
-    return { message: waitFor(error.retryAfter), field: null };
-  }
-  return { message: errorMessage(error), field };
+export function problemIn<Input extends string>(
+  error: unknown,
+  words: Pick<FormWords<Input>, "inputs" | "about">,
+  known: Refusals = none,
+): Problem<Input> | null {
+  if (error == null || behaviourOf(error) === "sign_in") return null;
+  return problemOf(error, { ...words, own: ownWords(error, known) });
 }
 
-/** The message for the input called `field`, when the failure is about it. */
-export function errorAt(failure: Failure | null, field: string): string | null {
-  return failure?.field === field ? failure.message : null;
-}
+const SIGN_IN_FIRST = "Sign in again, then try once more.";
 
-/** The message for the form as a whole: a failure about none of its `fields`. */
-export function errorBeside(failure: Failure | null, fields: readonly string[]): string | null {
-  if (failure === null) return null;
-  return failure.field !== null && fields.includes(failure.field) ? null : failure.message;
-}
-
-const UNEXPLAINED = "That did not work. Try again, or cancel.";
-
-/** For `failureMessage` of an `AlertDialog`: the screen's sentence, or that it did not work. */
-export function dialogFailure(known: Refusals = none): (error: unknown) => string {
-  return (error) => failureOf(error, known)?.message ?? UNEXPLAINED;
+/** One sentence about a failed request, for a dialog or a line above a list. */
+export function said(error: unknown, known: Refusals = none): string {
+  return problemIn<never>(error, { inputs: {} }, known)?.message ?? SIGN_IN_FIRST;
 }

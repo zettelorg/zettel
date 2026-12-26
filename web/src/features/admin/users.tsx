@@ -5,11 +5,11 @@ import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
 import {
   Confirm,
-  failureOf,
   failures,
   ListSection,
   RowMenu,
   RowTitle,
+  said,
   SecretDialog,
   SettingsPage,
   When,
@@ -64,8 +64,7 @@ function AllUsers() {
   // Every refused change, account by account: a second one does not take the first one's away.
   const refused = failures(change.attempts).flatMap(([user_id, error]) => {
     const user = users.data?.find(({ id }) => id === user_id);
-    const failure = failureOf(error, changeRefusals);
-    return user === undefined || failure === null ? [] : [{ user, failure }];
+    return user === undefined ? [] : [{ user, why: said(error, changeRefusals) }];
   });
 
   const columns: Column<AdminUser>[] = [
@@ -101,9 +100,9 @@ function AllUsers() {
       title="Users"
       description="Everyone with an account on this server, whatever workspaces they are in. To add someone, invite them to a workspace."
     >
-      {refused.map(({ user, failure }) => (
+      {refused.map(({ user, why }) => (
         <FormError key={user.id} className="mb-4">
-          The account of {user.display_name} was not changed. {failure.message}
+          The account of {user.display_name} was not changed. {why}
         </FormError>
       ))}
       <ListSection

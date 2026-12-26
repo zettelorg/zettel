@@ -6,7 +6,7 @@ import { request } from "@/api/request";
 import type { WorkspaceId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 
-import { refusalsAbout } from "../shared/refusals";
+import { refusalsAbout, shownHere } from "../shared/refusals";
 import { settle } from "../shared/settle";
 
 /** Saves a new name. The session is asked again, so that every screen shows it. */
@@ -20,6 +20,7 @@ export function useRenameWorkspace() {
         body: { name },
       }),
     onSettled: (_workspace, error) => settle(client, error, keys.session),
+    meta: shownHere,
   });
 }
 
@@ -54,7 +55,7 @@ export function useLeaveWorkspace() {
         path: { workspace_id: id, user_id },
       }),
     onSuccess: useDeparture(id),
-    meta: { handles: leaveRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -72,5 +73,6 @@ export function useDeleteWorkspace() {
     onSuccess: depart,
     // Refused for lack of rights: somebody has taken the owner's role away meanwhile.
     onError: (error) => settle(client, error),
+    meta: shownHere,
   });
 }

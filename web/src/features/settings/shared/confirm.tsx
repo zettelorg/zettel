@@ -1,6 +1,6 @@
 import { AlertDialog, type AlertDialogTone } from "@/ui";
 
-import { dialogFailure, type Refusals } from "./refusals";
+import { said, type Refusals } from "./refusals";
 
 /** The question before a change: what it does, whether it can be undone, and the verb to say yes. */
 export interface Question {
@@ -14,7 +14,7 @@ export interface Question {
 export interface ConfirmProps extends Question {
   /** Makes the change. The dialog is busy until the request settles, and closes when it succeeded. */
   onConfirm: () => Promise<unknown>;
-  /** The refusals this change is known for. The dialog says each with what to do next. */
+  /** The refusals this change has its own words for. Any other is said in the server's. */
   refusals?: Refusals;
   onClose: () => void;
 }
@@ -32,7 +32,7 @@ export function Confirm({ onConfirm, refusals, onClose, ...question }: ConfirmPr
       }}
       {...question}
       onConfirm={onConfirm}
-      failureMessage={dialogFailure(refusals)}
+      failureMessage={(error) => said(error, refusals)}
     />
   );
 }

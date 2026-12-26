@@ -2,6 +2,7 @@ import { clear } from "idb-keyval";
 
 import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
+import { clearSignedOut } from "@/lib/signed-out";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 import { queryClient } from "./query-client";
@@ -88,16 +89,5 @@ export async function eraseLocalData(): Promise<void> {
 export async function claimBrowser({ user_id }: Me): Promise<void> {
   if (diskOwner() !== user_id) await eraseDisk();
   writeStored(owner, user_id);
-  writeStored(signedOut, null, "sessionStorage");
-}
-
-const signedOut = "signed-out";
-
-/** Notes in this tab that its person signed out, until someone signs in. */
-export function rememberSignOut(): void {
-  writeStored(signedOut, "yes", "sessionStorage");
-}
-
-export function wasSignedOut(): boolean {
-  return readStored(signedOut, "sessionStorage") !== null;
+  clearSignedOut();
 }

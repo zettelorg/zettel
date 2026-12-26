@@ -12,7 +12,7 @@ import { Confirm, type Question } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { pageLink, SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { failureOf } from "../shared/refusals";
+import { said } from "../shared/refusals";
 import {
   allowedRoles,
   atLeast,
@@ -185,8 +185,7 @@ function Members() {
   // Every refused change, person by person: a second one does not take the first one's away.
   const refused = failures(changeRole.attempts).flatMap(([user_id, error]) => {
     const member = members.data?.find((one) => one.user_id === user_id);
-    const failure = member === undefined ? null : failureOf(error, about(member));
-    return member === undefined || failure === null ? [] : [{ member, failure }];
+    return member === undefined ? [] : [{ member, why: said(error, about(member)) }];
   });
 
   const columns: Column<Member>[] = [
@@ -243,9 +242,9 @@ function Members() {
           may make someone else an owner, with the role next to their name.
         </Callout>
       )}
-      {refused.map(({ member, failure }) => (
+      {refused.map(({ member, why }) => (
         <FormError key={member.user_id} className="mb-4">
-          {member.display_name}'s role was not changed. {failure.message}
+          {member.display_name}'s role was not changed. {why}
         </FormError>
       ))}
       <ListSection

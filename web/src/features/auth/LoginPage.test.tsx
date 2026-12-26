@@ -239,6 +239,20 @@ describe("the sign-in page", () => {
     await waitFor(() => expect(screen.getByLabelText("Password")).toHaveValue(""));
   });
 
+  it("says what the server says when no provider is known to connect", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      // The form shows all the same: it needs none of this.
+      "GET /api/auth/methods": () => apiFailure("unavailable"),
+      "POST /api/auth/login": () =>
+        apiFailure("password_sign_in_off", { message: "this account signs in another way" }),
+    });
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(signInButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("This account signs in another way");
+  });
+
   it("tells someone who just signed out that it worked", async () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,

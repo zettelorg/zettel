@@ -5,7 +5,7 @@ import { request } from "@/api/request";
 import type { InviteId, NewInvite } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { refusals } from "../shared/refusals";
+import { refusals, shownHere } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
 
@@ -34,6 +34,7 @@ export function useCreateInvite(show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
+    meta: shownHere,
   });
 }
 
@@ -59,7 +60,7 @@ export function useRenewLink(show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
-    meta: { handles: renewRefusals.handles },
+    meta: shownHere,
   });
 }
 
@@ -82,6 +83,6 @@ export function useRevokeInvite() {
       }),
     // After a refusal too: the list was out of date, and now shows why.
     onSettled: (_nothing, error) => settle(client, error, keys.invites(id), keys.members(id)),
-    meta: { handles: revokeRefusals.handles },
+    meta: shownHere,
   });
 }

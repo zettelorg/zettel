@@ -10,10 +10,10 @@ import { installDom, resetDom } from "./dom";
 
 installDom();
 
-// How long `findBy…` and `waitFor` wait. A screen's code is fetched when it is first shown, so the
-// first test of a file takes several times as long as the rest, and longer still while every
-// other file starts at the same moment. The default of one second was not always enough.
-configure({ asyncUtilTimeout: 3000 });
+// How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
+// limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first
+// test of a file takes much longer than the rest, and longer still on a busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();

@@ -8,7 +8,7 @@ import { testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { anaAs, findToast, queryToast } from "../test-data";
+import { anaAs, queryToast } from "../test-data";
 
 const W = "/api/workspaces/{workspace_id}";
 const path = "/w/family/settings/general";
@@ -148,7 +148,11 @@ describe("deleting the workspace", () => {
     await user.type(within(dialog).getByLabelText("Type family to confirm"), "family");
     await user.click(within(dialog).getByRole("button", { name: "Delete workspace" }));
 
-    expect(await findToast("Something went wrong on the server. Try again.")).toBeInTheDocument();
+    // Said in the dialog, where the person is looking, and not in a toast as well.
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong on the server. Try again.",
+    );
+    expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(path);
   });
