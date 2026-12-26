@@ -104,7 +104,7 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
         ),
         // Nobody is at a terminal here, so nobody can type it.
         (
-            "session start --email ana@example.org",
+            "session claim-instance --display-name Ana --email a@b --workspace-name x --token-file /dev/null",
             "say --password-file <FILE>",
         ),
     ] {
@@ -195,14 +195,14 @@ fn a_whole_body_takes_the_place_of_the_flags() {
 fn a_secret_comes_from_a_file_without_its_last_line_break() {
     for content in ["correct horse ", "correct horse \n", "correct horse \r\n"] {
         let file = Input::new(content);
-        let line = format!("session start --email ana@example.org --password-file {file}");
-        let body = json!({ "email": "ana@example.org", "password": "correct horse " });
+        let line = format!("session reset-password --token-file /dev/null --password-file {file}");
+        let body = json!({ "token": "", "password": "correct horse " });
         assert_eq!(made(&line), Ok(Some(body)), "{content:?}");
     }
     assert_eq!(
         refused("me change-password --current-file - --new-file -"),
         "only one value can come from standard input"
     );
-    let shown = refused("session start --email ana@example.org --password=hunter2");
+    let shown = refused("me change-password --new=hunter2");
     assert!(!shown.contains("hunter2"), "{shown}");
 }

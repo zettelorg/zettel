@@ -6,6 +6,7 @@ use std::io::{self, IsTerminal as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use reqwest::header::{self, HeaderMap};
 use serde::{Deserialize, Serialize};
 use zettel_api::{ApiTokenSecret, is_hex_secret};
 use zettel_ops::{Audience, Operation, TokenNeed};
@@ -41,6 +42,15 @@ impl SessionSecret {
     /// The `Cookie` header, with the name that the server gives this cookie over this transport.
     pub(crate) fn cookie(&self, server: &Server) -> String {
         format!("{}={}", Self::name(server), self.0)
+    }
+
+    /// Finds it among the cookies that the server sets.
+    pub(crate) fn set_by(headers: &HeaderMap, server: &Server) -> Option<Self> {
+        let cookies = headers.get_all(header::SET_COOKIE).iter();
+        let pairs = cookies.filter_map(|cookie| cookie.to_str().ok()?.split(';').next());
+        let mut named = pairs.filter_map(|pair| pair.trim().split_once('='));
+        let (_, secret) = named.find(|(name, _)| *name == Self::name(server))?;
+        Self::parse(secret)
     }
 
     fn name(server: &Server) -> &'static str {
@@ -130,7 +140,7 @@ fn missing(target: &Target, wanted: Wanted) -> String {
 
 /// `ZTL_TOKEN` goes wherever the command goes, because whoever set it said both. A token of the profile
 /// goes to the server of the profile only.
-fn token(target: &Target) -> Result<Option<ApiTokenSecret>, Problem> {
+pub(crate) fn token(target: &Target) -> Result<Option<ApiTokenSecret>, Problem> {
     if let Some(token) = variable("ZTL_TOKEN")? {
         return checked(&token, "ZTL_TOKEN").map(Some);
     }
@@ -223,6 +233,36 @@ fn is_for(stored: &str, server: &Server) -> bool {
     Server::parse(stored).is_ok_and(|stored| stored == *server)
 }
 
+/// Keeps the token of a profile, for its server only.
+pub(crate) fn keep_token(profile: &Profile, token: &ApiTokenSecret) -> Result<(), Problem> {
+    let path = token_path()?;
+    let mut file: TokenFile = read_secret(&path)?.unwrap_or_default();
+    let stored = StoredToken {
+        server: profile.server.origin(),
+        token: token.clone(),
+    };
+    file.profiles
+        .insert(profile.name.as_str().to_owned(), stored);
+    write_secret(&path, &file)
+}
+
+/// Whether there was one.
+pub(crate) fn forget_token(profile: &Profile) -> Result<bool, Problem> {
+    let path = token_path()?;
+    let mut file: TokenFile = read_secret(&path)?.unwrap_or_default();
+    if file.profiles.remove(profile.name.as_str()).is_none() {
+        return Ok(false);
+    }
+    write_secret(&path, &file)?;
+    Ok(true)
+}
+
+fn write_secret(path: &Path, content: &impl Serialize) -> Result<(), Problem> {
+    let text = toml_edit::ser::to_string_pretty(content)
+        .map_err(|error| Problem::Other(format!("cannot write {}: {error}", path.display())))?;
+    files::replace(path, &text)
+}
+
 /// The file of a session: `$XDG_RUNTIME_DIR/ztl/<profile>`
 #[derive(Serialize, Deserialize)]
 struct StoredSession {
@@ -234,7 +274,36 @@ fn session_path(profile: &ProfileName) -> Option<PathBuf> {
     Some(files::runtime_folder()?.join(profile.as_str()))
 }
 
-fn session(target: &Target) -> Result<Option<SessionSecret>, Problem> {
+/// Where the session of a profile is kept. Without such a folder there are no sessions: anywhere else they
+/// would still be there after signing out of this machine.
+pub(crate) fn place_for_session(profile: &Profile) -> Result<PathBuf, Problem> {
+    session_path(&profile.name).ok_or_else(|| {
+        Problem::Other(
+            "there is no folder for a session: XDG_RUNTIME_DIR is not set. Use an API token with \
+             `ztl login`"
+                .to_owned(),
+        )
+    })
+}
+
+pub(crate) fn keep_session(
+    path: &Path,
+    profile: &Profile,
+    session: &SessionSecret,
+) -> Result<(), Problem> {
+    let stored = StoredSession {
+        server: profile.server.origin(),
+        secret: session.0.clone(),
+    };
+    write_secret(path, &stored)
+}
+
+/// Whether there was one.
+pub(crate) fn forget_session(profile: &Profile) -> Result<bool, Problem> {
+    session_path(&profile.name).map_or(Ok(false), |path| files::remove(&path))
+}
+
+pub(crate) fn session(target: &Target) -> Result<Option<SessionSecret>, Problem> {
     let Chosen::Ours(profile) = &target.chosen else {
         return Ok(None);
     };

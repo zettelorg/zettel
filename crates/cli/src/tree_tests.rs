@@ -29,6 +29,9 @@ fn every_operation_has_a_command() {
         match (found, instead) {
             (Some(_), None) => {}
             (Some(_), Some(_)) => panic!("{id} has a command, so it does not belong in INSTEAD"),
+            (None, Some((_, Instead::Command(name)))) => {
+                assert!(tree.find_subcommand(name).is_some(), "there is no {name}");
+            }
             (None, Some((_, Instead::Nothing))) => {}
             (None, None) => assert_eq!(operation.answer, Answer::Redirect, "{id} has no command"),
         }

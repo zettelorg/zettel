@@ -14,7 +14,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::ApiErrorCode;
 use zettel_ops::{Answer, Catalog, Operation};
 
-pub(crate) use self::call::{Call, GET_INFO, GET_SESSION};
+pub(crate) use self::call::{Call, END_SESSION, GET_INFO, GET_SESSION, GET_TOKEN, START_SESSION};
 use self::error::chain;
 pub(crate) use self::error::{ClientError, Code, Refusal, Sent};
 use self::patience::Patience;
@@ -84,6 +84,18 @@ impl<'a> Client<'a> {
         query: &[(&str, &str)],
         body: Option<String>,
     ) -> Result<Option<String>, ClientError> {
+        let (answer, _) = self.answer(operation, path, query, body).await?;
+        Ok(answer)
+    }
+
+    /// The same with the headers of the answer.
+    async fn answer(
+        &self,
+        operation: &Operation,
+        path: &Places<'_>,
+        query: &[(&str, &str)],
+        body: Option<String>,
+    ) -> Result<(Option<String>, HeaderMap), ClientError> {
         let mut url = self.server.at(&ApiPath::of(&operation.path, path)?);
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
@@ -91,8 +103,8 @@ impl<'a> Client<'a> {
         let method = method(operation);
         let reply = self.exchange(&Outgoing { method, url, body }).await?;
         match operation.answer {
-            Answer::Nothing if reply.body.is_empty() => Ok(None),
-            Answer::Nothing | Answer::Json(_) => self.json(&reply).map(Some),
+            Answer::Nothing if reply.body.is_empty() => Ok((None, reply.headers)),
+            Answer::Nothing | Answer::Json(_) => Ok((Some(self.json(&reply)?), reply.headers)),
             Answer::Bytes(_) | Answer::Socket | Answer::Redirect => Err(self.foreign(&reply)),
         }
     }
@@ -104,6 +116,17 @@ impl<'a> Client<'a> {
         path: &Places<'_>,
         body: &B,
     ) -> Result<A, ClientError> {
+        let (answer, _) = self.send_for_headers(call, path, body).await?;
+        Ok(answer)
+    }
+
+    /// The same with the headers of the answer, for what is only in a cookie.
+    pub(crate) async fn send_for_headers<B: Serialize, A: DeserializeOwned>(
+        &self,
+        call: &Call<B, A>,
+        path: &Places<'_>,
+        body: &B,
+    ) -> Result<(A, HeaderMap), ClientError> {
         let id = call.id;
         let not_understood = |error: serde_json::Error| ClientError::NotUnderstood {
             id,
@@ -114,8 +137,9 @@ impl<'a> Client<'a> {
             nothing if nothing == "null" => None,
             body => Some(body),
         };
-        let answer = self.call(operation, path, &[], body).await?;
-        serde_json::from_str(answer.as_deref().unwrap_or("null")).map_err(not_understood)
+        let (answer, headers) = self.answer(operation, path, &[], body).await?;
+        let answer = serde_json::from_str(answer.as_deref().unwrap_or("null"));
+        Ok((answer.map_err(not_understood)?, headers))
     }
 
     /// Sends one request, again if that can help, and judges the answer. Everything goes through here.

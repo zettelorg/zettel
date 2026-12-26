@@ -36,6 +36,9 @@ macro_rules! calls {
 calls! {
     GET_INFO: () => zettel_api::Info = "get_info";
     GET_SESSION: () => zettel_api::SessionState = "get_session";
+    GET_TOKEN: () => zettel_api::CurrentToken = "get_token";
+    START_SESSION: zettel_api::LoginRequest => zettel_api::Me = "start_session";
+    END_SESSION: () => () = "end_current_session";
 }
 
 #[cfg(test)]
@@ -62,7 +65,7 @@ mod fits {
             })+
         };
     }
-    wire! { Info SessionState }
+    wire! { CurrentToken Info LoginRequest Me SessionState }
 
     pub(super) fn assert_fits(
         catalog: &Catalog,

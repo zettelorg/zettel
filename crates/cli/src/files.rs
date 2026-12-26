@@ -1,9 +1,10 @@
 //! Files of our own: where they are, who may read them, and how they are replaced.
 
-use std::fs::{self, File, Metadata};
-use std::io::{self, Read as _};
-use std::os::unix::fs::MetadataExt as _;
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::io::{self, Read as _, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use rustix::process::geteuid;
 
@@ -71,6 +72,51 @@ pub(crate) fn read(path: &Path, guard: Guard) -> Result<Option<String>, Problem>
     Ok(Some(text))
 }
 
+/// Replaces a file as a whole, or leaves it as it was. Only its owner can read it, from the first moment.
+pub(crate) fn replace(path: &Path, text: &str) -> Result<(), Problem> {
+    let failed = || Problem::here(format!("cannot write {}", path.display()));
+    // Somebody may keep it elsewhere and only link to it from here.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let mut builder = DirBuilder::new();
+    builder
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)
+        .map_err(failed())?;
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let unique = now.map_or(0, |now| now.as_nanos());
+    let new = folder.join(format!(".new-{}-{unique}", std::process::id()));
+    let written = write_new(&new, text).and_then(|()| fs::rename(&new, path));
+    if written.is_err() {
+        // It may not be there. The first error is the one to tell.
+        let _ = fs::remove_file(&new);
+    }
+    written.map_err(failed())
+}
+
+fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    let mut file = options
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
+
+/// Whether there was a file to remove.
+pub(crate) fn remove(path: &Path) -> Result<bool, Problem> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(Problem::here(format!("cannot remove {}", path.display()))(
+            error,
+        )),
+    }
+}
+
 /// Refuses a file or a folder that somebody else has a hand in.
 fn is_ours(path: &Path, about: &Metadata, guard: Guard) -> Result<(), Problem> {
     let shown = path.display();
@@ -102,4 +148,11 @@ pub(crate) fn input(from: &str) -> Result<String, Problem> {
     };
     let shown = if from == "-" { "standard input" } else { from };
     read.map_err(Problem::here(format!("cannot read {shown}")))
+}
+
+/// The same for a secret on one line. An editor and `echo` end a file with a line break that nobody means.
+pub(crate) fn secret(from: &str) -> Result<String, Problem> {
+    let text = input(from)?;
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
 }

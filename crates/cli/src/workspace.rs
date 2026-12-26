@@ -2,7 +2,7 @@
 
 use zettel_api::SessionState;
 
-use crate::client::{Client, GET_SESSION};
+use crate::client::{Client, GET_SESSION, GET_TOKEN};
 use crate::credentials::Credential;
 use crate::path::Segment;
 use crate::problem::Problem;
@@ -29,9 +29,18 @@ pub(crate) async fn id(
         ))
     };
     match credential {
-        Some(Credential::Token(_)) | None => Err(Problem::usage(format!(
-            "with an API token, say --workspace by its id and not as {workspace}"
-        ))),
+        None => Err(unknown()),
+        // A token is for one workspace, so there is nothing to look for.
+        Some(Credential::Token(_)) => {
+            let ours = client.send(&GET_TOKEN, &[], &()).await?.workspace;
+            if ours.slug.as_str() != workspace {
+                return Err(Problem::usage(format!(
+                    "the API token is for the workspace {}, not for {workspace}",
+                    ours.slug.as_str()
+                )));
+            }
+            Ok(Segment::new(&ours.id.0.to_string())?)
+        }
         Some(Credential::Session(_)) => match client.send(&GET_SESSION, &[], &()).await? {
             SessionState::Authenticated { me } => {
                 let mut all = me.workspaces.into_iter();

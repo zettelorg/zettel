@@ -27,6 +27,15 @@ pub(crate) fn agrees(question: &str) -> Result<bool, Problem> {
     Ok(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"))
 }
 
+/// Asks for one line that is shown while it is typed.
+pub(crate) fn line(question: &str) -> Result<String, Problem> {
+    let mut answer = String::new();
+    ask(&format!("{question}: "))
+        .and_then(|()| io::stdin().lock().read_line(&mut answer))
+        .map_err(Problem::here("cannot ask"))?;
+    Ok(answer.trim().to_owned())
+}
+
 /// Asks for a secret, which is not shown. A new password is asked for until it was typed twice alike.
 pub(crate) fn secret(question: &str, kind: Secret) -> Result<String, Problem> {
     loop {

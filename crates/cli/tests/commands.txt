@@ -25,10 +25,11 @@ me disconnect-provider <PROVIDER>
 me end-other-sessions
 me end-session <SESSION>
 me list-sessions
-me sign-in
+me sign-in-settings
 members change-role <USER> --role <guest|member|admin|owner>
 members list
 members remove <USER>
+pages audience <PAGE>
 pages change <PAGE> --edit <set_title|set_icon|clear_icon> [--icon <ICON>] [--title <TITLE>]
 pages create (--icon <ICON> | --no-icon) --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --title <TITLE>
 pages delete <PAGE>
@@ -48,12 +49,10 @@ server readiness
 session claim-instance --display-name <DISPLAY_NAME> --email <EMAIL> --password-file <FILE> --token-file <FILE> --workspace-name <WORKSPACE_NAME>
 session confirm-connection --id <ID>
 session drop-connection
-session end-this
 session get
 session list-sign-in-methods
 session pending-connection
 session reset-password --password-file <FILE> --token-file <FILE>
-session start --email <EMAIL> --password-file <FILE>
 session start-sso-sign-in <PROVIDER> --purpose <sign_in|again|invite|link|password_link> [--email <EMAIL>] [--password-file <FILE>] [--return-to <RETURN_TO>] [--token-file <FILE>]
 sharing create-guest-invite <PAGE> --label <LABEL> --level <view|comment|edit> --lifetime <day|week|month>
 sharing inherit-page-access <PAGE>
@@ -66,12 +65,14 @@ sharing revoke-guest-invite <PAGE> <INVITE>
 sharing set-page-access <PAGE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
 sharing take-over-orphan <ACCESS_LIST> --reason <REASON>
 spaces access <SPACE>
+spaces audience <SPACE>
 spaces change <SPACE> --edit <rename|set_icon|clear_icon|reorder> [--icon <ICON>] [--name <NAME>] [--order.to <first|last|before|after>] [--order.space-id <SPACE>]
 spaces create (--everyone <view|comment|edit|full> | --no-everyone) (--icon <ICON> | --no-icon) --name <NAME>
 spaces delete <SPACE>
 spaces list
 spaces set-access <SPACE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
 tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.mcp <refused|allowed>] [--reach.space-id <SPACE>] --scope <read|write|full|admin>
+tokens get
 tokens list
 tokens revoke <TOKEN>
 workspaces create --name <NAME> --slug <SLUG>

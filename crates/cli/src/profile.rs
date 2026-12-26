@@ -6,10 +6,12 @@ use std::path::PathBuf;
 
 use clap::ArgMatches;
 use serde::Deserialize;
+use toml_edit::{DocumentMut, Item, Table, table, value};
 
 use crate::files::{self, Guard, variable};
 use crate::problem::Problem;
 use crate::server::Server;
+use crate::terminal;
 
 /// The name of a profile, which is also the name of a file.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -156,9 +158,7 @@ impl Target {
     pub(crate) fn find(flags: &ArgMatches) -> Result<Self, Problem> {
         let profile = chosen(flags)?;
         let server = match setting(flags, "server", "ZTL_SERVER")? {
-            Some(address) => {
-                Server::parse(&address).map_err(|error| Problem::usage(error.to_string()))?
-            }
+            Some(address) => parsed(&address)?,
             None => match &profile {
                 Some(profile) => profile.server.clone(),
                 None => {
@@ -214,6 +214,104 @@ pub(crate) fn setting(
     }
 }
 
+/// The name of the first profile.
+const FIRST: &str = "home";
+
+/// The profile that `ztl login` signs in for: one that is there, or a new one with this server.
+pub(crate) fn to_sign_in(flags: &ArgMatches, plain_http: PlainHttp) -> Result<Profile, Problem> {
+    let config = ConfigFile::read()?;
+    let name = setting(flags, "profile", "ZTL_PROFILE")?.or_else(|| config.default.clone());
+    let name = name.unwrap_or_else(|| FIRST.to_owned());
+    let there = config.profile(&name)?;
+    let server = match (setting(flags, "server", "ZTL_SERVER")?, &there) {
+        (Some(address), _) => parsed(&address)?,
+        (None, Some(there)) => there.server.clone(),
+        (None, None) if terminal::is_there() => parsed(&terminal::line(
+            "Server, such as https://notes.example.org",
+        )?)?,
+        (None, None) => return Err(Problem::usage("say --server")),
+    };
+    let mut profile = match there {
+        Some(there) if there.server != server => {
+            return Err(Problem::usage(format!(
+                "the profile {name} is for {}. Say --profile with another name for {server}",
+                there.server
+            )));
+        }
+        Some(there) => there,
+        None => Profile {
+            name: ProfileName::parse(&name)?,
+            server,
+            workspace: None,
+            plain_http,
+            token_command: None,
+        },
+    };
+    if plain_http == PlainHttp::Accepted {
+        profile.plain_http = plain_http;
+    }
+    if profile.plain_http == PlainHttp::Refused {
+        refuse_plain_http(&profile.server)?;
+    }
+    Ok(profile)
+}
+
+fn parsed(address: &str) -> Result<Server, Problem> {
+    Server::parse(address).map_err(|error| Problem::usage(error.to_string()))
+}
+
+/// Writes a profile into the settings, and leaves everything else there as it is. The first profile is the
+/// default one.
+pub(crate) fn keep(profile: &Profile) -> Result<(), Problem> {
+    let path = config_path()?;
+    let before = files::read(&path, Guard::Settings)?.unwrap_or_default();
+    let after = with(&before, profile).ok_or_else(|| {
+        Problem::Other(format!(
+            "cannot add the profile {} to {}: write it there yourself, as [profiles.{}]",
+            profile.name,
+            path.display(),
+            profile.name
+        ))
+    })?;
+    if after == before {
+        return Ok(());
+    }
+    files::replace(&path, &after)
+}
+
+/// The settings with this profile in them. `None` if something else is where profiles belong.
+fn with(settings: &str, profile: &Profile) -> Option<String> {
+    let mut document: DocumentMut = settings.parse().ok()?;
+    let is_first = !document.contains_key("default");
+    if is_first {
+        document.insert("default", value(profile.name.as_str()));
+    }
+    let profiles = document.entry("profiles").or_insert_with(|| {
+        let mut profiles = Table::new();
+        // Only `[profiles.home]` is written, without a line for `[profiles]`.
+        profiles.set_implicit(true);
+        Item::Table(profiles)
+    });
+    let entry = profiles.as_table_like_mut()?;
+    let entry = entry.entry(profile.name.as_str()).or_insert_with(table);
+    let entry = entry.as_table_like_mut()?;
+    if !entry.contains_key("server") {
+        entry.insert("server", value(profile.server.origin()));
+    }
+    if let Some(workspace) = profile
+        .workspace
+        .as_deref()
+        .filter(|_| !entry.contains_key("workspace"))
+    {
+        entry.insert("workspace", value(workspace));
+    }
+    let is_accepted = entry.get("insecure_http").and_then(Item::as_bool) == Some(true);
+    if profile.plain_http == PlainHttp::Accepted && !is_accepted {
+        entry.insert("insecure_http", value(true));
+    }
+    Some(document.to_string())
+}
+
 /// The profile that was asked for, else the default one. One that was asked for has to be there.
 fn chosen(flags: &ArgMatches) -> Result<Option<Profile>, Problem> {
     let config = ConfigFile::read()?;
@@ -244,5 +342,45 @@ mod tests {
         for at in 0..=text.len() {
             assert!(!mistake(text, at).contains("s3cret"), "{at}");
         }
+    }
+
+    fn home(workspace: Option<&str>, plain_http: PlainHttp) -> Profile {
+        Profile {
+            name: ProfileName::parse("home").unwrap(),
+            server: Server::parse("https://a.example").unwrap(),
+            workspace: workspace.map(str::to_owned),
+            plain_http,
+            token_command: None,
+        }
+    }
+
+    #[test]
+    fn a_profile_is_added_and_nothing_else_changes() {
+        let new = home(Some("7"), PlainHttp::Refused);
+        let first = with("", &new).unwrap();
+        assert_eq!(
+            first,
+            "default = \"home\"\n\n[profiles.home]\nserver = \"https://a.example\"\nworkspace = \"7\"\n"
+        );
+        assert_eq!(with(&first, &new).unwrap(), first);
+
+        let theirs =
+            "# mine\ndefault = \"work\" # daily\n\n[profiles.work]\nserver = 'https://b.example'\n";
+        let both = with(theirs, &new).unwrap();
+        assert!(both.starts_with(theirs), "{both}");
+        assert!(both.contains("[profiles.home]"), "{both}");
+
+        let written =
+            "default = \"home\"\n[profiles.home] # here\nserver = \"https://a.example/\"\n";
+        assert_eq!(
+            with(written, &home(None, PlainHttp::Refused)).unwrap(),
+            written
+        );
+        let accepted = with(written, &home(Some("7"), PlainHttp::Accepted)).unwrap();
+        assert_eq!(
+            accepted,
+            format!("{written}workspace = \"7\"\ninsecure_http = true\n")
+        );
+        assert_eq!(with("profiles = 1\n", &new), None);
     }
 }

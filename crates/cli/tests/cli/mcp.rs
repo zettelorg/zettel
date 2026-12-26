@@ -8,10 +8,16 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore};
 
-use crate::support::{Fake, Home, Seen, error, json, token};
+use crate::support::{Fake, Home, Seen, current_token, error, json, token};
 
 /// Answers a request with what it asked for, and a notification with nothing.
 fn echo(request: &Seen) -> Response {
+    if request.line == "GET /api/token" {
+        return json(
+            200,
+            &current_token("write", r#"{"kind":"workspace","mcp":"refused"}"#),
+        );
+    }
     let message: Value = serde_json::from_str(&request.body).unwrap();
     let Some(id) = message.get("id") else {
         return StatusCode::ACCEPTED.into_response();
@@ -24,6 +30,13 @@ fn echo(request: &Seen) -> Response {
         200,
         &json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
     )
+}
+
+/// What came from the client. The program itself asks once whose token it has.
+fn posts(server: &Fake) -> Vec<Seen> {
+    let mut seen = server.seen();
+    seen.retain(|request| request.line != "GET /api/token");
+    seen
 }
 
 fn read(line: &str) -> Value {
@@ -52,7 +65,7 @@ async fn an_older_client_agrees_on_a_version_first() {
     let ran = talk.leave().await;
     assert_eq!((ran.code, ran.out.as_str()), (0, ""), "{ran:?}");
 
-    let mut seen = server.seen();
+    let mut seen = posts(&server);
     seen.sort_by_key(|request| request.body.len());
     let bearer = format!("Bearer {}", token());
     for request in &seen {
@@ -93,7 +106,7 @@ async fn a_newer_client_says_the_version_each_time() {
         json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": { "_meta": about } });
     talk.say(&list.to_string()).await;
     assert_eq!(read(&talk.hear().await.unwrap())["id"], 1);
-    let seen = server.seen();
+    let seen = posts(&server);
     assert_eq!(seen[0].line, "POST /api/mcp?tools=all");
     assert_eq!(seen[0].header("mcp-protocol-version"), Some("2026-07-28"));
     assert_eq!(seen[0].header("mcp-name"), None);
@@ -169,7 +182,7 @@ async fn a_cancelled_request_is_dropped_and_not_answered() {
     assert_eq!(read(&talk.hear().await.unwrap())["id"], "y");
     assert_eq!(talk.leave().await.out, "");
     assert_eq!(
-        server.seen().len(),
+        posts(&server).len(),
         2,
         "the server learns of it by the connection"
     );
@@ -344,7 +357,7 @@ async fn two_requests_with_one_id_get_the_answer_to_the_second() {
     for (count, name) in [(1, "slow 1"), (2, "slow 2")] {
         talk.say(&call(1, name)).await;
         // The server lets them go on in the order in which they came.
-        while server.seen().len() < count {
+        while posts(&server).len() < count {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
@@ -396,7 +409,54 @@ async fn a_token_command_does_not_take_the_first_message() {
     let mut talk = home.talk("mcp");
     talk.say(&call(1, "x")).await;
     assert_eq!(read(&talk.hear().await.unwrap())["id"], 1);
-    assert_eq!(talk.leave().await.err, "");
+    talk.leave().await;
+}
+
+#[tokio::test]
+async fn it_says_at_its_start_what_the_token_may_do() {
+    for (scope, reach, may) in [
+        (
+            "write",
+            r#"{"kind":"workspace","mcp":"refused"}"#,
+            "everything that its owner can open. Over MCP it only reads",
+        ),
+        (
+            "full",
+            r#"{"kind":"workspace","mcp":"allowed"}"#,
+            "everything that its owner can open. Over MCP it reads and writes",
+        ),
+        (
+            "read",
+            r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#,
+            "0192f3a4-5b6c-7d8e-9f00-112233445566. Over MCP it only reads",
+        ),
+        (
+            "write",
+            r#"{"kind":"space","space_id":"0192f3a4-5b6c-7d8e-9f00-112233445566"}"#,
+            "0192f3a4-5b6c-7d8e-9f00-112233445566. Over MCP it reads and writes",
+        ),
+    ] {
+        let server = Fake::start(move |request, _| match request.line.as_str() {
+            "GET /api/token" => json(200, &current_token(scope, reach)),
+            _ => echo(request),
+        })
+        .await;
+        let mut talk = Home::with_token(&server).talk("mcp");
+        while server.seen().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // It has the answer when that of a later request is there, or soon after.
+        talk.say(&call(1, "x")).await;
+        talk.hear().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let ran = talk.leave().await;
+        assert_eq!(ran.out, "");
+        let want = "ztl: the token Backup of Ana, workspace family. It may open: ";
+        assert!(
+            ran.err.starts_with(want) && ran.err.ends_with(&format!("{may}\n")),
+            "{ran:?}"
+        );
+    }
 }
 
 #[tokio::test]

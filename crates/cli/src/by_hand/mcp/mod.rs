@@ -4,17 +4,23 @@
 mod bridge;
 mod message;
 
+use std::convert::Infallible;
+
 use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgMatches, Command};
 use tokio::io::BufReader;
+use zettel_api::CurrentToken;
 use zettel_ops::Catalog;
 
 use self::bridge::Bridge;
-use crate::client::Client;
+use super::about;
+use crate::client::{Client, GET_TOKEN};
 use crate::credentials::{self, Wanted};
+use crate::output::note;
 use crate::path::ApiPath;
 use crate::problem::Problem;
 use crate::profile::Target;
+use crate::report;
 
 const TOOLS: &str = "tools";
 
@@ -39,7 +45,33 @@ pub(super) async fn run(catalog: &Catalog, matches: &ArgMatches) -> Result<(), P
     url.set_query(tools.map(|tools| format!("tools={tools}")).as_deref());
     let client = Client::new(target.server, credential, catalog)?;
     let input = BufReader::new(tokio::io::stdin());
-    Bridge::new(&client, url)
-        .run(input, tokio::io::stdout())
-        .await
+    let work = Bridge::new(&client, url).run(input, tokio::io::stdout());
+    // The first message does not wait for this, and neither does the end.
+    let notice = async {
+        introduce(&client).await;
+        std::future::pending::<Infallible>().await
+    };
+    tokio::select! {
+        done = work => done,
+        never = notice => match never {},
+    }
+}
+
+/// Tells the person, in the log of their AI client, what they gave it.
+async fn introduce(client: &Client<'_>) {
+    match client.send(&GET_TOKEN, &[], &()).await {
+        Ok(CurrentToken {
+            token,
+            workspace,
+            user,
+        }) => note(&format!(
+            "ztl: the token {} of {}, workspace {}. It may open: {}. Over MCP {}",
+            token.name.as_str(),
+            user.display_name.as_str(),
+            workspace.slug.as_str(),
+            about::reach(token.reach),
+            about::over_mcp(token.scope, token.reach)
+        )),
+        Err(error) => note(&report::line(&error.into(), None)),
+    }
 }

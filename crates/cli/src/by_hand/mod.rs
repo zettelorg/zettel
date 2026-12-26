@@ -1,8 +1,11 @@
 //! Commands that are more than one request, or none.
 
+mod about;
 mod completions;
+mod login;
 mod mcp;
 mod raw;
+mod whoami;
 
 use clap::{ArgMatches, Command};
 use zettel_ops::Catalog;
@@ -10,20 +13,30 @@ use zettel_ops::Catalog;
 use crate::output::Form;
 use crate::problem::Problem;
 
-/// Routes that no command of their own reaches, and what does. A redirect is for browsers only, so it is
-/// not here.
-#[cfg(test)]
-pub(crate) const INSTEAD: [(&str, Instead); 1] = [("watch_events", Instead::Nothing)];
+/// Routes without a command of their own, and why. A redirect is for browsers only, so it is not here.
+pub(crate) const INSTEAD: [(&str, Instead); 3] = [
+    ("end_current_session", Instead::Command("logout")),
+    ("start_session", Instead::Command("login")),
+    ("watch_events", Instead::Nothing),
+];
 
-#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Instead {
+    /// This command calls it and does the rest as well: it keeps the session, or forgets it.
+    Command(&'static str),
     /// It opens a WebSocket, which no command does yet.
     Nothing,
 }
 
-pub(crate) fn commands() -> [Command; 3] {
-    [raw::command(), mcp::command(), completions::command()]
+pub(crate) fn commands() -> [Command; 6] {
+    [
+        login::login_command(),
+        login::logout_command(),
+        whoami::command(),
+        raw::command(),
+        mcp::command(),
+        completions::command(),
+    ]
 }
 
 pub(crate) async fn run(
@@ -33,6 +46,9 @@ pub(crate) async fn run(
     form: Form,
 ) -> Result<(), Problem> {
     match name {
+        "login" => login::login(catalog, matches, form).await,
+        "logout" => login::logout(catalog, matches).await,
+        "whoami" => whoami::run(catalog, matches, form).await,
         "mcp" => mcp::run(catalog, matches).await,
         "raw" => raw::run(catalog, matches, form).await,
         "completions" => completions::run(catalog, matches),

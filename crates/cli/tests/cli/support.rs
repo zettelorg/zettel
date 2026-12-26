@@ -126,6 +126,16 @@ pub(crate) fn error(status: u16, code: &str, message: &str, field: Option<&str>)
     )
 }
 
+/// The answer about a token, as the server writes it.
+pub(crate) fn current_token(scope: &str, reach: &str) -> String {
+    format!(
+        r#"{{"token":{{"id":"{ID}","name":"Backup","scope":"{scope}","reach":{reach},"last_four":"abcd",
+        "created_at":"2026-12-01T10:00:00Z","last_used_at":null,"expires_at":"2027-01-01T10:00:00Z"}},
+        "workspace":{{"id":"{ID}","name":"Family","slug":"family","role":"member"}},
+        "user":{{"user_id":"{ID}","display_name":"Ana"}}}}"#
+    )
+}
+
 /// What a run left behind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ran {
@@ -230,6 +240,14 @@ impl Home {
     pub(crate) fn write_secret(&self, name: &str, content: &str) {
         self.write(name, content);
         self.allow(name, 0o600);
+    }
+
+    pub(crate) fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.path(name)).unwrap()
+    }
+
+    pub(crate) fn mode(&self, name: &str) -> u32 {
+        fs::metadata(self.path(name)).unwrap().permissions().mode() & 0o777
     }
 
     pub(crate) fn allow(&self, name: &str, mode: u32) {

@@ -5,10 +5,14 @@ use clap::{Arg, ArgAction, ColorChoice, Command};
 use zettel_ops::{Answer, Body, Catalog, Effect, Operation, Shape};
 
 use crate::arguments::{ALL, BODY, WORKSPACE, YES, arguments, usage};
-use crate::by_hand;
+use crate::by_hand::{self, INSTEAD};
 
-/// Whether the route is a command of its own accord: it takes and answers nothing but JSON.
+/// Whether the route is a command of its own accord: it takes and answers nothing but JSON, and no command
+/// written by hand does more with it.
 pub(crate) fn is_ordinary(operation: &Operation) -> bool {
+    if INSTEAD.iter().any(|(id, _)| *id == operation.id.as_str()) {
+        return false;
+    }
     match (&operation.body, &operation.answer) {
         (Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => true,
         (Body::Bytes, _) | (_, Answer::Bytes(_) | Answer::Socket | Answer::Redirect) => false,

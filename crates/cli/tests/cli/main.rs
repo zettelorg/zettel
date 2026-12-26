@@ -5,6 +5,8 @@ mod asking;
 #[cfg(test)]
 mod credentials;
 #[cfg(test)]
+mod login;
+#[cfg(test)]
 mod mcp;
 #[cfg(test)]
 mod output;

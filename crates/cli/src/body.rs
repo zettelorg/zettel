@@ -104,12 +104,7 @@ impl Hidden {
                 let question = self.path.replace(['_', '.'], " ");
                 terminal::secret(&question, self.secret)?
             }
-            Source::File(from) => {
-                let text = files::input(from)?;
-                // An editor and `echo` end a file with a line break that nobody means.
-                let line = text.strip_suffix('\n').unwrap_or(&text);
-                line.strip_suffix('\r').unwrap_or(line).to_owned()
-            }
+            Source::File(from) => files::secret(from)?,
         };
         match self.secret {
             Secret::Once | Secret::Twice => return Ok(Value::String(text)),
