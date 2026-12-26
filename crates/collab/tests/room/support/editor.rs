@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use y_octo::{
-    Any, Doc, DocOptions, JwstCodecResult, Origin, Subscription, TextDeltaOp, TextInsert,
-    TransactionMut, Value, XMLElement, XMLFragment, XMLText, encode_state_vector_from_update_v1,
+    Any, Doc, DocOptions, JwstCodecResult, Origin, Subscription, TextAttributes, TextDeltaOp,
+    TextInsert, TransactionMut, Value, XMLElement, XMLFragment, XMLText,
+    encode_state_vector_from_update_v1,
 };
 use zettel_doc::engine::lib0::write_uint;
 
@@ -117,6 +118,25 @@ impl Editor {
         self.change(|tx| {
             tx.xml_text(&text)?
                 .insert(if at_end { end } else { 0 }, typed)
+        })
+    }
+
+    /// Adds text to the end of a block, in parts that are bold or not.
+    pub(crate) fn type_formatted(&self, index: usize, parts: &[(&str, bool)]) -> Vec<u8> {
+        let text = texts(&self.elements()[index]).remove(0);
+        let mut at = text_of(&text).encode_utf16().count() as u64;
+        self.change(|tx| {
+            for (part, is_bold) in parts {
+                let mut text = tx.xml_text(&text)?;
+                let len = part.encode_utf16().count() as u64;
+                text.insert(at, *part)?;
+                if *is_bold {
+                    let bold = Any::Object(Box::default());
+                    text.format(at, len, TextAttributes::from([("bold".to_owned(), bold)]))?;
+                }
+                at += len;
+            }
+            Ok(())
         })
     }
 

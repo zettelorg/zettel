@@ -143,6 +143,21 @@ fn the_editor_of_whoever_wrote_it_goes_first() {
     assert_eq!(texts(&rig), ["second", "first UNSEEN"]);
 }
 
+/// Yjs keeps formatted text in pieces. An editor puts it back with its formatting.
+#[test]
+fn a_rescue_may_be_formatted() {
+    let (mut rig, mut ana, _) = with_note();
+    let clocks = unseen(&rig);
+    let parts = [(" UN", true), ("SEEN", false)];
+    let update = ana.editor.type_formatted(1, &parts);
+    rig.rescue(&ana, clocks);
+    rig.send(&ana, update);
+    rig.save();
+    assert!(rig.db.notes.is_empty());
+    rig.read(&mut ana);
+    assert_eq!(texts(&rig), ["second", "first UNSEEN"]);
+}
+
 #[test]
 fn the_same_letters_typed_for_another_reason_are_no_rescue() {
     let (mut rig, ana, _) = with_note();
