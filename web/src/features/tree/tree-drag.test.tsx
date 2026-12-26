@@ -114,6 +114,17 @@ describe("dragging a page", () => {
     });
   });
 
+  it("leaves focus on the page that was dragged, so the keys go on from it", async () => {
+    const { held } = await open();
+    const one = held("One");
+    one.over(row("Three"), { part: 0.9 });
+    one.drop();
+    await waitFor(() => expect(document.activeElement).toBe(row("One")));
+    const again = held("Two");
+    again.cancel();
+    await waitFor(() => expect(document.activeElement).toBe(row("Two")));
+  });
+
   it("sends nothing when the drag is given up, or ends where no page can go", async () => {
     const { held, sent } = await open();
     const one = held("One");

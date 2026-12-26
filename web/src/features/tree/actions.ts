@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { behaviourOf, errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
+import { wasRefused, withCode } from "@/api/outcome";
 import { request } from "@/api/request";
 import type {
   AccessChangeConsent,
@@ -17,6 +18,8 @@ import type {
   SubpageCopy,
   WorkspaceId,
 } from "@/api/types";
+
+import { patiently } from "@/lib/patience";
 
 import { subtreeOf } from "./model";
 import { placeholder, type PendingOp } from "./pending";
@@ -70,8 +73,13 @@ export interface ActionContext {
   opened: (node: PageNode) => void;
   /** A move would change who can open the page: the person has to agree first. */
   ask: (move: MoveInput) => void;
-  /** A refusal that nothing else shows. */
+  /** The server refused a change: it was not made, and this is why. */
   refused: (error: unknown) => void;
+  /**
+   * No answer came to a change, or none that says what happened: it may have been made. The tree
+   * is being read again, and the person is told to look before doing anything else.
+   */
+  lost: () => void;
 }
 
 /** What an answer says about the tree. */
@@ -98,43 +106,67 @@ function action<Input, Output>(send: (input: Input) => Promise<Output>): TreeAct
 }
 
 /**
+ * Shows a change and sends it, as a mutation of the query client. The pending change ends with
+ * the answer: in the tree's new state, in a refusal, or in not knowing.
+ */
+function runChange<Output>(
+  context: ActionContext,
+  change: Change<Output>,
+  onRefusal: (error: unknown) => void,
+): Promise<Output> {
+  const { client, workspace, store } = context;
+  const { op } = change;
+  if (op !== null) store.begin(op);
+  const mutation = client.getMutationCache().build<Output, Error, undefined, unknown>(client, {
+    mutationKey: [...keys.workspace(workspace), "tree", change.name],
+    ...(change.queue !== null && { scope: { id: change.queue } }),
+    // Every failure is said here, in the tree's own words. Only a session that has ended is
+    // still the sign-in dialog's.
+    meta: { handles: "form" },
+    mutationFn: async () => {
+      // From here on, whatever is heard about these pages is newer than the answer may be.
+      const ticket = store.ticket();
+      try {
+        // A write has a time limit too. Without one, a change that gets no answer would be
+        // shown as on its way for ever, with everything that waits for it.
+        const output = await patiently(() => change.send());
+        const { changed, removed } = change.landed(output);
+        store.settle(op, ticket, changed, removed);
+        return output;
+      } catch (error) {
+        store.fail(op, ticket);
+        if (wasRefused(error)) {
+          onRefusal(error);
+          throw error;
+        }
+        // No answer, or none that says what happened: the change may have been made. It is
+        // never called failed. The tree is read again, and shows what is true.
+        store.changedMuch();
+        context.lost();
+        throw withCode(error);
+      }
+    },
+  });
+  return mutation.execute(undefined);
+}
+
+/**
  * The changes to the pages of one workspace. Each is shown at once and sent as a mutation of the
  * query client, which reports its failure like any other. Moves, and moves to the trash, are sent
  * one after the other, because each depends on where the one before left the pages. So are the
  * changes to one page. Everything else is sent at once.
  */
 export function treeActions(context: ActionContext): TreeActions {
-  const { client, workspace, store } = context;
+  const { workspace, store } = context;
   const path = { workspace_id: workspace };
   const structure = `tree:${workspace}`;
 
-  function run<Output>(change: Change<Output>, onRefusal: (error: unknown) => void) {
-    const { op } = change;
-    if (op !== null) store.begin(op);
-    const mutation = client.getMutationCache().build<Output, Error, undefined, unknown>(client, {
-      mutationKey: [...keys.workspace(workspace), "tree", change.name],
-      ...(change.queue !== null && { scope: { id: change.queue } }),
-      mutationFn: async () => {
-        // From here on, whatever is heard about these pages is newer than the answer may be.
-        const ticket = store.ticket();
-        try {
-          const output = await change.send();
-          const { changed, removed } = change.landed(output);
-          store.settle(op, ticket, changed, removed);
-          return output;
-        } catch (error) {
-          store.fail(op, ticket);
-          onRefusal(error);
-          throw error;
-        }
-      },
-    });
-    return mutation.execute(undefined);
-  }
+  const run = <Output>(change: Change<Output>, onRefusal: (error: unknown) => void) =>
+    runChange(context, change, onRefusal);
 
-  /** A refusal that belongs next to an input has none here, so it is said in a toast. */
+  /** A session that has ended is said by the dialog that asks to sign in again. */
   const say = (error: unknown) => {
-    if (behaviourOf(error) === "inline") context.refused(error);
+    if (behaviourOf(error) !== "sign_in") context.refused(error);
   };
 
   const edit = (page: PageId, name: string, op: PendingOp, body: PageEdit) =>

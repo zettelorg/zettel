@@ -95,8 +95,8 @@ export interface DragEvents {
   onStart: (key: string) => void;
   /** It was let go where a page can go. */
   onDrop: (row: PageRow, drop: Drop) => void;
-  /** The drag is over, however it ended. Called after `onDrop`. */
-  onEnd: () => void;
+  /** The drag of the row `key` is over, however it ended. Called after `onDrop`. */
+  onEnd: (key: string) => void;
 }
 
 /**
@@ -172,7 +172,7 @@ export function useTreeDrag(
           end();
           const { on: tell } = now.current;
           if (drop !== null && row !== null) tell.onDrop(row, drop);
-          tell.onEnd();
+          tell.onEnd(String(source.data[ROW]));
         },
       }),
       end,
