@@ -20,6 +20,7 @@ import type {
   PageServerMessage,
   Position,
   ResetToken,
+  SearchCursor,
   SessionId,
   SetupToken,
   SpaceId,
@@ -90,6 +91,7 @@ interface WireTexts {
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
+  SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   ThreadId: ThreadId;
   TrashCursor: TrashCursor;
@@ -107,6 +109,8 @@ const shapes = {
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
+  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   ThreadId: nameInDocument,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.

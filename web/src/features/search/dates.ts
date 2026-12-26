@@ -6,8 +6,7 @@ import type { DateRange, Day } from "@/api/types";
  * called on its chip. Days are the server's, in UTC.
  */
 
-const DAYS = { week: 7, month: 30, year: 365 } as const;
-const isWord = (word: string): word is keyof typeof DAYS => word in DAYS;
+const DAYS: Partial<Record<string, number>> = { week: 7, month: 30, year: 365 };
 
 const two = (number: number) => String(number).padStart(2, "0");
 
@@ -43,12 +42,9 @@ function span(text: string): { from: Day; to: Day } | null {
 export function readRange(text: string): DateRange | null {
   const word = text.toLowerCase();
   if (word === "today") return { range: "today" };
-  if (isWord(word)) return { range: "last_days", days: DAYS[word] };
-  const days = /^(\d{1,4})d$/.exec(word);
-  if (days !== null) {
-    const count = Number(days[1]);
-    return count > 0 ? { range: "last_days", days: count } : null;
-  }
+  const counted = /^(\d{1,4})d$/.exec(word);
+  const days = DAYS[word] ?? (counted === null ? undefined : Number(counted[1]));
+  if (days !== undefined) return days > 0 ? { range: "last_days", days } : null;
   const [start, end, more] = word.split("..");
   const [from, to] = [span(start ?? ""), span(end ?? start ?? "")];
   if (more !== undefined || from === null || to === null || from.from > to.to) return null;

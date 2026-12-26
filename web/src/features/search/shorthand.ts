@@ -38,9 +38,6 @@ export interface Shorthand {
   open: OpenFilter | null;
 }
 
-const isName = (name: string): name is ShorthandName =>
-  shorthandNames.some((known) => known === name);
-
 /** The chip for a name and its value, or `null` when the value means nothing. */
 function chipFor(kind: PickerKind, value: string, lookup: Lookup): Chip | null {
   const named = <Id>(found: Named<Id> | null, chip: (named: Named<Id>) => Chip) =>
@@ -68,8 +65,9 @@ const PIECES = /\s+|[^\s"]+(?:"[^"]*"?)?|"[^"]*"?/g;
 /** `name:value` with a name that is known. The value keeps its quotes. */
 function readPiece(piece: string): { name: ShorthandName; value: string } | null {
   const colon = piece.indexOf(":");
-  const name = piece.slice(0, colon).toLowerCase();
-  return colon > 0 && isName(name) ? { name, value: piece.slice(colon + 1) } : null;
+  const typed = piece.slice(0, colon).toLowerCase();
+  const name = shorthandNames.find((known) => known === typed);
+  return colon > 0 && name !== undefined ? { name, value: piece.slice(colon + 1) } : null;
 }
 
 /** A value without the quotes around it, and whether the quotes were closed. */
