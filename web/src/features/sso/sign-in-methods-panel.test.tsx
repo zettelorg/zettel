@@ -92,7 +92,7 @@ describe("the ways into an account", () => {
     open(accountSignIn(notLinked), {}, "/account/security?sso=already_linked");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /That authentik account is already connected to another account here, so nothing was connected\./,
+      /That authentik account is connected already, to this account or to another one here, so nothing changed\./,
     );
   });
 

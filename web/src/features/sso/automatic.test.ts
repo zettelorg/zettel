@@ -20,6 +20,7 @@ function arrival(changes: Partial<Arrival> & { search?: string } = {}): Arrival 
     place: "page",
     address: readAddress(search),
     signedOut: false,
+    formShown: false,
     methods: redirecting,
     ...rest,
   };
@@ -42,6 +43,11 @@ describe("going to the provider without being asked", () => {
 
   it("happens on the way to another page as well: that is where most visits begin", () => {
     expect(automaticProvider(arrival({ search: "?next=%2Fw%2Ffamily" }))).toEqual(aProvider());
+  });
+
+  it("does not happen once the password form is on the screen: somebody may be typing", () => {
+    expect(automaticProvider(arrival({ formShown: true }))).toBeNull();
+    expect(automaticProvider(arrival({ formShown: true, search: "?with=oidc" }))).toBeNull();
   });
 
   it("does not happen on a server that is not set up for it", () => {

@@ -76,6 +76,7 @@ export const hookWrapper = providers;
  * what the page gets once its route declares them.
  */
 export function renderAt(address: string, node: ReactNode) {
+  const queryClient = freshQueryClient();
   const Around = providers();
   const root = createRootRoute();
   const page = createRoute({ getParentRoute: () => root, path: "$", component: () => node });
@@ -88,7 +89,7 @@ export function renderAt(address: string, node: ReactNode) {
       <RouterProvider router={router} />
     </Around>,
   );
-  return { ...view, router };
+  return { ...view, router, queryClient };
 }
 
 /** Ana's ways in: a password, and authentik in whatever state `link` says. */

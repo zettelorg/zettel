@@ -10,6 +10,8 @@ export interface Arrival {
   address: SignInAddress;
   /** Somebody signed out in this browser, in any tab, and nobody has signed in since. */
   signedOut: boolean;
+  /** The password form is on the screen already, so somebody may be typing into it. */
+  formShown: boolean;
   methods: SignInMethods;
 }
 
@@ -20,28 +22,34 @@ export interface Arrival {
  *
  * Never in the dialog: the page below it may hold text that is not saved. Never after a failure:
  * it would come straight back. Never after signing out, in any tab: the provider still knows the
- * person and would sign them in again, which undoes what they just did. And never with
- * `password`, the address that exists to get around all of this.
+ * person and would sign them in again, which undoes what they just did. Never with `password`,
+ * the address that exists to get around all of this. And never once the password form is shown,
+ * as it is when the server was slow to say what it offers: the page would leave under a typist.
  */
-export function automaticProvider({
-  place,
-  address,
-  signedOut,
-  methods,
-}: Arrival): SsoProvider | null {
+export function automaticProvider(arrival: Arrival): SsoProvider | null {
+  const { place, address, signedOut, formShown, methods } = arrival;
   const waits = place === "dialog" || signedOut || address.signedOut || address.password;
-  if (waits || address.failure !== null) return null;
+  if (waits || formShown || address.failure !== null) return null;
   const key = address.with ?? methods.redirect_to;
   return methods.providers.find((provider) => provider.key === key) ?? null;
 }
 
+/** `going`: the provider this visit goes to by itself, or `null` when it waits for the person. */
+type Decision = { made: false } | { made: true; going: SsoProvider | null };
+
 /**
- * Goes to the provider once, if this is the situation for it. It is decided when the page is first
- * drawn and never again: an address that changes later, or a second drawing, sends nobody away.
+ * Goes to the provider once, if this is the situation for it. It is decided once for a visit: when
+ * the server has first said what it offers, which is when `arrival` is first there. What the
+ * server says later, an address that changes, or a second drawing sends nobody away.
  * `going` stays set until `wait` is called, for the page to say where it is headed.
  */
-export function useAutomaticStart(arrival: Arrival, start: (provider: SsoProvider) => void) {
-  const [going, setGoing] = useState(() => automaticProvider(arrival));
+export function useAutomaticStart(arrival: Arrival | null, start: (provider: SsoProvider) => void) {
+  const [decision, setDecision] = useState<Decision>({ made: false });
+  // In the drawing that first has the answer, so that no other screen shows in between.
+  if (!decision.made && arrival !== null) {
+    setDecision({ made: true, going: automaticProvider(arrival) });
+  }
+  const going = decision.made ? decision.going : null;
   const started = useRef(false);
   const begin = useEffectEvent(start);
   useEffect(() => {
@@ -49,5 +57,5 @@ export function useAutomaticStart(arrival: Arrival, start: (provider: SsoProvide
     started.current = true;
     begin(going);
   }, [going]);
-  return { going, wait: () => setGoing(null) };
+  return { going, wait: () => setDecision({ made: true, going: null }) };
 }
