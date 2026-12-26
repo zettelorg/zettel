@@ -2,7 +2,7 @@
 
 use zettel_text::{QueryTerm, Quoting, WordEnd};
 
-use crate::constants::{DATE_IN_PART, YEARS};
+use crate::constants::{DATE_IN_PART, DECADES};
 use crate::quality::is_number;
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Term};
@@ -193,7 +193,12 @@ impl Date {
             all.push(Alternative::word(text, WordEnd::Whole, DATE_IN_PART));
             all.push(with_year);
         }
-        let of_years = YEARS.map(|year| format!("{year}.{month:02}.{day:02}"));
+        // Two hundred words take long to look up. Numbers of most decades are nowhere.
+        let is_known = |decade: &u16| words.count(&decade.to_string(), WordEnd::Open) > 0;
+        let years = DECADES
+            .filter(is_known)
+            .flat_map(|decade| decade * 10..(decade + 1) * 10);
+        let of_years = years.map(|year| format!("{year}.{month:02}.{day:02}"));
         let known = of_years.filter(|date| words.count(date, WordEnd::Whole) > 0);
         all.extend(known.map(|date| Alternative::word(date, WordEnd::Whole, DATE_IN_PART)));
         all

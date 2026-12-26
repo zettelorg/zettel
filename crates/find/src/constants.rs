@@ -173,8 +173,8 @@ pub const PAGES_ABOVE: usize = 32;
 pub const RARE_PAGES: u32 = 5;
 /// A word on fewer than one page in so many is rare.
 pub const RARE_ONE_IN: u32 = 2_000;
-/// The years in which "14 march" finds `2026-03-14`. Each is looked up.
-pub const YEARS: std::ops::Range<u16> = 1900..2100;
+/// The decades in which "14 march" finds `2026-03-14`: from 1900 to 2099.
+pub const DECADES: std::ops::Range<u16> = 190..210;
 /// Results below this number make the search go on with a word left out.
 pub const ENOUGH: usize = 3;
 
