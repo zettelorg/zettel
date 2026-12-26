@@ -28,6 +28,7 @@ use crate::{ApiError, AppState};
         ("x-effect" = json!("add")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -62,6 +63,7 @@ pub(crate) async fn create_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -86,7 +88,7 @@ pub(crate) async fn change_page(
 /// Moves a page, and everything below it, to another place.
 ///
 /// It takes `edit` on the page and on where it goes. A move that changes who can see the page
-/// takes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves
+/// takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
 /// nothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new
 /// parent is in the trash.
 #[utoipa::path(
@@ -99,6 +101,7 @@ pub(crate) async fn change_page(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

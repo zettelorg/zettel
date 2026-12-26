@@ -84,7 +84,7 @@ describe("the menu of a page", () => {
       body: { subpages: "all" },
     });
     expect(
-      await screen.findByText("2 restricted pages below it were left out of the copy."),
+      await screen.findByText("2 restricted pages inside it were left out of the copy."),
     ).toBeInTheDocument();
   });
 
@@ -196,5 +196,16 @@ describe("when the workspace is over for the person", () => {
     act(() => socket.drop(code));
     expect(await screen.findByRole("heading", { name: words, hidden: true })).toBeInTheDocument();
     await waitFor(() => expect(api.calls("GET /api/session").length).toBeGreaterThan(asked));
+  });
+});
+
+describe("when the session has ended somewhere else", () => {
+  it("asks to sign in again at once, also while the server cannot be asked who is signed in", async () => {
+    const { socket, api } = await openTree({ pages: family });
+    api.mock({ "GET /api/session": () => apiFailure("unavailable") });
+    act(() => socket.drop(4401));
+    expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
+    // The page stays as it was, under the dialog.
+    expect(screen.getByRole("treeitem", { name: "Plan", hidden: true })).toBeInTheDocument();
   });
 });

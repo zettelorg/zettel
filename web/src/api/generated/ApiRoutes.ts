@@ -64,6 +64,9 @@ import type { SsoOverview } from "./SsoOverview";
 import type { SsoRedirect } from "./SsoRedirect";
 import type { StartSso } from "./StartSso";
 import type { Takeover } from "./Takeover";
+import type { TokenActivityId } from "./TokenActivityId";
+import type { TokenActivityPage } from "./TokenActivityPage";
+import type { TokenReads } from "./TokenReads";
 import type { TrashCursor } from "./TrashCursor";
 import type { TrashPart } from "./TrashPart";
 import type { TreePage } from "./TreePage";
@@ -122,6 +125,8 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Space[] };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: Audience };
+  "GET /api/workspaces/{workspace_id}/token-activity": { path: { workspace_id: WorkspaceId }; query: { before: TokenActivityId | null }; body: null; response: TokenActivityPage };
+  "GET /api/workspaces/{workspace_id}/token-reads": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: TokenReads[] };
   "GET /api/workspaces/{workspace_id}/tokens": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: ApiToken[] };
   "GET /api/workspaces/{workspace_id}/trash": { path: { workspace_id: WorkspaceId }; query: { after: TrashCursor | null }; body: null; response: TrashPart };
   "GET /api/workspaces/{workspace_id}/tree": { path: { workspace_id: WorkspaceId }; query: { after: PageId | null }; body: null; response: TreePage };

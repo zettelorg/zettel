@@ -66,10 +66,10 @@ disallowed_types = "deny"
 zettel-api = { path = "crates/api" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
+zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }
-zettel-server = { path = "crates/server" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
 zettel-tls = { path = "crates/tls" }
@@ -92,6 +92,14 @@ tower-http = { version = "0.7.1", features = [
   "compression-br",
   "compression-gzip",
   "trace",
+] }
+
+# --- AI clients (crates/mcp) ---
+# The official SDK of the Model Context Protocol. It follows every revision, and changes often, so only one
+# crate knows it. Without its macros and without a client.
+rmcp = { version = "3.17.0", default-features = false, features = [
+  "server",
+  "transport-streamable-http-server",
 ] }
 
 # --- observability ---

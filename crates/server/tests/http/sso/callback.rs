@@ -55,9 +55,9 @@ async fn a_callback_works_once_and_only_in_the_browser_that_left() -> Result<()>
         .await?;
     // The name of the cookie is in the address, so somebody can choose it, but not its value.
     let mut forger = stranger.clone();
-    let value = stranger.cookies.values().next().context("no cookie")?;
+    let value = stranger.cookies.kept.values().next().context("no cookie")?;
     let name = format!("zettel_sso_{}", &state[..8]);
-    forger.cookies.insert(name, value.clone());
+    forger.cookies.kept.insert(name, value.clone());
     let changed = back.replace(state, &format!("{}AAAA", &state[..state.len() - 4]));
     for (case, browser, address) in [
         ("no cookie", &mut Browser::default(), &back),
@@ -372,10 +372,10 @@ async fn the_log_holds_nothing_that_opens_anything() -> Result<()> {
     let mut browser = Browser::of(&rig.ana);
     let mut cookies = Vec::new();
     let back = rig.at_provider(&mut browser, link(), &rig.who).await?;
-    cookies.extend(browser.cookies.values().cloned());
+    cookies.extend(browser.cookies.kept.values().cloned());
     let answer = browser.follow(&rig.app, &back).await?;
     assert_eq!(landed(&answer)?, "/connect");
-    cookies.extend(browser.cookies.values().cloned());
+    cookies.extend(browser.cookies.kept.values().cloned());
     let yes = rig.say_yes(&mut browser).await?;
     assert_eq!(yes.status, StatusCode::NO_CONTENT);
     for rule in [None, Some(Misbehaviour::EchoedRequest)] {
@@ -386,9 +386,9 @@ async fn the_log_holds_nothing_that_opens_anything() -> Result<()> {
         let back = rig
             .at_provider(&mut browser, sign_in("/"), &rig.who)
             .await?;
-        cookies.extend(browser.cookies.values().cloned());
+        cookies.extend(browser.cookies.kept.values().cloned());
         browser.follow(&rig.app, &back).await?;
-        cookies.extend(browser.cookies.values().cloned());
+        cookies.extend(browser.cookies.kept.values().cloned());
     }
     rig.db.close().await?;
 

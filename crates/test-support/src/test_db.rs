@@ -1,6 +1,7 @@
 //! A throwaway database per test, cloned from the migrated template.
 
 use std::io::{self, Write as _};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -8,7 +9,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{ConnectOptions as _, Connection as _, PgConnection, PgPool};
 
 use crate::template::ddl;
-use crate::{ADMIN_URL_ENV, DbName, TEMPLATE_DB};
+use crate::{ADMIN_URL_ENV, DbName, MIGRATOR, TEMPLATE_DB};
 
 /// Connections per test pool. Small on purpose: tests run in parallel against
 /// one server, and Postgres' default `max_connections` is 100.
@@ -61,6 +62,26 @@ impl TestDb {
     /// Fails if [`ADMIN_URL_ENV`] is unset (the tests were not started through
     /// nextest's setup script) or the clone cannot be created.
     pub async fn new() -> anyhow::Result<Self> {
+        Self::copy_of(DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?).await
+    }
+
+    /// A database as an older version left it: with the migrations up to `version` and no later ones.
+    /// `None` is one that no version has seen.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`TestDb::new`] does, and if there is no such migration.
+    pub async fn left_at(version: Option<i64>) -> anyhow::Result<Self> {
+        // The empty database that every Postgres has.
+        let db = Self::copy_of(DbName::new("template0").context("a valid name")?).await?;
+        if let Some(version) = version {
+            anyhow::ensure!(MIGRATOR.version_exists(version), "no migration {version}");
+            MIGRATOR.run_to(version, &db.pool).await?;
+        }
+        Ok(db)
+    }
+
+    async fn copy_of(template: DbName) -> anyhow::Result<Self> {
         let url = std::env::var(ADMIN_URL_ENV).with_context(|| {
             format!(
                 "{ADMIN_URL_ENV} is not set. Database tests run under cargo-nextest \
@@ -71,7 +92,6 @@ impl TestDb {
         let admin: PgConnectOptions = url
             .parse()
             .with_context(|| format!("{ADMIN_URL_ENV} is not a Postgres URL"))?;
-        let template = DbName::new(TEMPLATE_DB).context("TEMPLATE_DB is a valid name")?;
         let name = DbName::unique_test_name();
 
         let mut conn = PgConnection::connect_with(&admin)
@@ -120,6 +140,36 @@ impl TestDb {
     #[must_use]
     pub fn url(&self) -> String {
         self.pool.connect_options().to_url_lossy().to_string()
+    }
+
+    /// The host and port of Postgres.
+    #[must_use]
+    pub fn server(&self) -> (String, u16) {
+        let options = self.pool.connect_options();
+        (options.get_host().to_owned(), options.get_port())
+    }
+
+    /// The same as [`TestDb::url`] by way of `address`, where something passes everything on to
+    /// [`TestDb::server`].
+    #[must_use]
+    pub fn url_through(&self, address: SocketAddr) -> String {
+        let options = PgConnectOptions::clone(&self.pool.connect_options());
+        let options = options.host(&address.ip().to_string()).port(address.port());
+        options.to_url_lossy().to_string()
+    }
+
+    /// Runs a script of many statements, such as a dump of data. All of it is stored, or nothing. One of
+    /// `pg_dump --disable-triggers` needs a superuser.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement does.
+    pub async fn load(&self, script: &'static str) -> anyhow::Result<()> {
+        // A connection of its own: a dump changes its settings.
+        let mut conn = PgConnection::connect_with(&self.pool.connect_options()).await?;
+        sqlx::raw_sql(script).execute(&mut conn).await?;
+        conn.close().await?;
+        Ok(())
     }
 
     /// Runs a statement and returns how many rows it changed, for tests in crates that may not use

@@ -74,6 +74,8 @@ spaces set-access <SPACE> --change.change <set|remove> [--change.level <view|com
 tokens create --lifetime <week|month|quarter|year> --name <NAME> --reach.kind <space|workspace> [--reach.mcp <refused|allowed>] [--reach.space-id <SPACE>] --scope <read|write|full|admin>
 tokens get
 tokens list
+tokens list-activity [--before <ID>]
+tokens list-reads
 tokens revoke <TOKEN>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>

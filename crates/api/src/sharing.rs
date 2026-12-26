@@ -10,8 +10,8 @@ use crate::{
     Person, SpaceId, SpaceName, TakeoverReason, UserId,
 };
 
-/// What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level
-/// includes the ones before it. `full` also shares, restricts and deletes for good.
+/// What someone may do with a page, from least to most. Each level includes the ones before it, and `full`
+/// also shares, restricts and deletes for good.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
 )]

@@ -98,6 +98,17 @@ pub(super) async fn principal(
     }
 }
 
+/// The AI client that sent the request to `/api/mcp`. A session cookie does not count there.
+pub(crate) async fn ai_client(
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<Principal>, AppError> {
+    let Presented::Token(secret) = presented(&parts.headers, state.session_cookie()) else {
+        return Ok(None);
+    };
+    Ok(state.db().principal_by_token(&secret, Channel::Mcp).await?)
+}
+
 /// Whoever sent the request, for a connection that outlives it and has to look them up again. List it
 /// after `Scoped`, which is what decides whether they may get in.
 #[derive(Debug)]

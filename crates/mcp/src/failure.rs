@@ -1,0 +1,109 @@
+//! What a tool answers when it did not do what it was asked for. The model reads it, and can act on it.
+
+use serde_json::{Map, Value, json};
+use zettel_api::{ApiErrorBody, ApiErrorCode};
+
+/// The body of a failed call: that of a failed request to the API, perhaps with more fields.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Failure(Map<String, Value>);
+
+/// What can only go wrong here, and has no code in the API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolProblem {
+    /// The line that says what a change does is not the true one.
+    DestinationChanged,
+    /// What was cut is not the same any more.
+    ChangedMeanwhile,
+    /// The tool runs only under its own name, where a person sees it.
+    CallByName,
+    /// No call can do this with this token.
+    NotWithThisToken,
+}
+
+impl ToolProblem {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::DestinationChanged => "destination_changed",
+            Self::ChangedMeanwhile => "changed_meanwhile",
+            Self::CallByName => "call_by_name",
+            Self::NotWithThisToken => "not_with_this_token",
+        }
+    }
+}
+
+impl Failure {
+    pub(crate) fn new(problem: ToolProblem, message: impl Into<String>) -> Self {
+        Self::with_code(problem.as_str(), message.into(), None)
+    }
+
+    /// The arguments are wrong, and `field` is the one to change.
+    pub(crate) fn bad_request(message: impl Into<String>, field: &str) -> Self {
+        Self::with_code(
+            ApiErrorCode::BadRequest.as_str(),
+            message.into(),
+            Some(field),
+        )
+    }
+
+    /// As the API says it. The cause is in the log.
+    pub(crate) fn internal() -> Self {
+        let message = "internal server error".to_owned();
+        Self::with_code(ApiErrorCode::Internal.as_str(), message, None)
+    }
+
+    /// What the API answered to a request, if it is an error of the API.
+    pub(crate) fn from_api(body: Value) -> Option<Self> {
+        let known: Result<ApiErrorBody, _> = serde_json::from_value(body.clone());
+        match (known, body) {
+            (Ok(_), Value::Object(body)) => Some(Self(body)),
+            (Ok(_) | Err(_), _) => None,
+        }
+    }
+
+    fn with_code(code: &str, message: String, field: Option<&str>) -> Self {
+        let mut body = Map::new();
+        body.insert("code".to_owned(), code.into());
+        body.insert("message".to_owned(), message.into());
+        body.insert("field".to_owned(), json!(field));
+        Self(body)
+    }
+
+    /// Says one more thing.
+    pub(crate) fn and(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.0.insert(name.to_owned(), value.into());
+        self
+    }
+
+    pub(crate) fn into_body(self) -> Value {
+        Value::Object(self.0)
+    }
+
+    pub(crate) fn code(&self) -> &str {
+        let code = self.0.get("code").and_then(Value::as_str);
+        code.unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn field(&self) -> Option<&str> {
+        self.0["field"].as_str()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_error_of_the_api_is_passed_on() {
+        let error = json!({ "code": "conflict", "message": "a name", "field": "name" });
+        let failure = Failure::from_api(error.clone()).unwrap();
+        assert_eq!(failure.into_body(), error);
+        for other in [
+            json!("<html>"),
+            json!({}),
+            json!({ "code": "teapot", "message": "", "field": null }),
+        ] {
+            assert_eq!(Failure::from_api(other), None);
+        }
+    }
+}

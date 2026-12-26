@@ -1,4 +1,5 @@
 import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
+import { PATIENCE } from "@/lib/patience";
 
 /**
  * The title of a page while somebody types it: what the field shows, and when what was typed is
@@ -16,8 +17,11 @@ import { fitted, onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 /** How long after the last key a title is sent. */
 export const SAVE_AFTER_MS = 300;
 
-/** How long an answer is waited for. After that nobody knows whether the title was saved. */
-export const GIVE_UP_AFTER_MS = 20_000;
+/**
+ * How long an answer is waited for: as long as any request is. After that nobody knows whether
+ * the title was saved.
+ */
+export const GIVE_UP_AFTER_MS = PATIENCE;
 
 export type TitleDraft =
   /** Nothing was typed: the field shows the server's title, also when somebody else changes it. */

@@ -11,6 +11,12 @@ use crate::DbName;
 /// Embedded here too so this crate does not depend on the code it tests.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
+/// The version of every migration, oldest first, and its checksum as `sha384sum` writes it.
+pub fn migrations() -> impl Iterator<Item = (i64, String)> {
+    let all = MIGRATOR.iter();
+    all.map(|migration| (migration.version, hex::encode(&*migration.checksum)))
+}
+
 /// Name of the template database.
 pub const TEMPLATE_DB: &str = "zettel_template";
 

@@ -295,7 +295,7 @@ fn every_place_that_holds_a_schema_is_looked_into() {
 fn small_types_are_written_out_and_shared_ones_are_defined_once() {
     let types = json!({
         "Color": { "type": "string", "enum": ["red"], "description": "The color.", "x-note": 1 },
-        "Once": object(&json!({ "x-ray": { "type": "string" } })),
+        "Once": object(&json!({ "x-ray": { "type": "string", "pattern": "^a$" } })),
         "Twice": object(&json!({ "color": reference("Color") })),
         "Whole": object(&json!({
             "color": { "$ref": "#/components/schemas/Color", "description": "Of the fur." },

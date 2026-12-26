@@ -81,6 +81,7 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
+        let seen = tx.look_at_readers(page.page_id()).await?;
         let (before, above) = (page.list().effective(), page.list().above());
         change_mode(&mut tx, &mut page, SharingMode::Restricted).await?;
         let own = page.list().effective();
@@ -94,6 +95,7 @@ impl Db {
             user_id: scope.user_id(),
         };
         grant(&mut tx, own, caller, AccessLevel::Full).await?;
+        tx.tell_list(seen, own, SharingMode::Restricted).await?;
         // The caller is among them. Nobody else is put on the list who could not read it.
         commit_access(tx, own, Readers::Of(vec![before])).await
     }
@@ -111,9 +113,11 @@ impl Db {
     async fn inherit_page_access_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
+        let seen = tx.look_at_readers(page.page_id()).await?;
         let before = page.list().effective();
         change_mode(&mut tx, &mut page, SharingMode::Inherited).await?;
         let now = page.list().effective();
+        tx.tell_list(seen, now, SharingMode::Inherited).await?;
         commit_access(tx, now, Readers::Of(vec![before, now])).await
     }
 }

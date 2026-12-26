@@ -1,5 +1,4 @@
 import { request } from "@/api/request";
-import { patiently } from "@/lib/patience";
 import type { PageId, PageNode, Space, TreePage, WorkspaceId } from "@/api/types";
 
 /** Where the pages of a workspace come from. A test plays the server through this. */
@@ -69,33 +68,17 @@ function inGroups<Item>(items: readonly Item[], size: number): Item[][] {
 export function treeSource(workspace: WorkspaceId): TreeSource {
   const path = { workspace_id: workspace };
   return {
-    part: (after, stop) =>
-      patiently(
-        (signal, alive) =>
-          request(
-            "GET /api/workspaces/{workspace_id}/tree",
-            { path, query: { after } },
-            signal,
-            alive,
-          ),
-        stop,
-      ),
+    part: (after, signal) =>
+      request("GET /api/workspaces/{workspace_id}/tree", { path, query: { after } }, signal),
     // Groups do not depend on each other, so they are asked for at the same time.
     pages: async (ids) => {
       const answers = await Promise.all(
         inGroups(ids, IDS_PER_REQUEST).map((group) =>
-          patiently((signal) =>
-            request(
-              "GET /api/workspaces/{workspace_id}/pages",
-              { path, query: { ids: group } },
-              signal,
-            ),
-          ),
+          request("GET /api/workspaces/{workspace_id}/pages", { path, query: { ids: group } }),
         ),
       );
       return answers.flat();
     },
-    spaces: () =>
-      patiently((signal) => request("GET /api/workspaces/{workspace_id}/spaces", { path }, signal)),
+    spaces: () => request("GET /api/workspaces/{workspace_id}/spaces", { path }),
   };
 }

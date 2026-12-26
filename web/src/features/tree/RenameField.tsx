@@ -1,9 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 
+import { onOneLine, PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageTitle } from "@/api/types";
-
-/** The longest title the server takes. */
-const LONGEST_TITLE = 500;
 
 export interface RenameFieldProps {
   title: PageTitle;
@@ -21,6 +19,9 @@ function takeFocus(field: HTMLInputElement | null): void {
   field?.focus();
   field?.select();
 }
+
+/** What the field holds, as the server takes a title: on one line, without space around it. */
+const typed = (field: HTMLInputElement) => onOneLine(field.value).trim();
 
 /**
  * The title of a page, to type over, in place of the row's text. Enter and leaving the field keep
@@ -43,7 +44,7 @@ export function RenameField({ title, onDone }: RenameFieldProps) {
     // The keys are the field's: the tree around it must not move, open or rename anything.
     event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter") finish(event.currentTarget.value.trim());
+    if (event.key === "Enter") finish(typed(event.currentTarget));
     if (event.key === "Escape") finish(null);
   }
 
@@ -52,11 +53,11 @@ export function RenameField({ title, onDone }: RenameFieldProps) {
       ref={takeFocus}
       aria-label="Title of the page"
       defaultValue={opened}
-      maxLength={LONGEST_TITLE}
+      maxLength={PAGE_TITLE_MAX}
       dir="auto"
       placeholder="Untitled"
       onKeyDown={onKeyDown}
-      onBlur={(event) => finish(event.currentTarget.value.trim())}
+      onBlur={(event) => finish(typed(event.currentTarget))}
       onClick={(event) => event.stopPropagation()}
       className="h-6 min-w-0 flex-1 rounded-xs bg-canvas px-1 text-ink outline-2 -outline-offset-1 outline-accent-text pointer-coarse:h-8 pointer-coarse:text-body"
     />
