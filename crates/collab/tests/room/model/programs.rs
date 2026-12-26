@@ -147,7 +147,7 @@ impl World {
 }
 
 /// Puts `word` into the block, in the place of the first word that somebody typed there, or of all of it.
-fn change(blocks: &mut Vec<Block>, index: usize, word: &str, deed: Deed) {
+fn change(blocks: &mut [Block], index: usize, word: &str, deed: Deed) {
     if deed == Deed::Rearrange {
         blocks[index] = paragraph(word.to_owned());
         blocks.rotate_left(1);
