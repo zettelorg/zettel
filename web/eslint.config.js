@@ -306,6 +306,11 @@ export default defineConfig(
       claims,
     ),
   },
+  {
+    // The page for trying the editor, which only a development server shows: it builds one itself.
+    files: ["src/gallery/Editor.tsx", "src/gallery/editor-pages.ts"],
+    rules: restrict(everywhereBut(editorLibraries, editorInternals), claims),
+  },
   ...[1, 2, 3, 4].map((depth) => ({
     files: [`src/features/${"*/".repeat(depth)}${depth === 4 ? "**/*" : "*"}`],
     rules: restrict([...everywhere, appInternals, climbing(depth)], claims),
