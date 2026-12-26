@@ -49,6 +49,12 @@ export interface State {
   phase: Phase;
   /** Connections in a row that ended before they had held for long. */
   failures: number;
+  /**
+   * Connections in a row that got as far as `ready` and ended before they had held for long. One
+   * such end is nothing: the server closes a socket to let somebody write again, or to restart. A
+   * row of them is a server that takes a page in and drops it, and is left alone for longer.
+   */
+  flaps: number;
   /** Sockets in a row that closed before `ready` without a reason of ours. */
   unexplained: number;
 }
@@ -111,6 +117,9 @@ type AfterClose =
   | { then: "stop"; why: StopReason; hide: boolean }
   | { then: "sign_in" };
 
+/** The code of a server that wants the same page view on a new socket. */
+const RESTARTING = 1012;
+
 /** After a used-up budget the server wants to be left alone for this long. */
 export const BUDGET_WAIT = 30_000;
 
@@ -133,7 +142,12 @@ export const CLOSES: Readonly<Partial<Record<number, AfterClose>>> = {
   4426: stop("other_schema"),
 };
 
-export const initial: State = { phase: { is: "connecting" }, failures: 0, unexplained: 0 };
+export const initial: State = {
+  phase: { is: "connecting" },
+  failures: 0,
+  flaps: 0,
+  unexplained: 0,
+};
 
 const stay = (state: State): Step => ({ state, effects: [] });
 
@@ -149,7 +163,9 @@ function refusal({ phase }: State): EditRefusal | null {
 /** Another try: at once the first time if asked so, else after a wait that grows. */
 function tryAgain(state: State, atOnce: boolean, atLeast: number): Step {
   const failures = state.failures + 1;
-  if (atOnce && state.failures === 0 && atLeast === 0) {
+  // What the wait grows with: tries that never got to `ready`, and all but the first short visit.
+  const tries = state.failures + Math.max(state.flaps - 1, 0);
+  if (atOnce && tries === 0 && atLeast === 0) {
     return {
       state: { ...state, failures, phase: { is: "connecting" } },
       effects: [{ do: "connect" }],
@@ -157,7 +173,7 @@ function tryAgain(state: State, atOnce: boolean, atLeast: number): Step {
   }
   return {
     state: { ...state, failures, phase: { is: "offline", waiting: "retry" } },
-    effects: [{ do: "wait", failures: state.failures, atLeast }],
+    effects: [{ do: "wait", failures: tries, atLeast }],
   };
 }
 
@@ -220,6 +236,12 @@ function unexplained(state: State): Step {
   };
 }
 
+/** The connection is over. `held`: it was a good one, and nothing before it counts any more. */
+function ended(state: State, held: boolean): State {
+  if (held) return { ...state, failures: 0, flaps: 0 };
+  return state.phase.is === "live" ? { ...state, flaps: state.flaps + 1 } : state;
+}
+
 const hasSocket = ({ is }: Phase): boolean =>
   is === "connecting" || is === "joining" || is === "live";
 
@@ -229,7 +251,10 @@ function closed(
   having: Having,
 ): Step {
   if (!hasSocket(state.phase)) return stay(state);
-  const known = held ? { ...state, failures: 0 } : state;
+  // A socket that was told its changes are not taken, and is closed to come back: its person may
+  // write again. That is no failure of anything, however often it happens.
+  if (code === RESTARTING && refusal(state) !== null) return connect(state, true);
+  const known = ended(state, held);
   const after = CLOSES[code];
   if (after === undefined) return unexplained(known);
   // A used-up budget is said before the socket is closed for it.
@@ -285,7 +310,13 @@ function onSocket(state: State, event: SocketEvent, having: Having): Step {
     case "ready":
       if (phase.is !== "joining") return stay(state);
       return {
-        state: { ...state, unexplained: 0, phase: { is: "live", writing: { is: "open" } } },
+        // The server is there: what failed before this does not count against the next try.
+        state: {
+          ...state,
+          failures: 0,
+          unexplained: 0,
+          phase: { is: "live", writing: { is: "open" } },
+        },
         effects: [{ do: "send" }],
       };
     case "refused":
@@ -293,7 +324,7 @@ function onSocket(state: State, event: SocketEvent, having: Having): Step {
     case "closed":
       return closed(state, event, having);
     case "lost":
-      return hasSocket(phase) ? lost(state) : stay(state);
+      return hasSocket(phase) ? lost(ended(state, false)) : stay(state);
   }
 }
 

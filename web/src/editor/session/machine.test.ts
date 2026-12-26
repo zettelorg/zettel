@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EditRefusal } from "@/api/types";
 
+import { at, close, live, names, none, some } from "./testing/machine";
 import {
   BUDGET_WAIT,
   CLOSES,
@@ -62,15 +63,12 @@ const EVENTS: readonly Event[] = [
 ];
 
 const STATES: readonly State[] = PHASES.flatMap((phase) =>
-  [0, 1, 3].flatMap((failures) => [0, 1].map((unexplained) => ({ phase, failures, unexplained }))),
+  [0, 1, 3].flatMap((failures) =>
+    [0, 1].flatMap((unexplained) =>
+      [0, 2].map((flaps) => ({ phase, failures, flaps, unexplained })),
+    ),
+  ),
 );
-
-const names = (effects: readonly Effect[]) => effects.map((effect) => effect.do);
-const at = (phase: Phase, more: Partial<State> = {}): State => ({ ...initial, phase, ...more });
-const live: Phase = { is: "live", writing: { is: "open" } };
-const close = (code: number, held = false): Event => ({ type: "closed", code, held });
-const some = { unsent: true };
-const none = { unsent: false };
 
 /** Every way through the machine in one step: each state, each event, with and without unsent changes. */
 const ways = STATES.flatMap((state) =>
@@ -216,11 +214,45 @@ describe("a close code", () => {
     expect(state.phase).toEqual({ is: "offline", waiting: "retry" });
   });
 
+  /** The next socket opens and the server says `ready`, as after a wait or at once. */
+  const backAgain = (state: State): State => {
+    const connecting: State = { ...state, phase: { is: "connecting" } };
+    const joined = step(connecting, { type: "opened" }, none).state;
+    return step(joined, { type: "ready" }, none).state;
+  };
+
   it("1012: tries again at once the first time, and after a wait from then on", () => {
     const first = step(at(live), close(1012), some);
     expect(first.effects).toEqual([{ do: "connect" }]);
-    const second = step({ ...first.state, phase: live }, close(1012), some);
+    // Closed again before the next socket was ready.
+    const second = step({ ...first.state, phase: { is: "joining" } }, close(1012), some);
     expect(second.effects).toEqual([{ do: "wait", failures: 1, atLeast: 0 }]);
+  });
+
+  it("1012: at once also right after the server was away, once it has said ready again", () => {
+    // Four tries failed while the server restarted. Then it was there, and closes this socket to
+    // let the person write again.
+    const back = backAgain(at({ is: "offline", waiting: "retry" }, { failures: 4 }));
+    expect(back.failures).toBe(0);
+    expect(step(back, close(1012), some).effects).toEqual([{ do: "connect" }]);
+  });
+
+  it("1012: with a wait that grows when the server takes the page in and drops it again and again", () => {
+    let state = at(live);
+    const done: Effect[] = [];
+    for (let visit = 0; visit < 4; visit += 1) {
+      const next = step(state, close(1012), none);
+      done.push(...next.effects);
+      state = backAgain(next.state);
+    }
+    expect(done).toEqual([
+      { do: "connect" },
+      { do: "wait", failures: 1, atLeast: 0 },
+      { do: "wait", failures: 2, atLeast: 0 },
+      { do: "wait", failures: 3, atLeast: 0 },
+    ]);
+    // A connection that held puts an end to that.
+    expect(step(state, close(1012, true), none).effects).toEqual([{ do: "connect" }]);
   });
 
   it("1013: waits as usual, and half a minute when a budget is used up", () => {
@@ -313,77 +345,5 @@ describe("a close code", () => {
   it("is ignored when it comes for a socket that is gone already", () => {
     const waiting = at({ is: "offline", waiting: "retry" }, { failures: 2 });
     expect(step(waiting, close(4404), some)).toEqual({ state: waiting, effects: [] });
-  });
-});
-
-describe("a refusal", () => {
-  it.each(["not_allowed", "paused"] as const)(
-    "%s: the socket stays, and the changes are offered",
-    (reason) => {
-      const { state, effects } = step(at(live), { type: "refused", reason }, some);
-      expect(effects).toEqual([{ do: "offer", why: "refused" }]);
-      expect(state.phase).toEqual({ is: "live", writing: { is: "refused", reason } });
-    },
-  );
-
-  it.each(["invalid", "update_too_large", "document_full"] as const)(
-    "%s: the close that follows offers",
-    (reason) => {
-      expect(step(at(live), { type: "refused", reason }, some).effects).toEqual([]);
-    },
-  );
-});
-
-describe("trying again", () => {
-  it("counts the failures in a row, and forgets them after a connection that held", () => {
-    let state = at(live);
-    const waits: Effect[] = [];
-    for (let n = 0; n < 3; n += 1) {
-      const next = step({ ...state, phase: live }, close(1001), none);
-      waits.push(...next.effects);
-      state = next.state;
-    }
-    expect(waits).toEqual([
-      { do: "wait", failures: 0, atLeast: 0 },
-      { do: "wait", failures: 1, atLeast: 0 },
-      { do: "wait", failures: 2, atLeast: 0 },
-    ]);
-    const held = step({ ...state, phase: live }, close(1001, true), none);
-    expect(held.effects).toEqual([{ do: "wait", failures: 0, atLeast: 0 }]);
-  });
-
-  it("connects when the wait is over, or sooner when the network is back", () => {
-    const waiting = at({ is: "offline", waiting: "retry" });
-    for (const type of ["retry", "wake"] as const) {
-      const { state, effects } = step(waiting, { type }, none);
-      expect(effects).toEqual([{ do: "connect" }]);
-      expect(state.phase).toEqual({ is: "connecting" });
-    }
-  });
-
-  it("does not connect because of the network while it waits for a person", () => {
-    const waiting = at({ is: "offline", waiting: "sign_in" });
-    expect(step(waiting, { type: "wake" }, none).effects).toEqual([]);
-    expect(step(waiting, { type: "retry" }, none).effects).toEqual([]);
-  });
-
-  it("closes a socket that went silent, and counts that as a failure", () => {
-    const { state, effects } = step(at(live), { type: "lost" }, some);
-    expect(effects).toEqual([{ do: "disconnect" }, { do: "wait", failures: 0, atLeast: 0 }]);
-    expect(state.failures).toBe(1);
-  });
-
-  it("gives a document up that the server can never take changes of", () => {
-    expect(step(at(live), { type: "unusable" }, none).effects).toEqual([
-      { do: "disconnect" },
-      { do: "fresh" },
-      { do: "connect" },
-    ]);
-    expect(names(step(at(live), { type: "unusable" }, some).effects)).toEqual([
-      "offer",
-      "disconnect",
-      "fresh",
-      "connect",
-    ]);
   });
 });
