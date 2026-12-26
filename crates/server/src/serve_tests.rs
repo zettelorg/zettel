@@ -2,6 +2,9 @@ use std::io::ErrorKind;
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
+use axum::extract::State;
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use axum::routing::get;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpSocket;
@@ -15,6 +18,26 @@ use super::*;
 
 const HALF: &[u8] = b"GET /quick HTTP/1.1\r\nHost: x\r\n";
 
+/// More than the systems on both ends hold for somebody who does not read.
+const LARGE: usize = 64 * 1024 * 1024;
+
+/// What an HTTP/2 client sends first: its preface, and settings that change nothing.
+const HTTP2: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+
+/// Switches to a protocol that sends back whatever it gets.
+async fn echo(State(state): State<AppState>, mut request: Request) -> impl IntoResponse {
+    let upgrade = hyper::upgrade::on(&mut request);
+    state.sockets().spawn(async move {
+        let mut socket = TokioIo::new(upgrade.await.unwrap());
+        let mut bytes = [0; 4];
+        while socket.read_exact(&mut bytes).await.is_ok() {
+            socket.write_all(&bytes).await.unwrap();
+        }
+    });
+    let headers = [(header::CONNECTION, "upgrade"), (header::UPGRADE, "echo")];
+    (StatusCode::SWITCHING_PROTOCOLS, headers)
+}
+
 struct Running {
     address: SocketAddr,
     state: AppState,
@@ -24,7 +47,7 @@ struct Running {
 
 impl Running {
     /// A server that is patient for as many milliseconds.
-    async fn start(head: u64, stop: u64) -> Self {
+    async fn start(idle: u64, stop: u64) -> Self {
         let state = AppState::new(
             Db::from_pool(unreachable_pool().unwrap()),
             Config::for_tests(),
@@ -38,13 +61,15 @@ impl Running {
                     "done"
                 }),
             )
-            .route("/never", get(std::future::pending::<()>));
+            .route("/never", get(std::future::pending::<()>))
+            .route("/large", get(|| async { "x".repeat(LARGE) }))
+            .route("/echo", get(echo).with_state(state.clone()));
         let listener = TcpListener::bind("0.0.0.0:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tell, told) = oneshot::channel();
         let mut server = JoinSet::new();
         let patience = Patience {
-            head: Duration::from_millis(head),
+            idle: Duration::from_millis(idle),
             stop: Duration::from_millis(stop),
         };
         let served = state.clone();
@@ -82,13 +107,17 @@ impl Running {
 }
 
 /// Everything the server sends until it closes the connection.
-async fn read_all(mut stream: TcpStream) -> String {
+async fn read_all_bytes(mut stream: TcpStream) -> Vec<u8> {
     let mut answer = Vec::new();
     match stream.read_to_end(&mut answer).await {
         Ok(_) => {}
         Err(error) => assert_eq!(error.kind(), ErrorKind::ConnectionReset),
     }
-    String::from_utf8(answer).unwrap()
+    answer
+}
+
+async fn read_all(stream: TcpStream) -> String {
+    String::from_utf8(read_all_bytes(stream).await).unwrap()
 }
 
 fn request(path: &str) -> Vec<u8> {
@@ -116,6 +145,69 @@ async fn half_a_head_and_silence_are_closed_and_a_whole_request_is_answered() {
         answer.starts_with("HTTP/1.1 200") && answer.ends_with("done"),
         "{answer}"
     );
+    server.stop().await;
+}
+
+/// HTTP/2 has no limit for a client that says hello and then nothing, so the server does not speak it.
+#[tokio::test]
+async fn http2_is_refused() {
+    let server = Running::start(60_000, 200).await;
+    let stream = server.send(1, HTTP2).await;
+    within(2000, read_all_bytes(stream)).await;
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn an_upgraded_connection_outlives_the_limits() {
+    let server = Running::start(200, 1000).await;
+    let ask = "GET /echo HTTP/1.1\r\nHost: x\r\nConnection: upgrade\r\nUpgrade: echo\r\n\r\n";
+    let mut socket = server.send(1, ask.as_bytes()).await;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(socket.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"));
+    for word in [b"ping", b"pong"] {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        socket.write_all(word).await.unwrap();
+        let mut answer = [0; 4];
+        within(2000, socket.read_exact(&mut answer)).await.unwrap();
+        assert_eq!(&answer, word);
+    }
+    drop(socket);
+    assert!(server.stop().await < Duration::from_millis(900));
+}
+
+/// Somebody asks for something large and does not read it.
+#[tokio::test]
+async fn an_answer_that_nobody_reads_is_given_up() {
+    let server = Running::start(300, 60_000).await;
+    let deaf = server.send(1, &request("/large")).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let read = within(5000, read_all_bytes(deaf)).await.len();
+    assert!(read < LARGE, "all of it was sent");
+    server.stop().await;
+}
+
+/// It takes three times as long as the limit, and never stands still that long.
+#[tokio::test]
+async fn an_answer_that_is_read_slowly_is_sent_to_the_end() {
+    let server = Running::start(500, 60_000).await;
+    let mut slow = server.send(1, &request("/large")).await;
+    let (began, mut read) = (Instant::now(), 0);
+    let mut part = vec![0; 4 * 1024 * 1024];
+    loop {
+        let count = slow.read(&mut part).await.unwrap();
+        if count == 0 {
+            break;
+        }
+        read += count;
+        // 1.6 seconds in all.
+        let due = Duration::from_micros(u64::try_from(read).unwrap() / 40);
+        tokio::time::sleep(due.saturating_sub(began.elapsed())).await;
+    }
+    assert!(read > LARGE, "{read}");
+    assert!(began.elapsed() > Duration::from_millis(1500));
     server.stop().await;
 }
 

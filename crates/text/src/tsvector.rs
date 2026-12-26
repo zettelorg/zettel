@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::ControlFlow;
 
+use super::block::{Block, BlockKind};
 use super::lexeme::{Lexeme, push_quoted, volume};
 use super::literal::text_type;
 use super::token::{Group, groups};
@@ -24,21 +25,6 @@ const MAX_BYTES: usize = (1 << 20) - 1;
 const LEXEME_OVERHEAD: usize = 5;
 /// What each further position costs.
 const POSITION_BYTES: usize = 2;
-
-/// A part of a page body, in reading order. Phrases do not match across blocks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Block<'a> {
-    pub kind: BlockKind,
-    pub text: &'a str,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BlockKind {
-    /// Weight B.
-    Heading,
-    /// Weight D.
-    Text,
-}
 
 /// A page, ready to be stored.
 #[derive(Debug, Clone, PartialEq, Eq)]

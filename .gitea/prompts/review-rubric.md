@@ -30,8 +30,8 @@ You do not invent findings to look productive, and you do not go silent because 
 - Only `crates/db` holds SQL (and `crates/test-support`, for tests). Migrations are
   `migrations/*.sql`, forward-only, and one that has shipped is never edited. Queries use sqlx's runtime
   API with literal statements and bound values; the tests in `crates/db/tests` are what checks them.
-- `crates/doc` is pure. The search analyzer's output is stored in the database, so a change to that
-  output needs a new `ANALYZER_VERSION`.
+- `crates/text`, `crates/find` and `crates/doc` are pure. The output of the text analyzer
+  (`crates/text`) is stored in the database, so a change to that output needs a new `ANALYZER_VERSION`.
 - Wire types are Rust types in `crates/api`. `api/openapi.json` and `web/src/api/generated/` are
   generated from them, never hand-edited. The UI imports them through `web/src/api/types.ts`, and
   talks to the server through `web/src/api/client.ts` only.
@@ -334,7 +334,7 @@ without comment.
 | any added `#[ignore`, `.skip`, `.only`, or an assertion made weaker                                                                                                                                                                                                                                                                   | 1     |
 | `crates/server/**`, `crates/api/**`                                                                                                                                                                                                                                                                                                   | 2, 3  |
 | `crates/db/**`, `migrations/**`                                                                                                                                                                                                                                                                                                       | 4     |
-| `crates/doc/**`                                                                                                                                                                                                                                                                                                                       | 6     |
+| `crates/doc/**`, `crates/text/**`, `crates/find*/**`                                                                                                                                                                                                                                                                                  | 6     |
 | a PR whose title starts `fix`                                                                                                                                                                                                                                                                                                         | 5     |
 | any test file                                                                                                                                                                                                                                                                                                                         | 5     |
 | `web/src/**`                                                                                                                                                                                                                                                                                                                          | 7     |

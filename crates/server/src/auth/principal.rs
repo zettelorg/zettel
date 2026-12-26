@@ -6,7 +6,9 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
-use zettel_db::{InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret};
+use zettel_db::{
+    Channel, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal, SessionSecret,
+};
 
 use super::SessionCookie;
 use crate::AppState;
@@ -58,6 +60,13 @@ async fn session(
     Ok(state.db().principal_by_session(secret, client).await?)
 }
 
+/// Which way a request came. Whoever passes one on inside the server says so in its extensions, which
+/// nobody can fill from outside.
+fn channel(parts: &Parts) -> Channel {
+    let channel = parts.extensions.get::<Channel>().copied();
+    channel.unwrap_or(Channel::Rest)
+}
+
 /// Whoever sent the request, a person or a program.
 pub(super) async fn principal(
     parts: &Parts,
@@ -68,7 +77,10 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => Ok(state.db().principal_by_token(&secret).await?),
+        Presented::Token(secret) => Ok(state
+            .db()
+            .principal_by_token(&secret, channel(parts))
+            .await?),
     }
 }
 
@@ -133,7 +145,11 @@ impl FromRequestParts<AppState> for CurrentSession {
         let person = match presented(&parts.headers, state.session_cookie()) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
-            Presented::Token(secret) => match state.db().principal_by_token(&secret).await? {
+            Presented::Token(secret) => match state
+                .db()
+                .principal_by_token(&secret, channel(parts))
+                .await?
+            {
                 None => None,
                 Some(_program) => {
                     return Err(AppError::refused(

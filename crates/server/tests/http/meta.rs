@@ -49,14 +49,14 @@ async fn info_reports_name_and_version() -> Result<()> {
 async fn unknown_api_route_is_a_typed_json_404_not_the_spa() -> Result<()> {
     let db = TestDb::new().await?;
     let answer = App::new(&db).get("/api/nope").await?;
-    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert_eq!(answer.refused_as()?, (404, ApiErrorCode::UnknownRoute));
     assert_eq!(
         answer.headers.get(header::CONTENT_TYPE),
         Some(&HeaderValue::from_static("application/json"))
     );
     assert_eq!(
         &answer.body[..],
-        br#"{"code":"not_found","message":"no such API route: /api/nope","field":null}"#
+        br#"{"code":"unknown_route","message":"no such API route: /api/nope","field":null}"#
     );
     db.close().await
 }
@@ -68,7 +68,11 @@ async fn the_root_of_the_api_is_no_route_either() -> Result<()> {
     let app = App::new(&db);
     for uri in ["/api", "/api/", "/api/?a=b", "/api/session/"] {
         let answer = app.get(uri).await?;
-        assert_eq!(answer.refused_as()?, (404, ApiErrorCode::NotFound), "{uri}");
+        assert_eq!(
+            answer.refused_as()?,
+            (404, ApiErrorCode::UnknownRoute),
+            "{uri}"
+        );
     }
     let ui = app.get("/apiary").await?;
     assert!(ui.error().is_err(), "{ui:?}");
@@ -104,7 +108,7 @@ async fn a_wrong_method_is_a_typed_405_that_names_the_right_ones() -> Result<()>
         assert_eq!(listed, allowed, "{uri}");
     }
     let unknown = app.call(Method::DELETE, "/api/nope").send().await?;
-    assert_eq!(unknown.refused_as()?, (404, ApiErrorCode::NotFound));
+    assert_eq!(unknown.refused_as()?, (404, ApiErrorCode::UnknownRoute));
     db.close().await
 }
 

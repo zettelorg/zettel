@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use zettel_api::{AccessListId, PageId, SessionId, WorkspaceEvent, WorkspaceId, WorkspaceRole};
+use zettel_api::{
+    AccessListId, ApiTokenId, PageId, SessionId, WorkspaceEvent, WorkspaceId, WorkspaceRole,
+};
 use zettel_db::{
     AccountSignal, Committed, Credential, PageIds, PageSet, Principal, ReadableLists, Scope,
     WorkspaceSignal,
@@ -89,12 +91,8 @@ impl Listener {
                 return Ok(());
             }
             Committed::Account(signals) => {
-                let ends = signals.iter().any(|signal| self.is_ended_by(signal));
-                return if ends {
-                    Err(Goodbye::SignedOut)
-                } else {
-                    Ok(())
-                };
+                let goodbye = signals.iter().find_map(|signal| self.goodbye(signal));
+                return goodbye.map_or(Ok(()), Err);
             }
             Committed::Workspace { id, .. } if *id != self.workspace => return Ok(()),
             Committed::Workspace { signals, .. } => signals,
@@ -120,16 +118,21 @@ impl Listener {
         Ok(())
     }
 
-    fn is_ended_by(&self, signal: &AccountSignal) -> bool {
-        match signal {
-            AccountSignal::SessionEnded(id) => self.session() == Some(*id),
+    /// Why the socket ends with this signal, if it does.
+    fn goodbye(&self, signal: &AccountSignal) -> Option<Goodbye> {
+        let session = self.session();
+        let is_over = match signal {
+            AccountSignal::SessionRenewed { old, .. } => {
+                return (session == Some(*old)).then_some(Goodbye::Renewed);
+            }
+            AccountSignal::SessionEnded(id) => session == Some(*id),
             AccountSignal::UserSessionsEnded { user_id, except } => {
-                let session = self.session();
                 *user_id == self.caller.user_id() && session.is_some() && session != *except
             }
             AccountSignal::TokenEnded(id) => self.has_token(*id),
             AccountSignal::UserDisabled(user) => *user == self.caller.user_id(),
-        }
+        };
+        is_over.then_some(Goodbye::SignedOut)
     }
 
     fn session(&self) -> Option<SessionId> {
@@ -139,7 +142,7 @@ impl Listener {
         }
     }
 
-    fn has_token(&self, token: zettel_api::ApiTokenId) -> bool {
+    fn has_token(&self, token: ApiTokenId) -> bool {
         match self.caller.credential() {
             Credential::Session { .. } => false,
             Credential::Token { id, .. } => *id == token,
@@ -163,6 +166,8 @@ pub(super) fn tell(
         is_uncertain: false,
     };
     let mut others = Others::default();
+    // A program for one space hears of pages and spaces that it can read, and nothing else.
+    let is_confined = after.scope.is_confined();
     let signals = backlog.commits.iter().filter_map(|commit| match &**commit {
         Committed::Workspace { signals, .. } => Some(signals),
         Committed::Account(_) | Committed::Resync => None,
@@ -174,11 +179,12 @@ pub(super) fn tell(
                 others.spaces |= before.reads(*list) || after.reads(*list);
             }
             WorkspaceSignal::MembersChanged => {
-                others.members |= after.scope.require(WorkspaceRole::Member).is_ok();
+                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
+                others.members |= !is_guest && !is_confined;
             }
-            WorkspaceSignal::WorkspaceChanged => others.workspace = true,
+            WorkspaceSignal::WorkspaceChanged => others.workspace |= !is_confined,
             WorkspaceSignal::FavoritesChanged(user) => {
-                others.favorites |= *user == before.scope.user_id();
+                others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
             // `hear` has seen to these.
             WorkspaceSignal::AccessChanged

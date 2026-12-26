@@ -2,9 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use zettel_text::{
-    ANALYZER_VERSION, Block, BlockKind, LastWord, TitleKey, index_page, parse_query, title_key,
-};
+use zettel_text::{ANALYZER_VERSION, LastWord, PageToken, page_tokens, parse_query, title_words};
 
 const TEXTS: &[&str] = &[
     "Running the quarterly REVIEWS, flies and happily organized meetings",
@@ -31,20 +29,36 @@ fn checksum(bytes: impl IntoIterator<Item = u8>) -> u64 {
     })
 }
 
-/// The key of a title, or nothing if it has none.
-fn key_text(title: &str) -> String {
-    title_key(title)
-        .map(TitleKey::into_string)
-        .unwrap_or_default()
+/// The words of a title, and in brackets its compounds in one word.
+fn show_title(title: &str) -> String {
+    let title = title_words(title);
+    let words = title.words.iter().map(|word| word.text().to_owned());
+    let joined = title
+        .joined
+        .iter()
+        .map(|joined| format!("[{}]", joined.text));
+    words.chain(joined).collect::<Vec<_>>().join(" ")
 }
 
-/// The keys of all characters, to notice changes in Unicode data, which also comes with new Rust
+/// What is indexed for a page of this title alone: each position, and what is there.
+fn show_tokens(title: &str) -> String {
+    let tokens = page_tokens(title, [], []);
+    let positions = tokens.chunk_by(|a, b| a.position == b.position);
+    let show = |tokens: &[PageToken]| {
+        let lexemes: Vec<_> = tokens.iter().map(|token| token.lexeme.as_str()).collect();
+        format!("{}:{}", tokens[0].position, lexemes.join(","))
+    };
+    positions.map(show).collect::<Vec<_>>().join(" ")
+}
+
+/// The words of all characters, to notice changes in Unicode data, which also comes with new Rust
 /// versions.
 fn checksum_of_every_character() -> u64 {
     checksum(('\0'..=char::MAX).flat_map(|c| {
         let mut buffer = [0; 4];
-        let key = key_text(c.encode_utf8(&mut buffer));
-        key.into_bytes().into_iter().chain([0])
+        let words = title_words(c.encode_utf8(&mut buffer)).words;
+        let bytes = words.iter().flat_map(|word| word.text().bytes());
+        bytes.chain([0]).collect::<Vec<_>>()
     }))
 }
 
@@ -80,20 +94,11 @@ fn stem_checksums() -> Vec<String> {
         .map(|section| {
             let name = section.lines().next().unwrap_or_default();
             let words = stem_words(section);
-            // Small pages, to stay clear of all limits.
-            let indexed = words.chunks(5_000).flat_map(|words| {
-                let text = words.join(" ");
-                let block = Block {
-                    kind: BlockKind::Text,
-                    text: &text,
-                };
-                let page = index_page("", [block]);
-                page.tsvector.into_string().into_bytes()
-            });
+            let indexed = show_tokens(&words.join(" "));
             format!(
                 "stems [{name}\n  {} words, {:016x}\n",
                 words.len(),
-                checksum(indexed)
+                checksum(indexed.into_bytes())
             )
         })
         .collect()
@@ -102,18 +107,8 @@ fn stem_checksums() -> Vec<String> {
 fn output() -> String {
     let mut out: Vec<String> = TEXTS
         .iter()
-        .map(|text| {
-            let block = |kind| Block { kind, text };
-            let page = index_page(text, [block(BlockKind::Heading), block(BlockKind::Text)]);
-            format!("{text}\n  {}\n  {}\n", key_text(text), page.tsvector)
-        })
+        .map(|text| format!("{text}\n  {}\n  {}\n", show_title(text), show_tokens(text)))
         .collect();
-    let repeated = Block {
-        kind: BlockKind::Text,
-        text: &"again ".repeat(300),
-    };
-    let repeated = index_page("", [repeated]).tsvector;
-    out.push(format!("repetition\n  {repeated}\n"));
     let checksum = checksum_of_every_character();
     out.extend(stem_checksums());
     out.push(format!("every character\n  {checksum:016x}\n"));
@@ -145,7 +140,7 @@ fn indexing_never_panics_not_even_quietly() {
     stem_checksums();
     // The Greek stemmer, which is not used, panics on these.
     for word in ["ισαισα", "ισαισε", "αβραινετε"] {
-        index_page(word, []);
+        page_tokens(word, [], []);
         let _ = parse_query(word, LastWord::Complete);
     }
     std::panic::set_hook(hook);

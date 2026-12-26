@@ -25,7 +25,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
 
 use super::*;
-use crate::auth::{AnyMember, Caller, Scoped};
+use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::events::feed::Listener;
 use crate::events::limited;
 use crate::{AppState, Config};
@@ -53,7 +53,7 @@ struct Hooks {
 async fn watch(
     State(state): State<AppState>,
     Extension(hooks): Extension<Hooks>,
-    Scoped(scope, _): Scoped<AnyMember>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
     Caller(caller): Caller,
     upgrade: WebSocketUpgrade,
 ) -> Response {

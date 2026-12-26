@@ -1,12 +1,14 @@
-//! Pages change hands at random, and three people listen.
+//! Pages change hands at random, and three people listen, and a program that is confined to one space.
 
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
-use zettel_api::{AccessLevel, AccessListId, Grantee};
-use zettel_db::{DbError, Refusal, Scope};
+use zettel_api::{
+    AccessLevel, AccessListId, ApiTokenSecret, Grantee, ParentRef, SpaceId, TokenScope, UserId,
+};
+use zettel_db::{Channel, DbError, Refusal, Scope, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::Tree;
 
 use super::*;
@@ -54,6 +56,7 @@ async fn restricting_a_page_names_it_to_those_who_lose_it_and_to_nobody_else() -
 }
 
 const PAGES: usize = 6;
+/// Whose access changes. A program listens as well.
 const PEOPLE: usize = 3;
 
 /// One change, as somebody could make it.
@@ -88,10 +91,12 @@ struct Page {
     is_live: bool,
 }
 
-struct Reader<'a> {
-    actor: &'a Actor,
+struct Reader {
+    id: UserId,
     scope: Scope,
     client: Client,
+    /// Announced last in every round, and what the reader is told about it.
+    marker: (WorkspaceSignal, WorkspaceEvent),
     /// The pages in their tree, as the UI would show it after what it was told.
     shown: BTreeSet<PageId>,
 }
@@ -99,9 +104,9 @@ struct Reader<'a> {
 struct Play<'a> {
     rig: &'a Rig,
     /// Every page has the list of its space.
-    lists: Vec<(zettel_api::SpaceId, AccessListId)>,
+    lists: Vec<(SpaceId, AccessListId)>,
     pages: Vec<Page>,
-    people: Vec<Reader<'a>>,
+    people: Vec<Reader>,
 }
 
 impl<'a> Play<'a> {
@@ -120,7 +125,7 @@ impl<'a> Play<'a> {
         let mut pages = Vec::new();
         for n in 0..PAGES {
             let space = n % 4;
-            let parent = zettel_api::ParentRef::Space {
+            let parent = ParentRef::Space {
                 space_id: lists[space].0,
             };
             pages.push(Page {
@@ -137,25 +142,55 @@ impl<'a> Play<'a> {
         };
         let a = &rig.world.a;
         for actor in [&a.member, &a.guest, &a.owner] {
-            let client = rig.ready(actor).await?;
-            let scope = play.scope(actor).await?;
+            let secret = SessionSecret::parse(&actor.session_token).context("no secret")?;
+            let secret = SecretHash::of(&secret);
+            let db = rig.state.db();
+            let caller = db.principal_by_session(&secret, Default::default()).await?;
+            let marker = WorkspaceSignal::FavoritesChanged(actor.id);
             play.people.push(Reader {
-                shown: play.readable(&scope).await?,
-                actor,
-                scope,
-                client,
+                id: actor.id,
+                scope: db
+                    .enter(&caller.context("not signed in")?.into(), a.id)
+                    .await?,
+                client: rig.ready(actor).await?,
+                marker: (marker, WorkspaceEvent::FavoritesChanged),
+                shown: BTreeSet::new(),
             });
+        }
+        play.people.push(play.program().await?);
+        for n in 0..play.people.len() {
+            play.people[n].shown = play.readable(&play.people[n].scope).await?;
         }
         Ok(play)
     }
 
-    async fn scope(&self, actor: &Actor) -> Result<Scope> {
-        let secret = zettel_db::SessionSecret::parse(&actor.session_token).context("no secret")?;
-        let secret = zettel_db::SecretHash::of(&secret);
-        let db = self.rig.state.db();
-        let caller = db.principal_by_session(&secret, Default::default()).await?;
-        let caller = caller.context("not signed in")?.into();
-        Ok(db.enter(&caller, self.rig.world.a.id).await?)
+    /// A token of the admin, who can open every space, for the first one.
+    async fn program(&self) -> Result<Reader> {
+        let (rig, a) = (self.rig, &self.rig.world.a);
+        let tree = Tree::new(&rig.test_db, a);
+        let user_id = a.admin.id;
+        for (_, list) in &self.lists {
+            tree.grant(*list, Grantee::User { user_id }, AccessLevel::Full)
+                .await?;
+        }
+        let (space, list) = self.lists[0];
+        let secret = a
+            .space_token(&rig.test_db, &a.admin, TokenScope::Write, space)
+            .await?;
+        let bearer = format!("Bearer {secret}");
+        let mut client = rig.open((header::AUTHORIZATION, &bearer), ROOMY).await?;
+        client.hears(WorkspaceEvent::Ready).await?;
+        let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+        let db = rig.state.db();
+        let caller = db.principal_by_token(&secret, Channel::Rest).await?;
+        let marker = WorkspaceSignal::SpacesChanged(list);
+        Ok(Reader {
+            id: user_id,
+            scope: db.enter(&caller.context("no token")?, a.id).await?,
+            client,
+            marker: (marker, WorkspaceEvent::SpacesChanged),
+            shown: BTreeSet::new(),
+        })
     }
 
     /// What is in somebody's tree now.
@@ -196,7 +231,7 @@ impl<'a> Play<'a> {
             }
             Step::Share(n, person) => {
                 let list = list_of(self.pages[n]).0.to_string();
-                let user = self.people[person].actor.id.0.to_string();
+                let user = self.people[person].id.0.to_string();
                 self.toggle(
                     "DELETE FROM access_grants
                       WHERE workspace_id = $1::uuid AND access_list_id = $2::uuid
@@ -210,7 +245,7 @@ impl<'a> Play<'a> {
             }
             Step::Join(person) => {
                 let group = self.rig.world.a.group.0.to_string();
-                let user = self.people[person].actor.id.0.to_string();
+                let user = self.people[person].id.0.to_string();
                 self.toggle(
                     "DELETE FROM group_members
                       WHERE workspace_id = $1::uuid AND group_id = $2::uuid
@@ -275,8 +310,7 @@ impl<'a> Play<'a> {
         }
         // Everybody hears this last.
         for person in &self.people {
-            let marker = WorkspaceSignal::FavoritesChanged(person.actor.id);
-            self.rig.announce(vec![marker]);
+            self.rig.announce(vec![person.marker.0.clone()]);
         }
         for (n, could_read) in could_read.iter().enumerate() {
             let now = self.readable(&self.people[n].scope).await?;
@@ -286,7 +320,7 @@ impl<'a> Play<'a> {
     }
 }
 
-impl Reader<'_> {
+impl Reader {
     /// Reads up to the marker, and does what the UI does.
     async fn listen(
         &mut self,
@@ -297,8 +331,10 @@ impl Reader<'_> {
             let Heard::Event(event) = self.client.next().await? else {
                 anyhow::bail!("the socket ended");
             };
+            if event == self.marker.1 {
+                break;
+            }
             match event {
-                WorkspaceEvent::FavoritesChanged => break,
                 WorkspaceEvent::PagesChanged { page_ids } => {
                     for page in page_ids {
                         assert!(
@@ -325,12 +361,13 @@ impl Reader<'_> {
                 | WorkspaceEvent::AccessChanged
                 | WorkspaceEvent::Resync => self.shown = now.clone(),
                 WorkspaceEvent::Ready
+                | WorkspaceEvent::FavoritesChanged
                 | WorkspaceEvent::SpacesChanged
                 | WorkspaceEvent::MembersChanged
                 | WorkspaceEvent::WorkspaceChanged => {}
             }
         }
-        assert_eq!(&self.shown, now, "{} shows a wrong tree", self.actor.email);
+        assert_eq!(&self.shown, now, "{:?} shows a wrong tree", self.id);
         Ok(())
     }
 }

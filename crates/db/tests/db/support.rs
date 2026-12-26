@@ -6,7 +6,8 @@ use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId};
 use zettel_db::{
-    ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal, SessionSecret,
+    Channel, ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal,
+    SessionSecret,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, World};
@@ -90,7 +91,7 @@ pub(crate) async fn token_scope(
 ) -> Result<Scope> {
     let secret = fixture.api_token(test_db, actor, scope).await?;
     let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let program = db.principal_by_token(&secret).await?;
+    let program = db.principal_by_token(&secret, Channel::Rest).await?;
     Ok(db
         .enter(&program.context("not a valid token")?, fixture.id)
         .await?)

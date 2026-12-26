@@ -17,6 +17,8 @@ afterEach(() => {
   resetLink.forget();
 });
 const anonymous = () => ({ state: "anonymous" }) as const;
+/** The password is set, for an account that can be signed in to. */
+const done = () => ({ account: "enabled" }) as const;
 
 async function open(path = `/reset#${token}`) {
   const app = renderApp(path);
@@ -35,7 +37,7 @@ describe("choosing a new password", () => {
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": async () => {
         await answer.promise;
-        return null;
+        return done();
       },
     });
     const { user } = await open();
@@ -94,7 +96,7 @@ describe("choosing a new password", () => {
     const api = mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user } = await open();
     await user.type(password(), "short");
@@ -136,7 +138,7 @@ describe("choosing a new password", () => {
     const api = mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user } = await open();
     await user.type(password(), "correct horse battery");
@@ -148,6 +150,29 @@ describe("choosing a new password", () => {
     await user.click(screen.getByRole("link", { name: "Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
     expect(api.calls("GET /api/session")).toHaveLength(2);
+  });
+});
+
+describe("a new password for an account that is disabled", () => {
+  it("says that it is set and who has to enable the account, and offers no sign-in that would fail", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => ({ account: "disabled" }),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Your new password is set",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(
+      screen.getByText(/an admin of this server has to enable it before you can sign in/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign in with the new password/)).not.toBeInTheDocument();
   });
 });
 
@@ -165,7 +190,7 @@ describe("another reset link, pasted into the same tab", () => {
     await user.click(button());
     await screen.findByRole("heading", { level: 1, name: "This reset link no longer works" });
 
-    api.mock({ "POST /api/auth/password-reset": () => null });
+    api.mock({ "POST /api/auth/password-reset": done });
     act(() => router.history.push(`/reset#${other}`));
     expect(await screen.findByLabelText("New password")).toHaveValue("");
     await user.type(password(), "another good passphrase");
@@ -181,7 +206,7 @@ describe("another reset link, pasted into the same tab", () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user, router } = await open();
     await user.type(password(), "correct horse battery");
@@ -204,7 +229,7 @@ describe("a reset link opened while the server does not answer", () => {
     expect(router.state.location.href).toBe("/reset");
     expect(router.history.length).toBe(1);
 
-    api.mock({ "GET /api/session": anonymous, "POST /api/auth/password-reset": () => null });
+    api.mock({ "GET /api/session": anonymous, "POST /api/auth/password-reset": done });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await user.type(await screen.findByLabelText("New password"), "correct horse battery");
     await user.click(button());

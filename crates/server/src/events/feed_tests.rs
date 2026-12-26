@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use zettel_api::{AccessLevel, ApiTokenId, ApiTokenSecret, Grantee, TokenScope, UserId};
-use zettel_db::{ClientInfo, Db, SecretHash, SessionSecret};
+use zettel_db::{Channel, ClientInfo, Db, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
@@ -330,6 +330,72 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
     rig.test_db.close().await
 }
 
+/// It hears of what it can read there, and not that anything else happens.
+#[tokio::test]
+async fn a_program_for_one_space_hears_of_that_space_only() -> Result<()> {
+    let rig = Rig::new().await?;
+    let db = Db::from_pool(rig.test_db.pool().clone());
+    let (a, pages) = (&rig.world.a, &rig.pages);
+    let owner = &a.owner;
+    let secret = a.space_token(&rig.test_db, owner, TokenScope::Read, pages.team.id);
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret.await?)?);
+    let caller = db.principal_by_token(&secret, Channel::Rest).await?;
+    let program = Listener {
+        caller: caller.context("no token")?,
+        workspace: a.id,
+    };
+    let program = access(&db, &program).await?;
+    let person = listener(&db, owner, a.id).await?;
+    let person = access(&db, &person).await?;
+    // The owner reads both spaces.
+    let (inside, outside) = (pages.team.list, pages.empty.list);
+    let page = PageId::generate();
+    let on = |list| {
+        WorkspaceSignal::Pages(PageSet::Changed {
+            before: list,
+            after: list,
+            page_ids: vec![page],
+        })
+    };
+    for (signal, event, is_for_program) in [
+        (on(inside), changed(page), true),
+        (on(outside), changed(page), false),
+        (
+            WorkspaceSignal::SpacesChanged(inside),
+            WorkspaceEvent::SpacesChanged,
+            true,
+        ),
+        (
+            WorkspaceSignal::SpacesChanged(outside),
+            WorkspaceEvent::SpacesChanged,
+            false,
+        ),
+        (
+            WorkspaceSignal::WorkspaceChanged,
+            WorkspaceEvent::WorkspaceChanged,
+            false,
+        ),
+        (
+            WorkspaceSignal::MembersChanged,
+            WorkspaceEvent::MembersChanged,
+            false,
+        ),
+        (
+            WorkspaceSignal::FavoritesChanged(owner.id),
+            WorkspaceEvent::FavoritesChanged,
+            false,
+        ),
+    ] {
+        let backlog = rig.heard(vec![vec![signal.clone()]]);
+        let told = tell(&person, None, &backlog);
+        assert_eq!(told, vec![event.clone()], "{signal:?}");
+        let told = tell(&program, None, &backlog);
+        let expected = is_for_program.then_some(event);
+        assert_eq!(told, Vec::from_iter(expected), "{signal:?} for the program");
+    }
+    rig.test_db.close().await
+}
+
 #[tokio::test]
 async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
     let rig = Rig::new().await?;
@@ -341,7 +407,10 @@ async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
         .api_token(&rig.test_db, member, TokenScope::Read)
         .await?;
     let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
-    let caller = db.principal_by_token(&secret).await?.context("no token")?;
+    let caller = db
+        .principal_by_token(&secret, Channel::Rest)
+        .await?
+        .context("no token")?;
     let Credential::Token { id: token, .. } = *caller.credential() else {
         anyhow::bail!("not a token");
     };
@@ -365,7 +434,9 @@ async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
         signals: vec![signal],
     };
     let account = |signal| Committed::Account(vec![signal]);
+    let renewed = |old, new| AccountSignal::SessionRenewed { old, new };
     let out = Err(Goodbye::SignedOut);
+    let again = Err(Goodbye::Renewed);
     let deleted = Err(Goodbye::WorkspaceDeleted);
     for (committed, for_person, for_program) in [
         (
@@ -376,6 +447,25 @@ async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
         (
             account(AccountSignal::SessionEnded(SessionId::generate())),
             Ok(()),
+            Ok(()),
+        ),
+        (
+            account(renewed(member.session, SessionId::generate())),
+            again,
+            Ok(()),
+        ),
+        (
+            account(renewed(SessionId::generate(), member.session)),
+            Ok(()),
+            Ok(()),
+        ),
+        // What a change of the password announces, to the other sessions and to its own.
+        (
+            Committed::Account(vec![
+                all_but(Some(member.session)),
+                renewed(member.session, SessionId::generate()),
+            ]),
+            again,
             Ok(()),
         ),
         (account(all_but(None)), out, Ok(())),

@@ -14,7 +14,7 @@ use zettel_db::{Db, DbError, InstanceAdmin, PasswordHash, Scope, SecretHash, Ses
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::World;
 
-use super::{code, token_scope, until_waiting};
+use super::{EVERYWHERE, code, token_scope, until_waiting};
 use crate::support::{eventually, handle, run, scope, session, session_hash, world};
 
 const PATIENCE: Duration = Duration::from_secs(4);
@@ -124,6 +124,7 @@ impl Write {
                 let new = NewApiToken {
                     name: TokenName::try_from("Left behind".to_owned())?,
                     scope: TokenScope::Read,
+                    reach: EVERYWHERE,
                     lifetime: TokenLifetime::Year,
                 };
                 let secret = ApiTokenSecret::from_bytes(&[5; 32]);

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::sync::{Semaphore, broadcast, mpsc};
-use tokio::time::{Instant, MissedTickBehavior, interval_at};
+use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use zettel_api::WorkspaceEvent;
 use zettel_db::{Committed, Db, DbError};
 
@@ -22,6 +22,9 @@ use super::goodbye::Goodbye;
 /// How often access may change while it is being loaded, before everything is started anew, and how often
 /// that is done.
 const TRIES: usize = 5;
+
+/// How long an announcement may take after the commit.
+const A_MOMENT: Duration = Duration::from_millis(200);
 
 /// One client's view of its workspace.
 #[derive(Debug)]
@@ -64,7 +67,9 @@ impl Watcher {
                 heard = self.commits.recv() => hear(&self.listener, &mut backlog, heard)?,
                 _ = checks.tick() => {
                     let caller = self.db.revalidate(&self.listener.caller).await;
-                    caller.map_err(failed)?.ok_or(Goodbye::SignedOut)?;
+                    if caller.map_err(failed)?.is_none() {
+                        return Err(self.why_signed_out(&mut backlog).await);
+                    }
                     continue;
                 }
             }
@@ -125,9 +130,22 @@ impl Watcher {
         self.hear_the_rest(backlog)?;
         backlog.is_loading();
         let load = check_in(self.db.clone(), self.listener.clone());
-        let access = self.listening(backlog, load).await??;
+        let access = match self.listening(backlog, load).await? {
+            Err(Goodbye::SignedOut) => return Err(self.why_signed_out(backlog).await),
+            loaded => loaded?,
+        };
         self.hear_the_rest(backlog)?;
         Ok(access)
+    }
+
+    /// A session that is not found has ended, or has another id since the password was changed. The
+    /// announcement says which, and may come a moment later.
+    async fn why_signed_out(&mut self, backlog: &mut Backlog) -> Goodbye {
+        let forever = std::future::pending::<Infallible>();
+        match timeout(A_MOMENT, self.listening(backlog, forever)).await {
+            Ok(Err(goodbye)) => goodbye,
+            Err(_elapsed) => Goodbye::SignedOut,
+        }
     }
 
     async fn listening<T>(

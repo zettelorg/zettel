@@ -24,6 +24,19 @@ pub(super) struct Token {
     pub(super) kind: TokenKind,
 }
 
+impl Token {
+    /// The bytes of the original that `wanted`, the text or a beginning of it, stands for. For a word
+    /// that is always the whole word.
+    pub(super) fn range_of(&self, wanted: &str) -> Range<usize> {
+        match self.kind {
+            TokenKind::Pair(first) if wanted.len() <= first.folded_len => {
+                self.range.start..first.end
+            }
+            TokenKind::Pair(_) | TokenKind::Word | TokenKind::Last => self.range.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TokenKind {
     /// A word of a script that puts spaces between words.

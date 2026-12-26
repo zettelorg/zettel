@@ -21,7 +21,7 @@ use self::feed::Listener;
 use self::socket::Pace;
 use self::watch::Watcher;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Caller, Scoped};
+use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::error::Refusals;
 use crate::{ApiError, AppState};
 
@@ -46,7 +46,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
     get,
     path = "/api/workspaces/{workspace_id}/events",
     tag = "events",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read"))),
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-in-space" = json!(true)),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -57,7 +61,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 )]
 pub(crate) async fn watch_events(
     State(state): State<AppState>,
-    Scoped(scope, _): Scoped<AnyMember>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
     Caller(caller): Caller,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, AppError> {

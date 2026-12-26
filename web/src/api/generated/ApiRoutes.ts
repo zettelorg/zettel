@@ -41,6 +41,7 @@ import type { PageEdit } from "./PageEdit";
 import type { PageId } from "./PageId";
 import type { PageNode } from "./PageNode";
 import type { PageSharing } from "./PageSharing";
+import type { PasswordResetDone } from "./PasswordResetDone";
 import type { PendingConnection } from "./PendingConnection";
 import type { ProviderKey } from "./ProviderKey";
 import type { RecentPage } from "./RecentPage";
@@ -131,7 +132,7 @@ export type ApiRoutes = {
   "POST /api/auth/invites/preview": { path: null; query: null; body: InviteTokenInput; response: InvitePreview };
   "POST /api/auth/login": { path: null; query: null; body: LoginRequest; response: Me };
   "POST /api/auth/logout": { path: null; query: null; body: null; response: null };
-  "POST /api/auth/password-reset": { path: null; query: null; body: ResetPassword; response: null };
+  "POST /api/auth/password-reset": { path: null; query: null; body: ResetPassword; response: PasswordResetDone };
   "POST /api/auth/sso/{provider}/start": { path: { provider: ProviderKey }; query: null; body: StartSso; response: SsoRedirect };
   "POST /api/setup": { path: null; query: null; body: ClaimInstance; response: Me };
   "POST /api/workspaces": { path: null; query: null; body: NewWorkspace; response: WorkspaceSummary };

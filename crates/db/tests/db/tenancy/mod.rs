@@ -17,11 +17,16 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
-use zettel_api::{ApiErrorCode, WorkspaceId};
+use zettel_api::{ApiErrorCode, McpWrites, TokenReach, WorkspaceId};
 use zettel_db::{Committed, DbError, WorkspaceSignal};
 use zettel_test_support::TestDb;
 
 use crate::support::token_scope;
+
+/// The reach of most tokens here.
+pub(crate) const EVERYWHERE: TokenReach = TokenReach::Workspace {
+    mcp: McpWrites::Refused,
+};
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
 const ENABLE: &str = "UPDATE users SET disabled_at = NULL WHERE id = $1";

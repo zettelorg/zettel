@@ -11,7 +11,7 @@ use zettel_text::{
 
 /// A `tsvector`: lexemes with their positions.
 #[derive(Debug)]
-pub(crate) struct Vector(BTreeMap<String, Vec<u16>>);
+pub(crate) struct Vector(pub(crate) BTreeMap<String, Vec<u16>>);
 
 /// A `tsquery`.
 #[derive(Debug)]

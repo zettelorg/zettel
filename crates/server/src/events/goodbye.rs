@@ -16,6 +16,10 @@ pub(super) enum Goodbye {
     Unexpected,
     /// The database could not say what the caller may see, so nothing can be told any more.
     Failed,
+    /// The password was changed in this session, which has another cookie now. Whoever may have it opens
+    /// another socket. This is not `SignedOut`: the browser may not have its new cookie yet, and would
+    /// hear that nobody is signed in.
+    Renewed,
     /// The client reads too slowly, or access changes faster than this socket can follow.
     TooSlow,
     /// The session or the API token has ended, or the account is disabled.
@@ -34,6 +38,7 @@ impl Goodbye {
             Self::ShuttingDown => (1001, "the server stops"),
             Self::Unexpected => (1008, "nothing was expected from you"),
             Self::Failed => (1011, "try again later"),
+            Self::Renewed => (1012, "connect again"),
             Self::TooSlow => (1013, "too much was waiting"),
             Self::SignedOut => (4401, "signed out"),
             Self::Removed => (4403, "no longer a member"),
@@ -52,6 +57,7 @@ impl Goodbye {
             Self::Gone | Self::ShuttingDown => Duration::from_secs(1),
             Self::Unexpected
             | Self::Failed
+            | Self::Renewed
             | Self::TooSlow
             | Self::SignedOut
             | Self::Removed

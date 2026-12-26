@@ -40,12 +40,13 @@ impl Script {
     }
 }
 
-/// The stem of a folded word, or `None` if such words are not stemmed. Words that mix scripts, or
+/// The stem of a folded word, or `None` if such words are not stemmed. Words with one stem are forms
+/// of each other. The stem need not be a word, and can be the word itself. Words that mix scripts, or
 /// letters and digits, are codes and names, and are left alone.
 ///
 /// No panic is known for these stemmers. If one happens all the same, the word counts as having no
 /// stem, for pages and queries alike, so that no text can bring down the caller.
-pub(super) fn stem(word: &str) -> Option<String> {
+pub fn stem(word: &str) -> Option<String> {
     let script = Script::of(word.chars().next()?)?;
     let is_long_enough = word.chars().nth(MIN_CHARS - 1).is_some();
     if !is_long_enough || word.chars().any(|c| Script::of(c) != Some(script)) {

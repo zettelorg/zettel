@@ -19,9 +19,10 @@ const expected = {
   no_account: /no account here yet\. Ask someone in a workspace for an invite link/,
   email_missing:
     /needs an email address, and authentik did not pass one on.*Ask whoever manages authentik/,
-  email_taken: /not connected to authentik\. Sign in with your password first/,
+  email_taken: /not connected to authentik\. Type your password below/,
   account_disabled: /is disabled\. Ask an admin of this server to enable it/,
-  already_linked: /already connected to another account here.*ask an admin of this server/,
+  already_linked:
+    /connected already, to this account or to another one here.*ask an admin of this server/,
   invite_invalid: /invite no longer works.*Ask for a new one/,
   server_trouble: /went wrong on this server.*Try again.*tell an admin of this server/,
 } as const satisfies Record<SsoFailure, RegExp>;
@@ -33,7 +34,7 @@ describe("a sign-in through the provider that failed", () => {
     const notice = screen.getByRole("alert");
     expect(notice).toHaveTextContent(text);
     // One or two sentences, and nothing of the address itself.
-    expect(notice.textContent.length).toBeLessThan(230);
+    expect(notice.textContent.length).toBeLessThan(240);
     expect(notice).not.toHaveTextContent(word);
   });
 

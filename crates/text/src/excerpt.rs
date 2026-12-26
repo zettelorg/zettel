@@ -2,8 +2,8 @@
 
 use std::ops::Range;
 
+use super::block::Block;
 use super::snippet::Edge;
-use super::tsvector::Block;
 
 /// How much of a page is read for a snippet, in bytes. It bounds the cost of a result whatever the
 /// size of its page: 64 KB are about 10,000 words.

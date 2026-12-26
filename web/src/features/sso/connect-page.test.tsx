@@ -9,6 +9,7 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { emptySettings } from "@/test/settings";
 import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
@@ -32,6 +33,8 @@ function waiting(changes: Partial<PendingConnection> = {}): PendingConnection {
 /** Ana is signed in and came back from authentik, unless `handlers` say otherwise. */
 function open(handlers: MockHandlers = {}) {
   const api = mockApi({
+    // A yes or a no leads back to the security page.
+    ...emptySettings,
     "GET /api/session": () => signedIn({ email: "ana@home.example" }),
     [`GET ${CONNECT}`]: () => waiting(),
     ...handlers,
@@ -172,6 +175,8 @@ describe("answering yes", () => {
       "href",
       "/account/security",
     );
+    // The button that had focus is gone. The heading that says what came of it gets it.
+    expect(screen.getByRole("heading", { level: 1, name: "Nothing was connected" })).toHaveFocus();
   });
 
   it("says that the person who asked is no longer signed in, without a dialog that cannot help", async () => {
@@ -234,6 +239,8 @@ describe("with nothing waiting", () => {
       "/account/security",
     );
     expect(screen.queryByRole("button", { name: /Connect/ })).not.toBeInTheDocument();
+    // On arrival focus stays where the browser put it.
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
   it("leads somebody who is not signed in back to the sign-in page", async () => {

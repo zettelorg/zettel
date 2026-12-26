@@ -228,13 +228,13 @@ impl Db {
                 readable_cte!(),
                 "SELECT v.page_id, v.visited_at,
                         least(4294967295, 1000 * ",
-                score_now!("$4"),
+                score_now!("$5"),
                 ")::bigint AS score_milli
                    FROM page_visits v
                    JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
                    JOIN readable r ON r.id = p.access_list_id
                   WHERE v.workspace_id = $1 AND v.user_id = $2 AND p.trashed_at IS NULL
-                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $5"
+                  ORDER BY v.visited_at DESC, v.page_id DESC LIMIT $6"
             ),
             scope,
         )
@@ -268,19 +268,19 @@ impl Db {
                 ", visit AS (
                    INSERT INTO page_visits AS v (workspace_id, user_id, page_id, visited_at, score)
                    SELECT $1, $2, p.id, now(), 1 FROM pages p JOIN readable r ON r.id = p.access_list_id
-                    WHERE p.workspace_id = $1 AND p.id = $4
+                    WHERE p.workspace_id = $1 AND p.id = $5
                    ON CONFLICT (workspace_id, user_id, page_id) DO UPDATE
                      SET visited_at = greatest(v.visited_at, now()),
                          score = CASE WHEN v.visited_at > now() - interval '1 minute' THEN v.score
                                       ELSE ",
-                score_now!("$5"),
+                score_now!("$6"),
                 " + 1 END
                    RETURNING old.page_id IS NULL AS is_new
                  ), dropped AS (
                    DELETE FROM page_visits v
                     USING (SELECT o.page_id, o.visited_at FROM page_visits o
                             WHERE o.workspace_id = $1 AND o.user_id = $2
-                            ORDER BY o.visited_at DESC, o.page_id DESC OFFSET $6 - 1) AS oldest
+                            ORDER BY o.visited_at DESC, o.page_id DESC OFFSET $7 - 1) AS oldest
                     WHERE v.workspace_id = $1 AND v.user_id = $2 AND v.page_id = oldest.page_id
                       AND v.visited_at = oldest.visited_at AND (SELECT is_new FROM visit)
                  )
@@ -306,7 +306,7 @@ async fn other_favorites(tx: &mut WorkspaceTx, page: PageId) -> Result<Vec<Other
                FROM page_favorites f
                JOIN pages p ON p.workspace_id = $1 AND p.id = f.page_id
                LEFT JOIN readable r ON r.id = p.access_list_id
-              WHERE f.workspace_id = $1 AND f.user_id = $2 AND f.page_id <> $4
+              WHERE f.workspace_id = $1 AND f.user_id = $2 AND f.page_id <> $5
               ORDER BY f.position, f.page_id"
         ),
         tx.scope(),

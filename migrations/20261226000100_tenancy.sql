@@ -71,7 +71,7 @@ CREATE TABLE api_tokens (
     name TEXT NOT NULL,
     token_sha256 BYTEA NOT NULL,
     last_four TEXT NOT NULL,
-    scope TEXT NOT NULL CONSTRAINT api_tokens_scope_check CHECK (scope IN ('read', 'write', 'admin')),
+    scope TEXT NOT NULL CONSTRAINT api_tokens_scope_check CHECK (scope IN ('read', 'write', 'full', 'admin')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_used_at TIMESTAMPTZ,
     expires_at TIMESTAMPTZ NOT NULL,

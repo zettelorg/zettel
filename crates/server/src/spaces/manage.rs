@@ -7,7 +7,7 @@ use serde::Deserialize;
 use zettel_api::{NewSpace, Space, SpaceEdit, SpaceId, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, FullMember, Scoped, WorkspaceAdmin};
+use crate::auth::{AnyMember, FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::stub::not_built;
@@ -27,6 +27,7 @@ pub(crate) struct SpacePath {
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -38,7 +39,7 @@ pub(crate) struct SpacePath {
 )]
 pub(crate) async fn list_spaces(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<Space>>, AppError> {
     Err(not_built())
 }
@@ -80,7 +81,7 @@ pub(crate) async fn create_space(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("full")),
     ),
@@ -97,7 +98,7 @@ pub(crate) async fn create_space(
 )]
 pub(crate) async fn change_space(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(SpacePath {
         space_id: _space_id,
     }): PathParams<SpacePath>,
@@ -116,7 +117,7 @@ pub(crate) async fn change_space(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
@@ -132,7 +133,7 @@ pub(crate) async fn change_space(
 )]
 pub(crate) async fn delete_space(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(SpacePath {
         space_id: _space_id,
     }): PathParams<SpacePath>,
