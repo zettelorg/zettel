@@ -1,5 +1,7 @@
 //! What an admin sees of the index, and does with it.
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::Value;
@@ -23,8 +25,11 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
         state.json::<SearchIndexInfo>()
     };
     let before = state().await?;
-    // The trash is not in it.
-    assert_eq!((before.pages, before.pages_in_part), (7, 0));
+    // How many pages there are would tell of private ones.
+    let shown = library.act(admin, Method::GET, STATE, Value::Null).await?;
+    let shown = shown.json::<BTreeMap<String, Value>>()?;
+    let names: Vec<_> = shown.keys().map(String::as_str).collect();
+    assert_eq!(names, ["size_kib", "state", "written_at"]);
     assert_eq!(before.state, IndexState::Ready);
     assert!(before.written_at.is_some());
 
@@ -40,7 +45,6 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
             break;
         }
     }
-    assert_eq!(state().await?.pages, 7);
     let refused = send(
         &library.app,
         library.member(),
@@ -101,10 +105,5 @@ async fn a_page_that_is_too_long_says_so() -> Result<()> {
         ("Shorter", whole),
     ];
     assert_eq!(found, expected);
-    let state = library
-        .act(&library.world.a.admin, Method::GET, STATE, Value::Null)
-        .await?;
-    let state = state.json::<SearchIndexInfo>()?;
-    assert_eq!((state.pages, state.pages_in_part), (7 + 4, 2));
     library.close().await
 }

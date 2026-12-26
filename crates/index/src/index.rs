@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
-use tantivy::{DocId, IndexReader, IndexWriter, ReloadPolicy, TantivyError};
+use tantivy::{IndexReader, IndexWriter, ReloadPolicy, TantivyError};
 use zettel_api::PageId;
 
 use crate::bounds::Coverage;
@@ -16,7 +16,7 @@ use crate::lists::ReadableLists;
 use crate::page::{Page, Version};
 use crate::people::People;
 use crate::readable::{Limits, Views};
-use crate::schema::{Fields, id_term, number};
+use crate::schema::{Fields, id_term};
 use crate::stamp::Stamp;
 use crate::view::ReadableView;
 
@@ -58,8 +58,6 @@ pub struct Writer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub pages: u64,
-    /// How many of these are only indexed in part, see [`Coverage::InPart`].
-    pub in_part: u64,
     pub bytes: u64,
 }
 
@@ -166,15 +164,8 @@ impl Index {
         reading(|| {
             let searcher = self.reader.searcher();
             let bytes = searcher.space_usage()?.total().get_bytes();
-            let mut in_part = 0;
-            for segment in searcher.segment_readers() {
-                let columns = Columns::open(segment)?;
-                let is_in_part = |doc: &DocId| columns.coverage(*doc) == Coverage::InPart;
-                in_part += number(segment.doc_ids_alive().filter(is_in_part).count());
-            }
             Ok(Size {
                 pages: searcher.num_docs(),
-                in_part,
                 bytes,
             })
         })

@@ -177,8 +177,6 @@ async fn info(state: &AppState, scope: &Scope) -> Result<SearchIndexInfo, AppErr
             (Rebuild::Wanted, _) => building(Progress { done: 0, all: 1 }),
             (Rebuild::No, Standing::Whole) => IndexState::Ready,
         },
-        pages: number(size.pages),
-        pages_in_part: number(size.in_part),
         size_kib: number(size.bytes / 1024),
         written_at: written,
     })

@@ -3,17 +3,10 @@ import type { IndexState } from "./IndexState";
 import type { Timestamp } from "./Timestamp";
 
 /**
- * The search index of a workspace.
+ * The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
+ * there are.
  */
-export type SearchIndexInfo = { state: IndexState, 
-/**
- * How many pages are in it.
- */
-pages: number, 
-/**
- * How many of these are so long that only what comes first in them can be found.
- */
-pages_in_part: number, size_kib: number, 
+export type SearchIndexInfo = { state: IndexState, size_kib: number, 
 /**
  * When something was last written to it; `null` if nothing was since the server started.
  */

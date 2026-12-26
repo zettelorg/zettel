@@ -2095,7 +2095,7 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
   "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; `null`, or left out, for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
+      "description": "The `next` of the part before this one. Left out, it is the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
       "maxLength": 66,
       "minLength": 66,
       "type": "string"

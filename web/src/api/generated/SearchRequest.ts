@@ -22,6 +22,6 @@ filters: Array<SearchFilter>,
  */
 sort: SearchSort, 
 /**
- * The `next` of the part before this one; `null`, or left out, for the first part.
+ * The `next` of the part before this one. Left out, it is the first part.
  */
-after: SearchCursor | null, };
+after?: SearchCursor | null, };

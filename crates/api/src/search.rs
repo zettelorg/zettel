@@ -188,8 +188,11 @@ pub struct SearchRequest {
     /// Left out, it is `best`.
     #[serde(default)]
     pub sort: SearchSort,
-    /// The `next` of the part before this one; `null`, or left out, for the first part.
-    #[serde(default)]
+    /// The `next` of the part before this one. Left out, it is the first part.
+    // `null` is read as well, which is what `next` is after the last part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional = nullable)]
     pub after: Option<SearchCursor>,
 }
 
@@ -321,14 +324,11 @@ pub struct SearchResponse {
     pub next: Option<SearchCursor>,
 }
 
-/// The search index of a workspace.
+/// The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
+/// there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchIndexInfo {
     pub state: IndexState,
-    /// How many pages are in it.
-    pub pages: u32,
-    /// How many of these are so long that only what comes first in them can be found.
-    pub pages_in_part: u32,
     pub size_kib: u32,
     /// When something was last written to it; `null` if nothing was since the server started.
     pub written_at: Option<Timestamp>,

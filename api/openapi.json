@@ -5035,20 +5035,8 @@
         "type": "object"
       },
       "SearchIndexInfo": {
-        "description": "The search index of a workspace.",
+        "description": "The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones\nthere are.",
         "properties": {
-          "pages": {
-            "description": "How many pages are in it.",
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "pages_in_part": {
-            "description": "How many of these are so long that only what comes first in them can be found.",
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
           "size_kib": {
             "format": "int32",
             "minimum": 0,
@@ -5071,8 +5059,6 @@
         },
         "required": [
           "state",
-          "pages",
-          "pages_in_part",
           "size_kib"
         ],
         "type": "object"
@@ -5137,15 +5123,8 @@
         "description": "Only the text is needed. A program, or somebody at a shell, seldom has more to say.",
         "properties": {
           "after": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SearchCursor",
-                "description": "The `next` of the part before this one; `null`, or left out, for the first part."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SearchCursor",
+            "description": "The `next` of the part before this one. Left out, it is the first part."
           },
           "filters": {
             "description": "At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.",

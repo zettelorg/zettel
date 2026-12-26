@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Size, Version};
+use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -448,32 +448,4 @@ fn a_page_in_part_says_so() {
     assert_eq!(found("log"), [(1, Coverage::InPart), (2, Coverage::Whole)]);
     assert_eq!(found("zebra"), [(2, Coverage::Whole)]);
     assert_eq!(found("n40000"), [(1, Coverage::InPart)]);
-}
-
-#[test]
-fn an_index_says_how_many_pages_are_in_part() {
-    let folder = tempfile::tempdir().unwrap();
-    let index = Index::create(folder.path()).unwrap();
-    let mut writer = index.writer().unwrap();
-    let numbers: String = (0..210_000).map(|number| format!("n{number} ")).collect();
-    let long = text(&numbers);
-    for (number, body) in [(1, &long[..]), (2, &[]), (3, &long)] {
-        writer.put(&page(number, 1, "Log", body)).unwrap();
-        writer.commit().unwrap();
-    }
-    let sizes = |index: &Index| {
-        let Size { pages, in_part, .. } = index.size().unwrap();
-        (pages, in_part)
-    };
-    assert_eq!(sizes(&index), (3, 2));
-    writer.put(&page(1, 1, "Log", &[])).unwrap();
-    writer.remove(PageId(id(2))).unwrap();
-    writer.commit().unwrap();
-    writer.close().unwrap();
-    assert_eq!(sizes(&index), (2, 1));
-    drop(index);
-    let Opened::Ready(index) = Index::open(folder.path()) else {
-        panic!("it is whole");
-    };
-    assert_eq!(sizes(&index), (2, 1));
 }
