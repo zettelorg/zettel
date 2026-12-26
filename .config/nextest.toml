@@ -50,6 +50,10 @@ setup = "postgres"
 filter = "rdeps(zettel-test-support) - package(zettel-test-support) - (package(zettel-cli) - test(/^real::/))"
 test-group = "postgres"
 
+# For tests that somebody asked to go on for longer (`mise run test:leaks`): nothing is ended for its time.
+[profile.long]
+slow-timeout = "60s"
+
 [profile.ci]
 retries = 0
 fail-fast = false

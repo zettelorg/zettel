@@ -229,6 +229,11 @@ run = "pnpm test"
 description = "All tests: Rust, UI and the ratchets' own unit tests"
 depends = ["test:rust", "test:ui", "ratchet:test"]
 
+[tasks."test:leaks"]
+description = "Random requests by everybody, for longer than CI does: ZETTEL_LEAK_WORLDS=1000 mise run test:leaks. Needs Docker"
+# ZETTEL_LEAK_FIRST is the number of the first world: one that failed is made again by its number.
+run = 'ZETTEL_LEAK_WORLDS="${ZETTEL_LEAK_WORLDS:-200}" cargo nextest run --locked --profile long --no-capture -p zettel-server --test http -E "test(leaks::whatever_happens)"'
+
 # ── Ratchets (see docs/ratchets.md) ───────────────────────────────────────────────────────────
 # Each ratchet only tightens: exception lists live in crates/xtask as frozen numbers, and a
 # number that improved without being lowered ("slack") fails just like a regression.
