@@ -129,6 +129,7 @@ impl Live {
             ReloadReason::Fault(fault) => tracing::warn!(?page, %fault, "a page is read again"),
             ReloadReason::Diverged
             | ReloadReason::Conflict
+            | ReloadReason::Passed
             | ReloadReason::Late
             | ReloadReason::LeftOut(_) => tracing::error!(?page, ?why, "a page is read again"),
         }

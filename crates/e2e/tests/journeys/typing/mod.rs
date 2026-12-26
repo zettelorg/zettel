@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use futures_util::future::try_join_all;
+use tokio::sync::watch;
 use zettel_api::{PageId, PageServerMessage, StorageState};
-use zettel_e2e::{Fault, Settings, Stage, Wire, rounds, until};
+use zettel_e2e::{Fault, Settings, Stage, Wire, free_address, rounds, until};
 use zettel_test_support::page_client::{Address, Gone};
-use zettel_test_support::{Browser, PageClient, TestDb};
+use zettel_test_support::{Browser, OwnPostgres, PageClient, TestDb};
 
 use typist::{Typist, expect_once, read};
 
@@ -167,6 +168,70 @@ async fn people_type_on_while_postgres_is_away_and_all_of_it_is_saved_afterwards
     ensure!(took < Duration::from_secs(12), "saved after {took:?}");
     expect_all(&stage, &mut typists).await?;
     stage.end().await
+}
+
+/// The owner of Postgres has turned off that a commit waits for the disk, as people do to have it faster.
+/// The server asks for it all the same: what it has called saved is there after Postgres was killed.
+///
+/// This needs Docker, also where the other tests have a Postgres without it.
+#[tokio::test]
+async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Result<()> {
+    let postgres = OwnPostgres::start(free_address()?.port()).await?;
+    for rounds in rounds(4)? {
+        let db = postgres.database().await?;
+        for careless in [
+            "ALTER SYSTEM SET synchronous_commit = off",
+            "SELECT pg_reload_conf()",
+        ] {
+            db.run(careless, &[]).await?;
+        }
+        let settings = Settings::new(&db.url())?;
+        let mut stage = Stage::with(db, &settings).await?;
+        for round in rounds {
+            let mut typists = typists(&stage, round)?;
+            let open = come(&mut typists).await?;
+            let killed = watch::Sender::new(false);
+            let typing = typists.iter_mut().zip(open).map(|(typist, mut open)| {
+                let mut killed = killed.subscribe();
+                async move {
+                    while !*killed.borrow_and_update() {
+                        typist.type_one(&mut open).await?;
+                        open.listen(Duration::from_millis(25)).await?;
+                        ensure!(open.gone.is_none(), "{:?}", open.gone);
+                    }
+                    // The last answers from before arrive. After that nothing is called saved.
+                    open.listen(Duration::from_millis(100)).await?;
+                    let unsettled = open.browser.unsettled();
+                    typist.type_one(&mut open).await?;
+                    open.listen(Duration::from_millis(100)).await?;
+                    let now = open.browser.unsettled();
+                    ensure!(now == unsettled + 1, "saved without Postgres");
+                    Ok((typist, open))
+                }
+            });
+            let kill = async {
+                // Another moment each time.
+                tokio::time::sleep(Duration::from_millis(300 + u64::from(round % 8) * 41)).await;
+                postgres.kill().await?;
+                killed.send_replace(true);
+                Ok(())
+            };
+            let (open, ()) = tokio::try_join!(try_join_all(typing), kill)?;
+            postgres.start_again().await?;
+            for (typist, mut open) in open {
+                open.saved().await?;
+                ensure!(open.gone.is_none(), "{:?}", open.gone);
+                typist.leave(open);
+            }
+            // Another server knows only what Postgres has.
+            stage.server.kill().await?;
+            stage.server = stage.server.settings().clone().start().await?;
+            let checked = expect_all(&stage, &mut typists).await;
+            checked.with_context(|| format!("round {round}"))?;
+        }
+        stage.end().await?;
+    }
+    Ok(())
 }
 
 /// Each time somebody types, the answer to the commit is lost: it may be stored, or not.

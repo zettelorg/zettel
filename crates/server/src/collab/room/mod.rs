@@ -100,6 +100,9 @@ pub(super) async fn run(rooms: Arc<Rooms>, handle: Arc<Handle>, letters: mpsc::R
         End::Over(why) => why,
         End::Evicted | End::Broken => CloseReason::Restarting,
     };
+    // First of all: once the room is out of the registry, another one can open, and waits only for the saves
+    // that have begun.
+    live.saved.end();
     // Before the outboxes: a socket whose room is gone asks why.
     drop(leaving);
     drop(live);

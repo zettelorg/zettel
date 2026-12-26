@@ -12,9 +12,9 @@ use zettel_collab::{
 };
 use zettel_db::body::{
     Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Restart, SaveError, Writer,
+    ReadBody, Recovery, Restart, SaveError, Writer,
 };
-use zettel_db::{Db, DbError};
+use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
 
 /// The answer of a store.
@@ -60,6 +60,13 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
         restart: Restart,
         new: NewBody,
     ) -> Stored<'_, Option<Position>>;
+    fn recover_body<'a>(
+        &'a self,
+        scope: &'a Scope,
+        page: PageId,
+        recovery: Recovery,
+        new: NewBody,
+    ) -> Stored<'a, Option<Position>>;
 
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>>;
     fn clean_log(&self) -> Stored<'_, u64>;
@@ -151,6 +158,21 @@ impl BodyStore for WriterDb {
         new: NewBody,
     ) -> Stored<'_, Option<Position>> {
         Box::pin(async move { self.db.start_over(&self.writer, &body, restart, &new).await })
+    }
+
+    fn recover_body<'a>(
+        &'a self,
+        scope: &'a Scope,
+        page: PageId,
+        recovery: Recovery,
+        new: NewBody,
+    ) -> Stored<'a, Option<Position>> {
+        Box::pin(async move {
+            let recovered = self
+                .db
+                .recover_body(&self.writer, scope, page, &recovery, &new);
+            recovered.await
+        })
     }
 
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>> {

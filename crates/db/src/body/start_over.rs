@@ -2,17 +2,20 @@
 
 use sqlx::{Connection as _, FromRow, PgConnection};
 use uuid::Uuid;
+use zettel_api::{AccessLevel, PageId};
 use zettel_collab::{Generation, LogEntry, LogSeq, Position, StartOverReason};
 use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::column::{generation, generation_column, in_time, seq_column};
 use super::json::ContentColumns;
-use super::projection::{date_page, lock_page, store_content};
-use super::{BodyRef, PageContent, Writer, notes};
+use super::projection::{LockedPage, date_page, lock_page, store_content};
+use super::revisions::store_revision;
+use super::{Beginning, BodyRef, NewRevision, PageContent, TextChange, Writer, notes};
 use crate::codec::decode;
 use crate::error::is_corrupted;
-use crate::{Db, DbError, WorkspaceSignal};
+use crate::write::retry;
+use crate::{Db, DbError, Scope, WorkspaceSignal};
 
 /// The first document of a page, or of a new generation, and what is in it.
 #[derive(Debug, Clone)]
@@ -21,16 +24,34 @@ pub struct NewBody {
     pub content: PageContent,
 }
 
-/// Why a page gets a new document, and which state it takes the place of.
+/// Why the room of a page asks for a new document, and which state it takes the place of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Restart {
-    /// The room asks for it. `from` is the last entry.
-    Room {
-        reason: StartOverReason,
-        from: Position,
+pub struct Restart {
+    pub reason: StartOverReason,
+    /// The last entry.
+    pub from: Position,
+}
+
+/// Which document cannot be read any more, and what the page begins again with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovery {
+    pub damaged: Generation,
+    pub with: Beginning,
+    /// The last content that can still be read, see [`Db::last_good`], if there is any. It stays as a version of
+    /// the page, whatever that begins again with: what it was made from may be overwritten now.
+    pub kept: Option<NewRevision>,
+}
+
+/// Which document a new one takes the place of.
+#[derive(Debug)]
+enum Old<'a> {
+    /// The one that ends with this entry.
+    Whole { last: Position },
+    /// One that cannot be read. What is stored of it is kept, its log too.
+    Damaged {
+        generation: Generation,
+        kept: Option<(&'a NewRevision, ContentColumns)>,
     },
-    /// A person recovers a page whose document cannot be read. What is stored of it is kept, its log too.
-    Recovery { damaged: Generation },
 }
 
 /// The document that is stored now, with its row locked.
@@ -44,10 +65,8 @@ struct CurrentRow {
 
 impl Db {
     /// Stores a new document under the next generation, with its projection, and announces it. Returns its
-    /// first position, or `None` if the page is not in the state that `restart` names any more. A room may
-    /// not start over while text waits to be put back.
-    ///
-    /// Such text of a damaged page goes along to the new document, whose room puts it back.
+    /// first position, or `None` if the page is not in the state that `restart` names any more, or text
+    /// waits to be put back on it.
     ///
     /// # Errors
     ///
@@ -59,47 +78,106 @@ impl Db {
         restart: Restart,
         new: &NewBody,
     ) -> Result<Option<Position>, DbError> {
-        in_time(self.start_over_now(writer, body, restart, new)).await
+        in_time(async {
+            let columns = ContentColumns::of(&new.content).await?;
+            let mut tx = self.write_apart(body.workspace).await?;
+            let old = Old::Whole { last: restart.from };
+            let replaced = replace(tx.conn(), (writer, body, old), new, columns).await?;
+            let Some((at, page)) = replaced else {
+                return Ok(None);
+            };
+            tracing::info!(page = %body.page.0, reason = ?restart.reason, "a page starts over");
+            tx.signal(WorkspaceSignal::BodyProjected(body.page));
+            self.commit_and_tell(tx, body, Some(page)).await?;
+            Ok(Some(at))
+        })
+        .await
     }
 
-    async fn start_over_now(
+    /// Gives a page whose document cannot be read a new one, because somebody has decided so. What is stored
+    /// of the old one is kept, its log too, and so is `recovery.kept`. Text that waits to be put back goes along to the new one,
+    /// whose room does that. `None`: the page does not have this damaged document any more.
+    ///
+    /// It is a change like any other of a page: it takes the right to edit, and whoever has to approve what
+    /// this caller does is asked.
+    ///
+    /// # Errors
+    ///
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. Otherwise fails if a query fails, or
+    /// `writer` is not the newest.
+    pub async fn recover_body(
         &self,
         writer: &Writer,
-        body: &BodyRef,
-        restart: Restart,
+        scope: &Scope,
+        page: PageId,
+        recovery: &Recovery,
         new: &NewBody,
     ) -> Result<Option<Position>, DbError> {
-        let columns = ContentColumns::of(&new.content).await?;
-        let mut tx = self.write_apart(body.workspace).await?;
-        writer.hold(tx.conn()).await?;
-        let Some(page) = lock_page(tx.conn(), body).await? else {
-            return Ok(None);
-        };
-        let Some(current) = current(tx.conn(), body).await? else {
-            return Ok(None);
-        };
-        if !current.is(tx.conn(), body, restart).await? {
-            return Ok(None);
-        }
-        let next = current.generation + 1;
-        match restart {
-            Restart::Room { reason, .. } => {
-                tracing::info!(page = %body.page.0, ?reason, "a page starts over");
-            }
-            Restart::Recovery { .. } => {
-                keep_damaged(tx.conn(), body).await?;
-                notes::carry_over(tx.conn(), (body, current.generation, next)).await?;
-            }
-        }
-        let at = replace_document(tx.conn(), (writer, body, next), new).await?;
-        let stored = store_content(tx.conn(), (body, at), &new.content, columns).await?;
-        if let Some(changes) = stored {
-            date_page(tx.conn(), body, at, changes).await?;
-        }
-        tx.signal(WorkspaceSignal::BodyProjected(body.page));
-        self.commit_and_tell(tx, body, Some(page)).await?;
-        Ok(Some(at))
+        in_time(retry(|| async {
+            let columns = ContentColumns::of(&new.content).await?;
+            let kept = match &recovery.kept {
+                Some(kept) => Some((kept, ContentColumns::of(&kept.content).await?)),
+                None => None,
+            };
+            let mut tx = self.write_in(scope).await?;
+            let live = tx.live_page(page, AccessLevel::Edit).await?;
+            let change = TextChange::BeginAgain(recovery.with);
+            tx.tell_text(&live, change).await?;
+            let body = BodyRef {
+                workspace: scope.workspace_id(),
+                page,
+            };
+            let old = Old::Damaged {
+                generation: recovery.damaged,
+                kept,
+            };
+            let replaced = replace(tx.conn(), (writer, &body, old), new, columns).await?;
+            let Some((at, page)) = replaced else {
+                return Ok(None);
+            };
+            tx.signal(WorkspaceSignal::BodyProjected(body.page));
+            tx.signal(page.changed(&body));
+            tx.commit().await?;
+            Ok(Some(at))
+        }))
+        .await
     }
+}
+
+/// `None`: the page is gone, or not in that state any more.
+async fn replace(
+    conn: &mut PgConnection,
+    (writer, body, old): (&Writer, &BodyRef, Old<'_>),
+    new: &NewBody,
+    columns: ContentColumns,
+) -> Result<Option<(Position, LockedPage)>, DbError> {
+    writer.hold(conn).await?;
+    let Some(page) = lock_page(conn, body).await? else {
+        return Ok(None);
+    };
+    let Some(current) = current(conn, body).await? else {
+        return Ok(None);
+    };
+    if !current.is(conn, body, &old).await? {
+        return Ok(None);
+    }
+    let next = current.generation + 1;
+    match old {
+        Old::Whole { .. } => {}
+        Old::Damaged { kept, .. } => {
+            if let Some((revision, columns)) = kept {
+                store_revision(conn, body, revision, columns).await?;
+            }
+            keep_damaged(conn, body).await?;
+            notes::carry_over(conn, (body, current.generation, next)).await?;
+        }
+    }
+    let at = replace_document(conn, (writer, body, next), new).await?;
+    let stored = store_content(conn, (body, at), &new.content, columns).await?;
+    if let Some(changes) = stored {
+        date_page(conn, body, at, changes).await?;
+    }
+    Ok(Some((at, page)))
 }
 
 /// Waits for a save that is being stored.
@@ -118,13 +196,13 @@ impl CurrentRow {
         &self,
         conn: &mut PgConnection,
         body: &BodyRef,
-        restart: Restart,
+        old: &Old<'_>,
     ) -> Result<bool, DbError> {
-        let from = match restart {
-            Restart::Recovery { damaged } => {
-                return Ok(self.is_damaged && self.generation == generation_column(damaged)?);
+        let from = match old {
+            Old::Damaged { generation, .. } => {
+                return Ok(self.is_damaged && self.generation == generation_column(*generation)?);
             }
-            Restart::Room { from, .. } => from,
+            Old::Whole { last } => *last,
         };
         if self.is_damaged || self.generation != generation_column(from.generation)? {
             return Ok(false);

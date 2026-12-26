@@ -53,7 +53,6 @@ use crate::{
 pub(crate) use apart::ApartTx;
 pub(crate) use attempts::retry;
 pub use commit::WRITE_LIMIT;
-pub(crate) use commit::is_open;
 use commit::{Open, Row};
 
 /// A write to accounts and sessions, outside any workspace.
