@@ -9,7 +9,7 @@ import {
 import { render } from "@testing-library/react";
 import { Suspense, type ReactNode } from "react";
 
-import type { AccessEntry, Invite, PageSharing } from "@/api/types";
+import type { AccessEntry, AccessLevel, Invite, PageSharing } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
 import { aWorkspace, signedIn } from "@/test/people";
@@ -34,25 +34,39 @@ export {
 export const W = "/api/workspaces/{workspace_id}";
 export const P = `${W}/pages/{page_id}`;
 
+/** The changes to a line. `direct` is only the level: nobody keeps anything without it, but the reader. */
+interface LineChanges extends Partial<Omit<AccessEntry, "direct">> {
+  direct?: AccessLevel | null;
+}
+
 export function anEntry(
   grantee: AccessEntry["grantee"],
   name: string,
-  changes: Partial<AccessEntry> = {},
+  { direct = "edit", ...changes }: LineChanges = {},
 ): AccessEntry {
   return {
     grantee,
     name,
     level: "edit",
-    source: { from: "this_page" },
-    direct: "edit",
+    source: { from: "here" },
+    is_capped: false,
+    direct: direct === null ? null : { level: direct, without: null, mine_without: "full" },
     ...changes,
   };
+}
+
+/** Who can open the page. The reader has full access by name, unless it says otherwise. */
+export type SharedWith = Omit<PageSharing, "mine"> & Partial<Pick<PageSharing, "mine">>;
+
+/** What the server answers: the same, with what the reader can do. */
+export function answered(sharing: SharedWith): PageSharing {
+  return { mine: { level: "full", source: { from: "here" } }, ...sharing };
 }
 
 const fromGeneral = { from: "space", space_id: general, name: "General" } as const;
 
 /** A page that only inherits: everyone edits through the space, Ana has full access there. */
-export const inherited: PageSharing = {
+export const inherited = answered({
   mode: "inherited",
   entries: [
     anEntry({ kind: "everyone" }, "Family", { source: fromGeneral, direct: null }),
@@ -62,10 +76,10 @@ export const inherited: PageSharing = {
       direct: null,
     }),
   ],
-};
+});
 
 /** A page with a list of its own: Ana, Ben, the guest Gus and the group Design. */
-export const restricted: PageSharing = {
+export const restricted = answered({
   mode: "restricted",
   entries: [
     anEntry({ kind: "user", user_id: ana }, "Ana", { level: "full", direct: "full" }),
@@ -73,7 +87,7 @@ export const restricted: PageSharing = {
     anEntry({ kind: "user", user_id: gus }, "Gus", { level: "view", direct: "view" }),
     anEntry({ kind: "group", group_id: design }, "Design", { level: "view", direct: "view" }),
   ],
-};
+});
 
 export function aGuestInvite(changes: Partial<Invite> = {}): Invite {
   return {
@@ -91,13 +105,13 @@ export function aGuestInvite(changes: Partial<Invite> = {}): Invite {
  * Plays the server for the share dialog of "Plan", with Ana signed in as `role`. `sharing` is what
  * the page answers with until `change` replaces it, as the server does after a change.
  */
-export function serveSharing(sharing: PageSharing, more: MockHandlers = {}, page = aPage()) {
+export function serveSharing(sharing: SharedWith, more: MockHandlers = {}, page = aPage()) {
   let now = sharing;
   const sockets = mockSockets();
   const api = mockApi({
     "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "owner" })] }),
     [`GET ${P}`]: () => page,
-    [`GET ${P}/access`]: () => now,
+    [`GET ${P}/access`]: () => answered(now),
     [`GET ${P}/guest-invites`]: () => [],
     [`GET ${W}/members`]: () => family,
     [`GET ${W}/groups`]: () => groups,
@@ -106,7 +120,7 @@ export function serveSharing(sharing: PageSharing, more: MockHandlers = {}, page
   return {
     api,
     sockets,
-    change: (next: PageSharing) => {
+    change: (next: SharedWith) => {
       now = next;
     },
   };

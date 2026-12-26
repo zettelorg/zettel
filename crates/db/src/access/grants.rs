@@ -130,14 +130,6 @@ pub(super) async fn check_grantee(tx: &mut WorkspaceTx, wish: SetGrant) -> Resul
     }
 }
 
-/// The list that a page adds to, or that it has without one of its own. `None` for one that stands alone.
-pub(super) fn list_above(list: PageList) -> Option<AccessListId> {
-    match list {
-        PageList::Inherited(above) | PageList::Extended { parent: above, .. } => Some(above),
-        PageList::Restricted(_) => None,
-    }
-}
-
 /// Gives a page another kind of list, and announces the pages that get another list with it.
 pub(super) async fn change_mode(
     tx: &mut WorkspaceTx,
@@ -290,7 +282,7 @@ impl Db {
         check_grantee(&mut tx, wish).await?;
         match wish.change {
             GrantChange::Set { level } => {
-                if let Some(above) = list_above(page.list())
+                if let Some(above) = page.list().above()
                     && level_on(&mut tx, above, wish.grantee).await? > Some(level)
                 {
                     return Err(WIDER_ABOVE.into());
