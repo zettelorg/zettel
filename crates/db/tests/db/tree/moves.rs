@@ -472,13 +472,18 @@ async fn an_invite_goes_with_the_full_access_of_its_creator() -> Result<()> {
     tree.grant(pages.team.list, admin, FULL).await?;
     let (by_admin, _) = tree.invite(pages.child, VIEW, &stage.world.a.admin).await?;
     let (by_owner, _) = tree.invite(pages.child, VIEW, owner).await?;
+    // Also to a page further down, and not to one that stays where it is.
+    let deeper = tree.page(below(pages.child), "Deeper").await?;
+    let (_, _) = tree.invite(deeper, VIEW, &stage.world.both).await?;
+    let (stays, _) = tree.invite(pages.root, VIEW, &stage.world.a.admin).await?;
     let to = last_in(pages.empty.top(), ACCEPT);
     stage.db.move_page(&stage.owner, pages.child, &to).await?;
-    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM invites WHERE page_id = $1")
-        .bind(pages.child.0)
+    let left = "SELECT id FROM invites WHERE page_id IS NOT NULL AND page_id <> $1 ORDER BY id";
+    let left: Vec<Uuid> = sqlx::query_scalar(left)
+        .bind(pages.restricted.0)
         .fetch_all(stage.test_db.pool())
         .await?;
-    assert_eq!(left, [by_owner.0]);
+    assert_eq!(left, [by_owner.0, stays.0]);
     assert_ne!(by_admin, by_owner);
     stage.close().await
 }

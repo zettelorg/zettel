@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 use zettel_api::{AccessListId, PageId};
 
+use super::relabel::Relisted;
 use crate::write::WorkspaceTx;
 use crate::{PageSet, WorkspaceSignal};
 
@@ -57,9 +58,25 @@ pub(super) fn announce_changed(
     tx: &mut WorkspaceTx,
     pages: impl IntoIterator<Item = (PageId, AccessListId)>,
 ) {
-    announce(tx, pages, |list, page_ids| PageSet::Changed {
+    let same = pages.into_iter().map(|(id, list)| Relisted {
+        id,
         before: list,
         after: list,
-        page_ids,
     });
+    announce_relisted(tx, same);
+}
+
+/// For pages to read again, whether or not they have another list now.
+pub(super) fn announce_relisted(tx: &mut WorkspaceTx, pages: impl IntoIterator<Item = Relisted>) {
+    let mut by_lists: BTreeMap<_, Vec<PageId>> = BTreeMap::new();
+    for Relisted { id, before, after } in pages {
+        by_lists.entry((before, after)).or_default().push(id);
+    }
+    for ((before, after), page_ids) in by_lists {
+        tx.signal(WorkspaceSignal::Pages(PageSet::Changed {
+            before,
+            after,
+            page_ids,
+        }));
+    }
 }
