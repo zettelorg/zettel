@@ -49,13 +49,10 @@ Open http://localhost:5173, not the address of the API: `dev:server` sets `ZETTE
 Skipped `mise install`? With `mise activate` in your shell, entering the repo installs the git
 hooks anyway. Without it (shims only), run `mise x -- lefthook install` once.
 
-Before you push, run the same gates CI runs, and after a change to the UI the two that are not in that
-list yet:
+Before you push, run the same gates CI runs:
 
 ```sh
 mise run ci
-mise run check:bundle
-mise run test:e2e
 ```
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and

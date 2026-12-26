@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
-use crate::openapi::{describe, describe_layers};
+use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, audience, events, http, identity, mcp, meta, pages,
     personal, sharing, spa, spaces, sso, tenancy,
@@ -49,6 +49,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(activity::routes())
         .split_for_parts();
     describe_layers(&mut document);
+    describe_single_lines(&mut document);
     (routes, document)
 }
 

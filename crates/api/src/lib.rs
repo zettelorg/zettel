@@ -121,8 +121,8 @@ pub use sso::{
 };
 pub use text::{
     DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, PageTitle, PasswordInput,
-    Position, ProviderKey, ProviderName, ReturnPath, SpaceName, TakeoverReason, TextError,
-    TokenName, WorkspaceName, WorkspaceSlug,
+    Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE, SINGLE_LINE_PATTERN, SpaceName,
+    TakeoverReason, TextError, TokenName, WorkspaceName, WorkspaceSlug,
 };
 pub use time::{Day, Timestamp};
 pub use token::{

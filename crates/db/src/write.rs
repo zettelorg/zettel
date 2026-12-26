@@ -25,6 +25,8 @@
 //! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
 //! `reset_password` and `delete_workspace` need it.
 
+mod attempts;
+
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -45,6 +47,9 @@ use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
 };
+
+use attempts::began;
+pub(crate) use attempts::retry;
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
 const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(12);
@@ -516,7 +521,7 @@ impl Db {
     /// A transaction outside any workspace.
     pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
         Ok(WriteTx {
-            open: self.open(None, Instant::now()).await?,
+            open: self.open(None, began()).await?,
             signals: Vec::new(),
         })
     }
@@ -526,7 +531,7 @@ impl Db {
         &self,
         workspace: WorkspaceId,
     ) -> Result<LockedTx, DbError> {
-        let began = Instant::now();
+        let began = began();
         // Before a connection is taken: see `queue.rs`.
         let turn = self.queue.turn(workspace).await?;
         let mut open = self.open(Some(turn), began).await?;
@@ -560,23 +565,6 @@ impl Db {
             told: Told::default(),
         })
     }
-}
-
-/// Runs `attempt`, a whole transaction, again when Postgres undid it to resolve a deadlock.
-pub(crate) async fn retry<T, F, Fut>(mut attempt: F) -> Result<T, DbError>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, DbError>>,
-{
-    for _ in 0..2 {
-        match attempt().await {
-            Err(error) if error.is_retryable() => {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            outcome => return outcome,
-        }
-    }
-    attempt().await
 }
 
 #[cfg(test)]

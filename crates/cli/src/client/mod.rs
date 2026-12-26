@@ -121,16 +121,17 @@ impl<'a> Client<'a> {
         body: &B,
     ) -> Result<A, ClientError> {
         let (answer, _) = self.send_for_headers(call, path, body).await?;
-        Ok(answer)
+        answer
     }
 
-    /// The same with the headers of the answer, for what is only in a cookie.
+    /// The same with the headers of the answer, for what is only in a cookie. That is there and has to be
+    /// looked after even if nobody understands the answer itself.
     pub(crate) async fn send_for_headers<B: Serialize, A: DeserializeOwned>(
         &self,
         call: &Call<B, A>,
         path: &Places<'_>,
         body: &B,
-    ) -> Result<(A, HeaderMap), ClientError> {
+    ) -> Result<(Result<A, ClientError>, HeaderMap), ClientError> {
         let id = call.id;
         let not_understood = |error: serde_json::Error| ClientError::NotUnderstood {
             id,
@@ -143,7 +144,7 @@ impl<'a> Client<'a> {
         };
         let (answer, headers) = self.call(operation, path, &[], body).await?;
         let answer = serde_json::from_str(answer.as_deref().unwrap_or("null"));
-        Ok((answer.map_err(not_understood)?, headers))
+        Ok((answer.map_err(not_understood), headers))
     }
 
     /// Sends one request, again if that can help, and judges the answer. Everything goes through here.

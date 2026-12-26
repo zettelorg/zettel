@@ -14,7 +14,7 @@ import {
   takeUnmockedCalls,
 } from "./api-mock";
 import { installDom, resetDom } from "./dom";
-import { clearTimers, pause, runEndings, watchTimers } from "./rest";
+import { clearTimers, pause, restTimers, runEndings, watchTimers } from "./rest";
 import { mockSockets } from "./socket-mock";
 
 installDom();
@@ -28,6 +28,7 @@ installServer();
 watchTimers();
 
 beforeEach(() => {
+  restTimers(false);
   startServer();
   // Every screen of a workspace listens on its socket. No test reaches a real server: the socket
   // stays silent, unless the test plays the server with `mockSockets()` of its own.
@@ -63,6 +64,7 @@ afterEach(async () => {
   await runEndings();
   await runErasers().catch(() => undefined);
   await comeToRest();
+  restTimers(true);
   clearTimers();
   resetDom();
   // Both live outside React, so they would still be open in the next test.

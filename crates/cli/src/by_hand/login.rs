@@ -104,6 +104,7 @@ async fn with_token(
             profile.name
         )));
     }
+    let is_overruled = files::variable("ZTL_TOKEN")?.is_some();
     let token = hidden(matches, TOKEN_FILE, "API token")?;
     let token = credentials::checked(&token, "the API token")?;
     let credential = Credential::Token(token.clone());
@@ -122,11 +123,16 @@ async fn with_token(
     if profile.workspace.is_none() {
         profile.workspace = Some(current.workspace.id.0.to_string());
     }
+    // So that no profile is made for a token that cannot be kept.
+    drop(lock::to_write(&credentials::token_path()?)?);
+    let settings = profile::lock_for(&profile)?;
+    profile::keep(settings.as_ref(), &profile)?;
+    // Both files are in one folder, which has one lock.
+    drop(settings);
     let lock = lock::to_write(&credentials::token_path()?)?;
-    profile::keep(Some(&lock), &profile)?;
     credentials::keep_token(&lock, &profile, &token)?;
     drop(lock);
-    if files::variable("ZTL_TOKEN")?.is_some() {
+    if is_overruled {
         note("ZTL_TOKEN is set and comes before the token that was kept now.");
     }
     match form {
@@ -195,24 +201,26 @@ async fn with_password(
         id: START_SESSION.id,
         why: "it sets no session".to_owned(),
     })?;
-    let chosen = choose(&profile, &me, workspace.as_deref());
-    let kept = chosen.and_then(|chosen| {
-        profile.workspace = chosen;
+    let kept = me.map_err(Problem::from).and_then(|me| {
+        profile.workspace = choose(&profile, &me, workspace.as_deref())?;
         profile::keep(settings.as_ref(), &profile)?;
-        credentials::keep_session(&place, &profile, &session)
+        credentials::keep_session(&place, &profile, &session)?;
+        Ok(me)
     });
     drop((settings, place));
-    if let Err(problem) = kept {
-        // Half a sign-in is none: nobody could use it, so nobody should be able to. And the one before is
-        // over.
-        if let Some(before) = before {
-            credentials::forget_session(&profile, &before)?;
+    let me = match kept {
+        Ok(me) => me,
+        Err(problem) => {
+            // Half a sign-in is none: nobody could use it, so nobody should be able to. That comes first:
+            // whatever keeps the session from being kept may also keep the file from being removed.
+            if end(catalog, &profile, session).await.is_err() {
+                note(STILL_OPEN);
+            }
+            // The one before is over, so its secret is worth nothing, here or gone.
+            let _ = before.map(|before| credentials::forget_session(&profile, &before));
+            return Err(problem);
         }
-        if end(catalog, &profile, session).await.is_err() {
-            note(STILL_OPEN);
-        }
-        return Err(problem);
-    }
+    };
     match form {
         Form::Json => form.answer(&to_json(&me)?)?,
         Form::Text => said(&profile, signed_in(&me))?,
@@ -353,11 +361,9 @@ fn forget(
             note("The session has ended on the server. Its secret, which is worth nothing now, is still here.");
         }),
         Err(problem) if matches.get_flag(FORGET) => {
+            note(&format!("{}. {STILL_OPEN}", report::line(&problem, None)));
             credentials::forget_session(profile, session)?;
-            note(&format!(
-                "{}. The session is forgotten here all the same. {STILL_OPEN}",
-                report::line(&problem, None)
-            ));
+            note("The session is forgotten here all the same.");
             Ok(())
         }
         Err(problem) => {

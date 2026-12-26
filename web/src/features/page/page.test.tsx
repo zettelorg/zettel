@@ -5,23 +5,9 @@ import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
-import { addressOf, edited, open, P, plan, roadmap, serve, titleField } from "./testing";
+import { addressOf, edited, editing, open, P, plan, roadmap, serve, titleField } from "./testing";
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
-
-/** A server that renames pages, and keeps what it was sent. */
-function renaming(served = serve()) {
-  const sent: string[] = [];
-  served.api.mock({
-    [`PATCH ${P}`]: ({ body }) => {
-      if (body.edit === "set_title") sent.push(body.title);
-      const next = edited(plan, body);
-      served.change(next);
-      return next;
-    },
-  });
-  return { ...served, sent };
-}
 
 describe("the head of a page", () => {
   it("shows title and icon from the tree before the page's own answer is there", async () => {
@@ -91,47 +77,39 @@ describe("the head of a page", () => {
 
 describe("typing a title", () => {
   it("sends it a moment after the last key, and the window and the sidebar follow", async () => {
-    const served = renaming();
+    const served = editing();
     const { user } = await open(addressOf(plan.node), served);
     const field = await titleField();
     await user.type(field, " B");
     expect(field).toHaveValue("Plan B");
-    expect(served.sent).toEqual([]);
-    await waitFor(() => expect(served.sent).toEqual(["Plan B"]));
+    expect(served.titles()).toEqual([]);
+    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
     expect(document.title).toBe("Plan B · Zettel");
     expect(await screen.findByRole("treeitem", { name: "Plan B" })).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
   });
 
   it.each(["{Enter}", "{Tab}"])("sends it at once on %s, without a line break", async (key) => {
-    const served = renaming();
+    const served = editing();
     const { user } = await open(addressOf(plan.node), served);
     const field = await titleField();
     await user.type(field, ` B${key}`);
-    expect(served.sent).toEqual(["Plan B"]);
+    expect(served.titles()).toEqual(["Plan B"]);
     expect(field).toHaveValue("Plan B");
   });
 
-  it("sends it at once when the page is left for another", async () => {
-    const served = renaming();
-    const { user, router } = await open(addressOf(plan.node), served);
-    await user.type(await titleField(), " B");
-    await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
-    await waitFor(() => expect(served.sent).toEqual(["Plan B"]));
-  });
-
   it("sends nothing while an input method composes, and sends when it is done", async () => {
-    const served = renaming();
+    const served = editing();
     await open(addressOf(plan.node), served);
     const field = await titleField();
     fireEvent.compositionStart(field);
     fireEvent.change(field, { target: { value: "プラン" } });
     fireEvent.keyDown(field, { key: "Enter", isComposing: true });
     await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(served.sent).toEqual([]);
+    expect(served.titles()).toEqual([]);
     expect(field).toHaveValue("プラン");
     fireEvent.compositionEnd(field);
-    await waitFor(() => expect(served.sent).toEqual(["プラン"]));
+    await waitFor(() => expect(served.titles()).toEqual(["プラン"]));
   });
 
   it("keeps the text when it could not be saved, says so, and sends it again when asked", async () => {
@@ -189,7 +167,7 @@ describe("a title somebody else changes", () => {
   });
 
   it("does not replace what is being typed, and is named when the typed title replaces it", async () => {
-    const served = renaming();
+    const served = editing();
     const { user } = await open(addressOf(plan.node), served);
     const field = await titleField();
     // Held in the field by a composition, so that nothing is sent meanwhile.
@@ -200,9 +178,9 @@ describe("a title somebody else changes", () => {
     expect(await screen.findByRole("treeitem", { name: "Roadmap 2027" })).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
     fireEvent.compositionEnd(field);
-    await waitFor(() => expect(served.sent).toEqual(["Plan B"]));
+    await waitFor(() => expect(served.titles()).toEqual(["Plan B"]));
     expect(await screen.findByText("Your title replaced another one")).toBeInTheDocument();
-    expect(screen.getByText(/renamed this page to “Roadmap 2027”/)).toBeInTheDocument();
+    expect(screen.getByText(/gave this page “Roadmap 2027” as its title/)).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
   });
 });

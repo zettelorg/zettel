@@ -22,6 +22,19 @@ const step = "flex min-w-0 items-center gap-0.5";
 /** As tall as a button, so that a finger hits it where the pointer is one. */
 const name = "flex h-control max-w-44 min-w-0 items-center rounded-sm px-1.5";
 
+/**
+ * A name that is cut off at its end when there is no room for all of it. Which end that is
+ * depends on the way its script runs, so the direction is set here, where the cutting is done:
+ * set further out, a right-to-left title would lose its beginning.
+ */
+function Name({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <span dir="auto" className={`min-w-0 truncate ${className}`}>
+      {text}
+    </span>
+  );
+}
+
 function Divider() {
   return (
     <span aria-hidden="true" className="text-ink-faint">
@@ -35,7 +48,7 @@ function Step({ crumb, slug }: { crumb: Crumb; slug: string }) {
     <li className={step}>
       {crumb.page === null ? (
         <span className={name}>
-          <bdi className="truncate">{crumb.name}</bdi>
+          <Name text={crumb.name} />
         </span>
       ) : (
         <Link
@@ -43,7 +56,7 @@ function Step({ crumb, slug }: { crumb: Crumb; slug: string }) {
           params={{ slug, pageRef: pageRef(crumb.page) }}
           className={`${name} hover:bg-hover hover:text-ink`}
         >
-          <bdi className="truncate">{crumb.name}</bdi>
+          <Name text={crumb.name} />
         </Link>
       )}
       <Divider />
@@ -106,11 +119,8 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
           <Step key={crumb.key} crumb={crumb} slug={slug} />
         ))}
         {/* The page itself gives way last: what is above it is cut short first. */}
-        <li
-          aria-current="page"
-          className="max-w-[60%] min-w-12 shrink-0 truncate px-1.5 font-medium text-ink"
-        >
-          <bdi>{shownName(node.title)}</bdi>
+        <li aria-current="page" className="flex max-w-[60%] min-w-12 shrink-0 px-1.5">
+          <Name text={shownName(node.title)} className="font-medium text-ink" />
         </li>
       </ol>
     </nav>
