@@ -72,13 +72,19 @@ export function othersLine(others: number): string | null {
   return `${what} not saved: text that was moved, deleted or formatted.`;
 }
 
-type Outcome = "none" | "copied" | "selected";
+type Outcome = "none" | "copied" | "selected" | "marked";
 
 const outcomeText: Record<Outcome, string> = {
   none: "",
   copied: "Copied",
   selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
+  // A phone has no such keys. Its own menu over marked text has "Copy".
+  marked: "The text is marked. Hold a finger on it, and choose Copy.",
 };
+
+/** What to say when the browser gives a page no clipboard, as it does without HTTPS. */
+const refused = (): Outcome =>
+  window.matchMedia("(pointer: coarse)").matches ? "marked" : "selected";
 
 /** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
 async function copy(value: string): Promise<boolean> {
@@ -102,7 +108,7 @@ function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
     const copied = await copy(unsent.text);
     // Where the button cannot copy, the text is selected for the keys that can.
     if (!copied) box.current?.select();
-    setOutcome(copied ? "copied" : "selected");
+    setOutcome(copied ? "copied" : refused());
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -152,7 +158,8 @@ function Offer({ offer }: { offer: CopyOffer }) {
         </div>
         <IconButton
           icon={X}
-          label="Close, and drop this text"
+          // Only text whose document is gone goes with the offer. The other is still on its page.
+          label={offer.kept ? "Close, and drop this text" : "Close"}
           size="sm"
           onClick={() => board.closeOffer(offer.id)}
         />
@@ -177,38 +184,78 @@ export function waitingFor({
   if (elsewhere.uploads > 0) {
     lines.push(`In another tab, ${files(elsewhere.uploads)} still on the way to the server.`);
   }
+  if (elsewhere.silent > 0) {
+    lines.push("Another tab has changes that are not saved yet, and it does not answer.");
+  }
   return lines;
 }
 
+interface Asking {
+  title: string;
+  description: string;
+  stay: string;
+  go: string;
+}
+
+/** The words of the question, by what the person is about to do and whether waiting can help. */
+export function askingWords({ way, waits }: Pick<Leaving, "way" | "waits">): Asking {
+  if (way === "sign_in") {
+    return {
+      title: "Changes of somebody else are not saved",
+      description:
+        "They were made in this browser before you signed in. If you go on, they are gone from it.",
+      stay: "Not now",
+      go: "Sign in, and drop them",
+    };
+  }
+  const buttons = { stay: "Stay signed in", go: "Sign out now" };
+  if (waits) {
+    return {
+      ...buttons,
+      title: "Not everything is saved yet",
+      description:
+        "You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser.",
+    };
+  }
+  return {
+    ...buttons,
+    title: "This is not saved",
+    description:
+      "It cannot be saved any more, and after signing out it is gone from this browser. Copy what you need first.",
+  };
+}
+
 /**
- * The wait before the pages are closed, as when signing out, while something is not saved here or in
- * another tab. It ends by itself when everything is. Until then the person can go all the same, or stay.
+ * The question before what is unsaved goes from the browser, here or in another tab. While something
+ * may still be saved it is a wait that ends by itself. The person can go all the same, or stay.
  */
 function LeavingDialog({ leaving }: { leaving: Leaving }) {
   const stay = useRef<HTMLButtonElement>(null);
+  const asking = askingWords(leaving);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) leaving.decide(false);
       }}
-      title="Not everything is saved yet"
-      description="You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser."
+      title={asking.title}
+      description={asking.description}
       initialFocus={stay}
       footer={
         <>
           <DialogClose>
-            <Button ref={stay}>Stay signed in</Button>
+            <Button ref={stay}>{asking.stay}</Button>
           </DialogClose>
           <Button variant="danger" onClick={() => leaving.decide(true)}>
-            Sign out now
+            {asking.go}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        {leaving.unsent.map((unsent) => (
-          <Unsent key={unsent.page} unsent={unsent} label="Text that is not saved" />
+        {leaving.unsent.map((unsent, at) => (
+          // A page can be here twice: with what it has unsent now, and with text of before.
+          <Unsent key={`${unsent.page} ${at}`} unsent={unsent} label="Text that is not saved" />
         ))}
         {/* Said anew when it changes: a file arrives, another tab is done. */}
         <div role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
@@ -233,7 +280,6 @@ const leavingNow = () => board.leaving();
  */
 export function Notices() {
   const offers = useSyncExternalStore(board.subscribe, offersNow);
-  const leaving = useSyncExternalStore(board.subscribe, leavingNow);
   return (
     <>
       <VisuallyHidden>
@@ -252,7 +298,12 @@ export function Notices() {
           ))}
         </div>
       )}
-      {leaving !== null && <LeavingDialog leaving={leaving} />}
     </>
   );
+}
+
+/** The question before what is unsaved goes from the browser. It is asked over any screen. */
+export function Questions() {
+  const leaving = useSyncExternalStore(board.subscribe, leavingNow);
+  return leaving === null ? null : <LeavingDialog leaving={leaving} />;
 }

@@ -1,8 +1,11 @@
+import * as Y from "yjs";
+
 import type { Frame } from "@/api/page-socket";
+import { elapsed } from "@/lib/elapsed";
 
 import type { CompositionGate } from "../collab/composition";
 import type { ClockRange } from "../collab/rescue";
-import { encodeRescue, encodeUpdate } from "./codec";
+import { type CatchUp, encodeRescue, encodeUpdate } from "./codec";
 import { UNSAVED_AFTER } from "./save-state";
 import { Unsettled } from "./unsettled";
 
@@ -25,9 +28,23 @@ export class Outbox {
   private readonly host: OutboxHost;
   private sealTimer: ReturnType<typeof setTimeout> | undefined;
   private unsavedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether what was collected waits for the end of a composed word. */
+  private isAtGate = false;
+  private gateOpenedAt = 0;
 
   constructor(host: OutboxHost) {
     this.host = host;
+  }
+
+  /**
+   * Since when the oldest change that is not stored could have been on its way, or `null` when all
+   * are stored. A change that waits for the end of a composed word is not late: nothing is wrong
+   * with the connection, and somebody who writes Japanese composes for seconds at every phrase.
+   */
+  get since(): number | null {
+    const { since } = this.list;
+    if (since === null) return null;
+    return this.isAtGate ? elapsed() : Math.max(since, this.gateOpenedAt);
   }
 
   get hasUnsent(): boolean {
@@ -39,7 +56,7 @@ export class Outbox {
   }
 
   edited(update: Uint8Array): void {
-    this.list.edit(update, Date.now());
+    this.list.edit(update, elapsed());
     this.sendSoon();
     this.watch();
     this.host.changed();
@@ -51,9 +68,16 @@ export class Outbox {
     if (due === null || this.sealTimer !== undefined) return;
     const send = () => {
       this.sealTimer = undefined;
-      this.host.gate().whenIdle(() => this.send());
+      this.isAtGate = true;
+      this.host.gate().whenIdle(() => {
+        this.isAtGate = false;
+        this.gateOpenedAt = elapsed();
+        this.send();
+        // The two seconds begin now: until here the text only waited for the end of a word.
+        this.settled();
+      });
     };
-    const wait = due - Date.now();
+    const wait = due - elapsed();
     if (wait <= 0) send();
     else this.sealTimer = setTimeout(send, wait);
   }
@@ -62,11 +86,21 @@ export class Outbox {
   send(): void {
     const socket = this.host.socket();
     if (socket === null || this.list.isFrozen) return;
-    this.list.seal(Date.now());
+    this.list.seal(elapsed());
     for (const { rescue, update } of this.list.take()) {
       if (rescue.length > 0) socket.send(encodeRescue(rescue));
       socket.send(encodeUpdate(update));
     }
+  }
+
+  /** Takes off the list what a frame of the server shows to be stored. */
+  settle(frame: CatchUp): void {
+    if (frame.type === "document") {
+      this.list.dropCovered(Y.decodeStateVector(frame.stateVector));
+      return;
+    }
+    this.list.received(frame.received);
+    this.list.dropStored(frame.updates);
   }
 
   /** The server has confirmed something, or the list was emptied. */
@@ -78,9 +112,9 @@ export class Outbox {
 
   /** Says again what the page shows about its changes when the oldest of them has waited too long. */
   private watch(): void {
-    const { since } = this.list;
+    const { since } = this;
     if (since === null || this.unsavedTimer !== undefined) return;
-    const wait = since + UNSAVED_AFTER - Date.now();
+    const wait = since + UNSAVED_AFTER - elapsed();
     if (wait <= 0) return;
     this.unsavedTimer = setTimeout(() => {
       this.unsavedTimer = undefined;

@@ -29,6 +29,11 @@ export class Bodies {
     return this.isShown ? this.current : this.former;
   }
 
+  /** Whether a document that was given up is on screen, until the one after it has its text. */
+  get isRenewing(): boolean {
+    return !this.isHidden && !this.isShown && this.former !== null;
+  }
+
   /** Whether the current document has its text. */
   get hasText(): boolean {
     return this.isShown;
@@ -54,7 +59,7 @@ export class Bodies {
 
   /** Says where this page view is, if somebody looks at it. For when a socket begins to take that. */
   announce(): void {
-    if (this.views > 0) this.current.presence.tell();
+    if (this.views > 0) this.current.presence.renew();
   }
 
   /**

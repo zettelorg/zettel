@@ -256,6 +256,7 @@ describe("a close code", () => {
   });
 
   it("1013: waits as usual, and half a minute when a budget is used up", () => {
+    expect(BUDGET_WAIT).toBe(30_000);
     expect(step(at(live), close(1013), some).effects).toEqual([
       { do: "wait", failures: 0, atLeast: 0 },
     ]);

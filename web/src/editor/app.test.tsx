@@ -159,7 +159,7 @@ describe("a session that ended under an open page", () => {
     const panel = await screen.findByRole("region", { name: "Text that was not saved" });
     expect(within(panel).getByRole("textbox")).toHaveValue(" mine");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await app.user.click(within(panel).getByRole("button", { name: "Close, and drop this text" }));
+    await app.user.click(within(panel).getByRole("button", { name: "Close" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     // Nothing of the person appears after the question.
     expect(
@@ -207,6 +207,96 @@ describe("a page that stopped", () => {
       await screen.findByRole("heading", { name: /not found|does not exist|gone/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
+  });
+});
+
+describe("a document that takes the place of another while somebody types", () => {
+  it("has the caret where it was, the focus, and the keys that were pressed in between", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    const first = await shownEditor();
+    act(() => {
+      select({ editor: first }, 1, 3);
+      first.view.focus();
+    });
+    // The page starts over, and the server takes its time with the new document.
+    app.server.isAnswering = false;
+    app.server.startOver();
+    await settle(app);
+    expect(await pageText()).toHaveAttribute("contenteditable", "false");
+    for (const key of ["x", "y", "Shift", "Enter", "z"]) {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key });
+    }
+    // A shortcut is the app's, and none of the page's letters.
+    fireEvent.keyDown(document.body, { key: "r", ctrlKey: true });
+    app.server.isAnswering = true;
+    app.server.closeAll(1012);
+    window.dispatchEvent(new Event("online"));
+    await settle(app);
+    await waitFor(async () => expect(await shownEditor()).not.toBe(first));
+    const next = await shownEditor();
+    const lines: string[] = [];
+    next.state.doc.forEach((node) => lines.push(node.textContent));
+    expect(lines).toEqual(["first", "secxy", "zond"]);
+    expect(document.activeElement).toBe(next.view.dom);
+    expect(next.state.selection.$head.parentOffset).toBe(1);
+    expect(saveState()).not.toBe("These edits were not saved");
+  });
+
+  it("leaves the focus where it is when the text did not have it", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    const first = await shownEditor();
+    app.server.startOver();
+    await settle(app);
+    await waitFor(async () => expect(await shownEditor()).not.toBe(first));
+    expect(document.activeElement).not.toBe((await shownEditor()).view.dom);
+  });
+});
+
+describe("a page that could not be read, and can be again", () => {
+  it("is opened anew, with its text", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    // The server said no at one moment, and the page is there when it is asked for.
+    app.server.closeAll(4403);
+    await settle(app);
+    expect(await pageText()).toHaveTextContent("firstsecond");
+    expect(app.server.sockets).toHaveLength(2);
+    expect(saveState()).toBe("Saved");
+  });
+});
+
+describe("a page whose session has ended", () => {
+  it("says so in the bar, with the way to sign in, and takes no typing", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    app.server.closeAll(4401);
+    await settle(app);
+    const dialog = await screen.findByRole("dialog");
+    await app.user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(saveState()).toBe("You are signed out");
+    expect(await pageText()).toHaveAttribute("contenteditable", "false");
+    await app.user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("a page that has stopped before its text was there", () => {
+  it("says what happened aloud, and nothing about text that can still be read", async () => {
+    const app = await openApp({ answering: false });
+    await screen.findByRole("status", { name: "Loading the text" });
+    await waitFor(() => expect(app.server.sockets).toHaveLength(1));
+    app.server.closeAll(4426);
+    await settle(app);
+    const said = (await screen.findByText("Zettel was updated")).closest("[role=status]");
+    expect(said).not.toBeNull();
+    expect(said).not.toHaveTextContent("can still be read");
+    expect(said).toHaveTextContent("Reload to get the new one.");
   });
 });
 

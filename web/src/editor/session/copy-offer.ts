@@ -25,7 +25,23 @@ export interface CopyOffer extends UnsentText {
   /** The client id of the document the text is from. A later offer of the same one takes its place. */
   document: number;
   why: OfferReason;
+  /**
+   * Whether the document was given up: the text is then nowhere else, and stays as it was. Else the
+   * document is still in the tab, and the offer shows what of it is unsent now.
+   */
+  kept: boolean;
 }
+
+const GIVEN_UP: ReadonlySet<OfferReason> = new Set<OfferReason>([
+  "id_taken",
+  "started_over",
+  "restored",
+  "forbidden",
+  "gone",
+]);
+
+/** Whether an offer for this reason is made for a document that is given up with it. */
+export const givesUp = (why: OfferReason): boolean => GIVEN_UP.has(why);
 
 /** Anything in a document that has children in an order: a page, a block, a line of text. */
 interface Listed {

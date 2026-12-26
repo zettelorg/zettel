@@ -12,6 +12,7 @@ const offer = (changes: Partial<Omit<CopyOffer, "id">> = {}): Omit<CopyOffer, "i
   page,
   document: 7,
   why: "refused",
+  kept: false,
   text: "words",
   others: 0,
   ...changes,
@@ -83,7 +84,7 @@ describe("text for copying", () => {
 
   it("goes by itself when the text was stored after all, if the tab still had it", () => {
     board.offer(offer({ why: "refused" }));
-    board.offer(offer({ why: "started_over", document: 6 }));
+    board.offer(offer({ why: "started_over", kept: true, document: 6 }));
     board.offer(offer({ why: "refused", page: other }));
     board.stored(page, 7);
     expect(board.offers().map(({ why, page: of }) => [why, of])).toEqual([
@@ -95,6 +96,25 @@ describe("text for copying", () => {
     expect(board.offers()).toHaveLength(2);
   });
 
+  it("stays closed once the person has put it away, until its document has other words unsent", () => {
+    board.offer(offer());
+    board.closeOffer(board.offers()[0]?.id ?? 0);
+    expect(board.wasClosed(page, 7)).toBe(true);
+    // The document says the same again, as it does with every change around it.
+    board.offer(offer());
+    expect(board.offers()).toEqual([]);
+    board.offer(offer({ text: "words and more" }));
+    expect(board.offers().map(({ text }) => text)).toEqual(["words and more"]);
+    expect(board.wasClosed(page, 7)).toBe(false);
+  });
+
+  it("is dropped for good when it was the only copy and the person closes it", () => {
+    board.offer(offer({ kept: true, why: "started_over" }));
+    board.closeOffer(board.offers()[0]?.id ?? 0);
+    expect(board.offers()).toEqual([]);
+    expect(board.wasClosed(page, 7)).toBe(false);
+  });
+
   it("is gone when somebody else is at the browser", () => {
     board.offer(offer());
     board.erase();
@@ -104,9 +124,11 @@ describe("text for copying", () => {
 
 describe("the wait before the pages are closed", () => {
   const waiting = (decide: (leave: boolean) => void) => ({
+    way: "sign_out" as const,
     unsent: [{ page, text: "words", others: 0 }],
     uploads: 1,
-    elsewhere: { pages: 0, uploads: 0 },
+    elsewhere: { pages: 0, uploads: 0, silent: 0 },
+    waits: true,
     decide,
   });
 

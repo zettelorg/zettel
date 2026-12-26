@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import type { SignInProof } from "@/features/auth";
-import { signInHeld } from "@/lib/session-end";
+import { sessionOver, signInHeld } from "@/lib/session-end";
 
 const listeners = new Set<() => void>();
 /** The proof the open dialog asks for, or `null` while it is closed. */
@@ -47,10 +47,10 @@ function openWhenSeen(seen: Promise<void>): void {
 export const signInPrompt = {
   isOpen: () => wanted !== null || waiting,
   /** The session is over, whether or not the dialog is still open. */
-  hasEnded: () => ended,
+  hasEnded: () => sessionOver.is(),
   open: (proof: SignInProof = "any") => {
     // Asked for any proof, the server knows no session: it has ended.
-    if (proof === "any") ended = true;
+    if (proof === "any") sessionOver.set(true);
     if (proof === "fresh" || wanted !== null) {
       waiting = false;
       set(wanted === "fresh" ? "fresh" : proof);
@@ -73,21 +73,19 @@ export const signInPrompt = {
   },
   /** The person has a session again. */
   signedIn: () => {
-    ended = false;
+    sessionOver.set(false);
     waiting = false;
     set(null);
   },
 };
 
 /**
- * The server has said that the session is over, and nobody has signed in since. The dialog may
- * have been put away: what the page still shows is then to read and copy, and nothing more.
+ * Whether the session has ended under this page: the server has said so, and nobody has signed in
+ * since. The dialog may have been put away: what the page still shows is then to read and copy, and
+ * nothing more. The pages themselves read the same, from where it is kept.
  */
-let ended = false;
-
-/** Whether the session has ended under this page. */
 export function useSessionEnded(): boolean {
-  return useSyncExternalStore(subscribe, () => ended);
+  return useSyncExternalStore(sessionOver.subscribe, sessionOver.is);
 }
 
 /** The proof to ask for, or `null` while nothing asks. */

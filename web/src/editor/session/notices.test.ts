@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { othersLine, waitingFor } from "./Notices";
 
-const nothing = { pages: 0, uploads: 0 };
+const nothing = { pages: 0, uploads: 0, silent: 0 };
 
 describe("what signing out waits for, beside the words of this tab", () => {
   it("is nothing when only words are unsaved here", () => {
@@ -19,7 +19,7 @@ describe("what signing out waits for, beside the words of this tab", () => {
   });
 
   it("says that another tab has unsaved changes, and files on their way", () => {
-    expect(waitingFor({ uploads: 0, elsewhere: { pages: 2, uploads: 1 } })).toEqual([
+    expect(waitingFor({ uploads: 0, elsewhere: { pages: 2, uploads: 1, silent: 0 } })).toEqual([
       "Another tab of this browser has changes that are not saved yet.",
       "In another tab, 1 file is still on the way to the server.",
     ]);

@@ -1,4 +1,6 @@
-import type { UnsavedWork } from "@/editor";
+import type { Elsewhere, UnsavedWork } from "@/editor";
+
+import { markWork, tabsWithWork } from "./work-mark";
 
 /**
  * What the tabs of one browser tell each other: who is signed in from now on, that they are there,
@@ -8,7 +10,7 @@ import type { UnsavedWork } from "@/editor";
 /** How long a tab has to say what it has. One that does not answer counts as having nothing. */
 export const ANSWER_WITHIN_MS = 1000;
 
-const NOTHING: UnsavedWork = { pages: 0, uploads: 0 };
+const NOTHING: Elsewhere = { pages: 0, uploads: 0, silent: 0 };
 
 type Message =
   /** Who the browser is signed in as from now on: an account's id, or `null` after a sign-out. */
@@ -95,6 +97,8 @@ export interface TabHandlers {
   person: (person: string | null) => void;
   /** What this tab has that would be gone with a sign-out, for a tab that asks. */
   work: () => UnsavedWork;
+  /** Calls back whenever that may have changed. Returns how to stop. */
+  onWork: (listener: () => void) => () => void;
 }
 
 function hear(message: Message, on: TabHandlers): void {
@@ -132,7 +136,16 @@ export function joinTabs(on: TabHandlers): () => void {
   document.addEventListener("visibilitychange", hello, { signal });
   window.addEventListener("pagehide", () => post({ is: "roll", tab: me, says: "bye" }), { signal });
   hello();
+  // For the tabs that ask while this one cannot answer.
+  const mark = () => {
+    const { pages, uploads } = on.work();
+    markWork(me, pages + uploads > 0);
+  };
+  const unmark = on.onWork(mark);
+  mark();
   return () => {
+    unmark();
+    markWork(me, false);
     stop.abort();
     joined.close();
     others.clear();
@@ -142,26 +155,29 @@ export function joinTabs(on: TabHandlers): () => void {
 
 /**
  * Asks the other tabs what they have that is not saved, and answers with all of it together. Alone,
- * it answers at once. A tab that does not answer in time counts as having nothing, and is not waited
- * for again until it says that it is there.
+ * it answers at once. A tab that does not answer within a second is not waited for again until it
+ * says that it is there. If such a tab has said, by its mark, that it has unsaved work, it counts
+ * as `silent`: asleep or busy, with something that only the person can decide about.
  */
-export function askTabs(): Promise<UnsavedWork> {
-  if (channel === null || others.size === 0) return Promise.resolve(NOTHING);
+export async function askTabs(): Promise<Elsewhere> {
+  const marked = await tabsWithWork(me);
+  if (channel === null || (others.size === 0 && marked.size === 0)) return NOTHING;
   questions += 1;
   const question = questions;
-  const awaited = new Set(others);
+  const awaited = new Set([...others, ...marked]);
   return new Promise((resolve) => {
     let all = NOTHING;
     const done = () => {
       clearTimeout(timer);
       open.delete(question);
-      for (const silent of awaited) others.delete(silent);
-      resolve(all);
+      for (const tab of awaited) others.delete(tab);
+      const silent = [...awaited].filter((tab) => marked.has(tab)).length;
+      resolve({ ...all, silent });
     };
     const timer = setTimeout(done, ANSWER_WITHIN_MS);
     open.set(question, (from, work) => {
       if (!awaited.delete(from)) return;
-      all = { pages: all.pages + work.pages, uploads: all.uploads + work.uploads };
+      all = { ...all, pages: all.pages + work.pages, uploads: all.uploads + work.uploads };
       if (awaited.size === 0) done();
     });
     post({ is: "ask", tab: me, question });

@@ -5,29 +5,16 @@ import { sessionHasEnded } from "@/lib/session-end";
 
 import { uploadsOf } from "../ui/files/uploads";
 import { askPage } from "./ask";
-import { board, isNoWork, KeptOpen, NO_WORK, type UnsavedWork, type UnsentPage } from "./board";
+import { board, type Elsewhere, isNoWork, type UnsavedWork, type WayOut } from "./board";
+import { leaveWhenSaved } from "./leaving";
 import type { PageAnswer } from "./machine";
 import { type Connect, Session } from "./session";
+import { hasWork, workOf } from "./work";
 
 /** How many pages are kept open at most, the ones on screen among them. */
 export const WARM_PAGES = 5;
 /** How long a page stays open that was opened because somebody pointed at a link to it. */
 export const PREFETCH_MS = 15_000;
-/** How often the wait before closing the pages looks whether everything is saved by now. */
-export const LOOK_AGAIN_MS = 1000;
-/** How long changes on their way get to arrive before closing the pages is asked about. */
-export const SETTLE_MS = 2000;
-
-/**
- * Whether a page has work of the person that would be gone with it: it is then never closed to make
- * room, and the browser asks before the tab is closed. This is the one place that says what such work
- * is: changes that the server has not stored, and files on their way to the page. A file goes on
- * when its page is left, and its answer is written into the document, which has to be there then.
- */
-function hasWork(session: Session): boolean {
-  return session.hasUnsent || uploadsOf(session.document).pending() > 0;
-}
-
 /**
  * Whether a page that nobody looks at has come to its end: it has stopped, and holds nothing of the
  * person. Whoever opens that page again gets a new start, and not the old end.
@@ -45,6 +32,8 @@ interface Entry {
   session: Session;
   /** How many page views show it. */
   holders: number;
+  /** Ends what others see of this tab on the page. */
+  seen: () => void;
   /** Counts up with every use: the lowest was used longest ago. */
   usedAt: number;
   stop: () => void;
@@ -88,36 +77,53 @@ export class Pool {
     for (const listener of [...this.listeners]) listener();
   }
 
-  /** How many pages are open. */
-  get size(): number {
-    return this.entries.size;
+  private get sessions(): Session[] {
+    return [...this.entries.values()].map(({ session }) => session);
   }
 
-  has(page: PageId): boolean {
-    return this.entries.has(page);
-  }
-
-  /** Whether any page has changes that the server has not stored. */
-  get hasUnsent(): boolean {
-    return [...this.entries.values()].some(({ session }) => session.hasUnsent);
-  }
-
-  /** A page view shows the page. Call `release` when it does no more. */
+  /**
+   * Somebody looks at the page: it stays open, and others see that somebody is there. Call `release`
+   * when they look no more. The session may be another one later: ask `get`.
+   */
   hold(workspace: WorkspaceId, page: PageId): { session: Session; release: () => void } {
     const entry = this.open(workspace, page);
-    entry.holders += 1;
+    this.look(entry, 1);
     if (this.ahead?.page === page) this.forgetAhead();
     this.makeRoom();
     let held = true;
     const release = () => {
       if (!held) return;
       held = false;
-      entry.holders -= 1;
-      entry.usedAt = this.use();
-      if (isOver(entry)) this.close(page);
+      // The page may have been opened anew since: whoever looked at it looks at the new one.
+      const now = this.entries.get(page);
+      if (!now) return;
+      this.look(now, -1);
+      now.usedAt = this.use();
+      if (isOver(now)) this.close(page);
       this.makeRoom();
     };
     return { session: entry.session, release };
+  }
+
+  /** One more looks at the page, or one less. Others see somebody while anybody does. */
+  private look(entry: Entry, by: number): void {
+    const before = entry.holders;
+    entry.holders += by;
+    if (before === 0 && entry.holders > 0) entry.seen = entry.session.attach();
+    if (before > 0 && entry.holders === 0) entry.seen();
+  }
+
+  /**
+   * Opens a page anew that has stopped because it could not be read, now that it can be again.
+   * Whoever looks at it sees the new one. A page with work in it is left as it is.
+   */
+  reopen(workspace: WorkspaceId, page: PageId): void {
+    const old = this.entries.get(page);
+    if (old?.session.view.phase.is !== "stopped" || hasWork(old.session)) return;
+    const { holders } = old;
+    this.close(page);
+    this.look(this.open(workspace, page), holders);
+    this.changed();
   }
 
   /** Somebody points at a link to the page. One such page at a time, and not for long. */
@@ -163,7 +169,14 @@ export class Pool {
       board.tell(page, { save, present });
       if (!session.hasUnsent) board.stored(page, session.document.clientID);
     };
-    const entry: Entry = { session, holders: 0, usedAt: this.use(), stop: session.subscribe(tell) };
+    const stops = [session.subscribe(tell), uploadsOf(session.document).subscribe(board.touch)];
+    const entry: Entry = {
+      session,
+      holders: 0,
+      usedAt: this.use(),
+      seen: () => undefined,
+      stop: () => stops.forEach((stop) => stop()),
+    };
     this.entries.set(page, entry);
     tell();
     this.changed();
@@ -185,6 +198,7 @@ export class Pool {
     const entry = this.entries.get(page);
     if (!entry) return;
     this.entries.delete(page);
+    if (entry.holders > 0) entry.seen();
     entry.stop();
     entry.session.close();
     board.forget(page);
@@ -196,7 +210,7 @@ export class Pool {
   }
 
   private onUnload(event: BeforeUnloadEvent): void {
-    if (![...this.entries.values()].some(({ session }) => hasWork(session))) return;
+    if (isNoWork(this.work())) return;
     // The browser asks in its own words.
     event.preventDefault();
   }
@@ -207,12 +221,11 @@ export class Pool {
   }
 
   /**
-   * Somebody is about to be asked to sign in. Resolves when the person has closed every offer of what
-   * is unsent, or `null` when there is nothing to offer.
+   * Somebody is about to be asked to sign in, and may be another person. Resolves when every offer
+   * of unsent text has been closed by whoever sits there, or `null` when there is none.
    */
   beforeSignIn(): Promise<void> | null {
-    this.each((session) => session.offerBeforeSignIn());
-    const open = () => board.offers().some(({ why }) => why === "signed_out");
+    const open = () => board.offers().length > 0;
     if (!open()) return null;
     return new Promise((resolve) => {
       const stop = board.subscribe(() => {
@@ -223,88 +236,22 @@ export class Pool {
     });
   }
 
-  private unsent(): UnsentPage[] {
-    return [...this.entries.values()].flatMap(({ session }) => {
-      const { unsent } = session;
-      return unsent === null ? [] : [{ page: session.page, ...unsent }];
-    });
-  }
-
-  private uploads(): number {
-    const pending = ({ session }: Entry) => uploadsOf(session.document).pending();
-    return [...this.entries.values()].reduce((sum, entry) => sum + pending(entry), 0);
-  }
-
   /** How much this tab has that would be gone with its pages. */
   work(): UnsavedWork {
-    return { pages: this.unsent().length, uploads: this.uploads() };
-  }
-
-  /** Resolves when nothing of this tab is unsent any more, or after a while. */
-  private settle(): Promise<void> {
-    return new Promise((resolve) => {
-      const stops: (() => void)[] = [];
-      const done = () => {
-        clearTimeout(timer);
-        for (const stop of stops) stop();
-        resolve();
-      };
-      const timer = setTimeout(done, SETTLE_MS);
-      const look = () => {
-        if (!this.hasUnsent) done();
-      };
-      this.each((session) => stops.push(session.subscribe(look)));
-      look();
-    });
+    return workOf(this.sessions);
   }
 
   /**
-   * Shows what is not saved, here and in the other tabs, and looks again every second. Resolves with
-   * `true` when everything is saved or the person says to go all the same, `false` when they stay.
+   * Asks before something takes what is unsaved out of the browser, here or in the other tabs, and
+   * waits while it may still be saved. This rejects with `KeptOpen` when the person stays.
    */
-  private waitToLeave(first: UnsavedWork, elsewhere: () => Promise<UnsavedWork>): Promise<boolean> {
-    return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let isOver = false;
-      const decide = (leave: boolean) => {
-        if (isOver) return;
-        isOver = true;
-        clearTimeout(timer);
-        board.setLeaving(null);
-        resolve(leave);
-      };
-      const show = (there: UnsavedWork) => {
-        board.setLeaving({
-          unsent: this.unsent(),
-          uploads: this.uploads(),
-          elsewhere: there,
-          decide,
-        });
-        timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
-      };
-      const look = async () => {
-        const there = await elsewhere();
-        if (isOver) return;
-        if (isNoWork(this.work()) && isNoWork(there)) decide(true);
-        else show(there);
-      };
-      show(first);
-    });
+  leave(way: WayOut, elsewhere?: () => Promise<Elsewhere>): Promise<void> {
+    return leaveWhenSaved(way, () => this.sessions, elsewhere);
   }
 
-  /**
-   * Closes every page, as before signing out, once nothing is unsaved: neither here nor where
-   * `elsewhere` looks, which is the other tabs of the browser. Changes on their way get a moment.
-   * What is not saved then is shown, with the wait for it, and the person decides: this rejects
-   * with `KeptOpen` when they stay.
-   */
-  async closeAll(
-    elsewhere: () => Promise<UnsavedWork> = () => Promise.resolve(NO_WORK),
-  ): Promise<void> {
-    if (this.hasUnsent) await this.settle();
-    const there = await elsewhere();
-    const isSaved = isNoWork(this.work()) && isNoWork(there);
-    if (!isSaved && !(await this.waitToLeave(there, elsewhere))) throw new KeptOpen();
+  /** Closes every page, as before signing out, once `leave` lets the person go. */
+  async closeAll(elsewhere?: () => Promise<Elsewhere>): Promise<void> {
+    await this.leave("sign_out", elsewhere);
     this.drop();
   }
 

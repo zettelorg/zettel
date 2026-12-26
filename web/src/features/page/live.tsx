@@ -1,10 +1,18 @@
-import { Check, CloudOff, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
+import {
+  Check,
+  CloudOff,
+  LoaderCircle,
+  LogOut,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { PageId, PresentPerson } from "@/api/types";
-import { useMe } from "@/app/session";
+import { sessionEnded, useMe } from "@/app/session";
 import { type SaveState, usePresence, useSaveState } from "@/editor";
-import { AvatarGroup, type AvatarTone, cx, Icon, VisuallyHidden } from "@/ui";
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { AvatarGroup, type AvatarTone, Button, cx, Icon, VisuallyHidden } from "@/ui";
 
 /** The tone of an avatar for each of the eight colours the server gives the people on a page. */
 const TONES: readonly AvatarTone[] = [
@@ -20,15 +28,20 @@ const TONES: readonly AvatarTone[] = [
 
 const toneOf = ({ color }: PresentPerson): AvatarTone => TONES[color - 1] ?? "neutral";
 
-/** Who else has the page open, in the colours of their carets. Nothing while nobody has. */
+/**
+ * Who else has the page open, in the colours of their carets. Nothing while nobody has. Where the
+ * top bar is short, one of them and how many more: the name of the page and its buttons need the room.
+ */
 export function PagePresence({ page }: { page: PageId }) {
   const me = useMe().user_id;
+  const narrow = useMediaQuery(NARROW_QUERY);
   // Another tab of one's own is not somebody else.
   const others = usePresence(page).filter(({ user_id: id }) => id !== me);
   if (others.length === 0) return null;
   return (
     <AvatarGroup
       label="Also on this page"
+      max={narrow ? 1 : 3}
       people={others.map((person) => ({ name: person.name, tone: toneOf(person) }))}
       className="shrink-0"
     />
@@ -40,8 +53,8 @@ type Tone = "quiet" | "warn" | "danger";
 interface Words {
   /** All of it, for the tooltip and for a screen reader. */
   full: string;
-  /** What fits next to the name of the page on a narrow screen. */
-  short: string;
+  /** What fits next to the name of the page on a narrow screen: `null` for the sign alone. */
+  short: string | null;
   icon: LucideIcon;
   tone: Tone;
 }
@@ -60,9 +73,11 @@ export function saveWords(state: SaveState): Words | null {
     case "opening":
       return null;
     case "saved":
-      return { full: "Saved", short: "Saved", icon: Check, tone: "quiet" };
+      return { full: "Saved", short: null, icon: Check, tone: "quiet" };
     case "saving":
-      return { full: "Saving…", short: "Saving…", icon: LoaderCircle, tone: "quiet" };
+      return { full: "Saving…", short: null, icon: LoaderCircle, tone: "quiet" };
+    case "signed_out":
+      return { full: "You are signed out", short: null, icon: LogOut, tone: "warn" };
     case "unsaved":
       return { full: unsaved[state.why], short: NOT_SAVED, icon: CloudOff, tone: "warn" };
     case "stopped":
@@ -106,7 +121,8 @@ function useSpoken(words: Words | null): string {
  * It says "Saved" only once the server has confirmed every change.
  */
 export function SaveIndicator({ page }: { page: PageId }) {
-  const words = saveWords(useSaveState(page));
+  const state = useSaveState(page);
+  const words = saveWords(state);
   const spoken = useSpoken(words);
   return (
     <>
@@ -118,14 +134,20 @@ export function SaveIndicator({ page }: { page: PageId }) {
           data-save-state={words.tone}
           title={words.full}
           className={cx(
-            "flex shrink-0 items-center gap-1 px-1 text-xs whitespace-nowrap",
+            "flex min-w-0 shrink items-center gap-1 px-1 text-xs whitespace-nowrap",
             tones[words.tone],
           )}
         >
-          <Icon icon={words.icon} size="sm" />
-          <span className="shell:hidden">{words.short}</span>
-          <span className="hidden shell:inline">{words.full}</span>
+          <Icon icon={words.icon} size="sm" className="shrink-0" />
+          {words.short !== null && <span className="truncate shell:hidden">{words.short}</span>}
+          <span className="hidden truncate shell:inline">{words.full}</span>
         </span>
+      )}
+      {/* The way back in, where the page says that it is needed. */}
+      {state.is === "signed_out" && (
+        <Button size="sm" className="shrink-0" onClick={sessionEnded}>
+          Sign in
+        </Button>
       )}
     </>
   );

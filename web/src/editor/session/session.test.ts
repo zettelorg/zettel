@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { moveUp } from "../flat/moving";
@@ -78,6 +78,23 @@ describe("a session", () => {
       expect(ds.clients.size).toBe(0);
     }
     expect(server.text()).toEqual(["", "Ben second Ana"]);
+  });
+
+  it("tells the guard when everything is stored, and not before", async () => {
+    const { server, ana } = await opened({ autosave: false });
+    const stored = vi.spyOn(
+      ana.session.view.body?.guard ?? { allStored: () => undefined },
+      "allStored",
+    );
+    ana.type(0, 5, "!");
+    await server.quiet();
+    stored.mockClear();
+    server.ping();
+    await server.quiet();
+    expect(stored).not.toHaveBeenCalled();
+    server.save();
+    await server.quiet();
+    expect(stored).toHaveBeenCalled();
   });
 
   it("never turns the collecting of garbage on", async () => {

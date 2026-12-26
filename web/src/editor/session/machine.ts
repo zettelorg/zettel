@@ -1,4 +1,5 @@
 import type { EditRefusal } from "@/api/types";
+import type { Refusal } from "@/api/why-refused";
 
 /**
  * What one page view does about its connection: when it joins, when it tries again, when it gives its
@@ -60,7 +61,7 @@ export interface State {
 }
 
 /** What `GET` for the page said, asked when its socket keeps closing without a reason. */
-export type PageAnswer = "there" | "signed_out" | "missing" | "damaged" | "unknown";
+export type PageAnswer = Refusal;
 
 export type Event =
   | { type: "opened" }
@@ -340,7 +341,11 @@ export function step(state: State, event: Event, having: Having): Step {
       if (phase.is !== "live") return stay(state);
       return startFresh({ ...state, failures: 0 }, "started_over", having, true);
     case "retry":
+      return connect(state, waitsFor(state, "retry"));
     case "wake":
+      // A socket that was opening when the network went may hang for long. A new one costs nothing.
+      if (phase.is === "connecting")
+        return { state, effects: [{ do: "disconnect" }, { do: "connect" }] };
       return connect(state, waitsFor(state, "retry"));
     case "signed_in":
       return connect(state, waitsFor(state, "sign_in"));

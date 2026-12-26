@@ -1,0 +1,60 @@
+import { uploadsOf } from "../ui/files/uploads";
+import { board, type UnsavedWork, type UnsentPage } from "./board";
+import type { Session } from "./session";
+
+/**
+ * The one place that knows what a tab has that is typed or added and not stored. Everything that
+ * could take it away asks here: the browser before the tab closes, the pool before it makes room,
+ * the question before signing out, and the other tabs of the browser.
+ *
+ * It is of three kinds: changes in a document that is still in the tab, text on offer whose
+ * document was given up, which is nowhere else, and files on their way to the server.
+ */
+
+/**
+ * Whether the changes of a page view are dealt with although they are not stored: the page has
+ * stopped for good, so they never will be, and the person has seen them on offer and put that away.
+ */
+function isHandled(session: Session): boolean {
+  const { phase } = session.view;
+  return phase.is === "stopped" && board.wasClosed(session.page, session.document.clientID);
+}
+
+const hasUnsent = (session: Session): boolean => session.hasUnsent && !isHandled(session);
+
+const uploading = (session: Session): number => uploadsOf(session.document).pending();
+
+/** Whether a page view holds work: it is then never closed to make room. */
+export const hasWork = (session: Session): boolean => hasUnsent(session) || uploading(session) > 0;
+
+/** The offers whose text is nowhere else. */
+const kept = () => board.offers().filter((offer) => offer.kept);
+
+/** Everything unsent of the tab in words, for copying: of its documents, then of its kept offers. */
+export function unsentOf(sessions: readonly Session[]): UnsentPage[] {
+  const open = sessions.flatMap((session) => {
+    const unsent = hasUnsent(session) ? session.unsent : null;
+    return unsent === null ? [] : [{ page: session.page, ...unsent }];
+  });
+  return [...open, ...kept().map(({ page, text, others }) => ({ page, text, others }))];
+}
+
+/** How much the tab has, in numbers, as another tab is told. */
+export function workOf(sessions: readonly Session[]): UnsavedWork {
+  return {
+    pages: sessions.filter(hasUnsent).length + kept().length,
+    uploads: sessions.reduce((sum, session) => sum + uploading(session), 0),
+  };
+}
+
+/**
+ * Whether waiting can still save something of the tab: a file is on its way, or a document has
+ * changes and a page view that may yet send them. Text on offer and a stopped page never get there.
+ */
+export function mayStillSave(sessions: readonly Session[]): boolean {
+  return sessions.some((session) => {
+    const { phase, save } = session.view;
+    const sends = hasUnsent(session) && phase.is !== "stopped" && save.is !== "signed_out";
+    return sends || uploading(session) > 0;
+  });
+}

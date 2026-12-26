@@ -36,3 +36,8 @@ export function typeInto(session: Session, text: string): void {
   editor.view.dispatch(editor.state.tr.insertText(text));
   editor.destroy();
 }
+
+/** How many of the pages that these tests open are open. */
+export const openPages = (pool: Pool): number =>
+  Array.from({ length: 60 }, (_, n) => pool.get(page(n))).filter((session) => session !== null)
+    .length;

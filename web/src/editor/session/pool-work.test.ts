@@ -49,11 +49,11 @@ describe("a file on its way to a page", () => {
     const arrive = uploading(held.session);
     held.release();
     for (let n = 2; n <= WARM_PAGES + 3; n += 1) pool.hold(W, page(n)).release();
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
     arrive();
     await site.quiet();
     pool.hold(W, page(20)).release();
-    expect(pool.has(page(1))).toBe(false);
+    expect(pool.get(page(1)) !== null).toBe(false);
   });
 
   it("makes the browser ask before the tab is closed", async () => {
@@ -81,7 +81,7 @@ describe("a file on its way to a page", () => {
     site.server(page(1)).closeAll(4400);
     await site.quiet();
     held.release();
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
     arrive();
     await site.quiet();
     // Whoever opens it again now gets a new start.
@@ -127,9 +127,9 @@ describe("a page that has stopped", () => {
     const second = pool.hold(W, page(1));
     expect(second.session).toBe(first.session);
     first.release();
-    expect(pool.has(page(1))).toBe(true);
+    expect(pool.get(page(1)) !== null).toBe(true);
     second.release();
-    expect(pool.has(page(1))).toBe(false);
+    expect(pool.get(page(1)) !== null).toBe(false);
     const again = pool.hold(W, page(1));
     await site.quiet();
     expect(again.session).not.toBe(first.session);

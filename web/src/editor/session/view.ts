@@ -25,6 +25,11 @@ export interface View {
   body: Body | null;
   /** Whether typing is taken. */
   editable: boolean;
+  /**
+   * Whether `body` is a document that was given up, shown until the next one has its text. It takes
+   * no typing, and what is typed meanwhile is for the next one.
+   */
+  renewing: boolean;
   level: AccessLevel | null;
   save: SaveState;
   phase: Phase;

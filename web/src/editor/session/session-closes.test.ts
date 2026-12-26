@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { countSignIn, sessionOver } from "@/lib/session-end";
+
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView, type PageView } from "./testing/view";
 
@@ -239,15 +241,41 @@ describe("a session that ended (4401)", () => {
     expect(ana.offers).toHaveLength(1);
   });
 
-  it("offers nothing a second time once somebody was asked to sign in", async () => {
+  it("takes no more typing, says that the person is signed out, and never that the connection is gone", async () => {
+    const { server, ana } = await opened();
+    server.closeAll(4401);
+    await server.quiet();
+    expect(ana.session.view.editable).toBe(false);
+    expect(ana.save()).toEqual({ is: "signed_out" });
+    expect(ana.offers).toEqual([]);
+  });
+
+  it("is believed when the app says it, before this page's own socket has heard", async () => {
     const { server, ana } = await opened({ autosave: false });
     ana.type(0, 5, " mine");
     await server.quiet();
-    // The app heard of the end before this socket did.
-    ana.session.offerBeforeSignIn();
+    sessionOver.set(true);
+    expect(ana.session.view.editable).toBe(false);
+    expect(ana.save()).toEqual({ is: "signed_out" });
+    expect(ana.offers.map(({ why, text, kept }) => [why, text, kept])).toEqual([
+      ["signed_out", " mine", false],
+    ]);
+    // The socket hears it later: the same words are not offered a second time.
     server.closeAll(4401);
     await server.quiet();
-    expect(ana.offers.map(({ why }) => why)).toEqual(["signed_out"]);
+    expect(ana.offers).toHaveLength(1);
+    sessionOver.set(false);
+  });
+
+  it("is not asked about again when somebody signed in between the old socket's end and its word", async () => {
+    const { server, ana } = await opened();
+    // Another tab signed in again: every socket that opens from now on has the new session.
+    countSignIn();
+    server.closeAll(4401);
+    await server.quiet();
+    expect(ana.told.signedOut).toBe(0);
+    expect(ana.session.view.phase.is).toBe("live");
+    expect(server.sockets).toHaveLength(2);
   });
 });
 

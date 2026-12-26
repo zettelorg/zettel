@@ -1,7 +1,6 @@
 import type { PageId, PresentPerson } from "@/api/types";
 
 import type { CopyOffer, UnsentText } from "./copy-offer";
-import type { OfferReason } from "./machine";
 import type { SaveState } from "./save-state";
 
 /**
@@ -22,7 +21,7 @@ export interface UnsentPage extends UnsentText {
 
 /** How much a tab has that would be gone with its pages. */
 export interface UnsavedWork {
-  /** Pages with changes that the server has not stored. */
+  /** Pages with changes that the server has not stored, and texts on offer that are nowhere else. */
   pages: number;
   /** Files that are on their way to the server. */
   uploads: number;
@@ -32,18 +31,31 @@ export const NO_WORK: UnsavedWork = { pages: 0, uploads: 0 };
 
 export const isNoWork = ({ pages, uploads }: UnsavedWork): boolean => pages + uploads === 0;
 
+/** What the other tabs of the browser have, as far as they say. */
+export interface Elsewhere extends UnsavedWork {
+  /** Tabs that have something unsaved and do not answer: asleep, or busy. */
+  silent: number;
+}
+
+export const NOWHERE: Elsewhere = { ...NO_WORK, silent: 0 };
+
+/** What the person is about to do that would take what is unsaved out of the browser. */
+export type WayOut = "sign_out" | "sign_in";
+
 /**
- * The wait before the pages are closed while something is not saved, here or in another tab. It ends
- * by itself when everything is, and the person can end it either way before that.
+ * The question before everything unsaved goes from the browser, here and in other tabs. While
+ * something may still be saved it is a wait that ends by itself; the person can end it either way.
  */
 export interface Leaving {
-  /** The changes of this tab that are not saved, for copying. */
+  way: WayOut;
+  /** What of this tab is not saved, for copying: changes of open pages, and texts on offer. */
   unsent: readonly UnsentPage[];
   /** Files of this tab that are on their way. */
   uploads: number;
-  /** What the other tabs of this browser say they have. */
-  elsewhere: UnsavedWork;
-  /** `true`: close the pages and lose what is not saved. `false`: keep everything open. */
+  elsewhere: Elsewhere;
+  /** Whether waiting can help: something is still being sent. */
+  waits: boolean;
+  /** `true`: go on and lose what is not saved. `false`: keep everything as it is. */
   decide: (leave: boolean) => void;
 }
 
@@ -66,14 +78,14 @@ function sameSave(a: SaveState, b: SaveState): boolean {
   return a.is === b.is;
 }
 
-/** The reasons after which the document goes on, with the unsent text in it. */
-const STILL_IN_THE_TAB: ReadonlySet<OfferReason> = new Set<OfferReason>(["refused", "signed_out"]);
-
 const OPENING: PageNews = { save: { is: "opening" }, present: [] };
 
 const pages = new Map<PageId, PageNews>();
 const listeners = new Set<() => void>();
 let offers: readonly CopyOffer[] = [];
+/** The words of offers that were closed while their document stayed, by page and document. */
+const closed = new Map<string, string>();
+const keyOf = ({ page, document }: Pick<CopyOffer, "page" | "document">) => `${page} ${document}`;
 let leaving: Leaving | null = null;
 let made = 0;
 
@@ -110,33 +122,46 @@ export const board = {
 
   /**
    * Puts unsent text on screen. It stays until the person closes it. An offer for a document that
-   * has one on screen already takes its place: it has all that the first one had, for another
-   * reason. An offer of a document that was given up since is never replaced.
+   * has one on screen already takes its place: it has all that the first one had, as it is now. One
+   * that the person has closed stays closed while its words are the same.
    */
   offer: (offer: Omit<CopyOffer, "id">): void => {
+    if (!offer.kept && closed.get(keyOf(offer)) === offer.text) return;
+    closed.delete(keyOf(offer));
     made += 1;
-    const same = (one: CopyOffer) => one.page === offer.page && one.document === offer.document;
-    offers = [...offers.filter((one) => !same(one)), { ...offer, id: made }];
+    const others = offers.filter((one) => keyOf(one) !== keyOf(offer));
+    offers = [...others, { ...offer, id: made }];
     changed();
   },
 
   /**
-   * Everything of a document is stored after all: an offer that said its text was still in the tab,
-   * waiting to be saved, is no longer true and goes. One for a document that was given up stays,
-   * since that text is nowhere else.
+   * Everything of a document is stored after all: an offer that followed it has nothing left to
+   * show and goes. One for a document that was given up stays, since that text is nowhere else.
    */
   stored: (page: PageId, document: number): void => {
-    const waited = (one: CopyOffer) =>
-      one.page === page && one.document === document && STILL_IN_THE_TAB.has(one.why);
-    if (!offers.some(waited)) return;
-    offers = offers.filter((one) => !waited(one));
+    const followed = (one: CopyOffer) => !one.kept && keyOf(one) === keyOf({ page, document });
+    closed.delete(keyOf({ page, document }));
+    if (!offers.some(followed)) return;
+    offers = offers.filter((one) => !followed(one));
     changed();
   },
 
+  /**
+   * The person has seen the offer and puts it away. The text of a document that was given up is
+   * gone with it. The text of one that stays is still in that document.
+   */
   closeOffer: (id: number): void => {
-    offers = offers.filter((offer) => offer.id !== id);
+    const offer = offers.find((one) => one.id === id);
+    if (offer && !offer.kept) closed.set(keyOf(offer), offer.text);
+    offers = offers.filter((one) => one.id !== id);
     changed();
   },
+
+  /** Whether the person has put away the offer for what this document has unsent. */
+  wasClosed: (page: PageId, document: number): boolean => closed.has(keyOf({ page, document })),
+
+  /** Something that counts as unsaved work has changed, which no page says: a file arrived. */
+  touch: changed,
 
   leaving: (): Leaving | null => leaving,
 
@@ -150,6 +175,7 @@ export const board = {
   erase: (): void => {
     pages.clear();
     offers = [];
+    closed.clear();
     leaving?.decide(false);
     changed();
   },

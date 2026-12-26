@@ -10,6 +10,7 @@ const say = (changes: Partial<Saving>) =>
   saveStateOf({
     phase: live,
     shown: true,
+    signedOut: false,
     since: null,
     storage: "ok",
     now: 10_000,
@@ -63,5 +64,16 @@ describe("what a page says about its changes", () => {
       why: "invalid",
       unsent,
     });
+  });
+
+  it("says that the session has ended, whatever waits, and never that the connection is gone", () => {
+    expect(say({ signedOut: true })).toEqual({ is: "signed_out" });
+    expect(
+      say({ signedOut: true, since: 0, phase: { is: "offline", waiting: "sign_in" } }),
+    ).toEqual({
+      is: "signed_out",
+    });
+    // A page that has stopped says why it stopped, which is the older trouble.
+    expect(say({ signedOut: true, phase: { is: "stopped", why: "invalid" } }).is).toBe("stopped");
   });
 });

@@ -3,7 +3,7 @@ import { notFound, useParams } from "@tanstack/react-router";
 import { createContext, use } from "react";
 
 import { resumeWorkspaceEvents } from "@/api/events";
-import { resumeBodies, unsavedWork } from "@/editor";
+import { onUnsavedWork, resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
@@ -13,7 +13,7 @@ import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { startSettlingSignOut } from "./owed-sign-out";
-import { pagesClosed } from "./pages-closed";
+import { othersLetGo, pagesClosed } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
@@ -258,6 +258,16 @@ function welcomeBack(): void {
 }
 
 /**
+ * The person did not go on when asked: the session they have just got is ended again, and the page
+ * is loaded anew, as it was before they signed in.
+ */
+async function undoSignIn(): Promise<never> {
+  await request("POST /api/auth/logout", {}).catch(() => undefined);
+  reload();
+  return never();
+}
+
+/**
  * Call it with the person a sign-in, a setup or an accepted invite answered with, on the login page
  * and in the dialog alike. It tells the other tabs. For the person who was signed in before, the
  * page stays as it is; for someone else everything is erased and the app starts again at `/`.
@@ -265,6 +275,8 @@ function welcomeBack(): void {
  */
 export async function completeSignIn(me: Me): Promise<void> {
   const standing = comparePerson(idOf(currentPerson()), me.user_id);
+  // Another tab may have what the person before left unsaved. They are asked before it goes.
+  if (standing !== "same" && !(await othersLetGo())) return undoSignIn();
   hear(me.user_id);
   if (standing === "replaced") {
     announcePerson(me.user_id);
@@ -376,7 +388,7 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 /** Keeps this page in step with who the browser is signed in as, until the result is called. */
 export function watchPerson(): () => void {
   leaving = false;
-  const stop = joinTabs({ person: followOtherTab, work: unsavedWork });
+  const stop = joinTabs({ person: followOtherTab, work: unsavedWork, onWork: onUnsavedWork });
   // The socket of a page hears of the end of a session as the workspace's does.
   const stopHearing = onSessionEnd(sessionEnded);
   window.addEventListener("pageshow", checkRestored);

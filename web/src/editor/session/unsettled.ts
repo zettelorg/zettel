@@ -29,6 +29,10 @@ export interface Outgoing extends Change {
   number: number;
 }
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, at) => byte === b[at]);
+}
+
 /** The changes that follow each other and fit into one update. */
 function parts(changes: readonly Change[]): Change[][] {
   const groups: Change[][] = [];
@@ -54,7 +58,8 @@ function parts(changes: readonly Change[]): Change[][] {
  * the bytes the editor made. Nothing of anybody else is ever in it, and nothing is made from the state
  * of the document: the server takes every deletion an update names as one its author has seen.
  *
- * It has no clock and no socket. Whoever uses it says what time it is, and sends what `take` returns.
+ * It has no clock and no socket. Whoever uses it says what time it is, by a clock that only goes
+ * forward, and sends what `take` returns.
  */
 export class Unsettled {
   /** Changes of the last moments, not merged yet. */
@@ -71,11 +76,6 @@ export class Unsettled {
 
   get isEmpty(): boolean {
     return this.recent.length === 0 && this.entries.length === 0;
-  }
-
-  /** How many updates wait to be stored, a moment's changes counting as one. */
-  get pending(): number {
-    return this.entries.length + (this.recent.length > 0 ? 1 : 0);
   }
 
   /** Whether the open socket takes no update any more. */
@@ -145,6 +145,32 @@ export class Unsettled {
     const last = this.refusedFrom === null ? count : Math.min(count, this.refusedFrom - 1);
     const stored = ({ number }: Entry) => number !== null && number <= last;
     while (this.entries[0] !== undefined && stored(this.entries[0])) this.entries.shift();
+  }
+
+  /**
+   * What the server has stored already, as a catch-up shows it: entries of its log come back byte
+   * for byte as they were sent. One of them that is still on this list was stored and its
+   * confirmation lost, and must not go a second time: the server may refuse it by now, and the page
+   * would say of stored text that it was not saved.
+   */
+  dropStored(stored: readonly Uint8Array[]): void {
+    if (this.entries.length === 0 || stored.length === 0) return;
+    const isStored = ({ update }: Entry) => stored.some((one) => sameBytes(one, update));
+    this.entries = this.entries.filter((entry) => !isStored(entry));
+  }
+
+  /**
+   * The same when the server sent its whole document, of which only the clocks are known: an update
+   * that only adds, all of it below what the server has of that client, is stored. One that deletes
+   * goes again, since no clock says whether a deletion arrived.
+   */
+  dropCovered(has: ReadonlyMap<number, number>): void {
+    const isCovered = ({ update }: Entry) => {
+      const { to } = Y.parseUpdateMeta(update);
+      const adds = [...to].every(([client, clock]) => clock <= (has.get(client) ?? 0));
+      return adds && to.size > 0 && Y.decodeUpdate(update).ds.clients.size === 0;
+    };
+    this.entries = this.entries.filter((entry) => !isCovered(entry));
   }
 
   /** The open socket takes no update from number `first` on. Only a new one starts again. */

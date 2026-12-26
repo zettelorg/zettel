@@ -5,5 +5,5 @@
 import "./session/pages";
 
 export { PageBody } from "./PageBody";
-export { Notices } from "./session/Notices";
+export { Notices, Questions } from "./session/Notices";
 export { pool } from "./session/pages";
