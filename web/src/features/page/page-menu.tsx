@@ -8,9 +8,10 @@ import {
   TextCursorInput,
   Trash2,
 } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import type { PageNode } from "@/api/types";
+import { OtherNames } from "@/features/search";
 import { PagePicker } from "@/features/tree";
 import { Dialog, IconButton, Menu, MenuItem, MenuSeparator, MenuSub } from "@/ui";
 
@@ -77,13 +78,11 @@ function MoveTo({ node, move, onClose }: MoveToProps) {
   );
 }
 
-// The field belongs to search, which finds the page by these names: its code comes when the
-// dialog is first opened, as the icons do.
-const OtherNames = lazy(async () => ({
-  default: (await import("@/features/search")).OtherNames,
-}));
-
-/** What else the page is called: shown to everybody who can read it, changed by who may edit it. */
+/**
+ * What else the page is called: shown to everybody who can read it, changed by who may edit it.
+ * The field belongs to search, whose code every screen of a workspace has with the switcher.
+ * Asked for only when the dialog opens, it would cut the first load of the app into more pieces.
+ */
 function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => void }) {
   return (
     <Dialog
@@ -94,9 +93,7 @@ function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => vo
       size="sm"
       title={<span className="wrap-anywhere">What else {called(node)} is called</span>}
     >
-      <Suspense>
-        <OtherNames page={node} />
-      </Suspense>
+      <OtherNames page={node} />
     </Dialog>
   );
 }
