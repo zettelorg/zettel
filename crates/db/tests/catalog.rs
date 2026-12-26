@@ -1,6 +1,8 @@
 //! Reads the schema back from Postgres and holds every table to the rules that keep workspaces
 //! apart. A migration that breaks one fails here, not in a review.
 
+use std::collections::BTreeSet;
+
 use anyhow::Result;
 use sqlx::PgPool;
 use zettel_db::Constraint;
@@ -196,28 +198,71 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// Tables that are planned but not made yet. Their constraints are listed in `Constraint` already.
 const PLANNED: [&str; 3] = ["access_grants", "page_favorites", "page_visits"];
 
-/// If a migration renames a constraint, a clear refusal would silently become a 500.
+/// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
+/// log: the hash of a random secret, an account or workspace that was looked up in the same
+/// transaction, or a row that is replaced on purpose (`password_resets_user_key`).
+const ONLY_A_BUG: [&str; 19] = [
+    "api_tokens.api_tokens_member_fkey",
+    "api_tokens.api_tokens_token_key",
+    "audit_log.audit_log_actor_id_fkey",
+    "audit_log.audit_log_workspace_id_fkey",
+    "groups.groups_workspace_id_fkey",
+    "identities.identities_user_id_fkey",
+    "instance_audit_log.instance_audit_log_actor_id_fkey",
+    "invites.invites_accepted_by_fkey",
+    "invites.invites_created_by_fkey",
+    "invites.invites_token_key",
+    "invites.invites_workspace_id_fkey",
+    "memberships.memberships_user_id_fkey",
+    "memberships.memberships_workspace_id_fkey",
+    "password_resets.password_resets_created_by_fkey",
+    "password_resets.password_resets_user_id_fkey",
+    "password_resets.password_resets_user_key",
+    "sessions.sessions_token_key",
+    "sessions.sessions_user_id_fkey",
+    "workspaces.workspaces_created_by_fkey",
+];
+
+/// Every unique key, unique index and foreign key, as `table.name`. Primary keys are left out: they
+/// hold ids that the server makes, or a pair that it checks first.
+async fn keys(pool: &PgPool) -> Result<BTreeSet<String>> {
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT conrelid::regclass::text || '.' || conname FROM pg_constraint
+          WHERE connamespace = 'public'::regnamespace AND contype IN ('u', 'f')
+         UNION
+         SELECT i.indrelid::regclass::text || '.' || c.relname
+           FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+          WHERE c.relnamespace = 'public'::regnamespace AND i.indisunique AND NOT i.indisprimary",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(keys.into_iter().collect())
+}
+
+/// If a migration renames a constraint, a clear refusal would silently become a 500. And whoever
+/// adds one has to say here whether a client can violate it.
 #[tokio::test]
-async fn every_listed_constraint_exists() -> Result<()> {
+async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
     let db = TestDb::new().await?;
-    for (table, name, _) in Constraint::KNOWN {
-        // A unique index without a constraint reports its own name in the same place.
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_constraint
-                             WHERE conrelid = to_regclass($1) AND conname = $2)
-                 OR EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                             WHERE i.indrelid = to_regclass($1) AND i.indisunique
-                               AND c.relname = $2)",
-        )
-        .bind(table)
-        .bind(name)
-        .fetch_one(db.pool())
-        .await?;
-        let planned = PLANNED.contains(&table);
-        assert_eq!(
-            exists, !planned,
-            "{table}.{name}: take it out of PLANNED once it exists"
-        );
+    for table in PLANNED {
+        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+            .bind(table)
+            .fetch_one(db.pool())
+            .await?;
+        assert!(!exists, "{table} exists: take it out of PLANNED");
     }
+    let listed: Vec<String> = Constraint::KNOWN
+        .into_iter()
+        .filter(|(table, ..)| !PLANNED.contains(table))
+        .map(|(table, name, _)| format!("{table}.{name}"))
+        .chain(ONLY_A_BUG.map(str::to_owned))
+        .collect();
+    let expected: BTreeSet<String> = listed.iter().cloned().collect();
+    assert_eq!(expected.len(), listed.len(), "one is in both lists");
+    let found = keys(db.pool()).await?;
+    let unlisted: Vec<_> = found.difference(&expected).collect();
+    assert!(unlisted.is_empty(), "in neither list: {unlisted:#?}");
+    let gone: Vec<_> = expected.difference(&found).collect();
+    assert!(gone.is_empty(), "listed, but not in the schema: {gone:#?}");
     db.close().await
 }

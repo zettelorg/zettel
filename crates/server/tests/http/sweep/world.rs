@@ -1,6 +1,6 @@
 //! Who calls, and how they prove it.
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use axum::http::header;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, World};
@@ -127,19 +127,23 @@ pub(super) fn swapped(world: &World) -> World {
     }
 }
 
-/// Every row of a workspace as text, to see whether something changed. `last_used_at` is left out:
-/// using a token is allowed to change it.
+/// Every row of a workspace, to see whether something changed. The tables come from the catalog, so
+/// a new one is looked at too. Only `last_used_at` is left out: using a token may change it.
+///
+/// Postgres puts the statement for each table together, because one from here has to be a literal.
 pub(super) async fn tenant_rows(db: &TestDb, workspace: &Fixture) -> Result<Vec<Option<String>>> {
-    db.texts(
-        "SELECT row(t.*)::text FROM workspaces t WHERE id = $1::uuid
-         UNION ALL SELECT row(t.*)::text FROM memberships t WHERE workspace_id = $1::uuid
-         UNION ALL SELECT row(t.*)::text FROM groups t WHERE workspace_id = $1::uuid
-         UNION ALL SELECT row(t.*)::text FROM group_members t WHERE workspace_id = $1::uuid
-         UNION ALL SELECT row(t.*)::text FROM invites t WHERE workspace_id = $1::uuid
-         UNION ALL SELECT row(t.id, t.name, t.scope, t.expires_at)::text
-                     FROM api_tokens t WHERE workspace_id = $1::uuid
-         ORDER BY 1",
-        &[&workspace.id.0.to_string()],
-    )
-    .await
+    let rows = db
+        .texts(
+            "SELECT c.relname || ' ' || query_to_xml(format(
+                      'SELECT to_jsonb(t) - ''last_used_at'' AS r FROM %I t WHERE %I = %L ORDER BY 1',
+                      c.relname, a.attname, $1), true, true, '')::text
+               FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+                AND a.attname = CASE c.relname WHEN 'workspaces' THEN 'id' ELSE 'workspace_id' END
+              ORDER BY c.relname",
+            &[&workspace.id.0.to_string()],
+        )
+        .await?;
+    ensure!(rows.len() > 6, "the catalog lists too few tables: {rows:?}");
+    Ok(rows)
 }

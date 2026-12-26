@@ -13,6 +13,7 @@ mod error;
 mod identity;
 mod password;
 mod principal;
+mod queue;
 mod scope;
 mod secret;
 mod signal;
@@ -37,6 +38,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
+use crate::queue::Queue;
 use crate::signal::Hub;
 
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
@@ -47,6 +49,7 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 pub struct Db {
     pool: PgPool,
     hub: Hub,
+    queue: Queue,
     /// Running commits. They finish even if the request that started them does not.
     commits: TaskTracker,
 }
@@ -60,6 +63,7 @@ impl Db {
         Self {
             pool,
             hub: Hub::new(),
+            queue: Queue::default(),
             commits: TaskTracker::new(),
         }
     }

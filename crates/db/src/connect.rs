@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context as _, ensure};
 use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Connection as _, PgConnection, PgPool};
 
 use crate::Db;
 
@@ -23,12 +23,18 @@ const POOL_SIZE: u32 = 20;
 /// behind sqlx's 30 s default.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The longest a statement may run, `COMMIT` included.
+pub(crate) const STATEMENT_LIMIT: Duration = Duration::from_secs(30);
+
 /// Limits on every connection that serves requests: nothing waits forever, and
 /// a forgotten transaction does not keep its locks.
-const LIMITS: [(&str, &str); 3] = [
-    ("statement_timeout", "30s"),
-    ("lock_timeout", "5s"),
-    ("idle_in_transaction_session_timeout", "60s"),
+const LIMITS: [(&str, Duration); 3] = [
+    ("statement_timeout", STATEMENT_LIMIT),
+    ("lock_timeout", Duration::from_secs(5)),
+    (
+        "idle_in_transaction_session_timeout",
+        Duration::from_secs(60),
+    ),
 ];
 
 /// Connects to `database_url` and applies every pending migration.
@@ -45,15 +51,30 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     let one = connect(options.clone(), 1).await?;
     migrate(&one).await?;
     one.close().await;
+    let limits = LIMITS.map(|(name, limit)| (name, format!("{}ms", limit.as_millis())));
     Ok(Db::from_pool(
-        connect(options.options(LIMITS), POOL_SIZE).await?,
+        connect(options.options(limits), POOL_SIZE).await?,
     ))
 }
 
-async fn connect(options: PgConnectOptions, connections: u32) -> anyhow::Result<PgPool> {
+/// How long a connection has to answer when it is given back.
+const SIGN_OF_LIFE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+/// Asks a connection that is given back for a sign of life. sqlx does so too, but waits for as long
+/// as it takes, and a connection whose other end went silent would be missing from the pool until
+/// the operating system gives up on it, many minutes later. An error makes the pool close it.
+async fn is_alive(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    match tokio::time::timeout(SIGN_OF_LIFE, conn.ping()).await {
+        Ok(answer) => answer.map(|()| true),
+        Err(elapsed) => Err(sqlx::Error::Io(elapsed.into())),
+    }
+}
+
+pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyhow::Result<PgPool> {
     PgPoolOptions::new()
         .max_connections(connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
+        .after_release(|conn, _| Box::pin(is_alive(conn)))
         .connect_with(options)
         .await
         .context("connecting to DATABASE_URL")
@@ -99,11 +120,15 @@ mod tests {
         let test_db = TestDb::new().await?;
         let db = connect_and_migrate(&test_db.url()).await?;
         for (name, limit) in LIMITS {
-            let set: String = sqlx::query_scalar("SELECT current_setting($1)")
+            let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
                 .bind(name)
                 .fetch_one(&db.pool)
                 .await?;
-            assert_eq!(set.replace("1min", "60s"), limit, "{name}");
+            assert_eq!(
+                set,
+                limit.as_millis().to_string(),
+                "{name}, in milliseconds"
+            );
         }
 
         let id = WorkspaceId::generate();
@@ -111,7 +136,11 @@ mod tests {
             .bind(id.0)
             .execute(&db.pool)
             .await?;
-        let held = db.write_as_invitee(id).await?;
+        // By someone outside this process, so that it is Postgres that makes it wait.
+        let mut held = test_db.pool().begin().await?;
+        sqlx::query("SELECT 1 FROM workspaces FOR UPDATE")
+            .execute(&mut *held)
+            .await?;
         let waited = db.write_as_invitee(id).await;
         assert!(matches!(waited, Err(DbError::Unavailable(_))), "{waited:?}");
         drop(held);

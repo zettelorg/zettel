@@ -23,3 +23,4 @@ pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
 pub use router::router;
 pub use state::AppState;
+pub use stub::NotBuilt;
