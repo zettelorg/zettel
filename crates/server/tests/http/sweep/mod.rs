@@ -18,18 +18,20 @@ mod cases_tenancy;
 mod confined;
 mod effects;
 mod levels;
+mod promise;
 mod world;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
-use zettel_ops::{Answer as Documented, Audience, Effect, Level, Operation, Place, TokenNeed};
+use zettel_ops::{Answer as Documented, Audience, Place};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
+use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};
 use crate::described;
 use crate::support::{Answer, App, Call};
@@ -65,72 +67,6 @@ const SUCCEEDS_ELSEWHERE: [&str; 5] = [
 ];
 
 const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
-
-/// What the document says about an operation, as far as it is about who may call it.
-struct Promise {
-    /// `None` for the route that only the server of a sign-in provider calls.
-    operation: Option<&'static Operation>,
-    token: Option<TokenScope>,
-    level: Option<AccessLevel>,
-}
-
-impl Promise {
-    fn of(operation: Option<&'static Operation>) -> Self {
-        Self {
-            operation,
-            token: operation.and_then(|it| scope(it.token)),
-            level: operation.and_then(|it| it.level).map(access),
-        }
-    }
-
-    fn audience(&self) -> Option<Audience> {
-        self.operation.map(|operation| operation.audience)
-    }
-
-    fn effect(&self) -> Option<Effect> {
-        self.operation.map(|operation| operation.effect)
-    }
-
-    fn in_space(&self) -> bool {
-        self.operation.is_some_and(|operation| operation.in_space)
-    }
-}
-
-/// `None` where no token gets in, or none is asked for.
-fn scope(need: TokenNeed) -> Option<TokenScope> {
-    match need {
-        TokenNeed::NotAsked | TokenNeed::Refused => None,
-        TokenNeed::Read => Some(TokenScope::Read),
-        TokenNeed::Write => Some(TokenScope::Write),
-        TokenNeed::Full => Some(TokenScope::Full),
-        TokenNeed::Admin => Some(TokenScope::Admin),
-    }
-}
-
-fn access(level: Level) -> AccessLevel {
-    match level {
-        Level::View => AccessLevel::View,
-        Level::Comment => AccessLevel::Comment,
-        Level::Edit => AccessLevel::Edit,
-        Level::Full => AccessLevel::Full,
-    }
-}
-
-/// Of every operation in the document, by method and path.
-fn promises() -> Result<BTreeMap<String, Promise>> {
-    let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
-    let catalog = described::catalog()?;
-    let mut promises = BTreeMap::new();
-    for (path, item) in document["paths"].as_object().context("no paths")? {
-        for method in item.as_object().context("not an object")?.keys() {
-            let name = method.to_uppercase();
-            let method = zettel_ops::Method::from_name(&name).context("an unknown method")?;
-            let promise = Promise::of(catalog.at(&method, path));
-            promises.insert(format!("{name} {path}"), promise);
-        }
-    }
-    Ok(promises)
-}
 
 /// One case against one fresh world.
 struct Sweep<'a> {
