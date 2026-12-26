@@ -84,6 +84,7 @@ export type { UpdateUser } from "./generated/UpdateUser";
 export type { UpdateWorkspace } from "./generated/UpdateWorkspace";
 export type { UserChange } from "./generated/UserChange";
 export type { UserId } from "./generated/UserId";
+export type { WorkspaceEvent } from "./generated/WorkspaceEvent";
 export type { WorkspaceId } from "./generated/WorkspaceId";
 export type { WorkspaceName } from "./generated/WorkspaceName";
 export type { WorkspaceRole } from "./generated/WorkspaceRole";

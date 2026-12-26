@@ -10,7 +10,8 @@ import type { ApiErrorBody, ApiErrorCode } from "./types";
  */
 export type ErrorBehaviour = "sign_in" | "inline" | "toast" | "page";
 
-const behaviours = {
+/** What the UI does with each code. `tsc` fails here on a code without an entry and on a stale one. */
+export const errorBehaviour = {
   bad_request: "inline",
   unauthenticated: "sign_in",
   invalid_credentials: "inline",
@@ -32,10 +33,7 @@ const behaviours = {
   rate_limited: "inline",
   internal: "toast",
   unavailable: "toast",
-} as const;
-
-/** What the UI does with each code. A new Rust variant fails `tsc` here until it has an entry. */
-export const errorBehaviour = behaviours satisfies Record<ApiErrorCode, ErrorBehaviour>;
+} as const satisfies Record<ApiErrorCode, ErrorBehaviour>;
 
 /**
  * An answer from the API that is not 2xx. `body` is the server's typed error when the answer

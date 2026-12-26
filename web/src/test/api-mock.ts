@@ -1,9 +1,8 @@
 import { vi } from "vitest";
 
 import type { errorBehaviour } from "../api/errors";
-import type { ApiRoutes } from "../api/pending";
 import type { RouteKey } from "../api/request";
-import type { ApiErrorBody } from "../api/types";
+import type { ApiErrorBody, ApiRoutes } from "../api/types";
 
 type ErrorCode = keyof typeof errorBehaviour;
 

@@ -269,7 +269,7 @@ fn every_openapi_schema_has_a_typescript_export_and_vice_versa() -> Result<()> {
         problems.push(format!(
             "exported to TypeScript but not in the OpenAPI document:\n{}\n\
              fix: reference it from a `#[utoipa::path]` (body/response), or register it \
-             under `components(schemas(..))` in `ApiDoc`; if it is not a wire type, \
+             under `components(schemas(..))` in `src/openapi.rs`; if it is not a wire type, \
              remove it from `export_typescript`",
             list(&missing_schema)
         ));

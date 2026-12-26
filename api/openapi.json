@@ -1310,6 +1310,171 @@
         "format": "uuid",
         "type": "string"
       },
+      "WorkspaceEvent": {
+        "description": "Something changed in a workspace. An event names pages by id at most: never a title, a name or an\naccess list.",
+        "oneOf": [
+          {
+            "description": "The server listens for this client now: load what is on the screen.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something was missed: fetch everything again.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "resync"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "These pages, at most 100, changed: fetch them again.",
+            "properties": {
+              "page_ids": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "pages_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_ids",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "These pages, at most 100, are gone for the reader: drop them now.",
+            "properties": {
+              "page_ids": {
+                "items": {
+                  "$ref": "#/components/schemas/PageId"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "pages_removed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_ids",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "More than 100 pages changed at once: fetch the tree again.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "tree_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What the reader may see changed: fetch the tree and the open pages again.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "access_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "spaces_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "members_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "workspace_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "favorites_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "WorkspaceId": {
         "description": "A workspace.",
         "format": "uuid",

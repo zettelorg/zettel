@@ -1,0 +1,67 @@
+//! What the server says on a workspace's event socket, as JSON text frames.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::PageId;
+
+/// Something changed in a workspace. An event names pages by id at most: never a title, a name or an
+/// access list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WorkspaceEvent {
+    /// The server listens for this client now: load what is on the screen.
+    Ready,
+    /// Something was missed: fetch everything again.
+    Resync,
+    /// These pages, at most 100, changed: fetch them again.
+    PagesChanged {
+        page_ids: Vec<PageId>,
+    },
+    /// These pages, at most 100, are gone for the reader: drop them now.
+    PagesRemoved {
+        page_ids: Vec<PageId>,
+    },
+    /// More than 100 pages changed at once: fetch the tree again.
+    TreeChanged,
+    /// What the reader may see changed: fetch the tree and the open pages again.
+    AccessChanged,
+    SpacesChanged,
+    MembersChanged,
+    WorkspaceChanged,
+    FavoritesChanged,
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    WorkspaceEvent::export_all(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_names_its_type_next_to_its_pages() {
+        let page = PageId::generate();
+        let changed = WorkspaceEvent::PagesChanged {
+            page_ids: vec![page],
+        };
+        for (event, json) in [
+            (
+                changed,
+                serde_json::json!({ "type": "pages_changed", "page_ids": [page] }),
+            ),
+            (
+                WorkspaceEvent::Ready,
+                serde_json::json!({ "type": "ready" }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&event).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<WorkspaceEvent>(json).unwrap(),
+                event
+            );
+        }
+    }
+}
