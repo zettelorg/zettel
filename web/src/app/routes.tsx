@@ -14,7 +14,6 @@ import { signedOutHere } from "@/lib/signed-out";
 import { askEarly } from "./ask-early";
 import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
-import { askForPage } from "./page-ahead";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
@@ -33,6 +32,9 @@ const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 const finding = () => import("./finding");
+
+/** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
+const unseen = () => undefined;
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -177,10 +179,13 @@ const home = createRoute({
 const pageScreen = createRoute({
   getParentRoute: () => found,
   path: "/p/$pageRef",
-  // The page's own answer is asked for here, next to the code of its screen, and waited for by
-  // neither. Pointing at a link to a page runs this too, so the answer is there before the click.
-  loader: ({ context, params }) => {
-    askForPage(queryClient, context.me, params.slug, params.pageRef);
+  // The page's own answer is asked for as soon as the code that knows how is there, which was
+  // asked for with the first request of the app: next to the screen, and waited for by neither.
+  // Pointing at a link to a page runs this too, so the answer is there before the click.
+  loader: ({ context: { me }, params: { slug, pageRef } }) => {
+    void page()
+      .then(({ askForPage }) => askForPage(queryClient, me, slug, pageRef))
+      .catch(unseen);
   },
   component: lazyRouteComponent(page, "PageScreen"),
 });

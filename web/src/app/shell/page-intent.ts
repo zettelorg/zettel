@@ -1,8 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { pageIdOf } from "@/features/tree";
-
 import type { AppRouter } from "../router";
 
 /**
@@ -26,8 +24,7 @@ function pageAt(link: HTMLAnchorElement | null): { slug: string; pageRef: string
   if (link?.origin !== window.location.origin) return null;
   const [, slug, pageRef] = pagePath.exec(link.pathname) ?? [];
   if (slug === undefined || pageRef === undefined) return null;
-  const params = { slug: decodeURIComponent(slug), pageRef: decodeURIComponent(pageRef) };
-  return pageIdOf(params.pageRef) === null ? null : params;
+  return { slug: decodeURIComponent(slug), pageRef: decodeURIComponent(pageRef) };
 }
 
 /**

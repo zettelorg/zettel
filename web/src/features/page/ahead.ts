@@ -10,6 +10,9 @@ const unseen = () => undefined;
  * Asks for a page ahead of its screen: when a navigation to it starts, and when somebody points
  * at a link to it. The screen asks with the same question, and so finds the answer, or joins the
  * request that is on its way. Whatever fails is said by the screen, which asks again.
+ *
+ * The route calls it from its loader. It is here, and not with the routes, because the first
+ * screen of the app must not load what only a page needs.
  */
 export function askForPage(client: QueryClient, me: Me, slug: string, ref: string): void {
   const workspace = me.workspaces.find((one) => one.slug === slug);
