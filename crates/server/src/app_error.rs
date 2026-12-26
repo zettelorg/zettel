@@ -150,9 +150,7 @@ impl From<AppError> for ApiError {
             }
             AppError::Database(DbError::OutcomeUnknown(cause)) => {
                 tracing::error!(error = ?cause, "a change may or may not be stored");
-                let message =
-                    "this took too long, and may be saved or not: look before you try again";
-                Self::new(ApiErrorCode::OutcomeUnknown, message)
+                Self::outcome_unknown()
             }
             // `%cause`, not `?cause`: only `Display` is sure to leave the
             // rejected row out.

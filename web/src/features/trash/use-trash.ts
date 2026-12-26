@@ -4,11 +4,20 @@ import { useEffect, useRef } from "react";
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { RestorePage, TrashCursor, TrashedPage, TrashPart, WorkspaceEvent } from "@/api/types";
+import type {
+  ParentRef,
+  RestorePage,
+  TrashCursor,
+  TrashedPage,
+  TrashPart,
+  WorkspaceEvent,
+} from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
 import { useSureChange } from "@/features/sharing";
-import { useWorkspaceEvents } from "@/features/tree";
+import { called, sentenceStart, useWorkspaceEvents } from "@/features/tree";
+
+export { called };
 import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
@@ -84,18 +93,22 @@ export const restoreRefusals = refusals(
   ["forbidden", "You cannot add pages there. Choose another place."],
 );
 
-/** How a page is called in a sentence. */
-export function called({ title }: Pick<TrashedPage, "title">): string {
-  return title === "" ? "this untitled page" : `“${title}”`;
-}
-
-/** A sentence starts with a capital letter, also when it starts with how a page is called. */
-function sentenceStart(text: string): string {
-  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
-}
-
 /** Answers that are a question to the person and not a failure. */
 export type RestoreQuestion = "parent_trashed" | "access_would_change";
+
+/** What to ask the person after the server asked for more: a place for the page, or their consent. */
+export type RestoreAsk = { ask: "place" } | { ask: "consent"; parent: ParentRef };
+
+/** What follows from the server's question about restoring to `to`, or `null` for nothing. */
+export function restoreAsk(question: RestoreQuestion, to: RestorePage): RestoreAsk | null {
+  switch (question) {
+    case "parent_trashed":
+      return { ask: "place" };
+    case "access_would_change":
+      // Only a restore with a place can change who opens the page.
+      return to.to === "into" ? { ask: "consent", parent: to.parent } : null;
+  }
+}
 
 function questionIn(error: unknown): RestoreQuestion | null {
   const code = errorCode(error);

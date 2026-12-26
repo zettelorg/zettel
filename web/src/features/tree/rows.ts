@@ -1,7 +1,7 @@
 import type { AccessLevel, Icon, PageNode, ParentRef, Space, UserId } from "@/api/types";
 
 import { parentKey, type Tree, type TreeParent } from "./model";
-import { canEdit, isOwnSpace } from "./names";
+import { canEdit, isOwnSpace, SHARED_WITH_ME, spaceLabel } from "./names";
 
 /**
  * The tree as the sidebar lists it: one row per space and per page that is not inside something
@@ -83,7 +83,7 @@ function spaceGroup(space: Space, me: UserId): Group {
     key: parentKey(self),
     group: space.kind.kind,
     self,
-    name: isOwnSpace(space, me) ? "Private" : space.name,
+    name: spaceLabel(space, me),
     icon: space.icon,
     access: space.level,
   };
@@ -93,7 +93,7 @@ const sharedGroup: Group = {
   key: parentKey({ in: "shared" }),
   group: "shared",
   self: { in: "shared" },
-  name: "Shared with me",
+  name: SHARED_WITH_ME,
   icon: null,
   access: null,
 };

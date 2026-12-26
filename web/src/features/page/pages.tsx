@@ -71,7 +71,7 @@ function LivePage({ node }: { node: PageNode }) {
         <PageMenu node={node} menu={menu} />
       </TopbarSlot>
       <article className={column}>
-        <Failures of={menu.favorite.change.failures} />
+        <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />
         <Subpages node={node} editable={editable} />
       </article>

@@ -1,20 +1,15 @@
 //! Signing in and out, and what is kept where.
 
-use std::sync::Arc;
-use std::time::Duration;
-
 use axum::http::header;
 use axum::response::Response;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 
 use crate::support::{Fake, Home, ID, SESSION, Seen, current_token, error, json, token};
 
 const EVERYWHERE: &str = r#"{"kind":"workspace","mcp":"refused"}"#;
-const CONFIG: &str = "config/ztl/config.toml";
-const CREDENTIALS: &str = "config/ztl/credentials.toml";
+pub(crate) const CONFIG: &str = "config/ztl/config.toml";
+pub(crate) const CREDENTIALS: &str = "config/ztl/credentials.toml";
 
-fn me() -> String {
+pub(crate) fn me() -> String {
     format!(
         r#"{{"user_id":"{ID}","email":"ana@example.org","display_name":"Ana","instance_role":"admin",
         "workspaces":[{{"id":"{ID}","name":"Family","slug":"family","role":"owner"}}]}}"#
@@ -22,7 +17,7 @@ fn me() -> String {
 }
 
 /// The few routes that signing in needs.
-fn answer(request: &Seen) -> Response {
+pub(crate) fn answer(request: &Seen) -> Response {
     match request.line.as_str() {
         "GET /api/token" if request.header("authorization").is_some() => {
             json(200, &current_token("read", EVERYWHERE))
@@ -49,7 +44,7 @@ fn answer(request: &Seen) -> Response {
     }
 }
 
-async fn server() -> Fake {
+pub(crate) async fn server() -> Fake {
     Fake::start(|request, _| answer(request)).await
 }
 
@@ -224,29 +219,6 @@ async fn a_session_has_nowhere_to_stay_without_a_runtime_folder() {
 }
 
 #[tokio::test]
-async fn a_session_that_cannot_be_kept_is_ended() {
-    let server = server().await;
-    // Nobody can make a folder there, whoever they are.
-    let home = Home::new().set("XDG_CONFIG_HOME", "/proc/nowhere");
-    let line = format!(
-        "login --password --server {} --email a@example.org --password-file -",
-        server.address
-    );
-    let ran = home.run_with(&line, "x").await;
-    assert!(
-        ran.failed(1).contains("cannot write /proc/nowhere"),
-        "{ran:?}"
-    );
-    assert_eq!(
-        server.lines(),
-        ["POST /api/auth/login", "POST /api/auth/logout"]
-    );
-    let cookie = format!("zettel_session={SESSION}");
-    assert_eq!(server.seen()[1].header("cookie"), Some(cookie.as_str()));
-    assert!(!home.path("run/ztl/home").exists());
-}
-
-#[tokio::test]
 async fn a_logout_without_an_answer_can_be_repeated() {
     let server = Fake::start(|_, before| match before {
         0 => error(503, "unavailable", "busy", None),
@@ -286,44 +258,7 @@ async fn a_session_is_forgotten_when_somebody_says_so() {
     assert!(!home.path("run/ztl/home").exists());
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn many_at_once_do_not_lose_what_the_others_keep() {
-    let server = server().await;
-    let home = Arc::new(Home::with_profile(&server.address));
-    home.keep_token(&server.address);
-    for round in 0..3 {
-        let mut all = JoinSet::new();
-        for one in 0..6 {
-            let (home, address) = (Arc::clone(&home), server.address.clone());
-            all.spawn(async move {
-                let line =
-                    format!("login --server {address} --profile p{round}{one} --token-file -");
-                home.run_with(&line, &token()).await.printed();
-            });
-        }
-        let leaving = Arc::clone(&home);
-        all.spawn(async move {
-            assert_eq!(leaving.run("logout").await.code, 0);
-        });
-        while let Some(done) = all.join_next().await {
-            done.unwrap();
-        }
-        let (kept, settings) = (home.read(CREDENTIALS), home.read(CONFIG));
-        for name in (0..=round).flat_map(|round| (0..6).map(move |one| format!("p{round}{one}"))) {
-            let profile = format!("[profiles.{name}]");
-            assert!(
-                kept.contains(&profile) && settings.contains(&profile),
-                "{name} is not in {kept}"
-            );
-        }
-        assert!(!kept.contains("[profiles.home]"), "{kept}");
-        home.run_with("login --token-file -", &token())
-            .await
-            .printed();
-    }
-}
-
-fn sign_in(server: &Fake, more: &str) -> String {
+pub(crate) fn sign_in(server: &Fake, more: &str) -> String {
     format!(
         "login --password --server {} --email ana@example.org --password-file - {more}",
         server.address
@@ -385,9 +320,9 @@ async fn the_only_workspace_is_taken_and_several_are_named() {
     home.run("groups list").await.failed(2);
 }
 
-const NEW: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+pub(crate) const NEW: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 
-fn with_session(mut answer: Response, secret: &str) -> Response {
+pub(crate) fn with_session(mut answer: Response, secret: &str) -> Response {
     let cookie = format!("zettel_session={secret}; Path=/").parse().unwrap();
     answer.headers_mut().append(header::SET_COOKIE, cookie);
     answer
@@ -530,65 +465,4 @@ async fn login_accepts_plain_http_only_when_told() {
     // The proxy sees the whole address, which our server does not know.
     ran.failed(5);
     assert_eq!(proxy.lines(), ["GET http://192.0.2.1/api/token"]);
-}
-
-/// Answers like [`server`], and to `held` only when it is told to.
-async fn holds(held: &'static str) -> (Fake, Arc<Semaphore>) {
-    let gate = Arc::new(Semaphore::new(0));
-    let wait = Arc::clone(&gate);
-    let server = Fake::start_slow(move |request, _| {
-        let wait = Arc::clone(&wait);
-        async move {
-            if request.line == held {
-                wait.acquire().await.unwrap().forget();
-            }
-            match request.line.as_str() {
-                "POST /api/auth/login" => with_session(json(200, &me()), NEW),
-                _ => answer(&request),
-            }
-        }
-    })
-    .await;
-    (server, gate)
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn two_that_make_one_profile_do_not_mix_it() {
-    let (slow, gate) = holds("GET /api/token").await;
-    let quick = server().await;
-    let home = Arc::new(Home::new());
-    let line = |server: &Fake| format!("login --server {} --token-file -", server.address);
-    let (first, late) = (Arc::clone(&home), line(&slow));
-    let mut work = JoinSet::new();
-    work.spawn(async move { first.run_with(&late, &token()).await });
-    while slow.seen().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    home.run_with(&line(&quick), &token()).await.printed();
-    gate.add_permits(1);
-    let ran = work.join_next().await.unwrap().unwrap();
-    assert!(
-        ran.failed(2).contains("made for something else meanwhile"),
-        "{ran:?}"
-    );
-    home.run("groups list").await.printed();
-    assert_eq!((slow.seen().len(), quick.seen().len()), (1, 2));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_logout_leaves_a_newer_session() {
-    let (server, gate) = holds("POST /api/auth/logout").await;
-    let home = Arc::new(Home::with_profile(&server.address));
-    home.keep_session(&server.address);
-    let leaving = Arc::clone(&home);
-    let mut work = JoinSet::new();
-    work.spawn(async move { leaving.run("logout").await });
-    while server.seen().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    home.run_with(&sign_in(&server, ""), "x").await.printed();
-    gate.add_permits(1);
-    let ran = work.join_next().await.unwrap().unwrap();
-    assert_eq!(ran.code, 0, "{ran:?}");
-    assert!(home.read("run/ztl/home").contains(NEW));
 }

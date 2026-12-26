@@ -1,18 +1,16 @@
 import { Plus } from "lucide-react";
 import { lazy, useSyncExternalStore } from "react";
 
-import type { Space, UserId } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
 import { parentKey } from "./model";
 import { MoveDialog } from "./MoveDialog";
-import { canEdit, isOwnSpace } from "./names";
 import { PageTree } from "./PageTree";
-import { useSpaces } from "./places";
 import { useLive, useTree } from "./tree";
+import { useNewPage } from "./use-new-page";
 import { useTreeActions } from "./use-tree-actions";
 import { unfolding } from "./use-tree-commands";
 import { useTreeUi, type TreeUi } from "./use-tree-ui";
@@ -23,25 +21,17 @@ const SharingDialog = lazy(async () => ({
   default: (await import("@/features/sharing")).SharingDialog,
 }));
 
-/** Where a page goes that was asked for without a place: the person's own space, if they have one. */
-function homeFor(spaces: readonly Space[], me: UserId): Space | undefined {
-  const writable = spaces.filter(({ level }) => canEdit[level]);
-  return writable.find((space) => isOwnSpace(space, me)) ?? writable[0];
-}
-
 /** "New page", above the tree. It is not there for a reader who may write nowhere. */
 function NewPage() {
-  const home = homeFor(useSpaces() ?? [], useMe().user_id);
-  const { create } = useTreeActions();
-  if (home === undefined) return null;
-  const parent = { in: "space", space_id: home.id } as const;
+  const newPage = useNewPage();
+  if (newPage === null) return null;
   return (
     <button
       type="button"
       className={sidebarRow}
       // The second click of a double click was meant for the same page, not for another one.
       onClick={(event) => {
-        if (event.detail <= 1) create.mutate({ parent, order: { to: "last" } });
+        if (event.detail <= 1) newPage();
       }}
     >
       <Icon icon={Plus} />

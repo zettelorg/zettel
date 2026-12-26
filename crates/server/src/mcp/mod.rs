@@ -156,8 +156,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn whatever_else_hangs_ends_a_little_later() {
         let (status, body, seconds) = call(endpoint(routes())).await;
-        assert_eq!((status.as_u16(), seconds), (503, 35));
-        assert_eq!(body["code"], "unavailable");
+        assert_eq!((status.as_u16(), seconds), (504, 35));
+        assert_eq!(body["code"], "outcome_unknown");
     }
 
     /// `around` has an answer for the other case, which nobody would notice otherwise.

@@ -182,23 +182,59 @@ async fn a_mistake_among_many_changes_is_refused() -> Result<()> {
     test_db.close().await
 }
 
-/// Nobody here does this (`ratchet:sql`). If somebody did, what comes after an early check is still checked.
+/// `Budget` gets the list of `Notes for Gus`.
+macro_rules! mistake {
+    () => {
+        "UPDATE pages p SET access_list_id = o.access_list_id FROM pages o
+          WHERE p.title = 'Budget' AND o.title = 'Notes for Gus'"
+    };
+}
+
+/// Nobody here does this (`ratchet:sql`). If somebody did, what comes after an early check would be checked
+/// all the same, also when Postgres gets everything in one message.
 #[tokio::test]
 async fn an_early_check_of_many_does_not_excuse_what_comes_later() -> Result<()> {
     let (test_db, world, _) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
-    let mut tx = test_db.pool().begin().await?;
-    many_below(&mut tx, pages.root).await?;
-    for sql in [
-        "SET CONSTRAINTS ALL IMMEDIATE",
-        "SET CONSTRAINTS ALL DEFERRED",
+    for (what, sql) in [
+        (
+            "deferred again",
+            concat!(
+                "SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; ",
+                mistake!()
+            ),
+        ),
+        (
+            "still early",
+            concat!("SET CONSTRAINTS ALL IMMEDIATE; ", mistake!()),
+        ),
+        (
+            "in a block",
+            concat!(
+                "DO $$ BEGIN SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; ",
+                mistake!(),
+                "; END $$"
+            ),
+        ),
     ] {
-        sqlx::query(sql).execute(&mut *tx).await?;
+        for checked_before in [false, true] {
+            let mut tx = test_db.pool().begin().await?;
+            many_below(&mut tx, pages.root).await?;
+            if checked_before {
+                sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let done = sqlx::raw_sql(sql).execute(&mut *tx).await;
+            let refused = match done {
+                Ok(_) => is_refused(tx.commit().await),
+                early => is_refused(early.map(drop)),
+            };
+            assert!(refused, "{what}, checked before: {checked_before}");
+        }
     }
-    let mistake = "UPDATE pages p SET access_list_id = o.access_list_id FROM pages o
-                    WHERE p.id = $1 AND o.id = $2";
-    let mistake = sqlx::query(mistake).bind(pages.child.0);
-    mistake.bind(pages.extended.0).execute(&mut *tx).await?;
-    assert!(is_refused(tx.commit().await));
     test_db.close().await
 }
