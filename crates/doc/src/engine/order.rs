@@ -169,11 +169,13 @@ impl Client<'_> {
         }
     }
 
-    /// `None` if it was deleted before the document was loaded.
+    /// `None` if it was deleted before the document was loaded, or before it came. Somebody else can
+    /// have seen it all the same.
     fn kind_of_parent(&self, id: Id) -> Result<Option<NodeKind>, Refusal> {
         match self.node(id).map(|node| node.kind) {
             Some(kind @ (NodeKind::Element | NodeKind::Text)) => Ok(Some(kind)),
-            Some(NodeKind::Value | NodeKind::Deleted | NodeKind::Unclear) => Err(MISPLACED),
+            Some(NodeKind::Deleted | NodeKind::Unclear) => Ok(None),
+            Some(NodeKind::Value) => Err(MISPLACED),
             None if self.known.loaded.has(id) => Ok(None),
             None => Err(MISPLACED),
         }

@@ -193,6 +193,10 @@ fn everything_is_where_it_belongs() {
     assert_eq!(in_text(&[0x84, 1, 1, 1, b'x']), misplaced);
     assert_eq!(in_text(&[7, 0, 2, 0, 3, 1, b'e']), misplaced);
     assert_eq!(in_text(&[0x88, 1, 1, 1, 126]), misplaced);
+    // Client 1 brings something that is collected already, and client 2 has seen what it was.
+    let collected = after(&News::default(), None, 32, &[1, 1, 1, 0, 0, 1, 0]).unwrap();
+    let inside_it = [1, 2, 2, 0, 7, 0, 1, 0, 6, 7, 0, 1, 0, 3, 1, b'e', 0];
+    assert!(after(&collected, None, 32, &inside_it).is_ok());
     // Something next to a letter that has just come.
     let letter = [4, 0, 2, 0, 1, b'x'];
     let bytes = [&[1, 3, 2, 0][..], &text, &letter, &[0x87, 2, 1, 6, 0]].concat();
