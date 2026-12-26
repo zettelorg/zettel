@@ -4,7 +4,7 @@ import {
   relativePositionToAbsolutePosition,
   ySyncPluginKey,
 } from "@tiptap/y-tiptap";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 /** A stretch of text, by its two ends. */
 export interface Range {
@@ -30,9 +30,21 @@ export function keep(state: EditorState, { from, to }: Range): Kept | null {
   const binding = bindingOf(state);
   if (!binding) return null;
   return {
-    from: absolutePositionToRelativePosition(from, binding.type, binding.mapping),
+    from: beforeNext(
+      binding.doc,
+      absolutePositionToRelativePosition(from, binding.type, binding.mapping),
+    ),
     to: absolutePositionToRelativePosition(to, binding.type, binding.mapping),
   };
+}
+
+/**
+ * The binding ties a place to the letter before it. The start of a stretch belongs to its first
+ * letter: what somebody types right in front of it is not part of it.
+ */
+function beforeNext(doc: Y.Doc, position: Y.RelativePosition): Y.RelativePosition {
+  const at = Y.createAbsolutePositionFromRelativePosition(position, doc);
+  return at ? Y.createRelativePositionFromTypeIndex(at.type, at.index, 0) : position;
 }
 
 /** Where the stretch is now. `null` when its text is gone, or nothing is left between its ends. */
