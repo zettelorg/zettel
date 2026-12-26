@@ -137,11 +137,31 @@ pub enum InviteViewer {
     },
 }
 
+/// What an invite gives, as far as its link tells before it is accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InvitePreviewGrant {
+    /// Membership in the workspace. There is nothing in it for somebody who is a member.
+    Workspace { role: InviteRole },
+    /// Access to one page, and a place in the workspace as a guest for somebody who is not in it. Which
+    /// page is not said: the link may have gone to the wrong person.
+    Page,
+}
+
+impl From<InviteGrant> for InvitePreviewGrant {
+    fn from(grant: InviteGrant) -> Self {
+        match grant {
+            InviteGrant::Workspace { role } => Self::Workspace { role },
+            InviteGrant::Page { .. } => Self::Page,
+        }
+    }
+}
+
 /// What an invite link shows before it is accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct InvitePreview {
     pub workspace_name: WorkspaceName,
-    pub role: InviteRole,
+    pub grant: InvitePreviewGrant,
     pub invited_by: Option<DisplayName>,
     pub expires_at: Timestamp,
     pub viewer: InviteViewer,

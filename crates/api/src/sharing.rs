@@ -6,8 +6,8 @@ use utoipa::ToSchema;
 
 use crate::words::UnknownWord;
 use crate::{
-    AccessListId, GroupId, GuestLevel, InviteLabel, InviteLifetime, PageId, PageTitle, Person,
-    SpaceId, SpaceName, TakeoverReason, UserId,
+    AccessListId, GroupId, GroupName, GuestLevel, InviteLabel, InviteLifetime, PageId, PageTitle,
+    Person, SpaceId, SpaceName, TakeoverReason, UserId,
 };
 
 /// What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level
@@ -77,61 +77,82 @@ pub enum SharingMode {
     Restricted,
 }
 
-/// Where a line of the share dialog comes from.
+/// What gives somebody their level on a page or a space. For somebody whom a list names, it is where that
+/// list is: `here`, or above. `group` and `everyone` are for a level that they have through another line,
+/// which says in turn where it comes from. In a space there is only `here`, `group` and `everyone`,
+/// because nothing is above it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "from", rename_all = "snake_case")]
 pub enum AccessSource {
-    ThisPage,
-    /// A page above.
-    Page {
-        page_id: PageId,
-        title: PageTitle,
-    },
-    /// A page above that the reader may not see. Neither its id nor its title is sent.
+    /// Given to them by name, on this page or this space itself.
+    Here,
+    /// Given to them by name on a page above.
+    Page { page_id: PageId, title: PageTitle },
+    /// Given to them by name on a page above that the reader may not see. Neither its id nor its title is
+    /// sent.
     HiddenPage,
-    Space {
-        space_id: SpaceId,
-        name: SpaceName,
-    },
-    /// The space, which the reader may not open. Neither its id nor its name is sent.
+    /// Given to them by name on the space that the page is in.
+    Space { space_id: SpaceId, name: SpaceName },
+    /// The same for a space that the reader may not open. Neither its id nor its name is sent.
     HiddenSpace,
+    /// Through a group they are in.
+    Group { group_id: GroupId, name: GroupName },
+    /// Because everyone in the workspace but guests has it.
+    Everyone,
 }
 
-/// One line of the share dialog of a page: someone who has access.
+/// What somebody can do, and because of what.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AccessStanding {
+    pub level: AccessLevel,
+    pub source: AccessSource,
+}
+
+/// What a page or a space itself gives to somebody, and what happens when that is taken away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct DirectGrant {
+    pub level: AccessLevel,
+    /// What they keep without it; `null` if they could not open it any more.
+    pub without: Option<AccessStanding>,
+    /// What the reader keeps without it; `null` if they could not open it any more. For most lines that
+    /// is what they have now.
+    pub mine_without: Option<AccessLevel>,
+}
+
+/// One line of a share dialog: somebody who is on a list that counts for a page or a space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AccessEntry {
     pub grantee: Grantee,
     /// What to call them; for everyone, the name of the workspace.
     pub name: String,
-    /// What applies to them here.
+    /// What they can really do, whatever gives it to them: a list by their name, a group, or everyone. For
+    /// a group it is the most that somebody in it can do.
     pub level: AccessLevel,
-    /// Where `level` comes from.
+    /// What gives them `level`.
     pub source: AccessSource,
-    /// What this page itself grants them.
-    pub direct: Option<AccessLevel>,
+    /// Whether they were given more than `level`, and do not have it because no guest has more than
+    /// `edit`. For a group: because there are only guests in it.
+    pub is_capped: bool,
+    /// What this page or space itself gives them, which may be less than `level`. `null` if all they have
+    /// comes from above.
+    pub direct: Option<DirectGrant>,
 }
 
 /// Who can open a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PageSharing {
     pub mode: SharingMode,
+    /// What the reader can do. They need not have a line of their own.
+    pub mine: AccessStanding,
     pub entries: Vec<AccessEntry>,
 }
 
 /// Who can open a space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SpaceSharing {
-    pub entries: Vec<SpaceAccessEntry>,
-}
-
-/// One line of the share dialog of a space: someone who has access. Nothing is above a space, so
-/// all of it is granted here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
-pub struct SpaceAccessEntry {
-    pub grantee: Grantee,
-    /// What to call them; for everyone, the name of the workspace.
-    pub name: String,
-    pub level: AccessLevel,
+    /// What the reader can do. They need not have a line of their own.
+    pub mine: AccessStanding,
+    pub entries: Vec<AccessEntry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -186,6 +207,8 @@ pub struct OrphanedAccess {
     pub place: OrphanPlace,
     /// `null` when it is not known, or once that account is deleted.
     pub last_owner: Option<Person>,
+    /// How many pages open with it, those in the trash included. Pages in a space that stand alone are
+    /// not among them. 0 for a space without any others.
     pub page_count: u32,
 }
 

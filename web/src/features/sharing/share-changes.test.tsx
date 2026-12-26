@@ -38,9 +38,10 @@ async function choose(user: UserEvent, name: string, option: string) {
 }
 
 const benAt = (level: "view" | "comment" | "edit" | "full"): PageSharing => ({
+  mine: restricted.mine,
   mode: "restricted",
   entries: restricted.entries.map((entry) =>
-    entry.name === "Ben" ? { ...entry, level, direct: level } : entry,
+    entry.name === "Ben" ? anEntry(entry.grantee, "Ben", { level, direct: level }) : entry,
   ),
 });
 
@@ -165,6 +166,7 @@ describe("a refusal that the dialog explains itself", () => {
 
   it("explains that a page cannot give less than it inherits, and offers to restrict it", async () => {
     const extended: PageSharing = {
+      mine: restricted.mine,
       mode: "extended",
       entries: [
         ...inherited.entries,
@@ -214,6 +216,7 @@ describe("a refusal that the dialog explains itself", () => {
 
 describe("adding somebody", () => {
   const withCy: PageSharing = {
+    mine: restricted.mine,
     mode: "restricted",
     entries: [...restricted.entries, anEntry({ kind: "user", user_id: cy }, "Cy")],
   };

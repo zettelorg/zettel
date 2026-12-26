@@ -19,7 +19,8 @@ pub(crate) struct OrphanPath {
 
 /// Lists the spaces and pages that nobody has full access to.
 ///
-/// They have no title here, because an admin may not see what is in them.
+/// They have no title here, because an admin may not see what is in them. A space is also listed
+/// when it has no pages.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/orphans",

@@ -1,4 +1,4 @@
-import type { AccessEntry, AccessLevel, Grantee, SpaceAccessEntry, UserId } from "@/api/types";
+import type { AccessEntry, AccessLevel, Grantee, UserId } from "@/api/types";
 
 import { everyoneIn, granteeKey, memberCount, type Directory, type Who } from "./grantees";
 import { atLeastLevel, levelNames, levelsFor, levelsFrom } from "./levels";
@@ -19,13 +19,20 @@ export interface Line {
 }
 
 export function pageLine({ grantee, name, level, direct, source }: AccessEntry): Line {
-  const inherited = source.from !== "this_page";
-  return { grantee, name, level, direct, reason: reasonOf(source), inherited };
+  const inherited = source.from !== "here";
+  return {
+    grantee,
+    name,
+    level,
+    direct: direct?.level ?? null,
+    reason: reasonOf(source),
+    inherited,
+  };
 }
 
 /** Nothing is above a space, so everything on its list is given there. */
-export function spaceLine({ grantee, name, level }: SpaceAccessEntry): Line {
-  return { grantee, name, level, direct: level, reason: null, inherited: false };
+export function spaceLine({ grantee, name, level, direct }: AccessEntry): Line {
+  return { grantee, name, level, direct: direct?.level ?? null, reason: null, inherited: false };
 }
 
 /** What kind of grantee a line is about, as far as the directory knows. */

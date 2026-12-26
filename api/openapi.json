@@ -37,13 +37,13 @@
         "type": "string"
       },
       "AccessEntry": {
-        "description": "One line of the share dialog of a page: someone who has access.",
+        "description": "One line of a share dialog: somebody who is on a list that counts for a page or a space.",
         "properties": {
           "direct": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/AccessLevel",
-                "description": "What this page itself grants them."
+                "$ref": "#/components/schemas/DirectGrant",
+                "description": "What this page or space itself gives them, which may be less than `level`. `null` if all they have\ncomes from above."
               },
               {
                 "type": "null"
@@ -53,9 +53,13 @@
           "grantee": {
             "$ref": "#/components/schemas/Grantee"
           },
+          "is_capped": {
+            "description": "Whether they were given more than `level`, and do not have it because no guest has more than\n`edit`. For a group: because there are only guests in it.",
+            "type": "boolean"
+          },
           "level": {
             "$ref": "#/components/schemas/AccessLevel",
-            "description": "What applies to them here."
+            "description": "What they can really do, whatever gives it to them: a list by their name, a group, or everyone. For\na group it is the most that somebody in it can do."
           },
           "name": {
             "description": "What to call them; for everyone, the name of the workspace.",
@@ -63,14 +67,15 @@
           },
           "source": {
             "$ref": "#/components/schemas/AccessSource",
-            "description": "Where `level` comes from."
+            "description": "What gives them `level`."
           }
         },
         "required": [
           "grantee",
           "name",
           "level",
-          "source"
+          "source",
+          "is_capped"
         ],
         "type": "object"
       },
@@ -90,13 +95,14 @@
         "type": "string"
       },
       "AccessSource": {
-        "description": "Where a line of the share dialog comes from.",
+        "description": "What gives somebody their level on a page or a space. For somebody whom a list names, it is where that\nlist is: `here`, or above. `group` and `everyone` are for a level that they have through another line,\nwhich says in turn where it comes from. In a space there is only `here`, `group` and `everyone`,\nbecause nothing is above it.",
         "oneOf": [
           {
+            "description": "Given to them by name, on this page or this space itself.",
             "properties": {
               "from": {
                 "enum": [
-                  "this_page"
+                  "here"
                 ],
                 "type": "string"
               }
@@ -107,7 +113,7 @@
             "type": "object"
           },
           {
-            "description": "A page above.",
+            "description": "Given to them by name on a page above.",
             "properties": {
               "from": {
                 "enum": [
@@ -130,7 +136,7 @@
             "type": "object"
           },
           {
-            "description": "A page above that the reader may not see. Neither its id nor its title is sent.",
+            "description": "Given to them by name on a page above that the reader may not see. Neither its id nor its title is\nsent.",
             "properties": {
               "from": {
                 "enum": [
@@ -145,6 +151,7 @@
             "type": "object"
           },
           {
+            "description": "Given to them by name on the space that the page is in.",
             "properties": {
               "from": {
                 "enum": [
@@ -167,7 +174,7 @@
             "type": "object"
           },
           {
-            "description": "The space, which the reader may not open. Neither its id nor its name is sent.",
+            "description": "The same for a space that the reader may not open. Neither its id nor its name is sent.",
             "properties": {
               "from": {
                 "enum": [
@@ -180,8 +187,62 @@
               "from"
             ],
             "type": "object"
+          },
+          {
+            "description": "Through a group they are in.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              },
+              "group_id": {
+                "$ref": "#/components/schemas/GroupId"
+              },
+              "name": {
+                "$ref": "#/components/schemas/GroupName"
+              }
+            },
+            "required": [
+              "group_id",
+              "name",
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Because everyone in the workspace but guests has it.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "everyone"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
           }
         ]
+      },
+      "AccessStanding": {
+        "description": "What somebody can do, and because of what.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AccessSource"
+          }
+        },
+        "required": [
+          "level",
+          "source"
+        ],
+        "type": "object"
       },
       "AccountRole": {
         "description": "What an account may do on the whole server, and who says so.",
@@ -668,6 +729,40 @@
         ],
         "type": "object"
       },
+      "DirectGrant": {
+        "description": "What a page or a space itself gives to somebody, and what happens when that is taken away.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "mine_without": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel",
+                "description": "What the reader keeps without it; `null` if they could not open it any more. For most lines that\nis what they have now."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "without": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessStanding",
+                "description": "What they keep without it; `null` if they could not open it any more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "type": "object"
+      },
       "Disconnect": {
         "enum": [
           "allowed",
@@ -1058,6 +1153,9 @@
           "expires_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "grant": {
+            "$ref": "#/components/schemas/InvitePreviewGrant"
+          },
           "invited_by": {
             "oneOf": [
               {
@@ -1068,9 +1166,6 @@
               }
             ]
           },
-          "role": {
-            "$ref": "#/components/schemas/InviteRole"
-          },
           "viewer": {
             "$ref": "#/components/schemas/InviteViewer"
           },
@@ -1080,11 +1175,50 @@
         },
         "required": [
           "workspace_name",
-          "role",
+          "grant",
           "expires_at",
           "viewer"
         ],
         "type": "object"
+      },
+      "InvitePreviewGrant": {
+        "description": "What an invite gives, as far as its link tells before it is accepted.",
+        "oneOf": [
+          {
+            "description": "Membership in the workspace. There is nothing in it for somebody who is a member.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Access to one page, and a place in the workspace as a guest for somebody who is not in it. Which\npage is not said: the link may have gone to the wrong person.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "InviteRole": {
         "description": "The role an invite gives. An owner is promoted, never invited.",
@@ -1677,6 +1811,7 @@
             ]
           },
           "page_count": {
+            "description": "How many pages open with it, those in the trash included. Pages in a space that stand alone are\nnot among them. 0 for a space without any others.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -1923,12 +2058,17 @@
             },
             "type": "array"
           },
+          "mine": {
+            "$ref": "#/components/schemas/AccessStanding",
+            "description": "What the reader can do. They need not have a line of their own."
+          },
           "mode": {
             "$ref": "#/components/schemas/SharingMode"
           }
         },
         "required": [
           "mode",
+          "mine",
           "entries"
         ],
         "type": "object"
@@ -2594,27 +2734,6 @@
         ],
         "type": "object"
       },
-      "SpaceAccessEntry": {
-        "description": "One line of the share dialog of a space: someone who has access. Nothing is above a space, so\nall of it is granted here.",
-        "properties": {
-          "grantee": {
-            "$ref": "#/components/schemas/Grantee"
-          },
-          "level": {
-            "$ref": "#/components/schemas/AccessLevel"
-          },
-          "name": {
-            "description": "What to call them; for everyone, the name of the workspace.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "grantee",
-          "name",
-          "level"
-        ],
-        "type": "object"
-      },
       "SpaceEdit": {
         "description": "One change to a space.",
         "oneOf": [
@@ -2712,7 +2831,7 @@
             "type": "object"
           },
           {
-            "description": "One member's own. It cannot be renamed, shared or deleted.",
+            "description": "One member's own. It cannot be renamed or shared, and not deleted while that member is in the\nworkspace.",
             "properties": {
               "kind": {
                 "enum": [
@@ -2820,12 +2939,17 @@
         "properties": {
           "entries": {
             "items": {
-              "$ref": "#/components/schemas/SpaceAccessEntry"
+              "$ref": "#/components/schemas/AccessEntry"
             },
             "type": "array"
+          },
+          "mine": {
+            "$ref": "#/components/schemas/AccessStanding",
+            "description": "What the reader can do. They need not have a line of their own."
           }
         },
         "required": [
+          "mine",
           "entries"
         ],
         "type": "object"
@@ -4019,7 +4143,7 @@
     },
     "/api/auth/invites/preview": {
       "post": {
-        "description": "`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
+        "description": "Of an invite to a single page it tells that it is one, and not which page.\n\n`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
         "operationId": "preview_invite",
         "requestBody": {
           "content": {
@@ -6199,7 +6323,7 @@
     },
     "/api/workspaces/{workspace_id}/orphans": {
       "get": {
-        "description": "They have no title here, because an admin may not see what is in them.",
+        "description": "They have no title here, because an admin may not see what is in them. A space is also listed\nwhen it has no pages.",
         "operationId": "list_orphans",
         "parameters": [
           {
@@ -7302,7 +7426,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": {
       "delete": {
-        "description": "`not_found` also for an invite to another page or to the whole workspace.",
+        "description": "`not_found` also for an invite to another page or to the whole workspace. `conflict`: it has been\naccepted, and whoever used it has access to the page now.",
         "operationId": "revoke_guest_invite",
         "parameters": [
           {
@@ -7344,6 +7468,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -7912,7 +8039,7 @@
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}": {
       "delete": {
-        "description": "`conflict`: it is private, or it still has pages. Those in the trash count, also the ones the\ncaller cannot see.",
+        "description": "`conflict`: it is private and its owner is still in the workspace, or it still has pages. Those in\nthe trash count, also the ones the caller cannot see.",
         "operationId": "delete_space",
         "parameters": [
           {
@@ -7971,7 +8098,7 @@
         "x-token": "full"
       },
       "patch": {
-        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
+        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`:\n`before` or `after` names a space the caller cannot open.",
         "operationId": "change_space",
         "parameters": [
           {
