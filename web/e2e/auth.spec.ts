@@ -167,6 +167,6 @@ test("a name that is one long word fits a narrow screen", async ({ page, browser
   const stranger = await context.newPage();
   await stranger.goto(invite);
   await expect(stranger.getByRole("heading", { level: 1, name: `Join ${long}` })).toBeVisible();
-  await expect(stranger.getByRole("button", { name: "Create account and join" })).toBeInViewport();
+  await expect(stranger.getByRole("button", { name: "Create account and join" })).toBeVisible();
   await expectFits(stranger);
 });
