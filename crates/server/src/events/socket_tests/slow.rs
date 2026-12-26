@@ -68,7 +68,7 @@ async fn a_client_that_is_behind_learns_no_page_that_it_never_saw() -> Result<()
     let mut client = rig.ready(&rig.world.a.member).await?;
     let (closed, never) = (rig.pages.closed.list, rig.pages.orphaned_list);
     let page = || vec![PageId::generate()];
-    let busy = rig.hooks.loads.acquire_many(4).await?;
+    let busy = rig.busy().await?;
     // It has to ask the database, and waits.
     rig.announce(vec![WorkspaceSignal::AccessChanged]);
     tokio::time::sleep(Duration::from_millis(100)).await;

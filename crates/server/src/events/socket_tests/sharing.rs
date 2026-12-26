@@ -334,41 +334,43 @@ impl Reader {
             if event == self.marker.1 {
                 break;
             }
-            match event {
-                WorkspaceEvent::PagesChanged { page_ids } => {
-                    for page in page_ids {
-                        assert!(
-                            could_read.contains(&page),
-                            "a hidden page is named: {page:?}"
-                        );
-                        if now.contains(&page) {
-                            self.shown.insert(page);
-                        } else {
-                            self.shown.remove(&page);
-                        }
-                    }
-                }
-                WorkspaceEvent::PagesRemoved { page_ids } => {
-                    for page in page_ids {
-                        assert!(
-                            could_read.contains(&page),
-                            "a hidden page is named: {page:?}"
-                        );
-                        self.shown.remove(&page);
-                    }
-                }
-                WorkspaceEvent::TreeChanged
-                | WorkspaceEvent::AccessChanged
-                | WorkspaceEvent::Resync => self.shown = now.clone(),
-                WorkspaceEvent::Ready
-                | WorkspaceEvent::FavoritesChanged
-                | WorkspaceEvent::SpacesChanged
-                | WorkspaceEvent::MembersChanged
-                | WorkspaceEvent::WorkspaceChanged => {}
-            }
+            let named = self.follow(event, now);
+            assert!(
+                named.is_subset(could_read),
+                "a hidden page is named: {named:?}"
+            );
         }
         assert_eq!(&self.shown, now, "{:?} shows a wrong tree", self.id);
         Ok(())
+    }
+
+    /// Returns the pages that the event names.
+    fn follow(&mut self, event: WorkspaceEvent, now: &BTreeSet<PageId>) -> BTreeSet<PageId> {
+        match event {
+            // Asks for them, and shows those that it gets.
+            WorkspaceEvent::PagesChanged { page_ids } => {
+                let named = BTreeSet::from_iter(page_ids);
+                self.shown.retain(|page| !named.contains(page));
+                self.shown.extend(named.intersection(now));
+                named
+            }
+            WorkspaceEvent::PagesRemoved { page_ids } => {
+                let named = BTreeSet::from_iter(page_ids);
+                self.shown.retain(|page| !named.contains(page));
+                named
+            }
+            WorkspaceEvent::TreeChanged
+            | WorkspaceEvent::AccessChanged
+            | WorkspaceEvent::Resync => {
+                self.shown.clone_from(now);
+                BTreeSet::new()
+            }
+            WorkspaceEvent::Ready
+            | WorkspaceEvent::FavoritesChanged
+            | WorkspaceEvent::SpacesChanged
+            | WorkspaceEvent::MembersChanged
+            | WorkspaceEvent::WorkspaceChanged => BTreeSet::new(),
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-//! The client's end of an event socket. The tests in `src/events/` use it as well.
+//! The client's end of an event socket, for the tests here and in `tests/events.rs`.
 
 use std::net::SocketAddr;
 use std::time::Duration;

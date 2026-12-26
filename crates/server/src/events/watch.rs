@@ -11,13 +11,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
-use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 use zettel_api::WorkspaceEvent;
 use zettel_db::{Committed, Db, DbError};
 
 use super::feed::{Access, Backlog, Listener, tell};
 use super::goodbye::Goodbye;
+use super::limits::Loads;
 
 /// How often access may change while it is being loaded, before everything is started anew, and how often
 /// that is done.
@@ -32,9 +33,7 @@ pub(super) struct Watcher {
     pub(super) db: Db,
     pub(super) listener: Listener,
     pub(super) commits: broadcast::Receiver<Arc<Committed>>,
-    /// How many clients may ask the database at once, shared by all: one change of access makes every
-    /// client of a workspace ask, and requests need connections as well.
-    pub(super) loads: Arc<Semaphore>,
+    pub(super) loads: Loads,
 }
 
 impl Watcher {
@@ -124,8 +123,8 @@ impl Watcher {
     /// Who the caller is and what they can read, as of every commit in `backlog` before this call or
     /// later. Goes on listening, so whatever ends the socket does so at once.
     async fn load(&mut self, backlog: &mut Backlog) -> Result<Access, Goodbye> {
-        let turn = Arc::clone(&self.loads).acquire_owned();
-        // Nobody closes the semaphore.
+        // An error would only mean that there is no limit.
+        let turn = self.loads.clone().turn();
         let _turn = self.listening(backlog, turn).await?;
         self.hear_the_rest(backlog)?;
         backlog.is_loading();

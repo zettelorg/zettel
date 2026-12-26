@@ -17,7 +17,7 @@ use zettel_test_support::fixtures::{Actor, PASSWORD, PageWorld, World};
 
 #[path = "support/server.rs"]
 mod server;
-#[path = "support/socket.rs"]
+#[path = "../src/events/test_client.rs"]
 mod socket;
 
 use server::Server;

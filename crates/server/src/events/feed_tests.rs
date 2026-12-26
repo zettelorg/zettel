@@ -1,14 +1,15 @@
 //! The lists are real ones, read from the database twice: nothing else can make a [`ReadableLists`].
 
 use anyhow::{Context as _, Result};
-use proptest::prelude::*;
-use proptest::test_runner::TestRunner;
 use zettel_api::{AccessLevel, ApiTokenId, ApiTokenSecret, Grantee, TokenScope, UserId};
 use zettel_db::{Channel, ClientInfo, Db, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
 use super::*;
+
+#[path = "feed_story_tests.rs"]
+mod stories;
 
 /// A list, by when the member can read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -506,110 +507,5 @@ async fn only_what_ends_this_very_credential_ends_the_socket() -> Result<()> {
         .ok()
         .context("it ended")?;
     assert!(backlog.is_loaded() && backlog.commits.is_empty());
-    rig.test_db.close().await
-}
-
-/// What happens to a few pages, and when the access of the reader changes.
-#[derive(Debug, Clone)]
-struct Story {
-    starts: Vec<Option<List>>,
-    moves: Vec<(usize, Option<List>)>,
-    access_changes_at: Option<usize>,
-}
-
-fn story() -> impl Strategy<Value = Story> {
-    let place = || {
-        prop::sample::select(
-            LISTS
-                .into_iter()
-                .map(Some)
-                .chain([None])
-                .collect::<Vec<_>>(),
-        )
-    };
-    (
-        prop::collection::vec(place(), 3),
-        prop::collection::vec((0..3usize, place()), 1..8),
-        prop::option::of(0..8usize),
-    )
-        .prop_map(|(starts, moves, at)| Story {
-            starts,
-            access_changes_at: at.map(|at| at % (moves.len() + 1)),
-            moves,
-        })
-}
-
-/// Plays a story twice: for the feed, and by hand for one reader who looks after every step.
-fn play(rig: &Rig, story: &Story) -> Result<(), TestCaseError> {
-    let pages: Vec<PageId> = story.starts.iter().map(|_| PageId::generate()).collect();
-    let mut places = story.starts.clone();
-    let mut has_changed = false;
-    let reads = |place: Option<List>, has_changed: bool| {
-        place.is_some_and(|list| {
-            if has_changed {
-                list.reads_after()
-            } else {
-                list.reads_before()
-            }
-        })
-    };
-    let mut was_seen: Vec<bool> = places.iter().map(|place| reads(*place, false)).collect();
-    let mut touched = [false; 3];
-    let mut commits = Vec::new();
-    for step in 0..=story.moves.len() {
-        if story.access_changes_at == Some(step) {
-            has_changed = true;
-            commits.push(vec![WorkspaceSignal::AccessChanged]);
-        }
-        if let Some((page, to)) = story.moves.get(step).copied()
-            && (places[page].is_some() || to.is_some())
-        {
-            commits.push(vec![rig.moved(places[page], to, vec![pages[page]])]);
-            (places[page], touched[page]) = (to, true);
-        }
-        for (seen, place) in was_seen.iter_mut().zip(&places) {
-            *seen |= reads(*place, has_changed);
-        }
-    }
-    let told = if has_changed {
-        rig.told_after(commits)
-    } else {
-        rig.told(commits)
-    };
-    let refetches = told.contains(&WorkspaceEvent::TreeChanged);
-    let drops_what_is_gone = refetches || told.contains(&WorkspaceEvent::AccessChanged);
-    for (n, page) in pages.iter().enumerate() {
-        let is_changed = told.iter().any(
-            |event| matches!(event, WorkspaceEvent::PagesChanged { page_ids } if page_ids.contains(page)),
-        );
-        let is_removed = told.iter().any(
-            |event| matches!(event, WorkspaceEvent::PagesRemoved { page_ids } if page_ids.contains(page)),
-        );
-        prop_assert!(
-            was_seen[n] || !(is_changed || is_removed),
-            "it leaks: {told:?}"
-        );
-        if !touched[n] {
-            continue;
-        }
-        let is_seen = reads(places[n], has_changed);
-        prop_assert!(refetches || is_changed == is_seen, "{told:?}");
-        prop_assert!(
-            drops_what_is_gone || is_removed == (was_seen[n] && !is_seen),
-            "{told:?}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn whatever_happens_no_hidden_page_is_named_and_no_change_is_lost() -> Result<()> {
-    let rig = Rig::new().await?;
-    let mut runner = TestRunner::new(ProptestConfig {
-        cases: 2000,
-        failure_persistence: None,
-        ..ProptestConfig::default()
-    });
-    runner.run(&story(), |story| play(&rig, &story))?;
     rig.test_db.close().await
 }

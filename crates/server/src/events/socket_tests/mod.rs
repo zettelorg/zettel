@@ -28,12 +28,9 @@ use super::*;
 use crate::auth::{AnyMember, Caller, PageScoped};
 use crate::events::feed::Listener;
 use crate::events::limited;
+use crate::events::limits::{LOADS_PER_WORKSPACE, Turn};
+use crate::events::test_client::{self, Client, Heard};
 use crate::{AppState, Config};
-
-#[path = "../../../tests/support/socket.rs"]
-mod client;
-
-use client::{Client, Heard};
 
 /// Plenty for a client that reads.
 const ROOMY: u32 = 64 * 1024;
@@ -46,8 +43,6 @@ struct Hooks {
     upgraded: Arc<Semaphore>,
     /// Each socket takes one before it subscribes.
     may_start: Arc<Semaphore>,
-    /// Each socket takes one while it asks the database.
-    loads: Arc<Semaphore>,
 }
 
 async fn watch(
@@ -67,7 +62,7 @@ async fn watch(
                 workspace: scope.workspace_id(),
             },
             commits: hooks.commits.subscribe(),
-            loads: Arc::clone(&hooks.loads),
+            loads: state.socket_limits().loads(scope.workspace_id()),
         };
         serve(socket, watcher, hooks.pace, state.shutdown()).await;
     })
@@ -98,7 +93,6 @@ impl Rig {
             pace,
             upgraded: Arc::new(Semaphore::new(0)),
             may_start: Arc::new(Semaphore::new(1000)),
-            loads: Arc::new(Semaphore::new(4)),
         };
         let app = Router::new()
             .route("/api/workspaces/{workspace_id}/events", get(watch))
@@ -125,7 +119,7 @@ impl Rig {
 
     async fn open(&self, header: (HeaderName, &str), receive_buffer: u32) -> Result<Client> {
         let (server, workspace) = (self.address, self.world.a.id);
-        client::open(server, workspace, &[header], receive_buffer)
+        test_client::open(server, workspace, &[header], receive_buffer)
             .await?
             .ok()
             .context("it was refused")
@@ -170,6 +164,16 @@ impl Rig {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         Ok(())
+    }
+
+    /// Nobody in workspace A gets to ask the database until this is dropped.
+    async fn busy(&self) -> Result<Vec<Turn>> {
+        let mut turns = Vec::new();
+        for _ in 0..LOADS_PER_WORKSPACE {
+            let loads = self.state.socket_limits().loads(self.world.a.id);
+            turns.push(loads.turn().await?);
+        }
+        Ok(turns)
     }
 
     async fn sign_out(&self, actor: &Actor) -> Result<()> {

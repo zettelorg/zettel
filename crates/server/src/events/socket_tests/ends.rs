@@ -140,7 +140,7 @@ async fn whoever_is_signed_out_does_not_wait_for_the_database() -> Result<()> {
     let rig = Rig::new().await?;
     let member = &rig.world.a.member;
     let mut client = rig.ready(member).await?;
-    let busy = rig.hooks.loads.acquire_many(4).await?;
+    let busy = rig.busy().await?;
     rig.announce(vec![WorkspaceSignal::AccessChanged]);
     tokio::time::sleep(Duration::from_millis(100)).await;
     rig.announce_all(ended(member));

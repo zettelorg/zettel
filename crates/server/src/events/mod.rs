@@ -4,6 +4,8 @@ mod feed;
 mod goodbye;
 mod limits;
 mod socket;
+#[cfg(test)]
+mod test_client;
 mod watch;
 
 use axum::extract::State;
@@ -79,7 +81,7 @@ pub(crate) async fn watch_events(
                 caller,
                 workspace: scope.workspace_id(),
             },
-            loads: state.socket_limits().loads(),
+            loads: state.socket_limits().loads(scope.workspace_id()),
         };
         socket::serve(socket, watcher, Pace::DEFAULT, state.shutdown()).await;
         drop((place, running));
