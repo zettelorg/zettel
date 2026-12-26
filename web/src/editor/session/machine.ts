@@ -273,8 +273,10 @@ function lost(state: State): Step {
 const waitsFor = ({ phase }: State, waiting: Waiting): boolean =>
   phase.is === "offline" && phase.waiting === waiting;
 
-/** What follows from `event` for a page view in `state` that has what `having` says. */
-export function step(state: State, event: Event, having: Having): Step {
+type SocketEvent = Extract<Event, { type: "opened" | "ready" | "refused" | "closed" | "lost" }>;
+
+/** What follows from something the socket of a page view did or said. */
+function onSocket(state: State, event: SocketEvent, having: Having): Step {
   const { phase } = state;
   switch (event.type) {
     case "opened":
@@ -288,6 +290,17 @@ export function step(state: State, event: Event, having: Having): Step {
       };
     case "refused":
       return refused(state, event.reason, having);
+    case "closed":
+      return closed(state, event, having);
+    case "lost":
+      return hasSocket(phase) ? lost(state) : stay(state);
+  }
+}
+
+/** What follows from `event` for a page view in `state` that has what `having` says. */
+export function step(state: State, event: Event, having: Having): Step {
+  const { phase } = state;
+  switch (event.type) {
     case "restored":
       if (phase.is !== "joining") return stay(state);
       // All of the page is offered, with or without unsent changes: stored text is missing too.
@@ -295,11 +308,6 @@ export function step(state: State, event: Event, having: Having): Step {
     case "unusable":
       if (phase.is !== "live") return stay(state);
       return startFresh({ ...state, failures: 0 }, "started_over", having, true);
-    case "closed":
-      return closed(state, event, having);
-    case "lost":
-      if (!hasSocket(phase)) return stay(state);
-      return lost(state);
     case "retry":
     case "wake":
       return connect(state, waitsFor(state, "retry"));
@@ -307,5 +315,11 @@ export function step(state: State, event: Event, having: Having): Step {
       return connect(state, waitsFor(state, "sign_in"));
     case "answered":
       return answered(state, event.answer, having);
+    case "opened":
+    case "ready":
+    case "refused":
+    case "closed":
+    case "lost":
+      return onSocket(state, event, having);
   }
 }

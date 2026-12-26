@@ -1,6 +1,7 @@
 import type { PageServerMessage } from "@/api/types";
 
 import type { ClockRange } from "../../collab/rescue";
+import type { Point as Entry } from "../../fuzz/socket/messages";
 import {
   frame,
   HISTORIES,
@@ -120,3 +121,21 @@ export const writePresence = (entries: readonly Presence[]): Uint8Array =>
       withLength(new TextEncoder().encode(state)),
     ]),
   );
+
+/** The 24 bytes of a point: the generation, the number of the entry, and who wrote it. */
+export function writePoint(generation: number, { seq, epoch }: Entry): Uint8Array {
+  const point = new Uint8Array(24);
+  const view = new DataView(point.buffer);
+  view.setUint32(0, generation);
+  view.setUint32(4, seq);
+  view.setUint32(20, epoch);
+  return point;
+}
+
+export function readPoint(point: Uint8Array): { generation: number; entry: Entry } {
+  const view = new DataView(point.buffer, point.byteOffset);
+  return {
+    generation: view.getUint32(0),
+    entry: { seq: view.getUint32(4), epoch: view.getUint32(20) },
+  };
+}

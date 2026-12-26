@@ -53,10 +53,11 @@ function encoded({ frame }: Case): Uint8Array | null {
   if (typeof frame["update"] === "string") return encodeUpdate(fromHex(frame["update"]));
   const rescue: unknown = frame["rescue"];
   if (Array.isArray(rescue)) {
+    const pairs: unknown[] = rescue;
     return encodeRescue(
-      rescue.map((range: unknown): [number, number] => {
-        const [clock, length]: unknown[] = Array.isArray(range) ? range : [];
-        return [number(clock), number(length)];
+      pairs.map((range): [number, number] => {
+        const pair: unknown[] = Array.isArray(range) ? range : [];
+        return [number(pair[0]), number(pair[1])];
       }),
     );
   }

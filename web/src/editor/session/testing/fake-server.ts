@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 
-import type { PageSocket, PageSocketHandlers } from "@/api/page-socket";
+import type { PageSocketHandlers } from "@/api/page-socket";
+import type { PageSocket } from "@/api/page-socket";
 import type {
   AccessLevel,
   EditRefusal,
@@ -12,20 +13,23 @@ import type {
 import { testId } from "@/test/ids";
 import { pause } from "@/test/rest";
 
-import type { ClockRange } from "../../collab/rescue";
-import type { Point as Entry, ToBrowser } from "../../fuzz/socket/messages";
-import { type Peer, Room } from "../../fuzz/socket/room";
+import type { ToBrowser } from "../../fuzz/socket/messages";
+import { Room } from "../../fuzz/socket/room";
 import { seedPage, block } from "../../fuzz/seed";
 import { DOC_SCHEMA_VERSION } from "../../schema/nodes";
 import { COLLECT_MS } from "../unsettled";
+import { FakeSocket, type SocketHost } from "./fake-socket";
 import {
   type ClientFrame,
   decodeClientFrame,
-  encodeMessage,
   encodeServerFrame,
+  readPoint,
   readPresence,
+  writePoint,
   writePresence,
 } from "./server-codec";
+
+export { FakeSocket } from "./fake-socket";
 
 /** How a session reaches the server: `openPageSocket`, or this server's stand-in for it. */
 export type Connect = (workspace: WorkspaceId, page: PageId, on: PageSocketHandlers) => PageSocket;
@@ -36,123 +40,10 @@ export const ben: PresentPerson = { user_id: testId("UserId", 2), name: "Ben", c
 /** A page of two lines, as the server has stored it. */
 export const twoLines = (): Uint8Array => seedPage([block("a", "first"), block("b", "second")]);
 
-/** The 24 bytes of a point: the generation, the number of the entry, and who wrote it. */
-function writePoint(generation: number, { seq, epoch }: Entry): Uint8Array {
-  const point = new Uint8Array(24);
-  const view = new DataView(point.buffer);
-  view.setUint32(0, generation);
-  view.setUint32(4, seq);
-  view.setUint32(20, epoch);
-  return point;
-}
-
-function readPoint(point: Uint8Array): { generation: number; entry: Entry } {
-  const view = new DataView(point.buffer, point.byteOffset);
-  return {
-    generation: view.getUint32(0),
-    entry: { seq: view.getUint32(4), epoch: view.getUint32(20) },
-  };
-}
-
 /** The client id of the reader that this server keeps for itself. */
 const WITNESS = 4_000_000_000;
 
 const HISTORY = { known: "none", restored: "restored", cleaned: "unknown" } as const;
-
-/** One socket, as the server of the tests sees it. */
-export class FakeSocket {
-  /** Every frame the browser sent on it, oldest first. */
-  readonly got: ClientFrame[] = [];
-  readonly who: PresentPerson;
-  level: AccessLevel;
-  peer: Peer | null = null;
-  clientId: number | null = null;
-  /** The last stored state it was told of. */
-  point: Uint8Array | null = null;
-  /** The last thing it said about where it is, as the others got it. */
-  where: Uint8Array | null = null;
-  /** Named by the browser for its next update. */
-  rescue: ClockRange[] = [];
-  /** How many updates it sent. */
-  updates = 0;
-  /** It takes no update any more. */
-  isFrozen = false;
-  /** The code the server closed it with, `"browser"` when the browser did, `null` while it is open. */
-  ended: number | "browser" | null = null;
-  private readonly server: FakeServer;
-  private readonly on: PageSocketHandlers;
-
-  constructor(server: FakeServer, on: PageSocketHandlers, who: PresentPerson, level: AccessLevel) {
-    this.server = server;
-    this.on = on;
-    this.who = who;
-    this.level = level;
-  }
-
-  get isOpen(): boolean {
-    return this.ended === null;
-  }
-
-  get joins() {
-    return this.got.flatMap((frame) => (frame.type === "join" ? [frame] : []));
-  }
-
-  /** The updates the browser sent on it, as bytes. */
-  get sentUpdates(): Uint8Array[] {
-    return this.got.flatMap((frame) => (frame.type === "update" ? [frame.update] : []));
-  }
-
-  /** What the browser sent, by kind, without where its caret was. */
-  get kinds(): ClientFrame["type"][] {
-    return this.got.map(({ type }) => type).filter((type) => type !== "awareness");
-  }
-
-  /** The states the browser sent of itself, as JSON, oldest first. */
-  get presences(): string[] {
-    return this.got.flatMap((frame) =>
-      frame.type === "awareness" ? readPresence(frame.update).map(({ state }) => state) : [],
-    );
-  }
-
-  /** The server sends bytes, which arrive a moment later, in the order they were sent. */
-  say(frame: Uint8Array): void {
-    this.server.later(() => {
-      if (this.isOpen) this.on.frame(frame);
-    });
-  }
-
-  tell(message: PageServerMessage): void {
-    this.say(encodeMessage(message));
-  }
-
-  /** The server, or the network, ends the socket. */
-  drop(code: number): void {
-    this.server.later(() => {
-      if (!this.isOpen) return;
-      this.ended = code;
-      this.server.left(this);
-      this.on.closed(code);
-    });
-  }
-
-  opened(): void {
-    this.server.later(() => {
-      if (this.isOpen) this.on.opened();
-    });
-  }
-
-  /** What the browser holds of it. */
-  readonly browser: PageSocket = {
-    send: (frame) => {
-      if (this.isOpen) this.server.take(this, frame);
-    },
-    close: () => {
-      if (!this.isOpen) return;
-      this.ended = "browser";
-      this.server.left(this);
-    },
-  };
-}
 
 export interface FakeServerOptions {
   page?: Uint8Array;
@@ -165,7 +56,7 @@ export interface FakeServerOptions {
  * simulation uses: nobody hears of a change before it is stored. What it sends arrives a moment later,
  * as from a network, and `quiet()` waits until nothing is on its way.
  */
-export class FakeServer {
+export class FakeServer implements SocketHost {
   readonly sockets: FakeSocket[] = [];
   /** What no honest browser does, and this server saw one do. */
   readonly complaints: string[] = [];
@@ -317,12 +208,21 @@ export class FakeServer {
   private join(socket: FakeSocket, join: Extract<ClientFrame, { type: "join" }>): void {
     socket.clientId = join.clientId;
     if (!this.isAnswering) return;
-    if (join.schemaVersion !== this.schemaVersion) return socket.drop(4426);
+    if (join.schemaVersion !== this.schemaVersion) {
+      socket.drop(4426);
+      return;
+    }
     const point = join.point === null ? null : readPoint(join.point);
-    if (point !== null && point.generation !== this.generation) return socket.drop(4412);
+    if (point !== null && point.generation !== this.generation) {
+      socket.drop(4412);
+      return;
+    }
     if (this.claimsNext) this.taken.add(join.clientId);
     this.claimsNext = false;
-    if (this.taken.has(join.clientId)) return socket.drop(4409);
+    if (this.taken.has(join.clientId)) {
+      socket.drop(4409);
+      return;
+    }
     socket.peer = this.room.join(
       {
         type: "join",
@@ -364,7 +264,10 @@ export class FakeServer {
     socket.rescue = [];
     const refusal = this.refusal ?? this.refusalFor(socket);
     this.refusal = null;
-    if (refusal !== null) return this.refuse(socket, refusal);
+    if (refusal !== null) {
+      this.refuse(socket, refusal);
+      return;
+    }
     let taken = false;
     try {
       taken = this.room.receive(socket.peer, update, rescue);
@@ -373,7 +276,8 @@ export class FakeServer {
     }
     if (!taken) {
       this.complaints.push("an update that is not its sender's own");
-      return this.refuse(socket, { reason: "invalid", close: 4400 });
+      this.refuse(socket, { reason: "invalid", close: 4400 });
+      return;
     }
     if (this.autosave) this.later(() => this.save());
   }
@@ -466,8 +370,17 @@ export class FakeServer {
   }
 }
 
+/** The words of a block of the page, without what is not text. */
 function textIn(node: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
-  if (node instanceof Y.XmlText) return node.toString().replace(/<[^>]+>/g, "");
   if (node instanceof Y.XmlElement) return node.toArray().map(textIn).join("");
-  return "";
+  if (!(node instanceof Y.XmlText)) return "";
+  const pieces: unknown = node.toDelta();
+  if (!Array.isArray(pieces)) return "";
+  return pieces
+    .map((piece: unknown) => {
+      const insert: unknown =
+        typeof piece === "object" && piece !== null && "insert" in piece ? piece.insert : null;
+      return typeof insert === "string" ? insert : "";
+    })
+    .join("");
 }

@@ -25,7 +25,7 @@ function typist(clientId = 7) {
 function readBy(updates: readonly Uint8Array[]): string {
   const other = new Y.Doc();
   for (const update of updates) Y.applyUpdate(other, update);
-  return other.getText("t").toString();
+  return other.getText("t").toJSON();
 }
 
 /** A list with `count` updates sent, numbered 1 to `count`. */
@@ -218,6 +218,27 @@ describe("text that was put back", () => {
     expect(merged?.rescue).toEqual([
       [9, 1],
       [2, 3],
+    ]);
+  });
+
+  it("stays in the pieces the guard named: ranges whose clocks follow each other are not joined", () => {
+    const { type } = typist();
+    const list = new Unsettled();
+    // Typed at two places, one after the other. As one range the server could add the text twice.
+    list.putBack([
+      [4, 2],
+      [6, 3],
+    ]);
+    list.edit(type("ab"), 0);
+    list.putBack([[9, 1]]);
+    list.edit(type("c"), 1);
+    list.seal(1);
+    expect(list.take().map(({ rescue }) => rescue)).toEqual([
+      [
+        [4, 2],
+        [6, 3],
+        [9, 1],
+      ],
     ]);
   });
 

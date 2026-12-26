@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fromHex } from "./hex";
-import { SILENCE_MS } from "./session";
+import { SILENCE_MS } from "./link";
 import { ana as anaPerson, ben, FakeServer } from "./testing/fake-server";
 import { encodeMessage } from "./testing/server-codec";
 import { openView } from "./testing/view";
