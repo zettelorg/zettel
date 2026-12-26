@@ -3,17 +3,26 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { keys } from "./api/keys";
+import type { PendingConnection } from "./api/types";
 import { completeSignIn, signOut } from "./app/session";
 import { signInPrompt } from "./app/sign-in-prompt";
 import { apiFailure, mockApi } from "./test/api-mock";
 import { testId, testSlug } from "./test/ids";
 import { aPerson, aWorkspace, signedIn } from "./test/people";
 import { renderApp } from "./test/render-app";
+import { passwordOnly } from "./test/sign-in";
 
 vi.mock("./lib/leave", () => ({ leaveFor: vi.fn() }));
 
 const anonymous = () => ({ state: "anonymous" }) as const;
 const missing = /does not exist, or you may not see it/;
+/** What `/connect` asks for when it opens: a connection that waits for a yes. */
+const waiting: PendingConnection = {
+  kind: "sign_in",
+  provider: "authentik",
+  provider_email: null,
+  account_email: "ana@example.org",
+};
 
 describe("where a path leads", () => {
   it.each([
@@ -23,7 +32,11 @@ describe("where a path leads", () => {
     ["/invite", "This invite link is not complete"],
     ["/connect", "Connect your account"],
   ])("%s is open to anyone", async (path, title) => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+      "GET /api/auth/connect": () => waiting,
+    });
     const { router } = renderApp(path);
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(path);
@@ -46,7 +59,11 @@ describe("where a path leads", () => {
     ["/w/family/trash", "Trash"],
     ["/w/family/p/budget-0190000000007000800000000000000a", "Page"],
   ])("%s is a screen of its own, in the shell", async (path, title) => {
-    mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn({ instance_role: "admin" }),
+      "GET /api/admin/sso": () => ({ password: "everyone", providers: [], unlinked: [] }),
+    });
     renderApp(path);
     const main = within(await screen.findByRole("main"));
     expect(await main.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
@@ -57,13 +74,19 @@ describe("where a path leads", () => {
     ["/admin", "/admin/users"],
     ["/no-workspace", "/w/family"],
   ])("%s leads on to %s", async (path, destination) => {
-    mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn({ instance_role: "admin" }),
+    });
     const { router } = renderApp(path);
     await waitFor(() => expect(router.state.location.pathname).toBe(destination));
   });
 
   it("/ leads to a workspace, or to the page for someone who has none", async () => {
-    const api = mockApi({ "GET /api/session": () => signedIn() });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn(),
+    });
     const first = renderApp("/");
     await waitFor(() => expect(first.router.state.location.pathname).toBe("/w/family"));
     first.unmount();
@@ -76,7 +99,10 @@ describe("where a path leads", () => {
 
   it("/ leads to the workspace that was used last", async () => {
     const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
-    mockApi({ "GET /api/session": () => signedIn({ workspaces: [aWorkspace(), work] }) });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace(), work] }),
+    });
     const first = renderApp("/w/work");
     expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument();
     first.unmount();
@@ -86,7 +112,10 @@ describe("where a path leads", () => {
   });
 
   it("sends everyone to /setup until the server is claimed", async () => {
-    mockApi({ "GET /api/session": () => ({ state: "setup_required" }) });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => ({ state: "setup_required" }),
+    });
     for (const path of ["/", "/login", "/w/family"]) {
       const { router, unmount } = renderApp(path);
       await waitFor(() => expect(router.state.location.pathname).toBe("/setup"));
@@ -95,7 +124,10 @@ describe("where a path leads", () => {
   });
 
   it("sends someone signed out to /login, and back to where they were going", async () => {
-    const api = mockApi({ "GET /api/session": anonymous });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     const { router } = renderApp("/w/family/settings/members");
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
@@ -108,7 +140,11 @@ describe("where a path leads", () => {
 
   // A provider that is asked by itself would sign the person straight in again.
   it("keeps saying that this tab was signed out, as on the way Back, until someone signs in", async () => {
-    mockApi({ "GET /api/session": anonymous, "POST /api/auth/logout": () => null });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+      "POST /api/auth/logout": () => null,
+    });
     await signOut();
     const { router, unmount } = renderApp("/w/family");
     await waitFor(() =>
@@ -121,7 +157,10 @@ describe("where a path leads", () => {
   });
 
   it("keeps what the sign-in page reads from its address, and drops the rest", async () => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     const { router } = renderApp("/login?with=oidc&sso=cancelled&password&next=%2Fw%2Ffamily&x=1");
     await screen.findByRole("heading", { name: "Sign in" });
     expect(router.state.location.search).toEqual({
@@ -132,8 +171,27 @@ describe("where a path leads", () => {
     });
   });
 
+  it.each([
+    ["/login?sso", "/login", { sso: "" }],
+    ["/login?sso=cancelled&next=//evil.example", "/login", { sso: "cancelled" }],
+    ["/account/security?sso=already_linked&x=1", "/account/security", { sso: "already_linked" }],
+  ])(
+    "%s keeps the reason a provider failed with, whatever else is dropped",
+    async (at, path, search) => {
+      const signedInOrNot = path === "/login" ? anonymous : () => signedIn();
+      mockApi({ "GET /api/session": signedInOrNot, "GET /api/auth/methods": passwordOnly });
+      const { router } = renderApp(at);
+      await screen.findByRole("heading", { level: 1 });
+      expect(router.state.location.pathname).toBe(path);
+      expect(router.state.location.search).toEqual(search);
+    },
+  );
+
   it("does not follow a `next` to another site", async () => {
-    mockApi({ "GET /api/session": () => signedIn() });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn(),
+    });
     const { router } = renderApp("/login?next=//evil.example");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
   });
@@ -143,7 +201,10 @@ describe("not found", () => {
   it.each(["/nope", "/w/work", "/w/work/settings/members", "/w/family/nope", "/admin/users"])(
     "%s shows the one screen that gives nothing away",
     async (path) => {
-      mockApi({ "GET /api/session": () => signedIn() });
+      mockApi({
+        "GET /api/auth/methods": passwordOnly,
+        "GET /api/session": () => signedIn(),
+      });
       renderApp(path);
       expect(await screen.findByText(missing)).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Not found" })).toBeInTheDocument();
@@ -153,7 +214,10 @@ describe("not found", () => {
 
 describe("a workspace that was just made", () => {
   it("is found, although no screen was watching the session", async () => {
-    const api = mockApi({ "GET /api/session": () => signedIn({ workspaces: [] }) });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn({ workspaces: [] }),
+    });
     const { router, queryClient } = renderApp("/no-workspace");
     await screen.findByText("You are in no workspace yet");
 
@@ -169,7 +233,10 @@ describe("a workspace that was just made", () => {
 
 describe("moving to another screen", () => {
   it("names it in the title and moves focus to its heading, but not on arrival", async () => {
-    mockApi({ "GET /api/session": () => signedIn() });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn(),
+    });
     const { router } = renderApp("/w/family");
     await screen.findByRole("heading", { name: "Family" });
     await waitFor(() => expect(document.title).toBe("Family · Zettel"));
@@ -187,7 +254,10 @@ describe("moving to another screen", () => {
 
 describe("a workspace the person is removed from", () => {
   it("becomes 'not found' under an open screen", async () => {
-    const api = mockApi({ "GET /api/session": () => signedIn() });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn(),
+    });
     const { queryClient } = renderApp("/w/family");
     expect(await screen.findByRole("heading", { name: "Family" })).toBeInTheDocument();
 
@@ -201,7 +271,10 @@ describe("a workspace the person is removed from", () => {
 describe("when something fails", () => {
   it("says that the server cannot be reached, and tries again", async () => {
     const user = userEvent.setup();
-    const api = mockApi({ "GET /api/session": () => apiFailure("unavailable") });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => apiFailure("unavailable"),
+    });
     renderApp("/w/family");
     expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeVisible();
     // Nothing is known of the person, so there is no shell. The screen has its landmark all the same.
@@ -216,7 +289,10 @@ describe("when something fails", () => {
 
   it("asks to sign in again above the page, which stays", async () => {
     const user = userEvent.setup();
-    mockApi({ "GET /api/session": () => signedIn() });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => signedIn(),
+    });
     renderApp("/w/family/settings/members");
     await screen.findByRole("heading", { name: "Members" });
 

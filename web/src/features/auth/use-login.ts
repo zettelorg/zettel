@@ -51,5 +51,8 @@ export function useLogin(signedIn?: () => void) {
     else form.refuse(missing);
   };
 
-  return { ...form, submit };
+  // The password is right, and this server takes none from this account: what offers the way on
+  // says so, and needs what was typed once more.
+  const refused = form.failure === "password_sign_in_off" ? (form.sent ?? null) : null;
+  return { ...form, problem: refused === null ? form.problem : null, refused, submit };
 }

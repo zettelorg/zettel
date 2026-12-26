@@ -6,6 +6,7 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 import { resetLink } from "./use-reset";
 
@@ -30,6 +31,7 @@ describe("choosing a new password", () => {
   it("sends the password with the token of the link, and says what was done only then", async () => {
     const answer = deferred();
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": async () => {
         await answer.promise;
@@ -62,7 +64,10 @@ describe("choosing a new password", () => {
   });
 
   it("warns about what it does before it is done", async () => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     await open();
     expect(
       screen.getByText(
@@ -74,7 +79,10 @@ describe("choosing a new password", () => {
   });
 
   it("takes the token out of the address, and offers to make a password", async () => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     const { router } = await open();
     await waitFor(() => expect(router.state.location.href).toBe("/reset"));
     expect(password()).toHaveAttribute("autocomplete", "new-password");
@@ -84,6 +92,7 @@ describe("choosing a new password", () => {
 
   it("asks for a longer password before it bothers the server", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": () => null,
     });
@@ -96,6 +105,7 @@ describe("choosing a new password", () => {
 
   it("shows what the server says about the password next to it", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": () =>
         apiFailure("bad_request", { field: "password", message: "is too easy to guess" }),
@@ -109,6 +119,7 @@ describe("choosing a new password", () => {
 
   it("says how long to wait after too many attempts", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": () => apiFailure("rate_limited", { retryAfter: 10 }),
     });
@@ -123,6 +134,7 @@ describe("choosing a new password", () => {
 
   it("asks who is signed in afresh afterwards, because the reset signed everybody out", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/password-reset": () => null,
     });
@@ -144,6 +156,7 @@ describe("another reset link, pasted into the same tab", () => {
 
   it("gets the form again after a link that no longer worked", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": () => apiFailure("link_invalid"),
     });
@@ -165,7 +178,11 @@ describe("another reset link, pasted into the same tab", () => {
   });
 
   it("gets the form again after a link that was used here", async () => {
-    mockApi({ "GET /api/session": anonymous, "POST /api/auth/password-reset": () => null });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => null,
+    });
     const { user, router } = await open();
     await user.type(password(), "correct horse battery");
     await user.click(button());
@@ -178,7 +195,10 @@ describe("another reset link, pasted into the same tab", () => {
 
 describe("a reset link opened while the server does not answer", () => {
   it("loses its token from the address all the same, and keeps it for another try", async () => {
-    const api = mockApi({ "GET /api/session": () => apiFailure("unavailable") });
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": () => apiFailure("unavailable"),
+    });
     const { user, router } = await open();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Something went wrong");
     expect(router.state.location.href).toBe("/reset");
@@ -198,7 +218,10 @@ describe("a reset link that cannot be used", () => {
     ["without a token", "/reset"],
     ["cut short", "/reset#7c7c"],
   ])("says so when it is %s, and who makes a new one", async (_what, path) => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     await open(path);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "This reset link is not complete",
@@ -210,6 +233,7 @@ describe("a reset link that cannot be used", () => {
 
   it("says who makes a new one when the server no longer takes it", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": () => apiFailure("link_invalid"),
     });

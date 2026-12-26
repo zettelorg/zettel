@@ -41,11 +41,20 @@ function loadFirstScreenEarly(): void {
 }
 
 /**
+ * Why the last attempt at a provider failed, as the server wrote it into the address. The word is
+ * from outside: whoever shows it checks it, and never prints it. Present without a word it is
+ * still a failure, and kept as one that nothing knows.
+ */
+function ssoSearch(search: Record<string, unknown>): { sso?: string } {
+  if (!("sso" in search)) return {};
+  return { sso: typeof search["sso"] === "string" ? search["sso"] : "unknown" };
+}
+
+/**
  * All that the login page reads from its address; anything else is dropped. `next` is where to go
  * afterwards. With `signed_out` the page waits for the person and sends nobody to a provider by
- * itself, and neither with `password`, the address to remember for a bad day. `with` names a
- * provider to start at once, and `sso` says why the last attempt at one failed: both are words from
- * outside, which the sign-in options check before they use them.
+ * itself, and neither with `password`, the address to remember for a day without the provider, nor
+ * with `sso`, after a failure. `with` names a provider to start at once.
  */
 interface LoginSearch {
   next?: string;
@@ -57,13 +66,13 @@ interface LoginSearch {
 
 function loginSearch(search: Record<string, unknown>): LoginSearch {
   const next = safeNext(search["next"]);
-  const { with: provider, sso: failure } = search;
+  const provider = search["with"];
   return {
     ...(next !== null && { next: next.href }),
     ...("signed_out" in search && { signed_out: true }),
     ...("password" in search && { password: true }),
     ...(typeof provider === "string" && { with: provider }),
-    ...(typeof failure === "string" && { sso: failure }),
+    ...ssoSearch(search),
   };
 }
 
@@ -262,6 +271,8 @@ const profile = createRoute({
 const security = createRoute({
   getParentRoute: () => framed,
   path: "/account/security",
+  // Connecting a provider leads back here, with the reason when it failed.
+  validateSearch: ssoSearch,
   component: lazyRouteComponent(account, "SecurityPage"),
 });
 

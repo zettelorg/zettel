@@ -10,6 +10,7 @@ import { mockApi } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 /** A screen that draws in the shell, as the tree and a page will. It counts clicks to show its state. */
 function ScreenWithSlots() {
@@ -86,7 +87,10 @@ describe("what a screen draws in the shell", () => {
   });
 
   it("is nothing outside the shell", async () => {
-    mockApi({ "GET /api/session": () => ({ state: "anonymous" }) });
+    mockApi({
+      "GET /api/session": () => ({ state: "anonymous" }),
+      "GET /api/auth/methods": passwordOnly,
+    });
     const { container } = renderApp("/login");
     await screen.findByRole("heading", { name: "Sign in" });
     expect(container).not.toHaveTextContent("Breadcrumb");

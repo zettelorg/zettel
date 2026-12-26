@@ -6,6 +6,7 @@ import { mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { aPerson, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 /** How often each piece of code was asked for. A module is loaded once, so these only grow. */
 const asked = vi.hoisted(() => ({ times: 0, entrance: 0 }));
@@ -23,6 +24,7 @@ describe("the code of the shell", () => {
   it("is not asked for by a browser that belongs to nobody, which gets the entrance early instead", async () => {
     const answer = deferred();
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": async () => {
         await answer.promise;
         return { state: "anonymous" };

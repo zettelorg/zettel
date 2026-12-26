@@ -31,7 +31,7 @@ export function useFormRequest<Input extends string, Body, Answer>({
   ...words
 }: FormRequestOptions<Input, Body, Answer>) {
   const [found, setFound] = useState<Problem<Input> | null>(null);
-  const { mutate, reset, error, isPending, isSuccess } = useMutation({
+  const { mutate, reset, error, variables, isPending, isSuccess } = useMutation({
     mutationFn: send,
     onSuccess: async (answer, body) => {
       await done(answer, body);
@@ -69,6 +69,13 @@ export function useFormRequest<Input extends string, Body, Answer>({
     problem,
     /** The code the server refused the last attempt with, until the next attempt. */
     failure: errorCode(error),
+    /** What the last attempt sent, for a way on that needs it again. Gone with `forget`. */
+    sent: variables,
+    /** Drops the last attempt and what is typed into the form, as before the page is left. */
+    forget: (): void => {
+      reset();
+      form?.reset();
+    },
     pending: isPending,
     /** The server said yes, and `done` is through. Never true before that. */
     succeeded: isSuccess,

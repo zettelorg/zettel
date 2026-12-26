@@ -44,7 +44,13 @@ export function SignInDialog({ proof, onClose }: SignInDialogProps) {
         place="dialog"
         proof={proof}
         returnTo={here}
-        passwordForm={<LoginForm email={email} passwordRef={password} onSignedIn={onClose} />}
+        passwordForm={
+          <LoginForm
+            email={email}
+            {...(email !== "" && { passwordRef: password })}
+            onSignedIn={onClose}
+          />
+        }
       />
     </Dialog>
   );

@@ -11,6 +11,7 @@ import { deferred } from "@/test/deferred";
 import { testId, testSlug, testTime } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 import { inviteLink } from "./use-invite";
 
@@ -46,7 +47,8 @@ async function open(path = `/invite#${token}`) {
 }
 
 async function fillIn(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText("Your name"), "Cy");
+  // The form comes once the server has said which ways in it has.
+  await user.type(await screen.findByLabelText("Your name"), "Cy");
   await user.type(screen.getByLabelText("Email address"), "cy@example.org");
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
 }
@@ -57,6 +59,7 @@ const heading = () => screen.getByRole("heading", { level: 1 });
 describe("an invite opened by someone who is not signed in", () => {
   it("says who invites to what, and asks the server with the token of the link only", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
     });
@@ -74,6 +77,7 @@ describe("an invite opened by someone who is not signed in", () => {
   it("makes the account, signs it in and opens the workspace", async () => {
     let session = anonymous();
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => session,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () => {
@@ -107,9 +111,13 @@ describe("an invite opened by someone who is not signed in", () => {
   });
 
   it("tells a password manager what each field is", async () => {
-    mockApi({ "GET /api/session": anonymous, "POST /api/auth/invites/preview": toAnyone });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+      "POST /api/auth/invites/preview": toAnyone,
+    });
     await open();
-    expect(screen.getByLabelText("Your name")).toHaveAttribute("autocomplete", "name");
+    expect(await screen.findByLabelText("Your name")).toHaveAttribute("autocomplete", "name");
     expect(screen.getByLabelText("Email address")).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
   });
@@ -120,6 +128,7 @@ describe("an invite opened by someone who is not signed in", () => {
     ["account.with.password", "Password"],
   ])("shows a message about %s next to its input", async (field, label) => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () =>
@@ -134,6 +143,7 @@ describe("an invite opened by someone who is not signed in", () => {
 
   it("says what to do when the address has an account already", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () =>
@@ -157,6 +167,7 @@ describe("an invite opened by someone who is not signed in", () => {
   it("says how long to wait after too many attempts, and cannot be sent twice", async () => {
     const answer = deferred();
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": async () => {
@@ -180,6 +191,7 @@ describe("an invite opened by someone who is not signed in", () => {
 
   it("says that the account exists when signing it in did not work", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () => work,
@@ -204,6 +216,7 @@ describe("an invite opened by someone who is not signed in", () => {
 describe("an invite opened by someone who is signed in", () => {
   it("joins with the account that is signed in, and opens the workspace", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/invites/preview": toAna,
       "POST /api/auth/invites/accept": () => work,
@@ -222,6 +235,7 @@ describe("an invite opened by someone who is signed in", () => {
 
   it("has a way out for somebody else at this browser, and one for not joining now", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/invites/preview": toAna,
       "POST /api/auth/logout": () => null,
@@ -243,11 +257,12 @@ describe("an invite opened by someone who is signed in", () => {
 
   it("asks about the invite again as whoever signs in meanwhile", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
     });
     await open();
-    expect(createButton()).toBeInTheDocument();
+    await screen.findByLabelText("Your name");
 
     api.mock({ "POST /api/auth/invites/preview": toAna });
     await act(() => completeSignIn(aPerson()));
@@ -257,6 +272,7 @@ describe("an invite opened by someone who is signed in", () => {
 
   it("asks to sign in again when the session ended meanwhile, and joins nothing by itself", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/invites/preview": toAna,
       "POST /api/auth/invites/accept": () => apiFailure("unauthenticated"),
@@ -272,6 +288,7 @@ describe("an invite opened by someone who is signed in", () => {
 
   it("shows the workspace to someone who is in it already", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/invites/preview": () =>
         anInvite({ viewer: "member", slug: testSlug("family") }, { workspace_name: "Family" }),
@@ -283,6 +300,7 @@ describe("an invite opened by someone who is signed in", () => {
 
   it("finds out that the person became a member meanwhile", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
       "POST /api/auth/invites/preview": toAna,
       "POST /api/auth/invites/accept": () => apiFailure("conflict"),
@@ -304,7 +322,10 @@ describe("an invite that cannot be used", () => {
     ["without a token", "/invite"],
     ["cut short", "/invite#1f1f"],
   ])("says so when the link is %s, without asking the server", async (_what, path) => {
-    mockApi({ "GET /api/session": anonymous });
+    mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "GET /api/session": anonymous,
+    });
     await open(path);
     expect(heading()).toHaveTextContent("This invite link is not complete");
     expect(screen.getByText(/Copy the whole link/)).toBeInTheDocument();
@@ -312,6 +333,7 @@ describe("an invite that cannot be used", () => {
 
   it("says who to ask when the invite is used, withdrawn or too old", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": () => apiFailure("link_invalid"),
     });
@@ -323,6 +345,7 @@ describe("an invite that cannot be used", () => {
 
   it("leaves focus alone while the invite is opened, and moves it to what a refusal says", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () => apiFailure("link_invalid"),
@@ -340,6 +363,7 @@ describe("an invite that cannot be used", () => {
 
   it("says the same when the server stops taking it at the last moment", async () => {
     mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": toAnyone,
       "POST /api/auth/invites/accept": () => apiFailure("link_invalid"),
@@ -354,6 +378,7 @@ describe("an invite that cannot be used", () => {
 
   it("offers another try when the server does not answer", async () => {
     const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
       "POST /api/auth/invites/preview": () => apiFailure("unavailable"),
     });

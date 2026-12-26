@@ -30,7 +30,7 @@ export function LoginPage() {
     <AuthPage title="Sign in" footer={howToGetAnAccount}>
       {signedOut === true && (
         <>
-          <Callout tone="ok">You are signed out.</Callout>
+          <Callout tone="ok">You are signed out of Zettel.</Callout>
           <SignedOutNotice />
         </>
       )}

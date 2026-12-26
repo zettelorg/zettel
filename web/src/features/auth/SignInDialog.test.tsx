@@ -8,6 +8,7 @@ import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testSlug } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
@@ -22,6 +23,7 @@ const garden = aWorkspace({
 async function sessionEndsWhileWriting() {
   const user = userEvent.setup();
   const api = mockApi({
+    "GET /api/auth/methods": passwordOnly,
     "GET /api/session": admin,
     "POST /api/workspaces": () => apiFailure("unauthenticated"),
   });
@@ -29,8 +31,10 @@ async function sessionEndsWhileWriting() {
   await user.click(await screen.findByRole("button", { name: "Create a workspace" }));
   await user.type(await screen.findByLabelText("Name"), "Garden");
   await user.click(screen.getByRole("button", { name: "Create workspace" }));
-  const dialog = await screen.findByRole("dialog", { name: "Sign in again" });
-  return { ...app, api, user, dialog: within(dialog) };
+  const dialog = within(await screen.findByRole("dialog", { name: "Sign in again" }));
+  // The form comes once the server has said which ways in it has.
+  await dialog.findByLabelText("Password");
+  return { ...app, api, user, dialog };
 }
 
 describe("the sign-in dialog", () => {
@@ -51,6 +55,19 @@ describe("the sign-in dialog", () => {
     expect(dialog.getByLabelText("Email address")).toHaveValue("ana@example.org");
     await waitFor(() => expect(dialog.getByLabelText("Password")).toHaveFocus());
     expect(dialog.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
+  });
+
+  it("waits for the password the second time too, when the form is there at once", async () => {
+    const { user, dialog } = await sessionEndsWhileWriting();
+    await waitFor(() => expect(dialog.getByLabelText("Password")).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create workspace" }));
+    const again = within(await screen.findByRole("dialog", { name: "Sign in again" }));
+    await waitFor(() => expect(again.getByLabelText("Password")).toHaveFocus());
   });
 
   it("signs the same person in and closes, without sending the failed write again", async () => {

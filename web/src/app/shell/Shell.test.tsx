@@ -10,11 +10,13 @@ import { setMediaQuery } from "@/test/dom";
 import { testId, testSlug } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
 const inBoth = (admin = false) => ({
+  "GET /api/auth/methods": passwordOnly,
   "GET /api/session": () =>
     signedIn({ workspaces: [aWorkspace(), work], instance_role: admin ? "admin" : "user" }),
 });
@@ -304,7 +306,7 @@ describe("on a narrow screen", () => {
       "POST /api/auth/login": () =>
         aPerson({ workspaces: [aWorkspace(), work], instance_role: "admin" }),
     });
-    await user.type(prompt.getByLabelText("Password"), "correct horse{Enter}");
+    await user.type(await prompt.findByLabelText("Password"), "correct horse{Enter}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument(),
     );

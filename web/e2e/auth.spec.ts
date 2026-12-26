@@ -37,7 +37,7 @@ test("Ana sets the server up, signs out, and signs in again", async ({ page }) =
   await page.getByRole("button", { name: "Account: Ana" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login\?signed_out/);
-  await expect(page.getByText("You are signed out.")).toBeVisible();
+  await expect(page.getByText("You are signed out of Zettel.")).toBeVisible();
   await expectAccessible(page);
 
   // A page of the app now leads to the sign-in page, and back afterwards.
