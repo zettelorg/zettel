@@ -54,7 +54,7 @@ function straighten(
 ): Transaction | null {
   if (!(selection instanceof TextSelection)) return null;
   const isMove = !transactions.some(({ docChanged }) => docChanged);
-  const place = (pos: number, was: number) => placeOf(doc, pos, isMove ? was : pos, isMove);
+  const place = (pos: number, was: number) => placeOf(doc, pos, was, isMove);
   const { anchor, head } = selection;
   const to = place(head, former.head);
   // A caret has one place, wherever each end of what was selected before has been.
