@@ -42,6 +42,7 @@ async function choose(user: ReturnType<typeof userEvent.setup>, name: string, op
 describe("a change that is more than it looks like", () => {
   it("asks before removing somebody who still gets in through a group, and says so afterwards", async () => {
     const without: PageSharing = {
+      mine: restricted.mine,
       mode: "restricted",
       entries: restricted.entries.filter(({ name }) => name !== "Ben"),
     };

@@ -32,7 +32,7 @@ interface Tools {
   actions: TreeActions;
   router: AnyRouter;
   slug: string;
-  ui: Pick<TreeUi, "toggle" | "unfold" | "rename" | "move">;
+  ui: Pick<TreeUi, "toggle" | "unfold" | "rename" | "move" | "share">;
 }
 
 /** Opens the row of `parent`, so that what was put into it is seen. */
@@ -103,6 +103,7 @@ function menuEvents(tools: Tools): TreeCommands["menu"] {
   return {
     openInTab: (row) => void window.open(linkTo(tools, row), "_blank", "noopener"),
     copyLink: (row) => void copyLink(tools, row),
+    share: (row) => ui.share(row.node.id),
     add: (row) => {
       if (row.kind === "page") add(tools, { in: "page", page_id: row.node.id });
       else if (row.self.in === "space") add(tools, row.self);
@@ -139,9 +140,9 @@ export function useTreeCommands(ui: TreeUi): TreeCommands {
   const actions = useTreeActions();
   const router = useRouter();
   const { slug } = useWorkspace();
-  const { toggle, unfold, rename, move: moveTo } = ui;
+  const { toggle, unfold, rename, move: moveTo, share } = ui;
   return useMemo(
-    () => commands({ actions, router, slug, ui: { toggle, unfold, rename, move: moveTo } }),
-    [actions, router, slug, toggle, unfold, rename, moveTo],
+    () => commands({ actions, router, slug, ui: { toggle, unfold, rename, move: moveTo, share } }),
+    [actions, router, slug, toggle, unfold, rename, moveTo, share],
   );
 }

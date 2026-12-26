@@ -1,12 +1,15 @@
 //! What the share dialog of a page is told: who has access, why, and nothing about what is hidden.
 
-use anyhow::Result;
-use zettel_api::{AccessLevel, AccessSource, Grantee, PageId, PageSharing, ParentRef, SharingMode};
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    AccessLevel, AccessSource, ApiErrorCode, Grantee, PageId, PageSharing, ParentRef, SharingMode,
+};
 use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
 use super::{person, set};
 use crate::support::{scope, world};
+use crate::tenancy::code;
 
 async fn sharing(db: &Db, reader: &Scope, page: PageId) -> Result<PageSharing> {
     let access = db.page_access(reader, page, AccessLevel::View).await?;
@@ -17,13 +20,16 @@ async fn sharing(db: &Db, reader: &Scope, page: PageId) -> Result<PageSharing> {
 fn lines(sharing: &PageSharing) -> Vec<String> {
     let line = |entry: &zettel_api::AccessEntry| {
         let from = match &entry.source {
-            AccessSource::ThisPage => "this page".to_owned(),
+            AccessSource::Here => "here".to_owned(),
             AccessSource::Page { title, .. } => format!("page {}", title.as_str()),
             AccessSource::HiddenPage => "a hidden page".to_owned(),
             AccessSource::Space { name, .. } => format!("space {}", name.as_str()),
             AccessSource::HiddenSpace => "a hidden space".to_owned(),
+            AccessSource::Group { name, .. } => format!("the group {}", name.as_str()),
+            AccessSource::Everyone => "everyone".to_owned(),
         };
-        let direct = entry.direct.map(super::word).unwrap_or("nothing");
+        let direct = entry.direct.as_ref();
+        let direct = direct.map_or("nothing", |direct| super::word(direct.level));
         format!(
             "{} {} from {from}, {direct} here",
             entry.name,
@@ -82,8 +88,8 @@ async fn everybody_who_has_access_is_there_once_with_the_highest_level_and_where
             "owner-a full from space General, nothing here",
             // As much from the page as from the space: the nearer one counts.
             "Workspace a edit from page Notes for Gus, nothing here",
-            "Crew edit from this page, edit here",
-            "guest-a comment from page Notes for Gus, nothing here",
+            "Crew edit from here, edit here",
+            "guest-a edit from the group Crew, nothing here",
         ]
     );
     let level = db
@@ -95,10 +101,7 @@ async fn everybody_who_has_access_is_there_once_with_the_highest_level_and_where
     let member = scope(&db, &a.member, a.id).await?;
     let restricted = sharing(&db, &member, pages.restricted).await?;
     assert_eq!(restricted.mode, SharingMode::Restricted);
-    assert_eq!(
-        lines(&restricted),
-        ["member-a full from this page, full here"]
-    );
+    assert_eq!(lines(&restricted), ["member-a full from here, full here"]);
     test_db.close().await
 }
 
@@ -127,7 +130,7 @@ async fn what_the_reader_cannot_open_is_not_named_anywhere() -> Result<()> {
         lines(&seen),
         [
             "admin-a full from a hidden space, nothing here",
-            "member-a edit from this page, edit here",
+            "member-a edit from here, edit here",
             "owner-a comment from a hidden page, nothing here",
         ]
     );
@@ -152,10 +155,10 @@ async fn what_the_reader_cannot_open_is_not_named_anywhere() -> Result<()> {
             .collect()
     };
     let seen = sharing(&db, &owner, page).await?;
-    assert_eq!(from(&seen), ["a hidden space", "this page", "page Bonus"]);
+    assert_eq!(from(&seen), ["a hidden space", "here", "page Bonus"]);
     let admin = scope(&db, &a.admin, a.id).await?;
     let seen = sharing(&db, &admin, page).await?;
-    assert_eq!(from(&seen), ["space Board", "this page", "page Bonus"]);
+    assert_eq!(from(&seen), ["space Board", "here", "page Bonus"]);
 
     // They lose sight of it, and the dialog with it.
     db.set_page_grant(&admin, bonus, super::remove(person(&a.owner)))
@@ -164,7 +167,7 @@ async fn what_the_reader_cannot_open_is_not_named_anywhere() -> Result<()> {
     db.set_page_grant(&admin, page, set(person(&a.owner), AccessLevel::View))
         .await?;
     let seen = sharing(&db, &owner, page).await?;
-    assert_eq!(from(&seen), ["a hidden space", "this page", "this page"]);
+    assert_eq!(from(&seen), ["a hidden space", "here", "here"]);
     test_db.close().await
 }
 
@@ -182,8 +185,8 @@ async fn a_guest_is_shown_with_what_they_can_do() -> Result<()> {
     assert_eq!(
         lines(&seen),
         [
-            "member-a full from this page, full here",
-            "guest-a edit from this page, edit here"
+            "member-a full from here, full here",
+            "guest-a edit from here, edit here"
         ]
     );
     test_db.close().await
@@ -207,6 +210,94 @@ async fn somebody_who_has_just_lost_access_sees_nobody() -> Result<()> {
     .await?;
     db.set_page_grant(&admin, pages.shared, super::remove(person(&world.a.member)))
         .await?;
-    assert_eq!(db.page_sharing(&access).await?.entries, []);
+    let gone = db.page_sharing(&access).await;
+    assert_eq!(code(gone), Some(ApiErrorCode::NotFound));
+    test_db.close().await
+}
+
+/// Less by name than through others: on the same list that is stored, and the line says what is so. What
+/// comes from above is refused instead, see `grants.rs`.
+#[tokio::test]
+async fn a_lower_grant_does_not_look_as_if_it_counted() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let a = &world.a;
+    let member = scope(&db, &a.member, a.id).await?;
+    let admin = scope(&db, &a.admin, a.id).await?;
+    let page = pages.restricted;
+    let crew = a.group_of(&test_db, "Crew", &[&a.admin]).await?;
+    let crew = Grantee::Group { group_id: crew };
+    for (who, level) in [
+        (Grantee::Everyone, AccessLevel::Comment),
+        (crew, AccessLevel::Edit),
+        (person(&a.admin), AccessLevel::View),
+        (person(&a.owner), AccessLevel::View),
+    ] {
+        db.set_page_grant(&member, page, set(who, level)).await?;
+    }
+    let seen = sharing(&db, &member, page).await?;
+    assert_eq!(
+        lines(&seen),
+        [
+            "member-a full from here, full here",
+            "Crew edit from here, edit here",
+            "admin-a edit from the group Crew, view here",
+            "Workspace a comment from here, comment here",
+            "owner-a comment from everyone, view here",
+        ]
+    );
+    let left = |name: &str| {
+        let entry = seen.entries.iter().find(|entry| entry.name == name);
+        entry.and_then(|entry| entry.direct.clone())
+    };
+    let admins = left("admin-a").context("no grant")?;
+    let without = admins.without.context("they stay in")?;
+    assert_eq!(without.level, AccessLevel::Edit);
+    assert_eq!(admins.mine_without, Some(AccessLevel::Full));
+    let mine = left("member-a").context("no grant")?;
+    assert_eq!(mine.mine_without, Some(AccessLevel::Comment));
+
+    // The admin reads the same lines, and what each means for them.
+    let seen = sharing(&db, &admin, page).await?;
+    assert_eq!(seen.mine.level, AccessLevel::Edit);
+    assert!(matches!(seen.mine.source, AccessSource::Group { .. }));
+    let group = seen.entries.iter().find(|entry| entry.grantee == crew);
+    let group = group
+        .and_then(|entry| entry.direct.as_ref())
+        .context("no grant")?;
+    assert_eq!(group.mine_without, Some(AccessLevel::Comment));
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_group_of_guests_ends_at_edit_and_a_mixed_one_does_not() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let a = &world.a;
+    let member = scope(&db, &a.member, a.id).await?;
+    for (name, people) in [
+        ("Guests", vec![&a.guest]),
+        ("Mixed", vec![&a.guest, &a.owner]),
+        ("Nobody", vec![]),
+    ] {
+        let group_id = a.group_of(&test_db, name, &people).await?;
+        let full = set(Grantee::Group { group_id }, AccessLevel::Full);
+        db.set_page_grant(&member, pages.restricted, full).await?;
+    }
+    let seen = sharing(&db, &member, pages.restricted).await?;
+    let groups = seen.entries.iter().map(|entry| {
+        let direct = entry.direct.as_ref().map(|direct| direct.level);
+        (entry.name.as_str(), entry.level, entry.is_capped, direct)
+    });
+    let (full, given) = (AccessLevel::Full, Some(AccessLevel::Full));
+    assert_eq!(
+        groups.collect::<Vec<_>>(),
+        [
+            ("Mixed", full, false, given),
+            ("Nobody", full, false, given),
+            ("member-a", full, false, given),
+            ("Guests", AccessLevel::Edit, true, given),
+        ]
+    );
     test_db.close().await
 }

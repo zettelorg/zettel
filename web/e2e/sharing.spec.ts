@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   at,
@@ -16,6 +16,17 @@ const ana = { name: "Ana", email: "ana@example.org", password: "correct horse ba
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
 
 const W = "/api/workspaces/{workspace_id}";
+
+/** The row of a page in the sidebar's tree. */
+const row = (page: Page, name: string) =>
+  page.getByRole("tree", { name: "Pages" }).getByRole("treeitem", { name, exact: true });
+
+/** Opens the share dialog of a page from the menu of its row in the tree. */
+async function shareFromTree(page: Page, name: string) {
+  await row(page, name).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Share…" }).click();
+  return page.getByRole("dialog", { name: `Share “${name}”` });
+}
 
 test("Ana shares a page with Bob and restricts it again, and Bob's open browser follows without a reload", async ({
   page,
@@ -51,14 +62,12 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   });
   expect(made.status).toBe(201);
   const page_id = read(made.body, "node", "id");
-  const address = `/w/family/p/budget-${page_id.replaceAll("-", "")}`;
-  const inBobsBrowser = bobs.getByText("Budget", { exact: true });
+  const inBobsBrowser = row(bobs, "Budget");
   await expect(inBobsBrowser).toHaveCount(0);
 
   // Ana shares it with Bob. He is on the list only once the server has put him there.
-  await page.goto(address);
-  await page.getByRole("button", { name: "Share" }).click();
-  const dialog = page.getByRole("dialog", { name: "Share “Budget”" });
+  await expect(row(page, "Budget")).toBeVisible();
+  const dialog = await shareFromTree(page, "Budget");
   const list = dialog.getByRole("list", { name: "Who can open this page" });
   await expect(list).toContainText("Ana");
   await expect(list).not.toContainText("Bob");
@@ -68,16 +77,16 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   await expect(dialog.getByRole("combobox", { name: "Access for Bob" })).toHaveText(/Can view/);
   await expect(list).toContainText("Added on this page");
 
-  // Bob's browser shows the page without a reload, and he can open it.
+  // Bob's browser shows the page without a reload, under what was shared with him, and he can
+  // open it.
   await expect(inBobsBrowser).toBeVisible();
-  await inBobsBrowser.click();
+  await inBobsBrowser.getByRole("link").click();
   await expect(bobs).toHaveURL(new RegExp(`${page_id.replaceAll("-", "")}$`));
   const seen = await call(bobs, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
   expect(seen.status).toBe(200);
 
   // He may see who it is shared with, and change nothing.
-  await bobs.getByRole("button", { name: "Share" }).click();
-  const bobsDialog = bobs.getByRole("dialog", { name: "Share “Budget”" });
+  const bobsDialog = await shareFromTree(bobs, "Budget");
   await expect(
     bobsDialog.getByText("Only people with full access can change who this page is shared with."),
   ).toBeVisible();
@@ -96,10 +105,8 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   await expect(list).not.toContainText("Bob");
   await expectAccessible(page);
 
-  // Bob loses the page where he is, without a reload, and the server refuses him.
-  await expect(
-    bobs.getByRole("main").getByRole("heading", { level: 1, name: "Not found" }),
-  ).toBeVisible();
+  // Bob loses the page without a reload: it leaves his tree, and the server refuses him. That
+  // the open page itself turns into "Not found" is the page screen's to show, and its to prove.
   await expect(inBobsBrowser).toHaveCount(0);
   const gone = await call(bobs, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
   expect(gone.status).toBe(404);

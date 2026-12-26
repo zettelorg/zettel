@@ -5,7 +5,7 @@ import type { AccessSource } from "@/api/types";
  * that place when the reader may know it, and empty otherwise.
  */
 const reasons = {
-  this_page: () => "Added on this page",
+  here: () => "Added on this page",
   page: (title) =>
     title === ""
       ? "Inherited from an untitled page above this one"
@@ -13,6 +13,8 @@ const reasons = {
   hidden_page: () => "Inherited from a page you cannot open",
   space: (name) => `Inherited from the space “${name}”`,
   hidden_space: () => "Inherited from a space you cannot open",
+  group: (name) => `Through the group ${name}`,
+  everyone: () => "Through everyone in the workspace",
 } satisfies Record<AccessSource["from"], (name: string) => string>;
 
 function nameIn(source: AccessSource): string {

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { claim, expectFits } from "./support/app.ts";
+import { claim, expectFits, signIn } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
@@ -8,9 +8,9 @@ const ana = { name: "Ana", email: "ana@example.org", password: "correct horse ba
 const tree = (page: Page) => page.getByRole("tree", { name: "Pages" });
 const row = (page: Page, name: string) => tree(page).getByRole("treeitem", { name, exact: true });
 
-/** The names of the rows, top to bottom as they are drawn. */
+/** The names of the rows, top to bottom as they are drawn, also behind an open dialog. */
 async function rows(page: Page): Promise<string[]> {
-  const drawn = await tree(page).getByRole("treeitem").all();
+  const drawn = await page.locator('[role="tree"][aria-label="Pages"] [role="treeitem"]').all();
   const placed = await Promise.all(
     drawn.map(async (item) => ({
       name: (await item.getAttribute("aria-label")) ?? "",
@@ -50,7 +50,7 @@ test("Ana makes pages, names them, and finds them in her private space", async (
 test("she moves a page with the keyboard and another by dragging, and a reload keeps both", async ({
   page,
 }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
   await row(page, "Notes").focus();
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(() => rows(page)).toEqual(["General", "Private", "Plan", "Notes", "Budget"]);
@@ -68,7 +68,7 @@ test("she moves a page with the keyboard and another by dragging, and a reload k
 });
 
 test("a move to another space asks first, names the space, and then moves", async ({ page }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
   await menuOf(row(page, "Notes"), "Move to…");
   const places = page.getByRole("dialog").getByRole("tree", { name: "Where to" });
   await places.getByRole("treeitem", { name: "General", exact: true }).click();
@@ -77,18 +77,23 @@ test("a move to another space asks first, names the space, and then moves", asyn
   await expect(question).toContainText(
     "Everyone who can open General will be able to open this page.",
   );
-  // Refused until she agrees: the page is where it was.
-  expect(await rows(page)).toEqual(["General", "Private", "Plan", "Budget", "Notes"]);
+  // Refused until she agrees: the page is where it was. Which pages are open is kept in each
+  // browser, and this one is new, so Plan is closed.
+  expect(await rows(page)).toEqual(["General", "Private", "Plan", "Notes"]);
   await question.getByRole("button", { name: "Move", exact: true }).click();
   await expect(question).toBeHidden();
-  await expect.poll(() => rows(page)).toEqual(["General", "Notes", "Private", "Plan", "Budget"]);
+  await expect.poll(() => rows(page)).toEqual(["General", "Notes", "Private", "Plan"]);
 
   await page.reload();
-  expect(await rows(page)).toEqual(["General", "Notes", "Private", "Plan", "Budget"]);
+  await expect(row(page, "Notes")).toBeVisible();
+  expect(await rows(page)).toEqual(["General", "Notes", "Private", "Plan"]);
 });
 
 test("a page moved to the trash leaves the tree with what is below it", async ({ page }) => {
-  await page.goto("/w/family");
+  await signIn(page, ana);
+  await row(page, "Plan").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row(page, "Budget")).toBeVisible();
   await menuOf(row(page, "Plan"), "Move to trash");
   await expect(row(page, "Plan")).toHaveCount(0);
   await expect(row(page, "Budget")).toHaveCount(0);
@@ -99,7 +104,7 @@ test("a page moved to the trash leaves the tree with what is below it", async ({
 
 test("the tree is in a drawer on a narrow screen, and fits it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/w/family");
+  await signIn(page, ana);
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await expect(row(page, "Notes")).toBeVisible();
   await expectFits(page);
