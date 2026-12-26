@@ -8,12 +8,12 @@ import { useMe, useWorkspace } from "@/app/session";
 import { said, SecretDialog, type Secret } from "@/features/settings";
 import { Button, Callout, Dialog, FormError, Skeleton } from "@/ui";
 
-import { AccessLines, type LineEditing } from "./access-lines";
+import { AccessLines } from "./access-lines";
 import { AddPeople } from "./add-people";
+import { grantEditing } from "./editing";
 import { useWorkspaceEvents } from "./events";
-import { granteeKey, type Candidate } from "./grantees";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
-import { pageLine, shownName, type Line } from "./lines";
+import { pageLine } from "./lines";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
 import {
@@ -88,38 +88,22 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
   // The one place a link is kept, until its dialog is closed.
   const [secret, setSecret] = useState<Secret | null>(null);
   const lines = sharing.entries.map(pageLine);
-  const taken = new Set(
-    lines.filter(({ direct }) => direct !== null).map(({ grantee }) => granteeKey(grantee)),
-  );
   const restricted = sharing.mode === "restricted";
 
-  const why = (error: unknown): ReactNode => {
-    const refusedForMore = errorCode(error) === "inherited_access_is_wider";
-    return (
-      <>
-        {said(error, grantRefusals)}
-        {refusedForMore && !restricted && (
-          <Button size="sm" className="mt-2 flex" onClick={() => setChoosing(true)}>
-            Restrict this page
-          </Button>
-        )}
-      </>
-    );
-  };
-  const editing: LineEditing | null = state.mayChange
-    ? {
-        attempts: grants.attempts,
-        removeLabel: "Remove from this page",
-        onChange: ({ grantee }, change) => grants.change({ grantee, change }),
-        explain: (error, line: Line) => (
-          <>
-            Access for {shownName(line)} was not changed. {why(error)}
-          </>
-        ),
-      }
-    : null;
-  const add = ({ grantee }: Candidate, level: AccessLevel) =>
-    grants.change({ grantee, change: { change: "set", level } });
+  const why = (error: unknown): ReactNode => (
+    <>
+      {said(error, grantRefusals)}
+      {errorCode(error) === "inherited_access_is_wider" && !restricted && (
+        <Button size="sm" className="mt-2 flex" onClick={() => setChoosing(true)}>
+          Restrict this page
+        </Button>
+      )}
+    </>
+  );
+  const { taken, editing, add } = grantEditing(lines, grants, {
+    removeLabel: "Remove from this page",
+    why,
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -146,7 +130,7 @@ function Sharing({ page, title, sharing, state }: SharingProps) {
           lines={lines}
           directory={people.directory}
           me={me.user_id}
-          editing={editing}
+          editing={state.mayChange ? editing : null}
         />
         {state.mayChange && !restricted && (
           <p className="text-xs text-pretty text-ink-muted">
