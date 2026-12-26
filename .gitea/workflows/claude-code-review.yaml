@@ -273,7 +273,7 @@ jobs:
           # all Rust code, migrations, the image, the modules through which the UI talks to the
           # server, and every file the rubric's rule 1 names. A change touching any of these never
           # gets the lightweight pass.
-          risky='^\.(gitea|mise|config|cargo)/|^\.(lefthook\.toml|prettierignore|renovaterc\.json5)$|^(Cargo|clippy|deny|rust-toolchain)\.toml$|^Dockerfile$|^crates/|^migrations/|^scripts/|^web/(eslint\.config\.js|vite\.config\.ts|pnpm-workspace\.yaml)$|^web/tsconfig|^web/tooling/|^web/src/api/'
+          risky='^\.(gitea|mise|config|cargo)/|^\.(lefthook\.toml|prettierignore|renovaterc\.json5)$|^(Cargo|clippy|deny|rust-toolchain)\.toml$|^Dockerfile$|^crates/|^migrations/|^scripts/|^web/(eslint\.config\.js|vite\.config\.ts|pnpm-workspace\.yaml)$|^web/tsconfig|^web/(e2e|public|scripts|tooling)/|^web/src/api/'
 
           # Small, non-risky PRs get LIGHTWEIGHT: no Task fan-out and a lower turn cap; the
           # rubric's method is otherwise unchanged.
