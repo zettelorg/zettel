@@ -20,6 +20,7 @@ mod world;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use proptest::collection::vec;
@@ -133,10 +134,9 @@ fn erase(world: &mut World, who: usize, at: usize, rescued: bool) {
     let blocks = browser.editor.blocks();
     let words = blocks.iter().enumerate().flat_map(|(index, block)| {
         let ends = block.text.match_indices(';').map(|(end, _)| end + 1);
-        let starts = block.text.match_indices('w').map(|(start, _)| start);
-        starts
-            .zip(ends)
-            .map(move |(start, end)| (index, start, end))
+        // There can be a part of another word in front of it.
+        let start = |end: usize| block.text[..end].rfind('w');
+        ends.filter_map(move |end| Some((index, start(end)?, end)))
     });
     let is_wanted = |(index, start, end): &(usize, usize, usize)| {
         let word = &blocks[*index].text[*start..*end];
@@ -281,7 +281,9 @@ fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) 
                 let _ = writeln!(report, "{why}");
                 let steps: Vec<_> = steps.into_iter().flatten().collect();
                 let mut world = World::new();
-                let _ = run(&mut world, &steps);
+                // If it panics, that has been printed, and here it must not hide the steps.
+                let again = AssertUnwindSafe(|| run(&mut world, &steps));
+                let _ = catch_unwind(again);
                 let _ = writeln!(report, "{}", world.trace.join("\n"));
                 steps.iter().for_each(|step| {
                     let _ = writeln!(report, "    Step::{step:?},");

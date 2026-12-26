@@ -289,6 +289,9 @@ impl Browser {
             Guard::Lies => text = "nothing of the kind".to_owned(),
             Guard::Works | Guard::Sleeps | Guard::DiesAfterClaim => {}
         }
+        if text.is_empty() {
+            return;
+        }
         let copy = blocks
             .iter()
             .position(|shown| Some(&shown.id) == lost.block.as_ref());
