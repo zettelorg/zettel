@@ -9,9 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 use zettel_api::{Block, UserId, WorkspaceId};
-use zettel_db::Scope;
+use zettel_collab::EditName;
+use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{held, weigh, weigh_json};
 
 use super::refused::TOO_LARGE;
@@ -19,6 +20,7 @@ use crate::AppState;
 use crate::app_error::AppError;
 use crate::collab::{Collab, ForContent};
 use crate::http::lines::{Lines, Places, Turn};
+use crate::http::turns::Lanes;
 
 const KIB: usize = 1 << 10;
 const MIB: usize = 1 << 20;
@@ -164,6 +166,8 @@ pub(crate) struct ContentTurns {
     large: Lines<UserId>,
     copies: Lines<UserId>,
     alone: Arc<Semaphore>,
+    /// One for each name of a change.
+    named: Lanes<([u8; 32], UserId)>,
 }
 
 impl Default for ContentTurns {
@@ -172,6 +176,7 @@ impl Default for ContentTurns {
             large: Lines::new(LARGE_THINGS),
             copies: Lines::new(COPIES),
             alone: Arc::new(Semaphore::new(1)),
+            named: Lanes::default(),
         }
     }
 }
@@ -210,6 +215,28 @@ pub(super) async fn claim(state: &AppState, whose: Whose, bytes: usize) -> Resul
 pub(super) async fn copying(state: &AppState, account: UserId) -> Result<Turn, AppError> {
     let until = Instant::now() + PATIENCE;
     in_time(until, state.content_turns().copies.line(account).turn()).await
+}
+
+/// Waits until nobody else makes the change with this name. The same request can come again while the first one is on
+/// its way to the database, though nobody waits for its answer any more.
+///
+/// # Errors
+///
+/// `outcome_unknown` if that takes too long: it may still be made.
+pub(super) async fn turn_of(
+    state: &AppState,
+    name: EditName,
+) -> Result<OwnedSemaphorePermit, AppError> {
+    let lane = state
+        .content_turns()
+        .named
+        .lane((name.key, name.account), 1);
+    let waited = timeout(PATIENCE, lane.acquire_owned()).await;
+    let turn = waited.map_err(|_elapsed| {
+        let error = anyhow::anyhow!("the same change is still being made");
+        DbError::OutcomeUnknown(error)
+    })?;
+    turn.map_err(|closed| AppError::Internal(closed.into()))
 }
 
 async fn in_time<T>(

@@ -199,3 +199,13 @@ pub(super) fn refused(answer: &Answer, code: ApiErrorCode, words: &str) -> Resul
 pub(super) fn version_of(answer: &Answer) -> Result<Value> {
     Ok(answer.json::<Value>()?["version"].take())
 }
+
+pub(super) async fn until(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
+    for _ in 0..400 {
+        if done().await? {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    anyhow::bail!("it did not happen within 10 seconds")
+}

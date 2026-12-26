@@ -13,18 +13,19 @@
 //! 2. the page is read, and the change made of it;
 //! 3. they still may, and whoever has to approve what a program does agrees to this very change;
 //! 4. the version before it is kept, unless something is only added;
-//! 5. the room takes the change, if the page is still what was read, and stores it.
+//! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
+//!    for which program, is stored in the same transaction. So it does not matter whether anybody still waits.
 
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
 use zettel_api::{Block, BodyPoint, PageId, PageVersion};
-use zettel_collab::{EditRefused, Plan, Planned};
+use zettel_collab::{EditRefused, Plan, Planned, Receipt};
 use zettel_db::body::{NewRevision, PageContent, RevisionCause, TextChange};
 use zettel_db::{PageAccess, Scope};
 use zettel_doc::blocks::{Extent, held, weigh};
 
-use super::memory::{Claim, Size, Work, check_page, claim, most_of_page, whose};
+use super::memory::{Claim, Size, Work, check_page, claim, most_of_page, turn_of, whose};
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
@@ -74,6 +75,7 @@ pub(super) struct Writing<'a> {
     page: PageAccess,
     room: OpenPage,
     store: &'a Arc<dyn BodyStore>,
+    receipt: Arc<Receipt>,
 }
 
 impl<'a> Writing<'a> {
@@ -84,12 +86,20 @@ impl<'a> Writing<'a> {
     ) -> Result<Self, AppError> {
         let page = state.db().text_to_change(scope, page).await?;
         let store = state.collab().store().ok_or_else(cannot_write)?;
+        let mut receipt = scope.receipt();
+        if let Some(name) = receipt.name {
+            receipt.turn = Some(Box::new(turn_of(state, name).await?));
+        }
         let room = state.collab().open(page.body(), scope.user_id()).await;
+        let room = room.map_err(|why| refused(why, Reached::Nothing))?;
+        // Not before the page is open: that waits for a save which an earlier room, or server, has begun.
+        state.db().is_new_edit(scope).await?;
         Ok(Self {
             state,
             page,
-            room: room.map_err(|why| refused(why, Reached::Nothing))?,
+            room,
             store,
+            receipt: Arc::new(receipt),
         })
     }
 
@@ -207,6 +217,7 @@ impl<'a> Writing<'a> {
             // Whoever asked may have stopped waiting.
             let _ = tell.send(planned);
         }));
+        let plan = plan.with(Arc::clone(&self.receipt));
         let refusal = match self.room.edit(plan).await {
             Ok(at) => return Ok(Some(at)),
             Err(refusal) => refusal,

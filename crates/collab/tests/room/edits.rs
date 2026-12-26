@@ -1,9 +1,13 @@
 //! Changes by the server.
 
+use std::sync::{Arc, Weak};
+
 use zettel_api::{
     Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, WIRE_LIMITS,
 };
-use zettel_collab::{CloseReason, EditRefused, EditTicket, Input, Output, Plan, ReloadReason};
+use zettel_collab::{
+    CloseReason, EditRefused, EditTicket, Input, Output, Plan, Receipt, ReloadReason, SaveResult,
+};
 use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Element, NodePath, TextRun};
 
 use crate::support::account;
@@ -213,4 +217,56 @@ fn programs_and_browsers_make_no_page_of_too_many_blocks() {
     plan(&mut rig, 4, Plan::replace(at, paragraphs(3), drop)).unwrap();
     assert_eq!(rig.text().len(), 3);
     assert_eq!(rig.why_closed(&bob), None);
+}
+
+/// Whoever asks for the same once more waits for this to go.
+fn with_turn(plan: Plan) -> (Plan, Weak<Receipt>) {
+    let turn = Some(Box::new(()) as Box<_>);
+    let receipt = Arc::new(Receipt {
+        turn,
+        ..Receipt::default()
+    });
+    let turn = Arc::downgrade(&receipt);
+    (plan.with(receipt), turn)
+}
+
+/// The receipt goes with the edit, and nobody can think that the edit is not on its way while it is.
+#[test]
+fn a_receipt_goes_with_the_rows_of_its_edit_until_they_are_stored() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let ask = |rig: &mut Rig, ticket, plan| {
+        let (author, ticket) = (account(7), EditTicket(ticket));
+        rig.input(Input::Edit {
+            plan,
+            author,
+            ticket,
+        });
+    };
+    let (plan, turn) = with_turn(Plan::append(paragraphs(1), drop));
+    ask(&mut rig, 1, plan);
+    let update = ana.editor.add_block(0, "a", "typed");
+    rig.send(&ana, update);
+    let out = rig.freeze();
+    assert_eq!(out.receipts().count(), 1);
+    // It comes back unsaved, and then somebody else has taken its numbers.
+    rig.input(Input::Saved(out.ended(SaveResult::Unclear)));
+    drop(out);
+    assert!(turn.upgrade().is_some());
+    let out = rig.freeze();
+    assert_eq!(out.receipts().count(), 1);
+    let saved = rig.db.save(&out, rig.db.epoch);
+    rig.input(Input::Saved(out.ended(saved)));
+    drop(out);
+    assert!(turn.upgrade().is_none(), "nobody will ever get a turn");
+    rig.save_all();
+
+    // One that is refused, and one that changes nothing, leave nothing behind.
+    let too_many = paragraphs(WIRE_LIMITS.page_blocks);
+    for plan in [Plan::append(too_many, drop), Plan::append(Vec::new(), drop)] {
+        let (plan, turn) = with_turn(plan);
+        ask(&mut rig, 2, plan);
+        assert!(turn.upgrade().is_none());
+    }
+    assert!(!rig.has_unsaved());
 }

@@ -71,7 +71,8 @@ mod slot;
 mod update;
 
 pub use batch::{
-    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, PeerId, Row, SaveResult, Unsaved,
+    Batch, BatchOutcome, BodyId, ClientRow, EditName, EditTicket, PeerId, Receipt, Row, SaveResult,
+    Unsaved,
 };
 pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};

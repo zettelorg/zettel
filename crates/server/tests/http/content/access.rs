@@ -1,11 +1,13 @@
 //! Every route about the text of a page, with people who may read it, edit it or do neither, and with programs.
 
+use std::time::Duration;
+
 use anyhow::Result;
 use axum::http::Method;
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, TokenScope};
 
-use super::support::Stage;
+use super::support::{Stage, append, until};
 
 /// `None`: it is done.
 type Outcome = Option<(u16, ApiErrorCode)>;
@@ -96,5 +98,28 @@ async fn how_far_a_program_gets() -> Result<()> {
         let answer = stage.ask_with(&everywhere, Method::POST, at, body).await?;
         assert_eq!(answer.refused_as()?, (403, ApiErrorCode::Forbidden));
     }
+    stage.close().await
+}
+
+/// A program must not be able to choose that its owner never reads what it did.
+#[tokio::test]
+async fn whoever_hangs_up_has_written_all_the_same_and_it_is_written_down() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, page) = (&stage.world.a, stage.pages.restricted);
+    let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
+    let mut answers = 0;
+    for number in 0..40 {
+        let write = append(&format!("Line {number}."));
+        let write = stage.ask_with(&secret, Method::PUT, (page, "/markdown"), write);
+        let moment = Duration::from_millis(5 + number);
+        answers += usize::from(tokio::time::timeout(moment, write).await.is_ok());
+    }
+    let done =
+        "SELECT id::text FROM token_activity WHERE operation = 'write_page' AND outcome = 'done'";
+    until(async || {
+        let there = stage.lines(page).await?.len();
+        Ok(there > answers && stage.db.texts(done, &[]).await?.len() == there)
+    })
+    .await?;
     stage.close().await
 }

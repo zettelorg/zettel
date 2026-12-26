@@ -11771,7 +11771,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,
@@ -11865,7 +11865,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,
@@ -12977,7 +12977,7 @@
             }
           },
           {
-            "description": "Taken, and not used here yet: a request that arrives twice is done twice. One that says which version it replaces changes nothing the second time, because there is another version then. Adding to the end adds twice, and replacing whatever is there replaces it again, so look at the page before you repeat it.",
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
             "in": "header",
             "name": "Change-Key",
             "required": false,

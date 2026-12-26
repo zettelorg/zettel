@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use sqlx::PgPool;
 use sqlx::types::time::{Date, OffsetDateTime};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 use zettel_api::{
     ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, ParentRef, SpaceId, TokenActivity,
@@ -26,6 +26,25 @@ const DONE: &str = "done";
 /// The outcome of a question as long as it is not answered. If the program leaves before that, this stays:
 /// nobody lists it, because nothing can have happened.
 const ASKED: &str = "asked";
+
+/// Writes down that these changes were made, in the transaction that stores them.
+pub(crate) async fn mark_done(
+    conn: &mut PgConnection,
+    workspaces: &[Uuid],
+    lines: &[Uuid],
+) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE token_activity a SET outcome = $3
+           FROM unnest($1::uuid[], $2::uuid[]) AS line (workspace_id, id)
+          WHERE a.workspace_id = line.workspace_id AND a.id = line.id",
+    )
+    .bind(workspaces)
+    .bind(lines)
+    .bind(DONE)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
 
 /// What is new comes before what the request named: the line about a copy is about the copy.
 const STORE_OUTCOME: &str = "UPDATE token_activity

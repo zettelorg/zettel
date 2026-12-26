@@ -6,7 +6,7 @@ use serde_json::Value;
 use zettel_api::{ApiErrorCode, BodyPoint, MarkdownBody, PageBody};
 use zettel_test_support::fixtures::Bodies;
 
-use super::support::{Stage, append, refused, version_of};
+use super::support::{Stage, append, refused, until, version_of};
 
 #[tokio::test]
 async fn a_page_is_read_from_whatever_there_is_of_it() -> Result<()> {
@@ -61,16 +61,6 @@ async fn a_version_stays_the_same_while_nobody_edits() -> Result<()> {
     drop(stage.open(stage.pages.diary, stage.member(), 7002).await?);
     assert_eq!(stage.markdown(stage.pages.diary).await?, empty);
     stage.close().await
-}
-
-async fn until(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
-    for _ in 0..400 {
-        if done().await? {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    anyhow::bail!("it did not happen within 10 seconds")
 }
 
 #[tokio::test]

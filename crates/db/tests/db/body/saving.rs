@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use uuid::Uuid;
-use zettel_api::PageId;
-use zettel_collab::{Batch, Output, SaveResult};
+use zettel_api::{PageId, UserId};
+use zettel_collab::{Batch, EditName, Output, Plan, Receipt, SaveResult};
 use zettel_db::DbError;
 use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
+use zettel_test_support::fixtures::paragraph;
 use zettel_test_support::open_page::OpenPage;
 
 use super::support::{FIRST, Server, batch, fresh_client};
@@ -340,5 +341,61 @@ async fn a_server_that_was_replaced_saves_nothing() -> Result<()> {
     assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
     assert_eq!(server.log(server.pages.restricted).await?, []);
     newer.db.close().await;
+    server.close().await
+}
+
+fn named(account: UserId, key: u8) -> Receipt {
+    let name = EditName {
+        account,
+        key: [key; 32],
+        request: [key; 32],
+    };
+    Receipt {
+        name: Some(name),
+        ..Receipt::default()
+    }
+}
+
+/// A page that the server has changed for a request, and nothing is saved.
+async fn edited(server: &Server, page: PageId, receipt: Receipt) -> Result<Arc<Batch>> {
+    let (mut open, _tab) = server.typist(page, fresh_client()).await?;
+    let plan = Plan::append(vec![paragraph("Added")], drop);
+    open.edit_as_server(server.member(), plan.with(Arc::new(receipt)));
+    batch(&open)
+}
+
+/// It is what tells a second request that the first one was done, so it must be there exactly if the text is. And text
+/// of other people is in the same transaction, which nothing about a name may undo.
+#[tokio::test]
+async fn how_an_edit_was_named_is_stored_with_its_rows_or_not_at_all() -> Result<()> {
+    let server = Server::start().await?;
+    let (pages, me) = (&server.pages, server.member());
+    let names = async || {
+        let names = "SELECT get_byte(key_sha256, 0)::text FROM done_changes ORDER BY 1";
+        let names = server.test_db.texts(names, &[]).await?;
+        anyhow::Ok(names.into_iter().flatten().collect::<Vec<_>>())
+    };
+    let one = edited(&server, pages.root, named(me, 1)).await?;
+    let two = edited(&server, pages.child, named(me, 2)).await?;
+    // Somebody else was faster on the second page.
+    server.write(pages.child, &["Faster"]).await?;
+    let saved = server.save(&[&one, &two]).await?;
+    assert_eq!(saved, [SaveResult::Saved, SaveResult::Conflict]);
+    assert_eq!(names().await?, ["1"]);
+    // The answer was lost, and it goes again. Meanwhile the name has had its day.
+    server.test_db.run("DELETE FROM done_changes", &[]).await?;
+    assert_eq!(server.save(&[&one]).await?, [SaveResult::Saved]);
+    assert_eq!(names().await?, [""; 0]);
+
+    // The same name again, and one of an account that is not there.
+    let gone = UserId::generate();
+    let again = edited(&server, pages.root, named(me, 3)).await?;
+    assert_eq!(server.save(&[&again]).await?, [SaveResult::Saved]);
+    let same = edited(&server, pages.restricted, named(me, 3)).await?;
+    let nobody = edited(&server, pages.extended, named(gone, 4)).await?;
+    let saved = server.save(&[&same, &nobody]).await?;
+    assert_eq!(saved, [SaveResult::Saved; 2]);
+    assert_eq!(names().await?, ["3"]);
+    assert_eq!(server.lines(pages.restricted).await?, ["Added"]);
     server.close().await
 }

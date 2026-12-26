@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ChangeKey, Made, SetupToken, StoredFile};
+use zettel_api::{ApiErrorCode, ChangeKey, Made, PageId, SetupToken, StoredFile};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
@@ -265,33 +265,49 @@ async fn an_upload_is_told_from_another_by_its_name_and_size() -> Result<()> {
     scene.db.close().await
 }
 
-/// It is not used there yet. If it were stored with the approval, an edit that a crash loses would be "done".
+/// The page's room makes the change, and it is stored later with what others type. The name goes along.
 #[tokio::test]
-async fn a_key_for_the_text_of_a_page_is_read_and_not_stored() -> Result<()> {
+async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     let mut scene = Scene::new().await?;
     scene.app = App::with_rooms(&scene.db).await?;
     let a = &scene.world.a;
     let pages = PageWorld::create(&scene.db, a).await?;
-    let text = uri(a, &format!("/pages/{}/markdown", pages.child.0));
+    let uri_of = |page: PageId, rest: &str| uri(a, &format!("/pages/{}/{rest}", page.0));
+    let text = uri_of(pages.restricted, "markdown");
     let write = |body: Value| scene.call(&a.member, Method::PUT, &text, &body);
-    let bad = write(json!({ "mode": "append", "markdown": "x" })).header(CHANGE_KEY, "1");
+    let add = |line: &str| json!({ "mode": "append", "markdown": line });
+    let bad = write(add("x")).header(CHANGE_KEY, "1");
     assert_eq!(bad.send().await?.refused_as()?, BAD);
 
     let key = ChangeKey::generate();
-    let replace = json!({ "mode": "replace", "markdown": "Soup", "expected": null });
-    let first = write(replace).key(key).send().await?;
+    // Both at the same moment, as from a proxy that has lost patience, and once more later.
+    let send = || write(add("Soup")).key(key).send();
+    let (one, two) = tokio::try_join!(send(), send())?;
+    let mut statuses = [one.status, two.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+    let done = (409, ApiErrorCode::AlreadyDone);
+    assert_eq!(send().await?.refused_as()?, done);
+    let other = write(add("Stew")).key(key).send().await?;
+    assert_eq!(other.refused_as()?, BAD);
+    // Larger than what other routes take.
+    let large = add(&"long ".repeat(400_000));
+    let key = ChangeKey::generate();
+    let first = write(large.clone()).key(key).send().await?;
     assert_eq!(first.status, StatusCode::OK);
-    let version = &first.json::<Value>()?["version"];
-    // Whoever says what they replace does it once all the same.
-    let next = json!({ "mode": "replace", "markdown": "Stew", "expected": version });
-    assert_eq!(
-        write(next.clone()).key(key).send().await?.status,
-        StatusCode::OK
-    );
-    let again = write(next).key(key).send().await?;
-    assert_eq!(again.refused_as()?, (409, ApiErrorCode::BodyChanged));
-    let stored = "SELECT made_kind FROM done_changes";
-    assert_eq!(scene.db.texts(stored, &[]).await?, []);
+    let again = write(large).key(key).send().await?;
+    assert_eq!(again.refused_as()?, done);
+    // Also for somebody who may not write there any more, or never could.
+    let blocks = uri_of(pages.restricted, "body");
+    let read = scene.call(&a.member, Method::GET, &blocks, &Value::Null);
+    let read: Value = read.send().await?.json()?;
+    assert_eq!(read["blocks"].as_array().context("no blocks")?.len(), 2);
+    let nobody = scene
+        .app
+        .call(Method::PUT, &text)
+        .json(add("x").to_string());
+    let nobody = nobody.key(key).send().await?;
+    assert_eq!(nobody.refused_as()?, (401, ApiErrorCode::Unauthenticated));
     scene.app.stop().await;
     scene.db.close().await
 }
