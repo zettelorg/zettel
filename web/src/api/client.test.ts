@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "v
 
 import { PATIENCE } from "@/lib/patience";
 
-import { createRequest, KEPT_ALIVE_BYTES } from "./client";
+import { createRequest, KEPT_ALIVE_BYTES, KEPT_ALIVE_REQUESTS } from "./client";
 import { ApiError, NoAnswer } from "./errors";
 import type { ApiErrorBody, Health, Info } from "./types";
 
@@ -157,6 +157,32 @@ describe("a write that outlives its page", () => {
     expect(kept()).toEqual([true, false, true, true]);
     for (const give of open) give(Response.json({}));
     await last;
+  });
+});
+
+describe("writes that outlive their page, counted", () => {
+  it("are kept alive only as many at a time as a browser takes, and again once one is answered", async () => {
+    const open: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          open.push(resolve);
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const rename = () =>
+      request("PATCH /api/things/{thing_id}", { path: { thing_id: "1" }, body: { name: "x" } });
+    const all = Array.from({ length: KEPT_ALIVE_REQUESTS + 2 }, rename);
+    const kept = () => fetchMock.mock.calls.map(([, init]) => init.keepalive === true);
+    expect(kept().filter(Boolean)).toHaveLength(KEPT_ALIVE_REQUESTS);
+    expect(kept().slice(-2)).toEqual([false, false]);
+
+    open[0]?.(Response.json({}));
+    await all[0];
+    const next = rename();
+    expect(kept().at(-1)).toBe(true);
+    for (const give of open) give(Response.json({}));
+    await Promise.all([...all, next]);
   });
 });
 

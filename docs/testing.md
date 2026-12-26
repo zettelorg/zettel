@@ -48,9 +48,12 @@ stage.end().await                                        // it stops cleanly, an
 
 - **`Person` and `Member`** call routes by their operation id. A refusal is a value: `refused(answer)?` is its code.
 - **`shell()`** is a home folder for `ztl`.
+- **`Assistant`** is an AI client, made of the protocol's own SDK, directly at the server or by way of `ztl mcp`. Its
+  answer is `Told`: done, refused, or nothing, which is never the same as refused.
 - **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
-  happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part.
+  happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part. Two of the
+  five let an AI assistant do it (`by_assistant.rs`).
 - **`Settings`** is the environment of a server. A variable in the README without a wrong value in `settings.rs` fails a test.
 
 **A new feature adds** a journey if there is a new way in, such as another protocol, or something new that is stored. For

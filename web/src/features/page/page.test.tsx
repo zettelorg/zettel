@@ -130,7 +130,10 @@ describe("typing a title", () => {
     expect(await screen.findByRole("treeitem", { name: "Plan" })).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
     refuse = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // By keyboard: Tab leaves the field for the button, which sends the title again by itself,
+    // and the button is gone before it can be pressed. The focus is in the field, not nowhere.
+    await user.tab();
+    await waitFor(() => expect(field).toHaveFocus());
     await waitFor(() => expect(sent).toEqual(["Plan B", "Plan B"]));
     await waitFor(() =>
       expect(screen.queryByText(/This title was not saved/)).not.toBeInTheDocument(),
@@ -182,5 +185,26 @@ describe("a title somebody else changes", () => {
     expect(await screen.findByText("Your title replaced another one")).toBeInTheDocument();
     expect(screen.getByText(/gave this page “Roadmap 2027” as its title/)).toBeInTheDocument();
     expect(field).toHaveValue("Plan B");
+  });
+});
+
+describe("a page that somebody makes read-only while it is open", () => {
+  it("keeps the focus on the page, and tells a screen reader what changed", async () => {
+    const served = serve();
+    await open(addressOf(plan.node), served);
+    (await titleField()).focus();
+    served.change({ ...plan, node: { ...plan.node, level: "view" } });
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
+    );
+    expect(screen.getByText("You can only read this page now.")).toHaveAttribute("role", "status");
+    // And back: whoever may change it again hears that too.
+    served.change(plan);
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    expect(await screen.findByText("You can change this page now.")).toBeInTheDocument();
   });
 });

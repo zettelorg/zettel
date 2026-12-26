@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageId } from "@/api/types";
@@ -6,7 +6,7 @@ import { PageHeading } from "@/lib/page-heading";
 import { Button, FormError } from "@/ui";
 
 import { shownName, UNTITLED } from "./names";
-import type { TitleState } from "./title-draft";
+import type { TitleState } from "./title-state";
 import { useTitle } from "./use-title";
 
 /** One cell for the field and for the text that gives it its height. */
@@ -14,12 +14,35 @@ const cell = "col-start-1 row-start-1 min-w-0 wrap-anywhere whitespace-pre-wrap"
 
 const counted = new Intl.NumberFormat();
 
+interface NoticeProps {
+  state: TitleState;
+  /** Sends the text again. */
+  onRetry: () => void;
+  /** Sends the text over somebody else's title. */
+  onInsist: () => void;
+  /** Lets somebody else's title stand. */
+  onGiveWay: () => void;
+}
+
 /**
  * What the field has to say about its text: that it is not the title the server has, with the
- * reason and the way to send it again, or that what was put in was longer than a title may be.
+ * reason and the way on, or that what was put in was longer than a title may be.
  */
-function Notice({ state, onRetry }: { state: TitleState; onRetry: () => void }) {
+function Notice({ state, onRetry, onInsist, onGiveWay }: NoticeProps) {
   const { title, cut } = state;
+  if (title.status === "taken") {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <FormError>
+          Somebody else gave this page{" "}
+          {title.theirs === "" ? "no title at all" : <bdi>“{title.theirs}”</bdi>} as its title while
+          you were typing. Yours is not saved.
+        </FormError>
+        <Button onClick={onInsist}>Use mine</Button>
+        <Button onClick={onGiveWay}>Use theirs</Button>
+      </div>
+    );
+  }
   if (title.status === "failed") {
     return (
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -64,6 +87,17 @@ export function TitleField({ page, title }: TitleFieldProps) {
   // A page without a title is there to be named: whoever arrives can type at once.
   const [arrival] = useState(() => (title === "" ? field : undefined));
 
+  // The notice has buttons, and goes when the title is sent again or the person has chosen: by
+  // a button, or by leaving the field for one, which sends the title again by itself. The button
+  // that had the focus goes with it, and the focus is put where the person goes on, in the title.
+  const noticed = state.title.status === "failed" || state.title.status === "taken";
+  const hadNotice = useRef(noticed);
+  useEffect(() => {
+    const gone = hadNotice.current && !noticed;
+    hadNotice.current = noticed;
+    if (gone && document.activeElement === document.body) field.current?.focus();
+  }, [noticed]);
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter") return;
     // While an input method composes, Enter belongs to it.
@@ -100,7 +134,12 @@ export function TitleField({ page, title }: TitleFieldProps) {
           {shown === "" ? UNTITLED : shown}{" "}
         </span>
       </PageHeading>
-      <Notice state={state} onRetry={() => session.flush()} />
+      <Notice
+        state={state}
+        onRetry={() => session.flush()}
+        onInsist={() => session.insist()}
+        onGiveWay={() => session.giveWay()}
+      />
     </>
   );
 }
