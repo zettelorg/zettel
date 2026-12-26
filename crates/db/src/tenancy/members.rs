@@ -3,11 +3,11 @@
 use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Member, Person, UserId, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, Member, MemberAccount, Person, UserId, WorkspaceId, WorkspaceRole};
 
+use super::commit_people;
 use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
-use super::{commit_people, read_all};
 use crate::codec::decode;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
@@ -16,7 +16,8 @@ use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 macro_rules! members {
     ($more_columns:literal, $rest:literal) => {
         concat!(
-            "SELECT m.user_id, u.display_name, u.email, m.role, m.joined_at",
+            "SELECT m.user_id, u.display_name, u.email, m.role, m.joined_at,
+                    u.disabled_at IS NOT NULL AS is_disabled",
             $more_columns,
             " FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = $1 ",
             $rest
@@ -31,18 +32,24 @@ struct MemberRow {
     email: String,
     role: String,
     joined_at: OffsetDateTime,
+    is_disabled: bool,
 }
 
-impl TryFrom<MemberRow> for Member {
-    type Error = DbError;
-
-    fn try_from(row: MemberRow) -> Result<Self, DbError> {
-        Ok(Self {
-            user_id: UserId(row.user_id),
-            display_name: decode(row.display_name)?,
-            email: decode(row.email)?,
-            role: decode(row.role.as_str())?,
-            joined_at: row.joined_at.into(),
+impl MemberRow {
+    /// The member as somebody sees them who acts with the role `viewer`.
+    fn seen_by(self, viewer: WorkspaceRole) -> Result<Member, DbError> {
+        let account = if self.is_disabled {
+            MemberAccount::Disabled
+        } else {
+            MemberAccount::Enabled
+        };
+        Ok(Member {
+            user_id: UserId(self.user_id),
+            display_name: decode(self.display_name)?,
+            email: decode(self.email)?,
+            role: decode(self.role.as_str())?,
+            joined_at: self.joined_at.into(),
+            account: (viewer >= WorkspaceRole::Admin).then_some(account),
         })
     }
 }
@@ -66,7 +73,8 @@ pub(crate) fn person(id: Option<Uuid>, name: Option<String>) -> Result<Option<Pe
     id.zip(name).map(person).transpose()
 }
 
-/// The member `user`, and whether there is an owner besides them. Read under the workspace's lock.
+/// The member `user`, as an admin sees them, and whether there is an owner besides them. Read under the
+/// workspace's lock.
 async fn target(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
@@ -89,11 +97,12 @@ async fn target(
     } else {
         OtherOwners::None
     };
-    Ok((row.member.try_into()?, others))
+    Ok((row.member.seen_by(WorkspaceRole::Admin)?, others))
 }
 
 impl Db {
-    /// The people in the workspace, by name.
+    /// The people in the workspace, by name. Only somebody who acts as an admin sees whose account is
+    /// disabled.
     ///
     /// # Errors
     ///
@@ -105,7 +114,8 @@ impl Db {
                 .bind(scope.workspace_id().0)
                 .fetch_all(&self.pool)
                 .await?;
-        read_all(rows)
+        let viewer = scope.acting_role();
+        rows.into_iter().map(|row| row.seen_by(viewer)).collect()
     }
 
     /// Gives `user` another role. Someone who falls below admin loses the invites they made.
