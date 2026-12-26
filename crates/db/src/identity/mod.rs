@@ -2,6 +2,7 @@
 
 mod accounts;
 mod own_sessions;
+mod reset_links;
 mod resets;
 pub(crate) mod sessions;
 mod setup;

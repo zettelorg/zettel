@@ -1,5 +1,6 @@
 //! Setting the server up, signing in, and the account itself.
 
+mod command_line;
 mod login;
 mod me;
 mod setup;
