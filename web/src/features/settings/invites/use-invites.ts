@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { InviteId, NewInvite } from "@/api/types";
+import type { Invite, NewInvite } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 
-import { refusals, shownHere } from "../shared/refusals";
+import { useChange } from "../shared/change";
+import { refusals } from "../shared/refusals";
 import type { Secret } from "../shared/secret";
 import { settle } from "../shared/settle";
 
@@ -21,20 +22,25 @@ export function useInvites() {
   });
 }
 
+/** How an invite is called in a sentence: by its note, when it has one. */
+export function called(invite: Pick<Invite, "label">): string {
+  return invite.label === "" ? "this invite" : `“${invite.label}”`;
+}
+
 /** Makes an invite. Its link is handed to `show`; what the mutation keeps is nothing of it. */
 export function useCreateInvite(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite: NewInvite) => {
+  return useChange({
+    send: async (invite: NewInvite) => {
       const { link } = await request("POST /api/workspaces/{workspace_id}/invites", {
         path: { workspace_id: id },
         body: invite,
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
-    meta: shownHere,
+    notDone: () => "The invite was not made.",
+    settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
 
@@ -52,15 +58,15 @@ export const renewRefusals = refusals(
 export function useRenewLink(show: Show) {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (invite: InviteId) => {
+  return useChange({
+    send: async (invite: Invite) => {
       const link = await request("POST /api/workspaces/{workspace_id}/invites/{invite_id}/link", {
-        path: { workspace_id: id, invite_id: invite },
+        path: { workspace_id: id, invite_id: invite.id },
       });
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id)),
-    meta: shownHere,
+    notDone: "said_by_dialog",
+    settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
 }
 
@@ -72,17 +78,37 @@ export const revokeRefusals = refusals(
   ["not_found", gone],
 );
 
-/** Ends an invite. The row goes when the server says so, not before. */
-export function useRevokeInvite() {
+/** What ending an invite shares, whether a dialog asked first or the row did it at once. */
+function useEndInvite() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (invite: InviteId) =>
+  return {
+    send: (invite: Invite) =>
       request("DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", {
-        path: { workspace_id: id, invite_id: invite },
+        path: { workspace_id: id, invite_id: invite.id },
       }),
     // After a refusal too: the list was out of date, and now shows why.
-    onSettled: (_nothing, error) => settle(client, error, keys.invites(id), keys.members(id)),
-    meta: shownHere,
+    settled: (_nothing: null | undefined, error: Error | null) =>
+      settle(client, error, keys.invites(id), keys.members(id)),
+  };
+}
+
+/** Ends an open invite, from its dialog. The row goes when the server says so, not before. */
+export function useRevokeInvite() {
+  return useChange({ ...useEndInvite(), notDone: "said_by_dialog" });
+}
+
+/** Takes an expired invite off the list, at once. Several can be on their way. */
+export function useRemoveInvite() {
+  return useChange({
+    ...useEndInvite(),
+    row: (invite) => invite.id,
+    notDone: (invite) =>
+      invite.label === ""
+        ? "The invite was not removed."
+        : `The invite ${called(invite)} was not removed.`,
+    known: () => revokeRefusals,
+    // Gone already is what was wanted. The list, asked again, shows it.
+    wanted: ["not_found"],
   });
 }

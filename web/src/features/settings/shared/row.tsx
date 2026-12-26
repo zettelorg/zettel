@@ -47,9 +47,10 @@ export function RowTitle({ title, detail, badges, person }: RowTitleProps) {
         </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
+        {/* The name gives way, a badge does not: where both do not fit, the badges go below. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 *:shrink-0">
           <span
-            className="truncate font-medium text-ink"
+            className="max-w-full min-w-0 shrink! truncate font-medium text-ink"
             title={typeof title === "string" ? title : undefined}
           >
             {title}

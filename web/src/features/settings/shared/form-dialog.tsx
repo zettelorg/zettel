@@ -1,5 +1,6 @@
-import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useId, type ReactNode, type SyntheticEvent } from "react";
 
+import { useOverdue } from "@/lib/useOverdue";
 import { ALERT_DIALOG_PATIENCE_MS, Button, Dialog, FormError } from "@/ui";
 
 export type FormDialogTone = "default" | "danger";
@@ -23,20 +24,6 @@ export interface FormDialogProps {
   children: ReactNode;
 }
 
-/** True once `busy` has lasted as long as a confirm dialog holds its user. */
-function useOverdue(busy: boolean): boolean {
-  const [overdue, setOverdue] = useState(false);
-  useEffect(() => {
-    if (!busy) return;
-    const timer = window.setTimeout(() => setOverdue(true), ALERT_DIALOG_PATIENCE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      setOverdue(false);
-    };
-  }, [busy]);
-  return busy && overdue;
-}
-
 /**
  * A short form in a dialog: its fields, a failure beside them, Cancel and the action. Its owner
  * shows it for as long as it is needed and closes it after the request succeeded.
@@ -58,7 +45,8 @@ export function FormDialog({
   children,
 }: FormDialogProps) {
   const formId = useId();
-  const overdue = useOverdue(pending);
+  // As long as a confirm dialog holds its user, and no longer.
+  const overdue = useOverdue(pending, ALERT_DIALOG_PATIENCE_MS);
   const held = pending && !overdue;
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();

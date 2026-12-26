@@ -60,7 +60,8 @@ function LeaveSection({ workspace }: { workspace: WorkspaceSummary }) {
           title={`Leave ${name}?`}
           description={`You lose access to every page in ${name} at once, and your pages stay there. To come back, someone has to invite you again.`}
           confirmLabel="Leave workspace"
-          onConfirm={() => leave.mutateAsync()}
+          notDone={`You are still in ${name}.`}
+          onConfirm={() => leave.mutateAsync(undefined)}
           refusals={leaveRefusals.about(name)}
           onClose={() => setAsking(false)}
         />
@@ -88,7 +89,7 @@ function DeleteDialog({
       pending={remove.isPending}
       ready={typed === slug}
       error={messageAt(problemIn(remove.error, { inputs: {} }), "form")}
-      onSubmit={() => remove.mutate()}
+      onSubmit={() => remove.mutate(undefined)}
       onClose={onClose}
     >
       <TextField
