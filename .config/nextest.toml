@@ -78,6 +78,10 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 slow-timeout = { period = "60s" }
 status-level = "pass"
 
+[[profile.journeys.overrides]]
+filter = "package(zettel-server) and binary(search)"
+slow-timeout = { period = "60s" }
+
 [profile.ci]
 retries = 0
 fail-fast = false
