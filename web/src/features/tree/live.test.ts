@@ -176,13 +176,11 @@ describe("the pages of a workspace, live", () => {
   );
 
   it.each([
-    { type: "spaces_changed", stale: [keys.spaces(workspace)], kept: keys.members(workspace) },
     {
       type: "members_changed",
       stale: [keys.members(workspace), keys.groups(workspace)],
       kept: keys.spaces(workspace),
     },
-    { type: "favorites_changed", stale: [keys.favorites(workspace)], kept: keys.recent(workspace) },
     { type: "workspace_changed", stale: [keys.session], kept: keys.members(workspace) },
   ])(
     "marks what $type is about as out of date, and nothing else",
@@ -194,6 +192,17 @@ describe("the pages of a workspace, live", () => {
       for (const key of stale)
         expect(client.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
       expect(client.getQueryState(kept)?.isInvalidated).toBe(false);
+    },
+  );
+
+  it.each(["spaces", "favorites"] as const)(
+    "asks for the %s again when they changed, whether or not a screen shows them",
+    async (what) => {
+      const api = server(() => aPart([]));
+      await say({ type: "ready" });
+      await say({ type: `${what}_changed` });
+      expect(api.calls(`GET ${W}/${what}`)).toHaveLength(2);
+      expect(api.calls(`GET ${W}/tree`)).toHaveLength(1);
     },
   );
 

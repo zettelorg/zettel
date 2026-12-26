@@ -38,15 +38,18 @@ function handlers(
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
+  // What is kept next to the tree is asked for whether or not a screen shows it: the sidebar and
+  // the switcher read it without asking. Whoever shows one of them shows a failure too.
+  const askSpaces = () => void client.query(spacesQuery(workspace)).catch(unseen);
+  const askFavorites = () => void client.query(favoritesQuery(workspace)).catch(unseen);
+  const askRecent = () => void client.query(recentQuery(workspace)).catch(unseen);
   /** Something was missed, or nothing is known yet: everything of the workspace is asked for anew. */
   const everything = () => {
     outdated(keys.workspace(workspace));
     store.reload();
-    // Next to the tree, and whether or not a screen shows them: the switcher opens without a request.
-    // Whoever shows one of them asks again, and shows a failure.
-    void client.query(spacesQuery(workspace)).catch(unseen);
-    void client.query(favoritesQuery(workspace)).catch(unseen);
-    void client.query(recentQuery(workspace)).catch(unseen);
+    askSpaces();
+    askFavorites();
+    askRecent();
   };
   return {
     ready: everything,
@@ -61,7 +64,10 @@ function handlers(
     },
     tree_changed: store.reload,
     access_changed: store.reload,
-    spaces_changed: () => outdated(keys.spaces(workspace)),
+    spaces_changed: () => {
+      outdated(keys.spaces(workspace));
+      askSpaces();
+    },
     members_changed: () => {
       outdated(keys.members(workspace));
       outdated(keys.groups(workspace));
@@ -71,7 +77,10 @@ function handlers(
       outdated(keys.session);
       outdated(keys.workspace(workspace), true);
     },
-    favorites_changed: () => outdated(keys.favorites(workspace)),
+    favorites_changed: () => {
+      outdated(keys.favorites(workspace));
+      askFavorites();
+    },
     closed: (why) => {
       // Asking who is signed in is what opens the sign-in dialog. The socket goes on after it.
       if (why === "signed_out") outdated(keys.session);
