@@ -13,8 +13,8 @@ mod truth;
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::ApiErrorCode;
-use zettel_test_support::fixtures::PageWorld;
+use zettel_api::{ApiErrorCode, PageId};
+use zettel_test_support::fixtures::{Bodies, PageWorld};
 
 use self::people::Stage;
 use self::random::{Changes, world};
@@ -48,6 +48,24 @@ async fn mark(stage: &Stage) -> Result<()> {
     Ok(())
 }
 
+/// One on every page, with the mark of the page as its name and in its bytes.
+async fn put_files(stage: &Stage) -> Result<()> {
+    let pages = "SELECT id || ' ' || title FROM pages WHERE workspace_id = $1::uuid";
+    for workspace in [&stage.world.a, &stage.world.b] {
+        let bodies = Bodies::new(&stage.db, workspace).await?;
+        let pages = stage
+            .db
+            .texts(pages, &[&workspace.id.0.to_string()])
+            .await?;
+        for page in pages.into_iter().flatten() {
+            let (id, title) = page.split_once(' ').context("no title")?;
+            let content = ("text/plain", title.as_bytes());
+            bodies.file(PageId(id.parse()?), title, content).await?;
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     let mut stage = Stage::new().await?;
@@ -55,6 +73,7 @@ async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     PageWorld::create(&stage.db, &stage.world.b).await?;
     stage.add_programs(pages.closed.id).await?;
     mark(&stage).await?;
+    put_files(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
     for workspace in [stage.world.a.id.0, stage.world.b.id.0] {

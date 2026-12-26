@@ -52,7 +52,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
-use tokio::sync::{Semaphore, broadcast};
+use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
 
 use crate::last_used::LastUsed;
@@ -71,6 +71,8 @@ pub struct Db {
     body_pool: PgPool,
     /// For the chunks of files, which must not take every connection either.
     chunk_turns: Arc<Semaphore>,
+    /// Somebody has dropped the blob of some chunks: see `files/dropped.rs`.
+    chunks_dropped: Arc<Notify>,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
@@ -93,6 +95,7 @@ impl Db {
             pool,
             body_pool,
             chunk_turns: Arc::new(Semaphore::new(files::CHUNKS_AT_ONCE)),
+            chunks_dropped: Arc::default(),
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),

@@ -31,6 +31,7 @@ const STATE: &str = "SELECT json_build_object(
   'pages', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'space', space_id, 'parent', parent_id, 'title', title, 'trash_root', trash_root_id)
       ORDER BY id), '[]') FROM pages),
+  'files', (SELECT coalesce(json_agg(json_build_array(page_id, id) ORDER BY id), '[]') FROM files),
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
@@ -132,6 +133,8 @@ pub(super) struct Truth {
     pub(super) lists: Vec<List>,
     grants: Vec<Grant>,
     pub(super) pages: Vec<Page>,
+    /// The page of each, and its own id. It is called like its page.
+    pub(super) files: Vec<(Uuid, Uuid)>,
     pub(super) invites: Vec<Invite>,
     tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
@@ -345,6 +348,8 @@ impl Truth {
             if level > 0 {
                 known.ids.insert(page.id);
                 known.marks.extend(marks(&page.title));
+                let files = self.files.iter().filter(|it| it.0 == page.id);
+                known.ids.extend(files.map(|it| it.1));
             }
             if level == FULL {
                 let mut invites: Vec<_> = self.invites.iter().collect();

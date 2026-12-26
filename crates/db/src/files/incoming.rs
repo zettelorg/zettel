@@ -16,6 +16,9 @@ use crate::{Db, DbError, Refusal};
 /// well before that.
 pub const DEAD_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long to wait for a database that is gone.
+const TRY_AGAIN: Duration = Duration::from_secs(1);
+
 /// How many of them the clean-up looks up at once.
 const LISTED: i64 = 100;
 
@@ -29,14 +32,20 @@ impl Refusal {
         ApiErrorCode::QuotaExceeded,
         "this workspace has no room for the file",
     );
+
+    /// For an upload whose workspace is gone, or that took so long that the clean-up has taken it.
+    pub const UPLOAD_ENDED: Self = Self::new(
+        ApiErrorCode::Conflict,
+        "this upload was ended, send the file again",
+    );
 }
 
 /// Room in a workspace that is taken for bytes on their way. All that was announced counts, whether or not
 /// it has come.
 ///
-/// When this is dropped before the bytes have become a file, for whatever reason, they are deleted, and the
-/// room is free again. If the server is killed before that, [`Db::drop_dead_uploads`] does it after
-/// [`DEAD_AFTER`].
+/// When this is dropped before the bytes have become a file, for whatever reason, the room is free again as soon
+/// as the database can be reached. If the server is killed before that, [`Db::drop_dead_uploads`] does it
+/// after [`DEAD_AFTER`].
 #[derive(Debug)]
 pub struct Incoming {
     db: Db,
@@ -73,35 +82,41 @@ impl Incoming {
     }
 
     /// Makes these the bytes of `stored`, unless the workspace has the same bytes ready. Then those stay the
-    /// ones, and these are given up at once: they take no room from the commit on, as if nobody had had them
-    /// before. The statement does the same work in both cases.
+    /// ones, count for this upload as well, and these are dropped. Both statements are always sent, so that
+    /// nobody can tell by the time it takes.
     pub(super) async fn settle(
         &self,
         tx: &mut WorkspaceTx,
         stored: &Stored,
     ) -> Result<(), DbError> {
-        let settled = sqlx::query(
-            "UPDATE blobs b
-                SET sha256 = $3, media_type = $4,
-                    state = CASE WHEN ready.found THEN 'uploading' ELSE 'ready' END,
-                    size_bytes = CASE WHEN ready.found THEN 0 ELSE b.size_bytes END,
-                    unused_since = CASE WHEN ready.found THEN now() END
-               FROM (SELECT EXISTS (SELECT 1 FROM blobs WHERE workspace_id = $1 AND sha256 = $3
-                                                          AND state = 'ready') AS found) AS ready
-              WHERE b.workspace_id = $1 AND b.id = $2 AND b.state = 'uploading'
-                AND b.unused_since IS NULL",
+        let sha256 = stored.sha256.0.as_slice();
+        let made = sqlx::query(
+            "UPDATE blobs SET state = 'ready', sha256 = $3, media_type = $4
+              WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'
+                AND NOT EXISTS (SELECT 1 FROM blobs WHERE workspace_id = $1 AND sha256 = $3
+                                                      AND state = 'ready')",
         )
         .bind(self.blob.workspace.0)
         .bind(self.blob.id)
-        .bind(stored.sha256.0.as_slice())
+        .bind(sha256)
         .bind(stored.media.mime())
         .execute(tx.conn())
         .await?;
-        if settled.rows_affected() == 1 {
+        let joined = sqlx::query(
+            "WITH own AS (DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'
+                          RETURNING charged_bytes)
+             UPDATE blobs b SET charged_bytes = b.charged_bytes + own.charged_bytes FROM own
+              WHERE b.workspace_id = $1 AND b.sha256 = $3 AND b.state = 'ready'",
+        )
+        .bind(self.blob.workspace.0)
+        .bind(self.blob.id)
+        .bind(sha256)
+        .execute(tx.conn())
+        .await?;
+        if made.rows_affected() + joined.rows_affected() == 1 {
             Ok(())
         } else {
-            let error = anyhow::anyhow!("the clean-up has taken an upload that took too long");
-            Err(DbError::Unavailable(error))
+            Err(Refusal::UPLOAD_ENDED.into())
         }
     }
 }
@@ -114,70 +129,67 @@ impl Drop for Incoming {
         }
         let (db, blob) = (self.db.clone(), self.blob.clone());
         self.db.commits.spawn(async move {
-            if let Err(error) = give_up(&db, &blob).await {
+            if let Err(error) = give_up_for_sure(&db, &blob).await {
                 tracing::warn!(?error, "an upload that broke off is left to the clean-up");
             }
         });
     }
 }
 
-/// Deletes bytes, unless they have become a file.
-///
-/// The first statement decides: it sees a file that is being made at the same time, or is seen by it. From
-/// then on the bytes take no room, and nothing can be made of them, so that they can go piece by piece.
-async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
-    let given_up = sqlx::query(
-        "UPDATE blobs SET unused_since = now(), size_bytes = 0
-          WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'",
-    )
-    .bind(blob.workspace.0)
-    .bind(blob.id)
-    .execute(&db.pool)
-    .await?;
-    if given_up.rows_affected() == 0 {
-        return Ok(());
+/// Tries until the database is back: the room of an upload must not stay taken because the database was
+/// gone at the moment when the upload broke off, which is likely why it did.
+async fn give_up_for_sure(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
+    loop {
+        match give_up(db, blob).await {
+            // Until the server stops.
+            Err(DbError::Unavailable(_)) if !db.commits.is_closed() => {
+                tokio::time::sleep(TRY_AGAIN).await;
+            }
+            done => return done,
+        }
     }
-    blob.store().delete(blob).await?;
+}
+
+/// Drops a blob, unless it has become a file. Its room is free at once, and its bytes go later. Whoever makes
+/// a file of it at the same time is either seen by this statement or sees that it is gone.
+async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
     sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'")
         .bind(blob.workspace.0)
         .bind(blob.id)
         .execute(&db.pool)
         .await?;
+    // Also if there was none: it may have been dropped because the workspace had the same bytes.
+    db.chunks_dropped.notify_one();
     Ok(())
 }
 
-/// How much one file may have, and how full the workspace is.
+/// How much there may be, compared with what there is. None of it takes longer when there are more files.
 #[derive(FromRow)]
 struct Room {
-    max_file_bytes: i64,
-    workspace_quota_bytes: i64,
-    used: i64,
+    is_too_large: bool,
+    is_full: bool,
     store_id: i16,
     kind: String,
 }
 
-/// What everybody who sent the same bytes has counts, although they are stored once: otherwise whoever sends
-/// a file would find out, by how much room is left, whether somebody else has it. A copy counts for whoever
-/// sent the original, and so not again.
-async fn room(tx: &mut WorkspaceTx) -> Result<Room, DbError> {
+/// Whether there is room for `more` bytes. `None` if there are no more, but some that were counted before.
+async fn room(tx: &mut WorkspaceTx, more: Option<i64>) -> Result<Room, DbError> {
     let room = sqlx::query_as(
-        "SELECT s.max_file_bytes, s.workspace_quota_bytes, d.id AS store_id, d.kind,
-                (SELECT coalesce(sum(b.size_bytes), 0)
-                   FROM blobs b
-                   LEFT JOIN (SELECT DISTINCT blob_id, created_by FROM files WHERE workspace_id = $1) f
-                     ON f.blob_id = b.id
-                  WHERE b.workspace_id = $1)::bigint AS used
+        "SELECT coalesce($2 > s.max_file_bytes, FALSE) AS is_too_large,
+                coalesce((SELECT charged_bytes FROM workspace_storage WHERE workspace_id = $1), 0)
+                  + CASE WHEN $2 IS NULL THEN 0 ELSE storage_charge(least($2, s.max_file_bytes)) END
+                  > s.workspace_quota_bytes AS is_full,
+                d.id AS store_id, d.kind
            FROM instance_settings s JOIN blob_stores d ON d.is_default",
     );
-    let room = room.bind(tx.scope().workspace_id().0);
+    let room = room.bind(tx.scope().workspace_id().0).bind(more);
     Ok(room.fetch_one(tx.conn()).await?)
 }
 
 /// Fails if the workspace has more than it may have. An upload counts from its start, so this is only so if
 /// the limit was lowered since.
 pub(super) async fn check_room(tx: &mut WorkspaceTx) -> Result<(), DbError> {
-    let room = room(tx).await?;
-    if room.used > room.workspace_quota_bytes {
+    if room(tx, None).await?.is_full {
         return Err(Refusal::NO_ROOM.into());
     }
     Ok(())
@@ -190,13 +202,13 @@ impl Db {
         tx: &mut WorkspaceTx,
         announced: u64,
     ) -> Result<Incoming, DbError> {
-        let room = room(tx).await?;
         // A number that is too large for Postgres is too large for every limit.
         let size = i64::try_from(announced).unwrap_or(i64::MAX);
-        if size > room.max_file_bytes {
+        let room = room(tx, Some(size)).await?;
+        if room.is_too_large {
             return Err(Refusal::FILE_TOO_LARGE.into());
         }
-        if room.used.saturating_add(size) > room.workspace_quota_bytes {
+        if room.is_full {
             return Err(Refusal::NO_ROOM.into());
         }
         let incoming = Incoming {
@@ -209,8 +221,8 @@ impl Db {
             announced,
         };
         sqlx::query(
-            "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes)
-             VALUES ($1, $2, $3, 'uploading', $4)",
+            "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, charged_bytes)
+             VALUES ($1, $2, $3, 'uploading', $4, storage_charge($4))",
         )
         .bind(incoming.blob.workspace.0)
         .bind(incoming.blob.id)

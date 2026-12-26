@@ -13,7 +13,7 @@ use zettel_ops::{Exposure, Operation};
 use zettel_test_support::TestDb;
 
 use super::world::{Credential, World, swapped, tenant_rows};
-use super::{Case, Promise, Sweep, promises};
+use super::{Case, Promise, Sweep, is_built, promises};
 use crate::mcp::{Assistant, Told, trusted};
 use crate::support::App;
 
@@ -22,6 +22,8 @@ fn every_case() -> impl Iterator<Item = Case> {
         super::cases_tenancy::cases(),
         super::cases_spaces::cases(),
         super::cases_pages::cases(),
+        super::cases_bodies::cases(),
+        super::cases_files::cases(),
         super::cases_live::cases(),
         super::cases_identity::cases(),
         super::cases_sso::cases(),
@@ -293,6 +295,9 @@ async fn every_tool_is_refused_as_its_route_is() -> Result<()> {
             continue;
         };
         tools += 1;
+        if !is_built(case.op) {
+            continue;
+        }
         let name = operation.id.as_str();
         if let Err(problem) = check(&case, promise, name).await {
             problems.push(format!("{name}: {problem:#}"));

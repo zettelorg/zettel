@@ -68,8 +68,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
     "expires_at <= now()"
 );
 
-/// Everything that one statement deletes. With it go uploads that broke off (`files/incoming.rs`), and
-/// nothing else.
+/// Everything that one statement deletes. With it go uploads that broke off (`files/incoming.rs`) and
+/// the bytes of files that are gone (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say.
@@ -144,6 +144,13 @@ impl Db {
         }
         let dropped = self.drop_dead_uploads().await;
         report("uploads that broke off", dropped.map_err(Into::into));
+        self.clean_up_dropped().await;
+    }
+
+    /// The part that need not wait for the next hour: what deleted workspaces and uploads left behind.
+    pub async fn clean_up_dropped(&self) {
+        let deleted = self.delete_dropped_chunks().await;
+        report("files that are gone", deleted.map_err(Into::into));
     }
 }
 

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::StatusCode;
@@ -43,6 +43,9 @@ const PER_STRANGERS: Room = Room {
     running: 4,
     waiting: 1000,
 };
+
+/// How long a request waits for its turn. Whatever takes that long would not become useful by waiting on.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// How many secrets are remembered. One takes about 100 bytes.
 const MAX_KNOWN: usize = 10_000;
@@ -128,9 +131,9 @@ impl Callers {
         let account = (Lane::Account(caller.user), PER_ACCOUNT);
         let programs = (Lane::Programs(caller.user), PER_PROGRAMS);
         if caller.token.is_some() {
-            self.turns.turn(&[programs, account]).await
+            self.turns.turn(&[programs, account], PATIENCE).await
         } else {
-            self.turns.turn(&[account]).await
+            self.turns.turn(&[account], PATIENCE).await
         }
     }
 
@@ -145,7 +148,7 @@ impl Callers {
             (Lane::Strangers(network), room)
         };
         let lanes: Vec<_> = Network::around(client.ip).map(lane).collect();
-        self.turns.turn(&lanes).await
+        self.turns.turn(&lanes, PATIENCE).await
     }
 }
 

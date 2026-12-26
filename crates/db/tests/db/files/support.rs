@@ -7,6 +7,7 @@ use anyhow::Result;
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt as _, TryStreamExt as _, stream};
 use sha2::{Digest as _, Sha256};
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use zettel_api::{AccessLevel, FileName, PageId, StoredFile};
 use zettel_db::files::{BlobRef, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored, Upload};
@@ -80,7 +81,7 @@ impl Stage {
     pub(super) async fn leave_room(&self, bytes: i64) -> Result<()> {
         sqlx::query(
             "UPDATE instance_settings SET workspace_quota_bytes =
-                    $1 + (SELECT sum(size_bytes) FROM blobs WHERE workspace_id = $2)",
+                    $1 + (SELECT charged_bytes FROM workspace_storage WHERE workspace_id = $2)",
         )
         .bind(bytes)
         .bind(self.world.a.id.0)
@@ -89,11 +90,32 @@ impl Stage {
         Ok(())
     }
 
+    /// The sum that is kept, and the one that comes out when all is counted anew.
+    pub(super) async fn room_taken(&self) -> Result<(i64, i64)> {
+        let sums = sqlx::query_as(
+            "SELECT s.charged_bytes,
+                    (SELECT coalesce(sum(b.charged_bytes), 0) FROM blobs b
+                      WHERE b.workspace_id = s.workspace_id)::bigint
+               FROM workspace_storage s WHERE s.workspace_id = $1",
+        );
+        let sums = sums.bind(self.world.a.id.0);
+        Ok(sums.fetch_one(self.test_db.pool()).await?)
+    }
+
+    /// How many chunks there are, but for that of the fixtures.
+    pub(super) async fn chunks(&self) -> Result<i64> {
+        let count = sqlx::query_scalar("SELECT count(*) - 1 FROM blob_chunks");
+        Ok(count.fetch_one(self.test_db.pool()).await?)
+    }
+
     pub(super) async fn close(self) -> Result<()> {
         self.db.close().await;
         self.test_db.close().await
     }
 }
+
+/// What every file counts in whole, whatever its size is.
+pub(super) const MIB: i64 = 1024 * 1024;
 
 pub(super) fn name(name: &str) -> Result<FileName, DbError> {
     let name = FileName::try_from(name.to_owned());
@@ -145,14 +167,14 @@ pub(super) async fn read(
 
 /// A server with one connection to the database.
 pub(super) async fn with_one_connection(stage: &Stage) -> Result<Db> {
-    with_connections(stage, 1).await
+    Ok(with_connections(stage, 1).await?.0)
 }
 
-pub(super) async fn with_connections(stage: &Stage, number: u32) -> Result<Db> {
+pub(super) async fn with_connections(stage: &Stage, number: u32) -> Result<(Db, PgPool)> {
     let pool = PgPoolOptions::new()
         .max_connections(number)
         .acquire_timeout(Duration::from_secs(3))
         .connect(&stage.test_db.url())
         .await?;
-    Ok(Db::from_pool(pool))
+    Ok((Db::from_pool(pool.clone()), pool))
 }

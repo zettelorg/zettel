@@ -227,6 +227,30 @@ impl WorkspaceTx {
         Ok(())
     }
 
+    /// `count` files of the page `from` are on the page `to` as well.
+    pub(crate) async fn tell_files(
+        &mut self,
+        from: PageId,
+        to: PageId,
+        count: usize,
+    ) -> Result<(), DbError> {
+        if !self.needs_approval() {
+            return Ok(());
+        }
+        let (above, _) = spot_of(self, from).await?.container();
+        let from = place_of(self, (above, Some(from))).await?;
+        let spot = spot_of(self, to).await?;
+        let people = people_on(self, spot.list()).await?;
+        let to = place_of(self, (spot.container().0, Some(to))).await?;
+        self.tell(Deed::CopyFiles {
+            count: number(count)?,
+            from,
+            to,
+            readers: Readers::of(&people),
+        });
+        Ok(())
+    }
+
     pub(crate) async fn tell_trash(&mut self, before: Option<Before>) -> Result<(), DbError> {
         if let Some(Before {
             thing,

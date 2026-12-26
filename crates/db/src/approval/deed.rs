@@ -198,6 +198,13 @@ pub enum Deed {
         to: Place,
         readers: Readers,
     },
+    /// So many files of a page go to another one as well.
+    CopyFiles {
+        count: u32,
+        from: Place,
+        to: Place,
+        readers: Readers,
+    },
     Copy {
         from: Thing,
         /// Pages below it that stand alone, and are not copied.

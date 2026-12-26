@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::cases_bodies::{edited_by_members, read_by_all};
 use super::world::Caller;
-use super::{Case, no_body, no_query};
+use super::{Case, after_the_start, no_body, no_query};
 
 /// The routes here whose handler is a stub.
 pub(super) const NOT_BUILT: &[&str] = &[];
@@ -15,7 +15,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/files",
             path: read_by_all,
-            query: no_query,
+            query: after_the_start,
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

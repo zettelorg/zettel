@@ -11,8 +11,6 @@ use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use super::shares::{Share, Shares};
 use crate::app_error::AppError;
 
-/// How long somebody waits for a turn. Whatever takes that long would not become useful by waiting on.
-const PATIENCE: Duration = Duration::from_secs(5);
 /// After how long somebody who was refused should come back. By then the queue has moved on.
 const COME_BACK: Duration = Duration::from_secs(1);
 
@@ -54,14 +52,14 @@ impl<K: Eq + Hash> Lanes<K> {
 
 /// What a key may have at the same time.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Room {
-    pub(super) running: usize,
-    pub(super) waiting: usize,
+pub(crate) struct Room {
+    pub(crate) running: usize,
+    pub(crate) waiting: usize,
 }
 
 /// The turns of all keys. Clones share them.
 #[derive(Debug, Clone)]
-pub(super) struct Turns<K> {
+pub(crate) struct Turns<K> {
     /// Everything that runs or waits.
     here: Shares<K>,
     running: Lanes<K>,
@@ -78,7 +76,7 @@ impl<K> Default for Turns<K> {
 
 /// The right to run, until it is dropped.
 #[derive(Debug)]
-pub(super) struct Turn<K: Eq + Hash> {
+pub(crate) struct Turn<K: Eq + Hash> {
     // In this order, so that whoever comes next finds the place free that they were let in for.
     _running: Vec<OwnedSemaphorePermit>,
     _here: Share<K>,
@@ -90,13 +88,17 @@ impl<K: Clone + Eq + Hash> Turns<K> {
     ///
     /// Nobody may ask for another turn while they hold one: two of those could wait for each other.
     ///
-    /// Refuses as `rate_limited` if there is no room to wait, or after [`PATIENCE`].
-    pub(super) async fn turn(&self, wanted: &[(K, Room)]) -> Result<Turn<K>, AppError> {
+    /// Refuses as `rate_limited` if there is no room to wait, or after `patience`.
+    pub(crate) async fn turn(
+        &self,
+        wanted: &[(K, Room)],
+        patience: Duration,
+    ) -> Result<Turn<K>, AppError> {
         let most = |(key, room): &(K, Room)| (key.clone(), room.running + room.waiting);
         let refused = || AppError::RateLimited { wait: COME_BACK };
         let here = self.here.take(wanted.iter().map(most).collect());
         let here = here.ok_or_else(refused)?;
-        let running = tokio::time::timeout(PATIENCE, self.places(wanted)).await;
+        let running = tokio::time::timeout(patience, self.places(wanted)).await;
         let running = running.map_err(|_elapsed| refused())?;
         Ok(Turn {
             _running: running.map_err(|closed| AppError::Internal(closed.into()))?,
@@ -122,6 +124,8 @@ impl<K: Clone + Eq + Hash> Turns<K> {
 mod tests {
     use super::*;
 
+    const PATIENCE: Duration = Duration::from_secs(5);
+
     const ROOM: Room = Room {
         running: 2,
         waiting: 1,
@@ -135,16 +139,16 @@ mod tests {
     async fn some_run_some_wait_and_the_rest_is_refused_at_once() {
         let turns = Turns::default();
         let ana = [("ana", ROOM)];
-        let first = turns.turn(&ana).await.unwrap();
-        let _second = turns.turn(&ana).await.unwrap();
-        let mut third = Box::pin(turns.turn(&ana));
+        let first = turns.turn(&ana, PATIENCE).await.unwrap();
+        let _second = turns.turn(&ana, PATIENCE).await.unwrap();
+        let mut third = Box::pin(turns.turn(&ana, PATIENCE));
         let a_moment = Duration::from_millis(1);
         assert!(tokio::time::timeout(a_moment, &mut third).await.is_err());
         let began = tokio::time::Instant::now();
-        assert!(is_refused(&turns.turn(&ana).await));
+        assert!(is_refused(&turns.turn(&ana, PATIENCE).await));
         assert_eq!(began.elapsed(), Duration::ZERO, "it waited");
         // Somebody else does not wait for ana.
-        turns.turn(&[("ben", ROOM)]).await.unwrap();
+        turns.turn(&[("ben", ROOM)], PATIENCE).await.unwrap();
         drop(first);
         third.await.unwrap();
     }
@@ -153,13 +157,13 @@ mod tests {
     async fn nobody_waits_for_ever() {
         let turns = Turns::default();
         let ana = [("ana", ROOM)];
-        let _first = turns.turn(&ana).await.unwrap();
-        let _second = turns.turn(&ana).await.unwrap();
+        let _first = turns.turn(&ana, PATIENCE).await.unwrap();
+        let _second = turns.turn(&ana, PATIENCE).await.unwrap();
         let began = tokio::time::Instant::now();
-        assert!(is_refused(&turns.turn(&ana).await));
+        assert!(is_refused(&turns.turn(&ana, PATIENCE).await));
         assert_eq!(began.elapsed(), PATIENCE);
         // Whoever gave up has left the queue.
-        let mut next = Box::pin(turns.turn(&ana));
+        let mut next = Box::pin(turns.turn(&ana, PATIENCE));
         let a_moment = Duration::from_millis(1);
         assert!(tokio::time::timeout(a_moment, &mut next).await.is_err());
     }
@@ -173,15 +177,15 @@ mod tests {
             waiting: 1,
         };
         let narrow = [("programs", one), ("all", ROOM)];
-        let running = turns.turn(&narrow).await.unwrap();
-        let mut waiting = Box::pin(turns.turn(&narrow));
+        let running = turns.turn(&narrow, PATIENCE).await.unwrap();
+        let mut waiting = Box::pin(turns.turn(&narrow, PATIENCE));
         let a_moment = Duration::from_millis(1);
         assert!(tokio::time::timeout(a_moment, &mut waiting).await.is_err());
-        assert!(is_refused(&turns.turn(&narrow).await));
-        let person = turns.turn(&[("all", ROOM)]).await.unwrap();
+        assert!(is_refused(&turns.turn(&narrow, PATIENCE).await));
+        let person = turns.turn(&[("all", ROOM)], PATIENCE).await.unwrap();
         drop((running, person));
         waiting.await.unwrap();
-        turns.turn(&[("cy", ROOM)]).await.unwrap();
+        turns.turn(&[("cy", ROOM)], PATIENCE).await.unwrap();
         assert!(turns.here.open().is_empty());
         assert_eq!(turns.running.len(), 1, "nobody is remembered for nothing");
     }

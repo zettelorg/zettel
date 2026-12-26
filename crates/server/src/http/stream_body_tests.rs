@@ -152,19 +152,42 @@ async fn a_slow_store_does_not_count() {
     }
 }
 
+/// Fast enough at every moment, and not for something this large: 24 KiB a second.
 #[tokio::test(start_paused = true)]
-async fn nothing_takes_longer_than_the_clean_up_waits() {
-    let mut pace = Pace::new();
-    let hour = Duration::from_secs(60 * 60);
-    for _ in 0..20 {
-        tokio::time::advance(hour).await;
-        pace.note(WINDOW, CHUNK_BYTES * 4).unwrap();
+async fn whoever_goes_on_for_too_long_is_let_go() {
+    let second = Duration::from_secs(1);
+    let began = Instant::now();
+    let failed = paced(256 * 1024 * KIB, 24 * 1024, second).await;
+    assert!(matches!(failed, Err(BodyError::TooSlow)), "{failed:?}");
+    let took = began.elapsed().as_secs();
+    // An hour and a quarter for 256 MiB, and not three.
+    assert!((4_600..4_800).contains(&took), "{took}");
+    // Something small has ten minutes.
+    paced(12 * 1024 * KIB, 24 * 1024, second).await.unwrap();
+}
+
+/// They wait for their turn, and nobody asks for the pieces yet.
+#[tokio::test(start_paused = true)]
+async fn whoever_goes_away_is_noticed_before_the_first_piece_is_taken() {
+    let content = content(CHUNK_BYTES + 5);
+    let gone = [
+        Ok(Bytes::from_static(b"half")),
+        Err(io::Error::other("gone")),
+    ];
+    let gone = Body::from_stream(stream::iter(gone));
+    let mut chunks = Chunks::new(gone, 100, Cpu::with_cores(1));
+    assert!(matches!(chunks.breaks_off().await, BodyError::Broken(_)));
+
+    // All others wait on, and nothing of what has come meanwhile is lost, whenever they are given up.
+    let slow = body(&content, 30_000, Duration::from_secs(1));
+    let mut chunks = Chunks::new(slow, content.len() as u64, Cpu::with_cores(1));
+    for wait in [500, 1_700, 3_000, 9_000] {
+        let waited = timeout(Duration::from_millis(wait), chunks.breaks_off()).await;
+        assert!(waited.is_err(), "{waited:?}");
     }
-    tokio::time::advance(hour).await;
-    assert!(matches!(
-        pace.note(WINDOW, CHUNK_BYTES * 4),
-        Err(BodyError::TooSlow)
-    ));
+    let pieces: Vec<Bytes> = chunks.pieces().try_collect().await.unwrap();
+    assert_eq!(pieces.concat(), content);
+    assert!(chunks.stored().is_ok());
 }
 
 #[test]

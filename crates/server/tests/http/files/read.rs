@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::header::{IF_NONE_MATCH, IF_RANGE, RANGE};
 use axum::http::{Method, StatusCode};
-use zettel_api::{ApiErrorCode, FileId, FileKind, StoredFile};
+use zettel_api::{ApiErrorCode, FileId, FileKind, FileList, StoredFile};
 
 use super::support::{PNG, Stage, header};
 use crate::support::Answer;
@@ -22,7 +22,7 @@ async fn a_page_lists_its_files_oldest_first() -> Result<()> {
     let picture = stage.upload(page, "fish.png", PNG).await?;
     assert_eq!((picture.kind, picture.size_bytes), (FileKind::Image, 18));
     let listed = stage.get(&stage.world.a.guest, page, "").await?;
-    let listed: Vec<StoredFile> = listed.json()?;
+    let listed: Vec<StoredFile> = listed.json::<FileList>()?.files;
     let report = listed.first().context("the file of the fixtures")?;
     assert_eq!(
         (report.id, report.kind),
@@ -32,7 +32,7 @@ async fn a_page_lists_its_files_oldest_first() -> Result<()> {
     let none = stage
         .get(&stage.world.a.member, stage.pages.root, "")
         .await?;
-    assert!(none.json::<Vec<StoredFile>>()?.is_empty());
+    assert!(none.json::<FileList>()?.files.is_empty());
     stage.db.close().await
 }
 

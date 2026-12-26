@@ -2,36 +2,82 @@
 //! database while it waits for them.
 
 mod add;
+mod download;
 mod name;
 mod range;
 mod read;
 mod serve;
+
+use std::time::Duration;
 
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::UserId;
 
 use crate::AppState;
-use crate::http::lines::{Lines, Places};
+use crate::app_error::AppError;
+use crate::http::turns::{Room, Turn, Turns};
 
-/// How many files are taken in at the same time. Each needs about a megabyte of memory. Whoever sends more
-/// waits, and makes nobody else wait.
-const UPLOADS: Places = Places {
-    in_all: 64,
-    for_each: 3,
-};
-
-/// What the uploads of a server share. Clones share it.
-#[derive(Debug, Clone)]
-pub struct Files {
-    uploads: Lines<UserId>,
+/// What is counted. A server has 800 connections, and each file on its way holds one, so the four together
+/// leave a hundred for everything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Lane {
+    UploadsOf(UserId),
+    Uploads,
+    DownloadsOf(UserId),
+    Downloads,
 }
 
-impl Default for Files {
-    fn default() -> Self {
-        Self {
-            uploads: Lines::new(UPLOADS),
-        }
+/// Each upload needs about a megabyte of memory. Those who wait are there for somebody who sends a few files
+/// without waiting for the one before; the UI sends three at a time.
+const UPLOADS_OF_ONE: Room = Room {
+    running: 3,
+    waiting: 7,
+};
+const UPLOADS: Room = Room {
+    running: 64,
+    waiting: 236,
+};
+
+/// How long an upload waits. Longer than most take, and shorter than proxies wait for an answer.
+const UPLOAD_PATIENCE: Duration = Duration::from_secs(30);
+
+/// A page with 60 pictures never waits, also behind a proxy that asks for all of them at once. One that nobody
+/// reads holds a megabyte.
+const DOWNLOADS_OF_ONE: Room = Room {
+    running: 64,
+    waiting: 64,
+};
+const DOWNLOADS: Room = Room {
+    running: 300,
+    waiting: 100,
+};
+const DOWNLOAD_PATIENCE: Duration = Duration::from_secs(20);
+
+/// The right to send or to receive a file, until it is dropped.
+type FileTurn = Turn<Lane>;
+
+/// What the uploads and downloads of a server share. Clones share it.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    turns: Turns<Lane>,
+}
+
+impl Files {
+    async fn upload(&self, user: UserId) -> Result<FileTurn, AppError> {
+        let lanes = [
+            (Lane::UploadsOf(user), UPLOADS_OF_ONE),
+            (Lane::Uploads, UPLOADS),
+        ];
+        self.turns.turn(&lanes, UPLOAD_PATIENCE).await
+    }
+
+    async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {
+        let lanes = [
+            (Lane::DownloadsOf(user), DOWNLOADS_OF_ONE),
+            (Lane::Downloads, DOWNLOADS),
+        ];
+        self.turns.turn(&lanes, DOWNLOAD_PATIENCE).await
     }
 }
 

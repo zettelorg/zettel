@@ -106,7 +106,7 @@ pub use body::{
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
-pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileName, StoredFile};
+pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, InviteId, PageId,

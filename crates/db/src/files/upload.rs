@@ -2,6 +2,7 @@
 
 use zettel_api::{AccessLevel, FileId, FileName, PageId, StoredFile};
 
+use super::check_page;
 use super::incoming::{Incoming, check_room};
 use super::read::stored_file;
 use super::store::{BlobRef, Stored};
@@ -31,9 +32,10 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, [`Refusal::FILE_TOO_LARGE`] and
-    /// [`Refusal::NO_ROOM`]. Otherwise fails if a query fails.
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, [`Refusal::PAGE_IS_FULL`],
+    /// [`Refusal::FILE_TOO_LARGE`] and [`Refusal::NO_ROOM`]. Otherwise fails if a query fails.
     ///
+    /// [`Refusal::PAGE_IS_FULL`]: crate::Refusal::PAGE_IS_FULL
     /// [`Refusal::FILE_TOO_LARGE`]: crate::Refusal::FILE_TOO_LARGE
     /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
     pub async fn begin_upload(
@@ -42,7 +44,15 @@ impl Db {
         name: FileName,
         announced: u64,
     ) -> Result<Upload, DbError> {
-        let incoming = retry(|| self.begin_upload_once(page, announced)).await?;
+        let begun = retry(|| self.begin_upload_once(page, announced)).await;
+        let incoming = begun.map_err(|error| match error {
+            // Room is no file. If it was taken, it is given back, and nothing was stored for sure.
+            DbError::OutcomeUnknown(cause) => DbError::Unavailable(cause),
+            other @ (DbError::Unavailable(_)
+            | DbError::Constraint { .. }
+            | DbError::Refused(_)
+            | DbError::Internal(_)) => other,
+        })?;
         Ok(Upload {
             scope: page.scope().clone(),
             page: page.page_id(),
@@ -58,6 +68,7 @@ impl Db {
     ) -> Result<Incoming, DbError> {
         let mut tx = self.write_in(page.scope()).await?;
         tx.live_page(page.page_id(), AccessLevel::Edit).await?;
+        check_page(&mut tx, page.page_id(), 1).await?;
         let incoming = self.take_room(&mut tx, announced).await?;
         tx.commit().await?;
         Ok(incoming)
@@ -69,9 +80,12 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, and [`Refusal::NO_ROOM`]. Fails if
-    /// less is stored than was announced, or a query fails.
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`, [`Refusal::PAGE_IS_FULL`],
+    /// [`Refusal::NO_ROOM`] and [`Refusal::UPLOAD_ENDED`]. Fails if less is stored than was announced, or a
+    /// query fails.
     ///
+    /// [`Refusal::PAGE_IS_FULL`]: crate::Refusal::PAGE_IS_FULL
+    /// [`Refusal::UPLOAD_ENDED`]: crate::Refusal::UPLOAD_ENDED
     /// [`Refusal::NO_ROOM`]: crate::Refusal::NO_ROOM
     pub async fn finish_upload(
         &self,
@@ -90,6 +104,7 @@ impl Db {
     ) -> Result<StoredFile, DbError> {
         let mut tx = self.write_in(&upload.scope).await?;
         tx.live_page(upload.page, AccessLevel::Edit).await?;
+        check_page(&mut tx, upload.page, 1).await?;
         check_room(&mut tx).await?;
         upload.incoming.settle(&mut tx, stored).await?;
         let id = FileId::generate();

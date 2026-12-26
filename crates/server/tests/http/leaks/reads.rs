@@ -67,6 +67,9 @@ struct Reading<'a> {
 impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, uri: &str) -> Result<Answer> {
         let answer = self.caller.get(self.app, uri).await?;
+        if answer.is_stub {
+            return Ok(answer);
+        }
         let refused = answer.status.is_client_error();
         ensure!(!answer.status.is_server_error(), "{answer:?}");
         // What a refusal says is the same for everybody.
@@ -93,6 +96,9 @@ impl Reading<'_> {
         } else {
             return Ok(vec![(None, path)]);
         };
+        if path.contains("{file_id}") {
+            return Ok(self.files(&path, &ids));
+        }
         let fill = |id: Uuid| {
             let id = id.to_string();
             path.replace("{page_id}", &id).replace("{space_id}", &id)
@@ -106,6 +112,23 @@ impl Reading<'_> {
             "teach this test what {path} takes"
         );
         Ok(addresses)
+    }
+
+    /// Every file by the address of its page, and by that of another one: whoever can open both has to ask the
+    /// right one. The last is a file of nothing on no page.
+    fn files(&self, path: &str, pages: &[Uuid]) -> Vec<(Option<Uuid>, String)> {
+        let nowhere = Uuid::now_v7();
+        let fill = |page: Uuid, file: Uuid| {
+            let address = path.replace("{page_id}", &page.to_string());
+            (Some(page), address.replace("{file_id}", &file.to_string()))
+        };
+        let others = pages.iter().cycle().skip(1);
+        let files = self.truth.files.iter().zip(others);
+        let mut all: Vec<_> = files
+            .flat_map(|((page, file), other)| [fill(*page, *file), fill(*other, *file)])
+            .collect();
+        all.push(fill(nowhere, nowhere));
+        all
     }
 
     /// With everything that can be asked for in the query: all pages at once, and the start of a list.
@@ -123,7 +146,7 @@ impl Reading<'_> {
                         .map(|part| format!("?ids={}", part.join(",")));
                     queries.extend(parts);
                 }
-                (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "before" | "after" | "disposition") => queries.push(String::new()),
                 (Place::Query, name) => bail!("teach this test what {name} is"),
             }
         }
@@ -275,6 +298,8 @@ pub(super) fn routes_with_titles() -> Vec<String> {
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
+        "/pages/{page_id}/files",
+        "/pages/{page_id}/files/{file_id}",
         "/spaces",
         "/spaces/{space_id}/audience",
         "/trash",

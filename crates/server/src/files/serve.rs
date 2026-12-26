@@ -11,9 +11,7 @@
 //! - if a browser opens one as a page after all, the policy forbids it to load, to run and to send anything,
 //!   and puts it into an origin of its own.
 
-use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse as _, Response};
 use zettel_api::{FileDisposition, FileKind};
 use zettel_db::files::{ByteRange, FileOnPage};
 use zettel_doc::media::MediaType;
@@ -40,39 +38,66 @@ fn can_be_shown(media: MediaType) -> bool {
     }
 }
 
-/// The answer to a request with these headers, by somebody who may read the file.
+/// The beginning of an answer, and which bytes come after it.
+#[derive(Debug)]
+pub(super) struct Served {
+    pub(super) status: StatusCode,
+    pub(super) headers: HeaderMap,
+    /// `None` if there are none, and nobody needs to be asked for them.
+    pub(super) bytes: Option<ByteRange>,
+}
+
+/// What to answer to a request with these headers, by somebody who may read the file.
 pub(super) fn serve(
     file: &FileOnPage,
     asked: FileDisposition,
     request: &HeaderMap,
-) -> Result<Response, AppError> {
+) -> Result<Served, AppError> {
     // What is in a file never changes, so its id is enough to name a version. A hash would tell more: whoever
     // sees it in a log could say which file it was.
     let tag = format!("\"{}\"", file.id.0);
-    let headers = describe(file, asked, &tag)?;
+    let mut headers = describe(file, asked, &tag)?;
     if has_it_already(request, &tag) {
-        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+        return Ok(Served {
+            status: StatusCode::NOT_MODIFIED,
+            headers,
+            bytes: None,
+        });
     }
     let whole = ByteRange {
         start: 0,
         end: file.size,
     };
-    let (status, sent, content_range) = match Part::asked_for(request, &tag, file.size) {
+    let size = file.size;
+    let (status, bytes, range) = match Part::asked_for(request, &tag, size) {
         Part::Whole => (StatusCode::OK, whole, None),
         Part::Range(part) => {
             let (first, last) = (part.start, part.end.saturating_sub(1));
-            let range = format!("bytes {first}-{last}/{}", file.size);
+            let range = format!("bytes {first}-{last}/{size}");
             (StatusCode::PARTIAL_CONTENT, part, Some(range))
         }
         Part::Nothing => {
-            let range = [(header::CONTENT_RANGE, format!("bytes */{}", file.size))];
-            return Ok((StatusCode::RANGE_NOT_SATISFIABLE, range).into_response());
+            let range = header_text(&format!("bytes */{size}"))?;
+            return Ok(Served {
+                status: StatusCode::RANGE_NOT_SATISFIABLE,
+                headers: HeaderMap::from_iter([(header::CONTENT_RANGE, range)]),
+                bytes: None,
+            });
         }
     };
-    let content_range = content_range.map(|range| [(header::CONTENT_RANGE, range)]);
-    let length = [(header::CONTENT_LENGTH, sent.end - sent.start)];
-    let bytes = Body::from_stream(file.blob.store().read(&file.blob, sent));
-    Ok((status, headers, content_range, length, bytes).into_response())
+    if let Some(range) = range {
+        headers.insert(header::CONTENT_RANGE, header_text(&range)?);
+    }
+    headers.insert(header::CONTENT_LENGTH, (bytes.end - bytes.start).into());
+    Ok(Served {
+        status,
+        headers,
+        bytes: Some(bytes),
+    })
+}
+
+fn header_text(text: &str) -> Result<HeaderValue, AppError> {
+    HeaderValue::try_from(text).map_err(|error| AppError::Internal(error.into()))
 }
 
 fn describe(file: &FileOnPage, asked: FileDisposition, tag: &str) -> Result<HeaderMap, AppError> {
@@ -85,20 +110,18 @@ fn describe(file: &FileOnPage, asked: FileDisposition, tag: &str) -> Result<Head
     } else {
         POLICY
     };
-    let text =
-        |text: &str| HeaderValue::try_from(text).map_err(|error| AppError::Internal(error.into()));
     let fixed = HeaderValue::from_static;
     let headers = [
         (header::CONTENT_TYPE, fixed(file.media.mime())),
         (
             header::CONTENT_DISPOSITION,
-            text(&content_disposition(shown, &file.name))?,
+            header_text(&content_disposition(shown, &file.name))?,
         ),
         (header::CONTENT_SECURITY_POLICY, fixed(policy)),
         (RESOURCE_POLICY, fixed("same-origin")),
         // A browser may keep it, and asks each time whether whoever looks at it may still do so.
         (header::CACHE_CONTROL, fixed("private, no-cache")),
-        (header::ETAG, text(tag)?),
+        (header::ETAG, header_text(tag)?),
         (header::ACCEPT_RANGES, fixed("bytes")),
     ];
     Ok(headers.into_iter().collect())

@@ -9,7 +9,9 @@ use futures_util::{StreamExt as _, stream};
 use zettel_db::DbError;
 use zettel_db::files::{ByteRange, CHUNK_BYTES, PutError};
 
-use super::support::{Stage, content, put, read, stored, with_connections, with_one_connection};
+use super::support::{
+    Stage, content, name, put, read, stored, with_connections, with_one_connection,
+};
 use crate::support::eventually;
 
 #[tokio::test]
@@ -102,8 +104,9 @@ async fn a_slow_sender_holds_no_connection() -> Result<()> {
     let page = db
         .page_access(&stage.member, stage.pages.root, level)
         .await?;
-    let name = super::support::name("slow")?;
-    let upload = db.begin_upload(&page, name, 3 * CHUNK_BYTES as u64).await?;
+    let upload = db
+        .begin_upload(&page, name("slow")?, 3 * CHUNK_BYTES as u64)
+        .await?;
     let first = stream::iter([Ok::<_, DbError>(Bytes::from(content(CHUNK_BYTES)))]);
     let blob = upload.blob();
     let sent = blob.store().put(blob, first.chain(stream::pending()));
@@ -132,7 +135,7 @@ async fn files_leave_connections_for_everything_else() -> Result<()> {
     let file = stage
         .send(&stage.member, stage.pages.root, &content)
         .await?;
-    let db = with_connections(&stage, 10).await?;
+    let db = with_connections(&stage, 10).await?.0;
     let level = zettel_api::AccessLevel::View;
     let page = db
         .page_access(&stage.member, stage.pages.root, level)
@@ -217,27 +220,44 @@ async fn a_download_fails_when_a_chunk_is_missing_or_short() -> Result<()> {
     stage.close().await
 }
 
+/// The connection is used again, for what must be on the disk before anybody is told that it is saved.
 #[tokio::test]
-async fn bytes_can_be_deleted_twice_and_others_stay() -> Result<()> {
+async fn an_upload_does_not_make_later_commits_unsafe() -> Result<()> {
     let stage = Stage::new().await?;
-    // More than one statement deletes.
-    let many = content(257 * CHUNK_BYTES);
-    let upload = stage
-        .begin(&stage.member, stage.pages.root, many.len() as u64)
+    let (db, pool) = with_connections(&stage, 1).await?;
+    // As on a server. The one of the tests does without.
+    sqlx::query("SET synchronous_commit = on")
+        .execute(&pool)
         .await?;
-    put(upload.blob(), &many).await?;
-    let count = "SELECT count(*)::text FROM blob_chunks";
+    let level = zettel_api::AccessLevel::Edit;
+    let page = db
+        .page_access(&stage.member, stage.pages.root, level)
+        .await?;
+    let upload = db.begin_upload(&page, name("x")?, 1).await?;
+    put(upload.blob(), b"x").await?;
+    let commits: String = sqlx::query_scalar("SHOW synchronous_commit")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(commits, "on");
+    drop(upload);
+    db.close().await;
+    stage.close().await
+}
+
+/// Nothing ties a chunk to its blob, so one that comes late would stay for ever.
+#[tokio::test]
+async fn nothing_is_stored_for_an_upload_that_is_gone() -> Result<()> {
+    let stage = Stage::new().await?;
+    let upload = stage.begin(&stage.member, stage.pages.root, 1).await?;
+    stage
+        .test_db
+        .run("DELETE FROM blobs WHERE state = 'uploading'", &[])
+        .await?;
+    let late = put(upload.blob(), b"x").await;
     assert_eq!(
-        stage.test_db.texts(count, &[]).await?,
-        [Some("258".to_owned())]
+        crate::support::refusal(late)?,
+        zettel_db::Refusal::UPLOAD_ENDED
     );
-    for _ in 0..2 {
-        upload.blob().store().delete(upload.blob()).await?;
-        // That of the fixtures.
-        assert_eq!(
-            stage.test_db.texts(count, &[]).await?,
-            [Some("1".to_owned())]
-        );
-    }
+    assert_eq!(stage.chunks().await?, 0);
     stage.close().await
 }

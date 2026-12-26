@@ -139,7 +139,9 @@ impl Db {
         scope: &Scope,
         confirm: &WorkspaceSlug,
     ) -> Result<(), DbError> {
-        retry(|| self.delete_workspace_once(scope, confirm)).await
+        retry(|| self.delete_workspace_once(scope, confirm)).await?;
+        self.chunks_dropped.notify_one();
+        Ok(())
     }
 
     async fn delete_workspace_once(
@@ -154,7 +156,8 @@ impl Db {
             let wrong = "`confirm` is not the address of this workspace";
             return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
         }
-        // Every table of a workspace refers to this row, and goes with it.
+        // Every table of a workspace refers to this row, and goes with it. Only the bytes of files stay,
+        // because there can be too many for one transaction: see `files/dropped.rs`.
         sqlx::query("DELETE FROM workspaces WHERE id = $1")
             .bind(doomed.id.0)
             .execute(tx.conn())

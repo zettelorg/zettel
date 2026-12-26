@@ -104,14 +104,11 @@ impl BlobStore {
         }
     }
 
-    /// Deletes the bytes, if there are any. It can be stopped at any time, and done again.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the store does.
-    pub async fn delete(&self, blob: &BlobRef) -> Result<(), DbError> {
+    /// Deletes the bytes of these blobs, each named by its workspace and its id, if there are any. It can be
+    /// stopped at any time, and done again.
+    pub(super) async fn delete(&self, workspaces: &[Uuid], blobs: &[Uuid]) -> Result<(), DbError> {
         match self {
-            Self::Postgres(db) => pg_chunks::delete(db, blob).await,
+            Self::Postgres(db) => pg_chunks::delete(db, workspaces, blobs).await,
         }
     }
 }

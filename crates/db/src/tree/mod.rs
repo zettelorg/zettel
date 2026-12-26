@@ -12,7 +12,7 @@ mod locked;
 mod moves;
 mod order;
 mod page_ids;
-mod part;
+pub(crate) mod part;
 pub mod position;
 mod purge;
 mod read;

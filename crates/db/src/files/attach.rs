@@ -3,21 +3,18 @@
 use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, CopiedFile, FileId, PageId};
-use zettel_doc::media::MediaType;
 
-use super::read::stored_file;
+use super::check_page;
+use super::read::FileRow;
 use crate::access::chain_cte;
-use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, Refusal};
 
 /// A file to copy, and who reads the page that it is on.
 #[derive(FromRow)]
 struct SourceRow {
-    id: Uuid,
-    name: String,
-    media_type: String,
-    size_bytes: i64,
+    #[sqlx(flatten)]
+    file: FileRow,
     access_list_id: Uuid,
 }
 
@@ -41,12 +38,13 @@ async fn adds_to(
 
 impl Db {
     /// Puts `files` of the page `from` on the page `to` as well, for whoever reads `from`. The bytes are
-    /// shared, so this takes no room.
+    /// shared, so this takes no room, but a page can only have so many files.
     ///
     /// # Errors
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit` on `to`; [`Refusal::NO_PAGE`] if they
-    /// cannot read `from` any more; [`Refusal::NO_FILE`] if one of the files is not on `from`, and
+    /// cannot read `from` any more; [`Refusal::NO_FILE`] if one of the files is not on `from`,
+    /// [`Refusal::PAGE_IS_FULL`], and
     /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may not share, unless whoever is allowed to read `to`
     /// is allowed to read `from` too. Otherwise fails if a query fails.
     pub async fn copy_files(
@@ -67,6 +65,7 @@ impl Db {
         let mut tx = self.write_in(from.scope()).await?;
         let to = tx.live_page(to, AccessLevel::Edit).await?;
         tx.reads_page(from.page_id()).await?;
+        check_page(&mut tx, to.page_id(), files.len()).await?;
         let workspace = from.scope().workspace_id();
         let asked: Vec<Uuid> = files.iter().map(|file| file.0).collect();
         let sources: Vec<SourceRow> = sqlx::query_as(
@@ -92,10 +91,9 @@ impl Db {
             }
         }
         let copies: Vec<FileId> = sources.iter().map(|_| FileId::generate()).collect();
-        // They stay the work of whoever sent the original: see `room` in `incoming.rs`.
         sqlx::query(
             "INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)
-             SELECT $1, copy.id, $4, f.blob_id, f.name, f.created_by
+             SELECT $1, copy.id, $4, f.blob_id, f.name, $5
                FROM unnest($2::uuid[], $3::uuid[]) AS copy (id, source)
                JOIN files f ON f.workspace_id = $1 AND f.id = copy.source",
         )
@@ -103,24 +101,19 @@ impl Db {
         .bind(copies.iter().map(|copy| copy.0).collect::<Vec<_>>())
         .bind(&asked)
         .bind(to.page_id().0)
+        .bind(from.scope().user_id().0)
         .execute(tx.conn())
         .await?;
-        let copied = copies.into_iter().zip(sources).map(copied);
-        let copied = copied.collect::<Result<_, _>>()?;
+        tx.tell_files(from.page_id(), to.page_id(), copies.len())
+            .await?;
+        let copied = copies.into_iter().zip(sources).map(|(copy, source)| {
+            let from = FileId(source.file.id);
+            let id = copy.0;
+            let file = FileRow { id, ..source.file }.read()?;
+            Ok(CopiedFile { from, file })
+        });
+        let copied = copied.collect::<Result<_, DbError>>()?;
         tx.commit().await?;
         Ok(copied)
     }
-}
-
-fn copied((copy, source): (FileId, SourceRow)) -> Result<CopiedFile, DbError> {
-    let media = MediaType::from_mime(&source.media_type);
-    Ok(CopiedFile {
-        from: FileId(source.id),
-        file: stored_file(
-            copy,
-            decode(source.name)?,
-            media,
-            decode(source.size_bytes)?,
-        )?,
-    })
 }

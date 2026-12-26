@@ -12,7 +12,7 @@ use uuid::Uuid;
 use zettel_api::WorkspaceId;
 
 use super::store::{BlobRef, ByteRange, CHUNK_BYTES, PutError};
-use crate::{Db, DbError};
+use crate::{Db, DbError, Refusal};
 
 const CHUNK: u64 = CHUNK_BYTES as u64;
 
@@ -67,11 +67,17 @@ async fn turn(db: &Db) -> Result<SemaphorePermit<'_>, DbError> {
 
 /// Stores one piece, without waiting until it is on the disk. That is safe: the commit that makes a file of
 /// the pieces waits for all that was committed before it, and without that one they are of no use.
+///
+/// Holds on to the blob, which nothing else ties the pieces to: either it is there still, or whoever deletes it
+/// waits, and sees them.
 async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
     let _turn = turn(db).await?;
-    sqlx::query(
-        "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
-         SELECT $1, $2, $3, $4 WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",
+    let stored = sqlx::query(
+        "WITH blob AS (SELECT 1 FROM blobs WHERE workspace_id = $1 AND id = $2 AND state = 'uploading'
+                          FOR KEY SHARE)
+         INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
+         SELECT $1, $2, $3, $4 FROM blob
+          WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",
     )
     .bind(blob.workspace.0)
     .bind(blob.id)
@@ -79,7 +85,11 @@ async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), Db
     .bind(data)
     .execute(&db.pool)
     .await?;
-    Ok(())
+    if stored.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(Refusal::UPLOAD_ENDED.into())
+    }
 }
 
 /// A part of one chunk.
@@ -177,15 +187,21 @@ async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Resul
     }
 }
 
-pub(super) async fn delete(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
+pub(super) async fn delete(db: &Db, workspaces: &[Uuid], blobs: &[Uuid]) -> Result<(), DbError> {
     loop {
+        // From one blob to the next by the key, whatever Postgres believes about how many there are.
         let deleted = sqlx::query(
-            "DELETE FROM blob_chunks
-              WHERE workspace_id = $1 AND blob_id = $2 AND seq IN (
-                SELECT seq FROM blob_chunks WHERE workspace_id = $1 AND blob_id = $2 LIMIT $3)",
+            "WITH part AS MATERIALIZED (
+               SELECT c.workspace_id, c.blob_id, c.seq
+                 FROM unnest($1::uuid[], $2::uuid[]) AS gone (workspace_id, blob_id)
+                CROSS JOIN LATERAL (
+                  SELECT * FROM blob_chunks b
+                   WHERE b.workspace_id = gone.workspace_id AND b.blob_id = gone.blob_id LIMIT $3) c
+                LIMIT $3
+             ) DELETE FROM blob_chunks WHERE (workspace_id, blob_id, seq) IN (SELECT * FROM part)",
         )
-        .bind(blob.workspace.0)
-        .bind(blob.id)
+        .bind(workspaces)
+        .bind(blobs)
         .bind(DELETED_AT_ONCE)
         .execute(&db.pool)
         .await?;

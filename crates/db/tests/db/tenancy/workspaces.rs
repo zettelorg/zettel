@@ -134,6 +134,8 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     assert!(announced(&mut signals).is_empty());
 
     db.delete_workspace(&owner, &slug).await?;
+    // The bytes of files go a moment later.
+    db.clean_up_dropped().await;
     let after = tenant_rows(&test_db, world.a.id).await?;
     assert_eq!(after.len(), before.len());
     assert!(after.iter().all(|(_, rows)| rows.is_empty()), "{after:?}");

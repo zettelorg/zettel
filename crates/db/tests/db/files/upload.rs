@@ -15,8 +15,12 @@ async fn files(stage: &Stage, reader: &Scope, page: PageId) -> Result<Vec<String
         .db
         .page_access(reader, page, AccessLevel::View)
         .await?;
-    let files = stage.db.page_files(&page).await?;
-    Ok(files.into_iter().map(|file| file.name.into()).collect())
+    let files = stage.db.page_files(&page, None).await?;
+    Ok(files
+        .files
+        .into_iter()
+        .map(|file| file.name.into())
+        .collect())
 }
 
 #[tokio::test]
@@ -101,7 +105,7 @@ async fn nothing_is_served_before_all_of_it_is_there() -> Result<()> {
     let id = "00000000-0000-7000-8000-000000000001";
     let forge = "INSERT INTO files (workspace_id, id, page_id, blob_id, name)
                  SELECT workspace_id, $1::uuid, $2::uuid, id, 'half' FROM blobs
-                  WHERE state = 'uploading' AND unused_since IS NULL";
+                  WHERE state = 'uploading'";
     let page = stage.pages.root.0.to_string();
     assert_eq!(stage.test_db.run(forge, &[id, &page]).await?, 1);
     assert!(
@@ -203,7 +207,8 @@ async fn equal_bytes_are_stored_once_in_a_workspace_and_never_shared_with_anothe
     assert_eq!(ids.len(), 10, "each is a file of its own");
     // With the one of the fixtures.
     assert_eq!(stage.blobs("ready").await?, 2);
-    eventually(async || Ok(stage.blobs("uploading").await? == 0)).await?;
+    assert_eq!(stage.blobs("uploading").await?, 0);
+    stage.db.clean_up_dropped().await;
     // Two chunks, and that of the fixtures.
     let chunks = "SELECT count(*)::text FROM blob_chunks";
     assert_eq!(

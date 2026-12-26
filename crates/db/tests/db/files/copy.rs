@@ -1,11 +1,11 @@
 //! Files that are put on another page as well.
 
 use anyhow::Result;
-use zettel_api::{AccessLevel, ApiErrorCode, CopiedFile, FileId, PageId, TokenScope};
+use zettel_api::{AccessLevel, CopiedFile, FileId, PageId, TokenScope};
 use zettel_db::{DbError, Refusal, Scope};
 
 use super::support::{Stage, content, read};
-use crate::support::{program, refusal, refused_as, token_scope};
+use crate::support::{program, refusal, token_scope};
 
 async fn copy(
     stage: &Stage,
@@ -33,6 +33,7 @@ async fn a_copy_shares_the_bytes_and_takes_no_room() -> Result<()> {
     let first = stage.send(&stage.admin, from, &sent).await?;
     // Whoever copies did not send it, and there is no room at all.
     stage.leave_room(0).await?;
+    let before = stage.room_taken().await?;
     let asked = [first.id, stage.bodies.file];
     let copies = copy(&stage, &stage.member, from, &asked, to).await?;
     let named: Vec<_> = copies
@@ -48,27 +49,22 @@ async fn a_copy_shares_the_bytes_and_takes_no_room() -> Result<()> {
         ]
     );
     assert_eq!(stage.blobs("ready").await?, 2);
-    // Refused if there was more than before.
-    stage.begin(&stage.member, to, 0).await?;
+    assert_eq!(stage.room_taken().await?, before);
     let page = stage
         .db
         .page_access(&stage.member, to, AccessLevel::View)
         .await?;
-    let listed = stage.db.page_files(&page).await?;
+    let listed = stage.db.page_files(&page, None).await?;
     let copied: Vec<_> = copies.into_iter().map(|copy| copy.file).collect();
-    assert_eq!(listed, copied);
+    assert_eq!(listed.files, copied);
     // It stays when the original goes, and nothing more counts than before.
     for page in [from, stage.pages.root] {
         stage.db.trash_page(&stage.owner, page).await?;
         stage.db.delete_page(&stage.owner, page).await?;
     }
-    let served = stage.db.file_on_page(&page, listed[0].id).await?;
+    let served = stage.db.file_on_page(&page, listed.files[0].id).await?;
     assert!(read(&served.blob, 0..1000).await? == sent);
-    assert_eq!(
-        refused_as(stage.begin(&stage.member, to, 1).await),
-        Some(ApiErrorCode::QuotaExceeded)
-    );
-    stage.begin(&stage.member, to, 0).await?;
+    assert_eq!(stage.room_taken().await?, before);
     stage.close().await
 }
 

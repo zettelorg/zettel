@@ -1,7 +1,7 @@
 import { errorCode, errorMessage } from "@/api/errors";
 import { request } from "@/api/request";
 import { routeUrl } from "@/api/route";
-import type { PageId, WorkspaceId } from "@/api/types";
+import type { FileId, FileList, PageId, StoredFile, WorkspaceId } from "@/api/types";
 import { uploadFile } from "@/api/upload";
 import { showToast } from "@/ui";
 
@@ -35,7 +35,20 @@ export function pageFiles(workspace: WorkspaceId, page: PageId): FileStore {
         throw error;
       }
     },
-    list: () => request("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", { path }),
+    list: async () => {
+      const files: StoredFile[] = [];
+      let after: FileId | null = null;
+      do {
+        // Each part names the file that the next one starts after.
+        const part: FileList = await request(
+          "GET /api/workspaces/{workspace_id}/pages/{page_id}/files",
+          { path, query: { after } },
+        );
+        files.push(...part.files);
+        after = part.next;
+      } while (after !== null);
+      return files;
+    },
     copy: (from, files) =>
       request("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", {
         path,

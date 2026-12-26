@@ -33,8 +33,10 @@ pub(crate) struct Named {
 ///
 /// The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the
 /// server finds out by itself. The page does not show it before a block names it. `bad_request`: the length
-/// is missing or wrong. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:
-/// the workspace has no room for it. `page_trashed`: the page is in the trash.
+/// is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:
+/// the workspace has no room for it; every file counts in whole MiB, also one that is stored already.
+/// `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send
+/// three files at a time.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/files",
@@ -89,12 +91,16 @@ async fn receive(
     name: FileName,
     (size, bytes): (u64, Bytes),
 ) -> Result<StoredFile, AppError> {
-    let line = state.files().uploads.line(page.scope().user_id());
-    let turn = line.turn().await;
-    let _turn = turn.map_err(|closed| AppError::Internal(closed.into()))?;
+    let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
+    let _turn = tokio::select! {
+        // Whether there is room comes before what is wrong with the file.
+        biased;
+        turn = state.files().upload(page.scope().user_id()) => turn?,
+        // Whoever has gone away waits for nothing.
+        gone = chunks.breaks_off() => return Err(gone.into()),
+    };
     // Whatever happens from here on, what was stored goes when `upload` does.
     let upload = state.db().begin_upload(page, name, size).await?;
-    let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
     let blob = upload.blob();
     blob.store().put(blob, chunks.pieces()).await?;
     Ok(state.db().finish_upload(upload, chunks.stored()?).await?)
@@ -111,6 +117,7 @@ async fn too_late(stopping: &CancellationToken) {
 /// It takes `view` on the other page. The copies stay when the originals go. A file that is not on the
 /// other page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not
 /// share, when other people read this page than the other one. `page_trashed`: this page is in the trash.
+/// `conflict`: it would have more than 2,000 files.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/files/copy",

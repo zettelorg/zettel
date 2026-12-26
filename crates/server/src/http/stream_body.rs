@@ -24,9 +24,13 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// What has to come in that time: 16 KiB a second. Somebody slower would hold their place for hours.
 const PER_WINDOW: u64 = 60 * 16 * 1024;
 
-/// How long all of it may take. The clean-up takes what is older than [`DEAD_AFTER`] for dead.
-const LONGEST: Duration = Duration::from_secs(20 * 60 * 60);
-const _: () = assert!(LONGEST.as_secs() < DEAD_AFTER.as_secs());
+/// How long all of it may be waited for: ten minutes, and what it takes at 64 KiB a second. Otherwise a few that send as
+/// slowly as they may would hold the places of all others for days.
+fn time_for(size: u64) -> Duration {
+    Duration::from_secs(10 * 60 + size / (64 * 1024))
+}
+/// The largest file that a server can be set to take. The clean-up takes what is older for dead.
+const _: () = assert!(10 * 60 + u32::MAX as u64 / (64 * 1024) < DEAD_AFTER.as_secs());
 
 /// Why a body did not come in as it should.
 #[derive(Debug, thiserror::Error)]
@@ -72,15 +76,16 @@ pub(crate) fn announced(headers: &HeaderMap) -> Result<u64, AppError> {
 /// takes itself to store them.
 #[derive(Debug)]
 struct Pace {
-    began: Instant,
+    /// How much longer it may be waited for.
+    left: Duration,
     waited: Duration,
     came: u64,
 }
 
 impl Pace {
-    fn new() -> Self {
+    fn new(size: u64) -> Self {
         Self {
-            began: Instant::now(),
+            left: time_for(size),
             waited: Duration::ZERO,
             came: 0,
         }
@@ -89,9 +94,7 @@ impl Pace {
     fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), BodyError> {
         self.waited += waited;
         self.came += bytes as u64;
-        if self.began.elapsed() > LONGEST {
-            return Err(BodyError::TooSlow);
-        }
+        self.left = self.left.checked_sub(waited).ok_or(BodyError::TooSlow)?;
         if self.waited >= WINDOW {
             if self.came < PER_WINDOW {
                 return Err(BodyError::TooSlow);
@@ -105,7 +108,9 @@ impl Pace {
 /// A request body in pieces of [`CHUNK_BYTES`], but for the last one.
 pub(crate) struct Chunks {
     body: BodyDataStream,
-    /// What came with the last piece and belongs to the next.
+    /// What there is of the next piece.
+    piece: BytesMut,
+    /// What came with it and belongs to the one after.
     rest: Bytes,
     announced: u64,
     size: u64,
@@ -122,12 +127,13 @@ impl Chunks {
     pub(crate) fn new(body: Body, announced: u64, cpu: Cpu) -> Self {
         Self {
             body: body.into_data_stream(),
+            piece: BytesMut::new(),
             rest: Bytes::new(),
             announced,
             size: 0,
             media: None,
             hash: Some(Sha256::new()),
-            pace: Pace::new(),
+            pace: Pace::new(announced),
             cpu,
         }
     }
@@ -152,17 +158,34 @@ impl Chunks {
         })
     }
 
-    async fn next(&mut self) -> Result<Option<Bytes>, BodyError> {
+    /// Takes in the first piece, and ends only when there will be no more of it. For whoever has to wait before
+    /// they can take the pieces: nobody else would notice that the sender is gone. It can be given up at any
+    /// time, and nothing is lost.
+    pub(crate) async fn breaks_off(&mut self) -> BodyError {
+        match self.fill().await {
+            Ok(()) => std::future::pending().await,
+            Err(error) => error,
+        }
+    }
+
+    /// Waits until the next piece is whole. What there is of it stays when this is given up.
+    async fn fill(&mut self) -> Result<(), BodyError> {
         let missing = self.announced - self.size;
         let wanted = usize::try_from(missing).map_or(CHUNK_BYTES, |size| size.min(CHUNK_BYTES));
-        let mut piece = BytesMut::with_capacity(wanted);
-        while piece.len() < wanted {
+        self.piece.reserve(wanted - self.piece.len());
+        while self.piece.len() < wanted {
             if self.rest.is_empty() {
                 self.rest = self.receive().await?.ok_or(BodyError::WrongSize)?;
             }
-            let fits = self.rest.len().min(wanted - piece.len());
-            piece.extend_from_slice(&self.rest.split_to(fits));
+            let fits = self.rest.len().min(wanted - self.piece.len());
+            self.piece.extend_from_slice(&self.rest.split_to(fits));
         }
+        Ok(())
+    }
+
+    async fn next(&mut self) -> Result<Option<Bytes>, BodyError> {
+        self.fill().await?;
+        let piece = std::mem::take(&mut self.piece);
         if piece.is_empty() {
             return self.end().await;
         }

@@ -2,17 +2,21 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, FileId, FileName, StoredFile};
+use zettel_api::{AccessLevel, ApiErrorCode, FileId, FileList, FileName, StoredFile};
 use zettel_doc::media::MediaType;
 
 use super::store::{BlobRef, BlobStore};
 use crate::codec::decode;
+use crate::tree::part;
 use crate::{Db, DbError, PageAccess, Refusal};
 
 impl Refusal {
     /// For a file that does not exist, and for one of another page, whoever can open that one.
     pub const NO_FILE: Self = Self::new(ApiErrorCode::NotFound, "no such file on this page");
 }
+
+/// How many files one part of the list has. The API says so too, at [`FileList`].
+const PART: u16 = 500;
 
 /// A file as it is served.
 #[derive(Debug, Clone)]
@@ -39,11 +43,19 @@ pub(super) fn stored_file(
 }
 
 #[derive(FromRow)]
-struct FileRow {
-    id: Uuid,
-    name: String,
-    media_type: String,
-    size_bytes: i64,
+pub(super) struct FileRow {
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) media_type: String,
+    pub(super) size_bytes: i64,
+}
+
+impl FileRow {
+    pub(super) fn read(self) -> Result<StoredFile, DbError> {
+        let media = MediaType::from_mime(&self.media_type);
+        let (name, size) = (decode(self.name)?, decode(self.size_bytes)?);
+        stored_file(FileId(self.id), name, media, size)
+    }
 }
 
 #[derive(FromRow)]
@@ -55,32 +67,35 @@ struct ServedRow {
 }
 
 impl Db {
-    /// The files of a page, oldest first.
+    /// A part of the files of a page, oldest first, from the one after `after` on.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn page_files(&self, page: &PageAccess) -> Result<Vec<StoredFile>, DbError> {
+    pub async fn page_files(
+        &self,
+        page: &PageAccess,
+        after: Option<FileId>,
+    ) -> Result<FileList, DbError> {
         let rows: Vec<FileRow> = sqlx::query_as(
             "SELECT f.id, f.name, b.media_type, b.size_bytes
                FROM files f JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id
               WHERE f.workspace_id = $1 AND f.page_id = $2 AND b.state = 'ready'
-              ORDER BY f.created_at, f.id",
+                AND ($3::uuid IS NULL OR f.id > $3)
+              ORDER BY f.id LIMIT $4",
         )
         .bind(page.scope().workspace_id().0)
         .bind(page.page_id().0)
+        .bind(after.map(|file| file.0))
+        .bind(part::limit(PART))
         .fetch_all(&self.pool)
         .await?;
-        let files = rows.into_iter().map(|row| {
-            let media = MediaType::from_mime(&row.media_type);
-            stored_file(
-                FileId(row.id),
-                decode(row.name)?,
-                media,
-                decode(row.size_bytes)?,
-            )
-        });
-        files.collect()
+        let (rows, next) = part::cut(rows, PART, |row| FileId(row.id));
+        let files = rows.into_iter().map(FileRow::read);
+        Ok(FileList {
+            files: files.collect::<Result<_, _>>()?,
+            next,
+        })
     }
 
     /// One file of a page.
@@ -122,5 +137,20 @@ impl Db {
                 store: BlobStore::of_kind(&kind, self)?,
             },
         })
+    }
+
+    /// Whether what somebody downloads is still theirs to read: they are signed in, are a member, and can open
+    /// the page, which has the file. For a download that has been going on for a while.
+    ///
+    /// # Errors
+    ///
+    /// As whatever refuses it: [`Refusal::SIGN_IN_FIRST`], [`Refusal::NO_WORKSPACE`], [`Refusal::NO_PAGE`]
+    /// or [`Refusal::NO_FILE`]. Otherwise fails if a query fails.
+    pub async fn is_still_readable(&self, page: &PageAccess, file: FileId) -> Result<(), DbError> {
+        let mut conn = self.pool.acquire().await?;
+        let scope = page.scope().hold(&mut conn).await?;
+        drop(conn);
+        let page = self.page_access(&scope, page.page_id(), AccessLevel::View);
+        self.file_on_page(&page.await?, file).await.map(drop)
     }
 }

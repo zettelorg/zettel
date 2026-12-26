@@ -47,6 +47,14 @@ pub struct StoredFile {
     pub size_bytes: u32,
 }
 
+/// Up to 500 files of a page, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct FileList {
+    pub files: Vec<StoredFile>,
+    /// The last id of this part, to ask for the next one with; `null` on the last part.
+    pub next: Option<FileId>,
+}
+
 /// Files of another page to put on this one as well.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct CopyFiles {
@@ -92,6 +100,7 @@ pub enum FileDisposition {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     FileName::export_all(config)?;
     StoredFile::export_all(config)?;
+    FileList::export_all(config)?;
     CopyFiles::export_all(config)?;
     CopiedFile::export_all(config)?;
     FileDisposition::export_all(config)

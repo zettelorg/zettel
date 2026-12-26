@@ -1538,6 +1538,32 @@
         ],
         "type": "string"
       },
+      "FileList": {
+        "description": "Up to 500 files of a page, oldest first.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
       "FileName": {
         "description": "What a file is called: a single line without `/` and `\\`, which become `_`, as do control\ncharacters and those that change the direction of the text.",
         "format": "file-name",
@@ -9600,6 +9626,15 @@
             "schema": {
               "$ref": "#/components/schemas/PageId"
             }
+          },
+          {
+            "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
           }
         ],
         "responses": {
@@ -9607,14 +9642,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/StoredFile"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/FileList"
                 }
               }
             },
-            "description": "The files"
+            "description": "One part of the files"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -9641,7 +9673,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the files of a page, oldest first.",
+        "summary": "Lists up to 500 files of a page, oldest first.",
         "tags": [
           "files"
         ],
@@ -9651,7 +9683,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the\nserver finds out by itself. The page does not show it before a block names it. `bad_request`: the length\nis missing or wrong. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:\nthe workspace has no room for it. `page_trashed`: the page is in the trash.",
+        "description": "The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the\nserver finds out by itself. The page does not show it before a block names it. `bad_request`: the length\nis missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:\nthe workspace has no room for it; every file counts in whole MiB, also one that is stored already.\n`page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send\nthree files at a time.",
         "operationId": "upload_file",
         "parameters": [
           {
@@ -9747,7 +9779,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/files/copy": {
       "post": {
-        "description": "It takes `view` on the other page. The copies stay when the originals go. A file that is not on the\nother page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not\nshare, when other people read this page than the other one. `page_trashed`: this page is in the trash.",
+        "description": "It takes `view` on the other page. The copies stay when the originals go. A file that is not on the\nother page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not\nshare, when other people read this page than the other one. `page_trashed`: this page is in the trash.\n`conflict`: it would have more than 2,000 files.",
         "operationId": "copy_files",
         "parameters": [
           {
@@ -9835,7 +9867,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": {
       "get": {
-        "description": "A `Range` header asks for a part, and `If-None-Match` with the `ETag` of an earlier answer for nothing\nif the file is still the same. A file of another page is `not_found`.",
+        "description": "A `Range` header asks for a part, and `If-None-Match` with the `ETag` of an earlier answer for nothing\nif the file is still the same. A file of another page is `not_found`. `rate_limited`: 64 files at a time.\nThe connection ends early for somebody whose access was taken away meanwhile.",
         "operationId": "download_file",
         "parameters": [
           {
