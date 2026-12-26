@@ -5,11 +5,11 @@ import type { Invite, InviteGrant, InviteStatus } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { Badge, Button, Icon, MenuItem, type BadgeTone } from "@/ui";
 
+import { Only } from "../only";
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { Only } from "../only";
 import { roleNames } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
 import { SecretDialog, type Secret } from "../shared/secret";

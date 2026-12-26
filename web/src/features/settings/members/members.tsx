@@ -6,11 +6,11 @@ import type { Member, WorkspaceRole, WorkspaceSummary } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { Badge, FormError, Icon, MenuItem, Select } from "@/ui";
 
+import { Only } from "../only";
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { pageLink, SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { Only } from "../only";
 import { failureOf } from "../shared/refusals";
 import { allowedRoles, atLeast, roleMeans, roleNames } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";

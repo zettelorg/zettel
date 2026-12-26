@@ -5,9 +5,9 @@ import { request } from "@/api/request";
 import { useWorkspace } from "@/app/session";
 
 import { membersQuery } from "../members/use-members";
+import { Only } from "../only";
 import { AuditLog, useAuditLog } from "../shared/audit-log";
 import { SettingsPage } from "../shared/frame";
-import { Only } from "../only";
 
 function Audit() {
   const { id, name } = useWorkspace();

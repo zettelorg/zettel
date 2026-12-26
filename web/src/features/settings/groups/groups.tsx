@@ -6,12 +6,12 @@ import { useWorkspace } from "@/app/session";
 import { AvatarGroup, Button, Icon, MenuItem, TextField } from "@/ui";
 
 import { useMembers } from "../members/use-members";
+import { Only } from "../only";
 import { Confirm } from "../shared/confirm";
 import type { Column } from "../shared/data-table";
 import { FormDialog } from "../shared/form-dialog";
 import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
-import { Only } from "../only";
 import { failureOf } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
