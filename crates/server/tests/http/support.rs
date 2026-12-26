@@ -112,6 +112,12 @@ impl Call {
         self.header(header::CONTENT_TYPE, "application/json")
     }
 
+    /// Sends `body` as an HTML form does.
+    pub(crate) fn form(mut self, body: impl Into<String>) -> Self {
+        self.body = body.into();
+        self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    }
+
     pub(crate) async fn send(self) -> Result<Answer> {
         let mut request = Request::builder().method(self.method).uri(self.uri);
         for (name, value) in self.headers {

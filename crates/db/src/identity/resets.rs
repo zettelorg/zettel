@@ -54,12 +54,12 @@ impl Db {
             .bind(user.0)
             .execute(tx.conn())
             .await?;
-        forget_identities(tx.conn(), user).await?;
         let tokens: Vec<Uuid> =
             sqlx::query_scalar("DELETE FROM api_tokens WHERE user_id = $1 RETURNING id")
                 .bind(user.0)
                 .fetch_all(tx.conn())
                 .await?;
+        forget_identities(tx.conn(), user).await?;
         for (workspace, invite) in end_all_invites_of(tx.conn(), user).await? {
             record_invite_ended_by_reset(tx.conn(), workspace, invite, user).await?;
         }
