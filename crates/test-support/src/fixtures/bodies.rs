@@ -209,14 +209,18 @@ impl<'a> Bodies<'a> {
         Ok(BodyPoint::new(2, 1, self.epoch))
     }
 
-    /// Puts a line at the end of a page, in whatever state that is: into its document if there is a whole one,
-    /// and into all that was made from it, a note included. For a test that has to know the text of every
-    /// page again.
+    /// Puts a line at the end of a page, with a link to another page after it, in whatever state the page is:
+    /// into its document if there is a whole one, and into all that was made from it, a note included. For a
+    /// test that has to know the text of every page again.
     ///
     /// # Errors
     ///
     /// Fails if a statement does.
-    pub async fn mark(&self, page: PageId, line: &str) -> anyhow::Result<()> {
+    pub async fn mark(&self, page: PageId, line: &str, link: PageId) -> anyhow::Result<()> {
+        let mut block = paragraph(line);
+        if let BlockContent::Paragraph { text } = &mut block.content {
+            text.push(Inline::PageLink { page_id: link });
+        }
         let doc: Option<(i32, Vec<u8>, i64, bool)> = sqlx::query_as(
             "SELECT generation, snapshot, snapshot_seq, damage IS NOT NULL FROM page_doc
               WHERE workspace_id = $1 AND page_id = $2",
@@ -227,12 +231,12 @@ impl<'a> Bodies<'a> {
         .await?;
         let is_edited = match doc {
             None => {
-                self.draw(page, write(&[paragraph(line)])?).await?;
+                self.draw(page, write(&[block])?).await?;
                 return Ok(());
             }
             Some((_, _, _, true)) => false,
             Some((generation, snapshot, seq, false)) => {
-                self.type_at_the_end(page, (generation, &snapshot, seq), line)
+                self.type_at_the_end(page, (generation, &snapshot, seq), &block)
                     .await?;
                 true
             }
@@ -250,7 +254,7 @@ impl<'a> Bodies<'a> {
         )
         .bind(self.workspace.0)
         .bind(page.0)
-        .bind(serde_json::to_string(&[paragraph(line)])?)
+        .bind(serde_json::to_string(&[block])?)
         .bind(line)
         .bind(i64::from(is_edited))
         .execute(self.pool)
@@ -262,7 +266,7 @@ impl<'a> Bodies<'a> {
         &self,
         page: PageId,
         (generation, snapshot, seq): (i32, &[u8], i64),
-        line: &str,
+        block: &Block,
     ) -> anyhow::Result<()> {
         let log: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT data FROM page_doc_update
@@ -282,7 +286,7 @@ impl<'a> Bodies<'a> {
         let edit = Edit::Insert {
             parent: NodePath::ROOT,
             index: document.tree()?.children.len(),
-            nodes: write(&[paragraph(line)])?,
+            nodes: write(std::slice::from_ref(block))?,
         };
         let update = document.edit(document.revision(), &edit)?;
         sqlx::query(

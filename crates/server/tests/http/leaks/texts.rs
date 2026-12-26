@@ -12,16 +12,21 @@ use super::reads::ids_in;
 use super::truth::{Known, marks};
 
 /// Puts `TEXT-<number>.` on every page of a workspace, also on those in the trash and those that cannot be
-/// opened any more. The numbers go on after `last`, and the last one is returned.
+/// opened any more, and beside it a link to the next page there is, of any workspace: whoever cannot see that
+/// one must not read what it is called. The numbers go on after `last`, and the last one is returned.
 pub(super) async fn mark(db: &TestDb, workspace: &Fixture, last: usize) -> Result<usize> {
     let bodies = Bodies::new(db, workspace).await?;
-    let pages = "SELECT id::text FROM pages WHERE workspace_id = $1::uuid ORDER BY id";
+    let pages =
+        "SELECT p.id || ' ' || coalesce((SELECT min(n.id::text) FROM pages n WHERE n.id > p.id),
+                                                (SELECT min(n.id::text) FROM pages n))
+                   FROM pages p WHERE p.workspace_id = $1::uuid ORDER BY p.id";
     let pages = db.texts(pages, &[&workspace.id.0.to_string()]).await?;
     let mut number = last;
-    for page in pages.into_iter().flatten() {
+    for pair in pages.into_iter().flatten() {
         number += 1;
-        let line = format!("TEXT-{number}.");
-        bodies.mark(PageId(page.parse()?), &line).await?;
+        let (page, next) = pair.split_once(' ').context("no next page")?;
+        let (page, next) = (PageId(page.parse()?), PageId(next.parse()?));
+        bodies.mark(page, &format!("TEXT-{number}."), next).await?;
     }
     Ok(number)
 }
