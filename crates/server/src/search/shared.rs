@@ -38,7 +38,7 @@ pub(super) struct Patience {
     pub(super) crowded: Duration,
 }
 
-const PATIENCE: Patience = Patience {
+pub(super) const PATIENCE: Patience = Patience {
     writer: Duration::from_secs(30),
     index: Duration::from_mins(10),
     crowded: Duration::from_secs(5),
@@ -76,13 +76,13 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    pub(super) fn new(db: Db, cpu: Cpu, cache: Option<PathBuf>) -> Self {
+    pub(super) fn new(db: Db, cpu: Cpu, cache: Option<PathBuf>, patience: Patience) -> Self {
         Self {
             db,
             cpu,
             turns: Semaphore::new(TURNS),
             writers: Writers::new(WRITERS),
-            patience: PATIENCE,
+            patience,
             line: FairLine::new(LINE),
             cache,
             folder: OnceCell::new(),

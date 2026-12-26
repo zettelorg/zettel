@@ -9,7 +9,7 @@ use zettel_db::Db;
 
 use super::desk::{Desk, Open, Report};
 use super::listen::listen;
-use super::shared::Shared;
+use super::shared::{PATIENCE, Patience, Shared};
 use crate::Cpu;
 use crate::app_error::AppError;
 
@@ -30,18 +30,18 @@ impl Search {
     /// With indexes in `cache`, a folder that nobody else can look into.
     #[must_use]
     pub fn new(db: Db, cpu: Cpu, cache: PathBuf) -> Self {
-        Self::with(db, cpu, Some(cache))
+        Self::with(db, cpu, Some(cache), PATIENCE)
     }
 
     /// With indexes in memory, which are gone with the server.
     #[must_use]
     pub fn in_memory(db: Db, cpu: Cpu) -> Self {
-        Self::with(db, cpu, None)
+        Self::with(db, cpu, None, PATIENCE)
     }
 
-    fn with(db: Db, cpu: Cpu, cache: Option<PathBuf>) -> Self {
+    pub(super) fn with(db: Db, cpu: Cpu, cache: Option<PathBuf>, patience: Patience) -> Self {
         Self {
-            shared: Arc::new(Shared::new(db, cpu, cache)),
+            shared: Arc::new(Shared::new(db, cpu, cache, patience)),
             listens: Arc::default(),
         }
     }

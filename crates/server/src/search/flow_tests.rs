@@ -1,0 +1,117 @@
+use anyhow::{Result, anyhow};
+use serde_json::json;
+use zettel_api::{PageId, RestrictKeep, SearchCertainty, SearchRank};
+
+use super::super::look::{Detail, How, Row};
+use super::super::marks::Marks;
+use super::super::testing::{Stage, query};
+use super::*;
+
+fn row(page: PageId, score: f64) -> Row {
+    Row {
+        page,
+        rank: SearchRank::Best {
+            certainty: SearchCertainty::Complete,
+            score,
+        },
+        name: Some("Not any more".to_owned()),
+        detail: Detail::default(),
+        how: How::AsTyped,
+        marks: Arc::new(Marks::none()),
+    }
+}
+
+/// Access goes away after pages were found, and before they are shown.
+#[tokio::test]
+async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Result<()> {
+    let stage = Stage::new().await?;
+    let owner = stage.scope(&stage.world.a.owner).await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let [first, second, third] = [
+        stage.page("One", &["Harbour"]).await?,
+        stage.page("Two", &["Harbour"]).await?,
+        stage.page("Three", &["Harbour"]).await?,
+    ];
+    let request = serde_json::from_value(query("harbour"))?;
+    let wanted =
+        Wanted::read(request, OffsetDateTime::now_utc()).map_err(|it| anyhow!("{it:?}"))?;
+    let wanted = Arc::new(wanted);
+    let shown = async |has_more| {
+        let results = Results {
+            rows: vec![row(first, 3.0), row(second, 2.0), row(third, 1.0)],
+            has_more,
+            readable: 3,
+            effort: 0,
+        };
+        let shown = show(&stage.state, &member, &wanted, results).await;
+        anyhow::Ok(shown.map_err(|it| anyhow!("{it:?}"))?)
+    };
+    let next = |shown: Option<Shown>| {
+        let (hits, _, next) = shown?;
+        let ids: Vec<_> = hits.iter().map(|hit| hit.page.id).collect();
+        // Nobody is told of a name that the page has no more.
+        assert!(hits.iter().all(|hit| hit.name.is_none()));
+        Some((ids, next.map(|next| next.read().unwrap().page_id)))
+    };
+    assert_eq!(
+        next(shown(true).await?),
+        Some((vec![first, second, third], Some(third)))
+    );
+    // The next part begins after a page that this person knows.
+    let only_me = RestrictKeep::OnlyMe;
+    stage.db().restrict_page(&owner, third, only_me).await?;
+    assert_eq!(
+        next(shown(true).await?),
+        Some((vec![first, second], Some(second)))
+    );
+    stage.db().restrict_page(&owner, first, only_me).await?;
+    assert_eq!(next(shown(false).await?), Some((vec![second], None)));
+    stage.db().trash_page(&owner, second).await?;
+    // Nothing is left of this part. If there is more, it is looked for again.
+    assert_eq!(next(shown(true).await?), None);
+    assert_eq!(next(shown(false).await?), Some((vec![], None)));
+    stage.close().await
+}
+
+/// Twenty at once for one person, and the next one is told to come back. Nobody else is.
+#[tokio::test]
+async fn whoever_searches_too_much_at_once_waits_and_nobody_else_does() -> Result<()> {
+    let stage = Stage::new().await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let guest = stage.scope(&stage.world.a.guest).await?;
+    stage.settle().await?;
+    let line = &stage.search().shared.line;
+    let turn = |who: &Scope| line.turn(who.user_id(), PATIENCE);
+    let mut running = Vec::new();
+    for _ in 0..4 {
+        running.push(turn(&member).await.map_err(|it| anyhow!("{it:?}"))?);
+    }
+    let mut waiting: Vec<_> = (0..16).map(|_| Box::pin(turn(&member))).collect();
+    for turn in &mut waiting {
+        assert!(futures_util::poll!(turn).is_pending());
+    }
+    let refused = stage.ask(&member, query("plan")).await.unwrap_err();
+    assert!(
+        matches!(refused, AppError::RateLimited { .. }),
+        "{refused:?}"
+    );
+    let answer = stage.ask(&guest, json!(query("notes"))).await;
+    assert_eq!(answer.map_err(|it| anyhow!("{it:?}"))?.hits.len(), 1);
+    drop((running, waiting));
+    assert_eq!(stage.titles(&member, "plan").await?, ["Plan"]);
+    stage.close().await
+}
+
+#[test]
+fn a_part_of_the_pages_is_never_all_of_them() {
+    for (done, all, expected) in [
+        (0, 0, 0),
+        (0, 5, 0),
+        (1, 3, 33),
+        (5, 5, 99),
+        (999, 1000, 99),
+        (u32::MAX, 1, 99),
+    ] {
+        assert_eq!(percent(done, all), expected);
+    }
+}

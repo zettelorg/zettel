@@ -274,3 +274,7 @@ pub(super) fn percent(done: u32, all: u32) -> u32 {
     let percent = u64::from(done) * 100 / u64::from(all.max(1));
     u32::try_from(percent.min(99)).unwrap_or(99)
 }
+
+#[cfg(test)]
+#[path = "flow_tests.rs"]
+mod tests;

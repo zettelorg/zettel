@@ -12,6 +12,10 @@ mod marks;
 mod place;
 mod service;
 mod shared;
+#[cfg(test)]
+mod stale_tests;
+#[cfg(test)]
+mod testing;
 mod wanted;
 mod writers;
 
