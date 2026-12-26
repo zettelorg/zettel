@@ -45,6 +45,8 @@ thiserror = { workspace = true }
 # `sync`: passwords are hashed a few at a time. `time`: the health check bounds its database probe
 # with a timeout.
 tokio = { workspace = true, features = ["sync", "time"] }
+# The sockets of pages, whose large messages go in parts. axum has the same one inside.
+tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 tower = { workspace = true, features = ["util"] }
 tower-http = { workspace = true }
@@ -65,12 +67,13 @@ zettel-ops = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
+# How much memory an open page takes.
+allocation-counter = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
 proptest = { workspace = true }
 # `brotli`: a test decodes what the server compressed.
 reqwest = { workspace = true, features = ["brotli"] }
-tokio-tungstenite = { workspace = true }
 # `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["test-util"] }

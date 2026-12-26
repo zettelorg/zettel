@@ -49,7 +49,7 @@ impl Patience {
 ///
 /// A connection that is upgraded to a WebSocket leaves here with its first answer, and gives its place
 /// back. Whoever serves it runs in [`AppState::sockets`] and ends when [`AppState::shutdown`] is
-/// cancelled; this waits for those tasks as well.
+/// cancelled, or, for a page, when its room is closed; this waits for those tasks as well.
 pub(crate) async fn serve(
     listener: TcpListener,
     app: Router,
@@ -103,7 +103,11 @@ pub(crate) async fn serve(
     drop(listener);
     state.shutdown().cancel();
     let finished = async {
-        while tasks.join_next().await.is_some() {}
+        // Requests that change a page get their answer from its room, and rooms close when they have saved
+        // everything. So these end together, and the sockets of pages after their rooms.
+        tokio::join!(state.collab().stop(), async {
+            while tasks.join_next().await.is_some() {}
+        });
         state.sockets().close();
         state.sockets().wait().await;
     };

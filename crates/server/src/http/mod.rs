@@ -22,7 +22,7 @@ pub(crate) use file_bytes::FileBytes;
 pub(crate) use origin::is_from_elsewhere;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
-pub(crate) use upgrade::upgrade_required;
+pub(crate) use upgrade::{last_word, upgrade_required};
 
 use std::time::Duration;
 

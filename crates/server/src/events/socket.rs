@@ -6,12 +6,13 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc;
-use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
+use tokio::time::{MissedTickBehavior, interval, timeout};
 use tokio_util::sync::CancellationToken;
 use zettel_api::WorkspaceEvent;
 
 use super::goodbye::Goodbye;
 use super::watch::Watcher;
+use crate::http::last_word;
 
 /// How many events may wait for a client that does not read. One more, and it is too slow.
 const WAITING: usize = 64;
@@ -56,16 +57,8 @@ pub(super) async fn serve(
         () = shutdown.cancelled() => Goodbye::ShuttingDown,
     };
     tracing::debug!(?goodbye, "an event socket ends");
-    // It ends either way.
-    tokio::select! {
-        () = close(sink, stream, goodbye) => {}
-        () = sleep(goodbye.patience()) => {}
-        // One that was told something else before gets no more time than all the others.
-        () = async {
-            shutdown.cancelled().await;
-            sleep(Goodbye::ShuttingDown.patience()).await;
-        } => {}
-    }
+    let said = close(sink, stream, goodbye);
+    last_word(said, goodbye.patience(), shutdown.cancelled()).await;
 }
 
 async fn write(

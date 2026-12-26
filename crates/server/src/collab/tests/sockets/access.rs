@@ -1,0 +1,369 @@
+//! Access that ends, or goes down or up, at every moment of a visit. The changes are real ones, over HTTP.
+
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use futures_util::StreamExt as _;
+use reqwest::Method;
+use serde_json::{Value, json};
+use zettel_api::{AccessLevel, EditRefusal};
+use zettel_db::Committed;
+use zettel_test_support::fixtures::{Actor, PASSWORD, World};
+
+use super::{Rig, ms};
+use crate::collab::tests::store::Fate;
+use zettel_test_support::Browser;
+use zettel_test_support::page_client::{Gone, PageClient, ROOMY, connect};
+
+const FORBIDDEN: Gone = Gone::Closed(4403);
+
+/// One request: method, the path in the workspace, and the body.
+type Change = (Method, String, Value);
+
+fn restrict(rig: &Rig) -> Change {
+    let rest = format!("/pages/{}/access/restrict", rig.pages.root.0);
+    (Method::POST, rest, json!({ "keep": "only_me" }))
+}
+
+/// Everybody's level on the page.
+fn everybody_may(rig: &Rig, level: &str) -> Change {
+    let rest = format!("/spaces/{}/access", rig.pages.team.id.0);
+    let change = json!({
+        "grantee": { "kind": "everyone" },
+        "change": { "change": "set", "level": level },
+    });
+    (Method::PUT, rest, change)
+}
+
+fn move_away(rig: &Rig) -> Change {
+    let rest = format!("/pages/{}/move", rig.pages.root.0);
+    let body = json!({
+        "parent": { "in": "space", "space_id": rig.pages.empty.id },
+        "order": { "to": "last" },
+        "access_change": "accept",
+    });
+    (Method::POST, rest, body)
+}
+
+fn remove_member(rig: &Rig) -> Change {
+    let rest = format!("/members/{}", rig.world.a.member.id.0);
+    (Method::DELETE, rest, Value::Null)
+}
+
+/// Each on a server of its own: the member has the page open and is typing, and the owner does something.
+#[tokio::test]
+async fn whoever_loses_a_page_is_out_at_once() -> Result<()> {
+    let changes: [fn(&Rig) -> Change; 3] = [restrict, move_away, remove_member];
+    for (number, change) in changes.into_iter().enumerate() {
+        let rig = Rig::new().await?;
+        let (page, a) = (rig.pages.root, &rig.world.a);
+        let mut ben = rig.open(page, &a.member, 1).await?;
+        let mut ana = rig.open(page, &a.owner, 2).await?;
+        ben.write("before").await?;
+        ben.saved().await?;
+        let (method, rest, body) = change(&rig);
+        rig.send(&a.owner, method, &rest, body).await?;
+        ana.write("secret").await?;
+        ana.saved().await?;
+        assert_eq!(ben.end().await?, FORBIDDEN, "change {number}");
+        assert_eq!(ben.lines(), ["before"], "change {number}");
+        // What he typed when he could stays.
+        ana.until(|ana| ana.lines().len() == 2).await?;
+        rig.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn credentials_that_end_close_their_sockets_and_no_others() -> Result<()> {
+    let rig = Rig::new().await?;
+    let World { a, .. } = &rig.world;
+    let page = rig.pages.root;
+    let elsewhere = a.member.elsewhere(rig.test_db.pool()).await?;
+    let mut here = rig.open(page, &a.member, 1).await?;
+    let mut there = rig.open(page, &elsewhere, 2).await?;
+    let path = format!("/api/me/sessions/{}", elsewhere.session.0);
+    rig.send_to(&a.member, Method::DELETE, &path, Value::Null)
+        .await?;
+    assert_eq!(there.end().await?, Gone::Closed(4401));
+
+    // The browser that changes the password comes back with its new cookie.
+    let elsewhere = a.member.elsewhere(rig.test_db.pool()).await?;
+    let mut there = rig.open(page, &elsewhere, 3).await?;
+    let passwords = json!({ "current": PASSWORD, "new": "a better horse battery" });
+    rig.send_to(&a.member, Method::PUT, "/api/me/password", passwords)
+        .await?;
+    assert_eq!(here.end().await?, Gone::Closed(1012));
+    assert_eq!(there.end().await?, Gone::Closed(4401));
+
+    let mut owner = rig.open(page, &a.owner, 4).await?;
+    let sure = format!("?confirm={}", a.slug);
+    rig.send(&a.owner, Method::DELETE, &sure, Value::Null)
+        .await?;
+    assert_eq!(owner.end().await?, Gone::Closed(4404));
+    rig.stop().await
+}
+
+#[tokio::test]
+async fn a_level_goes_down_and_up_while_somebody_types() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    assert_eq!(ben.level(), Some(AccessLevel::Edit));
+    ben.write("allowed").await?;
+    let (method, rest, body) = everybody_may(&rig, "view");
+    rig.send(&a.owner, method, &rest, body).await?;
+    ben.until(|ben| ben.level() == Some(AccessLevel::View))
+        .await?;
+    ben.saved().await?;
+    ben.write("too late").await?;
+    ben.until(|ben| ben.refusal().is_some()).await?;
+    assert_eq!(ben.refusal(), Some(EditRefusal::NotAllowed));
+    assert_eq!(
+        (ben.browser.unsettled(), ben.gone),
+        (1, None),
+        "he may read on"
+    );
+
+    // He may again, and his socket has to be a new one, because it takes nothing any more.
+    let (method, rest, body) = everybody_may(&rig, "edit");
+    rig.send(&a.owner, method, &rest, body).await?;
+    assert_eq!(ben.end().await?, Gone::Closed(1012));
+    let mut ben = PageClient::open(rig.at(page), &a.member, ben.browser).await?;
+    ben.saved().await?;
+    assert_eq!(rig.stored(page, |page| page.rows.len()), 2);
+
+    let trash = format!("/pages/{}/trash", page.0);
+    rig.send(&a.owner, Method::POST, &trash, Value::Null)
+        .await?;
+    ben.until(|ben| ben.level() == Some(AccessLevel::View))
+        .await?;
+    let restore = format!("/pages/{}/restore", page.0);
+    rig.send(
+        &a.owner,
+        Method::POST,
+        &restore,
+        json!({ "to": "original" }),
+    )
+    .await?;
+    ben.until(|ben| ben.level() == Some(AccessLevel::Edit))
+        .await?;
+    ben.write("and on").await?;
+    ben.saved().await?;
+
+    rig.send(&a.owner, Method::POST, &trash, Value::Null)
+        .await?;
+    let for_good = format!("/pages/{}", page.0);
+    rig.send(&a.owner, Method::DELETE, &for_good, Value::Null)
+        .await?;
+    assert_eq!(ben.end().await?, FORBIDDEN);
+    rig.stop().await
+}
+
+/// A week of entries is waiting, and he was here before. The socket is open, and has not joined yet.
+#[tokio::test]
+async fn whoever_is_removed_between_the_upgrade_and_the_join_gets_nothing() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    ben.write("known").await?;
+    ben.saved().await?;
+    let mut browser = ben.browser;
+    drop(ben.stream);
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    for _ in 0..1_500 {
+        ana.browser.type_into_first("secret ")?;
+    }
+    ana.send_all().await?;
+    ana.saved().await?;
+
+    let opened = connect(rig.at(page), &a.member, ROOMY).await?;
+    let mut stream = opened.map_err(|status| anyhow::anyhow!("refused: {status}"))?;
+    // Not by a change that is announced: the look before the first letter has to find it.
+    let gone = "DELETE FROM memberships WHERE user_id = $1::uuid";
+    let id = a.member.id.0.to_string();
+    rig.test_db.run(gone, &[&id]).await?;
+    let join = browser.join()?;
+    futures_util::SinkExt::send(&mut stream, join.into()).await?;
+    let mut heard = Vec::new();
+    while let Some(Ok(message)) = stream.next().await {
+        if !message.is_ping() {
+            heard.push(message);
+        }
+    }
+    assert!(
+        heard.len() == 1 && heard[0].is_close(),
+        "{} messages",
+        heard.len()
+    );
+    rig.stop().await
+}
+
+/// The page takes long to load, or the log to read, and meanwhile he is removed.
+#[tokio::test]
+async fn whoever_is_removed_while_the_page_loads_gets_nothing() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    ana.write("secret").await?;
+    ana.saved().await?;
+    rig.store.hold_reads(true);
+    let mut ben = PageClient::join(rig.at(page), &a.member, Browser::new(1)?).await?;
+    ben.listen(ms(50)).await?;
+    let (method, rest, body) = remove_member(&rig);
+    rig.send(&a.owner, method, &rest, body).await?;
+    rig.store.hold_reads(false);
+    assert_eq!(ben.end().await?, FORBIDDEN);
+    assert_eq!(ben.browser.point, None, "he got something");
+    rig.stop().await
+}
+
+/// He reads slowly, so that parts of the log are still to be sent when he is removed.
+#[tokio::test]
+async fn whoever_is_removed_in_the_middle_of_the_log_gets_no_more_of_it() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    ben.write("known").await?;
+    ben.saved().await?;
+    let mut browser = ben.browser;
+    drop(ben.stream);
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    // Eight parts of the log, which has up to 1 MiB in each.
+    for _ in 0..24 {
+        ana.write(&"secret ".repeat(40_000)).await?;
+    }
+    ana.saved().await?;
+    let opened = connect(rig.at(page), &a.member, 4 * 1024).await?;
+    let join = browser.join()?;
+    let mut ben = PageClient {
+        browser,
+        stream: opened.map_err(|status| anyhow::anyhow!("refused: {status}"))?,
+        gone: None,
+    };
+    ben.send(join).await?;
+    ben.until(|ben| ben.browser.entries > 0).await?;
+    let (method, rest, body) = remove_member(&rig);
+    rig.send(&a.owner, method, &rest, body).await?;
+    assert_eq!(ben.end().await?, FORBIDDEN);
+    // One part was on its way, and maybe the one after it.
+    assert!(ben.browser.entries <= 9, "{} entries", ben.browser.entries);
+    rig.stop().await
+}
+
+/// Whoever has that table for themselves.
+const HOLDERS: &str = "SELECT l.pid::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+      WHERE c.relname = 'memberships' AND l.mode = 'AccessExclusiveLock' AND l.granted
+        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+
+/// Holds the table that every look needs, until the group is called `done`, but not for ever.
+const HOLD_MEMBERS: &str = "DO $$ BEGIN LOCK TABLE memberships; FOR waited IN 1..3000 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM groups WHERE name = 'done');
+      PERFORM pg_sleep(0.01);
+    END LOOP; END $$";
+
+/// The database cannot say whether somebody may still be here. So they stay, and get nothing of the page
+/// until it can. Those who type hear all the while that it is saved.
+#[tokio::test]
+async fn while_nobody_knows_who_may_read_nothing_is_shown() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    let mut ana = rig.open(page, &a.owner, 2).await?;
+    // Nobody announces it.
+    let gone = "DELETE FROM memberships WHERE user_id = $1::uuid";
+    let id = a.member.id.0.to_string();
+    rig.test_db.run(gone, &[&id]).await?;
+    let holding = rig.test_db.run(HOLD_MEMBERS, &[]);
+    let story = async {
+        while rig.test_db.texts(HOLDERS, &[]).await?.is_empty() {
+            tokio::time::sleep(ms(10)).await;
+        }
+        let rooms = rig.state.collab().rooms.as_ref();
+        let watchers = &rooms.context("no rooms")?.watchers;
+        watchers.hear(&Committed::Resync);
+        ana.write("secret").await?;
+        ana.saved().await?;
+        // Longer than a look waits for the table.
+        ben.listen(Duration::from_secs(7)).await?;
+        assert_eq!((ben.gone, ben.browser.entries), (None, 0));
+        let done = "UPDATE groups SET name = 'done'";
+        rig.test_db.run(done, &[]).await?;
+        assert_eq!(ben.end().await?, FORBIDDEN);
+        assert_eq!(ben.browser.entries, 0);
+        ana.write("she may go on").await?;
+        ana.saved().await
+    };
+    let (_, ()) = tokio::try_join!(holding, story)?;
+    rig.stop().await
+}
+
+/// Nobody announces that a session expires. Every five minutes, each socket looks by itself.
+#[tokio::test]
+async fn a_session_that_expires_is_noticed_within_five_minutes() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut ben = rig.open(rig.pages.root, &rig.world.a.member, 1).await?;
+    let expired = "UPDATE sessions SET expires_at = now()";
+    rig.test_db.run(expired, &[]).await?;
+    let mut minutes = 0.0;
+    while ben.gone.is_none() {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(15)).await;
+        tokio::time::resume();
+        ben.listen(ms(30)).await?;
+        minutes += 0.25;
+        assert!(minutes < 6.0, "it goes on");
+    }
+    assert_eq!(ben.gone, Some(Gone::Closed(4401)));
+    assert!(minutes >= 4.75, "after {minutes} minutes");
+    rig.stop().await
+}
+
+/// What was taken before the change is stored, though nothing can be saved at the moment, and she is told
+/// what was not.
+#[tokio::test]
+async fn what_was_typed_before_access_ended_is_stored_though_the_database_is_slow() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ben = rig.open(page, &a.member, 1).await?;
+    rig.store.decide(|_| Fate::Fails);
+    ben.write("typed in time").await?;
+    ben.listen(ms(50)).await?;
+    let (method, rest, body) = everybody_may(&rig, "view");
+    rig.send(&a.owner, method, &rest, body).await?;
+    ben.until(|ben| ben.level() == Some(AccessLevel::View))
+        .await?;
+    ben.write("too late").await?;
+    ben.until(|ben| ben.refusal().is_some()).await?;
+    rig.store.decide(|_| Fate::Stored);
+    ben.until(|ben| ben.browser.unsettled() == 1).await?;
+    assert_eq!(rig.stored(page, |page| page.rows.len()), 1);
+    rig.stop().await
+}
+
+/// Fifty people of one workspace have to be looked up again at once, and another one is being typed in.
+#[tokio::test]
+async fn everybody_is_looked_up_again_without_a_break_for_anybody() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut tabs = Vec::new();
+    for client in 0..50 {
+        let actor: &Actor = [&a.member, &a.admin, &a.owner][client as usize % 3];
+        let page = [page, rig.pages.child, rig.pages.extended][client as usize / 3 % 3];
+        tabs.push(rig.open(page, actor, client + 1).await?);
+    }
+    let before = std::time::Instant::now();
+    let (method, rest, body) = everybody_may(&rig, "view");
+    rig.send(&a.owner, method, &rest, body).await?;
+    let mut lowered = 0;
+    for tab in &mut tabs {
+        if tab.level() == Some(AccessLevel::Edit) {
+            tab.until(|tab| tab.level() == Some(AccessLevel::View))
+                .await?;
+            lowered += 1;
+        }
+    }
+    println!("{lowered} of 50 were lowered within {:?}", before.elapsed());
+    assert!(lowered >= 17);
+    rig.stop().await
+}
