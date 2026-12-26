@@ -53,7 +53,7 @@ export class Room {
   /** Entries up to here were cleaned away. The last of them is still known by its number. */
   private floor = 0;
   private epoch = 1;
-  /** Page links in text that the server put back without them. */
+  /** Page links in text that only the browser of its author would put back with them. */
   leftOut = "";
 
   constructor(page: Uint8Array) {
@@ -150,6 +150,8 @@ export class Room {
   }
 
   private handle(text: Unseen): void {
+    this.leftOut += text.leftOut;
+    if (text.text === "") return;
     const isOpen = [...this.peers].some(({ clientId }) => clientId === text.client);
     if (isOpen) this.notes.add(text, this.log.length);
     else this.putBack([text]);
@@ -166,7 +168,6 @@ export class Room {
 
   private putBack(texts: readonly Unseen[]): void {
     for (const text of texts) {
-      this.leftOut += text.leftOut;
       this.recording(null, () => this.doc.transact(() => putBack(this.doc, text)));
     }
   }

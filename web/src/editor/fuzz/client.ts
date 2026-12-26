@@ -5,8 +5,8 @@ import { yUndoPluginKey } from "@tiptap/y-tiptap";
 import { vi } from "vitest";
 import * as Y from "yjs";
 
-import { bodyOf, pageBody, pageBodyOptions } from "../collab/body";
-import { MergeGuard } from "../collab/mergeGuard";
+import { openBody, pageBodyOptions } from "../collab/body";
+import type { MergeGuard } from "../collab/mergeGuard";
 import { LoopLimit } from "./limits";
 
 /**
@@ -52,16 +52,13 @@ export function createClient(
   const createId = () => `c${index}-${created++}`;
   const contentErrors: string[] = [];
   const left = new Set<string>(without);
-  const guard = new MergeGuard(bodyOf(doc), { createId });
+  const { guard, extensions } = openBody(doc, createId);
   const editor = new Editor({
     element: document.createElement("div"),
     enableCoreExtensions: left.has("keymapOff") || pageBodyOptions.enableCoreExtensions,
     enableContentCheck: !left.has("contentCheck"),
     onContentError: ({ error }) => contentErrors.push(error.message),
-    extensions: [
-      ...pageBody(doc, guard, createId).filter(({ name }) => !left.has(name)),
-      LoopLimit,
-    ],
+    extensions: [...extensions.filter(({ name }) => !left.has(name)), LoopLimit],
   });
   const receive = (updates: readonly Uint8Array[]) => {
     if (!left.has("mergeGuard")) guard.applyBatch(updates, REMOTE);

@@ -4,7 +4,15 @@ import { type Command, type Selection, TextSelection, type Transaction } from "@
 
 import type { HeadingLevel, TextKind } from "../schema/kinds";
 import { contentFor } from "./content";
-import { idOf, indexAt, isTextBlock, readBlocks, storedIndent, touchedRun } from "./model";
+import {
+  type FlatBlock,
+  idOf,
+  indexAt,
+  isTextBlock,
+  readBlocks,
+  storedIndent,
+  touchedRun,
+} from "./model";
 
 export type Target =
   | { kind: "heading"; level: HeadingLevel }
@@ -44,23 +52,27 @@ function restoreSelection(tr: Transaction, doc: Node, { anchor, head }: Selectio
   tr.setSelection(TextSelection.between(tr.doc.resolve(from), tr.doc.resolve(to)));
 }
 
+/** Changes one block, and tells whether its element was replaced. */
+function change(tr: Transaction, { node, pos, end }: FlatBlock, target: Target): boolean {
+  if (isTextBlock(node) && target.kind !== "code") {
+    for (const [name, value] of Object.entries(target)) tr.setNodeAttribute(pos, name, value);
+    return false;
+  }
+  if (!node.isTextblock || (node.type.spec.code && target.kind === "code")) return false;
+  tr.replaceWith(pos, end, converted(tr.doc.type.schema, node, target));
+  return true;
+}
+
 /** Changes every text and code block the selection touches. Others stay as they are. */
 export function turnInto(target: Target): Command {
   return (state, dispatch) => {
-    const { doc, schema, selection, tr } = state;
+    const { doc, selection, tr } = state;
     const { from, to } = touchedRun(state);
-    let isReplaced = false;
     // From the end, so that the positions of the blocks still to come hold.
-    for (const { node, pos, end } of readBlocks(doc).slice(from, to).toReversed()) {
-      if (isTextBlock(node) && target.kind !== "code") {
-        for (const [name, value] of Object.entries(target)) tr.setNodeAttribute(pos, name, value);
-      } else if (node.isTextblock && (isTextBlock(node) || target.kind !== "code")) {
-        tr.replaceWith(pos, end, converted(schema, node, target));
-        isReplaced = true;
-      }
-    }
+    const blocks = readBlocks(doc).slice(from, to).toReversed();
+    const replaced = blocks.filter((block) => change(tr, block, target));
     if (!tr.docChanged) return false;
-    if (isReplaced) restoreSelection(tr, doc, selection);
+    if (replaced.length > 0) restoreSelection(tr, doc, selection);
     dispatch?.(tr);
     return true;
   };

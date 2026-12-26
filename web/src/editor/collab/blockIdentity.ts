@@ -18,6 +18,50 @@ function distinct(keys: readonly (string | null)[]): string[] | null {
 const isAligned = (stored: readonly (string | null)[], wanted: readonly (string | null)[]) =>
   stored.length === wanted.length && stored.every((key, at) => key === wanted[at]);
 
+/** The blocks in Yjs, on their way to the order of those on the page. */
+class Alignment {
+  private readonly body: Y.XmlFragment;
+  /** The keys of the blocks in Yjs. */
+  private readonly stored: string[];
+  private readonly places: ReadonlyMap<string, number>;
+
+  constructor(body: Y.XmlFragment, stored: string[], wanted: readonly string[]) {
+    this.body = body;
+    this.stored = stored;
+    this.places = new Map(wanted.map((key, place) => [key, place]));
+  }
+
+  private remove(at: number): void {
+    this.stored.splice(at, 1);
+    this.body.delete(at, 1);
+  }
+
+  /** Whether the block at `at` goes away, or has further to go than the wanted one has to come. */
+  private isInTheWay(at: number, key: string): boolean {
+    const found = this.stored[at];
+    if (found === undefined || found === key) return false;
+    const place = this.places.get(found);
+    if (place === undefined) return true;
+    const other = this.stored.indexOf(key, at);
+    return other !== -1 && place - at >= other - at;
+  }
+
+  /** Puts a block of that key at `at`, an empty one if the one there is has to move. */
+  place(at: number, key: string, type: string): void {
+    while (this.isInTheWay(at, key)) this.remove(at);
+    if (this.stored[at] === key) return;
+    const old = this.stored.indexOf(key, at);
+    if (old !== -1) this.remove(old);
+    this.stored.splice(at, 0, key);
+    this.body.insert(at, [new Y.XmlElement(type)]);
+  }
+
+  /** Removes what is behind the last block of the page. */
+  end(length: number): void {
+    while (this.stored.length > length) this.remove(length);
+  }
+}
+
 /**
  * Gives the blocks in Yjs the order and the ids of those on the page. Blocks that are new, or that
  * have to move, become empty elements, which the binding fills right after.
@@ -30,27 +74,9 @@ function align(body: Y.XmlFragment, page: Node): void {
   if (isAligned(storedKeys, wantedKeys)) return;
   const [stored, wanted] = [distinct(storedKeys), distinct(wantedKeys)];
   if (!stored || !wanted) return;
-  const places = new Map(wanted.map((key, place) => [key, place]));
-  const remove = (at: number) => {
-    stored.splice(at, 1);
-    body.delete(at, 1);
-  };
-  /** Whether the block at `at` goes away, or has further to go than the wanted one has to come. */
-  const isInTheWay = (at: number, key: string) => {
-    const place = places.get(stored[at] ?? "");
-    if (place === undefined) return true;
-    const other = stored.indexOf(key, at);
-    return other !== -1 && place - at >= other - at;
-  };
-  for (const [at, key] of wanted.entries()) {
-    while (at < stored.length && stored[at] !== key && isInTheWay(at, key)) remove(at);
-    if (stored[at] === key) continue;
-    const old = stored.indexOf(key, at);
-    if (old !== -1) remove(old);
-    stored.splice(at, 0, key);
-    body.insert(at, [new Y.XmlElement(page.child(at).type.name)]);
-  }
-  while (stored.length > wanted.length) remove(wanted.length);
+  const alignment = new Alignment(body, stored, wanted);
+  for (const [at, key] of wanted.entries()) alignment.place(at, key, page.child(at).type.name);
+  alignment.end(wanted.length);
 }
 
 /**

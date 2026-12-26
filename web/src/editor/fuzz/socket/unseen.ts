@@ -45,7 +45,7 @@ export function putBack(doc: Y.Doc, { id, text, blockId: from, after, indent }: 
   const blocks = blocksOf(body);
   const named = (name: string | null) =>
     name === null ? undefined : blocks.find((block) => blockId(block) === name);
-  if (text === "" || named(id)) return;
+  if (named(id)) return;
   const above = named(from) ?? (after === null ? null : (named(after) ?? blocks.at(-1) ?? null));
   const block = new Y.XmlElement("textBlock");
   insertBelow(body, above, block);

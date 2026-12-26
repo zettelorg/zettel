@@ -1,12 +1,12 @@
 import type { AnyExtension, EditorOptions } from "@tiptap/core";
 import { Collaboration } from "@tiptap/extension-collaboration";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import { blockEditing } from "../flat/editing";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { BlockIdentity } from "./blockIdentity";
 import { InlineIdentity } from "./inlineIdentity";
-import type { MergeGuard } from "./mergeGuard";
+import { MergeGuard } from "./mergeGuard";
 import { TEXT_HOLDERS, TextSlots } from "./textSlots";
 import { UndoRescue } from "./undoRescue";
 
@@ -22,21 +22,36 @@ export const bodyOf = (doc: Y.Doc): Y.XmlFragment => doc.getXmlFragment(BODY_FIE
 const protectedNodes = new Set<string>([...TEXT_HOLDERS, "table", "tableRow"]);
 
 /**
- * What the editor of a shared page consists of, without anything drawn around it. Everything that
- * arrives from others goes through the same guard, which belongs to the document.
+ * A document for a page, under another client id than the one it replaces. The first one's changes are
+ * known to everybody by that id and a number, and the new one would use the same numbers again.
  */
-export const pageBody = (
-  doc: Y.Doc,
-  guard: MergeGuard,
-  createId: CreateId = createRandomId,
-): AnyExtension[] => [
-  ...blockEditing(createId),
-  Collaboration.configure({ document: doc, field: BODY_FIELD, yUndoOptions: { protectedNodes } }),
-  BlockIdentity,
-  InlineIdentity,
-  TextSlots,
-  UndoRescue.configure({ guard }),
-];
+export function createBody(former: Y.Doc | null, create = () => new Y.Doc()): Y.Doc {
+  for (;;) {
+    const doc = create();
+    if (doc.clientID !== former?.clientID) return doc;
+    doc.destroy();
+  }
+}
+
+/** What the editor of a shared page is made of, without anything drawn around it. */
+export interface PageBody {
+  /** Everything that arrives from others goes through it. */
+  guard: MergeGuard;
+  extensions: AnyExtension[];
+}
+
+export function openBody(doc: Y.Doc, createId: CreateId = createRandomId): PageBody {
+  const guard = new MergeGuard(bodyOf(doc), { createId });
+  const extensions = [
+    ...blockEditing(createId),
+    Collaboration.configure({ document: doc, field: BODY_FIELD, yUndoOptions: { protectedNodes } }),
+    BlockIdentity,
+    InlineIdentity,
+    TextSlots,
+    UndoRescue.configure({ guard }),
+  ];
+  return { guard, extensions };
+}
 
 /** Options the extensions above depend on. */
 export const pageBodyOptions = {

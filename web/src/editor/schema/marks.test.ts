@@ -16,9 +16,11 @@ const marks = [
 ] as const;
 
 describe("two people formatting the same words", () => {
-  const pairs = marks.flatMap((a, index) => marks.slice(index + 1).map((b) => [a, b] as const));
+  const pairs = marks.flatMap((a, index) =>
+    marks.slice(index + 1).map((b) => [`${a[0]} and ${b[0]}`, a, b] as const),
+  );
 
-  it.each(pairs)("%s and %s: both apply, and the page goes on", (a, b) => {
+  it.each(pairs)("%s: both apply, and the page goes on", (_name, a, b) => {
     const pair = new Pair([block("x", "words"), block("y", "")]);
     select(pair.a, 0, 0, 5);
     pair.a.editor.commands.setMark(a[0], a[1]);
