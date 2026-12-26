@@ -63,6 +63,17 @@ impl World {
         self.oracle.check_saved(&self.stored_text())
     }
 
+    pub(crate) fn commit_of_the_dead(&mut self) -> Checked {
+        let Some(batch) = self.of_the_dead.take().filter(|_| !self.is_down) else {
+            return Ok(());
+        };
+        if self.db.save(&batch, self.db.epoch) == SaveResult::Saved && self.room.is_some() {
+            self.count("stored past a room");
+            self.was_passed = true;
+        }
+        self.oracle.check_saved(&self.stored_text())
+    }
+
     pub(crate) fn commit(&mut self, commit: Commit) -> Checked {
         let Some(saving) = self.saving.as_mut().filter(|saving| saving.ended.is_none()) else {
             return Ok(());
@@ -86,7 +97,10 @@ impl World {
             "saves that failed"
         });
         if self.saving.as_ref().and_then(|saving| saving.ended) == Some(SaveResult::Conflict) {
-            return Err("two entries with one number".to_owned());
+            if !self.was_passed {
+                return Err("two entries with one number".to_owned());
+            }
+            self.count("conflicts");
         }
         self.oracle.check_saved(&self.stored_text())
     }
@@ -141,7 +155,7 @@ impl World {
         let ours = self
             .room
             .as_ref()
-            .and_then(|room| room.state_vector_at(room.stored()));
+            .and_then(|room| room.state_vector_at(self.db.point(self.db.last())));
         let stored = self.db.document().state_vector().unwrap();
         if ours.is_some_and(|ours| ours.as_bytes() != stored) {
             return Err("the room's document is not what is stored".to_owned());
@@ -150,6 +164,9 @@ impl World {
     }
 
     pub(super) fn start_over(&mut self, from: BodyPoint) -> Checked {
+        if self.was_passed && self.db.point(self.db.last()) != from {
+            return self.input(Input::StartedOver(StartOverResult::NotNow));
+        }
         self.forget_the_room();
         let tree = self.db.document().tree().unwrap();
         let fresh = fresh_document::<OctoEngine>(&tree, ClientId::random(), config());

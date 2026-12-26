@@ -168,6 +168,17 @@ impl Log {
         self.head
     }
 
+    /// Has these steps saved with the entry `seq`, or soon after it.
+    pub(crate) fn add_notes(&mut self, seq: LogSeq, steps: Vec<NoteStep>, now: Instant) {
+        if let Some(steps) = self.slot.add_notes(seq, steps) {
+            let along = Along {
+                notes: steps,
+                ..Along::default()
+            };
+            self.append(Vec::new(), along, now);
+        }
+    }
+
     pub(crate) fn settle(&mut self, outcome: &BatchOutcome, policy: &Policy) -> Settled {
         let settled = self.slot.settle(outcome);
         if let Settled::Stored(batch) = &settled {

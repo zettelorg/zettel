@@ -141,7 +141,7 @@ impl<E: DocEngine> Room<E> {
             } else {
                 Cause::Deletion(taken.account)
             };
-            steps.push(self.notes.add(text, cause));
+            steps.push(self.notes.add(text, Some(cause)));
         }
         // Also of the new ones: one update can bring a text for a block that is gone, and its copy.
         steps.extend(self.settle_notes(&taken));

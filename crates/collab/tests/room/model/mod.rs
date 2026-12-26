@@ -76,6 +76,8 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Api { at, is_possible } => return world.api(at, is_possible),
         Step::Wait { ms } => return world.wait(Duration::from_millis(ms)),
         Step::Crash => world.crash(),
+        Step::RoomDies => world.room_dies(),
+        Step::CommitOfTheDead => return world.commit_of_the_dead(),
         Step::Outage { on } => world.set_down(on),
         Step::Compact => world.compact(),
         Step::Clean => world.clean(),

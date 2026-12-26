@@ -7,7 +7,7 @@ use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, ServerFrame};
 use zettel_collab::{
-    EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
+    CloseReason, EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
 };
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
@@ -140,6 +140,14 @@ impl World {
     pub(crate) fn down(&mut self, who: usize) -> Checked {
         let Some(down) = self.browsers[who].down.pop_front() else {
             return Ok(());
+        };
+        let down = match down {
+            // The table is ahead of a room that was passed, so nobody can join until it finds out, or goes.
+            Down::Close(CloseReason::Busy) if self.was_passed => {
+                self.count("could not join");
+                Down::Close(CloseReason::Restarting)
+            }
+            Down::Close(_) | Down::Frame(_) => down,
         };
         let fresh = self.fresh_client();
         let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
@@ -326,6 +334,18 @@ impl World {
         self.lives += 1;
         self.db.take_over(self.lives);
         self.leave_room();
+        self.browsers.iter_mut().for_each(Browser::disconnect);
+    }
+
+    /// The same server opens the page again before the last commit of the room has ended.
+    pub(crate) fn room_dies(&mut self) {
+        let saving = self.saving.take().filter(|saving| saving.ended.is_none());
+        let batch = saving.map(|saving| saving.batch);
+        self.leave_room();
+        if batch.is_some() {
+            self.count("died in a save");
+        }
+        self.of_the_dead = batch;
         self.browsers.iter_mut().for_each(Browser::disconnect);
     }
 

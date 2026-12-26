@@ -33,7 +33,7 @@ impl Cause {
 pub(crate) struct OpenNote {
     pub(crate) key: NoteKey,
     pub(crate) text: Remains,
-    /// Not known after a restart.
+    /// Not known after a restart, nor after a conflict.
     pub(crate) cause: Option<Cause>,
     /// When the server does it instead. The ten seconds begin when the edit is stored that deleted the
     /// text, because nobody hears of it before.
@@ -77,13 +77,13 @@ impl Notes {
     }
 
     /// Its time does not run yet.
-    pub(crate) fn add(&mut self, text: UnseenText, cause: Cause) -> NoteStep {
+    pub(crate) fn add(&mut self, text: UnseenText, cause: Option<Cause>) -> NoteStep {
         let Note { key, text } = Note::from(text);
         let text = Remains::new(text);
         self.0.push(OpenNote {
             key,
             text: text.clone(),
-            cause: Some(cause),
+            cause,
             due: None,
             is_stuck: false,
             is_changed: false,

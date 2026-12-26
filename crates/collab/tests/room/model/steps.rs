@@ -163,6 +163,11 @@ pub(crate) enum Step {
         ms: u64,
     },
     Crash,
+    /// The room has a fault, and the batch it had handed out is still on its way. The next room opens past
+    /// it. The database does not let that happen, and this is what is left if it did.
+    RoomDies,
+    /// The batch of a room that has died is stored, or not, if its numbers are taken.
+    CommitOfTheDead,
     Outage {
         on: bool,
     },
@@ -254,6 +259,8 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => Just(Step::Crash),
+        2 => Just(Step::RoomDies),
+        3 => Just(Step::CommitOfTheDead),
         1 => any::<bool>().prop_map(|on| Step::Outage { on }),
         1 => Just(Step::Compact),
         1 => Just(Step::Clean),
