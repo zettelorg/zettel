@@ -162,6 +162,28 @@ async fn a_line_is_about_the_person_who_goes_into_a_group() -> Result<()> {
     scene.db.close().await
 }
 
+/// One route is two tools, and only one of them lets other people read the page.
+#[tokio::test]
+async fn a_change_of_who_can_read_a_page_is_called_that() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, owner) = (&scene.world.a, &scene.world.a.owner);
+    let token = trusted(&scene.db, a, owner, TokenScope::Full).await?;
+    let parent = json!({ "in": "page", "page_id": scene.pages.extended });
+    let to_the_guest =
+        json!({ "page_id": scene.pages.child, "parent": parent, "order": { "to": "last" } });
+    let assistant = Assistant::new(&scene.app, token);
+    let tool = "move_page_changing_access";
+    assistant.insist(tool, to_the_guest).await?.done()?;
+    let [line] = scene
+        .settled(owner)
+        .await?
+        .try_into()
+        .ok()
+        .context("not one line")?;
+    assert_eq!(line.operation, tool);
+    scene.db.close().await
+}
+
 /// A program that is not let in has changed nothing, and has no line.
 #[tokio::test]
 async fn whoever_is_not_let_in_leaves_no_line() -> Result<()> {

@@ -365,6 +365,10 @@ async fn a_long_list_comes_in_parts() {
     let first = run(&tools, ("list_members", json!({})), &caller, &fake)
         .await
         .unwrap();
+    // Many programs send what they leave out as `null`.
+    let nothing = json!({ "continue": null });
+    let again = run(&tools, ("list_members", nothing), &caller, &fake).await;
+    assert_eq!(again.unwrap(), first);
     let more = json!({ "continue": first["more"] });
     let second = run(&tools, ("list_members", more), &caller, &fake)
         .await

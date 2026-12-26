@@ -257,7 +257,7 @@ async fn only_says_what_it_would_do(
 /// Waits until the owner of `token` reads this about it. The line about something that was not done goes away
 /// after the answer.
 async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<()> {
-    let lines = "SELECT operation || ' ' || outcome FROM token_activity
+    let lines = "SELECT operation || ' ' || coalesce(outcome, 'open') FROM token_activity
                   WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
                   ORDER BY id";
     let mut found = Vec::new();
