@@ -13,6 +13,8 @@ export const keys = {
   signInMethods: ["sign-in-methods"],
   accountSignIn: ["account-sign-in"],
   pendingConnection: ["pending-connection"],
+  /** What an invite link shows. Its token is not part of the key: keys are stored and logged. */
+  invitePreview: ["invite-preview"],
   workspace: (w: WorkspaceId) => ["w", w] as const,
   members: (w: WorkspaceId) => ["w", w, "members"] as const,
   groups: (w: WorkspaceId) => ["w", w, "groups"] as const,
