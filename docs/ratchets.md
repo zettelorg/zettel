@@ -6,16 +6,16 @@ exception list holds **frozen numbers**: the exact current value, plus a reason.
 
 All of them live in `crates/xtask` and run through mise:
 
-| Task                            | What it checks                                              |
-| ------------------------------- | ----------------------------------------------------------- |
-| `mise run ratchet:lines`        | file length, per language                                   |
-| `mise run ratchet:complexity`   | cognitive complexity per function and per file (**sum**)    |
-| `mise run ratchet:suppressions` | per-file lint-suppression count may only fall               |
-| `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files |
-| `mise run ratchet:sql`          | runtime strings become SQL in named files only              |
-| `mise run ratchet`              | all five                                                    |
-| `mise run ratchet:test`         | the ratchets' own unit tests                                |
-| `mise run ci:parity`            | `ci.yml` and `[tasks.ci].depends` run the same set of tasks |
+| Task                            | What it checks                                               |
+| ------------------------------- | ------------------------------------------------------------ |
+| `mise run ratchet:lines`        | file length, per language                                    |
+| `mise run ratchet:complexity`   | cognitive complexity per function and per file (**sum**)     |
+| `mise run ratchet:suppressions` | per-file lint-suppression count may only fall                |
+| `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files  |
+| `mise run ratchet:sql`          | runtime strings become SQL in named files only               |
+| `mise run ratchet`              | all five                                                     |
+| `mise run ratchet:test`         | the ratchets' own unit tests                                 |
+| `mise run ci:parity`            | `ci.yaml` and `[tasks.ci].depends` run the same set of gates |
 
 The caps, all inclusive:
 
@@ -85,7 +85,7 @@ Rust file is still found. Raise the floors as the repo grows.
   hand-kept list goes out of date and quietly skips new crates. It uses the
   [`arborist-metrics`](https://crates.io/crates/arborist-metrics) crate, which parses with
   tree-sitter. This gate therefore builds only xtask, never the workspace, so it runs in the
-  cheap `static` CI job.
+  first minutes of the `lint` CI job.
 - **Not clippy.** clippy's `cognitive_complexity` lint was measured to be badly off: a flat `match`
   dispatch scores 112 in clippy and 3 in arborist, and clippy's score followed raw line count more
   than branching. Do not enable that lint as a gate. The `cognitive-complexity-threshold` in
@@ -196,18 +196,25 @@ the same pin:
 
 ## `ci:parity`
 
-- **Checks:** the set of tasks that `.github/workflows/ci.yml` runs as `mise run` steps equals
+- **Checks:** the set of tasks that `.gitea/workflows/ci.yaml` runs as `mise run` steps equals
   `[tasks.ci].depends` in `.mise/config.toml`, in both directions. If either set is empty, the
   check fails.
+- **Set-up tasks** are left out of that comparison: `SETUP_TASKS` in `crates/xtask/src/ci_parity.rs`
+  lists the steps that only prepare a job (tools, the [CI cache](ci.md#the-cache)) or print
+  statistics. It fails on an entry that `ci.yaml` does not run or that is in `depends` as well. A task
+  that can find a fault in the code is a gate and does not go in that list.
 - **Also checks:** the workflow's job shape. Every job with a `mise run` step must be in the
   `needs:` of the `ci` job (the required status check), the `ci` job must go over the result of
   every job it needs in a `for result in …` loop that starts with
   `if [ "$result" != "success" ]; then` and runs `exit 1` in that branch, and `continue-on-error`
   may not appear anywhere in the file. Each would let a gate go red without turning the required
   check red.
+- **Misplaced workflows:** any file in `.github/workflows/` fails, because Gitea ignores that
+  directory once `.gitea/workflows/` exists. So does a `.yml` in `.gitea/workflows/`, which
+  `lint:workflows` would not read.
 - **Why:** `mise run ci` promises "if this passes locally it passes in CI". A gate added to only one
   side breaks that promise without anyone noticing.
-- **Updating:** a new gate is a new task, one step in `ci.yml`, and one entry in `depends`, all
+- **Updating:** a new gate is a new task, one step in `ci.yaml`, and one entry in `depends`, all
   added together. A new job goes in the `ci` job's `needs:` and its result in that job's loop.
 
 ## Best practices the tooling enforces
