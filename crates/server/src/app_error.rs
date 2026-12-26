@@ -89,6 +89,10 @@ impl AppError {
         }
     }
 
+    pub(crate) fn no_json() -> Self {
+        Self::bad_request("expected a JSON body with `Content-Type: application/json`")
+    }
+
     /// A refusal with fixed text.
     pub(crate) fn refused(code: ApiErrorCode, message: &'static str) -> Self {
         Refusal::new(code, message).into()
