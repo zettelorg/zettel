@@ -111,15 +111,20 @@ account `claude`. It keeps one summary comment up to date and posts its findings
 to the pull request is reviewed incrementally. It skips drafts, Renovate's pull requests, changes to
 generated files only, and any pull request with `[skip-review]` in its title or body.
 
-Its instructions are in `.gitea/prompts/` and are read from the pull request's base branch, so a pull
-request cannot change the rules it is judged by. To try a new rubric, start the workflow by hand with
-`pr_number` and `rubric_ref`; the comments it posts are real.
+Its instructions are in `.gitea/prompts/` and are read from the pull request's base branch, so an edit of
+those files does not change how that pull request is judged. **That protects the prompts and nothing
+else.** The workflow itself runs as the branch has it: a pull request that edits
+`claude-code-review.yaml` can drop the review, change its rules or post a verdict of its own. The review
+is advice, and a change to `.gitea/` needs a human to read it. To try a new rubric, start the workflow by
+hand with `pr_number` and `rubric_ref`; the comments it posts are real.
 
-The model can read the checkout and nothing else. The diff and its own earlier findings are put there, in
-`.review-input/`, by a step that runs before it, and every write is a step that runs after it. It gets
-no command that talks to the forge. A permission for one, even for reading, covers every flag of that
-command, and some of those read any file or print the environment: text in a pull request could make
-the model publish a token that way.
+The model reads the checkout and nothing else. It has the tools Read, Grep, Glob and Task, and no shell,
+because text in a pull request could make it publish a token it can reach:
+
+- The diff and its own earlier findings are put into the checkout, in `.review-input/`, by a step that
+  runs before it, and every write to the forge is a step that runs after it. It needs no forge command.
+- The action writes the bot's token into the URL of git's `origin`. A step moves the git directory to
+  the runner's temporary directory first, where the model may not read, so the checkout has no token.
 
 ## Settings
 
