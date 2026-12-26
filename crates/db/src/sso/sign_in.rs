@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{SessionId, SsoFailure, UserId};
+use zettel_api::{SessionId, SsoFailure, UserId, WorkspaceSlug};
 
 use super::person::{Known, ProviderPerson};
 use crate::identity::sessions::insert_session;
@@ -44,9 +44,11 @@ pub struct SsoSession<'a> {
     pub replaces: Option<&'a SecretHash<SessionSecret>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SsoOutcome {
     Done(UserId),
+    /// Signed in, and in the workspace of the invite.
+    Joined(UserId, WorkspaceSlug),
     Refused(SsoFailure),
 }
 
@@ -88,14 +90,14 @@ impl Db {
         person
             .update(tx.conn(), user, rules.admin_group.as_deref())
             .await?;
-        begin_session(&mut tx, person, user, rules, session).await?;
+        begin_session(tx.conn(), person, user, rules, session).await?;
         tx.commit().await?;
         Ok(SsoOutcome::Done(user))
     }
 }
 
 /// The person's account, locked, or a new one.
-async fn account_of(
+pub(super) async fn account_of(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     admit: Admit,
@@ -172,17 +174,17 @@ pub(super) async fn end_replaced(
 /// Starts a session that belongs to the provider's. The caller has locked the account, and ended the
 /// session that this one replaces.
 pub(super) async fn begin_session(
-    tx: &mut WriteTx,
+    conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     user: UserId,
     rules: &SsoRules,
     session: SsoSession<'_>,
 ) -> Result<(), DbError> {
-    let id = insert_session(tx.conn(), user, session.new).await?;
+    let id = insert_session(&mut *conn, user, session.new).await?;
     sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
         .bind(id.0)
         .bind(rules.session_lasts.min(SESSION_LIFETIME))
-        .execute(tx.conn())
+        .execute(&mut *conn)
         .await?;
     sqlx::query(
         "INSERT INTO sso_sessions (session_id, issuer, subject, sid, auth_time)
@@ -193,7 +195,7 @@ pub(super) async fn begin_session(
     .bind(person.subject)
     .bind(person.sid)
     .bind(session.logged_in_at.map(OffsetDateTime::from))
-    .execute(tx.conn())
+    .execute(conn)
     .await?;
     Ok(())
 }

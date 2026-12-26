@@ -2,15 +2,15 @@
 
 use std::time::{Instant, SystemTime};
 
-use zettel_api::{NewAccounts, ReturnPath, SsoFailure};
+use zettel_api::{InviteToken, NewAccounts, ReturnPath, SsoFailure, UserId, WorkspaceSlug};
 use zettel_db::sso::{
     Admit, Connecting, PendingSecret, SsoAttempt, SsoOutcome, SsoPurpose, SsoSession,
 };
-use zettel_db::{SecretHash, SessionSecret};
+use zettel_db::{DbError, SecretHash, SessionSecret};
 use zettel_oidc::{Answer, FreshLogin, Login, Returned, SignIn};
 
 use super::landing::Landing;
-use super::person::Newcomer;
+use super::person::{Newcomer, wanted};
 use super::provider::SsoProviderState;
 use super::start::FRESH;
 use super::{cookie, logouts};
@@ -66,6 +66,10 @@ impl Finish<'_> {
                 let at = require_fresh(&it, attempt.began)?;
                 self.sign_in(path, Newcomer::new(it.person), Some(at)).await
             }
+            (SsoPurpose::Invite(invite), Some(Answer::AnyLogin(returned))) => {
+                let it = self.redeem(returned, code, issuer).await?;
+                self.accept(&invite, &Newcomer::new(it.person)).await
+            }
             (
                 SsoPurpose::Link(connecting) | SsoPurpose::PasswordLink(connecting),
                 Some(Answer::FreshLogin(returned)),
@@ -74,7 +78,7 @@ impl Finish<'_> {
                 let at = require_fresh(&it, attempt.began)?;
                 self.ask(&connecting, Newcomer::new(it.person), at).await
             }
-            (SsoPurpose::SignIn(_), Some(Answer::FreshLogin(_)) | None)
+            (SsoPurpose::SignIn(_) | SsoPurpose::Invite(_), Some(Answer::FreshLogin(_)) | None)
             | (
                 SsoPurpose::Again(_) | SsoPurpose::Link(_) | SsoPurpose::PasswordLink(_),
                 Some(Answer::AnyLogin(_)) | None,
@@ -101,11 +105,7 @@ impl Finish<'_> {
         let config = self.provider.config();
         let secret = SessionSecret::from_bytes(&random_bytes().map_err(server_trouble)?);
         let token = SecretHash::of(&secret);
-        let session = SsoSession {
-            new: self.client.new_session(&token),
-            logged_in_at,
-            replaces: self.replaced,
-        };
+        let session = self.session(&token, logged_in_at);
         let admit = match config.new_accounts {
             NewAccounts::Invited => Admit::Known,
             NewAccounts::Anyone => Admit::Anyone,
@@ -113,8 +113,63 @@ impl Finish<'_> {
         let person = newcomer.at(&config.issuer);
         let rules = self.provider.rules();
         let signed_in = self.state.db().sso_sign_in(&person, &rules, admit, session);
-        self.settled(signed_in.await, &newcomer).await?;
+        let (user, _) = self.settled(signed_in.await, &newcomer).await?;
+        self.join_by_group(user, &newcomer).await;
         Ok(Landing::at(path, self.state.session_cookie().set(&secret)))
+    }
+
+    async fn accept(
+        &self,
+        invite: &SecretHash<InviteToken>,
+        newcomer: &Newcomer,
+    ) -> Result<Landing, SsoFailure> {
+        let secret = SessionSecret::from_bytes(&random_bytes().map_err(server_trouble)?);
+        let token = SecretHash::of(&secret);
+        let session = self.session(&token, None);
+        let person = newcomer.at(&self.provider.config().issuer);
+        let rules = self.provider.rules();
+        let db = self.state.db();
+        let joined = db.sso_accept_invite(&person, &rules, invite, session);
+        let (user, slug) = self.settled(joined.await, newcomer).await?;
+        self.join_by_group(user, newcomer).await;
+        let path = slug.map_or_else(|| "/".to_owned(), |slug| format!("/w/{}", slug.as_str()));
+        Ok(Landing::at(path, self.state.session_cookie().set(&secret)))
+    }
+
+    fn session<'b>(
+        &'b self,
+        token: &'b SecretHash<SessionSecret>,
+        logged_in_at: Option<SystemTime>,
+    ) -> SsoSession<'b> {
+        SsoSession {
+            new: self.client.new_session(token),
+            logged_in_at,
+            replaces: self.replaced,
+        }
+    }
+
+    /// Before the person sees the app, which would be empty without a workspace. A failure does not
+    /// keep them out: the next sign-in tries again.
+    async fn join_by_group(&self, user: UserId, newcomer: &Newcomer) {
+        let person = newcomer.at("");
+        let wanted = wanted(&self.provider.config().workspaces, person.groups);
+        if wanted.is_empty() {
+            return;
+        }
+        match self.state.db().join_by_group(user, &wanted).await {
+            Ok(unknown) => {
+                for slug in unknown {
+                    let slug = slug.as_str();
+                    tracing::warn!(
+                        slug,
+                        "ZETTEL_OIDC_WORKSPACES names no workspace of this server"
+                    );
+                }
+            }
+            Err(error) => {
+                server_trouble(error);
+            }
+        }
     }
 
     /// Connects nothing: the person first sees both addresses.
@@ -138,11 +193,12 @@ impl Finish<'_> {
     /// may have found nothing to end, so it is followed once more. The browser gets no cookie then.
     async fn settled(
         &self,
-        outcome: Result<SsoOutcome, zettel_db::DbError>,
+        outcome: Result<SsoOutcome, DbError>,
         newcomer: &Newcomer,
-    ) -> Result<(), SsoFailure> {
-        let user = match outcome.map_err(server_trouble)? {
-            SsoOutcome::Done(user) => user,
+    ) -> Result<(UserId, Option<WorkspaceSlug>), SsoFailure> {
+        let (user, slug) = match outcome.map_err(server_trouble)? {
+            SsoOutcome::Done(user) => (user, None),
+            SsoOutcome::Joined(user, slug) => (user, Some(slug)),
             SsoOutcome::Refused(why) => {
                 tracing::info!(why = why.as_str(), "nobody was signed in");
                 return Err(why);
@@ -151,7 +207,7 @@ impl Finish<'_> {
         let missed = self.provider.logouts.since(self.began, &newcomer.person);
         if missed.is_empty() {
             tracing::info!(user = %user.0, "somebody came back from the provider");
-            return Ok(());
+            return Ok((user, slug));
         }
         let issuer = &self.provider.config().issuer;
         for logout in missed {
