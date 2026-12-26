@@ -179,18 +179,4 @@ describe("the home of a workspace", () => {
     await user.click(recent.getByRole("button", { name: "Try again" }));
     expect(await recent.findByRole("link", { name: /Notes/ })).toBeVisible();
   });
-
-  it("makes a page", async () => {
-    const { user, api } = await open([], {
-      [`POST ${P}`]: () => ({
-        node: aNode(9, { title: "" }),
-        state: { state: "live" },
-        created_by: null,
-        created_at: aNode(9).updated_at,
-      }),
-    });
-    const main = within(await screen.findByRole("main"));
-    await user.click(await main.findByRole("button", { name: "New page" }));
-    await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
-  });
 });

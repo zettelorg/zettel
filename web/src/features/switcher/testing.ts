@@ -7,45 +7,61 @@ import { TitleSearch, type IndexPort, type TitleHit } from "@/lib/title-index";
  * are really matched and ordered is tested where the matcher is (`tooling/title-index.test.ts`).
  */
 export function fakeTitleIndex(): TitleSearch<PageId> {
-  const titles = new Map<PageId, string>();
-  let hear: Parameters<IndexPort<PageId>["listen"]>[0] = () => undefined;
-  const put = (ids: readonly PageId[], names: readonly string[]) => {
-    ids.forEach((id, at) => titles.set(id, names[at] ?? ""));
-  };
-  const find = (text: string): TitleHit<PageId>[] => {
+  return new TitleSearch<PageId>(() => new FakeWorker());
+}
+
+type Message = Parameters<IndexPort<PageId>["post"]>[0];
+type Hear = Parameters<IndexPort<PageId>["listen"]>[0];
+
+class FakeWorker implements IndexPort<PageId> {
+  readonly #titles = new Map<PageId, string>();
+  #hear: Hear = () => undefined;
+
+  post(message: Message): void {
+    // Like a worker, it answers later.
+    queueMicrotask(() => {
+      this.#handle(message);
+    });
+  }
+
+  listen(on: Hear): void {
+    this.#hear = on;
+  }
+
+  close(): void {
+    this.#titles.clear();
+  }
+
+  #put(ids: readonly PageId[], names: readonly string[]): void {
+    ids.forEach((id, at) => this.#titles.set(id, names[at] ?? ""));
+  }
+
+  #find(text: string): TitleHit<PageId>[] {
     const wanted = text.toLowerCase();
-    return [...titles].flatMap(([id, title]) => {
+    return [...this.#titles].flatMap(([id, title]) => {
       const at = title.toLowerCase().indexOf(wanted);
       return at === -1 ? [] : [{ id, marks: [at, at + wanted.length] }];
     });
-  };
-  const port: IndexPort<PageId> = {
-    post: (message) => {
-      queueMicrotask(() => {
-        switch (message.type) {
-          case "replace":
-            if (message.first) titles.clear();
-            put(message.ids, message.titles);
-            if (!message.more) hear({ type: "loaded", titles: titles.size });
-            return;
-          case "patch":
-            for (const id of message.removed) titles.delete(id);
-            put(message.changed.ids, message.changed.titles);
-            return;
-          case "personal":
-            return;
-          case "query":
-            hear({ type: "hits", number: message.number, hits: find(message.text) });
-            return;
-        }
-      });
-    },
-    listen: (on) => {
-      hear = on;
-    },
-    close: () => undefined,
-  };
-  return new TitleSearch<PageId>(() => port);
+  }
+
+  #handle(message: Message): void {
+    switch (message.type) {
+      case "replace":
+        if (message.first) this.#titles.clear();
+        this.#put(message.ids, message.titles);
+        if (!message.more) this.#hear({ type: "loaded", titles: this.#titles.size });
+        return;
+      case "patch":
+        for (const id of message.removed) this.#titles.delete(id);
+        this.#put(message.changed.ids, message.changed.titles);
+        return;
+      case "personal":
+        return;
+      case "query":
+        this.#hear({ type: "hits", number: message.number, hits: this.#find(message.text) });
+        return;
+    }
+  }
 }
 
 /** An index in a browser that cannot run one. */

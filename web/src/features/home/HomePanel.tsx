@@ -1,13 +1,12 @@
-import { Plus } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { timestamp } from "@/api/boundary";
 import type { PageNode, Timestamp } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { PageGlyph, pageRef, RowTitle, useNewPage, useSpaces, useTree } from "@/features/tree";
+import { PageGlyph, pageRef, RowTitle, useSpaces, useTree } from "@/features/tree";
 import { fromNow } from "@/lib/from-now";
 import { PageHeading } from "@/lib/page-heading";
-import { Button, Icon, Skeleton } from "@/ui";
+import { Skeleton } from "@/ui";
 
 import { PageLink } from "./page-link";
 import { useFavourites, useRecent, type Kept } from "./personal";
@@ -137,7 +136,6 @@ export function HomePanel() {
   const spaces = useSpaces();
   const recent = useRecent();
   const favourites = useFavourites();
-  const newPage = useNewPage();
   // The clock when the screen was drawn: a list that changed under the reader would be worse.
   const [now] = useState(() => timestamp(new Date()));
   const sources: Sources | null =
@@ -146,14 +144,7 @@ export function HomePanel() {
 
   return (
     <div className="mx-auto max-w-measure px-gutter py-10 shell:py-14">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeading title={name} className="min-w-0 wrap-anywhere" />
-        {newPage !== null && (
-          <Button iconStart={<Icon icon={Plus} />} onClick={newPage}>
-            New page
-          </Button>
-        )}
-      </div>
+      <PageHeading title={name} className="wrap-anywhere" />
       <List
         title="Recently opened"
         empty="The pages you open are listed here, the last one first."
