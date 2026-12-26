@@ -29,6 +29,7 @@ const pages = [
   { page: "invites", label: "Invites", to: "/w/$slug/settings/invites" },
   { page: "tokens", label: "API tokens", to: "/w/$slug/settings/tokens" },
   { page: "audit", label: "Audit log", to: "/w/$slug/settings/audit" },
+  { page: "search", label: "Search index", to: "/w/$slug/settings/search" },
 ] as const satisfies readonly PageEntry[];
 
 /** Where the spaces and the pages nobody owns are looked after. Their code is the router's to load. */
