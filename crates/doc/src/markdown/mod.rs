@@ -5,7 +5,7 @@
 //! ```
 //! use zettel_doc::markdown::{Names, parse, render};
 //!
-//! let markdown = "# Trip\n\n- [x] book *trains*\n  1. there\n  2. back\n";
+//! let markdown = "# Trip\n\n- [x] book _trains_\n  1. there\n  2. back\n";
 //! let trip = parse(markdown)?;
 //! assert_eq!(trip.blocks.len(), 4);
 //! assert_eq!(render(&trip.blocks, &Names::default())?.markdown, markdown);
