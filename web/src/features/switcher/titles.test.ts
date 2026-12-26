@@ -89,6 +89,23 @@ describe("the index of titles, when its worker breaks", () => {
     expect(titles.state().status).toBe("ready");
   });
 
+  it("forgets what it found among the titles of before when it is given all titles anew", async () => {
+    const { made, open } = workers();
+    const titles = new Titles(open);
+    titles.start();
+    // Asked before any title was there, as by somebody who typed at once: nothing is found.
+    titles.ask("page");
+    made[0]?.say({ type: "hits", number: 1, hits: [] });
+    expect(titles.state().answer).toEqual({ text: "page", hits: [] });
+    titles.setTree(buildTree([aNode(1), aNode(2)]));
+    expect(titles.state().answer).toBeNull();
+    made[0]?.say({ type: "loaded", titles: 2 });
+    // Ready, and still without an answer until the question was asked of the new titles.
+    expect(titles.state()).toMatchObject({ status: "ready", answer: null });
+    await Promise.resolve();
+    expect(kinds(made[0])).toEqual(["personal", "query", "replace", "query"]);
+  });
+
   it("stays off when the second one breaks too", () => {
     const { made, open } = workers();
     const titles = new Titles(open);

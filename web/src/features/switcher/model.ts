@@ -285,7 +285,8 @@ export class SwitcherModel {
     if (status === "unavailable") {
       return { rows: switcherRows({ ...noGroups, actions: withNew }), found: true };
     }
-    if (sources === null || answer?.text !== typed.words) return null;
+    // An answer from titles that are not all read yet is no answer: a page may be missing in it.
+    if (status === "loading" || sources === null || answer?.text !== typed.words) return null;
     const pages = foundByTitle(sources, answer.hits);
     return {
       rows: switcherRows({ ...noGroups, pages, actions: withNew }),

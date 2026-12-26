@@ -107,3 +107,87 @@ describe("listening for it from the start", () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("what is typed after the key, before the switcher's box is there", () => {
+  const press = (init: KeyboardEventInit) => {
+    const event = key({ bubbles: true, ...init });
+    (document.activeElement ?? document.body).dispatchEvent(event);
+    return event;
+  };
+  const type = (text: string) => text.split("").map((letter) => press({ key: letter }));
+
+  it("is kept for the box, with the Enter after it, and kept from what has the focus", () => {
+    const stop = listenForSwitcherKey(() => true);
+    const field = document.body.appendChild(document.createElement("input"));
+    const heard = vi.fn();
+    field.addEventListener("keydown", heard);
+    field.focus();
+    press({ key: "k", ctrlKey: true });
+    heard.mockClear();
+    const keys = [
+      ...type("contrax"),
+      press({ key: "Backspace" }),
+      ...type("ctors"),
+      press({ key: "Enter" }),
+    ];
+    expect(keys.every((event) => event.defaultPrevented)).toBe(true);
+    expect(heard).not.toHaveBeenCalled();
+    expect(quickOpen.takeTyped()).toEqual({ text: "contractors", enter: true });
+    // It is handed over once.
+    expect(quickOpen.takeTyped()).toEqual({ text: "", enter: false });
+    stop();
+    field.remove();
+  });
+
+  it("is left alone once the box is there", () => {
+    const stop = listenForSwitcherKey(() => true);
+    press({ key: "k", ctrlKey: true });
+    quickOpen.takeTyped();
+    expect(press({ key: "a" }).defaultPrevented).toBe(false);
+    expect(quickOpen.takeTyped()).toEqual({ text: "", enter: false });
+    stop();
+  });
+
+  it("is nobody's but the field's when a button asked for the switcher, or nothing did", () => {
+    const stop = listenForSwitcherKey(() => true);
+    expect(press({ key: "a" }).defaultPrevented).toBe(false);
+    quickOpen.open();
+    expect(press({ key: "a" }).defaultPrevented).toBe(false);
+    expect(quickOpen.takeTyped()).toEqual({ text: "", enter: false });
+    stop();
+  });
+
+  it("is not kept for long: a switcher that does not come swallows nothing", () => {
+    const stop = listenForSwitcherKey(() => true);
+    const asked = press({ key: "k", ctrlKey: true });
+    const late = key({ key: "a", bubbles: true });
+    Object.defineProperty(late, "timeStamp", { value: asked.timeStamp + 3001 });
+    document.body.dispatchEvent(late);
+    expect(late.defaultPrevented).toBe(false);
+    stop();
+  });
+
+  it("leaves the keys of an input method and of shortcuts alone, and stops at Enter", () => {
+    const stop = listenForSwitcherKey(() => true);
+    press({ key: "k", ctrlKey: true });
+    expect(press({ key: "a", isComposing: true }).defaultPrevented).toBe(false);
+    expect(press({ key: "r", ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(press({ key: "ArrowDown" }).defaultPrevented).toBe(false);
+    type("ab");
+    press({ key: "Enter" });
+    expect(press({ key: "c" }).defaultPrevented).toBe(false);
+    expect(quickOpen.takeTyped()).toEqual({ text: "ab", enter: true });
+    stop();
+  });
+
+  it("is dropped with the request when Escape follows", () => {
+    const stop = listenForSwitcherKey(() => true);
+    press({ key: "k", ctrlKey: true });
+    type("ab");
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    expect(quickOpen.get().open).toBe(false);
+    press({ key: "k", ctrlKey: true });
+    expect(quickOpen.takeTyped()).toEqual({ text: "", enter: false });
+    stop();
+  });
+});

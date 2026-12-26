@@ -164,6 +164,20 @@ describe("Enter", () => {
     expect(opened).toEqual(["03 here"]);
   });
 
+  it("does not take an answer from titles that are not all read yet for the answer", () => {
+    const { model, say, answer, opened } = chosen();
+    say({ status: "loading" });
+    model.type("bud");
+    // The few titles that are there were searched, and the page is not among them.
+    answer("bud");
+    model.enter("here");
+    expect(model.view()).toMatchObject({ pending: true, note: "reading" });
+    // All titles are there. What was found among the few is forgotten, and the question asked anew.
+    say({ status: "ready", answer: null });
+    answer("bud", budget);
+    expect(opened).toEqual(["01 here"]);
+  });
+
   it("waits while the titles are still being read", () => {
     const { model, say, answer, opened } = chosen();
     say({ status: "loading" });

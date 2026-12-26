@@ -5,6 +5,8 @@ import { listenForSwitcherKey, quickOpen, type Opening } from "@/lib/quick-open"
 /** Opens the switcher, from a button anywhere. */
 export const openSwitcher = quickOpen.open;
 export const closeSwitcher = quickOpen.close;
+/** What was typed between the key and the box, for the box to begin with. */
+export const takeTypedEarly = quickOpen.takeTyped;
 
 /** Whether the switcher is asked for, and since when. */
 export function useSwitcherOpening(): Opening {

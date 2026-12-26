@@ -9,11 +9,30 @@ export interface Opening {
   since: string;
 }
 
+/** What was typed after the key, before a box was there to type into. */
+export interface TypedEarly {
+  text: string;
+  /** Enter followed the text. */
+  enter: boolean;
+}
+
+/** How long after the key what is typed is kept for the box. Its code is there well within. */
+const EARLY_MS = 3000;
+
 let state: Opening = { open: false, since: "" };
 const listeners = new Set<() => void>();
+const nothingTyped: TypedEarly = { text: "", enter: false };
+let early = nothingTyped;
+/** When the key asked for the switcher, on the clock of the events. Not a button: nobody types after that. */
+let pressedAt = -Infinity;
+/** A box has taken what was typed early, and every key since is its own. */
+let boxThere = false;
 
 function set(open: boolean): void {
   if (open === state.open) return;
+  early = nothingTyped;
+  boxThere = false;
+  pressedAt = -Infinity;
   state = { open, since: open ? new Date().toISOString() : state.since };
   for (const listener of listeners) listener();
 }
@@ -31,6 +50,16 @@ export const quickOpen = {
   },
   close: () => {
     set(false);
+  },
+  /**
+   * For the box of the switcher, once it is drawn: what was typed since the key, to begin with.
+   * From then on the keys are the box's own.
+   */
+  takeTyped: (): TypedEarly => {
+    const typed = early;
+    early = nothingTyped;
+    boxThere = true;
+    return typed;
   },
 };
 
@@ -51,6 +80,27 @@ function onKey(event: KeyboardEvent): void {
   // The browser has a use of its own for the key.
   event.preventDefault();
   set(!state.open);
+  if (state.open) pressedAt = event.timeStamp;
+}
+
+/**
+ * A key that follows the one that asked for the switcher, while no box is there to take it: on
+ * a first visit the switcher's code is still on its way. What it writes is kept for the box, and
+ * kept from whatever has the focus, which it was not meant for. Only for a moment: a switcher
+ * that does not come must not swallow what is typed.
+ */
+function onEarlyKey(event: KeyboardEvent): void {
+  if (!state.open || boxThere || event.timeStamp - pressedAt > EARLY_MS) return;
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+  const { text, enter } = early;
+  if (event.key === "Escape") set(false);
+  else if (enter) return;
+  else if (event.key === "Enter") early = { text, enter: true };
+  else if (event.key === "Backspace") early = { text: text.slice(0, -1), enter };
+  else if (event.key.length === 1) early = { text: text + event.key, enter };
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 /**
@@ -61,9 +111,15 @@ function onKey(event: KeyboardEvent): void {
  */
 export function listenForSwitcherKey(mayTake: () => boolean): () => void {
   takers.add(mayTake);
-  if (takers.size === 1) window.addEventListener("keydown", onKey);
+  if (takers.size === 1) {
+    window.addEventListener("keydown", onKey);
+    // Before anything else hears them: these keys are the switcher's already.
+    window.addEventListener("keydown", onEarlyKey, { capture: true });
+  }
   return () => {
     takers.delete(mayTake);
-    if (takers.size === 0) window.removeEventListener("keydown", onKey);
+    if (takers.size > 0) return;
+    window.removeEventListener("keydown", onKey);
+    window.removeEventListener("keydown", onEarlyKey, { capture: true });
   };
 }

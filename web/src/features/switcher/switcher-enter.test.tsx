@@ -1,8 +1,9 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { listenForSwitcherKey } from "@/lib/quick-open";
 import { aNode } from "@/test/pages";
-import { addressOf, engineering as engineeringSpace, mine, P, W } from "@/test/workspace";
+import { addressOf, engineering as engineeringSpace, mine, openApp, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
 import {
@@ -13,6 +14,7 @@ import {
   options,
   packing,
   pageOf,
+  pages,
   visit,
 } from "./screen-testing";
 import { fakeTitleIndex, slowTitleIndex } from "./testing";
@@ -165,5 +167,33 @@ describe("rows of a text that finds nothing", () => {
     await user.click(option);
     expect(opened).not.toHaveBeenCalled();
     expect(router.state.location.pathname).toBe("/w/family");
+  });
+});
+
+describe("what was typed before the switcher was there, as on a first visit", () => {
+  const press = (init: KeyboardEventInit) =>
+    fireEvent.keyDown(document.body, { bubbles: true, ...init });
+  /** The first code of the page hears the key and what follows. The switcher's is on its way. */
+  function typeEarly(text: string) {
+    const stop = listenForSwitcherKey(() => true);
+    press({ key: "k", ctrlKey: true });
+    for (const letter of text) press({ key: letter });
+    return stop;
+  }
+
+  it("is in the box when it comes", async () => {
+    const stop = typeEarly("pack");
+    await openApp({ pages });
+    expect(await screen.findByRole("combobox", { name: "Find a page" })).toHaveValue("pack");
+    expect(await screen.findByRole("option", { name: /Packing list/ })).toBeInTheDocument();
+    stop();
+  });
+
+  it("is opened by the Enter that followed it, once the titles are read", async () => {
+    const stop = typeEarly("pack");
+    press({ key: "Enter" });
+    const { router } = await openApp({ pages });
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
+    stop();
   });
 });

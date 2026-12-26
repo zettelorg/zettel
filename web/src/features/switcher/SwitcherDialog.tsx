@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 import { useWorkspace } from "@/app/session";
 import { copyPageLink, pagePath, pageRef } from "@/features/tree";
@@ -8,6 +8,7 @@ import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
 import type { Note, SwitcherModel, Target } from "./model";
+import { takeTypedEarly } from "./open-store";
 import { RowView } from "./row-view";
 import { described, groupsOf, type PageRow, type Row } from "./rows";
 
@@ -78,9 +79,17 @@ export function SwitcherDialog({ model, open, since, onClose }: SwitcherDialogPr
     }
   };
   // The model says which row Enter opens, and when: an Enter may wait for its answer.
-  useEffect(() => {
+  useLayoutEffect(() => {
     model.onChosen(choose);
   });
+  // What was typed before the box was there, as on a first visit, while this code was loading:
+  // it is in the box from the start, and an Enter after it waits for its answer like any other.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const { text, enter } = takeTypedEarly();
+    if (text !== "") model.type(text);
+    if (enter) model.enter("here");
+  }, [open, model]);
 
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key.toLowerCase() !== "l" || !(event.metaKey || event.ctrlKey)) return;

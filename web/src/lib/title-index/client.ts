@@ -133,6 +133,8 @@ export class TitleSearch<Id extends string> {
   load<Page>(pages: readonly Page[], read: (page: Page) => Titled<Id>): void {
     this.#loads += 1;
     this.#queued = [];
+    // What was found among the titles of before says nothing about these.
+    if (this.#state.answer !== null) this.#set({ answer: null });
     void this.#send(pages, read, this.#loads);
   }
 
