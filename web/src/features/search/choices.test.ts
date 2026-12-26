@@ -77,8 +77,12 @@ describe("whether the list for a kind is there", () => {
 describe("the page that a written title means", () => {
   it("is the one with that title, or the only one with it in its title", () => {
     const { page } = from().lookup;
-    expect(page("kitchen")).toEqual({ found: "one", named: { id: kitchen.id, name: "“Kitchen”" } });
-    expect(page("tiles")).toMatchObject({ found: "one", named: { id: tiles.id } });
+    expect(page("kitchen")).toEqual({
+      found: "one",
+      named: { id: kitchen.id, name: "“Kitchen”" },
+      whole: true,
+    });
+    expect(page("tiles")).toMatchObject({ found: "one", named: { id: tiles.id }, whole: false });
     expect(page("en")).toEqual({ found: "several" });
     expect(page("attic")).toEqual({ found: "none" });
     expect(page("")).toEqual({ found: "none" });

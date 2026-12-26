@@ -159,6 +159,33 @@ interface Begun {
   value: string;
 }
 
+/** What a filter spells with the plain words after it, one more piece at a time. */
+interface Spelled {
+  /** The value with the words so far, each run of white space as one space. */
+  typed: string;
+  /** How many pieces that is, the filter included. */
+  count: number;
+  /** Where the last of them ends in the text. */
+  end: number;
+  /** The last of them is a word, and no white space. */
+  word: boolean;
+}
+
+function spelled({ pieces, nth, at, value }: Begun): Spelled[] {
+  const runs: Spelled[] = [];
+  let end = at + (pieces[nth]?.length ?? 0);
+  let typed = value;
+  for (let next = nth + 1; next < pieces.length; next += 1) {
+    const piece = pieces[next] ?? "";
+    const word = piece.trim() !== "";
+    if (word && !isPlain(piece)) break;
+    end += piece.length;
+    typed += word ? piece : " ";
+    runs.push({ typed, count: next - nth + 1, end, word });
+  }
+  return runs;
+}
+
 /**
  * A name of several words, written without quotes: `tag:to do`. The words after the filter belong
  * to it while they go on spelling a name, and they leave the text with it.
@@ -170,23 +197,16 @@ interface Begun {
  * `null` when the filter is its first word alone. `count` says how many pieces it takes.
  */
 function further(begun: Begun, caret: number, lookup: Lookup): { is: Piece; count: number } | null {
-  const { pieces, nth, kind, value } = begun;
-  let end = begun.at + (pieces[nth]?.length ?? 0);
-  let typed = value;
-  const words: { name: string; count: number }[] = [];
-  for (let next = nth + 1; next < pieces.length; next += 1) {
-    const piece = pieces[next] ?? "";
-    const space = piece.trim() === "";
-    if (!space && !isPlain(piece)) break;
-    end += piece.length;
-    typed += space ? " " : piece;
-    const count = next - nth + 1;
-    const found = end === caret ? meant(kind, typed, lookup).found : "none";
-    if (found === "one" || found === "several") return { is: { is: "open", kind, typed }, count };
-    if (!space) words.push({ name: typed, count });
+  const { kind } = begun;
+  const runs = spelled(begun);
+  const here = runs.find(({ end }) => end === caret);
+  const found = here === undefined ? "none" : meant(kind, here.typed, lookup).found;
+  if (here !== undefined && (found === "one" || found === "several")) {
+    return { is: { is: "open", kind, typed: here.typed }, count: here.count };
   }
-  for (const { name, count } of words.slice(0, MOST_WORDS).reverse()) {
-    const { whole, chip } = meant(kind, name, lookup);
+  const words = runs.filter(({ word }) => word).slice(0, MOST_WORDS);
+  for (const { typed, count } of words.reverse()) {
+    const { whole, chip } = meant(kind, typed, lookup);
     if (whole && chip !== null) return { is: { is: "chip", chip, left: "" }, count };
   }
   return null;
