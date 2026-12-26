@@ -22,7 +22,9 @@ pub(crate) struct GuestInvitePath {
     invite_id: InviteId,
 }
 
-/// The invites to this page, newest first. Accepted ones stay in the list for 30 days.
+/// Lists the invites to a page, newest first.
+///
+/// Accepted ones stay in the list for 30 days.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",
@@ -41,7 +43,7 @@ pub(crate) struct GuestInvitePath {
         Refusals,
     )
 )]
-pub(crate) async fn guest_invites(
+pub(crate) async fn list_guest_invites(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<FullMemberSession>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
@@ -49,7 +51,7 @@ pub(crate) async fn guest_invites(
     Err(not_built())
 }
 
-/// Makes an invite: a link that lets one person open this page, as a guest of the workspace.
+/// Makes an invite: a link that lets one person open a page, as a guest of the workspace.
 ///
 /// It works for as long as the caller has full access to the page. `page_trashed`: the page is in
 /// the trash.
@@ -60,6 +62,7 @@ pub(crate) async fn guest_invites(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(
@@ -82,7 +85,7 @@ pub(crate) async fn create_guest_invite(
     Err(not_built())
 }
 
-/// Withdraws an invite. Its link stops working.
+/// Withdraws an invite to a page, so that its link stops working.
 ///
 /// `not_found` also for an invite to another page or to the whole workspace.
 #[utoipa::path(
@@ -92,6 +95,7 @@ pub(crate) async fn create_guest_invite(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(
@@ -115,7 +119,7 @@ pub(crate) async fn revoke_guest_invite(
     Err(not_built())
 }
 
-/// Makes a new link for an invite, because the old one cannot be shown again.
+/// Makes a new link for an invite to a page, because the old one cannot be shown again.
 ///
 /// The old link stops working, the end date stays, and the invite counts as the caller's from now
 /// on. `conflict`: it has been accepted or has expired. `not_found` also for an invite to another
@@ -127,6 +131,7 @@ pub(crate) async fn revoke_guest_invite(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(

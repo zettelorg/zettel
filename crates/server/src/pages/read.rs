@@ -36,7 +36,7 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     PageIds::try_from(ids.collect::<Result<Vec<_>, _>>()?).map_err(D::Error::custom)
 }
 
-/// The pages the caller can see, by id and 5,000 at a time, without those in the trash.
+/// Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.
 ///
 /// They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 #[utoipa::path(
@@ -53,7 +53,7 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
         Refusals,
     )
 )]
-pub(crate) async fn tree(
+pub(crate) async fn list_page_tree(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
     Query(After { after: _after }): Query<After>,
@@ -61,7 +61,7 @@ pub(crate) async fn tree(
     Err(not_built())
 }
 
-/// Up to 100 pages by their ids, as the tree shows them.
+/// Gets up to 100 pages by their ids, without their content.
 ///
 /// A page that is in the trash, that the caller cannot see or that does not exist is left out.
 #[utoipa::path(
@@ -82,7 +82,7 @@ pub(crate) async fn tree(
         Refusals,
     )
 )]
-pub(crate) async fn pages_by_id(
+pub(crate) async fn list_pages(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
     Query(Wanted { ids: _ids }): Query<Wanted>,
@@ -90,7 +90,7 @@ pub(crate) async fn pages_by_id(
     Err(not_built())
 }
 
-/// A page without its content, also when it is in the trash.
+/// Gets a page without its content, also when it is in the trash.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}",
@@ -109,7 +109,7 @@ pub(crate) async fn pages_by_id(
         Refusals,
     )
 )]
-pub(crate) async fn page(
+pub(crate) async fn get_page(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,

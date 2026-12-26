@@ -14,13 +14,6 @@ use super::world::{Credential, World};
 use super::{Case, Promise, Sweep};
 use crate::support::{Answer, App};
 
-const LEVELS: [AccessLevel; 4] = [
-    AccessLevel::View,
-    AccessLevel::Comment,
-    AccessLevel::Edit,
-    AccessLevel::Full,
-];
-
 /// Only for a route that is written, and says a level.
 pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
@@ -61,7 +54,10 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
             "a hidden id can be told from one that does not exist: {hidden:?}, {unknown:?}"
         );
     }
-    for level in LEVELS.into_iter().filter(|level| *level < needed) {
+    for level in AccessLevel::ALL {
+        if level >= needed {
+            break;
+        }
         set_level(sweep, caller, Some(level)).await?;
         let who = Credential::cookie(caller);
         let what = format!("with the level {level:?}");

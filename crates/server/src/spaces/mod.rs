@@ -10,7 +10,7 @@ use crate::AppState;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(manage::spaces, manage::create_space))
-        .routes(routes!(manage::edit_space, manage::delete_space))
-        .routes(routes!(access::space_access, access::set_space_access))
+        .routes(routes!(manage::list_spaces, manage::create_space))
+        .routes(routes!(manage::change_space, manage::delete_space))
+        .routes(routes!(access::get_space_access, access::set_space_access))
 }

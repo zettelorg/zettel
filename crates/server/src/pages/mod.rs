@@ -19,12 +19,16 @@ pub(crate) struct PagePath {
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(read::tree))
-        .routes(routes!(read::pages_by_id, change::create_page))
-        .routes(routes!(read::page, change::edit_page, trash::delete_page))
+        .routes(routes!(read::list_page_tree))
+        .routes(routes!(read::list_pages, change::create_page))
+        .routes(routes!(
+            read::get_page,
+            change::change_page,
+            trash::delete_page
+        ))
         .routes(routes!(change::move_page))
         .routes(routes!(change::duplicate_page))
         .routes(routes!(trash::trash_page))
         .routes(routes!(trash::restore_page))
-        .routes(routes!(trash::trash))
+        .routes(routes!(trash::list_trashed_pages))
 }

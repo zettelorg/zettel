@@ -18,7 +18,7 @@ pub(crate) struct SpacePath {
     pub(crate) space_id: SpaceId,
 }
 
-/// The spaces the caller can open, team spaces first, in their order.
+/// Lists the spaces the caller can open, team spaces first, in their order.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/spaces",
@@ -32,7 +32,7 @@ pub(crate) struct SpacePath {
         Refusals,
     )
 )]
-pub(crate) async fn spaces(
+pub(crate) async fn list_spaces(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
 ) -> Result<Json<Vec<Space>>, AppError> {
@@ -44,7 +44,11 @@ pub(crate) async fn spaces(
     post,
     path = "/api/workspaces/{workspace_id}/spaces",
     tag = "spaces",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("admin")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -73,6 +77,7 @@ pub(crate) async fn create_space(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("full")),
     ),
     params(
@@ -86,7 +91,7 @@ pub(crate) async fn create_space(
         (status = 409, response = ApiError),
     )
 )]
-pub(crate) async fn edit_space(
+pub(crate) async fn change_space(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<FullMember>,
     PathParams(SpacePath {
@@ -108,6 +113,7 @@ pub(crate) async fn edit_space(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
     params(

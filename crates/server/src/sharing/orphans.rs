@@ -18,7 +18,7 @@ pub(crate) struct OrphanPath {
     access_list_id: AccessListId,
 }
 
-/// The spaces and pages that nobody has full access to.
+/// Lists the spaces and pages that nobody has full access to.
 ///
 /// They have no title here, because an admin may not see what is in them.
 #[utoipa::path(
@@ -34,22 +34,26 @@ pub(crate) struct OrphanPath {
         Refusals,
     )
 )]
-pub(crate) async fn orphans(
+pub(crate) async fn list_orphans(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
 ) -> Result<Json<Vec<OrphanedAccess>>, AppError> {
     Err(not_built())
 }
 
-/// Gives the caller full access to content that nobody has full access to. It is written to the
-/// audit log, with the reason.
+/// Gives the caller full access to a space or a page that nobody has full access to.
 ///
-/// `not_found` also when someone has full access to it.
+/// It is written to the audit log, with the reason. `not_found` also when someone has full access
+/// to it.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover",
     tag = "sharing",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("workspace_admin")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("access_list_id" = AccessListId, Path),
@@ -60,7 +64,7 @@ pub(crate) async fn orphans(
         Refusals,
     )
 )]
-pub(crate) async fn take_over(
+pub(crate) async fn take_over_orphan(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<WorkspaceAdminSession>,
     PathParams(OrphanPath {

@@ -10,8 +10,8 @@ use crate::AppState;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(favorites::favorites))
+        .routes(routes!(favorites::list_favorites))
         .routes(routes!(favorites::set_favorite, favorites::remove_favorite))
-        .routes(routes!(visits::recent))
-        .routes(routes!(visits::record_visit))
+        .routes(routes!(visits::list_recent_pages))
+        .routes(routes!(visits::record_page_visit))
 }

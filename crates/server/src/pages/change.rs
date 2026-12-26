@@ -15,10 +15,10 @@ use crate::pages::PagePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
-/// Makes a page. It takes `edit` on the page or the space it goes in.
+/// Makes a page in a space or below another page.
 ///
-/// `page_trashed`: the parent is in the trash. `bad_request`: `before` or `after` names no page
-/// in that place that the caller can see.
+/// It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the
+/// trash. `bad_request`: `before` or `after` names no page in that place that the caller can see.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages",
@@ -26,6 +26,7 @@ use crate::{ApiError, AppState};
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("add")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -46,7 +47,7 @@ pub(crate) async fn create_page(
     Err(not_built())
 }
 
-/// Changes the title or the icon.
+/// Changes the title or the icon of a page.
 ///
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
@@ -56,6 +57,7 @@ pub(crate) async fn create_page(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -69,7 +71,7 @@ pub(crate) async fn create_page(
         (status = 409, response = ApiError),
     )
 )]
-pub(crate) async fn edit_page(
+pub(crate) async fn change_page(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
@@ -91,6 +93,7 @@ pub(crate) async fn edit_page(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -113,12 +116,12 @@ pub(crate) async fn move_page(
     Err(not_built())
 }
 
-/// Copies a page next to the original. It takes `edit` on the page or the space the original is
-/// in.
+/// Copies a page next to the original, with or without the pages below it.
 ///
-/// Nobody's access is copied: the copy inherits from its parent, and the copy of a restricted
-/// page belongs to the caller alone. `forbidden` also for a guest who copies a restricted page.
-/// `conflict`: more than 1,000 pages. `page_trashed`: the page is in the trash.
+/// It takes `edit` on the page or the space the original is in. Nobody's access is copied: the
+/// copy inherits from its parent, and the copy of a restricted page belongs to the caller alone.
+/// `forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.
+/// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
@@ -126,6 +129,7 @@ pub(crate) async fn move_page(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("add")),
         ("x-level" = json!("view")),
     ),
     params(

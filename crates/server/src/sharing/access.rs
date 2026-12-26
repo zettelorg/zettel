@@ -12,7 +12,7 @@ use crate::pages::PagePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
-/// Who has access to the page, and why.
+/// Tells who has access to a page, and why.
 ///
 /// A page or a space above it that the caller cannot open is not named.
 #[utoipa::path(
@@ -33,7 +33,7 @@ use crate::{ApiError, AppState};
         Refusals,
     )
 )]
-pub(crate) async fn page_access(
+pub(crate) async fn get_page_access(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<FullMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
@@ -41,9 +41,9 @@ pub(crate) async fn page_access(
     Err(not_built())
 }
 
-/// Shares a page with someone, changes their level, or stops sharing it with them. It counts for
-/// the pages below as well, but for those with a restricted list of their own.
+/// Shares a page with someone, changes their level, or stops sharing it with them.
 ///
+/// It counts for the pages below as well, but for those with a restricted list of their own.
 /// `inherited_access_is_wider`: they would keep more than this through the page or the space
 /// above; restrict the page instead. `last_full_access`: nobody would have full access.
 /// `conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.
@@ -55,6 +55,7 @@ pub(crate) async fn page_access(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(
@@ -88,6 +89,7 @@ pub(crate) async fn set_page_access(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(
@@ -110,8 +112,7 @@ pub(crate) async fn restrict_page(
     Err(not_built())
 }
 
-/// Removes the page's own access list, so that whoever can open what is above it can open the
-/// page.
+/// Removes a page's own access list, so that whoever can open what is above it can open the page.
 ///
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
@@ -121,6 +122,7 @@ pub(crate) async fn restrict_page(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(

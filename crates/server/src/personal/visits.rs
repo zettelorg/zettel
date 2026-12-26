@@ -13,12 +13,13 @@ use crate::http::PathParams;
 use crate::pages::PagePath;
 use crate::stub::not_built;
 
-/// Up to 200 pages, those the caller opened last, newest first. A page that they cannot see any more, or
-/// that is in the trash, is left out.
+/// Lists the pages the caller opened last, newest first, at most 200.
+///
+/// A page that they cannot see any more, or that is in the trash, is left out.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/recent",
-    tag = "personal",
+    tag = "pages",
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
@@ -32,7 +33,7 @@ use crate::stub::not_built;
         Refusals,
     )
 )]
-pub(crate) async fn recent(
+pub(crate) async fn list_recent_pages(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
 ) -> Result<Json<Vec<RecentPage>>, AppError> {
@@ -43,10 +44,11 @@ pub(crate) async fn recent(
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/visit",
-    tag = "personal",
+    tag = "pages",
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("view")),
     ),
     params(
@@ -58,7 +60,7 @@ pub(crate) async fn recent(
         Refusals,
     )
 )]
-pub(crate) async fn record_visit(
+pub(crate) async fn record_page_visit(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMemberSession>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,

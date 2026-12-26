@@ -9,6 +9,7 @@ mod leaks;
 mod me;
 mod meta;
 mod openapi;
+mod operations;
 mod pages;
 mod personal;
 mod refusals;

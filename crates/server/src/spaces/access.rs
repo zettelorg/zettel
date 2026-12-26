@@ -12,7 +12,8 @@ use crate::spaces::manage::SpacePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
-/// Who has access to the space, and with it to every page that has no access list of its own.
+/// Tells who has access to a space, and with it to every page in it that has no access list of
+/// its own.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}/access",
@@ -31,7 +32,7 @@ use crate::{ApiError, AppState};
         Refusals,
     )
 )]
-pub(crate) async fn space_access(
+pub(crate) async fn get_space_access(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<FullMember>,
     PathParams(SpacePath {
@@ -52,6 +53,7 @@ pub(crate) async fn space_access(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
     params(

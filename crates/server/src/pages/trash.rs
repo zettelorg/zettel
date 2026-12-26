@@ -13,7 +13,7 @@ use crate::pages::PagePath;
 use crate::stub::not_built;
 use crate::{ApiError, AppState};
 
-/// What the caller can see of the trash, newest first, at most 500 pages.
+/// Lists what the caller can see of the trash, newest first, at most 500 pages.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/trash",
@@ -31,7 +31,7 @@ use crate::{ApiError, AppState};
         Refusals,
     )
 )]
-pub(crate) async fn trash(
+pub(crate) async fn list_trashed_pages(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
 ) -> Result<Json<Vec<TrashedPage>>, AppError> {
@@ -48,6 +48,7 @@ pub(crate) async fn trash(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -80,6 +81,7 @@ pub(crate) async fn trash_page(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -113,6 +115,7 @@ pub(crate) async fn restore_page(
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("write")),
+        ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
     params(

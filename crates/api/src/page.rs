@@ -46,11 +46,11 @@ pub enum PageEdit {
     ClearIcon,
 }
 
-/// Whether the caller agrees that a move changes who can see the page.
+/// Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with
+/// `access_would_change`; `accept` makes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AccessChangeConsent {
-    /// Refuse the move with `access_would_change` if it does.
     Ask,
     Accept,
 }
@@ -62,12 +62,12 @@ pub struct MovePage {
     pub access_change: AccessChangeConsent,
 }
 
-/// What happens to the pages below one that is duplicated.
+/// What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,
+/// but for those with a restricted access list of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SubpageCopy {
     None,
-    /// Copies them too, but for those with a restricted access list of their own.
     All,
 }
 
@@ -83,15 +83,14 @@ pub struct DuplicatedPage {
     pub skipped_restricted: u32,
 }
 
-/// What it takes to get a page out of the trash.
+/// What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the
+/// page above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not
+/// change the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RestorePlace {
-    /// It can go back to where it was.
     Original,
-    /// The page above it is in the trash or gone, so it needs a new place.
     Choose,
-    /// The reader may not change the page.
     NotAllowed,
 }
 

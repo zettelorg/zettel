@@ -13,12 +13,13 @@ use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
 use crate::stub::not_built;
 
-/// The caller's favourites in their order. A page that they cannot see any more, or that is in
-/// the trash, is left out.
+/// Lists the caller's favourites in their order.
+///
+/// A page that they cannot see any more, or that is in the trash, is left out.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/favorites",
-    tag = "personal",
+    tag = "favorites",
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
@@ -32,7 +33,7 @@ use crate::stub::not_built;
         Refusals,
     )
 )]
-pub(crate) async fn favorites(
+pub(crate) async fn list_favorites(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
 ) -> Result<Json<Vec<Favorite>>, AppError> {
@@ -45,10 +46,11 @@ pub(crate) async fn favorites(
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/favorite",
-    tag = "personal",
+    tag = "favorites",
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("view")),
     ),
     params(
@@ -70,14 +72,17 @@ pub(crate) async fn set_favorite(
     Err(not_built())
 }
 
-/// Takes a page out of the caller's favourites. Also succeeds when it is not in them.
+/// Takes a page out of the caller's favourites.
+///
+/// Also succeeds when it is not in them.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/favorite",
-    tag = "personal",
+    tag = "favorites",
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("view")),
     ),
     params(

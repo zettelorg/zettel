@@ -13,7 +13,7 @@ use crate::error::Refusals;
 use crate::stub::not_built;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(events))
+    OpenApiRouter::new().routes(routes!(watch_events))
 }
 
 /// Opens a WebSocket on which the server says what changed in the workspace, so far as the caller
@@ -32,10 +32,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         ("workspace_id" = WorkspaceId, Path),
     ),
     responses(
+        (status = 101, description = "The socket"),
         Refusals,
     )
 )]
-pub(crate) async fn events(
+pub(crate) async fn watch_events(
     State(_state): State<AppState>,
     Scoped(_scope, _): Scoped<AnyMember>,
 ) -> Result<Response, AppError> {
