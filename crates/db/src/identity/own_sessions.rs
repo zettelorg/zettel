@@ -1,11 +1,17 @@
-//! Where an account is signed in.
+//! What people do about their own account: where it is signed in, and its password.
 
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, SessionDevice, SessionId, SessionInfo};
 
-use crate::write::WriteTx;
-use crate::{AccountSignal, Db, DbError, Refusal, SessionPrincipal};
+use super::resets::set_password;
+use super::sessions::lock_if_unchanged;
+use crate::sso::accounts::forget_attempts;
+use crate::write::{WriteTx, retry};
+use crate::{
+    AccountSignal, Db, DbError, PasswordHash, Refusal, SessionPrincipal, VerifiedPassword,
+};
 
 const NO_SESSION: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such session");
 
@@ -64,14 +70,15 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `not_found` if there is no such session, or it is somebody else's. Otherwise fails if a query
-    /// fails.
+    /// `not_found` if there is no such session, or it is somebody else's, and
+    /// [`Refusal::SIGN_IN_FIRST`] if this one has ended meanwhile. Otherwise fails if a query fails.
     pub async fn end_own_session(
         &self,
         principal: &SessionPrincipal,
         id: SessionId,
     ) -> Result<(), DbError> {
         let mut tx = self.write().await?;
+        lock_own_account(tx.conn(), principal).await?;
         let ended = sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
             .bind(id.0)
             .bind(principal.user_id().0)
@@ -88,11 +95,92 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if a query fails.
+    /// [`Refusal::SIGN_IN_FIRST`] if this session has ended meanwhile. Otherwise fails if a query
+    /// fails.
     pub async fn end_other_sessions(&self, principal: &SessionPrincipal) -> Result<(), DbError> {
+        retry(|| self.end_other_sessions_once(principal)).await
+    }
+
+    async fn end_other_sessions_once(&self, principal: &SessionPrincipal) -> Result<(), DbError> {
         let mut tx = self.write().await?;
+        lock_own_account(tx.conn(), principal).await?;
         end_all_but(&mut tx, principal).await?;
         tx.commit().await
+    }
+
+    /// Sets a new password for somebody who has just typed the old one. Whoever else got in with the
+    /// old one is out: the other sessions end, and an open reset link and attempts to connect the
+    /// account to a provider are deleted.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_credentials` if the account has another password by now, and
+    /// [`Refusal::SIGN_IN_FIRST`] if it is disabled or this session has ended. Otherwise fails if a
+    /// query fails.
+    pub async fn change_password(
+        &self,
+        principal: &SessionPrincipal,
+        password: &VerifiedPassword,
+        new: &PasswordHash,
+    ) -> Result<(), DbError> {
+        retry(|| self.change_password_once(principal, password, new)).await
+    }
+
+    async fn change_password_once(
+        &self,
+        principal: &SessionPrincipal,
+        password: &VerifiedPassword,
+        new: &PasswordHash,
+    ) -> Result<(), DbError> {
+        let user = principal.user_id();
+        let mut tx = self.write().await?;
+        lock_own_account(tx.conn(), principal).await?;
+        if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
+            return Err(Refusal::WRONG_CURRENT_PASSWORD.into());
+        }
+        set_password(tx.conn(), user, new).await?;
+        end_all_but(&mut tx, principal).await?;
+        sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
+            .bind(user.0)
+            .execute(tx.conn())
+            .await?;
+        forget_attempts(tx.conn(), user).await?;
+        tx.commit().await
+    }
+}
+
+impl Refusal {
+    /// For somebody who is signed in and mistypes their password.
+    pub const WRONG_CURRENT_PASSWORD: Self = Self::new(
+        ApiErrorCode::InvalidCredentials,
+        "the current password is wrong",
+    );
+}
+
+/// Locks the account, and refuses a session that has ended since the request began. Every change of
+/// one's own account begins with this: a body may take a while to arrive, and whoever was signed out
+/// meanwhile must not change anything any more, least of all sign the others out.
+pub(super) async fn lock_own_account(
+    conn: &mut PgConnection,
+    principal: &SessionPrincipal,
+) -> Result<(), DbError> {
+    // Of its own, so that the next statement sees what was committed while this one waited.
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(principal.user_id().0)
+        .execute(&mut *conn)
+        .await?;
+    let is_signed_in: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+                         WHERE s.id = $1 AND u.id = $2 AND u.disabled_at IS NULL)",
+    )
+    .bind(principal.session_id().0)
+    .bind(principal.user_id().0)
+    .fetch_one(conn)
+    .await?;
+    if is_signed_in {
+        Ok(())
+    } else {
+        Err(Refusal::SIGN_IN_FIRST.into())
     }
 }
 

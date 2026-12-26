@@ -6,6 +6,7 @@ use zettel_api::{
     DisplayName, EmailAddress, InstanceRole, Me, UserId, WorkspaceId, WorkspaceSummary,
 };
 
+use super::own_sessions::lock_own_account;
 use crate::codec::decode;
 use crate::{Db, DbError, PasswordHash, Refusal, SessionPrincipal};
 
@@ -87,17 +88,36 @@ impl Db {
             .transpose()
     }
 
+    /// The hash to check somebody's current password against. `None` if the account has none.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn own_password_hash(
+        &self,
+        principal: &SessionPrincipal,
+    ) -> Result<Option<PasswordHash>, DbError> {
+        let hash: Option<Option<String>> =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+                .bind(principal.user_id().0)
+                .fetch_optional(&self.pool)
+                .await?;
+        hash.flatten().map(decode).transpose()
+    }
+
     /// Changes the name that other people see.
     ///
     /// # Errors
     ///
-    /// Fails if a query fails.
+    /// [`Refusal::SIGN_IN_FIRST`] if the session has ended meanwhile. Otherwise fails if a query
+    /// fails.
     pub async fn update_profile(
         &self,
         principal: &SessionPrincipal,
         name: &DisplayName,
     ) -> Result<Me, DbError> {
         let mut tx = self.write().await?;
+        lock_own_account(tx.conn(), principal).await?;
         sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
             .bind(principal.user_id().0)
             .bind(name.as_str())

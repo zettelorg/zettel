@@ -11,6 +11,7 @@ use zettel_db::{AccountSignal, Committed, Db, DbError, InstanceAdmin};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
+use super::own_reset;
 use crate::support::{handle, refused_as, session};
 
 const GROUP: Option<&str> = Some("admins");
@@ -394,4 +395,27 @@ async fn removing_an_admin_ends_the_sessions_that_their_password_no_longer_opens
         people.db.close().await?;
     }
     Ok(())
+}
+
+/// Otherwise an intruder with the admin's session acts once more after they are locked out.
+#[tokio::test]
+async fn an_admin_whose_own_password_is_being_reset_changes_nothing() -> Result<()> {
+    let people = People::new().await?;
+    let db = handle(&people.db);
+    let intruder = admin(&db, &people.root).await?;
+    let resetting = own_reset(&people.db, &people.root).await?;
+    let mut changing = JoinSet::new();
+    let (other, user) = (db.clone(), people.root.id);
+    changing.spawn(async move {
+        let what = UserChange::RemoveAdmin;
+        let done = other.change_user(&intruder, user, what, PasswordSignIn::Everyone);
+        done.await.map(drop)
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(changing.try_join_next().is_none(), "it did not wait");
+    resetting.commit().await?;
+    let refused = changing.join_next().await.context("no task")??;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
+    assert_eq!(people.log().await?, [""; 0]);
+    people.db.close().await
 }
