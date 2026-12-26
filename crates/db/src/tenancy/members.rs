@@ -131,6 +131,7 @@ impl Db {
         to: WorkspaceRole,
     ) -> Result<Member, DbError> {
         let mut tx = self.write_in(scope).await?;
+        // Before looking, so that nobody below admin learns who is a member.
         tx.require(WorkspaceRole::Admin)?;
         let workspace = scope.workspace_id();
         let (member, others) = target(tx.conn(), workspace, user).await?;
