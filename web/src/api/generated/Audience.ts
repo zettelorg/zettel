@@ -11,7 +11,7 @@ export type Audience = {
  */
 space: SpaceName | null, 
 /**
- * Everybody who can read it and whose account is enabled, the caller included.
+ * Everybody who can read it, the caller included. Also somebody whose account is disabled now.
  */
 readers: number, 
 /**

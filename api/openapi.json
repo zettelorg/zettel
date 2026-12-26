@@ -501,7 +501,7 @@
             "type": "integer"
           },
           "readers": {
-            "description": "Everybody who can read it and whose account is enabled, the caller included.",
+            "description": "Everybody who can read it, the caller included. Also somebody whose account is disabled now.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
