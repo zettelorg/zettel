@@ -17,6 +17,8 @@ export interface Sighting {
   isCode: boolean;
   /** Whether it is the description of an image, and not text. */
   isAlt: boolean;
+  /** Whether it is a page link, which stands beside the text and not in it. */
+  isLink: boolean;
 }
 
 /** What a page shows, by character. A page link and a description count as their characters. */
@@ -42,10 +44,14 @@ export function readView(doc: Node): View {
       if (id !== null) block = originalId(id);
     }
     const { text, isAlt } = contentOf(node);
+    const isLink = node.type.name === "pageLink";
     const isItalic = node.marks.some((mark) => mark.type.name === "italic");
     for (const [char] of text.matchAll(TRACKED)) {
       at += 1;
-      view.set(char, [...(view.get(char) ?? []), { block, holder, at, isItalic, isCode, isAlt }]);
+      view.set(char, [
+        ...(view.get(char) ?? []),
+        { block, holder, at, isItalic, isCode, isAlt, isLink },
+      ]);
     }
   });
   return view;

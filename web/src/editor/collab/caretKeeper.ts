@@ -58,13 +58,19 @@ function neighbours({ before, after }: Context): [string | undefined, string | u
   return [left, isWhole(after[0]) ? after[0] : after.slice(0, 2).join("")];
 }
 
-/** Whether the end is in the same text as before, next to a character it was next to. */
+/**
+ * Whether the end is in the same text as before, next to a character it was next to. A space or a line
+ * break alone tells nothing, as there are many.
+ */
 function isInPlace(end: End, now: End | null): boolean {
   if (now?.holder.element !== end.holder.element) return false;
   const [left, right] = neighbours(end.context);
   const [nowLeft, nowRight] = neighbours(now.context);
   if (left === undefined && right === undefined) return now.context.offset === 0;
-  return (left !== undefined && left === nowLeft) || (right !== undefined && right === nowRight);
+  if (left === nowLeft && right === nowRight) return true;
+  const tells = (unit: string | undefined, now: string | undefined) =>
+    unit !== undefined && unit === now && !/^\s$/.test(unit);
+  return tells(left, nowLeft) || tells(right, nowRight);
 }
 
 /** So much more has to agree in a block that has nothing to do with the end. */

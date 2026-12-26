@@ -66,7 +66,6 @@ export class Oracle {
   /** How many copies of a character anybody ever saw, and how many were deleted on purpose. */
   private readonly copies = new Map<string, { seen: number; deleted: number }>();
   private readonly deletedBy = new Map<number, Set<string>>();
-  private readonly pageLinks = new Set<string>();
   private readonly typedIn = new Map<string, string>();
   private readonly history = new History();
   private readonly order = new Order();
@@ -131,8 +130,6 @@ export class Oracle {
     this.order.learn(after);
     this.order.forgive(after);
     this.learn(before, after);
-    if (name === "link")
-      for (const char of after.keys()) if (!before.has(char)) this.pageLinks.add(char);
     this.forgetTorn(before, after, name);
     this.forgetMarks(after);
     return [...before].flatMap(([char, { length: seen }]) =>
@@ -209,13 +206,14 @@ export class Oracle {
   /**
    * Splitting a block, or putting a page link into it, writes what is behind that place again. So does
    * an undo with what it restores. What somebody else types there meanwhile stays where the old text
-   * was. The page link itself stands beside the text, so what somebody else types at the end of that
-   * comes in between. And two people may each put back their own text at the same place.
+   * was. The page link itself stands beside the text and not in it, so its place is among other
+   * links and whole texts. And two people may each put back their own text at the same place.
    */
   private scrambled(view: View): string[] {
     const wasRewritten = (char: string) =>
-      this.pageLinks.has(char) || REWRITING.some((name) => this.history.wasCopiedBy(char, name));
+      REWRITING.some((name) => this.history.wasCopiedBy(char, name));
     return this.order.scrambled(view).flatMap(([first, second]) => {
+      if ([first, second].some((char) => onlyPlace(view, char)?.isLink)) return [];
       // It came back in somebody else's copy. Its neighbours knew it as gone.
       if (this.deleted.has(first) || this.deleted.has(second)) return [];
       const authors = [this.author.get(first), this.author.get(second)];

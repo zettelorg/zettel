@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { duplicateBlocks } from "../flat/moving";
 import { turnInto } from "../flat/turnInto";
-import { type ClientOptions, run } from "../fuzz/client";
+import { type ClientOptions, pasteText, run } from "../fuzz/client";
 import { LoopError } from "../fuzz/limits";
 import { closeClientsAfterEach, openBlocks, outline } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
@@ -28,6 +28,22 @@ it("names new blocks and copies, and leaves the others alone", () => {
   expect(ids).toHaveLength(4);
   expect(new Set(ids).size).toBe(4);
   expect(ids).toEqual(expect.arrayContaining(["x", "y"]));
+});
+
+it("names many new blocks in one step, and leaves the caret where it is", () => {
+  const client = openBlocks([block("x", "one")]);
+  const { editor } = client;
+  let steps = 0;
+  editor.on("transaction", ({ transaction, appendedTransactions }) => {
+    for (const one of [transaction, ...appendedTransactions]) steps += one.steps.length;
+  });
+  pasteText(client, Array.from({ length: 200 }, (_, index) => `line ${index}`).join("\n\n"));
+  const ids = idsOf(client);
+  expect(ids.length).toBeGreaterThanOrEqual(200);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(steps).toBeLessThan(5);
+  editor.view.dispatch(editor.state.tr.insertText("!"));
+  expect(outline(client)).toMatch(/line 199!/);
 });
 
 describe("a change to a fully selected page of empty blocks", () => {
