@@ -79,6 +79,14 @@ seconds. For longer, with up to 40 such accounts, and a server that the system k
 ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 ```
 
+## A backup
+
+`scripts/ci/restore-drill.sh` (`mise run test:restore`) does what [install.md](install.md) and [backup.md](backup.md) tell people to
+do, with `compose.yaml` and the container image. Somebody types in a browser (`web/e2e/drill/`) while `pg_dump` runs, and
+goes on after it. Then the backup is tried out, damaged on purpose, and put in the place of the database, and the browser has to
+offer what the backup does not have. It takes half a minute once the images are there. **Whoever changes a command in those two
+files changes it in the script as well.**
+
 ## Upgrades
 
 `crates/e2e/shipped/` has the checksum of every migration that has shipped, and the data of a small server for the

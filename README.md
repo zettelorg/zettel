@@ -1,6 +1,33 @@
 # Zettel
 
-A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
+Notes for you, your family or a small team, on a machine of your own. Several people can write on one page at the
+same time, and you decide for every page who may see it.
+
+## Run it
+
+You need a machine with Docker. In the folder of this repository:
+
+```sh
+cat > .env <<END
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+ZETTEL_PUBLIC_URL=http://localhost:8080
+END
+docker compose up --detach --wait
+docker compose logs zettel | grep "Set up Zettel" | tail -n 1
+```
+
+The last command prints a link. Open it on the same machine, and make the first account.
+
+- [docs/install.md](docs/install.md): let others in, with HTTPS or in the home network; update, and go back.
+- [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
+- [docs/limits.md](docs/limits.md): the largest file, and the room for files.
+- [Configuration](#configuration): every setting.
+
+**Everything below is for people who work on Zettel.**
+
+## What is in here
+
+A Rust HTTP API with a TypeScript web UI:
 
 - **API**: [axum](https://github.com/tokio-rs/axum) with OpenAPI via utoipa, and Swagger UI at
   `/api/docs`.
@@ -76,8 +103,8 @@ counts as unset.
 
 **Memory.** Open pages take up to half of the memory that the server may use, and it stays below the rest. It finds
 out by itself what the limit of its container is, or else what the machine has. Set `ZETTEL_MEMORY` if other programs
-need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2`, as
-the image does. 1 GiB is enough for a small team. When there is no room for
+need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2` and
+`MALLOC_MMAP_THRESHOLD_=131072`, as the image does: otherwise the server keeps memory that it does not use. 1 GiB is enough for a small team. When there is no room for
 another page, those that nobody has open any more are closed first.
 
 The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
@@ -112,6 +139,10 @@ If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and r
 `zettel sso-move-issuer <old> <new>` before the next start: it keeps everybody connected.
 
 ## Command line
+
+The server's own program has a few commands for whoever runs it. `zettel verify` opens every page and reads every file, and
+says what is damaged: [docs/backup.md](docs/backup.md#what-zettel-verify-does). `zettel reset-link <email>` prints a link to
+choose a new password with, for an admin who is locked out.
 
 `ztl` has a command for every route of the API, for people, scripts and AI clients: [docs/ztl.md](docs/ztl.md).
 

@@ -53,7 +53,7 @@ Pages: 1,204. All of them open.
 Files: 86, 412.0 MiB. All of them are whole.
 ```
 
-Compare the numbers with what you expect. Then remove the second database:
+Compare the numbers with what you expect. The same file on several pages counts once. Then remove the second database:
 
 ```sh
 docker compose exec db dropdb --username zettel zettel_check
@@ -79,10 +79,22 @@ docker compose run --rm zettel verify
 It says how far it is every few seconds. 100,000 pages took it less than a minute, with 100 MB of memory. With `--workspace family` at the end it
 looks only at the workspace with the address `family`.
 
-To see a page that it names, open any page of the same workspace and put the id in the place of the last 32 characters of the address, without the hyphens.
-Zettel shows there what can still be read of it, and lets you go on from that.
+To see a page that it names, open any page of the same workspace. Take the last 32 characters of the address away, and put the id
+there, without its hyphens. If Zettel cannot show the page either, get its text [out of a backup](#look-into-a-backup).
 
 It does not look at the older versions of pages, and it cannot know about a page that is missing from the backup altogether.
+
+## Look into a backup
+
+This is for a page that somebody has deleted, or that is damaged. It starts a second Zettel on a backup, next to the running one. First put
+the backup into the database `zettel_check`, with the first two commands of [Test a backup](#test-a-backup). Then:
+
+```sh
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://localhost:8081 zettel
+```
+
+Open `http://localhost:8081` on the same machine, sign in as always, and copy what you need. `Ctrl+C` ends it. Nothing that you do there
+changes the real one. At the end remove the second database.
 
 ## Put a backup back
 
@@ -151,7 +163,7 @@ docker compose up --detach --wait --build
 docker compose run --rm zettel verify
 ```
 
-The files of the old version stay in the volume, in a folder of their own. With the old `compose.yaml` you are back where you were.
+The new version has a volume of its own, and the one of the old version stays. With the old `compose.yaml` you are back where you were.
 
 If you forget the first step, Zettel comes up empty and asks to be set up. Nothing is lost: go back to the old `compose.yaml`, and begin with
 step 1.

@@ -38,7 +38,8 @@ change it in the file later, Zettel cannot get in any more.
 docker compose up --detach --wait
 ```
 
-The first time this also makes the program from the source code, which takes a while. The command ends when Zettel is ready.
+The first time this also makes the program from the source code, which takes several
+minutes. The command ends when Zettel is ready.
 
 **3. Get the setup link:**
 
@@ -46,7 +47,7 @@ The first time this also makes the program from the source code, which takes a w
 docker compose logs zettel | grep "Set up Zettel" | tail -n 1
 ```
 
-It prints a line such as `Set up Zettel: http://localhost:8080/setup#93d1a6…`. Open that address. Whoever opens it first makes the
+It prints a line that ends with an address such as `http://localhost:8080/setup#93d1a6…`. Open that address. Whoever opens it first makes the
 first account and the first workspace, and is the admin of the server. After that the link is of no use, and there is no new
 one. Until then every start prints a new link, and only the last one works.
 
@@ -57,8 +58,8 @@ You invite everybody else from inside Zettel, under **Settings → Members**.
 Out of the box only the machine itself can. There are two ways to let others in.
 
 `ZETTEL_PUBLIC_URL` always has to be exactly what people have in the address bar: `http` or `https`, the name, and the port if there
-is one. If somebody comes by another address, such as the IP address instead of the name, Zettel shows its pages but refuses
-to sign them in.
+is one. Whoever comes by another address, such as the IP address instead of the name, gets links that lead to the wrong place, and
+without HTTPS cannot sign in.
 
 ### With HTTPS (recommended)
 
@@ -174,7 +175,7 @@ docker compose ps        # is it running, and is it healthy?
 docker compose logs --since 1h zettel
 ```
 
-After the machine starts, Zettel comes back by itself, unless you have stopped it. People can leave their pages open meanwhile: the
+When Docker starts together with the machine, so does Zettel, unless you have stopped it. People can leave their pages open meanwhile: the
 browser keeps what they type and sends it when the server is back.
 
 `docker compose down` takes the containers away and keeps your notes. **`docker compose down --volumes` deletes all notes and

@@ -17,6 +17,8 @@ services:
   zettel:
     image: ${ZETTEL_IMAGE:-zettel:local}
     build: .
+    # It is made here. For an image from a registry, take this line out.
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       db:
@@ -60,8 +62,9 @@ services:
       POSTGRES_DB: zettel
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?put POSTGRES_PASSWORD into the file .env (docs/install.md)}
     volumes:
-      # Everything is in here: accounts, pages and files.
-      - db:/var/lib/postgresql
+      # Everything is in here: accounts, pages and files. Another major version of Postgres cannot read it, so it
+      # gets a volume of its own, and this one stays (docs/backup.md).
+      - postgres-18:/var/lib/postgresql
     healthcheck:
       # By way of the network: while the database is made for the first time, only the socket answers.
       test:
@@ -82,4 +85,4 @@ services:
     logging: *logging
 
 volumes:
-  db:
+  postgres-18:
