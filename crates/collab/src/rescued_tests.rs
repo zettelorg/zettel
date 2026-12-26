@@ -134,6 +134,15 @@ fn as_much_as_was_named_and_is_not_known_may_be_in_between() {
     );
 }
 
+/// A letter that nobody knows is in a text that is in another. That one has too much in between until
+/// the inner one is found.
+#[test]
+fn a_text_with_a_stranger_in_it_can_be_in_another() {
+    let texts = [unseen(&[(1, "abcd")]), unseen(&[(10, "xy")])];
+    let claims = [(1, 4), (10, 2), (30, 2)];
+    assert_eq!(left(&texts, &claims, &[(50, "abx-ycd")]), ["", ""]);
+}
+
 /// Two words of the same length, and one between them that is not known any more.
 #[test]
 fn what_stands_together_is_found_before_letters_are_passed_over() {
