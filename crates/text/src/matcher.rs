@@ -145,18 +145,10 @@ impl<'q> Matcher<'q> {
                     self.find_word(&self.parts, part, &token.range, hits);
                 }
             }
-            TokenKind::Pair(first) => {
+            TokenKind::Pair(_) => {
                 hits.extend(self.words.equal_to(&token.text, &token.range));
-                let only_first = token.range.start..first.end;
-                hits.extend(self.words.prefixes_of(&token.text).map(|(prefix, target)| {
-                    let is_one_character = prefix.len() <= first.folded_len;
-                    let range = if is_one_character {
-                        &only_first
-                    } else {
-                        &token.range
-                    };
-                    (target, range.clone())
-                }));
+                let prefixes = self.words.prefixes_of(&token.text);
+                hits.extend(prefixes.map(|(prefix, target)| (target, token.range_of(prefix))));
             }
             TokenKind::Last => hits.extend(self.words.matching(&token.text, &token.range)),
         }

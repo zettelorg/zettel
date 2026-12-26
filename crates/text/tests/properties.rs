@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use support::{Query, Vector, block, confirms, relaxedly, search, strictly};
 use zettel_text::{
     Block, BlockKind, Emphasis, LastWord, LimitedPages, SearchIn, Segment, SnippetWidth,
-    build_snippet, index_page, title_key,
+    build_snippet, index_page, page_tokens, title_key,
 };
 
 /// Few words, so that sequences of them come up by chance.
@@ -137,6 +137,20 @@ proptest! {
                 Query::parse(&titles.as_str().replace(":*A", ":*").replace(":A", ""));
             }
         }
+    }
+
+    #[test]
+    fn page_tokens_are_what_the_index_holds(title in any_text(), text in any_text()) {
+        let page = index_page(&title, [block(&text)]);
+        let vector = Vector::parse(page.tsvector.as_str());
+        let mut indexed: Vec<_> = vector.0.iter()
+            .flat_map(|(lexeme, positions)| positions.iter().map(|at| (lexeme.clone(), u32::from(*at))))
+            .collect();
+        let tokens = page_tokens(&title, [], [block(&text)]);
+        let mut listed: Vec<_> = tokens.into_iter().map(|token| (token.lexeme, token.position)).collect();
+        indexed.sort();
+        listed.sort();
+        prop_assert_eq!(indexed, listed);
     }
 
     #[test]

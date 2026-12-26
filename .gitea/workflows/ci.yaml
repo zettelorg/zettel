@@ -188,8 +188,9 @@ jobs:
       - if: always()
         run: mise run ci:cache:stats
 
-  # It compiles the title search to WebAssembly (`build:find`, which the gates here depend on). Without
-  # sccache: that needs the bucket credentials in the whole job, and code from npm runs in this one.
+  # It compiles the title search to WebAssembly (`build:find`, which the gates here depend on). Code from
+  # npm runs in this job, so it goes without `ci:cargo-mirror`, which leaves the mirror's token in
+  # CARGO_HOME, and without sccache, which needs the bucket credentials in every step.
   web:
     name: Web UI
     runs-on: duck-runner-big
@@ -206,11 +207,6 @@ jobs:
           install: false
           cache: false
           github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
-      - run: mise run ci:cargo-mirror
-        env:
-          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
-          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
       - run: mise run ci:tools
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
