@@ -8,9 +8,7 @@ import { fileIdOf } from "../files/kinds";
 import { type LazyFiles, sharedFiles } from "../files/lazy";
 import type { PageRecord } from "../files/record";
 import type { FileStore } from "../files/store";
-import { wantWhenIdle } from "../lazy";
-import { dropLater, pasteEarly, pasteLater, plainOf } from "./late";
-import { type LazyCleaning, sharedCleaning } from "./lazy";
+import { cleanHtml } from "./clean";
 import { pasteAddress } from "./link";
 
 /** The attribute that says on a copied block with a file which page the file is from. */
@@ -62,23 +60,20 @@ export interface PasteOptions {
   files: FileStore | null;
   /** What copies them, once it is fetched. Without one, what every page fetches. */
   lazy: LazyFiles | null;
-  /** What reads the HTML of other programs, once it is fetched. Without one, what every page fetches. */
-  cleaning: LazyCleaning | null;
 }
 
 /** By this name the plugin is found, to give an open editor another one. */
 const key = new PluginKey("pasteCleaning");
 
 /**
- * The plugin of `PasteCleaning`, for an editor that is open already. What cleans pasted HTML is
- * fetched when the browser has nothing else to do. A paste before it has come is kept and made
- * when it is here, so no HTML of another program is ever read without it.
+ * The plugin of `PasteCleaning`, for an editor that is open already. A paste is made at once, where
+ * the selection is when the key is pressed: what reads it is part of the editor itself and is never
+ * waited for.
  */
 export function pastePlugin(
   editor: Editor,
   files: FileStore | null,
   lazy: LazyFiles = sharedFiles,
-  cleaning: LazyCleaning = sharedCleaning,
 ): Plugin {
   // The HTML of a paste or a drop, for the blocks that are made of it a moment later. Only pasted
   // HTML makes blocks with files, and each such paste reads its own: what an earlier one left
@@ -89,36 +84,24 @@ export function pastePlugin(
     pasted = "";
     return html;
   };
+  const forget = (): boolean => {
+    pasted = "";
+    return false;
+  };
   return new Plugin({
     key,
-    view: () => ({ destroy: wantWhenIdle(cleaning) }),
     props: {
-      handleDOMEvents: {
-        paste: (view, event) => {
-          pasted = "";
-          return pasteEarly(cleaning, view, event);
-        },
-        drop: () => {
-          pasted = "";
-          return false;
-        },
-      },
+      handleDOMEvents: { paste: forget, drop: forget },
       transformPastedText: (text) => {
         pasted = "";
         return text;
       },
       transformPastedHTML: (html) => {
         pasted = html;
-        // Without the cleaning nothing is made of it: it is kept below, for when that has come.
-        return cleaning.here()?.cleanHtml(html) ?? "";
+        return cleanHtml(html);
       },
-      handlePaste: (view, event, slice) => {
+      handlePaste: (_view, _event, slice) => {
         const html = taken();
-        // HTML that came with files which nobody took, before the cleaning that reads it.
-        if (html !== "" && !cleaning.here()) {
-          pasteLater(cleaning, view, { html, text: plainOf(event.clipboardData) });
-          return true;
-        }
         if (pasteAddress(editor, slice)) return true;
         // Blocks that say which page their files are from. Their files are copied here when what
         // copies them has come; a paste without such blocks fetches nothing.
@@ -128,13 +111,6 @@ export function pastePlugin(
         }
         // The blocks themselves are pasted like anything else, now.
         return false;
-      },
-      // Dropped HTML is cleaned as pasted HTML is, and waits for the cleaning in the same way.
-      handleDrop: (view, event) => {
-        const html = taken();
-        if (html === "" || cleaning.here()) return false;
-        dropLater(cleaning, view, event, html);
-        return true;
       },
       ...(files && { clipboardSerializer: new SourceSerializer(editor, files, lazy) }),
     },
@@ -148,9 +124,9 @@ export function pastePlugin(
  */
 export const PasteCleaning = Extension.create<PasteOptions>({
   name: "pasteCleaning",
-  addOptions: () => ({ files: null, lazy: null, cleaning: null }),
+  addOptions: () => ({ files: null, lazy: null }),
   addProseMirrorPlugins() {
-    const { files, lazy, cleaning } = this.options;
-    return [pastePlugin(this.editor, files, lazy ?? sharedFiles, cleaning ?? sharedCleaning)];
+    const { files, lazy } = this.options;
+    return [pastePlugin(this.editor, files, lazy ?? sharedFiles)];
   },
 });
