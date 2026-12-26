@@ -151,6 +151,8 @@ fn what_stands_together_is_found_before_letters_are_passed_over() {
         [(50, "a-b"), (60, "a--b"), (70, "c--d")],
     ] {
         assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
+        let texts = [unseen(&[(1, "cd")]), unseen(&[(7, "ab")])];
+        assert_eq!(left(&texts, &[(1, 2), (7, 2), (30, 3)], &page), ["", ""]);
     }
 }
 

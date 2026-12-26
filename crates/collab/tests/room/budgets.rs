@@ -452,10 +452,8 @@ fn a_small_frame_does_not_keep_its_large_buffer() {
     }
 }
 
-/// The engine leaves room at the end of what it writes, and for a text of this length nearly as much
-/// again.
 #[test]
-fn what_the_server_writes_takes_no_more_than_it_says() {
+fn what_the_server_puts_back_takes_no_more_than_it_says() {
     let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
     let ana = rig.join(1, 1);
     let update = ana.editor.add_block(0, "a", &"x".repeat(133_000));
@@ -468,4 +466,48 @@ fn what_the_server_writes_takes_no_more_than_it_says() {
     rig.save_all();
     let (really, said) = weigh(rig);
     assert!(really <= said, "{really} and not {said}");
+}
+
+/// The engine leaves room at the end of a page that it writes, as much again if the page is of an
+/// unlucky length.
+#[test]
+fn pages_for_those_who_wait_take_no_more_than_the_room_says() {
+    let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", &"x".repeat(MIB));
+    rig.send(&ana, update);
+    rig.save_all();
+    let update = ana.editor.type_in(0, true, "not saved yet");
+    rig.send(&ana, update);
+    for number in 2..6 {
+        rig.join(number, 2);
+    }
+    let (really, said) = weigh(rig);
+    assert!(really > 4 * MIB);
+    assert!(really <= said, "{really} and not {said}");
+}
+
+/// What is gone from a note is noted twice: as it is now, and as the database has it.
+#[test]
+fn what_is_gone_from_a_note_takes_no_more_than_the_room_says() {
+    let policy = Policy {
+        tail_rows: 1,
+        ..Policy::default()
+    };
+    let mut rig: Rig<Fragile> = Rig::open(Db::new(), policy);
+    let ana = rig.join(1, 1);
+    let bob = rig.join(2, 2);
+    let update = ana.editor.add_block(0, "a", &"a".repeat(6_000));
+    rig.send(&ana, update);
+    let update = ana.editor.kill_without_naming(0);
+    rig.send(&bob, update);
+    rig.save_all();
+    let first = rig.db.notes.values().next().unwrap().text.clock();
+    for letter in 0..2_900 {
+        rig.send(&bob, delete_letter(1, first + 2 * letter));
+    }
+    rig.save_all();
+    assert_eq!(rig.db.notes.len(), 1);
+    let (really, said) = weigh(rig);
+    assert!(really > 90_000 && really <= said, "{really} and not {said}");
 }
