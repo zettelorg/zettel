@@ -138,6 +138,7 @@ mod tests {
     async fn every_answer_says_what_a_browser_may_do_with_it() {
         for (uri, has_policy, may_be_stored) in [
             ("/", true, true),
+            // Its own scripts and styles would not run under the rest of the policy.
             ("/api/docs/x", false, false),
             ("/api/docsx", true, false),
             ("/api/fail", true, false),
@@ -147,7 +148,9 @@ mod tests {
             assert_eq!(headers["x-content-type-options"], "nosniff", "{uri}");
             assert_eq!(headers["referrer-policy"], "same-origin", "{uri}");
             let policy = headers.get(header::CONTENT_SECURITY_POLICY);
-            assert_eq!(policy.is_some(), has_policy, "{uri}");
+            let policy = policy.unwrap().to_str().unwrap();
+            assert!(policy.contains("frame-ancestors 'none'"), "{uri}");
+            assert_eq!(policy.contains("script-src"), has_policy, "{uri}");
             let stored = !headers.contains_key(header::CACHE_CONTROL);
             assert_eq!(stored, may_be_stored, "{uri}");
         }

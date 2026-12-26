@@ -22,9 +22,10 @@
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
+mod serve;
+
 use std::ffi::OsString;
 use std::io::Write as _;
-use std::net::SocketAddr;
 
 use anyhow::{Context as _, bail, ensure};
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
@@ -32,6 +33,8 @@ use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
 use zettel_server::sso::SsoConfig;
 use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
+
+use crate::serve::Patience;
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
                      or zettel sso-move-issuer <old> <new>";
@@ -70,7 +73,7 @@ async fn main() -> anyhow::Result<()> {
     match command {
         Command::Serve => {
             log.init();
-            serve().await
+            run_server().await
         }
         Command::ResetLink(email) => {
             // Only the link goes to stdout.
@@ -152,7 +155,7 @@ async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn serve() -> anyhow::Result<()> {
+async fn run_server() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let addr = config.bind;
     let db = connect(&config).await?;
@@ -165,19 +168,8 @@ async fn serve() -> anyhow::Result<()> {
     tracing::info!(%addr, "listening");
 
     let state = AppState::new(db.clone(), config);
-    let stopping = state.shutdown().clone();
-    let app = zettel_server::router(state);
-    axum::serve(
-        listener,
-        // The address of whoever connects, for sessions and limits.
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        shutdown_signal().await;
-        stopping.cancel();
-    })
-    .await
-    .context("server error")?;
+    let app = zettel_server::router(state.clone());
+    serve::serve(listener, app, &state, Patience::DEFAULT, shutdown_signal()).await?;
     db.close().await;
     Ok(())
 }
