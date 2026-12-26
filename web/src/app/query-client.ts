@@ -1,4 +1,4 @@
-import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, type Query } from "@tanstack/react-query";
 
 import { behaviourOf, errorCode, errorMessage, type errorBehaviour } from "@/api/errors";
 import { shouldRetryQuery } from "@/api/query-retry";
@@ -45,15 +45,37 @@ function report(error: unknown, kind: "query" | "mutation", meta: ErrorMeta | un
   if (behaviour === "toast" || unseen) toastOnce(errorMessage(error));
 }
 
+/**
+ * A screen owns its first failure: with no data yet it shows the error in place of its content, by
+ * suspending (`useSuspenseQuery`, then the error screen) or from `query.error`. Only when a refetch
+ * fails, below data that is still on the screen, is there a toast. The sign-in dialog opens anyway.
+ */
+function reportQuery(
+  error: unknown,
+  { state, meta }: Pick<Query<unknown, unknown>, "state" | "meta">,
+): void {
+  const isFirst = state.data === undefined && behaviourOf(error) !== "sign_in";
+  if (!isFirst) report(error, "query", meta);
+}
+
 /** The one cache of the app. `eraseLocalData` empties it when someone signs out. */
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) => report(error, "query", query.meta),
+    onError: reportQuery,
   }),
   mutationCache: new MutationCache({
     onError: (error, _input, _result, mutation) => report(error, "mutation", mutation.meta),
   }),
   defaultOptions: {
-    queries: { retry: shouldRetryQuery, refetchOnWindowFocus: false },
+    // "always": without it a request made offline waits unseen and is sent later, when the person
+    // has long moved on. This way it fails at once and says so. Reads are repeated when the network
+    // is back, which "always" would switch off.
+    queries: {
+      retry: shouldRetryQuery,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
+      networkMode: "always",
+    },
+    mutations: { networkMode: "always" },
   },
 });

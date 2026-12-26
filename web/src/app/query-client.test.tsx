@@ -1,11 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { onlineManager, useMutation, useQuery } from "@tanstack/react-query";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { request } from "@/api/request";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { freshQueryClient } from "@/test/render-app";
-import { dismissToast } from "@/ui";
 
 import { Providers } from "./providers";
 import { queryClient } from "./query-client";
@@ -34,14 +33,17 @@ async function failingRead(failure: Failure, meta: Meta = {}) {
   await waitFor(() => expect(result.current.isError).toBe(true));
 }
 
+/** What fails is a refetch, of something that is on the screen. */
+const failingRefetch = (failure: Failure, meta: Meta = {}) => {
+  queryClient.setQueryData(["x"], "old");
+  return failingRead(failure, meta);
+};
+
 /** A toast's title. The text is on the page a second time, for screen readers. */
 const toasts = (title: string) => screen.queryAllByRole("heading", { name: title, hidden: true });
 
-/** Toasts leave after a while, not with the test that raised them. */
 afterEach(() => {
-  act(() => dismissToast());
-  signInPrompt.close();
-  freshQueryClient();
+  onlineManager.setOnline(true);
 });
 
 describe("a failed request", () => {
@@ -55,7 +57,7 @@ describe("a failed request", () => {
     },
   );
 
-  it.each([failingRead, failingWrite])(
+  it.each([failingRefetch, failingWrite])(
     "says so in a toast when nobody else will (%o)",
     async (fail) => {
       freshQueryClient();
@@ -81,6 +83,12 @@ describe("a failed request", () => {
     await waitFor(() => expect(toasts("No such group")).not.toHaveLength(0));
   });
 
+  it("leaves a first load to the screen that waits for it", async () => {
+    freshQueryClient();
+    await failingRead(apiFailure("forbidden", { message: "only an owner may see this" }));
+    expect(toasts("Only an owner may see this")).toHaveLength(0);
+  });
+
   it.each([[["conflict"] as const], ["all" as const]])(
     "stays quiet when %j is handled",
     async (handles) => {
@@ -98,11 +106,32 @@ describe("a failed request", () => {
     });
     const send = () => request("POST /api/auth/logout", {});
     const read = () => request("GET /api/session", {});
+    queryClient.setQueryData(["x"], "old");
     renderHook(() => useQuery({ queryKey: ["x"], queryFn: read }), { wrapper: Providers });
     const cache = queryClient.getMutationCache();
     const write = () => cache.build(queryClient, { mutationFn: send }).execute(undefined);
     await act(() => Promise.allSettled([write(), write()]));
     const message = "Something went wrong on the server. Try again.";
     await waitFor(() => expect(toasts(message)).toHaveLength(1));
+  });
+});
+
+describe("without a network", () => {
+  beforeEach(() => {
+    freshQueryClient();
+    onlineManager.setOnline(false);
+  });
+
+  it("a write fails at once, and is not sent later behind the person's back", async () => {
+    const error = await failingWrite(apiFailure("unavailable"));
+    expect(error).toMatchObject({ code: "unavailable" });
+    expect(queryClient.isMutating()).toBe(0);
+  });
+
+  it("a read fails at once, and is tried again when the network is back", async () => {
+    await failingRead(apiFailure("unavailable"));
+    const api = mockApi({ "GET /api/session": () => ({ state: "anonymous" }) });
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(api.calls("GET /api/session")).toHaveLength(1));
   });
 });

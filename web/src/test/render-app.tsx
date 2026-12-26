@@ -9,8 +9,8 @@ import { createAppRouter } from "../app/router";
 /** The app's query client, empty, and without the second try that would only slow a test down. */
 export function freshQueryClient(): QueryClient {
   queryClient.clear();
-  const { queries } = queryClient.getDefaultOptions();
-  queryClient.setDefaultOptions({ queries: { ...queries, retry: false } });
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({ ...defaults, queries: { ...defaults.queries, retry: false } });
   return queryClient;
 }
 
