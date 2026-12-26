@@ -46,6 +46,46 @@ async function toApiError(what: string, res: Response): Promise<ApiError> {
   return new ApiError(res.status, message, body, retryAfter(res));
 }
 
+/** The typed answer of a route, or the error the server answered with. */
+async function answerOf<Routes extends RouteTable<Routes>, Route extends keyof Routes & string>(
+  route: Route,
+  path: string,
+  res: Response,
+): Promise<Routes[Route]["response"]> {
+  if (!res.ok) throw await toApiError(`${route.slice(0, route.indexOf(" "))} ${path}`, res);
+  return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
+}
+
+/**
+ * How many bytes of request bodies are kept alive at a time. A browser lets a page keep 64 KiB of
+ * them on their way after it is gone, all its `keepalive` requests together, and refuses outright
+ * the one that would go beyond. This stays a little under it.
+ */
+export const KEPT_ALIVE_BYTES = 60_000;
+
+/** The bytes of the bodies that are kept alive and not answered yet. */
+let keptAlive = 0;
+
+/**
+ * Whether a write of `bytes` is kept alive, and what to call when it is over. A write changes
+ * something the person did, and the moment after is when a tab is closed, reloaded or left with
+ * Back: kept alive, the browser sends it and waits for the answer although the page is gone.
+ *
+ * What does not fit next to the writes that are already on their way goes out as an ordinary
+ * request: it is sent and answered as ever, and only a page that goes in that very moment takes
+ * it along. Whoever writes more than fits, as a text of many pages would, has to send it in parts.
+ */
+function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
+  if (keptAlive + bytes > KEPT_ALIVE_BYTES) return { keepalive: false, over: () => undefined };
+  keptAlive += bytes;
+  return {
+    keepalive: true,
+    over: () => {
+      keptAlive -= bytes;
+    },
+  };
+}
+
 /**
  * A typed `request` over a table of routes. The route decides what goes in and what comes out;
  * `request.ts` holds the one for this app's own API.
@@ -61,13 +101,20 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
     const headers = new Headers({ Accept: "application/json" });
     const init: RequestInit = { method, headers };
     if (signal !== undefined) init.signal = signal;
-    if (parts.body != null) {
+    const body = parts.body == null ? null : JSON.stringify(parts.body);
+    if (body !== null) {
       headers.set("Content-Type", "application/json");
-      init.body = JSON.stringify(parts.body);
+      init.body = body;
     }
-    const res = await fetch(url, init);
-    if (!res.ok) throw await toApiError(`${method} ${path}`, res);
-    return responseBody<Routes, Route>(route, res.status === 204 ? null : await res.json());
+    // A read can be asked again by whoever comes back. A write cannot: see `keepAlive`.
+    if (method === "GET") return answerOf<Routes, Route>(route, path, await fetch(url, init));
+    const kept = keepAlive(body === null ? 0 : new TextEncoder().encode(body).length);
+    init.keepalive = kept.keepalive;
+    try {
+      return await answerOf<Routes, Route>(route, path, await fetch(url, init));
+    } finally {
+      kept.over();
+    }
   };
 }
 

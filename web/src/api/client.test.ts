@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { createRequest } from "./client";
+import { createRequest, KEPT_ALIVE_BYTES } from "./client";
 import { ApiError } from "./errors";
 import type { ApiErrorBody, Health, Info } from "./types";
 
@@ -92,6 +92,64 @@ describe("request", () => {
     const { signal } = new AbortController();
     await request("GET /api/info", {}, signal);
     expect(fetchMock.mock.calls[0]?.[1].signal).toBe(signal);
+  });
+});
+
+describe("a write that outlives its page", () => {
+  /** A server that answers each request when the test says so. */
+  function held() {
+    const open: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          open.push(resolve);
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const kept = () => fetchMock.mock.calls.map(([, init]) => init.keepalive === true);
+    return { open, kept };
+  }
+  const rename = (name: string) =>
+    request("PATCH /api/things/{thing_id}", { path: { thing_id: "1" }, body: { name } });
+
+  it("is kept alive by the browser when the page goes, and a read is not", async () => {
+    const { open, kept } = held();
+    const all = [
+      rename("x"),
+      request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } }),
+      request("GET /api/info", {}),
+    ];
+    for (const give of open) give(Response.json({}));
+    await Promise.all(all);
+    expect(kept()).toEqual([true, true, false]);
+  });
+
+  it("goes out as an ordinary request when it is larger than a browser keeps alive", async () => {
+    const { open, kept } = held();
+    const both = [rename("x".repeat(KEPT_ALIVE_BYTES)), rename("small")];
+    expect(kept()).toEqual([false, true]);
+    for (const give of open) give(Response.json({}));
+    await Promise.all(both);
+  });
+
+  it("counts what is on its way together, in bytes, and counts it no longer once it is answered", async () => {
+    const { open, kept } = held();
+    // Two bytes a letter: half the room in characters fills it.
+    const half = "é".repeat(KEPT_ALIVE_BYTES / 4);
+    const first = rename(half);
+    void rename(half);
+    expect(kept()).toEqual([true, false]);
+    open[0]?.(Response.json({}));
+    await first;
+    const third = rename(half);
+    expect(kept()).toEqual([true, false, true]);
+    // One that failed is over too.
+    open[2]?.(Response.json({}, { status: 500 }));
+    await third.catch(() => null);
+    const last = rename(half);
+    expect(kept()).toEqual([true, false, true, true]);
+    for (const give of open) give(Response.json({}));
+    await last;
   });
 });
 
