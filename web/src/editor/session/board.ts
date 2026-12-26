@@ -34,6 +34,17 @@ export class KeptOpen extends Error {
   }
 }
 
+const sameUnsent = (a: UnsentText | null, b: UnsentText | null): boolean =>
+  a?.text === b?.text && a?.others === b?.others;
+
+/** Whether two states say the same to whoever reads them. */
+function sameSave(a: SaveState, b: SaveState): boolean {
+  if (a.is === "unsaved" && b.is === "unsaved") return a.why === b.why && a.since === b.since;
+  if (a.is === "stopped" && b.is === "stopped")
+    return a.why === b.why && sameUnsent(a.unsent, b.unsent);
+  return a.is === b.is;
+}
+
 const OPENING: PageNews = { save: { is: "opening" }, present: [] };
 
 const pages = new Map<PageId, PageNews>();
@@ -57,10 +68,12 @@ export const board = {
   /** What a page says. One that is not open says that it is opening. */
   news: (page: PageId): PageNews => pages.get(page) ?? OPENING,
 
-  tell: (page: PageId, news: PageNews): void => {
+  tell: (page: PageId, { save, present }: PageNews): void => {
     const was = pages.get(page);
-    if (was?.save === news.save && was.present === news.present) return;
-    pages.set(page, news);
+    // The same words as before are the same object as before, so that nothing is drawn again.
+    const kept = was !== undefined && sameSave(was.save, save) ? was.save : save;
+    if (was?.save === kept && was.present === present) return;
+    pages.set(page, { save: kept, present });
     changed();
   },
 
@@ -71,10 +84,15 @@ export const board = {
   /** The text that is on screen for copying, oldest first. */
   offers: (): readonly CopyOffer[] => offers,
 
-  /** Puts unsent text on screen. It stays until the person closes it. */
+  /**
+   * Puts unsent text on screen. It stays until the person closes it. An offer for a document that
+   * has one on screen already takes its place: it has all that the first one had, for another
+   * reason. An offer of a document that was given up since is never replaced.
+   */
   offer: (offer: Omit<CopyOffer, "id">): void => {
     made += 1;
-    offers = [...offers, { ...offer, id: made }];
+    const same = (one: CopyOffer) => one.page === offer.page && one.document === offer.document;
+    offers = [...offers.filter((one) => !same(one)), { ...offer, id: made }];
     changed();
   },
 

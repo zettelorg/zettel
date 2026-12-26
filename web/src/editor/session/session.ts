@@ -197,7 +197,7 @@ export class Session {
     const unsent = why === "restored" ? all : (this.unsent ?? { text: "", others: 0 });
     this.offeredAt = this.body;
     if (why === "signed_out") this.hasOfferedSignOut = true;
-    this.hooks.offer({ page: this.page, why, ...unsent });
+    this.hooks.offer({ page: this.page, document: this.body.doc.clientID, why, ...unsent });
   }
 
   private edited(update: Uint8Array): void {

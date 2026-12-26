@@ -22,6 +22,8 @@ export interface CopyOffer extends UnsentText {
   /** Tells two offers apart. */
   id: number;
   page: PageId;
+  /** The client id of the document the text is from. A later offer of the same one takes its place. */
+  document: number;
   why: OfferReason;
 }
 

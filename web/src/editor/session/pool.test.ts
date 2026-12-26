@@ -103,6 +103,42 @@ describe("the pages that are kept open", () => {
   });
 });
 
+describe("a page that has stopped", () => {
+  it("gets a new start when it is opened again, and not its old end", async () => {
+    const { site, pool } = open();
+    const first = pool.hold(W, page(1));
+    await site.quiet();
+    site.server(page(1)).closeAll(4404);
+    await site.quiet();
+    expect(first.session.view.phase).toEqual({ is: "stopped", why: "gone" });
+    // While somebody looks at it, it is the page they see.
+    const second = pool.hold(W, page(1));
+    expect(second.session).toBe(first.session);
+    first.release();
+    expect(pool.has(page(1))).toBe(true);
+    second.release();
+    expect(pool.has(page(1))).toBe(false);
+    const again = pool.hold(W, page(1));
+    await site.quiet();
+    expect(again.session).not.toBe(first.session);
+    expect(again.session.view.save).toEqual({ is: "saved" });
+  });
+
+  it("stays as it is while it has changes that were not saved", async () => {
+    const { site, pool } = open();
+    site.options = { autosave: false };
+    const held = pool.hold(W, page(1));
+    await site.quiet();
+    typeInto(held.session, " unsent");
+    await site.quiet();
+    site.server(page(1)).closeAll(4400);
+    await site.quiet();
+    held.release();
+    expect(pool.hold(W, page(1)).session).toBe(held.session);
+    expect(held.session.unsent).toEqual({ text: " unsent", others: 0 });
+  });
+});
+
 describe("a page that somebody points at", () => {
   it("is opened once, and caught up, without saying that anybody is there", async () => {
     const { site, pool } = open();

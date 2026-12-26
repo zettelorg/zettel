@@ -17,17 +17,28 @@ function entryOf(tree: Tree, node: PageNode): PageEntry {
   return { id: node.id, title: node.title, icon: node.icon, place: above.join(" / ") };
 }
 
-/** The pages whose title has every word of `query`, those that begin with it first. */
+const byTitle = (a: PageNode, b: PageNode) => a.title.localeCompare(b.title);
+/** Text of the same form compares as the times do. */
+const byLastChange = (a: PageNode, b: PageNode) => (a.updated_at < b.updated_at ? 1 : -1);
+
+/**
+ * The pages whose title has every word of `query`, those that begin with it first. Without words,
+ * the pages that were changed last.
+ */
 export function searchPages(tree: Tree, query: string): PageEntry[] {
   const words = query.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  const found = [...tree.byId.values()].filter(({ title }) => {
-    const lower = title.toLocaleLowerCase();
-    return words.every((word) => lower.includes(word));
-  });
-  const first = words[0] ?? "";
+  const all = [...tree.byId.values()];
+  const [first] = words;
+  if (first === undefined) {
+    return all
+      .sort((a, b) => byLastChange(a, b) || byTitle(a, b))
+      .slice(0, OFFERED)
+      .map((node) => entryOf(tree, node));
+  }
   const rank = ({ title }: PageNode) => (title.toLocaleLowerCase().startsWith(first) ? 0 : 1);
-  return found
-    .sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title))
+  return all
+    .filter(({ title }) => words.every((word) => title.toLocaleLowerCase().includes(word)))
+    .sort((a, b) => rank(a) - rank(b) || byTitle(a, b))
     .slice(0, OFFERED)
     .map((node) => entryOf(tree, node));
 }

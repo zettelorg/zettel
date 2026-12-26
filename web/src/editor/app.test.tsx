@@ -209,6 +209,79 @@ describe("a page that stopped", () => {
   });
 });
 
+describe("pointing at a link to a page", () => {
+  it("opens its text ahead of the click, once, without saying that anybody is there", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    await app.user.hover(screen.getByRole("treeitem", { name: /Notes/ }));
+    await waitFor(() => expect(app.site.pages).toContain(notes.node.id));
+    await settle(app);
+    const ahead = app.site.server(notes.node.id);
+    expect(ahead.sockets).toHaveLength(1);
+    expect(ahead.last.kinds).toEqual(["join"]);
+    expect(ahead.last.presences).toEqual([]);
+    await app.user.click(screen.getByRole("treeitem", { name: /Notes/ }));
+    await waitFor(() => expect(ahead.last.presences).toHaveLength(1));
+    expect(ahead.sockets).toHaveLength(1);
+    expect(await pageText()).toHaveTextContent("firstsecond");
+  });
+});
+
+describe("signing out", () => {
+  /** A change that the server takes and does not store, and the way out asked for. */
+  async function leaving() {
+    const app = await openApp({ more: { "POST /api/auth/logout": () => null } });
+    await pageText();
+    await settle(app);
+    app.server.autosave = false;
+    await typeAt(0, 5, " unsent");
+    await app.user.click(screen.getByRole("button", { name: /Account/ }));
+    await app.user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign out without these changes?" });
+    return { app, dialog };
+  }
+
+  it("asks first when a page has changes that are not saved, and shows them for copying", async () => {
+    const { app, dialog } = await leaving();
+    expect(within(dialog).getByRole("textbox", { name: "Text that is not saved" })).toHaveValue(
+      " unsent",
+    );
+    expect(app.api.calls("POST /api/auth/logout")).toHaveLength(0);
+    // Staying is what Enter and Escape do.
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Stay signed in" })).toHaveFocus(),
+    );
+  });
+
+  it("keeps the person signed in, and the page with its changes, when they stay", async () => {
+    const { app, dialog } = await leaving();
+    await app.user.click(within(dialog).getByRole("button", { name: "Stay signed in" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(app.api.calls("POST /api/auth/logout")).toHaveLength(0);
+    expect(await pageText()).toHaveTextContent("first unsentsecond");
+    app.server.save();
+    await settle(app);
+    expect(saveState()).toBe("Saved");
+  });
+
+  it("signs out when they say so", async () => {
+    const { app, dialog } = await leaving();
+    await app.user.click(within(dialog).getByRole("button", { name: "Sign out anyway" }));
+    await waitFor(() => expect(app.api.calls("POST /api/auth/logout")).toHaveLength(1));
+  });
+
+  it("does not ask when everything is saved", async () => {
+    const app = await openApp({ more: { "POST /api/auth/logout": () => null } });
+    await pageText();
+    await settle(app);
+    await app.user.click(screen.getByRole("button", { name: /Account/ }));
+    await app.user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(app.api.calls("POST /api/auth/logout")).toHaveLength(1));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
 describe("pasting", () => {
   it("keeps Markdown as the text it is", async () => {
     const app = await openApp();

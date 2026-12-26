@@ -25,6 +25,14 @@ function hasWork(session: Session): boolean {
   return session.hasUnsent;
 }
 
+/**
+ * Whether a page that nobody looks at has come to its end: it has stopped, and holds nothing of the
+ * person. Whoever opens that page again gets a new start, and not the old end.
+ */
+function isOver({ session, holders }: Entry): boolean {
+  return holders === 0 && session.view.phase.is === "stopped" && !hasWork(session);
+}
+
 export interface PoolHooks {
   connect: Connect;
   ask: (workspace: WorkspaceId, page: PageId) => Promise<PageAnswer>;
@@ -103,6 +111,7 @@ export class Pool {
       held = false;
       entry.holders -= 1;
       entry.usedAt = this.use();
+      if (isOver(entry)) this.close(page);
       this.makeRoom();
     };
     return { session: entry.session, release };
@@ -135,10 +144,11 @@ export class Pool {
 
   private open(workspace: WorkspaceId, page: PageId): Entry {
     const known = this.entries.get(page);
-    if (known) {
+    if (known && !isOver(known)) {
       known.usedAt = this.use();
       return known;
     }
+    this.close(page);
     const session = new Session(workspace, page, {
       connect: this.hooks.connect,
       ask: () => this.hooks.ask(workspace, page),
