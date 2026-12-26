@@ -3,7 +3,9 @@ import {
   request as ask,
   type IncomingHttpHeaders,
   type IncomingMessage,
+  type ServerResponse,
 } from "node:http";
+import type { Duplex } from "node:stream";
 import { connect, type AddressInfo, type Socket } from "node:net";
 
 import { ORIGIN } from "./app.ts";
@@ -50,10 +52,95 @@ function asText(request: IncomingMessage, headers: IncomingHttpHeaders): string 
   return `${lines.join("\r\n")}\r\n\r\n`;
 }
 
+/** The answers that are held right now, and whoever waits for there to be none. */
+class Held {
+  #count = 0;
+  #waiting: (() => void)[] = [];
+
+  count = (): number => this.#count;
+
+  add(): void {
+    this.#count += 1;
+  }
+
+  done(): void {
+    this.#count -= 1;
+    if (this.#count > 0) return;
+    for (const tell of this.#waiting.splice(0)) tell();
+  }
+
+  quiet = (): Promise<void> =>
+    this.#count === 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          this.#waiting.push(resolve);
+        });
+}
+
+/** Which answers are held, and for how long. */
+class Rules {
+  readonly #rules = new Map<string, { ms: number; left: number }>();
+
+  hold = (path: string, ms: number, count = Infinity): void => {
+    this.#rules.set(path, { ms, left: count });
+  };
+
+  /** How long the answer to this request is held. Asking uses the rule up by one. */
+  waitFor(request: IncomingMessage): number {
+    const rule = request.method === "POST" ? this.#rules.get(request.url ?? "") : undefined;
+    if (rule === undefined || rule.left <= 0) return 0;
+    rule.left -= 1;
+    return rule.ms;
+  }
+}
+
+/** Passes the server's answer on to the browser, after `wait`, unless the browser has gone by then. */
+function passOn(answer: IncomingMessage, response: ServerResponse, wait: number, held: Held): void {
+  const pass = () => {
+    response.writeHead(answer.statusCode ?? 502, answer.headers);
+    answer.pipe(response);
+  };
+  if (wait === 0) {
+    pass();
+    return;
+  }
+  held.add();
+  // The browser has given the request up: its answer is nobody's any more.
+  const givenUp = () => {
+    clearTimeout(timer);
+    answer.resume();
+    held.done();
+  };
+  const timer = setTimeout(() => {
+    response.off("close", givenUp);
+    pass();
+    held.done();
+  }, wait);
+  response.once("close", givenUp);
+}
+
+/** The socket of a workspace: passed on as it is, in both directions. */
+function tunnel(
+  request: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  own: string,
+  track: (socket: Socket) => void,
+): void {
+  const onward = connect(Number(server.port), server.hostname, () => {
+    track(onward);
+    onward.write(asText(request, forwarded(request.headers, own)));
+    onward.write(head);
+    socket.pipe(onward);
+    onward.pipe(socket);
+  });
+  onward.on("error", () => socket.destroy());
+  socket.on("error", () => onward.destroy());
+}
+
 export async function slowProxy(): Promise<SlowProxy> {
-  const rules = new Map<string, { ms: number; left: number }>();
-  let held = 0;
-  let whenQuiet: (() => void)[] = [];
+  const rules = new Rules();
+  const held = new Held();
   let origin = "";
   /** Every connection, to end them all: one that became a socket of a workspace ends no other way. */
   const open = new Set<Socket>();
@@ -62,23 +149,8 @@ export async function slowProxy(): Promise<SlowProxy> {
     socket.once("close", () => open.delete(socket));
   };
 
-  const release = () => {
-    held -= 1;
-    if (held > 0) return;
-    for (const done of whenQuiet) done();
-    whenQuiet = [];
-  };
-
-  /** How long the answer to this request is held. */
-  const waitFor = (request: IncomingMessage): number => {
-    const rule = request.method === "POST" ? rules.get(request.url ?? "") : undefined;
-    if (rule === undefined || rule.left <= 0) return 0;
-    rule.left -= 1;
-    return rule.ms;
-  };
-
   const proxy = createServer((request, response) => {
-    const wait = waitFor(request);
+    const wait = rules.waitFor(request);
     const sent = ask(
       {
         hostname: server.hostname,
@@ -88,65 +160,26 @@ export async function slowProxy(): Promise<SlowProxy> {
         headers: forwarded(request.headers, origin),
       },
       (answer) => {
-        const pass = () => {
-          response.writeHead(answer.statusCode ?? 502, answer.headers);
-          answer.pipe(response);
-        };
-        if (wait === 0) {
-          pass();
-          return;
-        }
-        held += 1;
-        const timer = setTimeout(() => {
-          response.off("close", givenUp);
-          pass();
-          release();
-        }, wait);
-        // The browser has given the request up: its answer is nobody's any more.
-        const givenUp = () => {
-          clearTimeout(timer);
-          answer.resume();
-          release();
-        };
-        response.once("close", givenUp);
+        passOn(answer, response, wait, held);
       },
     );
     sent.on("error", () => response.destroy());
     request.pipe(sent);
   });
-
-  // The socket of a workspace: passed on as it is, in both directions.
   proxy.on("upgrade", (request, socket, head) => {
-    const onward = connect(Number(server.port), server.hostname, () => {
-      track(onward);
-      onward.write(asText(request, forwarded(request.headers, origin)));
-      onward.write(head);
-      socket.pipe(onward);
-      onward.pipe(socket);
-    });
-    onward.on("error", () => socket.destroy());
-    socket.on("error", () => onward.destroy());
+    tunnel(request, socket, head, origin, track);
   });
-
   proxy.on("connection", track);
   await new Promise<void>((resolve) => {
     proxy.listen(0, resolve);
   });
-  const { port }: AddressInfo = addressOf(proxy.address());
-  origin = `http://localhost:${port}`;
+  origin = `http://localhost:${addressOf(proxy.address()).port}`;
 
   return {
     origin,
-    hold: (path, ms, count = Infinity) => {
-      rules.set(path, { ms, left: count });
-    },
-    holding: () => held,
-    quiet: () =>
-      held === 0
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            whenQuiet.push(resolve);
-          }),
+    hold: rules.hold,
+    holding: held.count,
+    quiet: held.quiet,
     close: () =>
       new Promise<void>((resolve) => {
         proxy.close(() => {
