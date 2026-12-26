@@ -165,6 +165,24 @@ describe("what somebody has deleted since", () => {
     expect(pair.a.editor.state.doc.childCount).toBe(2);
   });
 
+  it("a word stays away although Yjs restores it into a line that has been written again since", () => {
+    const pair = new Pair([block("x", "one two three"), block("y", "End")]);
+    const steps = [
+      () => runAt(pair.a, 0, 4, splitBlock),
+      () => runAt(pair.a, 0, 0, deleteBlocks),
+      () => undo(pair.a),
+      () => runAt(pair.b, 0, 0, code),
+      () => cut(pair.b, 1, 0, 4),
+      () => undo(pair.a),
+    ];
+    for (const step of steps) {
+      step();
+      stopCapturing(pair.a);
+      stored(pair);
+    }
+    expect(pair.merged()).toBe("codeBlock:one  | three | End");
+  });
+
   it("a word stays away that was put back in the middle of a line, and the rest comes", () => {
     const pair = new Pair([block("x", "one two three")]);
     runAt(pair.a, 0, 0, code);
@@ -190,7 +208,7 @@ const cut = (client: Client, line: number, from: number, to: number) => {
 /** Everybody sees and has stored what has been done. */
 function stored(pair: Pair): void {
   pair.sync();
-  for (const { guard } of [pair.a, pair.b]) guard.allStored();
+  for (const { guard } of [pair.a, pair.b]) guard.stored();
 }
 
 /** Bob's change of the line leaves the words twice when Ana takes hers back. */
@@ -279,9 +297,9 @@ describe("whoever had deleted one of two copies", () => {
 describe("two people who see a text twice each take one away at once, and one is left", () => {
   /** The server gets Bob's change first, so he hears that it is stored before he hears of Ana's. */
   function meet(pair: Pair): string {
-    pair.b.guard.allStored();
+    pair.b.guard.stored();
     pair.sync();
-    pair.a.guard.allStored();
+    pair.a.guard.stored();
     return pair.merged();
   }
 
@@ -338,11 +356,26 @@ describe("two people who see a text twice each take one away at once, and one is
     expect(pair.merged()).toBe("one | three");
   });
 
+  it("but not what somebody deletes who has seen it, although the first one types on", () => {
+    const pair = twice();
+    let changes = 0;
+    onLocalUpdate(pair.a, () => (changes += 1));
+    cut(pair.a, 1, 0, 8);
+    const deleted = changes;
+    type(pair.a, 1, 0, "Bread");
+    pair.sync();
+    // The deletion is stored, and what was typed since is not.
+    pair.a.guard.stored({ except: changes - deleted });
+    cut(pair.b, 0, 4, 12);
+    pair.b.guard.stored();
+    expect(pair.merged()).toBe("codeBlock:Milk | Bread");
+  });
+
   it("but not for ever, when somebody deletes that too before all is stored", () => {
     const pair = twice();
     cut(pair.a, 1, 0, 8);
     cut(pair.b, 0, 4, 12);
-    pair.b.guard.allStored();
+    pair.b.guard.stored();
     pair.sync();
     expect(outline(pair.b)).toBe("codeBlock:Milkand eggs | ");
     cut(pair.b, 0, 4, 12);

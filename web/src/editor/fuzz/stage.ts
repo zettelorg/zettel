@@ -51,7 +51,7 @@ export class Stage {
   private clear(pair: Pair, texts: readonly string[]): boolean {
     const settle = () => {
       pair.sync();
-      for (const { guard } of [pair.a, pair.b]) guard.allStored();
+      for (const { guard } of [pair.a, pair.b]) guard.stored();
     };
     settle();
     const other = new Y.Doc();

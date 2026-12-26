@@ -353,7 +353,7 @@ export class Session {
       if (frame.type === "log") this.outbox.list.received(frame.received);
     }
     this.outbox.settled();
-    if (!this.hasUnsent) this.body.guard.allStored();
+    this.body.guard.stored({ except: this.outbox.list.changes });
     this.changed();
   }
 

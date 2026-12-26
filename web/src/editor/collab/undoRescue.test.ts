@@ -307,7 +307,7 @@ describe("a redo of something that somebody else has moved on since", () => {
     pair.b.editor.commands.insertContentAt(7, content);
     const settle = () => {
       pair.sync();
-      for (const person of [pair.a, pair.b]) person.guard.allStored();
+      for (const person of [pair.a, pair.b]) person.guard.stored();
     };
     settle();
     change(pair.a);
@@ -378,10 +378,10 @@ describe("a redo of something that somebody else has moved on since", () => {
     const hers = images(pair.b).find(({ attrs }) => attrs["alt"] === "A cat");
     moveDown(pair.b, hers?.at ?? -1);
     pair.sync();
-    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    for (const person of [pair.a, pair.b]) person.guard.stored();
     pair.a.editor.commands.undo();
     pair.sync();
-    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    for (const person of [pair.a, pair.b]) person.guard.stored();
     pair.a.editor.commands.redo();
     pair.sync();
     expect(alts().toSorted()).toEqual(["A cat", "Tom"]);

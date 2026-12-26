@@ -139,6 +139,10 @@ export class Lineage {
   }
 }
 
+/** What parts of the page were first typed as. */
+export const rootsOf = (lineage: Lineage, spans: readonly Span[]): Span[] =>
+  spans.flatMap((span) => Array.from(lineage.rootsOf(span), ({ root }) => root));
+
 function* stepsOf({ client, clock, len }: Span): Generator<string> {
   for (let step = Math.floor(clock / STEP); step * STEP < clock + len; step++) {
     yield `${client}:${step}`;

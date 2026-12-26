@@ -43,3 +43,19 @@ it("shows what was typed into a table that somebody else gives a column", () => 
   type(pair.a, 0, 0, "x");
   expect(pair.merged()).toContain(`x${typed}${old}`);
 });
+
+it("two people who write another character into one cell at once leave both of them whole", () => {
+  const pair = new Pair([{ ...block("x", "eb"), table: true }]);
+  type(pair.a, 0, 1, "\u0301");
+  stopCapturing(pair.a);
+  pair.sync();
+  for (const [person, letter] of [
+    [pair.a, "a\u0301"],
+    [pair.b, "o\u0301"],
+  ] as const) {
+    select(person, 0, 0, 2);
+    person.editor.view.dispatch(person.editor.state.tr.insertText(letter));
+    stopCapturing(person);
+  }
+  expect(pair.merged()).toBe("tableCell:a\u0301o\u0301 | tableCell:b");
+});

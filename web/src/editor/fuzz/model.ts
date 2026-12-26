@@ -110,7 +110,7 @@ class Model {
     const all = new Set([...ana.letters(), ...bob.letters()]);
     const wanted = [...all].filter((letter) => ana.wants(letter, bob));
     this.pair.sync();
-    for (const { client } of [ana, bob]) client.guard.allStored();
+    for (const { client } of [ana, bob]) client.guard.stored();
     const differ = outline(ana.client) === outline(bob.client) ? [] : ["the pages differ"];
     return [...ana.meet(wanted), ...bob.meet(wanted), ...differ];
   }

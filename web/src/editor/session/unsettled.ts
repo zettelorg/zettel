@@ -23,6 +23,8 @@ interface Entry extends Change {
   number: number | null;
   /** When the oldest change in it was made. */
   since: number;
+  /** How many changes it was made of. */
+  changes: number;
 }
 
 export interface Outgoing extends Change {
@@ -78,6 +80,11 @@ export class Unsettled {
     return this.entries.length + (this.recent.length > 0 ? 1 : 0);
   }
 
+  /** How many changes, as the document reported them, are not stored. */
+  get changes(): number {
+    return this.entries.reduce((sum, { changes }) => sum + changes, this.recent.length);
+  }
+
   /** Whether the open socket takes no update any more. */
   get isFrozen(): boolean {
     return this.refusedFrom !== null;
@@ -117,6 +124,7 @@ export class Unsettled {
         rescue: part.flatMap(({ rescue }) => rescue),
         number: null,
         since,
+        changes: part.length,
       });
     }
     this.recent = [];

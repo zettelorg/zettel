@@ -8,10 +8,11 @@ import {
   type Struct,
   wasThereBefore,
 } from "./changes";
-import type { Lineage } from "./lineage";
+import { type Lineage, rootsOf } from "./lineage";
 import type { DeleteSet, LostRun } from "./lostContent";
 import { type Span, SpanSet, spansOf } from "./spans";
-import { amongOf, notAmong, rootsOf, runsOf } from "./undone";
+import { amongOf, notAmong, runsOf } from "./undone";
+import { Unstored } from "./unstored";
 
 /** The text and the inline nodes that a transaction took from the page. */
 function takenBy(transaction: Y.Transaction): Span[] {
@@ -30,16 +31,17 @@ export class Halves {
   private readonly body: Y.XmlFragment;
   private readonly lineage: Lineage;
   /** What the text was first typed as. */
-  private taken = new SpanSet([]);
+  private readonly taken: Unstored<Span>;
 
-  constructor(body: Y.XmlFragment, lineage: Lineage) {
+  constructor(body: Y.XmlFragment, lineage: Lineage, changes: () => number) {
     this.body = body;
     this.lineage = lineage;
+    this.taken = new Unstored(changes);
   }
 
-  /** All changes of this client so far are stored. */
-  forget(): void {
-    this.taken = new SpanSet([]);
+  /** So many changes are stored. */
+  forget(stored: number): void {
+    this.taken.forget(stored);
   }
 
   /** An undo or a redo has taken text away. What it was to take is not missed. */
@@ -64,15 +66,15 @@ export class Halves {
    * not is lost with the block it was in, and its author puts it back.
    */
   lostIn(transaction: Y.Transaction, named: DeleteSet): LostRun[] {
-    if (this.taken.isEmpty) return [];
+    const taken = this.taken.items;
+    if (taken.length === 0) return [];
     const explicit = new SpanSet(spansOf(named));
     const gone = takenBy(transaction).flatMap((span) => [...explicit.within(span)]);
-    const lost = amongOf(this.lineage.missingOf(gone), this.taken);
+    const lost = amongOf(this.lineage.missingOf(gone), new SpanSet(taken));
     // The server knows nothing of this.
     const runs = runsOf(transaction, this.body, lost).map((run) => ({ ...run, client: null }));
     const back = new SpanSet(rootsOf(this.lineage, lost));
-    const { taken } = this;
-    this.taken = new SpanSet(taken.spans().flatMap((span) => [...back.without(span)]));
+    this.taken.keep((span) => !back.has(span));
     return runs;
   }
 }

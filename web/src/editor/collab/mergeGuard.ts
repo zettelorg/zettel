@@ -60,6 +60,8 @@ export class MergeGuard {
   private joined: Joined[] = [];
   private undoing: ((transaction: Y.Transaction) => Reverted | null) | null = null;
   private undone: Undone | null = null;
+  /** How many changes of this client the document has reported, repairs included. */
+  private changes = 0;
   /** The blocks that came with a click on an empty page. */
   private readonly unasked = new Set<string>();
 
@@ -68,10 +70,11 @@ export class MergeGuard {
     this.doc = fragment.doc;
     this.fragment = fragment;
     this.createId = createId;
-    this.copies = new Copies(fragment);
+    const changes = () => this.changes;
     this.lineage = new Lineage(fragment);
+    this.copies = new Copies(fragment, this.lineage, changes);
     this.received = new Received(fragment, this.lineage);
-    this.halves = new Halves(fragment, this.lineage);
+    this.halves = new Halves(fragment, this.lineage, changes);
     // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
     // since somebody else deleted it. This keeps only what is deleted while the page is open.
     this.doc.gc = false;
@@ -93,6 +96,9 @@ export class MergeGuard {
       }
       this.write = null;
       this.received.observe(transaction, this.named);
+    });
+    this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
+      if (local) this.changes += 1;
     });
   }
 
@@ -260,10 +266,14 @@ export class MergeGuard {
     if (undone) this.lineage.observeUndo(transaction, undone.deletions);
   }
 
-  /** To be called when everything this client changed so far is stored, its repairs included. */
-  allStored(): void {
-    this.copies.forget();
-    this.halves.forget();
+  /**
+   * To be called whenever changes of this client are stored. `except`: how many of those that the
+   * document has reported still are not, which are the last ones.
+   */
+  stored({ except = 0 } = {}): void {
+    const stored = this.changes - except;
+    this.copies.forget(stored);
+    this.halves.forget(stored);
   }
 
   private inspect(transaction: Y.Transaction, explicit: DeleteSet): void {

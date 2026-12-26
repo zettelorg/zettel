@@ -14,7 +14,7 @@ import {
 import { addsNothing } from "./copies";
 import type { Parts } from "./edits";
 import { itemsOf, nameOf, sizeOfAll } from "./inlinePieces";
-import { type Copied, type Lineage, ofRoot } from "./lineage";
+import { type Copied, type Lineage, ofRoot, rootsOf } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
 import { type Span, SpanSet, spansOf } from "./spans";
 
@@ -47,10 +47,6 @@ export interface Outcome {
    */
   unwanted: Span[];
 }
-
-/** What parts of the page were first typed as. */
-export const rootsOf = (lineage: Lineage, spans: readonly Span[]): Span[] =>
-  spans.flatMap((span) => Array.from(lineage.rootsOf(span), ({ root }) => root));
 
 /** The parts whose roots are in the set. */
 export const amongOf = (parts: readonly Copied[], roots: SpanSet): Span[] =>

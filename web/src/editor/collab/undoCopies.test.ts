@@ -18,7 +18,7 @@ closeClientsAfterEach();
 /** Everybody has seen and stored everything. */
 function settled(pair: Pair): string {
   pair.sync();
-  for (const person of [pair.a, pair.b]) person.guard.allStored();
+  for (const person of [pair.a, pair.b]) person.guard.stored();
   return pair.merged();
 }
 
