@@ -58,6 +58,8 @@ it("shows the saved tree and finds its pages before the server has said anything
   expect(api.calls("GET /api/session")).toHaveLength(0);
   expect(api.calls(`GET ${W}/tree`)).toHaveLength(0);
 
+  // The key works from the moment that this row is there: they come in one piece of code.
+  await screen.findByRole("button", { name: /^Search/ });
   await user.keyboard("{Control>}k{/Control}");
   const recent = await screen.findByRole("group", { name: "Recent" });
   expect(within(recent).getAllByRole("option")).toHaveLength(2);
@@ -80,6 +82,8 @@ it("drops a saved page that is gone once the server's tree is there, from every 
   await waitFor(() =>
     expect(client.getQueryData<RecentPage[]>(keys.recent(family))).toEqual([visit(kept)]),
   );
+  // The key works from the moment that this row is there: they come in one piece of code.
+  await screen.findByRole("button", { name: /^Search/ });
   await user.keyboard("{Control>}k{/Control}");
   const recent = await screen.findByRole("group", { name: "Recent" });
   expect(within(recent).getByRole("option")).toHaveTextContent("Budget");
