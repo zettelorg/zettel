@@ -12,6 +12,7 @@ use zettel_db::{
 };
 use zettel_test_support::TestDb;
 
+use super::still_waits;
 use crate::support::{handle, refused_as};
 
 const STORED: &str = "SELECT encode(setup_token_sha256, 'hex') FROM instance_settings";
@@ -178,8 +179,7 @@ async fn two_claims_at_once_make_one_admin() -> Result<()> {
         let (db, claim) = (db.clone(), Claim::by(name)?);
         both.spawn(async move { claim.send(&db, &token(1)).await });
     }
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    assert!(both.try_join_next().is_none(), "it did not wait");
+    still_waits(&mut both).await;
     holding.rollback().await?;
 
     let mut refused = Vec::new();

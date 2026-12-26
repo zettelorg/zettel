@@ -1,7 +1,5 @@
 //! Making a link with which somebody chooses a new password.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use sqlx::types::time::OffsetDateTime;
 use tokio::task::JoinSet;
@@ -10,7 +8,7 @@ use zettel_db::{Db, InstanceAdmin, ResetIssuer, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
-use super::own_reset;
+use super::{own_reset, still_waits};
 use crate::support::{refused_as, run, session, world};
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
@@ -118,8 +116,7 @@ async fn a_link_waits_for_an_account_that_is_being_disabled() -> Result<()> {
         let by = ResetIssuer::Admin(&root, user);
         handle.create_reset(by, &token(1)).await
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(making.try_join_next().is_none(), "it did not wait");
+    still_waits(&mut making).await;
     disabling.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
@@ -153,8 +150,7 @@ async fn somebody_who_is_no_admin_any_more_makes_no_link() -> Result<()> {
             let by = ResetIssuer::Admin(&root, user);
             handle.create_reset(by, &token(1)).await
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(making.try_join_next().is_none(), "it did not wait");
+        still_waits(&mut making).await;
         removing.commit().await?;
         let refused = making.join_next().await.context("no task")??;
         assert_eq!(
@@ -181,8 +177,7 @@ async fn an_admin_whose_own_password_is_being_reset_makes_no_link() -> Result<()
         let by = ResetIssuer::Admin(&intruder, user);
         handle.create_reset(by, &token(1)).await
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(making.try_join_next().is_none(), "it did not wait");
+    still_waits(&mut making).await;
     resetting.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));

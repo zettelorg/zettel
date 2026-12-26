@@ -1,10 +1,8 @@
 //! Signing in and out.
 
-use std::net::IpAddr;
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
+use std::net::IpAddr;
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, NewPassword, PasswordInput, PasswordSignIn, SessionId};
 use zettel_db::{
@@ -13,6 +11,7 @@ use zettel_db::{
 };
 use zettel_test_support::fixtures::{Actor, PASSWORD};
 
+use super::still_waits;
 use crate::support::{refused_as, run, session, session_hash, world};
 
 const EVERYONE: PasswordSignIn = PasswordSignIn::Everyone;
@@ -118,11 +117,7 @@ async fn a_sign_in_does_not_outlive_a_reset_or_a_disabled_account() -> Result<()
                     .await
             }
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(
-            signing_in.try_join_next().is_none(),
-            "it did not wait: {change}"
-        );
+        still_waits(&mut signing_in).await;
         other.commit().await?;
         let refused = signing_in.join_next().await.context("no task")??;
         assert_eq!(
@@ -161,8 +156,7 @@ async fn an_admin_who_loses_the_role_meanwhile_gets_no_session() -> Result<()> {
             db.start_session(user, &password, session, admins).await
         }
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(signing_in.try_join_next().is_none(), "it did not wait");
+    still_waits(&mut signing_in).await;
     other.commit().await?;
     let refused = signing_in.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::PasswordSignInOff));
