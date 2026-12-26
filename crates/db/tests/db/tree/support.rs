@@ -161,3 +161,10 @@ pub(super) fn changed(
         page_ids,
     })
 }
+
+/// Pages that went to the trash, or for good.
+pub(super) fn gone(before: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
+    let mut page_ids = page_ids.to_vec();
+    page_ids.sort();
+    WorkspaceSignal::Pages(PageSet::Disappeared { before, page_ids })
+}

@@ -7,13 +7,13 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use zettel_api::{AccessListId, ApiErrorCode, PageId, PageOrder, Position};
 
-use super::announce::announce;
+use super::announce::announce_changed;
 use super::position::{between, sequence};
 use super::{Container, LivePage};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::write::WorkspaceTx;
-use crate::{DbError, PageSet, Refusal};
+use crate::{DbError, Refusal};
 
 impl Refusal {
     /// For a page to go before or after that is somewhere else, that the caller cannot see, or that does
@@ -157,11 +157,7 @@ async fn renumber(
         .into_iter()
         .filter(|(_, _, is_live)| *is_live)
         .map(|(page, list, _)| (PageId(page), AccessListId(list)));
-    announce(tx, live, |list, page_ids| PageSet::Changed {
-        before: list,
-        after: list,
-        page_ids,
-    });
+    announce_changed(tx, live);
     Ok(())
 }
 

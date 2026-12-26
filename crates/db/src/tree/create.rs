@@ -3,12 +3,12 @@
 use zettel_api::{AccessLevel, AccessListId, Icon, NewPage, Page, PageId, PageTitle, Position};
 
 use super::Container;
-use super::announce::announce;
+use super::announce::announce_new;
 use super::order::position_in;
 use super::read::read_page;
 use crate::access::list_in;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, PageSet, Scope};
+use crate::{Db, DbError, Scope};
 
 /// What a new page is made with, beside its place.
 #[derive(Debug, Clone, Copy)]
@@ -44,17 +44,6 @@ pub(super) async fn insert(
     .execute(tx.conn())
     .await?;
     Ok((page, list))
-}
-
-/// For pages that are new, or back from the trash.
-pub(super) fn announce_new(
-    tx: &mut WorkspaceTx,
-    pages: impl IntoIterator<Item = (PageId, AccessListId)>,
-) {
-    announce(tx, pages, |after, page_ids| PageSet::Appeared {
-        after,
-        page_ids,
-    });
 }
 
 impl Db {
