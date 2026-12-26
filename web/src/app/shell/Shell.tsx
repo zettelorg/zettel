@@ -1,5 +1,5 @@
 import { Outlet, useParams, useRouter } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "@/ui";
 
@@ -11,11 +11,25 @@ import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
 
-/** The drawer of a narrow screen. Any move to another screen closes it. */
+// With the other screens that come before a workspace, and loaded when somebody asks for it.
+const NewWorkspaceDialog = lazy(async () => ({
+  default: (await import("@/features/auth")).NewWorkspaceDialog,
+}));
+
+/**
+ * The drawer of a narrow screen. A move to another screen closes it. Asking again for what is
+ * behind the same screen does not, as after signing in above it.
+ */
 function useDrawer() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  useEffect(() => router.subscribe("onResolved", () => setOpen(false)), [router]);
+  useEffect(
+    () =>
+      router.subscribe("onResolved", ({ pathChanged }) => {
+        if (pathChanged) setOpen(false);
+      }),
+    [router],
+  );
   return [open, setOpen] as const;
 }
 
@@ -36,6 +50,10 @@ export function Shell() {
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [tree, setTree] = useState<HTMLElement | null>(null);
   const targets = useMemo(() => ({ actions, tree }), [actions, tree]);
+  // Here and not in the sidebar, which comes and goes with the drawer and the window's width: the
+  // dialog and what was typed into it stay.
+  const [creating, setCreating] = useState(false);
+  const newWorkspace = useCallback(() => setCreating(true), []);
 
   return (
     <ShellFrame value={true}>
@@ -54,6 +72,7 @@ export function Shell() {
                   workspace={workspace}
                   actionsPlace={setActions}
                   treePlace={setTree}
+                  onNewWorkspace={newWorkspace}
                 />
               )
             }
@@ -73,6 +92,11 @@ export function Shell() {
           >
             <Outlet />
           </AppShell>
+          {creating && (
+            <Suspense>
+              <NewWorkspaceDialog onClose={() => setCreating(false)} />
+            </Suspense>
+          )}
         </TopbarSlotTarget>
       </SidebarSlotTargets>
     </ShellFrame>

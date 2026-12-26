@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
 
 import { parseText } from "@/api/boundary";
 import { request } from "@/api/request";
@@ -17,13 +17,20 @@ const own = { slug_taken: "This address is taken. Choose another one." };
 const asAddress = (typed: string) => typed.toLowerCase().replace(/[^a-z0-9-]/g, "-");
 
 /**
- * Makes a workspace and opens it. `done` is called once it is open. The address follows the name
- * until somebody types one of their own.
+ * Makes a workspace and opens it, while its dialog is still there; `done` is called once it is
+ * open. The address follows the name until somebody types one of their own.
  */
 export function useNewWorkspace(done: () => void) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [typedSlug, setTypedSlug] = useState<string | null>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const slug = typedSlug ?? (name.trim() === "" ? "" : suggestSlug(name));
 
   const form = useFormRequest({
@@ -32,7 +39,10 @@ export function useNewWorkspace(done: () => void) {
     own,
     send: (body: NewWorkspace) => request("POST /api/workspaces", { body }),
     done: async (workspace) => {
+      // It exists, whatever became of the dialog meanwhile.
       addWorkspace(workspace);
+      // Somebody who gave up while the server was answering stays where they are.
+      if (!shown.current) return;
       await router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } });
       done();
     },

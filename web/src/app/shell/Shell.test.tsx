@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { leaveFor } from "@/lib/leave";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
-import { mockApi } from "@/test/api-mock";
+import { apiFailure, mockApi } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { setMediaQuery } from "@/test/dom";
 import { testId, testSlug } from "@/test/ids";
-import { aWorkspace, signedIn } from "@/test/people";
+import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
@@ -124,6 +125,40 @@ describe("the workspace switcher", () => {
   });
 });
 
+describe("a new workspace that somebody gave up on while the server was answering", () => {
+  it("is theirs all the same, and takes them nowhere", async () => {
+    const answer = deferred();
+    const garden = aWorkspace({
+      id: testId("WorkspaceId", 3),
+      name: "Garden",
+      slug: testSlug("garden"),
+    });
+    const { api, user, router } = await open("/w/family", true);
+    api.mock({
+      "POST /api/workspaces": async () => {
+        await answer.promise;
+        return garden;
+      },
+    });
+    await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New workspace" }));
+    await user.type(dialog.getByLabelText("Name"), "Garden");
+    await user.click(dialog.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(api.calls("POST /api/workspaces")).toHaveLength(1));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await act(async () => {
+      answer.resolve();
+      await answer.promise;
+    });
+    await user.click(sidebar().getByRole("button", { name: /^Family/ }));
+    expect(await screen.findByRole("menuitem", { name: "Garden" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/w/family");
+  });
+});
+
 describe("the account menu", () => {
   const openMenu = async (admin = false) => {
     const app = await open("/w/family", admin);
@@ -208,9 +243,9 @@ describe("the shell around account and server pages", () => {
 });
 
 describe("on a narrow screen", () => {
-  const openNarrow = async () => {
+  const openNarrow = async (admin = false) => {
     setMediaQuery(NARROW_QUERY, true);
-    const app = await open();
+    const app = await open("/w/family", admin);
     await main().findByRole("heading", { level: 1, name: "Family" });
     return app;
   };
@@ -241,6 +276,49 @@ describe("on a narrow screen", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the drawer open when nothing but the data behind the page is asked for again", async () => {
+    const { user, router } = await openNarrow();
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    await screen.findByRole("dialog", { name: "Workspace" });
+    await act(() => router.invalidate());
+    expect(screen.getByRole("dialog", { name: "Workspace" })).toBeInTheDocument();
+  });
+
+  const startWorkspace = async () => {
+    const app = await openNarrow(true);
+    app.api.mock({ "POST /api/workspaces": () => apiFailure("unauthenticated") });
+    await app.user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    await app.user.click(await screen.findByRole("button", { name: /^Family/ }));
+    await app.user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));
+    await app.user.type(await screen.findByLabelText("Name"), "Garden");
+    return app;
+  };
+
+  it("keeps the dialog for a new workspace, with its text, through signing in again", async () => {
+    const { api, user } = await startWorkspace();
+    await user.click(screen.getByRole("button", { name: "Create workspace" }));
+    const prompt = within(await screen.findByRole("dialog", { name: "Sign in again" }));
+    api.mock({
+      "POST /api/auth/login": () =>
+        aPerson({ workspaces: [aWorkspace(), work], instance_role: "admin" }),
+    });
+    await user.type(prompt.getByLabelText("Password"), "correct horse{Enter}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("dialog", { name: "New workspace" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Garden");
+  });
+
+  it("keeps that dialog when the window gets wide and the drawer becomes a column", async () => {
+    await startWorkspace();
+    act(() => setMediaQuery(NARROW_QUERY, false));
+    // Behind the dialog, and so out of reach.
+    await screen.findByRole("complementary", { name: "Workspace", hidden: true });
+    expect(screen.getByRole("dialog", { name: "New workspace" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Garden");
   });
 
   it("names the workspace in the top bar, where the sidebar would", async () => {

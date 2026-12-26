@@ -159,6 +159,31 @@ describe("the dialog for a new workspace", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/smith-family"));
   });
 
+  it("leaves someone who gave up during a slow answer where they are, and says what they have now", async () => {
+    const answer = deferred();
+    const { api, user, dialog, router } = await openDialog();
+    api.mock({
+      "POST /api/workspaces": async () => {
+        await answer.promise;
+        return smiths;
+      },
+    });
+    await user.type(dialog.getByLabelText("Name"), "Smith Family");
+    await user.click(dialog.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(api.calls("POST /api/workspaces")).toHaveLength(1));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    answer.resolve();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "You are in Smith Family" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Smith Family" })).toHaveAttribute(
+      "href",
+      "/w/smith-family",
+    );
+    expect(router.state.location.pathname).toBe("/no-workspace");
+  });
+
   it("is left by Cancel, with nothing made", async () => {
     const { api, user, dialog } = await openDialog();
     await user.type(dialog.getByLabelText("Name"), "Family");

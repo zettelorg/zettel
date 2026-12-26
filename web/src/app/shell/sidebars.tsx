@@ -12,6 +12,7 @@ export interface WorkspaceSidebarProps {
   workspace: WorkspaceSummary;
   actionsPlace: Place;
   treePlace: Place;
+  onNewWorkspace: () => void;
 }
 
 /**
@@ -19,11 +20,16 @@ export interface WorkspaceSidebarProps {
  * that every workspace has. The pages a guest finds under the settings are few, and members are
  * not among them.
  */
-export function WorkspaceSidebar({ workspace, actionsPlace, treePlace }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({
+  workspace,
+  actionsPlace,
+  treePlace,
+  onNewWorkspace,
+}: WorkspaceSidebarProps) {
   const { slug, role } = workspace;
   return (
     <>
-      <WorkspaceSwitcher current={workspace} />
+      <WorkspaceSwitcher current={workspace} onNew={onNewWorkspace} />
       <nav aria-label="Workspace" className="mt-1 flex flex-col gap-px">
         <NavRow to="/w/$slug" params={{ slug }} activeOptions={{ exact: true }} icon={House}>
           Home
