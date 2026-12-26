@@ -39,6 +39,7 @@ export class History {
   private readonly copiedBy = new Map<string, string[]>();
   /** Operations that deleted the block a character was in. */
   private readonly blockDeletedBy = new Map<string, Set<string>>();
+  private readonly putBackBy = new Map<string, Set<string>>();
   private readonly known = new Set<string>();
   private readonly homes = new Map<string, string>();
 
@@ -61,6 +62,26 @@ export class History {
       this.known.add(char);
       if (before.get(char)?.container !== container) this.homes.set(char, container);
     }
+  }
+
+  /** Somebody's page gets a change, and may put its own text back. */
+  recordRepair(fragment: Y.XmlFragment, act: () => void): void {
+    const before = placements(fragment);
+    act();
+    const own = `${fragment.doc?.clientID ?? ""}:`;
+    for (const [char, { item }] of placements(fragment)) {
+      if (item.startsWith(own) && before.get(char)?.item !== item) {
+        this.putBackBy.set(char, (this.putBackBy.get(char) ?? new Set()).add(own));
+      }
+    }
+  }
+
+  /** Whether the two were put back by different pages, which can be at once and at the same place. */
+  werePutBackApart(first: string, second: string): boolean {
+    const others = this.putBackBy.get(second) ?? new Set<string>();
+    return [...(this.putBackBy.get(first) ?? [])].some((page) =>
+      [...others].some((other) => other !== page),
+    );
   }
 
   private copied(char: string, operation: string): void {

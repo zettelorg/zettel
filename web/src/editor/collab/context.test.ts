@@ -20,6 +20,8 @@ it.each([
   ["one two|", "three", "three|"],
   ["o|ne", "👍👍", "👍|👍"],
   ["|", "text", "|text"],
+  ["one X| two three", "two three", "|two three"],
+  ["one two X| three", "one two", "one two|"],
   ["one 👍|", "🌅 one", "🌅 one|"],
 ])("the place in %s is in %s at %s", (from, to, expected) => {
   expect(found(from, to)).toBe(expected);

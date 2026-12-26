@@ -85,8 +85,7 @@ export class World {
     const receive = client.receive.bind(client);
     client.receive = (updates) => {
       const caret = caretPlace(client.editor.state);
-      receive(updates);
-      this.oracle.look(client);
+      this.oracle.look(client, () => receive(updates));
       const wrong = caret && misplacedCaret(caret, client.editor.state);
       if (wrong) this.fail("caret", "it left its text", `client ${client.index}: ${wrong}`);
     };
