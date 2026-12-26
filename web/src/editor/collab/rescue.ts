@@ -6,6 +6,7 @@ import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inl
 import { setAttributes } from "./inlinePieces";
 import type { LostPiece, LostRun, LostText } from "./lostContent";
 import { type Insertion, placesBesideServer } from "./serverPart";
+import { firstNot } from "./spans";
 
 /** Text that waits for its place, as plain data: it can be stored, and put into another document. */
 export interface HeldText extends LostText {
@@ -118,7 +119,7 @@ export interface PutBack {
   /** The same, and the page links. */
   copies: Copy[];
   /**
-   * What was written around them: their marks, and the block if there was none. It goes with what was
+   * What was written around them: their marks, and the block and its text if there was none. It goes with what was
    * typed first, and says nothing itself.
    */
   around: Copy[];
@@ -134,16 +135,16 @@ function recordClocks({ doc }: Y.XmlFragment, act: () => void): ClockRange {
   return [before, clock() - before];
 }
 
-/** Where the text itself is in what was written, and where its marks are. */
+/** Where the text itself is in what was written, and where its marks are and what holds it. */
 function partsOf({ doc }: Y.XmlFragment, [start, length]: ClockRange) {
-  const parts: { text: ClockRange[]; marks: ClockRange[] } = { text: [], marks: [] };
+  const parts: { text: ClockRange[]; around: ClockRange[] } = { text: [], around: [] };
   const structs = doc?.store.clients.get(doc.clientID) ?? [];
-  for (const struct of structs.slice(structs.findLastIndex(({ id }) => id.clock <= start))) {
+  for (const struct of structs.slice(firstNot(structs, ({ id }) => id.clock <= start) - 1)) {
     const from = Math.max(struct.id.clock, start);
     const end = Math.min(struct.id.clock + struct.length, start + length);
     const content = struct instanceof Y.Item && from < end ? struct.content : null;
     if (content instanceof Y.ContentString) parts.text.push([from, end - from]);
-    if (content instanceof Y.ContentFormat) parts.marks.push([from, end - from]);
+    else if (content) parts.around.push([from, end - from]);
   }
   return parts;
 }
@@ -156,14 +157,14 @@ function insertPiece(
 ): Pick<PutBack, "copies" | "around"> {
   const written = recordClocks(home, () => insertInline(home, at, [piece]));
   if (piece.type === "node") return { copies: [{ original: [clock, 1], written }], around: [] };
-  const { text, marks } = partsOf(home, written);
+  const { text, around } = partsOf(home, written);
   let from = clock;
   const copies = text.map((part) => {
     const original = [from, part[1]] as const;
     from += part[1];
     return { original, written: part };
   });
-  return { copies, around: marks.map((part) => ({ original: [clock, 1], written: part })) };
+  return { copies, around: around.map((part) => ({ original: [clock, 1], written: part })) };
 }
 
 type Planned = Insertion & Pick<PutBack, "client" | "block"> & { made: Copy[] };

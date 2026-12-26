@@ -1,10 +1,12 @@
 import { AllSelection } from "@tiptap/pm/state";
 import { expect, it, vi } from "vitest";
+import * as Y from "yjs";
 
 import { turnInto } from "../flat/turnInto";
 import { type Client, pasteText, run } from "../fuzz/client";
-import { closeClientsAfterEach, openBlocks } from "../fuzz/pair";
+import { closeClientsAfterEach, openBlocks, Pair } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
+import { bodyOf } from "./body";
 import { common } from "./spans";
 
 /** Counts how often two spans are compared, which is what a search among copies does. */
@@ -51,3 +53,35 @@ it.each(changes)(
     expect(Math.max(...large)).toBeLessThan(200 * 40);
   },
 );
+
+/** How often a redo asks for all blocks, and whether one item is deleted, after Bob has turned back what Ana did to the page. */
+function workOfRedo(blocks: number): { reads: number; looks: number } {
+  const page = lines(blocks, "line").map((text, index) => block(`b${index}`, text));
+  const pair = new Pair(page);
+  const { a, b } = pair;
+  for (const [person, kind] of [
+    [a, "code"],
+    [b, "paragraph"],
+  ] as const) {
+    selectAll(person);
+    run(person, turnInto({ kind }));
+    pair.sync();
+  }
+  a.editor.commands.undo();
+  pair.sync();
+  const read = vi.spyOn(Y.XmlFragment.prototype, "toArray");
+  const looked = vi.spyOn(Y.Item.prototype, "deleted", "get");
+  a.editor.commands.redo();
+  const body = bodyOf(a.doc);
+  const reads = read.mock.contexts.filter((one) => one === body).length;
+  const looks = looked.mock.calls.length;
+  read.mockRestore();
+  looked.mockRestore();
+  return { reads, looks };
+}
+
+it("a redo of a change that somebody else has turned back takes steps by its size", () => {
+  const [small, large] = [workOfRedo(50), workOfRedo(200)];
+  expect(large.reads).toBe(small.reads);
+  expect(large.looks).toBeLessThan(5 * small.looks);
+});

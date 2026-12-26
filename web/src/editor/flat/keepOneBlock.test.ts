@@ -64,6 +64,18 @@ describe("a page without a block", () => {
     expect(outline(client)).toBe("ab");
   });
 
+  it("loses no empty line of others in an undo after a click", () => {
+    const pair = new Pair([block("x", "one"), block("y", ""), block("z", "two")]);
+    select(pair.b, 0, 0);
+    pair.b.editor.view.dispatch(pair.b.editor.state.tr.insertText("!"));
+    pair.sync();
+    // The binding writes the page after a click too, and there is nothing new on it.
+    select(pair.a, 2, 0);
+    pair.a.editor.view.dispatch(pair.a.editor.state.tr.insertText("?"));
+    pair.a.editor.commands.undo();
+    expect(pair.merged()).toBe("!one |  | two");
+  });
+
   it("gets one from an input method, which writes where the caret is", () => {
     const client = undoneThenKey({ key: "Process" });
     expect(client.editor.state.doc.childCount).toBe(1);

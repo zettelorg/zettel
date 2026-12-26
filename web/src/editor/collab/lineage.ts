@@ -51,12 +51,6 @@ export class Lineage {
     }
   }
 
-  /** The same for a character that may be known already. */
-  learn(from: Span, to: Span): void {
-    const [known] = this.rootsOf(to);
-    if (known?.root === known?.span) this.add(from, to);
-  }
-
   private insert(copy: Copied): void {
     const { span, root } = copy;
     const written = this.written.get(span.client) ?? [];

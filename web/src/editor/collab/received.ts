@@ -57,8 +57,8 @@ interface Gone {
 export class Received {
   private readonly body: Y.XmlFragment;
   private readonly lineage: Lineage;
-  /** By name, and in the order in which they went. */
-  private readonly gone = new Map<string, Gone[]>();
+  /** By name, the last block that went. */
+  private readonly gone = new Map<string, Gone>();
 
   constructor(body: Y.XmlFragment, lineage: Lineage) {
     this.body = body;
@@ -68,23 +68,24 @@ export class Received {
   /** Must be called in `afterTransaction` for every change, before anybody repairs it. */
   observe(transaction: Y.Transaction): void {
     if (!hasChanged(transaction, this.body)) return;
-    for (const item of deletedItems(transaction, transaction.deleteSet)) {
+    const wasThere = (item: Y.Item) => wasThereBefore(transaction, item);
+    for (const item of deletedItems(transaction, transaction.deleteSet).filter(wasThere)) {
       const block = item.parent === this.body ? elementIn(item) : null;
       const name = block && nameOf(block);
-      if (!block || name === null) continue;
-      const said = new SpanSet(spansIn(block, (one) => wasThereBefore(transaction, one)));
-      this.gone.set(name, [...(this.gone.get(name) ?? []), { block, said }]);
+      if (block && name)
+        this.gone.set(name, { block, said: new SpanSet(spansIn(block, wasThere)) });
     }
     if (transaction.local) return;
     for (const block of addedBlocks(transaction, this.body)) this.learn(block);
   }
 
   private learn(copy: Y.XmlElement): void {
-    const now = new SpanSet(spansIn(copy, isAlive));
-    for (const { block, said } of (this.gone.get(nameOf(copy) ?? "") ?? []).toReversed()) {
-      const isCode = block.nodeName === "codeBlock" || copy.nodeName === "codeBlock";
-      const pairs = inBoth(unitsOf(block, isCode, said), unitsOf(copy, isCode, now));
-      for (const [from, to] of pairs) this.lineage.learn(from.span, to.span);
+    const old = this.gone.get(nameOf(copy) ?? "");
+    if (!old) return;
+    const isCode = [old.block, copy].some(({ nodeName }) => nodeName === "codeBlock");
+    const now = unitsOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
+    for (const [from, to] of inBoth(unitsOf(old.block, isCode, old.said), now)) {
+      this.lineage.add(from.span, to.span);
     }
   }
 }

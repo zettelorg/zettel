@@ -2,18 +2,18 @@ import * as Y from "yjs";
 
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
-import { type Edit, readEdit, type Write } from "./edits";
+import { type Parts, readAdded, type Write } from "./edits";
 import { hasChanged, isAlive, spansIn, wasThereBefore } from "./changes";
 import { units } from "./inlineContent";
 import { lastAttribute, nameOf } from "./inlinePieces";
 import { type Joined, joinTexts } from "./joinTexts";
 import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
-import { blockId, blocksOf, copyId } from "./blocks";
+import { blockId, blocksOf, copyId, removeBlock } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
 import { judge, type Outcome, type Step } from "./undone";
 import { Received } from "./received";
-import { restoreBlock } from "./restoreBlock";
+import { restoreBlocks } from "./restoreBlock";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
 export const mergeGuardOrigin = { name: "mergeGuard" };
@@ -48,7 +48,7 @@ export class MergeGuard {
   private readonly lineage: Lineage;
   private readonly received: Received;
   private write: Write | null = null;
-  private edit: Edit | null = null;
+  private added: Parts | null = null;
   private joined: Joined[] = [];
   /** The blocks that came with a click on an empty page. */
   private readonly unasked = new Set<string>();
@@ -71,9 +71,9 @@ export class MergeGuard {
       this.joined.push(...joined);
     });
     this.doc.on("afterTransaction", (transaction: Y.Transaction) => {
-      this.edit = this.write ? readEdit(transaction, this.write, this.lineage) : null;
+      this.added = this.write ? readAdded(transaction, this.write, this.lineage) : null;
       if (transaction.meta.get("addToHistory") === false) {
-        for (const name of this.edit?.added.blocks ?? []) this.unasked.add(name);
+        for (const name of this.added?.blocks ?? []) this.unasked.add(name);
       }
       this.write = null;
       this.received.observe(transaction);
@@ -140,9 +140,9 @@ export class MergeGuard {
     this.repair();
   }
 
-  /** What somebody has just done in the editor. To be asked in `afterTransaction`. */
-  get lastEdit(): Edit | null {
-    return this.edit;
+  /** What somebody has just added in the editor. To be asked in `afterTransaction`. */
+  get lastAdded(): Parts | null {
+    return this.added;
   }
 
   /** The texts that were joined since the last call. */
@@ -167,13 +167,12 @@ export class MergeGuard {
     const { blocks, runs } = outcome;
     const wasThere = (item: Y.Item) => wasThereBefore(step.transaction, item);
     this.doc.transact(() => {
-      for (const block of blocks) {
-        const again = restoreBlock(this.fragment, block, wasThere);
-        this.lineage.addAll(spansIn(block, wasThere), spansIn(again, isAlive));
-      }
+      restoreBlocks(this.fragment, blocks, wasThere, (dead, block) => {
+        this.lineage.addAll(spansIn(dead, wasThere), spansIn(block, isAlive));
+      });
       // The cells of a table are back with it.
-      const isBack = (run: LostRun) => blocks.some((block) => isInside(run.container, block));
-      const missing = runs.filter((run) => !isBack(run));
+      const back = new Set<unknown>(blocks);
+      const missing = runs.filter(({ container }) => !isInside(container, back));
       this.note(placeRuns(this.fragment, missing, { createId: this.createId, isKnown: false }));
       for (const block of blocksOf(this.fragment)) this.name(block);
       this.dropUnasked();
@@ -196,8 +195,8 @@ export class MergeGuard {
       this.unasked.has(blockId(block) ?? "") &&
       units(block).length === 0 &&
       (lastAttribute(block, "kind") ?? "paragraph") === "paragraph";
-    const index = blocks.findIndex(isUnused);
-    if (index !== -1 && blocks.length > 1) this.fragment.delete(index, 1);
+    const unused = blocks.length > 1 ? blocks.find(isUnused) : undefined;
+    if (unused) removeBlock(unused);
   }
 
   /** Remembers of what the text that was put back is a copy. */
@@ -267,9 +266,9 @@ export class MergeGuard {
   }
 }
 
-/** Whether the element is somewhere in the other one, and not that itself. */
-function isInside(element: Y.XmlElement | null, outer: Y.XmlElement): boolean {
+/** Whether the element is somewhere in one of the others, and not one of them itself. */
+function isInside(element: Y.XmlElement | null, others: ReadonlySet<unknown>): boolean {
   let parent = element?.parent ?? null;
-  while (parent instanceof Y.XmlElement && parent !== outer) parent = parent.parent;
-  return parent === outer;
+  while (parent instanceof Y.XmlElement && !others.has(parent)) parent = parent.parent;
+  return others.has(parent);
 }

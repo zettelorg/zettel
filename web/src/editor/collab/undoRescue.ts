@@ -15,15 +15,15 @@ function rescue(
   { guard, edits, transaction }: { guard: MergeGuard; edits: Edits; transaction: Y.Transaction },
 ): void {
   if (!currStackItem) return;
-  const { edit, revived: before } = edits.get(currStackItem);
-  const meant = both(undoing ? edit.added : edit.removed, before);
+  const known = edits.get(currStackItem);
+  const meant = both(known.added, known.revived);
   const { runs, revived } = guard.afterUndo({ meant, transaction });
   const reverse = (undoing ? redoStack : undoStack).at(-1);
   if (!reverse) return;
   // What the next one restores, which is not what is back already.
   reverse.deletions = without(reverse.deletions, runs);
   include(reverse, guard.takeJoined());
-  edits.set(reverse, { edit, revived });
+  edits.set(reverse, { ...known, revived });
 }
 
 /** Tells each of them what the other one does. Returns how to stop that. */
@@ -31,7 +31,7 @@ function connect(manager: Y.UndoManager, guard: MergeGuard, edits: Edits): () =>
   const own = manager.doc.clientID;
   const added = ({ stackItem, origin }: { stackItem: object; origin: unknown }) => {
     if (origin === manager) edits.set(stackItem, edits.get(manager.currStackItem));
-    else if (guard.lastEdit) edits.extend(stackItem, guard.lastEdit);
+    else if (guard.lastAdded) edits.extend(stackItem, guard.lastAdded);
   };
   const changed = (transaction: Y.Transaction) => {
     if (transaction.origin === manager) {

@@ -1,11 +1,11 @@
 import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
-import { moveBlock, moveUp } from "../flat/moving";
+import { deleteBlocks, moveBlock, moveUp } from "../flat/moving";
 import { joinForward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
 import { type Client, linesOf, select, stopCapturing, type } from "../fuzz/client";
-import { closeClientsAfterEach, Pair, runAt } from "../fuzz/pair";
+import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 
 closeClientsAfterEach();
@@ -102,6 +102,21 @@ describe("a block that somebody typed in after it was written again", () => {
   });
 });
 
+it.each(["table", "line"])("a %s that had to stay after a redo is there once", (kind) => {
+  const moved = { ...block("t", "abcd"), table: kind === "table" };
+  const pair = new Pair([block("x", "one"), block("y", "two"), moved]);
+  runAt(pair.a, 2, 0, moveBlock(2, { before: 0, indent: 0 }));
+  settled(pair);
+  // Bob's copy goes when Ana undoes, so hers is the only one for the redo to take.
+  runAt(pair.b, 0, 0, deleteBlocks);
+  settled(pair);
+  after(pair, pair.b, ["undo"]);
+  const steps = after(pair, pair.a, ["undo", "redo", "undo", "redo"]);
+  const wanted = kind === "table" ? 6 : 3;
+  expect(steps.map((text) => text.split(" | ").length)).toEqual([wanted, wanted, wanted, wanted]);
+  expect(steps.map((text) => text.replace(/[^abcd]/g, "").length > 3)).not.toContain(false);
+});
+
 it("a redo takes away again what only its own undo had brought back", () => {
   const pair = new Pair([block("x", "Buy milk today"), block("y", "and some eggs")]);
   deleteAcross(pair.b, [0, 9], [1, 4]);
@@ -169,6 +184,36 @@ describe("undoing a page link", () => {
   });
 });
 
+describe("words behind a page link of somebody else, who takes the link away", () => {
+  /** Bob puts a link behind the line, and Ana types behind that. */
+  function behindLink(): Pair {
+    const pair = new Pair([block("x", "one")]);
+    select(pair.b, 0, 3);
+    pair.b.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: "p1" } });
+    settled(pair);
+    type(pair.a, 0, 4, " two");
+    stopCapturing(pair.a);
+    expect(settled(pair)).toBe("one two");
+    return pair;
+  }
+
+  it("are undone and done again as if the link had never been there", () => {
+    const pair = behindLink();
+    after(pair, pair.b, ["undo"]);
+    expect(after(pair, pair.a, ["undo", "redo", "undo"])).toEqual(["one", "one two", "one"]);
+  });
+
+  it("are deleted again by a redo that somebody was about to make", () => {
+    const pair = behindLink();
+    select(pair.a, 0, 6, 8);
+    pair.a.editor.commands.deleteSelection();
+    settled(pair);
+    after(pair, pair.a, ["undo"]);
+    after(pair, pair.b, ["undo"]);
+    expect(after(pair, pair.a, ["redo", "undo"])).toEqual(["one t", "one two"]);
+  });
+});
+
 it("a redo brings back what was in a text that its undo had joined with another one", () => {
   const pair = new Pair([block("x", "!")]);
   select(pair.a, 0, 0);
@@ -194,4 +239,73 @@ it("text that has to stay after an undo keeps its block", () => {
   expect(after(pair, pair.b, ["undo", "redo", "undo", "redo"])).toEqual(
     Array.from({ length: 4 }, () => "two | one "),
   );
+});
+
+describe("edits that follow each other so closely that they are undone together", () => {
+  it("go all at once, with the blocks they made", () => {
+    const pair = new Pair([block("x", "one")]);
+    runAt(pair.a, 0, 3, splitBlock);
+    type(pair.a, 1, 0, "two");
+    runAt(pair.a, 1, 3, splitBlock);
+    type(pair.a, 2, 0, "three");
+    expect(settled(pair)).toBe("one | two | three");
+    expect(after(pair, pair.a, ["undo", "redo", "undo"])).toEqual([
+      "one",
+      "one | two | three",
+      "one",
+    ]);
+  });
+});
+
+it("an undo takes away again what only the redo before it had brought back", () => {
+  const pair = new Pair([block("x", "Milk"), block("y", "Eggs and bread")]);
+  runAt(pair.a, 1, 0, moveUp);
+  settled(pair);
+  after(pair, pair.a, ["undo"]);
+  select(pair.b, 0, 2, 4);
+  pair.b.editor.commands.deleteSelection();
+  expect(settled(pair)).toBe("Mi | Eggs and bread");
+  after(pair, pair.a, ["redo"]);
+  expect(after(pair, pair.a, ["undo"])).toEqual(["Mi | Eggs and bread"]);
+});
+
+it("a redo takes a block away again that others had deleted before the undo", () => {
+  const pair = new Pair([block("x", "one"), block("y", "")]);
+  runAt(pair.a, 1, 0, turnInto({ kind: "code" }));
+  settled(pair);
+  runAt(pair.b, 1, 0, deleteBlocks);
+  expect(settled(pair)).toBe("one");
+  const [undone, redone] = after(pair, pair.a, ["undo", "redo"]);
+  expect(undone).toBe("one | ");
+  expect(redone).not.toBe(undone);
+});
+
+it("undoing words that were put back takes the block with it that was made for them", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  type(pair.a, 1, 3, " words");
+  runAt(pair.b, 1, 0, deleteBlocks);
+  expect(settled(pair)).toBe("one |  words");
+  expect(after(pair, pair.a, ["undo", "redo"])).toEqual(["one", "one |  words"]);
+});
+
+it("of a block that somebody else has moved on there is one at once after an undo", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "three")]);
+  runAt(pair.a, 2, 0, moveUp);
+  settled(pair);
+  runAt(pair.b, 1, 0, moveUp);
+  settled(pair);
+  pair.a.editor.commands.undo();
+  // Before anybody hears of it.
+  expect(outline(pair.a).split(" | ").toSorted()).toEqual(["one", "three", "two"]);
+});
+
+it("the block for text that an undo has to leave has a name that the server does not use", () => {
+  const pair = new Pair([block("x", "one two"), block("y", "three")]);
+  runAt(pair.a, 0, 4, splitBlock);
+  settled(pair);
+  runAt(pair.b, 0, 0, deleteBlocks);
+  settled(pair);
+  expect(after(pair, pair.a, ["undo"])).toEqual(["two | three"]);
+  const [first] = pair.a.editor.state.doc.children;
+  expect(first?.attrs["id"]).not.toMatch(/^r\d/);
 });

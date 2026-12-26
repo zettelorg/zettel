@@ -11,10 +11,7 @@ import { type Span, SpanSet, spansOf } from "./spans";
 
 /** What an undo or a redo did. */
 export interface Step {
-  /**
-   * What it may take away. An undo takes back what the edit had added, and a redo removes again what it
-   * had removed, and each of them what the step before it revived.
-   */
+  /** What it may take away. */
   meant: Parts;
   transaction: Y.Transaction;
 }
@@ -58,17 +55,11 @@ function revivedBy({ transaction }: Step, body: Y.XmlFragment, lineage: Lineage)
  */
 function lastCopies({ transaction, meant }: Step, lineage: Lineage): Span[] {
   const allowed = new SpanSet(rootsOf(lineage, meant.text));
-  // Two copies can go at once. One comes back.
-  const settled = new SpanSet([]);
   const taken = contentOf(deletedItems(transaction, transaction.deleteSet));
   return taken.flatMap((span) =>
     [...lineage.rootsOf(span)].flatMap((copy) =>
       [...allowed.without(copy.root)]
-        .flatMap((root) => [...settled.without(root)])
-        .flatMap((root) => {
-          settled.add(root);
-          return [...lineage.aliveOf(root).without(root)];
-        })
+        .flatMap((root) => [...lineage.aliveOf(root).without(root)])
         .map((root) => ofRoot(copy, root)),
     ),
   );

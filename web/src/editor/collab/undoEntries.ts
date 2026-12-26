@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { both, type Edit, nothing, type Parts } from "./edits";
+import { both, nothing, type Parts } from "./edits";
 import type { Joined } from "./joinTexts";
 import type { DeleteSet } from "./lostContent";
 import type { Copy, PutBack } from "./rescue";
@@ -14,8 +14,12 @@ interface Entry {
 
 /** What is known of an entry of one of the two stacks. */
 interface Known {
-  edit: Edit;
-  /** What the step that made the entry revived, if that was an undo or a redo. */
+  /** What the edit had added to the page. An undo takes that back. */
+  added: Parts;
+  /**
+   * What the undo or the redo that made the entry has brought back. The step that reverts it takes that
+   * away again, and nothing else: the page is then as it was before.
+   */
   revived: Parts;
 }
 
@@ -24,12 +28,7 @@ export class Edits {
   private readonly known = new WeakMap<object, Known>();
 
   get(entry: object | null): Known {
-    return (
-      (entry && this.known.get(entry)) ?? {
-        edit: { added: nothing(), removed: nothing() },
-        revived: nothing(),
-      }
-    );
+    return (entry && this.known.get(entry)) ?? { added: nothing(), revived: nothing() };
   }
 
   set(entry: object, known: Known): void {
@@ -37,12 +36,9 @@ export class Edits {
   }
 
   /** Yjs makes one entry of edits that follow each other quickly. */
-  extend(entry: object, { added, removed }: Edit): void {
-    const { edit, revived } = this.get(entry);
-    this.set(entry, {
-      edit: { added: both(edit.added, added), removed: both(edit.removed, removed) },
-      revived,
-    });
+  extend(entry: object, added: Parts): void {
+    const known = this.get(entry);
+    this.set(entry, { ...known, added: both(known.added, added) });
   }
 }
 
@@ -110,7 +106,6 @@ export function adopt(
     added.clients.set(client, parts);
     entry.insertions = Y.mergeDeleteSets([entry.insertions, added]);
     const blocks = own.flatMap((one) => (one.block && one.parts.length > 0 ? [one.block] : []));
-    if (blocks.length > 0)
-      edits.extend(entry, { added: { text: [], blocks: new Set(blocks) }, removed: nothing() });
+    edits.extend(entry, { text: [], blocks: new Set(blocks) });
   }
 }

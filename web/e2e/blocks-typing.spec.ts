@@ -66,6 +66,28 @@ test.describe("a letter lands where a key has just put the caret", () => {
     expect(await misplaced(page, 1)).toEqual([]);
   });
 
+  test("after a letter that was typed right behind a click", async ({ page }) => {
+    await openPage(page);
+    await lines(page, LINE, "end");
+    for (const pause of PAUSES) {
+      for (const [key, expected] of [
+        ["Home", "Zone tYwo three"],
+        ["End", "one tYwo threeZ"],
+      ] as const) {
+        await clickInto(page, 0);
+        await page.keyboard.type("Y");
+        await page.keyboard.press(key);
+        if (pause > 0) await page.waitForTimeout(pause);
+        await page.keyboard.type("Z");
+        await expect(text(page, 0), `${key}, ${pause} ms`).toHaveText(expected);
+        await page.keyboard.press("Backspace");
+        await clickInto(page, 0);
+        await page.keyboard.press("Delete");
+        await expect(text(page, 0)).toHaveText(LINE);
+      }
+    }
+  });
+
   test("in a long page", async ({ page }) => {
     await openPage(page);
     const all = Array.from({ length: 1500 }, () => LINE);

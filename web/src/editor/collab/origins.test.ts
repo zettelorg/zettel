@@ -54,6 +54,18 @@ it("takes the address of a page link in code for the link", () => {
   expect(letters.split(" ")).toEqual(["0", ...Array.from("zettel:page/p", () => "1"), "2"]);
 });
 
+it("knows a block as new that holds the same text as one that is back", () => {
+  const client = lines();
+  const twice: Command = (state, dispatch) => {
+    const [first] = state.doc.children;
+    if (!first) return false;
+    const other = first.type.create({ id: "new" }, first.content);
+    dispatch?.(state.tr.replaceWith(0, first.nodeSize, [first, other]));
+    return true;
+  };
+  expect(lettersAfter(client, 0, 0, twice)).toEqual(["0 1", "- -", "2 3", "4 5"]);
+});
+
 it("follows what was written again to a block with another name", () => {
   const client = lines();
   const [first] = client.editor.state.doc.children;

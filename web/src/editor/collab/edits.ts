@@ -25,12 +25,6 @@ export interface Parts {
   blocks: Set<string>;
 }
 
-/** What somebody meant with an edit. Everything else in it only writes again what was there. */
-export interface Edit {
-  added: Parts;
-  removed: Parts;
-}
-
 export const nothing = (): Parts => ({ text: [], blocks: new Set() });
 
 export const both = (one: Parts, other: Parts): Parts => ({
@@ -153,41 +147,35 @@ function* rewritten(transaction: Y.Transaction, { changes, page, before, after }
   }
 }
 
-/** The names of the blocks that only one of the pages has. */
-function changedBlocks(old: readonly (string | null)[], page: Node): [Set<string>, Set<string>] {
-  const now = page.children.map(idOf);
-  const isSame = old.length === now.length && old.every((id, index) => id === now[index]);
-  return isSame ? [new Set(), new Set()] : [namesOnlyIn(old, now), namesOnlyIn(now, old)];
-}
-
-function namesOnlyIn(ids: readonly (string | null)[], others: readonly (string | null)[]) {
-  const [names, known] = [ids, others].map(
-    (some) => new Set(some.flatMap((id) => (id === null ? [] : [originalId(id)]))),
-  );
-  return new Set([...(names ?? [])].filter((name) => !known?.has(name)));
+/** The names of the blocks that were not on the page before. */
+function newBlocks(ids: readonly (string | null)[], page: Node): Set<string> {
+  const before = new Set(ids);
+  const added = page.children.flatMap((node) => {
+    const id = idOf(node);
+    return id === null || before.has(id) ? [] : [originalId(id)];
+  });
+  const names = new Set(added.length > 0 ? ids.map((id) => id && originalId(id)) : []);
+  return new Set(added.filter((name) => !names.has(name)));
 }
 
 /**
- * Reads what somebody did to the page, and learns which text is a copy of which: ProseMirror has kept
- * it, and Yjs has deleted and written it again. Must run in `afterTransaction`.
+ * Reads what somebody has added to the page. All else that an edit writes was there before:
+ * ProseMirror has kept it, and Yjs has deleted it and written it again. So this also learns which text
+ * is a copy of which. Must run in `afterTransaction`.
  */
-export function readEdit(transaction: Y.Transaction, write: Write, lineage: Lineage): Edit {
-  const deleted = deletedItems(transaction, transaction.deleteSet);
-  const old = contentOf(deleted.filter(({ id }) => !isAddedBy(transaction, id)));
-  const discarded = new SpanSet(old);
+export function readAdded(transaction: Y.Transaction, write: Write, lineage: Lineage): Parts {
+  const old = new SpanSet(contentOf(deletedItems(transaction, transaction.deleteSet)));
   const again = new SpanSet([]);
   for (const { from, to } of rewritten(transaction, write)) {
-    for (const part of discarded.within(from)) {
+    for (const part of old.within(from)) {
       const copy = partOf(to, part.clock - from.clock, part.len);
       lineage.add(part, copy);
-      again.add(part);
       again.add(copy);
     }
   }
-  const [gone, made] = changedBlocks(write.ids, write.page);
-  const meant = (spans: readonly Span[]) => spans.flatMap((span) => [...again.without(span)]);
+  const written = contentOf(addedItems(transaction));
   return {
-    added: { text: meant(contentOf(addedItems(transaction))), blocks: made },
-    removed: { text: meant(old), blocks: gone },
+    text: written.flatMap((span) => [...again.without(span)]),
+    blocks: newBlocks(write.ids, write.page),
   };
 }
