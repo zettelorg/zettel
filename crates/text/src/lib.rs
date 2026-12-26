@@ -110,7 +110,7 @@ mod property_tests;
 #[cfg(test)]
 mod testing;
 
-pub use block::{Block, BlockKind};
+pub use block::{Block, BlockKind, SEARCHED_TEXT};
 pub use name::FoldedName;
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, is_filler, parse_query};
 pub use runs::is_unspaced;

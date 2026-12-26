@@ -250,7 +250,9 @@ impl ReadableView {
     }
 
     /// How much work was done so far: entries of readable pages, and places of words on them. It is the same
-    /// whatever else is in the index.
+    /// whatever else is in the index, **but not after [`Broken::TooMuch`]**: how far a search came then depends
+    /// on how the pages are spread over the files, and that depends on hidden pages too. So never show it to
+    /// anybody.
     #[must_use]
     pub fn effort(&self) -> u64 {
         self.effort.spent()

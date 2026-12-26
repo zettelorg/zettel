@@ -6,7 +6,7 @@ use crate::as_title::{AsTitle, Language};
 use crate::constants::ENOUGH;
 use crate::inside;
 use crate::quality::Likeness;
-use crate::respell::{Respelled, respell};
+use crate::respell::{Respelled, doubted, respell};
 use crate::score::{BodyMatch, Score, Signals, Standing, score};
 use crate::stage::{Certainty, Stage};
 use crate::terms::{Form, Reading, Terms, Typing};
@@ -40,6 +40,10 @@ pub struct Step {
     /// The text word for word, if it is long enough to have a wording.
     pub wording: Option<Wording>,
     spelled: Vec<usize>,
+    /// The places of required terms that may be misspelled, although some page has them. If somebody made the
+    /// same mistake in a text, that page is no better than those with the right word. A title is written with
+    /// more care.
+    doubted: Vec<usize>,
 }
 
 /// A word that may have been meant instead of a typed one.
@@ -98,16 +102,16 @@ impl Steps {
                 self.as_title(stage, WordEnd::Open)
             }
             Stage::InTitle => None,
-            Stage::Typed => self.query(stage),
+            Stage::Typed => self.query(stage, words),
             Stage::InParts => {
                 self.needed(stage, found)?;
                 self.terms = Some(understand_in_parts(&self.text, self.typing, words)?);
-                self.query(stage)
+                self.query(stage, words)
             }
             Stage::Inside => {
                 self.needed(stage, found)?;
                 let is_changed = inside::add(self.terms.as_mut()?, words);
-                self.query(stage).filter(|_| is_changed)
+                self.query(stage, words).filter(|_| is_changed)
             }
             Stage::Respelled => {
                 self.as_typed = found;
@@ -118,20 +122,22 @@ impl Steps {
                     Respelled::Changed(terms) => (terms, true),
                 };
                 self.terms = Some(terms);
-                self.query(stage).filter(|_| is_changed || found < ENOUGH)
+                self.query(stage, words)
+                    .filter(|_| is_changed || found < ENOUGH)
             }
             Stage::OneDropped => {
                 self.needed(stage, self.as_typed)?;
-                self.query(stage)
+                self.query(stage, words)
             }
             Stage::TwoDropped => {
                 self.needed(stage, found)?;
-                self.query(stage)
+                self.query(stage, words)
             }
+            // Behind a page with every word, those with one of them would only be in the way.
+            Stage::Rarest if self.as_typed > 0 => None,
             Stage::Rarest => {
                 self.needed(stage, found)?;
-                self.terms.as_mut()?.ask_for_rarest()?;
-                self.query(stage)
+                self.query(stage, words)
             }
         }
     }
@@ -149,10 +155,11 @@ impl Steps {
             title: Some(title),
             wording: None,
             spelled: Vec::new(),
+            doubted: Vec::new(),
         })
     }
 
-    fn query(&self, stage: Stage) -> Option<Step> {
+    fn query(&self, stage: Stage, words: &dyn Vocabulary) -> Option<Step> {
         let mut terms = self.terms.clone()?;
         // Only this step guesses at words. Those before are for what was typed, and those after give up a
         // word already: with a guess at the others too, any page would do.
@@ -166,6 +173,10 @@ impl Steps {
             | Stage::OneDropped
             | Stage::TwoDropped
             | Stage::Rarest => Likeness::Certain,
+        };
+        let doubted = match stage.certainty(&terms.reading) {
+            Certainty::Complete => doubted(&terms, words),
+            Certainty::Guessed => Vec::new(),
         };
         let text = match &terms.reading {
             Reading::AsTyped => &self.text,
@@ -181,6 +192,7 @@ impl Steps {
             terms,
             title: None,
             spelled: self.spelled.clone(),
+            doubted,
         })
     }
 }
@@ -233,13 +245,24 @@ impl Step {
         if found.count() < self.least() {
             return None;
         }
+        let is_named = |at: &usize| {
+            title
+                .per_term
+                .get(*at)
+                .is_some_and(|share| !share.is_none())
+        };
+        let certainty = if self.doubted.iter().all(is_named) {
+            self.certainty()
+        } else {
+            Certainty::Guessed
+        };
         let signals = Signals {
             title,
             body: body.cloned(),
             standing,
             whole: self.stage.whole(&self.terms),
         };
-        Some(score(&signals, &self.terms))
+        Some(score(&signals, &self.terms).with(certainty))
     }
 
     /// The words that may have been meant instead of what was typed.
@@ -257,3 +280,7 @@ impl Step {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "steps_tests.rs"]
+mod tests;

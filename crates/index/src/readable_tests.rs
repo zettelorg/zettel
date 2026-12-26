@@ -415,7 +415,7 @@ fn places_on_a_page_are_work_too() {
 fn a_page_in_part_says_so() {
     let index = Index::in_memory().unwrap();
     let mut writer = index.writer().unwrap();
-    let numbers: String = (0..60_000).map(|number| format!("n{number} ")).collect();
+    let numbers: String = (0..210_000).map(|number| format!("n{number} ")).collect();
     let end = [&text(&numbers)[..], &text("zebra")].concat();
     let put = [
         writer.put(&page(1, 1, "Log", &end)).unwrap(),
@@ -455,7 +455,7 @@ fn an_index_says_how_many_pages_are_in_part() {
     let folder = tempfile::tempdir().unwrap();
     let index = Index::create(folder.path()).unwrap();
     let mut writer = index.writer().unwrap();
-    let numbers: String = (0..60_000).map(|number| format!("n{number} ")).collect();
+    let numbers: String = (0..210_000).map(|number| format!("n{number} ")).collect();
     let long = text(&numbers);
     for (number, body) in [(1, &long[..]), (2, &[]), (3, &long)] {
         writer.put(&page(number, 1, "Log", body)).unwrap();

@@ -81,7 +81,7 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds
         numbers::add(term, typed);
         compounds::add(term);
     }
-    dates::add(&mut terms, &typed, text);
+    dates::add(&mut terms, &typed, text, words);
     joined::add(&mut terms, words);
     for term in &mut terms {
         weigh(term, words);

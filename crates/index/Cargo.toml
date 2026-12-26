@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 crc32fast = { workspace = true }
+# Opening a file in a folder that is open, wherever that has been moved.
+rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

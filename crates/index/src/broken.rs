@@ -1,9 +1,11 @@
 //! What can go wrong with an index, and catching it. Nothing in this crate lets a panic out: the files
 //! that Tantivy reads are only as good as the disk they are on.
 
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use tantivy::TantivyError;
+use tantivy::directory::error::{LockError, OpenDirectoryError, OpenReadError, OpenWriteError};
 
 use crate::effort::Spent;
 
@@ -18,6 +20,11 @@ pub enum Broken {
     /// can be tried again.
     #[error("the search index was not written")]
     NotWritten(#[source] Cause),
+    /// The system did not let it be read just now, for example because the program has too many open files.
+    /// That says nothing about the index, so keep it and try again later. Only for reading: a change that
+    /// fails like that is [`Broken::NotWritten`].
+    #[error("the search index cannot be read now")]
+    Unavailable(#[source] Cause),
     /// Nothing is wrong with the index, but this search is too much work. It is so for the same text and the
     /// same readable pages every time, whatever else is in the index.
     #[error("the search is too much work")]
@@ -43,19 +50,56 @@ impl From<TantivyError> for Cause {
 
 /// Runs something that reads the index.
 pub(crate) fn reading<T>(read: impl FnOnce() -> tantivy::Result<T>) -> Result<T, Broken> {
-    caught(read).map_err(|cause| match cause {
-        Cause::Error(error) if is_spent(&*error) => Broken::TooMuch,
-        Cause::Error(_) | Cause::Panic(_) | Cause::File => Broken::Damaged(cause),
+    caught(read).map_err(|cause| {
+        let error = match &cause {
+            Cause::Error(error) => error.downcast_ref().and_then(of_system),
+            Cause::Panic(_) | Cause::File => None,
+        };
+        match error {
+            Some(error) if is_spent(error) => Broken::TooMuch,
+            Some(error) if says_nothing(error) => Broken::Unavailable(cause),
+            Some(_) | None => Broken::Damaged(cause),
+        }
     })
 }
 
-fn is_spent(error: &(dyn std::error::Error + 'static)) -> bool {
-    match error.downcast_ref() {
-        Some(TantivyError::IoError(error)) => {
-            error.get_ref().is_some_and(|error| error.is::<Spent>())
-        }
-        Some(_) | None => false,
-    }
+/// The error of a read or write inside one of Tantivy.
+fn of_system(error: &TantivyError) -> Option<&io::Error> {
+    let (TantivyError::IoError(error)
+    | TantivyError::OpenReadError(OpenReadError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::OpenWriteError(OpenWriteError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::OpenDirectoryError(OpenDirectoryError::IoError {
+        io_error: error, ..
+    })
+    | TantivyError::LockFailure(LockError::IoError(error), _)) = error
+    else {
+        return None;
+    };
+    Some(error)
+}
+
+fn is_spent(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|error| error.is::<Spent>())
+}
+
+/// Whether an error says nothing about what is in a file. The system has none left that could be opened, no
+/// memory, or no permission. If the file is not there, or the disk cannot read it, that does say something.
+pub(crate) fn says_nothing(error: &io::Error) -> bool {
+    /// The disk cannot read it, a checksum of the file system is wrong, and its own lists are damaged. The
+    /// numbers are those of Linux.
+    const OF_CONTENT: [i32; 3] = [5, 74, 117];
+    let is_of_system = error
+        .raw_os_error()
+        .is_some_and(|code| !OF_CONTENT.contains(&code));
+    is_of_system
+        && !matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory
+        )
 }
 
 /// Runs something that writes to it. A panic leaves threads and files in an unknown state, so that one

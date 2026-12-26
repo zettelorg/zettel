@@ -7,7 +7,7 @@ use tantivy::directory::footer::Footer;
 use tantivy::index::SegmentComponent;
 use tantivy::{Directory, IndexMeta, IndexSettings};
 
-use crate::broken::{Broken, reading, writing};
+use crate::broken::{Broken, Cause, reading, writing};
 use crate::files::{Files, META};
 use crate::index::Index;
 use crate::schema::schema;
@@ -22,6 +22,8 @@ pub enum Opened {
     Ready(Box<Index>),
     /// Throw the folder away, whatever is in it, and fill a new index.
     Rebuild(RebuildReason),
+    /// The system did not let it be read, as with [`Broken::Unavailable`]. Leave it alone and try again later.
+    Unavailable(Cause),
 }
 
 /// Why an index has to be built again.
@@ -43,7 +45,7 @@ impl Index {
     pub fn open(folder: &Path) -> Opened {
         match opened(folder) {
             Ok(index) => Opened::Ready(Box::new(index)),
-            Err(reason) => Opened::Rebuild(reason),
+            Err(not) => not,
         }
     }
 
@@ -72,17 +74,24 @@ fn created(files: Files) -> tantivy::Result<Index> {
     Index::new(index, files, fields)
 }
 
-fn opened(folder: &Path) -> Result<Index, RebuildReason> {
-    if !folder.join(META).exists() {
-        return Err(RebuildReason::Missing);
+fn opened(folder: &Path) -> Result<Index, Opened> {
+    let is_there = reading(|| Ok(folder.join(META).try_exists()?));
+    if !is_there.map_err(because(RebuildReason::Unreadable))? {
+        return Err(Opened::Rebuild(RebuildReason::Missing));
     }
-    let files =
-        reading(|| Files::open(folder)).map_err(|_broken: Broken| RebuildReason::Unreadable)?;
+    let files = reading(|| Files::open(folder)).map_err(because(RebuildReason::Unreadable))?;
     from_files(files)
 }
 
-fn from_files(files: Files) -> Result<Index, RebuildReason> {
-    let because = |reason| move |_: Broken| reason;
+/// What to do about an index that cannot be read, if it is for what is in it.
+fn because(reason: RebuildReason) -> impl Fn(Broken) -> Opened {
+    move |broken| match broken {
+        Broken::Unavailable(cause) => Opened::Unavailable(cause),
+        Broken::Damaged(_) | Broken::NotWritten(_) | Broken::TooMuch => Opened::Rebuild(reason),
+    }
+}
+
+fn from_files(files: Files) -> Result<Index, Opened> {
     let (mut index, meta) = reading(|| {
         let index = tantivy::Index::open(files.clone())?;
         let meta = index.load_metas()?;
@@ -92,14 +101,15 @@ fn from_files(files: Files) -> Result<Index, RebuildReason> {
 
     let stamp = meta.payload.as_deref().map(Stamp::read);
     let Some(Ok(stamp)) = stamp else {
-        return Err(RebuildReason::Unreadable);
+        return Err(Opened::Rebuild(RebuildReason::Unreadable));
     };
     let (schema, fields) = schema();
     if stamp != Stamp::OURS || index.schema() != schema {
-        return Err(RebuildReason::Outdated);
+        return Err(Opened::Rebuild(RebuildReason::Outdated));
     }
     let checked = reading(|| check(&files, &index, &meta));
-    checked.map_err(because(RebuildReason::Damaged))??;
+    let checked = checked.map_err(because(RebuildReason::Damaged))?;
+    checked.map_err(Opened::Rebuild)?;
 
     index.set_tokenizers(tokenizers());
     reading(|| Index::new(index, files, fields)).map_err(because(RebuildReason::Damaged))
@@ -147,3 +157,7 @@ mod tests;
 #[cfg(test)]
 #[path = "damage_tests.rs"]
 mod damage_tests;
+
+#[cfg(test)]
+#[path = "unavailable_tests.rs"]
+mod unavailable_tests;

@@ -2,10 +2,11 @@
 
 use zettel_text::{QueryTerm, Quoting, WordEnd};
 
-use crate::constants::DATE_IN_PART;
+use crate::constants::{DATE_IN_PART, DECADES};
 use crate::quality::is_number;
 use crate::share::Share;
-use crate::terms::{Alternative, Term};
+use crate::terms::{Alternative, Form, Term};
+use crate::vocabulary::Vocabulary;
 
 /// The names of the months, folded, in English, German, French, Spanish and Russian (where a date has
 /// the genitive). The first three letters of each count as well.
@@ -60,7 +61,7 @@ impl Month {
 
 /// Lets the terms that make up a date also mean its other spellings. Optional words between them, as
 /// in "14th of March", are no obstacle. `text` is all that was typed.
-pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm], text: &str) {
+pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm], text: &str, words: &dyn Vocabulary) {
     let required = terms
         .iter_mut()
         .zip(typed)
@@ -72,8 +73,14 @@ pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm], text: &str) {
             start += 1;
             continue;
         };
-        let spellings = date.spellings();
+        let spellings = date.spellings(words);
         for term in terms.iter_mut().skip(start).take(length) {
+            if date.year.is_none() {
+                // Two numbers side by side are also the end of another date: 05 and 11 in `2022-05-11`.
+                let is_phrase = |form: &Form| matches!(form, Form::Phrase(_));
+                term.alternatives
+                    .retain(|alternative| !is_phrase(&alternative.form));
+            }
             for spelling in &spellings {
                 term.offer(spelling.clone());
             }
@@ -172,7 +179,32 @@ fn day_number(digits: &str) -> Option<u8> {
 }
 
 impl Date {
-    fn spellings(&self) -> Vec<Alternative> {
+    /// Its spellings without a year, in digits. Those with one are only looked for where they are a whole date.
+    fn in_digits(&self, words: &dyn Vocabulary) -> Vec<Alternative> {
+        let (Self { day, .. }, Month(month)) = (self, self.month);
+        let mut all = Vec::new();
+        for text in [
+            format!("{day}.{month}"),
+            format!("{day:02}.{month:02}"),
+            format!("{day}.{month:02}"),
+        ] {
+            // What follows can only be the year.
+            let with_year = Alternative::word(format!("{text}."), WordEnd::Open, DATE_IN_PART);
+            all.push(Alternative::word(text, WordEnd::Whole, DATE_IN_PART));
+            all.push(with_year);
+        }
+        // Two hundred words take long to look up. Numbers of most decades are nowhere.
+        let is_known = |decade: &u16| words.count(&decade.to_string(), WordEnd::Open) > 0;
+        let years = DECADES
+            .filter(is_known)
+            .flat_map(|decade| decade * 10..(decade + 1) * 10);
+        let of_years = years.map(|year| format!("{year}.{month:02}.{day:02}"));
+        let known = of_years.filter(|date| words.count(date, WordEnd::Whole) > 0);
+        all.extend(known.map(|date| Alternative::word(date, WordEnd::Whole, DATE_IN_PART)));
+        all
+    }
+
+    fn spellings(&self, words: &dyn Vocabulary) -> Vec<Alternative> {
         let (day, day2) = (self.day.to_string(), format!("{:02}", self.day));
         let (month, month2) = (self.month.0.to_string(), format!("{:02}", self.month.0));
         let names = self.month.names();
@@ -184,15 +216,8 @@ impl Date {
             both.map(move |words| Alternative::phrase(&words, credit))
         };
         let Some(year) = self.year.as_deref() else {
-            // In digits it is only a part of `2026-03-14` and `14.03.2026`.
-            let in_digits = [
-                [&month2, &day2],
-                [&day2, &month2],
-                [&day, &month],
-                [&day, &month2],
-            ];
-            let of_any_year = in_digits.map(|[a, b]| Alternative::phrase(&[a, b], DATE_IN_PART));
-            return without_year(Share::ALL).chain(of_any_year).collect();
+            let named = without_year(Share::ALL);
+            return named.chain(self.in_digits(words)).collect();
         };
         let day = day.as_str();
         let named = names

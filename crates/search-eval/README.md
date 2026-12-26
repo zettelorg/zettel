@@ -8,7 +8,7 @@ Measures whether search finds the page a person means. Everything here is invent
 | `data/queries.toml`             | 197 judged queries of 14 kinds. `want` is the answer, `also` may stand above it                          |
 | `data/queries-independent.toml` | 111 queries for the same pages by somebody who did not know the rules (5 on the wrong keyboard layout)   |
 | `data/pages-notes.toml`         | 34 more pages, from the notes of a family and a small company, half of them German                       |
-| `data/queries-notes.toml`       | 145 queries for them and for some of the others                                                          |
+| `data/queries-notes.toml`       | 147 queries for them and for some of the others                                                          |
 | `data/topics.toml`, `words-*`   | vocabulary of the filler pages. `words-en.txt` comes from SCOWL, whose terms are in `words-en.COPYRIGHT` |
 | `src/corpus.rs`                 | `Corpus::new(seed, size).page(n)`: any page of a workspace of any size, always the same                  |
 | `src/judge.rs`                  | `judge(queries, corpus, search)`: hit rates, and every hit that the person who searches may not see      |

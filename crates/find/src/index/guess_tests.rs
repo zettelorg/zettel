@@ -40,12 +40,36 @@ fn a_guess_says_that_it_is_one() {
 }
 
 #[test]
-fn the_rarest_word_is_enough_if_nothing_else_is_found() {
-    let index = index(&["Q1 goals", "First aid", "First steps", "First of May"]);
-    assert_eq!(guesses(&index, "goals first quarter "), [(0, true)]);
+fn any_word_is_enough_if_nothing_else_is_found_and_the_rarest_counts_most() {
+    let index = index(&[
+        "First aid",
+        "Q1 goals",
+        "First steps",
+        "First of May",
+        "Hats",
+    ]);
+    let found_by = guesses(&index, "goals first quarter ");
+    assert_eq!(found_by.first(), Some(&(1, true)));
+    assert_eq!(found_by.len(), 4, "the others have a word too");
     // Two of three words are better.
-    assert_eq!(found(&index, "goals q1 quarter "), [0]);
+    assert_eq!(found(&index, "goals q1 quarter "), [1]);
     assert!(found(&index, "nothing of that ").is_empty());
+}
+
+#[test]
+fn one_word_is_not_enough_behind_a_page_with_every_word() {
+    let mut titles = vec![
+        "Half marathon training",
+        "Half term",
+        "Marathon",
+        "Training plan",
+    ];
+    let text = "half marathon training ";
+    assert_eq!(found(&index(&titles), text), [0]);
+    // A page that lacks one keeps nobody from looking further.
+    titles[0] = "Half marathon";
+    let all = found(&index(&titles), text);
+    assert_eq!((all.first(), all.len()), (Some(&0), 4));
 }
 
 #[test]

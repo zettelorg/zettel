@@ -68,6 +68,22 @@ pub fn respell(mut terms: Terms, words: &dyn Vocabulary) -> Respelled {
     }
 }
 
+/// The places of the required terms that a page has as they were typed, but far more pages have something that
+/// is spelled almost like that.
+pub(crate) fn doubted(terms: &Terms, words: &dyn Vocabulary) -> Vec<usize> {
+    let terms = terms.terms.iter().enumerate();
+    let is_doubted = |term: &Term| match doubt(term, words) {
+        Some((typed, doubt @ Doubt::Rare(_))) => {
+            typed.text.chars().all(char::is_alphabetic) && !guesses(typed, doubt, words).is_empty()
+        }
+        Some((_, Doubt::Unknown | Doubt::FormsOnly)) | None => false,
+    };
+    terms
+        .filter(|(_, term)| is_doubted(term))
+        .map(|(at, _)| at)
+        .collect()
+}
+
 fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
     let Some((typed, doubt)) = doubt(term, words) else {
         return Vec::new();

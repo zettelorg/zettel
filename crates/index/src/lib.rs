@@ -34,6 +34,11 @@
 //! and each piece is compared with its checksum on the way: a search of a damaged file fails, a file that was cut
 //! off stops nobody, and nothing damaged is ever copied into a new file.
 //!
+//! An index that is open keeps its folder open and none of its files, which are opened for each piece. A file that
+//! is not needed any more stays until the last view that reads it is gone. The folder can be renamed meanwhile:
+//! searches go on, only a writer cannot be made. **Once the folder is removed, whatever still reads there says
+//! [`Broken::Damaged`]**, which then says nothing about the index that took its place.
+//!
 //! Only this crate knows Tantivy, which stores the words. The rules for words are those of `zettel-text`, and
 //! those for understanding, matching and ranking are those of `zettel-find`, as in the browser.
 
@@ -47,6 +52,7 @@ mod docs;
 mod effort;
 mod files;
 mod forms;
+mod in_use;
 mod index;
 mod listed;
 mod lists;

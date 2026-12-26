@@ -37,15 +37,6 @@ pub struct Hit<K> {
     step: usize,
 }
 
-/// Where a page stands but for its key. A lower one comes first.
-type Rank = (Certainty, Reverse<Score>);
-
-impl<K> Hit<K> {
-    const fn rank(&self) -> Rank {
-        (self.certainty, Reverse(self.score))
-    }
-}
-
 /// The best of all names of a page, the first of equal ones: so the title before the others.
 pub fn best_name(names: impl IntoIterator<Item = (Score, FoundBy)>) -> Option<(Score, FoundBy)> {
     let better = |best: (Score, FoundBy), next: (Score, FoundBy)| {
@@ -90,19 +81,19 @@ impl<K: Copy + Ord> Found<K> {
 
     /// Adds a page to the current step, or if it is there already keeps the better of the two.
     pub fn add(&mut self, key: K, score: Score, by: FoundBy) {
-        let Some(step) = self.steps.last().filter(|_| self.wants(key)) else {
+        if !self.wants(key) {
             return;
-        };
+        }
         let hit = Hit {
             key,
             score,
             by,
-            certainty: step.certainty(),
+            certainty: score.certainty(),
             step: self.steps.len().saturating_sub(1),
         };
         let at = self.places.get(&key);
         if let Some(before) = at.and_then(|at| self.hits.get_mut(*at)) {
-            if hit.rank() < before.rank() {
+            if hit.score > before.score {
                 *before = hit;
             }
             return;
@@ -133,17 +124,17 @@ impl<K: Copy + Ord> Found<K> {
     ) -> impl Iterator<Item = (Hit<K>, &Step)> {
         let hits = self.hits.iter().copied().filter(|hit| is_wanted(hit));
         let hits: Vec<Hit<K>> = hits.collect();
-        let place = |hit: &Hit<K>| (hit.rank(), hit.key);
+        let place = |hit: &Hit<K>| (Reverse(hit.score), hit.key);
         let first: Vec<Hit<K>> = best(hits.clone(), most, place).collect();
-        let chosen = match first.last().map(Hit::rank) {
+        let chosen = match first.last().map(|hit| hit.score) {
             Some(last) if has_equals(&first, &hits, last) => {
                 // Everything that is not worse than the last of the best could take its place.
-                let level = hits.into_iter().filter(|hit| hit.rank() <= last);
+                let level = hits.into_iter().filter(|hit| hit.score >= last);
                 let weighed = level.map(|hit| {
                     let step = self.steps.get(hit.step);
                     (hit, step.map_or(0, |step| above(&hit, hit.step, step)))
                 });
-                let key = |(hit, has): &(Hit<K>, u32)| (hit.rank(), Reverse(*has), hit.key);
+                let key = |(hit, has): &(Hit<K>, u32)| (Reverse(hit.score), Reverse(*has), hit.key);
                 let chosen = best(weighed.collect(), most, key);
                 chosen.map(|(hit, _)| hit).collect()
             }
@@ -156,8 +147,8 @@ impl<K: Copy + Ord> Found<K> {
 
 /// Whether two of the best are equal, or one of them and a page that was left out: only then is there
 /// anything to decide.
-fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Rank) -> bool {
+fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Score) -> bool {
     let mut among = first.iter().zip(first.iter().skip(1));
-    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.rank() == last).count();
-    among.any(|(one, next)| one.rank() == next.rank()) || scored(all) > scored(first)
+    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.score == last).count();
+    among.any(|(one, next)| one.score == next.score) || scored(all) > scored(first)
 }
