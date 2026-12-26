@@ -1,6 +1,13 @@
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import { type EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  AllSelection,
+  type EditorState,
+  Plugin,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
 
@@ -49,9 +56,21 @@ function straighten(
   const isMoved = !transactions.some(({ docChanged }) => docChanged);
   const place = (pos: number, was: number) => placeOf(doc, pos, isMoved ? was : pos, !isTyping);
   const { anchor, head } = selection;
-  const [from, to] = [place(anchor, former.anchor), place(head, former.head)];
+  const to = place(head, former.head);
+  // A caret has one place, wherever each end of what was selected before has been.
+  const from = selection.empty ? to : place(anchor, former.anchor);
   if (from === anchor && to === head) return null;
   return tr.setSelection(TextSelection.create(doc, from, to));
+}
+
+/**
+ * On a page without anything on it ProseMirror selects all there is, as there is no place for a caret. When
+ * something comes, that is all of it, and the next letter would take its place.
+ */
+function leaveAll({ doc: before }: EditorState, now: EditorState): Transaction | null {
+  const isAll = now.selection instanceof AllSelection && now.doc.childCount > 0;
+  if (!isAll || before.childCount > 0) return null;
+  return now.tr.setSelection(Selection.atEnd(now.doc));
 }
 
 /** Halves of an emoji without the other one. It can be in the next text, with other marks. */
@@ -99,7 +118,8 @@ export const WholeCaret = Extension.create({
         filterTransaction: (tr) => isFromOutside(tr) || !tearsEmoji(tr),
         // While a word is composed, the caret belongs to the input method.
         appendTransaction: (transactions, before, now) =>
-          view?.composing === true ? null : straighten(transactions, before, now),
+          leaveAll(before, now) ??
+          (view?.composing === true ? null : straighten(transactions, before, now)),
       }),
     ];
   },

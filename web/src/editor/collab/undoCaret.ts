@@ -64,19 +64,13 @@ export class UndoCaret {
     };
   }
 
-  private placeOf(entry: Entry | null): Place | undefined {
-    return entry ? this.places.get(entry) : undefined;
-  }
-
   private readonly begin = ({ origin }: Y.Transaction) => {
     if (origin === this.manager) this.follow = this.keep();
   };
 
-  /** The page is about to be drawn. */
+  /** Before the page is drawn: the binding forgets it afterwards. */
   private readonly draw = ({ origin }: Y.Transaction) => {
-    if (origin !== this.manager) return;
-    this.former = this.binding.beforeTransactionSelection;
-    if (this.placeOf(this.manager.currStackItem)) this.binding.beforeTransactionSelection = null;
+    if (origin === this.manager) this.former = this.binding.beforeTransactionSelection;
   };
 
   /** The undo plugin has noted the place for the binding already. */
@@ -90,11 +84,13 @@ export class UndoCaret {
   };
 
   private readonly end = ({ stackItem }: { stackItem: Entry }) => {
-    const { view } = this;
-    const place = this.placeOf(stackItem);
-    const found = place ? find(view, this.binding, place) : null;
-    if (!found) this.follow?.();
-    else if (!found.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(found));
+    const { view, follow } = this;
     this.follow = null;
+    const saved: unknown = stackItem.meta.get(this.binding);
+    if (saved) return;
+    const place = this.places.get(stackItem);
+    const found = place ? find(view, this.binding, place) : null;
+    if (!found) follow?.();
+    else if (!found.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(found));
   };
 }

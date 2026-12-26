@@ -1,8 +1,9 @@
-import { type EditorState, TextSelection } from "@tiptap/pm/state";
+import { type EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
-import { moveBlock } from "../flat/moving";
+import { addFirstBlock } from "../flat/keepOneBlock";
+import { deleteBlocks, moveBlock } from "../flat/moving";
 import { splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
 import { type Client, linesOf, run, select, stopCapturing, type } from "../fuzz/client";
@@ -46,6 +47,13 @@ describe("no caret stands inside a character", () => {
     expect(caretOf(client)).toBe(`a^b${character}^cd`);
   });
 
+  it("nor becomes a selection of it, whatever was selected before", () => {
+    const client = openBlocks([block("x", `ab${FACE}cd`)]);
+    select(client, 0, 1, 5);
+    select(client, 0, 3);
+    expect(client.editor.state.selection.empty).toBe(true);
+  });
+
   it("also when somebody else adds the accent", () => {
     const pair = new Pair([block("x", "caf"), block("y", "end")]);
     type(pair.a, 0, 3, "e");
@@ -61,6 +69,47 @@ describe("no caret stands inside a character", () => {
     type(client, 0, 1, "\u094d");
     client.editor.view.dispatch(client.editor.state.tr.insertText("\u0924"));
     expect(outline(client)).toBe("\u0915\u094d\u0924\u0937");
+  });
+});
+
+describe("a page on which nothing is left, as two people have each deleted a line", () => {
+  const typeIn = ({ editor: { view } }: Client, text: string) =>
+    view.dispatch(view.state.tr.insertText(text));
+
+  it.each<[string, (bob: Client) => void]>([
+    ["undoes that", (bob) => bob.editor.commands.undo()],
+    [
+      "writes something else",
+      ({ editor: { view } }) => {
+        const first = addFirstBlock(view.state);
+        if (first) view.dispatch(first.insertText("Bread"));
+      },
+    ],
+  ])("is not selected as a whole when one of them %s", (_name, refill) => {
+    const pair = new Pair([block("x", "Milk"), block("y", "Eggs")]);
+    runAt(pair.a, 0, 2, deleteBlocks);
+    runAt(pair.b, 1, 2, deleteBlocks);
+    stopCapturing(pair.b);
+    pair.sync();
+    expect(pair.a.editor.state.doc.childCount).toBe(0);
+    refill(pair.b);
+    pair.sync();
+    const before = outline(pair.b);
+    expect(before.length).toBeGreaterThan(3);
+    expect(pair.a.editor.state.selection.empty).toBe(true);
+    // The first letter must not take the place of all that.
+    typeIn(pair.a, "x");
+    expect(pair.merged().replace("x", "")).toBe(before);
+  });
+
+  it("stays selected for whoever has selected all of it", () => {
+    const pair = new Pair([block("x", "Milk"), block("y", "Bread")]);
+    pair.a.editor.commands.selectAll();
+    type(pair.b, 0, 0, "!");
+    pair.sync();
+    expect(pair.a.editor.state.selection.empty).toBe(false);
+    typeIn(pair.a, "x");
+    expect(pair.merged()).toBe("x");
   });
 });
 
@@ -147,5 +196,28 @@ describe("the caret after an undo", () => {
     pair.a.editor.commands.undo();
     expect(outline(pair.a)).toBe("one | codeBlock:two! words | three");
     expect(caretOf(pair.a)).toBe("thre^e");
+  });
+
+  it("goes back with a redo to where it was before the undo", () => {
+    const client = openBlocks([block("x", "one"), block("y", "two"), block("z", "three")]);
+    type(client, 0, 3, "!");
+    stopCapturing(client);
+    select(client, 2, 2);
+    client.editor.commands.undo();
+    expect(caretOf(client)).toBe("one^");
+    client.editor.commands.redo();
+    expect(caretOf(client)).toBe("th^ree");
+  });
+
+  it("is no caret when a whole block was selected that comes back", () => {
+    const client = openBlocks([block("x", "one"), block("y", "two")]);
+    client.editor.commands.insertContentAt(5, { type: "divider" });
+    stopCapturing(client);
+    client.editor.commands.setNodeSelection(5);
+    client.editor.commands.deleteSelection();
+    client.editor.commands.undo();
+    const { selection } = client.editor.state;
+    expect(selection).toBeInstanceOf(NodeSelection);
+    expect(selection.from).toBe(5);
   });
 });
