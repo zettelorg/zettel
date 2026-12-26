@@ -1,0 +1,133 @@
+import { expect, test, type Locator } from "@playwright/test";
+
+import { blocks, compose, lines, menu, openPage, shown } from "./blocks-page.ts";
+
+/** What goes wrong easily: a slash that is no question, keys that take too much, a drag that leaves the screen. */
+
+test("a slash in a sentence is a slash, and one behind a word of a script without spaces asks", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("1 / 2");
+  await expect(menu(page)).toBeHidden();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("km / h");
+  await page.keyboard.press("Enter");
+  expect(await shown(page)).toEqual(["1 / 2", "km / h", ""]);
+  await page.keyboard.type("and/or 1/2");
+  await expect(menu(page)).toBeHidden();
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("計画");
+  await page.keyboard.type("/");
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.type("quote");
+  await page.keyboard.press("Enter");
+  expect((await shown(page)).slice(3)).toEqual(["計画", "quote:"]);
+});
+
+test("the first Ctrl+A takes the text of the block, and a typed address becomes a link", async ({
+  page,
+}) => {
+  await openPage(page);
+  await lines(page, "keep me", "replace me");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("new");
+  expect(await shown(page)).toEqual(["keep me", "new"]);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Escape");
+  await expect(blocks(page).first()).toHaveClass(/is-selected/);
+  await page.keyboard.press("Enter");
+
+  await page.keyboard.type(" see https://example.org/docs and more");
+  const link = blocks(page).last().locator("a");
+  await expect(link).toHaveText("https://example.org/docs");
+  await expect(link).toHaveAttribute("href", "https://example.org/docs");
+  // Typed out again: " and more" is one undo, the link another, and the address stays as text.
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(blocks(page).last().locator("a")).toHaveCount(0);
+  await expect(blocks(page).last()).toContainText("https://example.org/docs");
+});
+
+test("a block is dragged past the edge of the screen, and the handle is there again afterwards", async ({
+  page,
+}) => {
+  await openPage(page);
+  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
+  await blocks(page).first().scrollIntoViewIfNeeded();
+  await blocks(page).nth(1).hover();
+  const grip = page.getByRole("button", { name: "Block actions" });
+  await grip.hover();
+  await page.mouse.down();
+  const height = page.viewportSize()?.height ?? 720;
+  await page.mouse.move(400, 300, { steps: 4 });
+  // Held at the lower edge, the page scrolls under the pointer until its end is in view.
+  await page.mouse.move(400, height - 6, { steps: 4 });
+  await expect(blocks(page).last()).toBeInViewport({ timeout: 15_000 });
+  const last = await blocks(page).last().boundingBox();
+  if (!last) throw new Error("The last block is not drawn");
+  await page.mouse.move(400, last.y + last.height - 2, { steps: 3 });
+  await expect(page.locator("[data-drop-line]")).toBeVisible();
+  await page.mouse.up();
+  const texts = await shown(page);
+  expect(texts.slice(0, 2)).toEqual(["line 0", "line 2"]);
+  expect(texts.at(-1)).toBe("line 1");
+  // The handle comes back for the next block, and takes a click again.
+  await blocks(page).nth(40).hover();
+  await expect(grip).toBeVisible();
+  await expect(grip.locator("..")).toHaveCSS("opacity", "1");
+});
+
+test("a menu and a bar stay with their text when the page scrolls", async ({ page }) => {
+  await openPage(page);
+  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/");
+  const gap = async (floating: Locator) => {
+    const [text, box] = await Promise.all([
+      blocks(page).last().boundingBox(),
+      floating.boundingBox(),
+    ]);
+    if (!text || !box) throw new Error("Not drawn");
+    return Math.round(box.y - text.y);
+  };
+  const before = await gap(menu(page));
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => gap(menu(page))).toBe(before);
+  // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
+  await page.mouse.wheel(0, -4000);
+  await expect(menu(page)).toBeHidden();
+});
+
+test("dragging one of several chosen blocks moves all of them", async ({ page }) => {
+  await openPage(page);
+  await lines(page, "one", "two", "three", "four");
+  await blocks(page).nth(1).locator(".blk-text").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+ArrowDown");
+  await blocks(page).nth(2).hover();
+  await page.getByRole("button", { name: "Block actions" }).hover();
+  await page.mouse.down();
+  const top = await blocks(page).first().boundingBox();
+  if (!top) throw new Error("The first block is not drawn");
+  await page.mouse.move(top.x + 80, top.y + 40, { steps: 3 });
+  await page.mouse.move(top.x + 80, top.y + 2, { steps: 6 });
+  await page.mouse.up();
+  expect(await shown(page)).toEqual(["two", "three", "one", "four"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await shown(page)).toEqual(["one", "two", "three", "four"]);
+});
+
+test("a word composed with an input method does not write over chosen blocks", async ({ page }) => {
+  await openPage(page);
+  await lines(page, "one", "two", "three");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(blocks(page).nth(1)).toHaveClass(/is-selected/);
+  await compose(page, "日");
+  const texts = await shown(page);
+  expect(texts.join(" ")).toContain("one");
+  expect(texts.join(" ")).toContain("two");
+  expect(texts.join(" ")).toContain("three");
+});
