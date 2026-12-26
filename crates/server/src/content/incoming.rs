@@ -4,19 +4,20 @@
 //! every route that takes one takes a [`PageText`], and there is one way to get that, in this order:
 //!
 //! 1. who sends it may write on the page, or the bytes go by without being kept;
-//! 2. the account has no other large text here ([`receive`]), and the bytes are taken in;
+//! 2. the account has no other large text here ([`receive`]), and the bytes are taken in, if they come fast enough;
 //! 3. there is memory for what they become, which is told by the number of values in them;
 //! 4. they are read.
 //!
 //! All other routes take 1 MiB at most, and no more values than `http::check_values` lets through.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts as _, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures_util::StreamExt as _;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -27,12 +28,20 @@ use super::memory::{check_new, claim, sending, whose};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::http::lines::Turn;
+use crate::http::speed::{Patience, Speed};
 use crate::http::{BODY_LIMIT, PathParams, is_json, parse, weigh_request};
 use crate::pages::PagePath;
 use crate::{AppState, Lane};
 
 /// Up to this size a text is read at once, which takes less than a millisecond.
 const QUICK: usize = 64 << 10;
+
+/// For a text that keeps one of the few places from others. Whoever stops loses it after five seconds, and whoever
+/// is too slow after five more. On a line of 256 kbit/s twice as much comes as has to.
+const PATIENCE: Patience = Patience {
+    silence: Duration::from_secs(5),
+    window: Duration::from_secs(5),
+};
 
 /// What somebody who may write on a page has sent for it.
 #[derive(Debug)]
@@ -106,15 +115,28 @@ async fn receive(
 ) -> Result<Incoming, AppError> {
     let length = headers.get(header::CONTENT_LENGTH);
     let length = length.and_then(|length| length.to_str().ok()?.parse::<usize>().ok());
-    let turn = if length.is_none_or(|length| length > BODY_LIMIT) {
-        Some(Arc::new(sending(state, account).await?))
-    } else {
-        None
-    };
+    if length.is_none_or(|length| length > BODY_LIMIT) {
+        let turn = Some(Arc::new(sending(state, account).await?));
+        let bytes = in_time(body).await?;
+        return Ok(Incoming { bytes, turn });
+    }
     let mut request = Request::new(body);
     DefaultBodyLimit::max(WIRE_LIMITS.body_request_bytes).apply(&mut request);
     let bytes = Bytes::from_request(request, state).await?;
-    Ok(Incoming { bytes, turn })
+    Ok(Incoming { bytes, turn: None })
+}
+
+/// All of a body, if it comes fast enough.
+async fn in_time(body: Body) -> Result<Bytes, AppError> {
+    let (mut body, mut speed) = (body.into_data_stream(), Speed::new(PATIENCE));
+    let mut text = BytesMut::new();
+    while let Some(piece) = speed.next(&mut body).await? {
+        if text.len() + piece.len() > WIRE_LIMITS.body_request_bytes {
+            return Err(AppError::too_large());
+        }
+        text.extend_from_slice(&piece);
+    }
+    Ok(text.freeze())
 }
 
 async fn read<T: DeserializeOwned + Send + 'static>(
