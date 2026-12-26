@@ -39,7 +39,6 @@ describe("what the screen makes of what it knows about a page", () => {
       status: "open",
       node: inTree,
       state: { state: "live" },
-      answered: false,
     });
   });
 
@@ -49,7 +48,7 @@ describe("what the screen makes of what it knows about a page", () => {
       node: inTree,
       asked: { data: plan, error: null },
     });
-    expect(view).toMatchObject({ status: "open", node: inTree, answered: true });
+    expect(view).toMatchObject({ status: "open", node: inTree });
   });
 
   it("shows a page the tree does not hold from its own answer", () => {

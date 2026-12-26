@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -13,8 +15,25 @@ import { defineConfig } from "vitest/config";
  */
 const apiTarget = process.env["ZETTEL_API_URL"] ?? "http://127.0.0.1:8080";
 
+/**
+ * One text per state of the sources, the same on every machine: the UI drops what an earlier build
+ * saved in the browser (`src/lib/build.ts`), since any change may have changed what it means.
+ */
+function buildOf(): string {
+  const root = fileURLToPath(new URL(".", import.meta.url));
+  const sources = readdirSync(`${root}src`, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${entry.parentPath}/${entry.name}`.slice(root.length));
+  const hash = createHash("sha256");
+  for (const file of ["package.json", "pnpm-lock.yaml", ...sources.sort()]) {
+    hash.update(file).update(readFileSync(`${root}${file}`));
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
 export default defineConfig({
   base: "/",
+  define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
   plugins: [react(), tailwindcss()],
   // The same alias as `paths` in tsconfig.app.json.
   resolve: { alias: { "@": fileURLToPath(new URL("src", import.meta.url)) } },

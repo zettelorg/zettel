@@ -62,9 +62,12 @@ describe("pointing at a page", () => {
 
   it("asks for nothing when the pointer only passes over", async () => {
     const { asked, row } = await openHome();
-    fireEvent.pointerOver(await row("Plan"));
-    fireEvent.pointerOver(await row("Budget"));
-    fireEvent.pointerOver(screen.getByRole("heading", { level: 1 }));
+    const [first, second] = [await row("Plan"), await row("Budget")];
+    const elsewhere = screen.getByRole("heading", { level: 1 });
+    // In one go: looking for a row in between can take longer than the moment that counts.
+    fireEvent.pointerOver(first);
+    fireEvent.pointerOver(second);
+    fireEvent.pointerOver(elsewhere);
     await pause(INTENT_AFTER_MS * 3);
     expect(asked).toEqual([]);
   });

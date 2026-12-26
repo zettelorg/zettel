@@ -2,11 +2,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Page } from "@/api/types";
+import { keys } from "@/api/keys";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { signedIn } from "@/test/people";
 import { aPage } from "@/test/sharing";
 
-import { addressOf, budget, edited, open, P, plan, roadmap, serve, titleField, W } from "./testing";
+import { addressOf, budget, editing, open, plan, roadmap, serve, titleField, W } from "./testing";
 
 const main = () => within(screen.getByRole("main"));
 
@@ -78,14 +80,7 @@ describe("arriving at a page", () => {
 
 describe("the address of a page", () => {
   it("follows the title once it has rested, and the page and the focus stay", async () => {
-    const served = serve();
-    served.api.mock({
-      [`PATCH ${P}`]: ({ body }) => {
-        const next = edited(plan, body);
-        served.change(next);
-        return next;
-      },
-    });
+    const served = editing();
     const { user, router } = await open(addressOf(plan.node, "an-older-title"), served);
     const field = await titleField();
     // The address it was opened with held an older title: it is put right.
@@ -102,5 +97,28 @@ describe("the address of a page", () => {
     expect(field).toHaveValue("Plan B");
     // Replaced, not added: Back does not walk through the titles the page has had.
     expect(router.history.length).toBe(1);
+  });
+
+  it("does not pull back somebody who is on their way to another screen", async () => {
+    const served = serve();
+    const { router, queryClient } = await open(addressOf(plan.node, "an-older-title"), served);
+    await titleField();
+    // The next screen takes its time: who is signed in is asked again, and the answer is slow.
+    const answer = deferred();
+    served.api.mock({
+      "GET /api/session": async () => {
+        await answer.promise;
+        return signedIn();
+      },
+      [`GET ${W}/trash`]: () => ({ pages: [], next: null }),
+    });
+    await queryClient.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
+    const going = router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } });
+    // Longer than the address waits for a title to rest.
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    answer.resolve();
+    await going;
+    expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/w/family/trash");
   });
 });

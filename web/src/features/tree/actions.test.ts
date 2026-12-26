@@ -2,6 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Page, PageNode, ParentRef } from "@/api/types";
+import { AnswerLost } from "@/api/outcome";
+import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 
@@ -36,6 +38,7 @@ let actions: TreeActions;
 const opened = vi.fn<(node: PageNode) => void>();
 const ask = vi.fn<(move: MoveInput) => void>();
 const refused = vi.fn<(error: unknown) => void>();
+const lost = vi.fn<() => void>();
 
 const titles = (n = 0) =>
   store
@@ -60,7 +63,7 @@ beforeEach(async () => {
   store.reload();
   await server.parts[0]?.answer(aPart([aNode(1), aNode(2), aNode(3), aChild(4, 1)]));
   const client = new QueryClient();
-  actions = treeActions({ client, workspace, store, opened, ask, refused });
+  actions = treeActions({ client, workspace, store, opened, ask, refused, lost });
 });
 
 describe("create", () => {
@@ -237,9 +240,8 @@ describe("move", () => {
 
     api.mock({ [`POST ${P}/{page_id}/move`]: () => aPage(aChild(2, 3)) });
     first.release(aPage(aChild(3, 1, { position: aChild(5, 1).position })));
-    await settled();
+    await vi.waitFor(() => expect(store.view().ops).toEqual([]));
     expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2);
-    expect(store.view().ops).toEqual([]);
     expect(titles(3)).toEqual(["Page 2"]);
   });
 });
@@ -272,5 +274,46 @@ describe("trash and duplicate", () => {
     expect(api.calls(`POST ${P}/{page_id}/duplicate`)[0]?.body).toEqual({ subpages: "all" });
     expect(made.skipped_restricted).toBe(2);
     expect(titles()).toEqual(["Page 1", "Page 2", "Page 3", "Page 2 (copy)"]);
+  });
+});
+
+describe("a change whose answer never comes", () => {
+  it("is given up after a while, as a change that may have been made: the tree is read again", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = mockApi({
+        [`PATCH ${P}/{page_id}`]: () => new Promise<Page>(() => undefined),
+        "GET /api/workspaces/{workspace_id}/tree": () => aPart([aNode(2, { title: "Two" })]),
+        "GET /api/workspaces/{workspace_id}/spaces": () => [],
+      });
+      const sent = actions.rename.mutateAsync({ page: page(2), title: "Two" });
+      const outcome = expect(sent).rejects.toBeInstanceOf(AnswerLost);
+      await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+      expect(store.view().ops).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await outcome;
+
+      expect(store.view().ops).toEqual([]);
+      expect(lost).toHaveBeenCalledOnce();
+      expect(refused).not.toHaveBeenCalled();
+      expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not called refused when the server could not be reached, or failed inside", async () => {
+    mockApi({ [`POST ${P}/{page_id}/trash`]: () => apiFailure("internal") });
+    await expect(actions.trash.mutateAsync({ page: page(2) })).rejects.toThrow();
+    expect(lost).toHaveBeenCalledOnce();
+    expect(refused).not.toHaveBeenCalled();
+    expect(store.view().pending.size).toBe(0);
+  });
+
+  it("says a refusal as one, whatever kind it is", async () => {
+    mockApi({ [`POST ${P}/{page_id}/trash`]: () => apiFailure("forbidden") });
+    await expect(actions.trash.mutateAsync({ page: page(2) })).rejects.toThrow();
+    expect(refused).toHaveBeenCalledOnce();
+    expect(lost).not.toHaveBeenCalled();
   });
 });

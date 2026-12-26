@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use zettel_api::{ApiTokenSecret, is_hex_secret};
 use zettel_ops::{Audience, Operation, TokenNeed};
 
-use crate::files::{self, Guard, Lock, variable};
+use crate::files::{self, Guard, variable};
+use crate::lock::{self, Lock};
 use crate::problem::Problem;
 use crate::profile::{Chosen, Profile, ProfileName, Target};
 use crate::server::Server;
@@ -203,7 +204,7 @@ struct StoredToken {
     token: ApiTokenSecret,
 }
 
-fn token_path() -> Result<PathBuf, Problem> {
+pub(crate) fn token_path() -> Result<PathBuf, Problem> {
     Ok(files::config_folder()?.join("credentials.toml"))
 }
 
@@ -250,16 +251,18 @@ pub(crate) fn keep_token(
     write_secret(lock, &path, &file)
 }
 
-/// Whether there was one.
+/// Whether there was one. Nothing is written where there is none.
 pub(crate) fn forget_token(profile: &Profile) -> Result<bool, Problem> {
-    let lock = files::lock(&files::config_folder()?)?;
-    let path = token_path()?;
-    let mut file: TokenFile = read_secret(&path)?.unwrap_or_default();
-    if file.profiles.remove(profile.name.as_str()).is_none() {
+    let (path, name) = (token_path()?, profile.name.as_str());
+    let read = || Ok::<TokenFile, Problem>(read_secret(&path)?.unwrap_or_default());
+    if !read()?.profiles.contains_key(name) {
         return Ok(false);
     }
+    let lock = lock::to_write(&path)?;
+    let mut file = read()?;
+    let was_there = file.profiles.remove(name).is_some();
     write_secret(&lock, &path, &file)?;
-    Ok(true)
+    Ok(was_there)
 }
 
 fn write_secret(lock: &Lock, path: &Path, content: &impl Serialize) -> Result<(), Problem> {
@@ -281,7 +284,7 @@ fn session_path(profile: &ProfileName) -> Option<PathBuf> {
 
 /// Where the session of a profile is kept. Without such a folder there are no sessions: anywhere else they
 /// would still be there after signing out of this machine.
-pub(crate) fn place_for_session(profile: &Profile) -> Result<PathBuf, Problem> {
+fn place_for_session(profile: &Profile) -> Result<PathBuf, Problem> {
     session_path(&profile.name).ok_or_else(|| {
         Problem::Other(
             "there is no folder for a session: XDG_RUNTIME_DIR is not set. Use an API token with \
@@ -291,25 +294,35 @@ pub(crate) fn place_for_session(profile: &Profile) -> Result<PathBuf, Problem> {
     })
 }
 
-pub(crate) fn keep_session(profile: &Profile, session: &SessionSecret) -> Result<(), Problem> {
+/// Gets ready to keep a session, so that this cannot fail once the server has opened one.
+pub(crate) fn lock_for_session(profile: &Profile) -> Result<Lock, Problem> {
+    lock::to_write(&place_for_session(profile)?)
+}
+
+pub(crate) fn keep_session(
+    lock: &Lock,
+    profile: &Profile,
+    session: &SessionSecret,
+) -> Result<(), Problem> {
     let stored = StoredSession {
         server: profile.server.origin(),
         secret: session.0.clone(),
     };
-    let path = place_for_session(profile)?;
-    write_secret(&lock_beside(&path)?, &path, &stored)
-}
-
-fn lock_beside(path: &Path) -> Result<Lock, Problem> {
-    files::lock(path.parent().unwrap_or(Path::new("/")))
+    write_secret(lock, &place_for_session(profile)?, &stored)
 }
 
 /// Forgets this session of a profile. If another `ztl` has kept a newer one meanwhile, that one stays.
 pub(crate) fn forget_session(profile: &Profile, ended: &SessionSecret) -> Result<(), Problem> {
     let path = place_for_session(profile)?;
-    let lock = lock_beside(&path)?;
-    let stored: Option<StoredSession> = read_secret(&path)?;
-    if stored.is_some_and(|stored| stored.secret == ended.0) {
+    let is_there = || {
+        let stored: Option<StoredSession> = read_secret(&path)?;
+        Ok::<_, Problem>(stored.is_some_and(|stored| stored.secret == ended.0))
+    };
+    if !is_there()? {
+        return Ok(());
+    }
+    let lock = lock::to_write(&path)?;
+    if is_there()? {
         files::remove(&lock, &path)?;
     }
     Ok(())

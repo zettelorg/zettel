@@ -6,14 +6,16 @@ import { errorStatuses } from "../src/test/error-statuses";
 
 const openapi = readFileSync(new URL("../../api/openapi.json", import.meta.url), "utf8");
 
+/** The `pattern` of a text of one line, which may be empty: `single-line.test.ts` reads that one. */
+const lines = /^\^\[\^[^\]]*\]\*\$$/;
+
 /** Each `pattern` in the document, read as a JSON Schema validator does: as a Unicode RegExp. */
-const all = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)].map(([, quoted]) => {
-  const pattern: unknown = JSON.parse(quoted ?? "");
-  return new RegExp(String(pattern), "u");
-});
-/** A version of a page is written in hex digits, and all others are for names. */
+const all = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)]
+  .map(([, quoted]): unknown => JSON.parse(quoted ?? ""))
+  .map((pattern) => new RegExp(String(pattern), "u"));
+/** A version of a page is written in hex digits. All others are for names, or for a line. */
 const isOfVersion = ({ source }: RegExp) => source.startsWith("^[0-9a-f]{");
-const patterns = all.filter((pattern) => !isOfVersion(pattern));
+const patterns = all.filter((pattern) => !isOfVersion(pattern) && !lines.test(pattern.source));
 
 it("documents the version of a page as hex digits, a fixed number of them", () => {
   const versions = all.filter(isOfVersion);

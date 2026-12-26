@@ -2,14 +2,22 @@
 -- `pages_with_wrong_list`). For tens of thousands of pages, one by one, that was most of the time that moving a
 -- large page to another space took. After 500 pages the trigger now looks at the whole workspace, once, and is done.
 --
--- That counts for one statement of the client. The triggers of a commit all run in it, after the last change, so what
--- they find is what is stored. `SET CONSTRAINTS … IMMEDIATE` makes them run earlier, and then what comes later is
--- another statement, with a count of its own. `ratchet:sql` refuses it all the same.
+-- At a commit that is enough: its triggers run after the last change, so what they find is what is stored.
+-- `SET CONSTRAINTS … IMMEDIATE` makes them run earlier. So that they look again at whatever comes later, every
+-- statement that may give a page another list begins the count anew. (`ratchet:sql` refuses it all the same.)
+CREATE FUNCTION pages_count_anew() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('zettel.nearest_list', '', TRUE);
+    RETURN NULL;
+END $$;
+CREATE TRIGGER pages_count_anew BEFORE INSERT OR UPDATE OF parent_id, space_id, access_list_id ON pages
+    FOR EACH STATEMENT EXECUTE FUNCTION pages_count_anew();
+
 CREATE OR REPLACE FUNCTION pages_nearest_list() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     enough CONSTANT INT := 500;
-    -- Which statement, and which workspace. How many pages were looked at follows after it.
-    here CONSTANT TEXT := extract(epoch FROM statement_timestamp()) || ' ' || NEW.workspace_id || ' ';
+    -- The workspace. How many pages in it were looked at follows after it.
+    here CONSTANT TEXT := NEW.workspace_id || ' ';
     counted CONSTANT TEXT := coalesce(current_setting('zettel.nearest_list', TRUE), '');
     looked_at INT := 0;
     wrong UUID;

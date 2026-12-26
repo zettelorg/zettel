@@ -1,31 +1,44 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 
+import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { PageId } from "@/api/types";
 import { PageHeading } from "@/lib/page-heading";
 import { Button, FormError } from "@/ui";
 
 import { shownName, UNTITLED } from "./names";
-import type { TitleDraft } from "./title-draft";
+import type { TitleState } from "./title-draft";
 import { useTitle } from "./use-title";
-
-/** The longest title the server takes. */
-const LONGEST_TITLE = 500;
 
 /** One cell for the field and for the text that gives it its height. */
 const cell = "col-start-1 row-start-1 min-w-0 wrap-anywhere whitespace-pre-wrap";
 
-/** Says that the title on the screen is not the one the server has, with the way to send it again. */
-function NotSaved({ title, onRetry }: { title: TitleDraft; onRetry: () => void }) {
-  if (title.status !== "failed") return null;
+const counted = new Intl.NumberFormat();
+
+/**
+ * What the field has to say about its text: that it is not the title the server has, with the
+ * reason and the way to send it again, or that what was put in was longer than a title may be.
+ */
+function Notice({ state, onRetry }: { state: TitleState; onRetry: () => void }) {
+  const { title, cut } = state;
+  if (title.status === "failed") {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <FormError>
+          {title.lost
+            ? "We don't know if this title was saved: the server did not answer."
+            : `This title was not saved. ${title.why}`}{" "}
+          It stays here until it is.
+        </FormError>
+        <Button onClick={onRetry}>Try again</Button>
+      </div>
+    );
+  }
+  if (cut === 0) return null;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <FormError>
-        {title.lost
-          ? "We don't know if this title was saved. It stays here until it is."
-          : "This title was not saved. It stays here until it is."}
-      </FormError>
-      <Button onClick={onRetry}>Try again</Button>
-    </div>
+    <p role="status" className="mt-2 text-sm text-ink-muted">
+      A title holds {counted.format(PAGE_TITLE_MAX)} characters. The last {counted.format(cut)} of
+      what you put in {cut === 1 ? "was" : "were"} left out.
+    </p>
   );
 }
 
@@ -37,8 +50,10 @@ export interface TitleFieldProps {
 
 /**
  * The title of a page, to type over where it stands. It is sent a moment after the last key, and
- * at once when the field or the page is left; Enter ends it, as a title is one line. What was
- * typed is never replaced by somebody else's change, and stays when it could not be saved.
+ * at once when the field, the page or the window is left; Enter ends it, as a title is one line.
+ * What was typed is never replaced by somebody else's change, and stays when it could not be
+ * saved. What the server would refuse is put right as it is typed or pasted: a line break becomes
+ * a space, and a text that is too long is cut, which the field says.
  *
  * The field is a text area as tall as its text: an invisible copy of the text in the same cell of
  * a grid gives both their height, so a long title wraps instead of scrolling away.
@@ -72,7 +87,6 @@ export function TitleField({ page, title }: TitleFieldProps) {
           aria-label="Title"
           dir="auto"
           value={shown}
-          maxLength={LONGEST_TITLE}
           placeholder={UNTITLED}
           spellCheck
           onChange={(event) => session.typed(event.currentTarget.value)}
@@ -86,7 +100,7 @@ export function TitleField({ page, title }: TitleFieldProps) {
           {shown === "" ? UNTITLED : shown}{" "}
         </span>
       </PageHeading>
-      <NotSaved title={state.title} onRetry={() => session.flush()} />
+      <Notice state={state} onRetry={() => session.flush()} />
     </>
   );
 }

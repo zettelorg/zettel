@@ -1,6 +1,7 @@
 use std::fmt::Debug;
 
 use ts_rs::Config;
+use utoipa::PartialSchema as _;
 
 use super::*;
 
@@ -243,4 +244,33 @@ fn a_message_names_the_limits_that_are_checked() {
         read::<PasswordInput>(&"x".repeat(1001)).unwrap_err(),
         "password must be 0 to 1000 characters long"
     );
+}
+
+/// Every character between two letters, so that the document cannot go stale. Not alone: the
+/// server trims a title first, and so takes a line break by itself as no title.
+#[test]
+fn the_pattern_of_a_single_line_accepts_what_the_server_accepts() {
+    let pattern = regex::Regex::new(SINGLE_LINE_PATTERN).unwrap();
+    for c in char::MIN..=char::MAX {
+        let inside = format!("a{c}b");
+        assert_eq!(
+            pattern.is_match(&inside),
+            read::<PageTitle>(&inside).is_ok(),
+            "{c:?}"
+        );
+        assert_eq!(
+            pattern.is_match(&inside),
+            read::<InviteLabel>(&inside).is_ok(),
+            "{c:?}"
+        );
+    }
+    assert!(pattern.is_match(""));
+}
+
+#[test]
+fn a_single_line_is_documented_under_the_format_that_its_pattern_is_for() {
+    for schema in [PageTitle::schema(), InviteLabel::schema()] {
+        let schema = serde_json::to_value(schema).unwrap();
+        assert_eq!(schema["format"], SINGLE_LINE, "{schema}");
+    }
 }

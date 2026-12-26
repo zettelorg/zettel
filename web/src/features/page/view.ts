@@ -26,8 +26,6 @@ export type PageView =
       status: "open";
       node: PageNode;
       state: PageState;
-      /** Whether the page's own answer is there, and not only what the tree holds. */
-      answered: boolean;
     };
 
 const live: PageState = { state: "live" };
@@ -47,11 +45,11 @@ export function pageView({ id, node, asked }: Known): PageView {
   // The server's last word, whatever was known before it.
   if (error !== null && behaviourOf(error) === "page") return { status: "missing" };
   if (data?.state.state === "trashed") {
-    return { status: "open", node: data.node, state: data.state, answered: true };
+    return { status: "open", node: data.node, state: data.state };
   }
   const known = node ?? data?.node;
   if (known !== undefined) {
-    return { status: "open", node: known, state: live, answered: data !== undefined };
+    return { status: "open", node: known, state: live };
   }
   return error === null ? { status: "loading" } : { status: "failed", error };
 }

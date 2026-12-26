@@ -212,27 +212,29 @@ pub(crate) async fn admit(
     Ok(response)
 }
 
+/// `None` for a secret that nobody has, and while the database does not answer. The handler finds out which.
+/// Such a request must not keep the place it was asked about on: it may take half a minute to send its body,
+/// and everybody new at that address would wait for it.
 async fn turn(
     state: &AppState,
     client: &Client,
     shown: &Presented,
     hash: Hash,
-) -> Result<Turn<Lane>, AppError> {
+) -> Result<Option<Turn<Lane>>, AppError> {
     let callers = &state.limits().callers;
     let caller = if let Some(caller) = callers.known.find(&hash, Instant::now()) {
         caller
     } else {
-        let stranger = callers.stranger(client).await?;
-        match meet(state, client, shown, hash).await {
-            Some(caller) => caller,
-            // Nobody's secret, or the database does not answer. The handler finds out which.
-            None => return Ok(stranger),
-        }
+        let asking = callers.stranger(client).await?;
+        let met = meet(state, client, shown, hash).await;
+        drop(asking);
+        let Some(caller) = met else { return Ok(None) };
+        caller
     };
     if let Some(token) = caller.token {
         state.limits().token(token)?;
     }
-    callers.turn_of(caller).await
+    callers.turn_of(caller).await.map(Some)
 }
 
 /// Finds out whose a new secret is, and remembers it. Others may have asked while this one waited.
