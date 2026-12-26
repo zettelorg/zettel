@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Command } from "@tiptap/pm/state";
 
 import { readBlocks, touchedRun } from "../../flat/model";
+import { runAsStep } from "../steps";
 
 /**
  * Ticks the to-dos the selection touches, or unticks them when all are ticked. An attribute of each
@@ -26,6 +27,6 @@ export const TodoKey = Extension.create({
   priority: 955,
   addKeyboardShortcuts() {
     const { editor } = this;
-    return { "Mod-Enter": () => tick(editor.state, (tr) => editor.view.dispatch(tr)) };
+    return { "Mod-Enter": () => runAsStep(editor, tick) };
   },
 });

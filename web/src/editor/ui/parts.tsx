@@ -1,5 +1,6 @@
 import type { AnyExtension, Editor } from "@tiptap/core";
 
+import { BlockSteps } from "./blocks/blockSteps";
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { Frames } from "./blocks/frames";
 import { BlockPortals, createPortals } from "./blocks/portals";
@@ -71,6 +72,7 @@ export function assemble({ pages = null, files = null }: BlockUiOptions = {}): A
     PageLinks.configure({ pages }),
     CaretBlockMark,
     TodoKey,
+    BlockSteps,
     Frames,
     TableLook,
     CodeHighlight,
