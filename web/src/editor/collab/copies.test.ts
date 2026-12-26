@@ -3,7 +3,7 @@ import * as Y from "yjs";
 
 import { deleteBlocks, moveDown } from "../flat/moving";
 import { splitBlock } from "../flat/text";
-import { stopCapturing, type } from "../fuzz/client";
+import { onLocalUpdate, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 import { setAttributes } from "./inlinePieces";
@@ -227,6 +227,26 @@ describe("a line that two people moved at once, before all of that is stored", (
     runAt(pair.b, 0, 0, deleteBlocks);
     expect(pair.merged()).toBe("End");
   });
+});
+
+it("a line that two people moved and one of them deletes later stays away, although the other one types on", () => {
+  const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+  runAt(pair.a, 1, 0, moveDown);
+  runAt(pair.b, 1, 0, moveDown);
+  const made = [pair.a, pair.b].map((client) => {
+    const changes = { count: 0 };
+    onLocalUpdate(client, () => (changes.count += 1));
+    return { client, changes };
+  });
+  expect(pair.merged()).toBe("First | Eggs | Milk");
+  const stored = made.map(({ changes: { count } }) => count);
+  for (const { client } of made) type(client, 0, 0, "!");
+  // The move and what became of it is stored, and the last letters are not.
+  for (const [index, { client, changes }] of made.entries()) {
+    client.guard.stored({ except: changes.count - (stored[index] ?? 0) });
+  }
+  runAt(pair.b, 2, 0, deleteBlocks);
+  expect(pair.merged()).toBe("!!First | Eggs");
 });
 
 describe("a line that two people move at once, and both type in it before they hear of that", () => {

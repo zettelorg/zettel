@@ -102,7 +102,8 @@ it("takes a word for the one that is nowhere else, of two that say the same", ()
   onLocalUpdate(third, (update) => own.push(update));
   const text = textOf(pair, 1);
   const both = (bob: Client) => {
-    runAt(third, 0, 0, moveBlock(0, { before: 4, indent: 0 }));
+    runAt(third, 2, 0, deleteBlocks);
+    runAt(third, 0, 0, moveBlock(0, { before: 3, indent: 0 }));
     pair.a.receive([Y.mergeUpdates(own)]);
     // Bob deletes both lines, and writes one of them somewhere else.
     runAt(bob, 0, 0, deleteBlocks);
