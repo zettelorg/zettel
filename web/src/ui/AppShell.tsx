@@ -1,8 +1,18 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { PanelLeft } from "lucide-react";
-import { createContext, use, useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { NARROW_QUERY, useMediaQuery } from "../lib/useMediaQuery";
+import { cx } from "./cx";
 import { IconButton } from "./IconButton";
 import { scrim } from "./recipes";
 import { SplitPane } from "./SplitPane";
@@ -31,7 +41,10 @@ export interface AppShellProps {
   topBar: ReactNode;
   /** The main area. It scrolls by itself and is never remounted by the shell. */
   children: ReactNode;
-  /** A panel on the right, such as comments. A sheet from the bottom on a narrow screen. */
+  /**
+   * A panel beside the main area, such as comments. Below 1000px it is a sheet under the main
+   * area, which keeps the rest of the height and scrolls there, so nothing is covered.
+   */
   panel?: ReactNode;
   sidebarLabel?: string;
   panelLabel?: string;
@@ -70,6 +83,18 @@ export function AppShell({
     },
     [onSidebarOpenChange],
   );
+  // Widening the window puts the sidebar back in its column. The drawer is then closed for good,
+  // so that narrowing the window again does not open it by itself.
+  useEffect(() => {
+    const narrowList = window.matchMedia(NARROW_QUERY);
+    const closeWhenWide = () => {
+      if (!narrowList.matches) setOpen(false);
+    };
+    narrowList.addEventListener("change", closeWhenWide);
+    return () => {
+      narrowList.removeEventListener("change", closeWhenWide);
+    };
+  }, [setOpen]);
   const state = useMemo(
     () => ({ sidebarIsDrawer: narrow, closeSidebar: () => setOpen(false) }),
     [narrow, setOpen],
@@ -80,7 +105,7 @@ export function AppShell({
       <Drawer.Root open={open} onOpenChange={setOpen} swipeDirection="left">
         <a
           href={`#${mainId}`}
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:rounded-sm focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-md"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-(--layer-skip-link) focus:rounded-sm focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-md"
         >
           Skip to content
         </a>
@@ -92,7 +117,11 @@ export function AppShell({
               {sidebar}
             </aside>
           }
-          className="h-full bg-canvas text-ink"
+          // The main area keeps 360px, and the panel its own width beside it.
+          className={cx(
+            "h-full bg-canvas text-ink [--split-min-content:360px]",
+            panel != null && "wide:[--split-min-content:calc(360px+var(--panel-w))]",
+          )}
         >
           <div className="grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)]">
             <header className="flex h-topbar min-w-0 items-center gap-1.5 px-1.5 shell:px-3">
@@ -101,7 +130,7 @@ export function AppShell({
               )}
               <div className="flex min-w-0 flex-1 items-center gap-1.5">{topBar}</div>
             </header>
-            <div className="flex min-h-0 min-w-0">
+            <div className="flex min-h-0 min-w-0 flex-col wide:flex-row">
               <main
                 id={mainId}
                 tabIndex={-1}
@@ -112,7 +141,7 @@ export function AppShell({
               {panel != null && (
                 <aside
                   aria-label={panelLabel}
-                  className="fixed inset-x-0 bottom-0 z-30 flex h-[58%] min-h-0 flex-col overflow-hidden rounded-t-lg border-t border-line-strong bg-canvas text-sm shadow-lg shell:static shell:h-auto shell:w-panel shell:shrink-0 shell:rounded-none shell:border-t-0 shell:border-l shell:border-line shell:shadow-none"
+                  className="flex h-[58%] min-h-0 shrink-0 flex-col overflow-hidden rounded-t-lg border-t border-line-strong bg-canvas text-sm wide:h-auto wide:w-panel wide:rounded-none wide:border-t-0 wide:border-l wide:border-line"
                 >
                   {panel}
                 </aside>
@@ -123,7 +152,7 @@ export function AppShell({
         {narrow && (
           <Drawer.Portal>
             <Drawer.Backdrop className={scrim} />
-            <Drawer.Viewport className="fixed inset-0">
+            <Drawer.Viewport className="fixed inset-0 z-(--layer-overlay)">
               <Drawer.Popup className="fixed inset-y-0 left-0 w-[min(19rem,86vw)] translate-x-(--drawer-swipe-movement-x) shadow-lg outline-none transition-transform duration-(--dur-base) data-starting-style:-translate-x-full data-ending-style:-translate-x-full data-swiping:duration-0">
                 <Drawer.Title className="sr-only">{sidebarLabel}</Drawer.Title>
                 <Drawer.Content className={sidebarSurface}>{sidebar}</Drawer.Content>

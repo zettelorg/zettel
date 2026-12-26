@@ -98,10 +98,11 @@
   --spacing-gutter: var(--page-gutter);
   --container-measure: var(--measure);
 
-  /* `shell:` is the width from which the sidebar is a column and no longer a drawer. */
+  /* `shell:` is the width from which the sidebar is a column and no longer a drawer, `wide:` the
+     one from which the panel is a column and no longer a sheet. In px: see tokens.css. */
   --breakpoint-*: initial;
-  --breakpoint-shell: 47.5rem;
-  --breakpoint-wide: 62.5rem;
+  --breakpoint-shell: 760px;
+  --breakpoint-wide: 1000px;
 
   --ease-*: initial;
   --ease-out: var(--easing);

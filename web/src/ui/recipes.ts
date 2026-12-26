@@ -3,6 +3,12 @@
  * finds its classes by reading the source.
  */
 
+/**
+ * The layer of everything that floats over the page: dialogs, drawers, popovers, menus, selects
+ * and tooltips, with their backdrops. They share it on purpose, so the one opened last is on top.
+ */
+export const overlayLayer = "z-(--layer-overlay)";
+
 /** A floating surface: menus, selects, popovers. */
 export const popupSurface =
   "rounded-md border border-line bg-surface text-sm text-ink shadow-md outline-none";
@@ -28,7 +34,7 @@ export const fieldLabel = "text-sm font-medium text-ink";
 export const fieldHint = "text-xs text-ink-muted";
 
 export const scrim =
-  "fixed inset-0 bg-scrim transition-opacity duration-(--dur-base) data-starting-style:opacity-0 data-ending-style:opacity-0";
+  "fixed inset-0 z-(--layer-overlay) bg-scrim transition-opacity duration-(--dur-base) data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 /** Where a floating surface sits against its anchor. */
 export type PopupSide = "top" | "bottom" | "left" | "right";

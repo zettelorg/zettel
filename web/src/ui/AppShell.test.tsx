@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { NARROW_QUERY } from "../lib/useMediaQuery";
 import { setMediaQuery } from "../test/dom";
@@ -101,6 +102,64 @@ describe("AppShell", () => {
 
     await user.click(await screen.findByRole("button", { name: "Weekly notes (drawer)" }));
 
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("does not reopen the drawer after the window was widened and narrowed again", async () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const user = userEvent.setup();
+    render(<Shell />);
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    await screen.findByRole("dialog");
+
+    act(() => {
+      setMediaQuery(NARROW_QUERY, false);
+    });
+    expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    act(() => {
+      setMediaQuery(NARROW_QUERY, true);
+    });
+
+    expect(screen.getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("tells the owner of a controlled drawer to close it on widening", async () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const onChange = vi.fn<(open: boolean) => void>();
+    function Controlled() {
+      const [open, setOpen] = useState(true);
+      return (
+        <AppShell
+          sidebar={<p>Pages</p>}
+          topBar={null}
+          sidebarOpen={open}
+          onSidebarOpenChange={(next) => {
+            onChange(next);
+            setOpen(next);
+          }}
+        >
+          Page
+        </AppShell>
+      );
+    }
+    render(<Controlled />);
+    await screen.findByRole("dialog", { name: "Sidebar" });
+
+    act(() => {
+      setMediaQuery(NARROW_QUERY, false);
+    });
+    act(() => {
+      setMediaQuery(NARROW_QUERY, true);
+    });
+
+    expect(onChange).toHaveBeenLastCalledWith(false);
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
