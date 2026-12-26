@@ -212,25 +212,29 @@ async fn a_logout_leaves_a_newer_session() {
 /// Settings that are a link to a file next to which nobody can make another one, whoever they are: the name
 /// of a new file would be too long. Other tools keep settings in places like that.
 fn settings_elsewhere(home: &Home, settings: &str) {
+    use std::os::unix::fs::symlink;
     /// The longest path that the system takes, without the name of the file.
     const ROOM: usize = 4080;
-    let mut folder = home
-        .path("")
-        .to_str()
-        .unwrap()
-        .trim_end_matches('/')
-        .to_owned();
-    while folder.len() < ROOM {
-        let left = ROOM - folder.len() - 1;
-        // No part may be longer than 255, and none may be empty at the end.
-        let part = if left > 255 { left.min(200) } else { left };
-        folder = format!("{folder}/{}", "x".repeat(part));
+    let mut near = home.path("");
+    let mut length = near.to_str().unwrap().trim_end_matches('/').len();
+    // Each folder is reached by a link of its own: what a link says may have 1024 bytes on some file systems.
+    for step in 0.. {
+        let left = ROOM - length;
+        if left == 0 {
+            break;
+        }
+        // No name may be longer than 255, and none may be empty at the end.
+        let name = if left > 255 { 200 } else { left - 1 };
+        let folder = near.join("x".repeat(name));
+        std::fs::create_dir(&folder).unwrap();
+        near = home.path(&format!("far-{step}"));
+        symlink(folder, &near).unwrap();
+        length += name + 1;
     }
-    std::fs::create_dir_all(&folder).unwrap();
-    let file = format!("{folder}/config.toml");
+    let file = near.join("config.toml");
     std::fs::write(&file, settings).unwrap();
     std::fs::remove_file(home.path(CONFIG)).unwrap();
-    std::os::unix::fs::symlink(file, home.path(CONFIG)).unwrap();
+    symlink(file, home.path(CONFIG)).unwrap();
 }
 
 #[tokio::test]

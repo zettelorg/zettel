@@ -23,20 +23,26 @@ export function prepareEmoji(): void {
 /** As many as fit a narrow phone with each one large enough for a finger. */
 const COLUMNS = 7;
 
+/**
+ * The library counts rows and columns from zero, and ARIA from one. A row keeps its number all the same,
+ * because the arrow keys find it by that; only the zero, which no row may have, is left out.
+ */
 const components: EmojiPickerListComponents = {
   CategoryHeader: ({ category, ...props }) => (
     <div {...props} className="bg-surface px-1 pt-3 pb-1.5 text-xs font-semibold text-ink-faint">
       {category.label}
     </div>
   ),
-  Row: ({ children, ...props }) => (
-    <div {...props} className="scroll-my-1.5">
+  Row: ({ children, "aria-rowindex": row, ...props }) => (
+    <div {...props} aria-rowindex={row === 0 ? undefined : row} className="scroll-my-1.5">
       {children}
     </div>
   ),
-  Emoji: ({ emoji, ...props }) => (
+  Emoji: ({ emoji, "aria-colindex": column = 0, ...props }) => (
     <button
       {...props}
+      role="gridcell"
+      aria-colindex={column + 1}
       className="grid size-9 place-items-center rounded-sm text-[1.375rem] leading-none data-[active]:bg-hover pointer-coarse:size-10"
     >
       {emoji.emoji}

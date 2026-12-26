@@ -21,7 +21,11 @@ describe("the icon of a page", () => {
     );
     // Searching, and choosing with the keyboard, need a browser that lays the list out
     // (e2e/page.spec.ts). The first row is drawn here too.
-    await user.click(await screen.findByRole("gridcell", { name: "Grinning face" }));
+    const first = await screen.findByRole("gridcell", { name: "Grinning face" });
+    // ARIA counts from one, and a screen reader takes a zero for a mistake.
+    expect(first).toHaveAttribute("aria-colindex", "1");
+    expect(first.closest('[role="row"]')).not.toHaveAttribute("aria-rowindex");
+    await user.click(first);
     expect(await screen.findByRole("button", { name: "Change icon, 😀" })).toBeInTheDocument();
     expect(screen.getByRole("treeitem", { name: "Plan" })).toHaveTextContent("😀");
     await waitFor(() => expect(served.sent).toEqual([{ edit: "set_icon", icon: "😀" }]));

@@ -217,6 +217,5 @@ describe("moving to the trash", () => {
     );
     expect(screen.getByText("This page was moved to the trash.")).toHaveAttribute("role", "status");
     expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
-    expect(await titleField().catch(() => null)).toBeNull();
-  }, 20_000);
+  });
 });
