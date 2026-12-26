@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageEdit,
-    PageId, PageOrder, PageTitle, TokenScope,
+    PageId, PageOrder, PageTitle, TokenScope, WorkspaceRole,
 };
 use zettel_db::approval::{Approver, Deed, Hidden, Mark, Place, Readers, Thing};
 use zettel_db::{DbError, Intent, Refusal, Scope};
@@ -214,23 +214,36 @@ async fn a_change_says_what_everybody_can_do_and_not_only_who_reads() -> Result<
     let stage = Stage::new().await?;
     let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
     let tree = Tree::new(&stage.test_db, a);
-    // Everybody may edit the space, and each only reads this page, but for the owner. As a guest somebody
-    // cannot have full access, whatever is written down.
+    // Everybody may edit the space, one of the guests as well, and each only reads this page, but for the
+    // owner. A guest never has full access, whatever is written down, so for that one nothing changes.
     let leaf = tree.page(below(pages.root), "Leaf").await?;
     let list = tree.restrict(leaf).await?;
     let group = a
         .group_of(&stage.test_db, "All", &[&a.member, &a.guest])
         .await?;
     let person = |actor: &Actor| Grantee::User { user_id: actor.id };
+    let visitor = a
+        .person(&stage.test_db, "Visitor", WorkspaceRole::Guest)
+        .await?;
+    tree.grant(pages.team.list, person(&a.guest), AccessLevel::Edit)
+        .await?;
     for (grantee, level) in [
         (Grantee::Everyone, AccessLevel::View),
         (Grantee::Group { group_id: group }, AccessLevel::Comment),
         (person(&a.owner), AccessLevel::Full),
         (person(&a.guest), AccessLevel::Full),
+        (person(&visitor), AccessLevel::View),
     ] {
         tree.grant(list, grantee, level).await?;
     }
-    let everybody = [&a.owner, &a.admin, &a.member, &a.guest, &stage.world.both];
+    let everybody = [
+        &a.owner,
+        &a.admin,
+        &a.member,
+        &a.guest,
+        &visitor,
+        &stage.world.both,
+    ];
     let levels = async || {
         let list = "SELECT access_list_id FROM pages WHERE id = $1";
         let list = sqlx::query_scalar(list).bind(leaf.0);
