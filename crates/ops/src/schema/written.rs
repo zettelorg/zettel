@@ -16,7 +16,8 @@ pub struct Written {
 
 impl Schemas {
     /// Types that consist of others and are used more than once go to `defs`. All others are written
-    /// where they are used. Extensions (`x-…`) are left out.
+    /// where they are used. Extensions (`x-…`) are left out, and so are patterns: they are long, not every
+    /// program can read them, and the server checks what they say.
     #[must_use]
     pub fn written_out(&self, schema: &SchemaRef) -> Written {
         let shared = self.shared(schema);
@@ -61,7 +62,7 @@ impl Schemas {
             }
         }
         if let Some(keywords) = schema.as_object_mut() {
-            keywords.retain(|keyword, _| !keyword.starts_with("x-"));
+            keywords.retain(|keyword, _| !keyword.starts_with("x-") && keyword != "pattern");
         }
         for (_, child) in children(&mut schema) {
             *child = self.expanded(child.take(), shared);
