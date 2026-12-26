@@ -104,8 +104,8 @@ pub use blocks::{
     TextKind, ThreadId, TodoState,
 };
 pub use body::{
-    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, RecoverBody, WriteBody,
-    WriteMarkdown, WrittenBody, WrittenMarkdown,
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
+    WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use error::{ApiErrorBody, ApiErrorCode};

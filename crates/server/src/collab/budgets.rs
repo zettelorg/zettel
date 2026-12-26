@@ -282,11 +282,12 @@ impl Budgets {
 
     /// Counts what an account adds to a log. `false`: it was too much.
     pub(super) fn log(&self, user: UserId, kib: u32, now: Instant) -> bool {
-        self.store(user, kib, now).is_ok()
+        self.over_time.logged.take_many(&user, kib, now).is_ok()
     }
 
-    /// The same, or how long it takes until there is room for so much again.
-    pub(super) fn store(&self, user: UserId, kib: u32, now: Instant) -> Result<(), Duration> {
+    /// The same for about so many bytes, or how long it takes until there is room for them again.
+    pub(super) fn store(&self, user: UserId, bytes: usize, now: Instant) -> Result<(), Duration> {
+        let kib = u32::try_from(bytes.div_ceil(KIB)).unwrap_or(u32::MAX);
         self.over_time.logged.take_many(&user, kib, now)
     }
 

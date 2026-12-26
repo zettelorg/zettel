@@ -1,0 +1,51 @@
+//! A server with open pages, for tests that look at what no request shows.
+
+use anyhow::{Context as _, Result};
+use zettel_db::body::{ServerLock, Started};
+use zettel_db::{ClientInfo, Scope, SecretHash, SessionSecret};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PageWorld, World};
+
+use crate::collab::{Collab, WriterDb};
+use crate::{AppState, Config, Cpu};
+
+pub(super) struct Stage {
+    pub(super) test_db: TestDb,
+    pub(super) pages: PageWorld,
+    pub(super) state: AppState,
+    /// Of the member, who can edit most pages.
+    pub(super) scope: Scope,
+    lock: ServerLock,
+}
+
+impl Stage {
+    pub(super) async fn new() -> Result<Self> {
+        let test_db = TestDb::new().await?;
+        let world = World::create(&test_db).await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        let Started { db, lock, writer } = zettel_db::body::start(&test_db.url()).await?;
+        let collab = Collab::new(WriterDb::new(db.clone(), writer), Cpu::default());
+        let state = AppState::new(db, Config::for_tests()).with_collab(collab);
+        let secret = SessionSecret::parse(&world.a.member.session_token).context("no secret")?;
+        let secret = SecretHash::of(&secret);
+        let caller = state
+            .db()
+            .principal_by_session(&secret, ClientInfo::default());
+        let caller = caller.await?.context("not signed in")?;
+        let scope = state.db().enter(&caller.into(), world.a.id).await?;
+        Ok(Self {
+            test_db,
+            pages,
+            state,
+            scope,
+            lock,
+        })
+    }
+
+    pub(super) async fn close(self) -> Result<()> {
+        self.state.collab().stop().await;
+        self.state.db().close().await;
+        drop(self.lock);
+        self.test_db.close().await
+    }
+}

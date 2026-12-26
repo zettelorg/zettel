@@ -49,7 +49,7 @@ pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
 pub use damage::{Damage, DamagedBody};
 pub use open::{Opened, ReadBody};
-pub use projection::{PROJECTOR_VERSION, PageContent, Projection};
+pub use projection::{PROJECTOR_VERSION, PageContent, ProjectedBody, Projection};
 pub use revisions::{NewRevision, RevisionCause};
 pub use save::SaveError;
 pub(crate) use seed::seed_bodies;

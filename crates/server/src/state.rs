@@ -10,6 +10,7 @@ use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
 use crate::config::Config;
+use crate::content::ContentMemory;
 use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
@@ -27,6 +28,7 @@ pub struct AppState {
     cpu: Cpu,
     collab: Collab,
     files: Files,
+    content_memory: ContentMemory,
     read_counts: Arc<ReadCounts>,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
@@ -59,6 +61,7 @@ impl AppState {
             collab: Collab::closed(cpu.clone()),
             cpu,
             files: Files::default(),
+            content_memory: ContentMemory::default(),
             db,
             sso: sso.map(Arc::new),
             config: Arc::new(config),
@@ -139,6 +142,11 @@ impl AppState {
     #[must_use]
     pub fn files(&self) -> &Files {
         &self.files
+    }
+
+    /// What pages take while they are read, changed and copied for the API.
+    pub(crate) fn content_memory(&self) -> &ContentMemory {
+        &self.content_memory
     }
 
     /// What programs have read, until it is stored.

@@ -37,18 +37,28 @@ impl Collab {
         seat.opened().await.map_err(EditRefused::Ended)?;
         Ok(OpenPage { seat, author })
     }
+
+    /// Counts about so many bytes that are stored because of `author` without a room, on pages that are new. See
+    /// [`OpenPage::spend`].
+    ///
+    /// # Errors
+    ///
+    /// How long it takes until there is room for so much again.
+    pub(crate) fn spend(&self, author: UserId, bytes: usize) -> Result<(), Duration> {
+        let rooms = self.rooms.as_ref();
+        rooms.map_or(Ok(()), |rooms| rooms.budgets.store(author, bytes, now()))
+    }
 }
 
 impl OpenPage {
     /// Counts about so many bytes that are stored because of the author, in the log or beside it. What they type
-    /// counts against the same: no account may fill the disk, whichever way. Ask before anything is stored.
+    /// counts against the same. Ask before anything is stored.
     ///
     /// # Errors
     ///
     /// How long it takes until there is room for so much again.
     pub(crate) fn spend(&self, bytes: usize) -> Result<(), Duration> {
-        let kib = u32::try_from(bytes.div_ceil(1 << 10)).unwrap_or(u32::MAX);
-        self.seat.budgets().store(self.author, kib, now())
+        self.seat.budgets().store(self.author, bytes, now())
     }
 
     /// Changes the page. The answer is the version with that change, once it is stored: its last entry is the

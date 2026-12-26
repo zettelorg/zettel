@@ -289,24 +289,27 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let pages = &server.pages;
     let read = async |page| {
         let body = server.body(page).await?;
-        anyhow::Ok(server.db().projected_body(&body).await?)
+        let Some(projected) = server.db().projected_body(&body).await? else {
+            return anyhow::Ok(None);
+        };
+        Ok(Some((projected.at, projected.blocks().await?)))
     };
-    let written = read(pages.extended).await?.context("it is projected")?;
-    assert_eq!(written.blocks, server.bodies.written);
-    assert_eq!(written.version, server.bodies.written_at);
+    let (at, blocks) = read(pages.extended).await?.context("it is projected")?;
+    assert_eq!(blocks, server.bodies.written);
+    assert_eq!(at, server.bodies.written_at);
 
     // Never opened, and then opened and not edited.
-    let empty = read(pages.restricted).await?.context("it is empty")?;
-    assert!(empty.blocks.is_empty());
+    let (at, blocks) = read(pages.restricted).await?.context("it is empty")?;
+    assert!(blocks.is_empty());
     drop(server.open(pages.restricted).await?);
-    assert_eq!(empty.version, point(&server.read(pages.restricted).await?));
+    assert_eq!(at, point(&server.read(pages.restricted).await?));
 
     // Entries without a projection, a new entry, another version of the code, and damage.
     assert_eq!(read(pages.child).await?, None);
     let last = end(&server.read(pages.child).await?);
     project(&server, pages.child, last, text(&["a"])).await?;
     assert_eq!(
-        read(pages.child).await?.context("projected")?.version,
+        read(pages.child).await?.context("projected")?.0,
         last.into()
     );
     server.write(pages.child, &["Three"]).await?;

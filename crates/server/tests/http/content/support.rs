@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, Block, BlockContent, BodyPoint, Inline, MarkdownBody, PageBody, PageId,
+    ApiErrorCode, Block, BlockContent, Inline, MarkdownBody, PageBody, PageId, PageVersion,
 };
 use zettel_test_support::fixtures::{Actor, BodyWorld, PageWorld, World};
 use zettel_test_support::page_client::Address;
@@ -131,9 +131,9 @@ impl Stage {
     pub(super) async fn kept(
         &self,
         page: PageId,
-        version: BodyPoint,
+        version: PageVersion,
     ) -> Result<Option<Vec<Block>>> {
-        let (generation, seq, _) = version.parts();
+        let (generation, seq, _) = version.on(page).parts();
         let kept = "SELECT blocks::text FROM page_revision
                      WHERE page_id = $1::uuid AND (generation::text, seq::text) = ($2, $3)";
         let (page, generation) = (page.0.to_string(), generation.to_string());

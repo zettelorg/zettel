@@ -1204,13 +1204,6 @@
         "minLength": 1,
         "type": "string"
       },
-      "BodyPoint": {
-        "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
-        "maxLength": 48,
-        "minLength": 48,
-        "pattern": "^[0-9a-f]{48}$",
-        "type": "string"
-      },
       "CellKind": {
         "enum": [
           "data",
@@ -2963,7 +2956,7 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/PageVersion"
           }
         },
         "required": [
@@ -3668,7 +3661,7 @@
             "type": "array"
           },
           "version": {
-            "$ref": "#/components/schemas/BodyPoint"
+            "$ref": "#/components/schemas/PageVersion"
           }
         },
         "required": [
@@ -4094,6 +4087,13 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "PageVersion": {
+        "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
+        "maxLength": 48,
+        "minLength": 48,
+        "pattern": "^[0-9a-f]{48}$",
+        "type": "string"
+      },
       "ParentRef": {
         "description": "What a page is put in: the top of a space, or another page.",
         "oneOf": [
@@ -4472,7 +4472,7 @@
           "from": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/BodyPoint",
+                "$ref": "#/components/schemas/PageVersion",
                 "description": "The version that was offered, or `null` to start with an empty page, which has to be said."
               },
               {
@@ -6681,7 +6681,7 @@
               "expected": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/BodyPoint"
+                    "$ref": "#/components/schemas/PageVersion"
                   },
                   {
                     "type": "null"
@@ -6787,7 +6787,7 @@
       "WrittenBody": {
         "properties": {
           "version": {
-            "$ref": "#/components/schemas/BodyPoint",
+            "$ref": "#/components/schemas/PageVersion",
             "description": "The version with the change. After `append` it does not do as `expected`: somebody else may have\nwritten something that the caller has not read. Read the page to replace it."
           }
         },
@@ -11168,7 +11168,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover": {
       "post": {
-        "description": "What could not be read is kept in the database. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
+        "description": "What could not be read is kept in the database, and what could is a version of the page, also if it begins empty. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
         "operationId": "recover_page",
         "parameters": [
           {

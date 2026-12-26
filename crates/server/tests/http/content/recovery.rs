@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, LastGoodBody, PageId, WrittenBody};
+use zettel_api::{ApiErrorCode, LastGoodBody, PageId, PageVersion, WrittenBody};
 use zettel_test_support::fixtures::{Bodies, Tree};
 use zettel_test_support::page_client::Gone;
 use zettel_test_support::{Browser, PageClient};
@@ -32,7 +32,7 @@ async fn a_damaged_page_begins_again_with_what_was_offered() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.bodies.damaged;
     let good: LastGoodBody = offered(&stage, page).await?.json()?;
-    assert_eq!(good.version, stage.bodies.last_good);
+    assert_eq!(good.version.on(page), stage.bodies.last_good);
     let begun: WrittenBody = recover(&stage, page, json!(good.version)).await?.json()?;
     let read = stage.blocks(page).await?;
     assert_eq!(read.version, begun.version);
@@ -62,8 +62,12 @@ async fn only_the_version_that_is_offered_is_taken() -> Result<()> {
     let stage = Stage::new().await?;
     let page = stage.bodies.damaged;
     let other = stage.blocks(stage.pages.child).await?.version;
-    let answer = recover(&stage, page, json!(other)).await?;
-    refused(&answer, ApiErrorCode::Conflict, "another version")?;
+    // Also one that would be this very version if it were not of another page.
+    let elsewhere = PageVersion::of(stage.pages.child, stage.bodies.last_good);
+    for other in [other, elsewhere] {
+        let answer = recover(&stage, page, json!(other)).await?;
+        refused(&answer, ApiErrorCode::Conflict, "another version")?;
+    }
     let read = stage.ask(stage.member(), Method::GET, (page, "/body"), Value::Null);
     refused(&read.await?, ApiErrorCode::PageDamaged, "recovered")?;
     // Without anything, for somebody who says so.
@@ -95,6 +99,30 @@ async fn damage_that_nobody_has_seen_is_found_and_recovered() -> Result<()> {
         .json::<WrittenBody>()?;
     assert_eq!(stage.blocks(page).await?.blocks, read.blocks);
     stage.close().await
+}
+
+/// Somebody decides to begin without text while others still look at what could be read, and that is newer than
+/// any version that was kept.
+#[tokio::test]
+async fn what_could_still_be_read_is_kept_whatever_the_page_begins_with() -> Result<()> {
+    for is_empty in [true, false] {
+        let stage = Stage::new().await?;
+        let page = stage.bodies.damaged;
+        let at = page.0.to_string();
+        let none = "DELETE FROM page_revision WHERE page_id = $1::uuid";
+        stage.db.run(none, &[&at]).await?;
+        let good: LastGoodBody = offered(&stage, page).await?.json()?;
+        let from = if is_empty {
+            Value::Null
+        } else {
+            json!(good.version)
+        };
+        recover(&stage, page, from).await?.json::<WrittenBody>()?;
+        assert_eq!(stage.lines(page).await?.is_empty(), is_empty);
+        assert_eq!(stage.kept(page, good.version).await?, Some(good.blocks));
+        stage.close().await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -155,7 +183,7 @@ async fn whoever_comes_back_gets_the_new_document() -> Result<()> {
     fresh.saved().await?;
     assert_eq!(stage.lines(page).await?, ["After", "Before"]);
     let last = fresh.browser.point.context("no version")?;
-    assert_eq!(stage.blocks(page).await?.version, last);
+    assert_eq!(stage.blocks(page).await?.version.on(page), last);
     stage.close().await
 }
 
@@ -164,7 +192,7 @@ async fn it_takes_the_right_to_edit_a_page_that_is_not_in_the_trash() -> Result<
     let stage = Stage::new().await?;
     let page = stage.bodies.damaged;
     let guest = &stage.world.a.guest;
-    let body = json!({ "from": stage.bodies.last_good });
+    let body = json!({ "from": PageVersion::of(page, stage.bodies.last_good) });
     // They see what is left, and may not decide.
     let read = stage.ask(guest, Method::GET, (page, RECOVERY), Value::Null);
     read.await?.json::<LastGoodBody>()?;

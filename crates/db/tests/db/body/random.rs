@@ -299,8 +299,8 @@ impl Run<'_> {
             .projected_body(&body)
             .await?
             .context("it is not projected")?;
-        ensure!(plain.version == projection.at.into());
-        ensure!(plain.blocks == projection.content.blocks());
+        ensure!(plain.at == projection.at.into());
+        ensure!(plain.blocks().await? == projection.content.blocks());
         self.count("projection");
         Ok(())
     }

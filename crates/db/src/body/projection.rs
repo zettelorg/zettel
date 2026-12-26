@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
-use zettel_api::{AccessListId, Block, PageBody};
+use zettel_api::{AccessListId, Block, BodyPoint};
 use zettel_collab::Position;
 use zettel_doc::blocks::SearchText;
 
@@ -282,7 +282,7 @@ impl Db {
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn projected_body(&self, body: &BodyRef) -> Result<Option<PageBody>, DbError> {
+    pub async fn projected_body(&self, body: &BodyRef) -> Result<Option<ProjectedBody>, DbError> {
         let row: Option<ProjectedRow> = sqlx::query_as(
             "SELECT d.page_id IS NOT NULL AS is_opened, p.generation, p.seq, p.writer,
                     p.blocks::text AS blocks
@@ -303,9 +303,30 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         match row {
-            Some(row) => row.decode(body).await,
+            Some(row) => row.found(body),
             None => Ok(None),
         }
+    }
+}
+
+/// The blocks of a page as they are stored. Reading them takes far more memory than this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedBody {
+    pub at: BodyPoint,
+    json: String,
+}
+
+impl ProjectedBody {
+    #[must_use]
+    pub fn json(&self) -> &str {
+        &self.json
+    }
+
+    /// # Errors
+    ///
+    /// Fails if this version cannot read them.
+    pub async fn blocks(self) -> Result<Vec<Block>, DbError> {
+        read_blocks(self.json).await
     }
 }
 
@@ -319,21 +340,19 @@ struct ProjectedRow {
 }
 
 impl ProjectedRow {
-    async fn decode(self, body: &BodyRef) -> Result<Option<PageBody>, DbError> {
+    fn found(self, body: &BodyRef) -> Result<Option<ProjectedBody>, DbError> {
         if !self.is_opened {
-            return Ok(Some(PageBody {
-                version: Position::new(FIRST, unwritten(body.page)).into(),
-                blocks: Vec::new(),
+            return Ok(Some(ProjectedBody {
+                at: Position::new(FIRST, unwritten(body.page)).into(),
+                json: "[]".to_owned(),
             }));
         }
-        let (Some(generation), Some(seq), Some(writer), Some(blocks)) =
+        let (Some(generation), Some(seq), Some(writer), Some(json)) =
             (self.generation, self.seq, self.writer, self.blocks)
         else {
             return Ok(None);
         };
-        Ok(Some(PageBody {
-            version: point(generation, seq, writer)?,
-            blocks: read_blocks(blocks).await?,
-        }))
+        let at = point(generation, seq, writer)?;
+        Ok(Some(ProjectedBody { at, json }))
     }
 }

@@ -14,10 +14,10 @@ async fn a_page_is_read_from_whatever_there_is_of_it() -> Result<()> {
     let pages = &stage.pages;
     // From what was made of it, from its log alone, and in its second document.
     let extended = stage.blocks(pages.extended).await?;
-    assert_eq!(extended.version, stage.bodies.written_at);
+    assert_eq!(extended.version.on(pages.extended), stage.bodies.written_at);
     assert_eq!(extended.blocks, stage.bodies.written);
     let logged = stage.blocks(pages.child).await?;
-    assert_eq!(logged.version, stage.bodies.logged_at);
+    assert_eq!(logged.version.on(pages.child), stage.bodies.logged_at);
     assert_eq!(
         stage.lines(pages.child).await?,
         ["The first line", "The second line"]
@@ -84,8 +84,8 @@ async fn what_somebody_typed_is_read_as_soon_as_it_is_saved() -> Result<()> {
         ana.saved().await?;
         assert_eq!(stage.lines(page).await?[0], line);
         let point: BodyPoint = ana.browser.point.context("it knows no version")?;
-        assert_eq!(stage.blocks(page).await?.version, point);
-        assert_eq!(stage.markdown(page).await?.version.body(), point);
+        assert_eq!(stage.blocks(page).await?.version.on(page), point);
+        assert_eq!(stage.markdown(page).await?.version.body().on(page), point);
     }
     stage.close().await
 }

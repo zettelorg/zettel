@@ -3,6 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
 
@@ -17,10 +18,41 @@ where
     Option::deserialize(json)
 }
 
+crate::newtypes::wire_bytes! {
+    /// Which content of which page somebody has read. The page is a part of it: two pages that were written
+    /// equally often have the same [`BodyPoint`], and what was read of one must not replace what is on the
+    /// other.
+    PageVersion {
+        bytes: 24,
+        digits: 48,
+        pattern: "^[0-9a-f]{48}$",
+        what: "a version of a page",
+    }
+}
+
+impl PageVersion {
+    /// The version of a page whose content is this point of its document.
+    #[must_use]
+    pub fn of(page: PageId, point: BodyPoint) -> Self {
+        let (generation, seq, writer) = point.parts();
+        let writer = writer.as_u128().wrapping_add(page.0.as_u128());
+        Self(*BodyPoint::new(generation, seq, Uuid::from_u128(writer)).as_bytes())
+    }
+
+    /// The point of this page that somebody means with it. If it is the version of another page, that is none
+    /// that this page can have.
+    #[must_use]
+    pub fn on(self, page: PageId) -> BodyPoint {
+        let (generation, seq, writer) = BodyPoint::from(self.0).parts();
+        let writer = writer.as_u128().wrapping_sub(page.0.as_u128());
+        BodyPoint::new(generation, seq, Uuid::from_u128(writer))
+    }
+}
+
 /// The content of a page at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PageBody {
-    pub version: BodyPoint,
+    pub version: PageVersion,
     /// From top to bottom. What is inside a block comes right after it, with a larger `indent`.
     pub blocks: Vec<Block>,
 }
@@ -38,7 +70,7 @@ pub enum WriteBody {
         blocks: Vec<Block>,
         #[serde(deserialize_with = "decided")]
         #[schema(required = true)]
-        expected: Option<BodyPoint>,
+        expected: Option<PageVersion>,
     },
 }
 
@@ -46,7 +78,7 @@ pub enum WriteBody {
 pub struct WrittenBody {
     /// The version with the change. After `append` it does not do as `expected`: somebody else may have
     /// written something that the caller has not read. Read the page to replace it.
-    pub version: BodyPoint,
+    pub version: PageVersion,
 }
 
 crate::newtypes::wire_bytes! {
@@ -64,23 +96,23 @@ crate::newtypes::wire_bytes! {
 impl MarkdownVersion {
     /// `names` is the fingerprint of the names in the text.
     #[must_use]
-    pub fn new(body: BodyPoint, names: [u8; 8]) -> Self {
+    pub fn new(body: PageVersion, names: [u8; 8]) -> Self {
         let mut bytes = [0; Self::BYTES];
-        bytes[..BodyPoint::BYTES].copy_from_slice(body.as_bytes());
-        bytes[BodyPoint::BYTES..].copy_from_slice(&names);
+        bytes[..PageVersion::BYTES].copy_from_slice(body.as_bytes());
+        bytes[PageVersion::BYTES..].copy_from_slice(&names);
         Self(bytes)
     }
 
     /// For somebody who does not know all that is on the page. Pieces of it can be exchanged, since whoever
     /// names a piece has read it, but no names are those of this version, so it is never replaced as a whole.
     #[must_use]
-    pub fn unread(body: BodyPoint) -> Self {
+    pub fn unread(body: PageVersion) -> Self {
         Self::new(body, [0; 8])
     }
 
     /// The version of the page.
     #[must_use]
-    pub fn body(self) -> BodyPoint {
+    pub fn body(self) -> PageVersion {
         let [body @ .., _, _, _, _, _, _, _, _] = self.0;
         body.into()
     }
@@ -138,7 +170,7 @@ pub struct WrittenMarkdown {
 /// The newest content of a damaged page that can still be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct LastGoodBody {
-    pub version: BodyPoint,
+    pub version: PageVersion,
     pub at: Timestamp,
     pub blocks: Vec<Block>,
 }
@@ -149,7 +181,7 @@ pub struct RecoverBody {
     /// The version that was offered, or `null` to start with an empty page, which has to be said.
     #[serde(deserialize_with = "decided")]
     #[schema(required = true)]
-    pub from: Option<BodyPoint>,
+    pub from: Option<PageVersion>,
 }
 
 /// One part of a list of pages, by id.
@@ -175,18 +207,38 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use uuid::Uuid;
 
     use super::*;
 
     fn version() -> MarkdownVersion {
-        let body = BodyPoint::new(1, 42, Uuid::from_u128(7));
+        let point = BodyPoint::new(1, 42, Uuid::from_u128(7));
+        let body = PageVersion::of(PageId(Uuid::from_u128(9)), point);
         MarkdownVersion::new(body, [1, 2, 3, 4, 5, 6, 7, 8])
+    }
+
+    /// Two notes that a script has made with one request each were written equally often, by the same server.
+    #[test]
+    fn a_version_belongs_to_one_page() {
+        let (shopping, contract) = (PageId(Uuid::now_v7()), PageId(Uuid::now_v7()));
+        let writers = [Uuid::now_v7(), Uuid::max(), Uuid::nil(), shopping.0];
+        for writer in writers {
+            let point = BodyPoint::new(1, 1, writer);
+            let version = PageVersion::of(shopping, point);
+            assert_eq!(version.on(shopping), point);
+            assert_ne!(version.on(contract), point);
+            assert_ne!(version, PageVersion::of(contract, point));
+        }
+        // What has not been read does for no page.
+        let unread = PageVersion::of(shopping, BodyPoint::new(1, 1, writers[0]).unread());
+        assert_ne!(unread.on(contract), BodyPoint::new(1, 1, writers[0]));
+        assert_ne!(unread.on(shopping), BodyPoint::new(1, 1, writers[0]));
     }
 
     #[test]
     fn a_version_of_markdown_holds_the_one_of_the_page_and_the_names() {
-        assert_eq!(version().body(), BodyPoint::new(1, 42, Uuid::from_u128(7)));
+        let page = PageId(Uuid::from_u128(9));
+        let point = BodyPoint::new(1, 42, Uuid::from_u128(7));
+        assert_eq!(version().body().on(page), point);
         assert_eq!(version().names(), [1, 2, 3, 4, 5, 6, 7, 8]);
         let text = String::from(version());
         assert_eq!(text.len(), 64);

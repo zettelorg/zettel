@@ -4,10 +4,13 @@ mod backlinks;
 mod blocks;
 mod copies;
 mod markdown;
+mod memory;
 mod names;
 mod recovery;
 mod refused;
 mod stored;
+#[cfg(test)]
+mod testing;
 mod writing;
 
 use axum::extract::DefaultBodyLimit;
@@ -16,6 +19,7 @@ use utoipa_axum::routes;
 use zettel_api::WIRE_LIMITS;
 
 pub(crate) use copies::duplicate;
+pub(crate) use memory::ContentMemory;
 
 use crate::AppState;
 
