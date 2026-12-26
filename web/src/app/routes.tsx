@@ -31,6 +31,7 @@ const admin = () => import("@/features/admin");
 const sso = () => import("@/features/sso");
 const tree = () => import("@/features/tree");
 const finder = () => import("@/features/switcher");
+const personal = () => import("@/features/home");
 const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
@@ -247,7 +248,7 @@ const found = createRoute({
 const home = createRoute({
   getParentRoute: () => found,
   path: "/",
-  component: lazyRouteComponent(shell, "WorkspaceHome"),
+  component: lazyRouteComponent(personal, "HomePanel"),
 });
 
 const pageScreen = createRoute({
