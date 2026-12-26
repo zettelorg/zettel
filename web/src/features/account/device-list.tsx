@@ -1,7 +1,14 @@
 import { MonitorSmartphone } from "lucide-react";
 
 import type { SessionDevice, SessionInfo } from "@/api/types";
-import { ListSection, RowTitle, Section, When, type Column } from "@/features/settings";
+import {
+  ListSection,
+  onSingleClick,
+  RowTitle,
+  Section,
+  When,
+  type Column,
+} from "@/features/settings";
 import { Badge, Button } from "@/ui";
 
 import { describeDevice } from "./devices";
@@ -39,6 +46,7 @@ const columns: Column<SessionInfo>[] = [
 export function DevicesSection() {
   const devices = useDevices();
   const signOut = useSignOut();
+  // Until the list is back: a device leaves it then, and the ones below move up.
   const leaving = signOut.isPending ? signOut.variables : null;
   const others = devices.data?.some((device) => canSignOut[device.device]) ?? false;
   return (
@@ -57,8 +65,9 @@ export function DevicesSection() {
             <Button
               aria-label={`Sign out ${describeDevice(device.user_agent)}`}
               loading={leaving === device.id}
-              disabled={leaving === "others"}
-              onClick={() => signOut.mutate(device.id)}
+              disabled={leaving !== null && leaving !== device.id}
+              // The row moves up when the one above it goes, under a pointer that may click twice.
+              onClick={onSingleClick(() => signOut.mutate(device.id))}
             >
               Sign out
             </Button>

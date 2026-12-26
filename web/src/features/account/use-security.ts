@@ -3,12 +3,24 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ChangePassword, SessionId } from "@/api/types";
+import { settle } from "@/features/settings";
 
 /** The browsers signed in to the account, the most recently used first. */
 export function useDevices() {
   return useQuery({
     queryKey: keys.devices,
     queryFn: ({ signal }) => request("GET /api/me/sessions", {}, signal),
+  });
+}
+
+/**
+ * How the person can sign in: with a password or without one, and through which providers. The
+ * panel for the sign-in methods reads the same answer.
+ */
+export function useSignInWays() {
+  return useQuery({
+    queryKey: keys.accountSignIn,
+    queryFn: ({ signal }) => request("GET /api/me/sign-in", {}, signal),
   });
 }
 
@@ -33,6 +45,8 @@ export function useSignOut() {
         ? request("DELETE /api/me/sessions", {})
         : request("DELETE /api/me/sessions/{session_id}", { path: { session_id: device } }),
     // After a failure too: a device that was gone already is why it failed.
-    onSettled: () => client.invalidateQueries({ queryKey: keys.devices }),
+    onSettled: (_nothing, error) => settle(client, error, keys.devices),
+    // "No such session" is what was wanted. The list, asked again, shows it.
+    meta: { handles: ["not_found"] },
   });
 }

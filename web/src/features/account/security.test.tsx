@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -35,6 +35,7 @@ function serve(more: MockHandlers = {}) {
   const api = mockApi({
     "GET /api/session": () => signedIn(),
     "GET /api/me/sessions": () => devices,
+    "GET /api/me/sign-in": () => ({ password: "set", providers: [] }),
     ...more,
   });
   return {
@@ -147,6 +148,22 @@ describe("changing the password", () => {
   });
 });
 
+describe("an account without a password", () => {
+  it("is not asked to change one", async () => {
+    serve({ "GET /api/me/sign-in": () => ({ password: "not_set", providers: [] }) });
+    renderApp(path);
+    await row("Chrome on Linux");
+    expect(screen.queryByRole("heading", { name: "Password" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+  });
+
+  it("is offered the form when the server cannot say: most accounts have one", async () => {
+    serve({ "GET /api/me/sign-in": () => apiFailure("unavailable") });
+    renderApp(path);
+    expect(await screen.findByLabelText("Current password")).toBeInTheDocument();
+  });
+});
+
 describe("the devices", () => {
   it("lists every signed-in browser, and marks this one", async () => {
     serve();
@@ -205,6 +222,61 @@ describe("the devices", () => {
     expect(
       screen.queryByRole("button", { name: "Sign out all other devices" }),
     ).not.toBeInTheDocument();
+  });
+
+  // The row below moves up under the pointer when the device above it goes.
+  it("does not take the second click of a double click for the next device", async () => {
+    const user = userEvent.setup();
+    const { api } = serve({ "DELETE /api/me/sessions/{session_id}": () => null });
+    renderApp(path);
+
+    const next = within(await row("An unknown browser")).getByRole("button", {
+      name: "Sign out An unknown browser",
+    });
+    fireEvent.click(next, { detail: 2 });
+    expect(api.calls("DELETE /api/me/sessions/{session_id}")).toEqual([]);
+
+    await user.click(next);
+    await waitFor(() => expect(api.calls("DELETE /api/me/sessions/{session_id}")).toHaveLength(1));
+  });
+
+  it("lets nothing else be signed out until the list is back", async () => {
+    const user = userEvent.setup();
+    serve({ "DELETE /api/me/sessions/{session_id}": () => new Promise(() => undefined) });
+    renderApp(path);
+
+    await user.click(
+      within(await row("Firefox on macOS")).getByRole("button", {
+        name: "Sign out Firefox on macOS",
+      }),
+    );
+
+    const other = within(await row("An unknown browser")).getByRole("button");
+    await waitFor(() => expect(other).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Sign out all other devices" })).toBeDisabled();
+  });
+
+  it("says nothing when the device was signed out already, and shows the list as it is", async () => {
+    const user = userEvent.setup();
+    const { change } = serve({
+      "DELETE /api/me/sessions/{session_id}": () => {
+        change([here, unknown]);
+        return apiFailure("not_found");
+      },
+    });
+    renderApp(path);
+
+    await user.click(
+      within(await row("Firefox on macOS")).getByRole("button", {
+        name: "Sign out Firefox on macOS",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /^Firefox on macOS/ })).not.toBeInTheDocument(),
+    );
+    const toast = { name: "Mocked not_found", hidden: true };
+    expect(screen.queryByRole("heading", toast)).not.toBeInTheDocument();
   });
 
   it("keeps a device listed when signing it out fails", async () => {
