@@ -40,6 +40,11 @@ describe("what the audit log says", () => {
     ["workspace_renamed", "The Smiths", "Ana renamed the workspace to The Smiths."],
     ["member_joined", "member", "Cy joined as a member."],
     ["member_joined", "admin", "Cy joined as an admin."],
+    [
+      "member_joined_by_group",
+      "member",
+      "Cy joined as a member through a group at the sign-in provider.",
+    ],
     ["member_role_changed", "member → admin", "Ana changed the role of Cy from member to admin."],
     ["member_removed", null, "Ana removed Cy from the workspace."],
     ["member_left", null, "Cy left the workspace."],
@@ -69,7 +74,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(34);
+    expect(Object.keys(sentences)).toHaveLength(35);
   });
 
   it("names someone who has left since by the name the entry brings", () => {
