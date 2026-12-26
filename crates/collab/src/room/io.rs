@@ -75,6 +75,9 @@ pub enum Allowance {
     Everything,
     /// It has used up its new client ids on this page: only those that have written before may write.
     KnownClients,
+    /// The page has taken all the memory that one page may have, and this account sends something that makes it
+    /// larger. To be said before each such update, and taken back after it: what deletes is still taken.
+    Full,
     /// It has caused too many faults: it can read.
     Reading,
 }

@@ -25,6 +25,15 @@ mod kind {
     pub(super) const RESCUE: u64 = 0x68;
 }
 
+/// Whether a frame says where somebody is on the page, by its first byte. Whether it can be read is another
+/// question.
+#[must_use]
+pub fn is_cursor(frame: &[u8]) -> bool {
+    /// As y-protocols numbers its messages.
+    const AWARENESS: u8 = 1;
+    frame.first() == Some(&AWARENESS)
+}
+
 /// The first frame of a browser, sent once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Join {

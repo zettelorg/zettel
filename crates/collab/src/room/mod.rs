@@ -40,7 +40,7 @@ pub use start_over::{FreshDocumentError, fresh_document};
 use crate::batch::{EditTicket, PeerId};
 use crate::close::CloseReason;
 use crate::document::Document;
-use crate::frames::{ClientFrame, ServerFrame};
+use crate::frames::{ClientFrame, ServerFrame, is_cursor};
 use crate::policy::Policy;
 use crate::slot::SaveSlot;
 use crate::update::StateVector;
@@ -183,6 +183,8 @@ impl<E: DocEngine> Room<E> {
         // The page is read to put a text back, or to find it.
         let has_notes = !self.notes.is_empty();
         match input {
+            // Where somebody is on the page has nothing to do with what is on it.
+            Input::Frame { frame, .. } if is_cursor(frame) => false,
             Input::Frame { frame, .. } => {
                 is_large || has_notes || frame.len() > LARGE_FRAME || self.can_delete_much(frame)
             }
@@ -314,7 +316,7 @@ impl<E: DocEngine> Room<E> {
     fn allow(&mut self, account: UserId, allowance: Allowance) {
         match allowance {
             Allowance::Everything => self.allowances.remove(&account),
-            Allowance::KnownClients | Allowance::Reading => {
+            Allowance::KnownClients | Allowance::Full | Allowance::Reading => {
                 self.allowances.insert(account, allowance)
             }
         };
