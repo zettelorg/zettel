@@ -9,7 +9,7 @@ use zettel_test_support::fixtures::{PageWorld, World};
 use zettel_test_support::{MIGRATOR, TestDb};
 
 /// The last migration before those of page bodies.
-const BEFORE: i64 = 20_261_226_000_300;
+const BEFORE: i64 = 20_261_226_000_400;
 
 async fn page_ids(pool: &PgPool) -> Result<Vec<Uuid>> {
     let ids = sqlx::query_scalar("SELECT id FROM pages ORDER BY id");

@@ -163,6 +163,9 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
 
     let edited = db.edit_page(owner, made.id, &title("Newer")?).await?;
     assert!(edited.node.updated_at > made.updated_at);
+    let louder = db.edit_page(owner, made.id, &title("NEWER")?).await?;
+    assert!(louder.node.updated_at > edited.node.updated_at);
+    let edited = db.edit_page(owner, made.id, &title("Newer")?).await?;
     let again = db.edit_page(owner, made.id, &title("Newer")?).await?;
     assert_eq!(again.node.updated_at, edited.node.updated_at);
     assert_eq!(again.created_at, made.updated_at, "when it was made stays");

@@ -12,7 +12,7 @@ All of them live in `crates/xtask` and run through mise:
 | `mise run ratchet:complexity`   | cognitive complexity per function and per file (**sum**)     |
 | `mise run ratchet:suppressions` | per-file lint-suppression count may only fall                |
 | `mise run ratchet:pins`         | toolchain pins and the supply-chain soak agree across files  |
-| `mise run ratchet:sql`          | runtime strings become SQL in named files only               |
+| `mise run ratchet:sql`          | runtime strings become SQL in named files, checks at COMMIT  |
 | `mise run ratchet`              | all five                                                     |
 | `mise run ratchet:test`         | the ratchets' own unit tests                                 |
 | `mise run ci:parity`            | `ci.yaml` and `[tasks.ci].depends` run the same set of gates |
@@ -187,6 +187,9 @@ the same pin:
 - **Measures:** every use of sqlx's `AssertSqlSafe` in any `.rs` file, tests included. Lines that
   start with `//` are skipped. sqlx accepts a string literal as a statement and refuses a runtime
   string unless it is wrapped in that type, so each use is a place where an injection is possible.
+- **Also refuses:** `SET CONSTRAINTS` in the sources and the migrations, tests excepted. The trigger
+  that checks the access list of every changed page looks at the whole workspace once when there are
+  many, and counts on running at the `COMMIT`, after the last change.
 - **Allowed files:** `ALLOWED` in `crates/xtask/src/ratchet/sql.rs`, each with the reason it is
   safe there. A use in any other file fails, and so does an entry whose file no longer uses it.
 - **Updating:** write the statement as a literal and `.bind(..)` the values. Add a file only when

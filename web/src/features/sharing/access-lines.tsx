@@ -6,7 +6,8 @@ import { Avatar, FormError, Icon, Select, Spinner, Tag } from "@/ui";
 
 import { granteeKey, type Directory, type Who } from "./grantees";
 import { levelNames } from "./levels";
-import { controlOf, detailOf, shownName, standingOf, whoIs, type Choice, type Line } from "./lines";
+import { controlOf, detailOf, shownName, whoIs, type Choice, type Line } from "./lines";
+import type { Here } from "./sources";
 
 /** How the list is changed, for somebody who may change it. */
 export interface LineEditing {
@@ -26,6 +27,8 @@ export interface AccessLinesProps {
   label: string;
   lines: readonly Line[];
   directory: Directory;
+  /** What the list is the list of, for the words about where access comes from. */
+  here: Here;
   me: UserId;
   /** `null` for somebody who may only read the list. */
   editing: LineEditing | null;
@@ -92,7 +95,7 @@ function LevelControl({ line, value, choices, pending, editing }: LevelControlPr
   );
 }
 
-interface RowProps extends Omit<AccessLinesProps, "label"> {
+interface RowProps extends Omit<AccessLinesProps, "label" | "lines"> {
   line: Line;
 }
 
@@ -139,16 +142,15 @@ function choiceOf(line: Line, who: Who, me: UserId, editing: LineEditing | null)
   };
 }
 
-function Row({ line, lines, directory, me, editing }: RowProps) {
+function Row({ line, directory, here, me, editing }: RowProps) {
   const who = whoIs(line.grantee, directory);
-  const standing = standingOf(line, lines, directory);
   const name = shownName(line);
   const row = granteeKey(line.grantee);
   const failure = editing?.failures.get(row);
   const choice = choiceOf(line, who, me, editing);
   // The choice is about what this list gives. Where the person really has something else, that
   // is what the line says first, and the choice stands apart under it.
-  const apart = choice !== null && choice.value !== standing.real;
+  const apart = choice !== null && choice.value !== line.level;
   return (
     <li className="py-1.5">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -157,19 +159,17 @@ function Row({ line, lines, directory, me, editing }: RowProps) {
           name={name}
           who={who}
           isMe={line.grantee.kind === "user" && line.grantee.user_id === me}
-          detail={detailOf(line, standing, directory)}
+          detail={detailOf(line, directory, here)}
         />
         {choice === null || apart ? (
-          <span className="shrink-0 px-2.5 text-sm text-ink-muted">
-            {levelNames[standing.real]}
-          </span>
+          <span className="shrink-0 px-2.5 text-sm text-ink-muted">{levelNames[line.level]}</span>
         ) : (
           choice.element
         )}
       </div>
       {apart && line.direct !== null && (
         <div className="mt-1 flex items-center justify-end gap-2 text-xs text-ink-muted">
-          Given here by name:
+          {line.grantee.kind === "user" ? "Given here by name:" : "Given here:"}
           {choice.element}
         </div>
       )}
@@ -188,7 +188,7 @@ export function AccessLines({ label, lines, ...row }: AccessLinesProps) {
   return (
     <ul aria-label={label} className="flex flex-col">
       {lines.map((line) => (
-        <Row key={granteeKey(line.grantee)} line={line} lines={lines} {...row} />
+        <Row key={granteeKey(line.grantee)} line={line} {...row} />
       ))}
     </ul>
   );

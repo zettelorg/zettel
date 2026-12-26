@@ -1,18 +1,21 @@
 //! What happens to every request and response, whatever the route.
 
 pub(crate) mod buckets;
+mod callers;
 mod client_ip;
 mod connections;
 mod extract;
 mod file_bytes;
 mod headers;
 mod layers;
+pub(crate) mod lines;
 mod origin;
 mod rate_limit;
 mod shares;
-pub(crate) mod turns;
+mod turns;
 mod upgrade;
 
+pub(crate) use callers::admit;
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
 pub(crate) use file_bytes::FileBytes;
@@ -42,7 +45,8 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // The last layer added is the outermost, so read this from the end. A request passes them in
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
-    app.layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
+    app.layer(from_fn_with_state(state.clone(), admit))
+        .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())
         // Rewrites the request before `compression::layer` reads it.

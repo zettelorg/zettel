@@ -11,7 +11,12 @@ fn refusal<T>(result: Result<T, DbError>) -> Option<Refusal> {
     match result {
         Err(DbError::Refused(refusal)) => Some(refusal),
         Ok(_)
-        | Err(DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_)) => None,
+        | Err(
+            DbError::Constraint { .. }
+            | DbError::Unavailable(_)
+            | DbError::OutcomeUnknown(_)
+            | DbError::Internal(_),
+        ) => None,
     }
 }
 

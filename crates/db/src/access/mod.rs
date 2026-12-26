@@ -24,9 +24,9 @@ pub(crate) use given_spaces::{
     drop_empty_private_space, give_private_space, open_general, welcome,
 };
 pub(crate) use grants::share_at_least;
-pub(crate) use invite_rights::{can_be_accepted, prune_page_invites};
+pub(crate) use invite_rights::{can_be_accepted, prune_invites_below, prune_page_invites};
 pub use level::ReadableLists;
-pub(crate) use level::{as_person, as_reader, readable_cte};
+pub(crate) use level::{as_person, as_reader, readable_cte, readable_level};
 pub use lists::PageList;
 pub(crate) use lists::{list_in, stored_list};
 pub(crate) use orphans::{held, stamp};

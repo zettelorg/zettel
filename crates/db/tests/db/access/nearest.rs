@@ -2,6 +2,8 @@
 //! is a mistake that some code could make, in a transaction of its own.
 
 use anyhow::{Context as _, Result};
+use sqlx::PgConnection;
+use zettel_api::PageId;
 use zettel_test_support::fixtures::PageWorld;
 
 use crate::support::world;
@@ -116,5 +118,87 @@ async fn a_mistake_that_is_put_right_before_the_commit_is_none() -> Result<()> {
             .await?;
     }
     tx.commit().await?;
+    test_db.close().await
+}
+
+/// More than the 500 after which the trigger looks at everything at once, all of them below `page`.
+const MANY: i32 = 700;
+
+async fn many_below(tx: &mut PgConnection, page: PageId) -> Result<()> {
+    let made = sqlx::query(
+        "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title)
+         SELECT workspace_id, uuidv7(), space_id, id, 'd' || lpad(i::text, 6, '0') || '1', access_list_id, 'Many'
+           FROM pages, generate_series(1, $2) i WHERE id = $1",
+    );
+    let made = made.bind(page.0).bind(MANY).execute(tx).await?;
+    assert_eq!(made.rows_affected(), 700);
+    Ok(())
+}
+
+fn is_refused(result: Result<(), sqlx::Error>) -> bool {
+    let error = result.err().and_then(sqlx::Error::into_database_error);
+    error.is_some_and(|error| error.constraint() == Some("pages_nearest_list"))
+}
+
+/// One wrong page among many that are right, whether it is changed first or last, and many wrong ones.
+#[tokio::test]
+async fn a_mistake_among_many_changes_is_refused() -> Result<()> {
+    let (test_db, world, _) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let elsewhere = PageWorld::create(&test_db, &world.b).await?;
+    let mistake = "UPDATE pages p SET access_list_id = o.access_list_id FROM pages o
+                    WHERE p.id = $1 AND o.id = $2";
+    for (first, wrong) in [(true, true), (false, true), (false, false)] {
+        let mut tx = test_db.pool().begin().await?;
+        let wrong_one = || {
+            sqlx::query(mistake)
+                .bind(pages.child.0)
+                .bind(pages.extended.0)
+        };
+        if first {
+            wrong_one().execute(&mut *tx).await?;
+        }
+        many_below(&mut tx, pages.root).await?;
+        if wrong && !first {
+            wrong_one().execute(&mut *tx).await?;
+        }
+        assert_eq!(is_refused(tx.commit().await), wrong, "{first} {wrong}");
+    }
+
+    let mut tx = test_db.pool().begin().await?;
+    let all = "UPDATE pages p SET access_list_id = o.access_list_id FROM pages o
+                WHERE p.title = 'Many' AND o.id = $1";
+    let all = sqlx::query(all).bind(pages.extended.0).execute(&mut *tx);
+    assert_eq!(all.await?.rows_affected(), 700);
+    assert!(is_refused(tx.commit().await), "all of them");
+
+    // In another workspace than the many.
+    let mut tx = test_db.pool().begin().await?;
+    many_below(&mut tx, pages.diary).await?;
+    let there = sqlx::query(mistake).bind(elsewhere.child.0);
+    let there = there.bind(elsewhere.extended.0);
+    there.execute(&mut *tx).await?;
+    assert!(is_refused(tx.commit().await), "in the other workspace");
+    test_db.close().await
+}
+
+/// Nobody here does this (`ratchet:sql`). If somebody did, what comes after an early check is still checked.
+#[tokio::test]
+async fn an_early_check_of_many_does_not_excuse_what_comes_later() -> Result<()> {
+    let (test_db, world, _) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let mut tx = test_db.pool().begin().await?;
+    many_below(&mut tx, pages.root).await?;
+    for sql in [
+        "SET CONSTRAINTS ALL IMMEDIATE",
+        "SET CONSTRAINTS ALL DEFERRED",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await?;
+    }
+    let mistake = "UPDATE pages p SET access_list_id = o.access_list_id FROM pages o
+                    WHERE p.id = $1 AND o.id = $2";
+    let mistake = sqlx::query(mistake).bind(pages.child.0);
+    mistake.bind(pages.extended.0).execute(&mut *tx).await?;
+    assert!(is_refused(tx.commit().await));
     test_db.close().await
 }

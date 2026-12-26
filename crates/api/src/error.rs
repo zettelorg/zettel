@@ -84,6 +84,9 @@ pub enum ApiErrorCode {
     RateLimited,
     /// 500: the server failed; the details are in the server log, not here.
     Internal,
+    /// 504: the change was sent to the database, and no answer came in time. It may be stored. Look
+    /// before you send it again.
+    OutcomeUnknown,
     /// 503: a dependency (the database) is unreachable or too slow; retrying
     /// later can succeed.
     Unavailable,
@@ -119,6 +122,7 @@ words! {
         QuotaExceeded = "quota_exceeded",
         RateLimited = "rate_limited",
         Internal = "internal",
+        OutcomeUnknown = "outcome_unknown",
         Unavailable = "unavailable",
     }
 }

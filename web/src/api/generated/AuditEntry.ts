@@ -12,15 +12,16 @@ export type AuditEntry = { id: AuditEntryId, at: Timestamp,
 actor: Person | null, via: AuditVia, action: AuditAction, 
 /**
  * The id of what was changed: an account, a group, a space and so on, which is why it has no
- * id type of its own.
+ * id type of its own. `null` for an invite to a page, and for a space that the reader can neither
+ * open nor has changed themselves in this entry.
  */
 subject: string | null, 
 /**
- * What `subject` is called now, if it is an account, also one that has left the workspace, or a
- * group. `null` for everything else, and once it is deleted.
+ * What `subject` is called now, if it is an account, also one that has left the workspace, a group,
+ * or a space that the reader can open. `null` for everything else, and once it is deleted.
  */
 subject_name: string | null, 
 /**
- * Never holds a page title.
+ * Never holds a page title. `null` also for the name of a space whose `subject` is `null`.
  */
 detail: string | null, };

@@ -7,9 +7,6 @@ use zettel_test_support::fixtures::PASSWORD;
 use super::world::Caller;
 use super::{Case, before_the_end, id_of, no_body, no_params, no_query};
 
-/// Whether requests from other sites are refused yet. Set it together with the rule itself.
-pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
-
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {

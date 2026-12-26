@@ -48,7 +48,10 @@ export function useTakeover() {
     known: () => takeoverRefusals,
     done: (_nothing, { orphan }) =>
       showToast({
-        title: `You now have full access to ${pageCount(orphan.page_count)}`,
+        title:
+          orphan.place.kind === "space"
+            ? "You now have full access to the space"
+            : `You now have full access to ${pageCount(orphan.page_count)}`,
         tone: "success",
       }),
   });

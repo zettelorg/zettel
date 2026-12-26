@@ -5,11 +5,12 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, Grantee, SpaceId, UserId, WorkspaceId, WorkspaceRole};
 
-use super::grants::{grant, store_grant};
+use super::grants::{grant, grantees_on, store_grant, ungrant};
+use super::readers_of;
 use super::spaces::{SpaceSeed, delete_space_row, has_pages, insert_space};
-use crate::DbError;
 use crate::tree::position::between;
 use crate::write::WorkspaceTx;
+use crate::{DbError, WorkspaceAudit};
 
 /// Makes the first space of a new workspace, in which everyone may edit. Nobody has full access to it
 /// before [`welcome`], because only a member can be on a list, and there is none yet.
@@ -63,13 +64,14 @@ async fn private_space(
     Ok(found.map(|(space, list)| (SpaceId(space), AccessListId(list))))
 }
 
-/// Makes a private space for a member who has none, and returns its list. Somebody who was a guest for a
-/// while still has theirs.
+/// Sees to it that a member has a private space which is theirs alone: makes one, or gives back the one
+/// that somebody has who was a guest for a while. Returns its list if it is new.
 pub(crate) async fn give_private_space(
     tx: &mut WorkspaceTx,
     member: UserId,
 ) -> Result<Option<AccessListId>, DbError> {
-    if private_space(tx, member).await?.is_some() {
+    if let Some((_, list)) = private_space(tx, member).await? {
+        give_back(tx, member, list).await?;
         return Ok(None);
     }
     let seed = SpaceSeed {
@@ -84,6 +86,32 @@ pub(crate) async fn give_private_space(
     let member = Grantee::User { user_id: member };
     grant(tx, list, member, AccessLevel::Full).await?;
     Ok(Some(list))
+}
+
+/// Takes everybody off the default list of a private space but its owner. While they were a guest nobody
+/// had full access to it, so an admin may have taken it over; and nobody could take that back, because a
+/// private space cannot be shared.
+///
+/// It touches no other list, and must not. Not even to let the owner back into a page in the space from
+/// which an admin has shut them out: a restricted page there may be somebody else's, which came along when
+/// the owner moved a page above it, and whoever had full access to it did not decide to let the owner in.
+/// Two admins could open any restricted page below one of theirs that way. And there is nothing to repair:
+/// an admin with full access to a page could also delete it for good, the takeover is in the log, and a page
+/// that nobody can manage any more is listed among the orphans.
+async fn give_back(tx: &mut WorkspaceTx, owner: UserId, list: AccessListId) -> Result<(), DbError> {
+    let owner_line = Grantee::User { user_id: owner };
+    let mut others = grantees_on(tx, list).await?;
+    others.retain(|grantee| *grantee != owner_line);
+    if others.is_empty() {
+        return Ok(());
+    }
+    for other in others {
+        let readers = readers_of(tx, other).await?;
+        ungrant(tx, list, other).await?;
+        tx.access_changed(readers);
+    }
+    tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
+        .await
 }
 
 /// Deletes the private space of somebody who is about to leave, if nothing was ever put in it or all of

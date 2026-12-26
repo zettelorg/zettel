@@ -51,7 +51,12 @@ pub(crate) fn refused_as<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> 
     match result {
         Err(DbError::Refused(refusal)) => Some(refusal.code),
         Ok(_)
-        | Err(DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_)) => None,
+        | Err(
+            DbError::Constraint { .. }
+            | DbError::Unavailable(_)
+            | DbError::OutcomeUnknown(_)
+            | DbError::Internal(_),
+        ) => None,
     }
 }
 

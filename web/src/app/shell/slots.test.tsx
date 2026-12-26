@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
-import { mockApi } from "@/test/api-mock";
+import { apiFailure, mockApi } from "@/test/api-mock";
 import { setMediaQuery } from "@/test/dom";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -41,7 +41,11 @@ vi.mock("@/features/page", () => ({ PageScreen: ScreenWithSlots }));
 vi.mock("@/features/trash", () => ({ TrashPage: BrokenScreen }));
 
 const openIn = async (path: string) => {
-  mockApi({ "GET /api/session": () => signedIn() });
+  mockApi({
+    "GET /api/session": () => signedIn(),
+    // The route of a page asks for the page ahead of its screen, whatever the screen is.
+    "GET /api/workspaces/{workspace_id}/pages/{page_id}": () => apiFailure("not_found"),
+  });
   const app = renderApp(`/w/family/${path}`);
   // Not "main": the loading screen has one too, before the shell is there.
   await screen.findByRole("link", { name: "Skip to content" });

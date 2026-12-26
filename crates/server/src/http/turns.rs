@@ -1,124 +1,188 @@
-//! Taking turns, when something is done for many and only a few at a time.
+//! How much runs at the same time for each key, and what happens to the rest: it waits its turn, in the
+//! order in which it came. Whoever finds too many waiting already is refused.
 
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 
-/// How many get a turn at once.
+use super::shares::{Share, Shares};
+use crate::app_error::AppError;
+
+/// How long somebody waits for a turn. Whatever takes that long would not become useful by waiting on.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// After how long somebody who was refused should come back. By then the queue has moved on.
+const COME_BACK: Duration = Duration::from_secs(1);
+
+/// One semaphore for each key that somebody uses. Clones share them, and a key that nobody uses is
+/// forgotten.
+#[derive(Debug, Clone)]
+pub(crate) struct Lanes<K> {
+    lanes: Arc<Mutex<HashMap<K, Weak<Semaphore>>>>,
+}
+
+impl<K> Default for Lanes<K> {
+    fn default() -> Self {
+        Self {
+            lanes: Arc::default(),
+        }
+    }
+}
+
+impl<K: Eq + Hash> Lanes<K> {
+    /// The semaphore of `key`, with `size` places. It lives as long as somebody holds it or a permit of
+    /// it.
+    pub(crate) fn lane(&self, key: K, size: usize) -> Arc<Semaphore> {
+        let mut lanes = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(lane) = lanes.get(&key).and_then(Weak::upgrade) {
+            return lane;
+        }
+        lanes.retain(|_, lane| lane.strong_count() > 0);
+        let lane = Arc::new(Semaphore::new(size));
+        lanes.insert(key, Arc::downgrade(&lane));
+        lane
+    }
+
+    /// How many keys are remembered.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.lanes.lock().unwrap().len()
+    }
+}
+
+/// What a key may have at the same time.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Places {
-    pub(crate) in_all: usize,
-    /// For one key, such as an account, so that nobody makes all others wait.
-    pub(crate) for_each: usize,
+pub(super) struct Room {
+    pub(super) running: usize,
+    pub(super) waiting: usize,
 }
 
-/// Where everybody waits. Clones share it.
+/// The turns of all keys. Clones share them.
 #[derive(Debug, Clone)]
-pub(crate) struct Turns<K> {
-    places: Places,
-    all: Arc<Semaphore>,
-    /// For each key that somebody is in line for, which keeps it alive.
-    by_key: Arc<Mutex<HashMap<K, Weak<Semaphore>>>>,
+pub(super) struct Turns<K> {
+    /// Everything that runs or waits.
+    here: Shares<K>,
+    running: Lanes<K>,
 }
 
-/// The place where those with one key wait.
-#[derive(Debug, Clone)]
-pub(crate) struct Line {
-    own: Arc<Semaphore>,
-    all: Arc<Semaphore>,
+impl<K> Default for Turns<K> {
+    fn default() -> Self {
+        Self {
+            here: Shares::default(),
+            running: Lanes::default(),
+        }
+    }
 }
 
-/// The right to do it, until it is dropped.
+/// The right to run, until it is dropped.
 #[derive(Debug)]
-pub(crate) struct Turn {
-    _of_all: OwnedSemaphorePermit,
-    _own: OwnedSemaphorePermit,
+pub(super) struct Turn<K: Eq + Hash> {
+    // In this order, so that whoever comes next finds the place free that they were let in for.
+    _running: Vec<OwnedSemaphorePermit>,
+    _here: Share<K>,
 }
 
-impl Line {
-    /// Waits for a turn. Fails never: nobody closes the semaphores.
-    pub(crate) async fn turn(self) -> Result<Turn, AcquireError> {
-        // In this order, so that those who wait here take no place from others.
-        let own = self.own.acquire_owned().await?;
+impl<K: Clone + Eq + Hash> Turns<K> {
+    /// Waits for a turn that counts for each of the keys. Put the narrower ones first, always in the same
+    /// order: whoever waits for one of them then takes no place of the wider ones.
+    ///
+    /// Nobody may ask for another turn while they hold one: two of those could wait for each other.
+    ///
+    /// Refuses as `rate_limited` if there is no room to wait, or after [`PATIENCE`].
+    pub(super) async fn turn(&self, wanted: &[(K, Room)]) -> Result<Turn<K>, AppError> {
+        let most = |(key, room): &(K, Room)| (key.clone(), room.running + room.waiting);
+        let refused = || AppError::RateLimited { wait: COME_BACK };
+        let here = self.here.take(wanted.iter().map(most).collect());
+        let here = here.ok_or_else(refused)?;
+        let running = tokio::time::timeout(PATIENCE, self.places(wanted)).await;
+        let running = running.map_err(|_elapsed| refused())?;
         Ok(Turn {
-            _of_all: self.all.acquire_owned().await?,
-            _own: own,
+            _running: running.map_err(|closed| AppError::Internal(closed.into()))?,
+            _here: here,
         })
     }
-}
 
-impl<K: Eq + Hash> Turns<K> {
-    pub(crate) fn new(places: Places) -> Self {
-        Self {
-            places,
-            all: Arc::new(Semaphore::new(places.in_all)),
-            by_key: Arc::default(),
+    /// Fails never: nobody closes the semaphores.
+    async fn places(
+        &self,
+        wanted: &[(K, Room)],
+    ) -> Result<Vec<OwnedSemaphorePermit>, AcquireError> {
+        let mut places = Vec::with_capacity(wanted.len());
+        for (key, room) in wanted {
+            let lane = self.running.lane(key.clone(), room.running);
+            places.push(lane.acquire_owned().await?);
         }
-    }
-
-    pub(crate) fn line(&self, key: K) -> Line {
-        let mut known = self.by_key.lock().unwrap_or_else(PoisonError::into_inner);
-        let own = known.get(&key).and_then(Weak::upgrade);
-        let own = own.unwrap_or_else(|| {
-            known.retain(|_, line| line.strong_count() > 0);
-            let new = Arc::new(Semaphore::new(self.places.for_each));
-            known.insert(key, Arc::downgrade(&new));
-            new
-        });
-        Line {
-            own,
-            all: Arc::clone(&self.all),
-        }
+        Ok(places)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
-    use tokio::time::timeout;
-
     use super::*;
 
-    const A_MOMENT: Duration = Duration::from_millis(50);
+    const ROOM: Room = Room {
+        running: 2,
+        waiting: 1,
+    };
 
-    #[tokio::test]
-    async fn somebody_busy_does_not_make_others_wait() {
-        let turns = Turns::new(Places {
-            in_all: 4,
-            for_each: 2,
-        });
-        let mut busy = Vec::new();
-        for _ in 0..2 {
-            busy.push(turns.line("ana").turn().await.unwrap());
-        }
-        let next = timeout(A_MOMENT, turns.line("ana").turn());
-        assert!(next.await.is_err(), "it did not wait");
-        let turn = timeout(A_MOMENT, turns.line("ben").turn());
-        turn.await.unwrap().unwrap();
-        busy.pop();
-        turns.line("ana").turn().await.unwrap();
-        // Nobody is remembered for nothing.
-        drop(busy);
-        let _line = turns.line("cleo");
-        assert_eq!(turns.by_key.lock().unwrap().len(), 1);
+    fn is_refused<T>(turn: &Result<T, AppError>) -> bool {
+        matches!(turn, Err(AppError::RateLimited { wait }) if *wait == COME_BACK)
     }
 
-    #[tokio::test]
-    async fn all_together_have_a_limit_too() {
-        let turns = Turns::new(Places {
-            in_all: 3,
-            for_each: 2,
-        });
-        let mut busy = Vec::new();
-        for key in 0..3 {
-            busy.push(turns.line(key).turn().await.unwrap());
-        }
-        let next = timeout(A_MOMENT, turns.line(3).turn());
-        assert!(next.await.is_err(), "it did not wait");
-        busy.pop();
-        turns.line(3).turn().await.unwrap();
+    #[tokio::test(start_paused = true)]
+    async fn some_run_some_wait_and_the_rest_is_refused_at_once() {
+        let turns = Turns::default();
+        let ana = [("ana", ROOM)];
+        let first = turns.turn(&ana).await.unwrap();
+        let _second = turns.turn(&ana).await.unwrap();
+        let mut third = Box::pin(turns.turn(&ana));
+        let a_moment = Duration::from_millis(1);
+        assert!(tokio::time::timeout(a_moment, &mut third).await.is_err());
+        let began = tokio::time::Instant::now();
+        assert!(is_refused(&turns.turn(&ana).await));
+        assert_eq!(began.elapsed(), Duration::ZERO, "it waited");
+        // Somebody else does not wait for ana.
+        turns.turn(&[("ben", ROOM)]).await.unwrap();
+        drop(first);
+        third.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_for_ever() {
+        let turns = Turns::default();
+        let ana = [("ana", ROOM)];
+        let _first = turns.turn(&ana).await.unwrap();
+        let _second = turns.turn(&ana).await.unwrap();
+        let began = tokio::time::Instant::now();
+        assert!(is_refused(&turns.turn(&ana).await));
+        assert_eq!(began.elapsed(), PATIENCE);
+        // Whoever gave up has left the queue.
+        let mut next = Box::pin(turns.turn(&ana));
+        let a_moment = Duration::from_millis(1);
+        assert!(tokio::time::timeout(a_moment, &mut next).await.is_err());
+    }
+
+    /// What fills the narrower one leaves room in the wider one.
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_counts_for_all_of_its_keys() {
+        let turns = Turns::default();
+        let one = Room {
+            running: 1,
+            waiting: 1,
+        };
+        let narrow = [("programs", one), ("all", ROOM)];
+        let running = turns.turn(&narrow).await.unwrap();
+        let mut waiting = Box::pin(turns.turn(&narrow));
+        let a_moment = Duration::from_millis(1);
+        assert!(tokio::time::timeout(a_moment, &mut waiting).await.is_err());
+        assert!(is_refused(&turns.turn(&narrow).await));
+        let person = turns.turn(&[("all", ROOM)]).await.unwrap();
+        drop((running, person));
+        waiting.await.unwrap();
+        turns.turn(&[("cy", ROOM)]).await.unwrap();
+        assert!(turns.here.open().is_empty());
+        assert_eq!(turns.running.len(), 1, "nobody is remembered for nothing");
     }
 }

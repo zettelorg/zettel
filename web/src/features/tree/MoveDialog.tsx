@@ -1,15 +1,15 @@
-import type { PageId } from "@/api/types";
+import type { PageId, ParentRef } from "@/api/types";
 import { Dialog } from "@/ui";
 
-import { parentKey } from "./model";
 import { UNTITLED } from "./names";
 import { PagePicker } from "./PagePicker";
 import { useTree } from "./tree";
-import { focusRow } from "./TreeList";
 import { useTreeActions } from "./use-tree-actions";
 
 export interface MoveDialogProps {
   page: PageId;
+  /** The person chose where the page goes, and the move is on its way. */
+  onMoved: (parent: ParentRef) => void;
   onClose: () => void;
 }
 
@@ -17,20 +17,15 @@ export interface MoveDialogProps {
  * "Move to…": the keyboard's way to put a page into any other page or space, as dragging does
  * for the pointer. The page becomes the last one there.
  */
-export function MoveDialog({ page, onClose }: MoveDialogProps) {
+export function MoveDialog({ page, onMoved, onClose }: MoveDialogProps) {
   const state = useTree();
   const { move } = useTreeActions();
   const title = state.status === "ready" ? (state.tree.byId.get(page)?.title ?? "") : "";
-  const close = () => {
-    onClose();
-    // Back to the row the dialog was opened from, once the dialog has let go of focus.
-    requestAnimationFrame(() => focusRow(parentKey({ in: "page", page_id: page })));
-  };
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) onClose();
       }}
       size="sm"
       title={`Move “${title === "" ? UNTITLED : title}” to`}
@@ -40,7 +35,8 @@ export function MoveDialog({ page, onClose }: MoveDialogProps) {
         exclude={page}
         onPick={(parent) => {
           move.mutate({ page, parent, order: { to: "last" } });
-          close();
+          onMoved(parent);
+          onClose();
         }}
       />
     </Dialog>

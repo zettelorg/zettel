@@ -12,7 +12,6 @@ import {
   isOutOfDate,
   OutOfDate,
   spaceAccessQuery,
-  spaceLine,
   useDirectory,
   useGrants,
   type Asked,
@@ -33,9 +32,11 @@ interface ListProps {
 
 function Sharing({ space, sharing, access }: ListProps) {
   const me = useMe();
-  const { id } = useWorkspace();
+  const workspace = useWorkspace();
+  const { id } = workspace;
   const people = useDirectory();
-  const mayChange = atLeastLevel(space.level, "full");
+  // What the reader may do is said with the list, which is newer than the row that opened this.
+  const mayChange = atLeastLevel(sharing.mine.level, "full");
   const grants = useGrants({
     send: (grant: SetGrant) =>
       request("PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access", {
@@ -51,10 +52,16 @@ function Sharing({ space, sharing, access }: ListProps) {
       <OutOfDate query={access} what="Who can open this space" />
       <GrantEditor
         label="Who can open this space"
-        place={{ name: "this space", reach: " and the pages in it" }}
-        lines={sharing.entries.map(spaceLine)}
+        place={{
+          name: "this space",
+          reach: " and the pages in it",
+          added: "Added to this space",
+          workspace: workspace.name,
+        }}
+        lines={sharing.entries}
         people={people}
         me={me.user_id}
+        mine={sharing.mine}
         grants={grants}
         editable={mayChange && !isOutOfDate(access)}
         removeLabel="Remove from this space"

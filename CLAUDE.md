@@ -24,12 +24,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a normal dependency.
+- `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`) and `files/`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
+- `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
+  `api/openapi.json` when it starts, so a new route needs no code here, but its line in
+  `crates/cli/tests/commands.txt`. All that it prints goes through `Clean` (`text.rs`).
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
@@ -91,7 +95,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   clone, so tests never share rows. Plain `cargo test` cannot run these tests.
 - The setup script runs for tests matching
   `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
-  also puts them in the `postgres` test group (16 at a time).
+  also puts them in the `postgres` test group (16 at a time). Of `zettel-cli` only `real::` does.
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
   packages and features is the same as locally, and is written down in that script and in
   `scripts/ci/nextest-archive.sh`: change both together.
@@ -154,6 +158,8 @@ membership. Take locks in this order: the workspace, then `users`.
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    The 403 for other sites and the 413 are added to the document by `describe_layers`.
 6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
+7. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
+   to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
 
 ## UI
 

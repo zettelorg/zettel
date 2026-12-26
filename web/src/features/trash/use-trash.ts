@@ -1,44 +1,77 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { RestorePage, TrashedPage, WorkspaceEvent } from "@/api/types";
+import type { RestorePage, TrashCursor, TrashedPage, TrashPart, WorkspaceEvent } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { refusals } from "@/features/settings";
-import { useSureChange, useWorkspaceEvents } from "@/features/sharing";
+import { useSureChange } from "@/features/sharing";
+import { useWorkspaceEvents } from "@/features/tree";
 import { showToast } from "@/ui";
 
 const W = "/api/workspaces/{workspace_id}";
 
-/**
- * Which announcements can change the trash: a page going there or leaving it, and what the
- * reader may see at all. `ready` too, because what happened before it was never announced.
- */
-const changesTrash = {
-  ready: true,
-  resync: true,
-  pages_changed: true,
-  pages_removed: true,
-  tree_changed: true,
-  access_changed: true,
-  spaces_changed: false,
-  members_changed: false,
-  workspace_changed: false,
-  favorites_changed: false,
-} as const satisfies Record<WorkspaceEvent["type"], boolean>;
+type Parts = InfiniteData<TrashPart, TrashCursor | null>;
 
-/** The pages in the trash that the reader can see, newest first, kept up to date. */
+/**
+ * Whether an announcement can change the trash. A page that goes there disappears for its
+ * readers, so `pages_removed` always can. A page that changed matters only if it is in the
+ * trash: a rename elsewhere is none of its business. Not `ready` and `resync`: whoever keeps
+ * the connection asks for everything of the workspace again then, the trash included.
+ */
+function changesTrash(event: WorkspaceEvent, loaded: Parts | undefined): boolean {
+  switch (event.type) {
+    case "pages_removed":
+    case "tree_changed":
+    case "access_changed":
+      return true;
+    case "pages_changed": {
+      const inTrash = new Set(loaded?.pages.flatMap((part) => part.pages.map(({ id }) => id)));
+      return event.page_ids.some((id) => inTrash.has(id));
+    }
+    case "ready":
+    case "resync":
+    case "spaces_changed":
+    case "members_changed":
+    case "workspace_changed":
+    case "favorites_changed":
+      return false;
+  }
+}
+
+/** Nothing comes before the first part of the trash. */
+const fromTheTop: TrashCursor | null = null;
+
+/**
+ * The pages in the trash that the reader can see, newest first, kept up to date. They come in
+ * parts: `data` is every part that was asked for, joined, and `hasNextPage` says that the server
+ * has more. How many there are in all it does not say, so nobody here does.
+ */
 export function useTrash() {
   const { id } = useWorkspace();
   const client = useQueryClient();
-  useWorkspaceEvents(id, ({ type }) => {
-    if (changesTrash[type]) void client.invalidateQueries({ queryKey: keys.trash(id) });
+  useWorkspaceEvents((event) => {
+    const queryKey = keys.trash(id);
+    if (changesTrash(event, client.getQueryData<Parts>(queryKey))) {
+      void client.invalidateQueries({ queryKey });
+    }
   });
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: keys.trash(id),
-    queryFn: ({ signal }) => request(`GET ${W}/trash`, { path: { workspace_id: id } }, signal),
+    queryFn: ({ signal, pageParam }) =>
+      request(
+        `GET ${W}/trash`,
+        { path: { workspace_id: id }, query: { after: pageParam } },
+        signal,
+      ),
+    initialPageParam: fromTheTop,
+    // The place where a part ends is sent back as it came.
+    getNextPageParam: ({ next }) => next,
+    select: ({ pages }) => pages.flatMap((part) => part.pages),
+    // The screen says each failure itself: a first one, a reload and a next part differ.
+    meta: { handles: "all" },
   });
 }
 

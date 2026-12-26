@@ -58,6 +58,13 @@ async fn everybody_lists_the_spaces_they_can_open_and_no_others() -> Result<()> 
             actor.email
         );
     }
+    // It has a position too, which says nothing: it is behind the team spaces in any case.
+    test_db
+        .run(
+            "UPDATE spaces SET position = 'Zz' WHERE kind = 'private'",
+            &[],
+        )
+        .await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let spaces = db.spaces(&member).await?;
     let owner = Some(world.a.member.id);
@@ -216,6 +223,7 @@ async fn a_space_is_renamed_and_gets_an_icon_with_full_access_only() -> Result<(
         signals: vec![WorkspaceSignal::SpacesChanged(pages.team.list)],
     };
     assert_eq!(announced(&mut signals), [told.clone(), told.clone(), told]);
+    assert_eq!(log(&test_db, world.a.id).await?, ["space_renamed Family"]);
 
     // The admin may edit pages there, and that is not enough.
     let admin = scope(&db, &world.a.admin, world.a.id).await?;

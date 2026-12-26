@@ -24,7 +24,7 @@ use super::*;
 use crate::events::EventSockets;
 use crate::events::limits::LOADS_PER_WORKSPACE;
 use crate::events::test_client::{self, Client, Heard};
-use crate::http::turns::Turn;
+use crate::http::lines::Turn;
 use crate::{AppState, Config};
 
 /// Something about access. Everybody looks again, whoever it names.

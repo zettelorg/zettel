@@ -47,6 +47,22 @@ impl InvitedTo {
             Self::Page(page) => Some(page.0),
         }
     }
+
+    /// The line for the log about an invite that was withdrawn.
+    fn revoked(self, invite: InviteId) -> WorkspaceAudit<'static> {
+        match self {
+            Self::Workspace => WorkspaceAudit::InviteRevoked { invite },
+            Self::Page(_) => WorkspaceAudit::PageInviteRevoked { invite },
+        }
+    }
+
+    /// The same for one that got a new link.
+    fn renewed(self, invite: InviteId) -> WorkspaceAudit<'static> {
+        match self {
+            Self::Workspace => WorkspaceAudit::InviteLinkRenewed { invite },
+            Self::Page(_) => WorkspaceAudit::PageInviteLinkRenewed { invite },
+        }
+    }
 }
 
 /// Reads what an invite gives from its columns.
@@ -149,7 +165,7 @@ pub(super) async fn end_invites_of(
     Ok(())
 }
 
-/// Deletes the open invites that `user` made in any workspace, and returns them. For a password reset:
+/// Deletes the open invites that `user` made in any workspace, and returns the line for the log of each. For a password reset:
 /// whoever held the account may have made one, to come back in with.
 ///
 /// This is the one change of invites without the lock of their workspace. A reset must not fail because
@@ -159,17 +175,20 @@ pub(super) async fn end_invites_of(
 pub(crate) async fn end_all_invites_of(
     conn: &mut PgConnection,
     user: UserId,
-) -> Result<Vec<(WorkspaceId, InviteId)>, DbError> {
-    let ended: Vec<(Uuid, Uuid)> = sqlx::query_as(
+) -> Result<Vec<(WorkspaceId, WorkspaceAudit<'static>)>, DbError> {
+    let ended: Vec<(Uuid, Uuid, Option<Uuid>)> = sqlx::query_as(
         "DELETE FROM invites WHERE created_by = $1 AND accepted_at IS NULL
-         RETURNING workspace_id, id",
+         RETURNING workspace_id, id, page_id",
     )
     .bind(user.0)
     .fetch_all(conn)
     .await?;
     Ok(ended
         .into_iter()
-        .map(|(workspace, invite)| (WorkspaceId(workspace), InviteId(invite)))
+        .map(|(workspace, invite, page)| {
+            let to = page.map_or(InvitedTo::Workspace, |page| InvitedTo::Page(PageId(page)));
+            (WorkspaceId(workspace), to.revoked(InviteId(invite)))
+        })
         .collect())
 }
 
@@ -223,8 +242,11 @@ pub(super) async fn store(
     .bind(i32::from(lifetime.days()))
     .fetch_one(tx.conn())
     .await?;
-    tx.audit(&WorkspaceAudit::InviteCreated { invite: id, role })
-        .await?;
+    let entry = match grant {
+        InviteGrant::Workspace { role } => WorkspaceAudit::InviteCreated { invite: id, role },
+        InviteGrant::Page { .. } => WorkspaceAudit::PageInviteCreated { invite: id },
+    };
+    tx.audit(&entry).await?;
     Ok(Invite {
         id,
         grant,
@@ -267,8 +289,7 @@ pub(super) async fn renew(
     .fetch_optional(tx.conn())
     .await?;
     let expires_at = expires_at.ok_or(NO_INVITE)?;
-    tx.audit(&WorkspaceAudit::InviteLinkRenewed { invite: id })
-        .await?;
+    tx.audit(&to.renewed(id)).await?;
     Ok(expires_at.into())
 }
 
@@ -300,8 +321,7 @@ pub(super) async fn revoke(
     if deleted.rows_affected() == 0 {
         return Err(NO_INVITE.into());
     }
-    tx.audit(&WorkspaceAudit::InviteRevoked { invite: id })
-        .await
+    tx.audit(&to.revoked(id)).await
 }
 
 impl Db {
