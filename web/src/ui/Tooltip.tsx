@@ -80,12 +80,3 @@ export function Tooltip({
     </BaseTooltip.Root>
   );
 }
-
-/** Shares one hover delay between the tooltips under it: once one is open, the next is instant. */
-export function TooltipProvider({ children }: { children: ReactNode }) {
-  return (
-    <BaseTooltip.Provider delay={500} closeDelay={0} timeout={400}>
-      {children}
-    </BaseTooltip.Provider>
-  );
-}
