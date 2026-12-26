@@ -95,7 +95,6 @@ impl Writer {
         is_over: watch::Receiver<bool>,
     ) -> Result<Self> {
         let mut dice = dice(seed);
-        self.connect().await?;
         while !*is_over.borrow() {
             let change = self.book.change(&mut dice);
             match self.send(change).await {
@@ -326,13 +325,17 @@ fn dice(seed: u64) -> TestRng {
 /// Then Postgres has finished what it was asked to do: a `COMMIT` of a server that is dead still counts.
 pub(crate) async fn everybody_writes(
     db: &TestDb,
-    writers: Vec<Writer>,
+    mut writers: Vec<Writer>,
     round: u32,
     happens: impl AsyncFnOnce() -> Result<()>,
 ) -> Result<Vec<Writer>> {
     let (answered, mut count) = watch::channel(0);
     let over = watch::Sender::new(false);
     let mut writing = JoinSet::new();
+    // While nothing has happened to the server yet: the others may be fast.
+    for writer in &mut writers {
+        writer.connect().await?;
+    }
     for (index, writer) in writers.into_iter().enumerate() {
         let seed = u64::from(round) << 8 | u64::try_from(index)?;
         writing.spawn(writer.write(seed, answered.clone(), over.subscribe()));

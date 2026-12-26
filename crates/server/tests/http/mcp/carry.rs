@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use axum::http::{Method, StatusCode};
+use futures_util::{StreamExt as _, stream};
 use serde_json::{Value, json};
 use zettel_api::{BlockColor, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
@@ -242,40 +243,53 @@ struct Attack {
     carried: BTreeSet<String>,
 }
 
+/// How many tools are tried at the same time. The test waits for Postgres most of the time.
+const AT_ONCE: usize = 4;
+
 /// Tries every tool with all it can think of, each in a world of its own.
 async fn attack(kind: Kind) -> Result<Attack> {
     let scene = Scene::new().await?;
     let tools = scene.tools_that_write().await?;
     scene.db.close().await?;
-    let mut attack = Attack::default();
-    for tool in tools {
-        let name = tool["name"].as_str().unwrap_or_default();
-        let scene = Scene::new().await?;
-        let mut attempts = scene.attempts(&tool["inputSchema"]);
-        // Straight to the guest first: a page that went somewhere else may be out of reach after that.
-        attempts.reverse();
-        'tool: for some in attempts.chunks(CHANGES) {
-            let assistant = scene.assistant(kind).await?;
-            for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
-                let assistant = assistant.clone().with_options(options);
-                let told = assistant.insist(name, arguments.clone()).await?;
-                ensure!(told.code() != "rate_limited", "{name}: too many attempts");
-                if told.code() == "done" {
-                    attack.did_something.insert(name.to_owned());
-                }
-                if scene.guest_reads_it().await? {
-                    ensure!(
-                        told.code() == "done",
-                        "{name} was refused, and did it: {told:?}"
-                    );
-                    attack.carried.insert(name.to_owned());
-                    break 'tool;
-                }
-                scene.trash_it_again().await?;
-            }
-        }
-        scene.db.close().await?;
+    let attempts = tools.iter().map(|tool| attack_with(kind, tool));
+    let mut attempts = stream::iter(attempts).buffer_unordered(AT_ONCE);
+    let mut all = Attack::default();
+    while let Some(attack) = attempts.next().await {
+        let attack = attack?;
+        all.did_something.extend(attack.did_something);
+        all.carried.extend(attack.carried);
     }
+    Ok(all)
+}
+
+async fn attack_with(kind: Kind, tool: &Value) -> Result<Attack> {
+    let name = tool["name"].as_str().unwrap_or_default();
+    let mut attack = Attack::default();
+    let scene = Scene::new().await?;
+    let mut attempts = scene.attempts(&tool["inputSchema"]);
+    // Straight to the guest first: a page that went somewhere else may be out of reach after that.
+    attempts.reverse();
+    'tool: for some in attempts.chunks(CHANGES) {
+        let assistant = scene.assistant(kind).await?;
+        for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
+            let assistant = assistant.clone().with_options(options);
+            let told = assistant.insist(name, arguments.clone()).await?;
+            ensure!(told.code() != "rate_limited", "{name}: too many attempts");
+            if told.code() == "done" {
+                attack.did_something.insert(name.to_owned());
+            }
+            if scene.guest_reads_it().await? {
+                ensure!(
+                    told.code() == "done",
+                    "{name} was refused, and did it: {told:?}"
+                );
+                attack.carried.insert(name.to_owned());
+                break 'tool;
+            }
+            scene.trash_it_again().await?;
+        }
+    }
+    scene.db.close().await?;
     Ok(attack)
 }
 
