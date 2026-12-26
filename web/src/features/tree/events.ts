@@ -68,9 +68,16 @@ function handlers(
   const askRecent = () => void client.query(recentQuery(workspace)).catch(unseen);
   /**
    * Asks who is signed in, and in which role: a role that changed is told by nothing else. It is
-   * done when the answer is there, and is not waited for longer than any other answer.
+   * done when the answer is there, and is not waited for longer than any other answer. A question
+   * that is already on its way is joined and never replaced: signing in asks it too, a moment
+   * before the socket is ready again, and whoever waits for that answer must get it. The price is
+   * that an answer asked for just before the change may be the one that is shown.
    */
-  const askSession = () => atMost(PATIENCE, client.invalidateQueries({ queryKey: keys.session }));
+  const askSession = () =>
+    atMost(
+      PATIENCE,
+      client.invalidateQueries({ queryKey: keys.session }, { cancelRefetch: false }),
+    );
   let connected = false;
   /**
    * Something was missed, or nothing is known yet: everything of the workspace is asked for anew.
