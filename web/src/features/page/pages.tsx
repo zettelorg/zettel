@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import type { PageId, PageNode, PageState } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
-import { pageIdOf, pageRef, useTree, useWorkspaceEvents } from "@/features/tree";
+import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton } from "@/ui";
 
 import { PageHeader } from "./header";
@@ -120,21 +120,16 @@ function OpenPage({ node, state, asked, address }: OpenPageProps) {
 /**
  * One page. What is drawn comes from the tree first, which is in the browser already, and from
  * the page's own answer when that is there: the two are asked for side by side, and neither waits
- * for the other. Once neither knows the page, nothing of it is drawn, and when the workspace says
- * that it was taken away, the screen closes to "not found" in the same moment.
+ * for the other. Once neither knows the page, nothing of it is drawn until the server has said
+ * what became of it: in the trash, or gone.
  */
 function PageOf({ id, address }: { id: PageId; address: string }) {
   const workspace = useWorkspace();
   const tree = useTree();
   const asked = useQuery(pageQuery(workspace.id, id));
   useVisit(workspace.id, id);
-  // Said on the workspace's own connection: the page closes at once, and waits for no answer.
-  const [taken, setTaken] = useState(false);
-  useWorkspaceEvents((event) => {
-    if (event.type === "pages_removed" && event.page_ids.includes(id)) setTaken(true);
-  });
   const node = tree.status === "ready" ? tree.tree.byId.get(id) : undefined;
-  const view = pageView({ id, node, asked, taken });
+  const view = pageView({ id, node, asked });
   switch (view.status) {
     case "loading":
       return <Unknown />;

@@ -13,8 +13,6 @@ export interface Known {
   /** The page in the tree, which lists what the reader can open and is not in the trash. */
   node: PageNode | undefined;
   asked: Asked;
-  /** The workspace has said that the page was taken away from the reader, or deleted. */
-  taken: boolean;
 }
 
 export type PageView =
@@ -39,11 +37,12 @@ const live: PageState = { state: "live" };
  * is kept current by the workspace's events, and the page's own answer, which alone knows a page
  * in the trash. A page that leaves the tree loses its kept answer in the same step, so "in neither"
  * means that nothing is known, and nothing of the page stays on the screen until the server has
- * said what became of it. When the workspace itself has said that the page is gone, there is
- * nothing to wait for.
+ * said what became of it. The workspace's own word for it, `pages_removed`, does not say: it comes
+ * for a page that went to the trash, which the reader can still open, as it does for one that was
+ * deleted or taken away from them.
  */
-export function pageView({ id, node, asked, taken }: Known): PageView {
-  if (id === null || taken) return { status: "missing" };
+export function pageView({ id, node, asked }: Known): PageView {
+  if (id === null) return { status: "missing" };
   const { data, error } = asked;
   // The server's last word, whatever was known before it.
   if (error !== null && behaviourOf(error) === "page") return { status: "missing" };

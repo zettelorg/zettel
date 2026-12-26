@@ -62,22 +62,29 @@ describe("a page that is taken away while it is open", () => {
     expect(router.history.location.pathname).toBe(addressOf(plan.node));
   });
 
-  it("closes at once when the workspace says so, and waits for no answer", async () => {
-    const never = deferred();
+  it("shows nothing of it from the moment the workspace says that it is gone, before the server has said why", async () => {
+    const answer = deferred();
     const served = serve();
-    const { router } = await open(addressOf(plan.node, "plan"), served);
+    await open(addressOf(plan.node, "plan"), served);
     await titleField();
     served.remove(plan);
     served.api.mock({
       [`GET ${P}`]: async () => {
-        await never.promise;
+        await answer.promise;
         return apiFailure("not_found");
       },
     });
+    // The same word comes for a page that went to the trash: only the page's own answer tells.
     served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
+    );
+    expect(document.body).not.toHaveTextContent("Plan");
+    expect(document.title).toBe("Zettel");
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Not found" })).not.toBeInTheDocument();
+    answer.resolve();
     expect(await notFound()).toBeInTheDocument();
-    expectNoTrace("Plan", router.state.location.pathname);
-    never.resolve();
   });
 
   it("shows nothing of a page the tree has lost, before the server has said what became of it", async () => {
@@ -114,17 +121,22 @@ describe("a page that is taken away while it is open", () => {
     expectNoTrace("Budget", router.state.location.pathname);
   });
 
-  it("turns into the page in the trash when that is what became of it", async () => {
-    const served = serve();
-    await open(addressOf(plan.node), served);
-    await titleField();
-    served.change(trashed(plan));
-    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
-    expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
-  });
+  // The server says `pages_removed` for a page that went to the trash. A browser that asks for
+  // the pages again after `pages_changed` finds it missing there, which comes to the same.
+  it.each(["pages_removed", "pages_changed"] as const)(
+    "turns into the page in the trash when that is what became of it (%s)",
+    async (type) => {
+      const served = serve();
+      await open(addressOf(plan.node), served);
+      await titleField();
+      served.change(trashed(plan));
+      served.say({ type, page_ids: [plan.node.id] });
+      expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: "Plan" })).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("treeitem", { name: "Plan" })).not.toBeInTheDocument();
+    },
+  );
 
   it("keeps the other pages as they were", async () => {
     const served = serve();
