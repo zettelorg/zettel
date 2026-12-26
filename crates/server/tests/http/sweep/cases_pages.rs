@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Area, Case, in_workspace, no_body, no_query};
+use super::{Area, Case, after_the_start, in_workspace, no_body, no_query};
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
@@ -34,7 +34,7 @@ fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/tree",
             path: in_workspace,
-            query: no_query,
+            query: after_the_start,
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

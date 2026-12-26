@@ -47,12 +47,12 @@ const writtenFrom = {
   // No route here adds or removes a member, or makes an invite: a token can do neither.
   admin: [
     "add_group_member",
-    "audit",
-    "change_role",
+    "change_member_role",
     "create_group",
     "create_space",
     "delete_group",
-    "invites",
+    "list_audit",
+    "list_invites",
     "remove_group_member",
     "rename_group",
     "rename_workspace",

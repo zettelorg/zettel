@@ -147,6 +147,14 @@ pub struct InvitePreview {
     pub viewer: InviteViewer,
 }
 
+/// What a new account is made of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct NewInvitee {
+    pub email: EmailAddress,
+    pub display_name: DisplayName,
+    pub password: NewPassword,
+}
+
 /// The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an
 /// error can say which field it is about: `account.with.email`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -155,11 +163,7 @@ pub enum InviteeAccount {
     /// The one that is signed in.
     Current,
     /// A new one, which is signed in afterwards.
-    New {
-        email: EmailAddress,
-        display_name: DisplayName,
-        password: NewPassword,
-    },
+    New(NewInvitee),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

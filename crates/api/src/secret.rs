@@ -88,11 +88,36 @@ impl From<ApiTokenSecret> for String {
     }
 }
 
+/// An address that lets whoever opens it do something once: join a workspace, or choose a new password.
+/// Its secret is in the fragment.
+#[derive(
+    Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+)]
+#[serde(transparent)]
+#[schema(value_type = String, format = "secret")]
+#[ts(type = "string")]
+pub struct SecretUrl(String);
+redacted_debug!(SecretUrl);
+
+impl SecretUrl {
+    #[must_use]
+    pub fn new(url: String) -> Self {
+        Self(url)
+    }
+
+    /// The address itself, to show once.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SetupToken::export_all(config)?;
     InviteToken::export_all(config)?;
     ResetToken::export_all(config)?;
-    ApiTokenSecret::export_all(config)
+    ApiTokenSecret::export_all(config)?;
+    SecretUrl::export_all(config)
 }
 
 #[cfg(test)]
@@ -125,15 +150,16 @@ mod tests {
     #[test]
     fn no_secret_is_shown_by_debug_or_by_its_error() {
         let shown = format!(
-            "{:?} {:?} {:?} {:?}",
+            "{:?} {:?} {:?} {:?} {:?}",
             SetupToken::from_bytes(&RANDOM),
             InviteToken::from_bytes(&RANDOM),
             ResetToken::from_bytes(&RANDOM),
             ApiTokenSecret::from_bytes(&RANDOM),
+            SecretUrl::new("https://notes.example.org/reset#abcdef".to_owned()),
         );
         assert_eq!(
             shown,
-            "SetupToken(..) InviteToken(..) ResetToken(..) ApiTokenSecret(..)"
+            "SetupToken(..) InviteToken(..) ResetToken(..) ApiTokenSecret(..) SecretUrl(..)"
         );
         let error = serde_json::from_str::<ResetToken>(r#""abcdef""#).unwrap_err();
         assert!(!error.to_string().contains("abcdef"), "{error}");
