@@ -62,23 +62,42 @@ describe("a page that is taken away while it is open", () => {
     expect(router.history.location.pathname).toBe(addressOf(plan.node));
   });
 
-  it("shows nothing of it from the moment the tree lost it, before the server has said why", async () => {
-    const answer = deferred();
+  it("closes at once when the workspace says so, and waits for no answer", async () => {
+    const never = deferred();
     const served = serve();
-    await open(addressOf(plan.node, "plan"), served);
+    const { router } = await open(addressOf(plan.node, "plan"), served);
     await titleField();
     served.remove(plan);
+    served.api.mock({
+      [`GET ${P}`]: async () => {
+        await never.promise;
+        return apiFailure("not_found");
+      },
+    });
+    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    expect(await notFound()).toBeInTheDocument();
+    expectNoTrace("Plan", router.state.location.pathname);
+    never.resolve();
+  });
+
+  it("shows nothing of a page the tree has lost, before the server has said what became of it", async () => {
+    const answer = deferred();
+    const served = serve();
+    await open(addressOf(budget.node, "budget"), served);
+    await titleField();
+    served.remove(budget);
     served.api.mock({
       [`GET ${P}`]: async () => {
         await answer.promise;
         return apiFailure("not_found");
       },
     });
-    served.say({ type: "pages_removed", page_ids: [plan.node.id] });
+    // The tree is read again, and no longer holds the page: in the trash, or taken away.
+    served.say({ type: "access_changed" });
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument(),
     );
-    expect(document.body).not.toHaveTextContent("Plan");
+    expect(document.body).not.toHaveTextContent("Budget");
     expect(document.title).toBe("Zettel");
     expect(screen.queryByRole("heading", { name: "Not found" })).not.toBeInTheDocument();
     answer.resolve();
