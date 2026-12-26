@@ -44,6 +44,23 @@ describe("a session", () => {
     expect(server.text()).toEqual(["first!", "second"]);
   });
 
+  it("tells the guard which of its changes are stored, also when somebody types on", async () => {
+    const { server, ana } = await opened({ autosave: false });
+    const { body } = ana.session.view;
+    if (!body) throw new Error("There is a page");
+    const stored = vi.spyOn(body.guard, "stored");
+    ana.type(0, 5, "!");
+    await server.quiet();
+    server.save();
+    ana.type(0, 6, "?");
+    await server.quiet(false);
+    expect(stored).toHaveBeenLastCalledWith({ except: 1 });
+    await server.quiet();
+    server.save();
+    await server.quiet();
+    expect(stored).toHaveBeenLastCalledWith({ except: 0 });
+  });
+
   it("shows what somebody else typed once it is stored", async () => {
     const { server, ana } = await opened();
     const other = openView(server, { who: ben });
@@ -79,22 +96,6 @@ describe("a session", () => {
       expect(ds.clients.size).toBe(0);
     }
     expect(server.text()).toEqual(["", "Ben second Ana"]);
-  });
-
-  it("tells the guard when everything is stored, and not before", async () => {
-    const { server, ana } = await opened({ autosave: false });
-    const { body } = ana.session.view;
-    if (!body) throw new Error("The page has no text");
-    const stored = vi.spyOn(body.guard, "allStored");
-    ana.type(0, 5, "!");
-    await server.quiet();
-    stored.mockClear();
-    server.ping();
-    await server.quiet();
-    expect(stored).not.toHaveBeenCalled();
-    server.save();
-    await server.quiet();
-    expect(stored).toHaveBeenCalled();
   });
 
   it("never turns the collecting of garbage on", async () => {

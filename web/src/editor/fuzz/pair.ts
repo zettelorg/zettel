@@ -1,5 +1,6 @@
 import type { Command } from "@tiptap/pm/state";
 import { afterEach, expect } from "vitest";
+import * as Y from "yjs";
 
 import { displayKind } from "../schema/kinds";
 import { Client, type ClientOptions, onLocalUpdate, run, select } from "./client";
@@ -9,7 +10,12 @@ const open: Client[] = [];
 
 /** Closes everything `openClient` and `Pair` opened, after each test of the file that calls it. */
 export function closeClientsAfterEach(): void {
-  afterEach(() => open.splice(0).forEach((client) => client.close()));
+  afterEach(closeClients);
+}
+
+/** For a test that opens very many. */
+export function closeClients(): void {
+  for (const client of open.splice(0)) client.close();
 }
 
 export function openClient(page: Uint8Array, options?: ClientOptions): Client {
@@ -54,10 +60,17 @@ export class Pair {
     onLocalUpdate(this.b, (bytes) => this.outbox.b.push(bytes));
   }
 
-  /** One change after another, or all at once as after an interruption. */
-  sync({ asBatch = false } = {}): void {
+  /**
+   * One change after another, or all at once as after an interruption. `asOne`: the changes of each as one
+   * update, as a page sends them that are made within a moment.
+   */
+  sync({ asBatch = false, asOne = false } = {}): void {
     while (this.outbox.a.length + this.outbox.b.length > 0) {
-      const [fromA, fromB] = [this.outbox.a.splice(0), this.outbox.b.splice(0)];
+      const take = (own: Uint8Array[]) => {
+        const all = own.splice(0);
+        return asOne && all.length > 0 ? [Y.mergeUpdates(all)] : all;
+      };
+      const [fromA, fromB] = [take(this.outbox.a), take(this.outbox.b)];
       for (const batch of asBatch ? [fromA] : fromA.map((one) => [one])) this.b.receive(batch);
       for (const batch of asBatch ? [fromB] : fromB.map((one) => [one])) this.a.receive(batch);
     }

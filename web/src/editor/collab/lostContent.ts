@@ -49,6 +49,8 @@ export interface LostRun extends LostText {
   container: Y.XmlElement | null;
   /** The block to put a new one after. `null` is the start of the page. */
   above: () => Y.XmlElement | null;
+  /** Whose clocks the pieces have. `null` when the text is from another document. */
+  writer: number | null;
 }
 
 const parentOf = (type: Placed): Y.Item["parent"] => type._item?.parent ?? null;
@@ -86,6 +88,7 @@ export function lostFrom(container: Y.XmlElement, fragment: Y.XmlFragment, text:
     indent: typeof indent === "number" ? indent : 0,
     container,
     above: () => liveBlockBefore(container, fragment),
+    writer: text.client,
   };
 }
 

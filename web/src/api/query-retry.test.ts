@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./errors";
-import { shouldRetryQuery } from "./query-retry";
+import { queryRetryDelay, shouldRetryQuery } from "./query-retry";
 
 describe("shouldRetryQuery", () => {
   it.each([400, 401, 403, 404, 408, 409, 422, 429, 499])("never retries a %i", (status) => {
@@ -13,6 +13,15 @@ describe("shouldRetryQuery", () => {
     const error = new ApiError(status, "down");
     expect(shouldRetryQuery(0, error)).toBe(true);
     expect(shouldRetryQuery(1, error)).toBe(false);
+  });
+
+  it("retries a 429 once, after the time that the server says, if that is soon", () => {
+    const soon = new ApiError(429, "later", null, 2);
+    expect(shouldRetryQuery(0, soon)).toBe(true);
+    expect(shouldRetryQuery(1, soon)).toBe(false);
+    expect(queryRetryDelay(0, soon)).toBe(2000);
+    expect(shouldRetryQuery(0, new ApiError(429, "much later", null, 90))).toBe(false);
+    expect(queryRetryDelay(0, new ApiError(503, "down"))).toBe(1000);
   });
 
   it("retries a failed connection once", () => {

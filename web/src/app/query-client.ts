@@ -1,7 +1,7 @@
 import { MutationCache, QueryCache, QueryClient, type Query } from "@tanstack/react-query";
 
 import { behaviourOf, errorCode, errorMessage, type errorBehaviour } from "@/api/errors";
-import { shouldRetryQuery } from "@/api/query-retry";
+import { queryRetryDelay, shouldRetryQuery } from "@/api/query-retry";
 import { dismissToast, showToast } from "@/ui";
 
 import { signInPrompt } from "./sign-in-prompt";
@@ -87,6 +87,7 @@ export const queryClient = new QueryClient({
     // is back, which "always" would switch off.
     queries: {
       retry: shouldRetryQuery,
+      retryDelay: queryRetryDelay,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       networkMode: "always",

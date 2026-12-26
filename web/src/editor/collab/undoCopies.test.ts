@@ -18,7 +18,7 @@ closeClientsAfterEach();
 /** Everybody has seen and stored everything. */
 function settled(pair: Pair): string {
   pair.sync();
-  for (const person of [pair.a, pair.b]) person.guard.allStored();
+  for (const person of [pair.a, pair.b]) person.guard.stored();
   return pair.merged();
 }
 
@@ -122,7 +122,7 @@ it.each(["table", "line"])("a %s that had to stay after a redo is there once", (
   expect(steps.map((text) => text.replace(/[^abcd]/g, "").length > 3)).not.toContain(false);
 });
 
-it("a redo takes away again what only its own undo had brought back", () => {
+it("an undo brings back what it is to bring back, and nothing that somebody had deleted since", () => {
   const pair = new Pair([block("x", "Buy milk today"), block("y", "and some eggs")]);
   deleteAcross(pair.b, [0, 9], [1, 4]);
   stopCapturing(pair.b);
@@ -131,9 +131,9 @@ it("a redo takes away again what only its own undo had brought back", () => {
   pair.a.editor.commands.deleteSelection();
   settled(pair);
   expect(after(pair, pair.b, ["undo", "redo", "undo", "redo"])).toEqual([
-    "Buy milk today | and some eggs",
+    "Buy milk today | and some",
     "Buy milk some",
-    "Buy milk today | and some eggs",
+    "Buy milk today | and some",
     "Buy milk some",
   ]);
 });
@@ -292,15 +292,19 @@ it("an undo takes away again what only the redo before it had brought back", () 
   expect(after(pair, pair.a, ["undo"])).toEqual(["Mi | Eggs and bread"]);
 });
 
-it("a redo takes a block away again that others had deleted before the undo", () => {
-  const pair = new Pair([block("x", "one"), block("y", "")]);
-  runAt(pair.a, 1, 0, turnInto({ kind: "code" }));
+it("an undo brings no line back that somebody had deleted since", () => {
+  const pair = new Pair([block("x", "one"), block("y", ""), block("z", "two")]);
+  for (const line of [1, 2]) {
+    runAt(pair.a, line, 0, turnInto({ kind: "code" }));
+    stopCapturing(pair.a);
+  }
   settled(pair);
+  runAt(pair.b, 2, 0, deleteBlocks);
   runAt(pair.b, 1, 0, deleteBlocks);
   expect(settled(pair)).toBe("one");
-  const [undone, redone] = after(pair, pair.a, ["undo", "redo"]);
-  expect(undone).toBe("one | ");
-  expect(redone).not.toBe(undone);
+  expect(after(pair, pair.a, ["undo", "undo", "redo", "redo"])).toEqual(
+    Array.from({ length: 4 }, () => "one"),
+  );
 });
 
 it("undoing words that were put back takes the block with it that was made for them", () => {
@@ -346,8 +350,42 @@ it("text that an undo has to leave is put back although the server once had it",
   ana.editor.commands.deleteSelection();
   expect(outline(ana)).toBe("one! | two words |  | three");
   const { doc, guard } = ana;
-  doc.once("afterTransaction", (transaction) => guard.afterUndo({ meant: nothing(), transaction }));
+  doc.once("afterTransaction", (transaction) =>
+    guard.afterUndo({ takes: nothing(), brings: nothing(), transaction }),
+  );
   const holder = blocksOf(bodyOf(doc))[1]?.get(0);
   if (holder instanceof Y.XmlText) doc.transact(() => holder.delete(3, 6), "an undo");
   expect(outline(ana)).toBe("one! | two words |  | three");
+});
+
+it.each([
+  ["an empty line", { type: "textBlock", attrs: { id: "e" } }],
+  ["a rule between texts", { type: "divider", attrs: { id: "e" } }],
+])("%s that was deleted comes back, and goes again", (_name, node) => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  pair.a.editor.commands.insertContentAt(5, node);
+  stopCapturing(pair.a);
+  settled(pair);
+  const count = () => pair.b.editor.state.doc.childCount;
+  expect(count()).toBe(3);
+  const { doc, tr } = pair.a.editor.state;
+  pair.a.editor.view.dispatch(tr.delete(5, 5 + doc.child(1).nodeSize));
+  stopCapturing(pair.a);
+  settled(pair);
+  const counts = (["undo", "redo", "undo"] as const).map((step) => {
+    pair.a.editor.commands[step]();
+    settled(pair);
+    return count();
+  });
+  expect(counts).toEqual([3, 2, 3]);
+});
+
+it("an empty line that somebody has moved is there when that is undone", () => {
+  const pair = new Pair(["one", "", "two", "three"].map((text, index) => block(`b${index}`, text)));
+  runAt(pair.a, 1, 0, moveBlock(1, { before: 4, indent: 0 }));
+  settled(pair);
+  expect(after(pair, pair.a, ["undo", "redo"])).toEqual([
+    "one |  | two | three",
+    "one | two | three | ",
+  ]);
 });

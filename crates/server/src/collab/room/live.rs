@@ -22,7 +22,7 @@ use super::{End, Enter, ToRoom};
 use crate::Lane;
 use crate::collab::course::{Course, Phase};
 use crate::collab::memory::{Load, ROOM};
-use crate::collab::outbox::Outbox;
+use crate::collab::outbox::{Outbox, Unread};
 use crate::collab::registry::{Handle, Stage};
 use crate::collab::saver::{Page, SavedRoom};
 use crate::collab::{Rooms, now, sleep_until, stored_bytes};
@@ -48,8 +48,8 @@ enum Event {
     /// It is time for something, or an account may do more or less than before.
     Time,
     Letter(ToRoom),
-    /// Others need the memory.
-    SentAway,
+    /// Others need the memory, or somebody has come or left.
+    News,
     Nobody,
 }
 
@@ -72,6 +72,8 @@ pub(super) struct Live {
     /// What is on its way: edits that are not saved, and frames that somebody has not read.
     moving: Load,
     footprint: Footprint,
+    /// The last document that went to somebody.
+    pub(super) unread: Unread,
     /// What the room has to hear next, because of what it said.
     pub(super) next: VecDeque<Input>,
     storage: StorageState,
@@ -90,6 +92,7 @@ impl Live {
             saved: rooms.saver.add(handle.id, page),
             moving: rooms.budgets.room_load(workspace),
             footprint: opened.footprint,
+            unread: Unread::default(),
             accounts: Accounts::new(page_id, slot),
             generation: opened.body.generation,
             room: Some(opened.room),
@@ -106,6 +109,11 @@ impl Live {
         }
     }
 
+    /// What takes most of its memory, and what counts that. Everything else goes.
+    pub(super) fn into_memory(self) -> (Option<Box<Room<OctoEngine>>>, Footprint) {
+        (self.room, self.footprint)
+    }
+
     /// Goes on until the room ends.
     pub(super) async fn run(&mut self, mut letters: mpsc::Receiver<ToRoom>) -> End {
         let mut course = self.rooms.helm.follow();
@@ -114,8 +122,8 @@ impl Live {
         self.handle.say(Stage::Open(self.generation));
         loop {
             self.weigh();
-            if self.handle.is_closing() {
-                self.send_everybody_away();
+            if let Some(account) = self.handle.closed_for() {
+                self.send_everybody_away(account);
                 if let Err(end) = self.input(Input::Deadline).await {
                     return end;
                 }
@@ -130,13 +138,12 @@ impl Live {
         }
     }
 
-    /// The page is closed because it is too large, and others need the memory. Their browsers have what is not saved,
-    /// and come back.
-    fn send_everybody_away(&mut self) {
-        let holder = self.handle.shares().largest().map(|(who, _)| who);
+    /// The page is closed because others need its memory and `account` has far more than they have. The browsers have
+    /// what is not saved, and come back. Whoever is only there as well is not told to close anything.
+    fn send_everybody_away(&mut self, account: UserId) {
         let peers = self.peers.iter().map(|(id, peer)| (*id, peer.account));
-        for (id, account) in peers.collect::<Vec<_>>() {
-            let why = if holder == Some(account) {
+        for (id, theirs) in peers.collect::<Vec<_>>() {
+            let why = if theirs == account {
                 CloseReason::TooMuchOpen
             } else {
                 CloseReason::Busy
@@ -153,7 +160,7 @@ impl Live {
             return false;
         };
         // A page that is closed waits for nobody: a socket ends when its client has read what comes before that.
-        let goes = self.handle.is_closing() || self.rooms.registry.close(&self.handle);
+        let goes = self.handle.closed_for().is_some() || self.rooms.registry.close(&self.handle);
         if goes && !room.is_settled() {
             // Somebody has to do that instead.
             self.rooms.left_behind.notify_one();
@@ -179,7 +186,7 @@ impl Live {
             Ok(()) = course.changed() => Event::Course(*course.borrow_and_update()),
             Some(outcome) = self.outcomes.recv() => Event::Saved(outcome),
             Some(done) = self.jobs.join_next() => Event::Job(done),
-            () = self.handle.sent_away() => Event::SentAway,
+            () = self.handle.news() => Event::News,
             () = sleep_until(at) => Event::Time,
             Ok(()) = changes.changed() => Event::Time,
             letter = letters.recv(), if is_listening => letter.map_or(Event::Nobody, Event::Letter),
@@ -196,8 +203,11 @@ impl Live {
                 self.input(Input::Deadline).await
             }
             Event::Letter(letter) => self.letter(letter).await,
-            // It is looked at after every event.
-            Event::SentAway => Ok(()),
+            Event::News => {
+                // Whether it has to go is looked at after every event.
+                self.footprint.look_who_is_there();
+                Ok(())
+            }
             Event::Nobody => Err(End::Broken),
         }
     }
@@ -250,7 +260,6 @@ impl Live {
                     },
                 );
                 self.accounts.come(account, &self.rooms.budgets);
-                self.find_keeper();
                 self.look_at_allowances();
                 self.input(Input::Reserve(reserve)).await
             }
@@ -403,20 +412,7 @@ impl Live {
     pub(super) fn forget(&mut self, peer: PeerId) -> Option<Peer> {
         let gone = self.peers.remove(&peer)?;
         self.accounts.go(gone.account);
-        self.find_keeper();
         Some(gone)
-    }
-
-    /// The page counts for somebody who has it open. When nobody has, it stays with the last one.
-    fn find_keeper(&mut self) {
-        let keeper = self.footprint.keeper();
-        let is_here = |who| self.peers.values().any(|peer| peer.account == who);
-        if keeper.is_some_and(is_here) {
-            return;
-        }
-        if let Some(next) = self.peers.values().next().map(|peer| peer.account) {
-            self.footprint.hand_over(next);
-        }
     }
 
     /// Tells the room what its accounts may do now.

@@ -3,7 +3,19 @@ import * as Y from "yjs";
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import { blockId, blocksOf, copyId, insertBelow, removeBlock, rescuedBy } from "./blocks";
+import {
+  blockId,
+  blocksOf,
+  copyId,
+  insertBelow,
+  originalId,
+  removeBlock,
+  rescuedBy,
+} from "./blocks";
+import { isAlive, spansIn } from "./changes";
+import { type Lineage, rootsOf } from "./lineage";
+import { SpanSet } from "./spans";
+import { Unstored } from "./unstored";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {
@@ -48,6 +60,21 @@ export function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
 }
 
 /**
+ * Whether there is something in the copy that was typed or put there since, by where each letter comes
+ * from: the same letters can be in the other block by chance. When nothing that ever was in the copy is
+ * known to be in the other block, the page has not seen how the copies came about, and then this says nothing.
+ */
+function hasOwnText(copy: Y.XmlElement, keep: Y.XmlElement, lineage: Lineage): boolean {
+  const kept = new SpanSet(rootsOf(lineage, spansIn(keep, isAlive)));
+  const ever = rootsOf(
+    lineage,
+    spansIn(copy, () => true),
+  );
+  if (!ever.some((root) => kept.has(root))) return false;
+  return rootsOf(lineage, spansIn(copy, isAlive)).some((root) => !kept.covers(root));
+}
+
+/**
  * Two people who move a block, or turn it into code, leave two blocks with one id. One stays: the
  * oldest, or of blocks made for lost text the one its author made. A copy that adds nothing to it is
  * deleted, and what only the copy says about the block, such as that it is done, is written into the
@@ -60,15 +87,23 @@ export function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
  */
 export class Copies {
   private readonly body: Y.XmlFragment;
-  private yielded: Yielded[] = [];
+  private readonly lineage: Lineage;
+  private readonly yielded: Unstored<Yielded>;
 
-  constructor(body: Y.XmlFragment) {
+  constructor(body: Y.XmlFragment, lineage: Lineage, changes: () => number) {
     this.body = body;
+    this.lineage = lineage;
+    this.yielded = new Unstored(changes);
   }
 
-  /** The deletions so far are stored. */
-  forget(): void {
-    this.yielded = [];
+  /** So many changes are stored. */
+  forget(stored: number): void {
+    this.yielded.forget(stored);
+  }
+
+  /** Somebody has taken these blocks away, by the names they were made with. */
+  drop(names: ReadonlySet<string>): void {
+    this.yielded.keep(({ id }) => !names.has(originalId(id)));
   }
 
   /** Leaves one block for each id, and at least one for each id that had several. */
@@ -91,9 +126,9 @@ export class Copies {
     );
     if (!keep) return;
     for (const copy of rest) {
-      if (addsNothing(copy, keep)) {
+      if (addsNothing(copy, keep) && !hasOwnText(copy, keep, this.lineage)) {
         setAttributes(keep, news(copy, keep));
-        this.yielded.push({ id, content: copy.clone(), element: copy });
+        this.yielded.add({ id, content: copy.clone(), element: copy });
         removeBlock(copy);
       } else {
         // The new id is derived, so every client writes the same value.
@@ -104,8 +139,8 @@ export class Copies {
 
   private restore(): void {
     const present = new Set(blocksOf(this.body).map(blockId));
-    const gone = this.yielded.filter(({ id }) => !present.has(id));
-    this.yielded = this.yielded.filter(({ id }) => present.has(id));
+    const gone = this.yielded.items.filter(({ id }) => !present.has(id));
+    this.yielded.keep(({ id }) => present.has(id));
     for (const { content, element } of gone) {
       insertBelow(this.body, liveBlockBefore(element, this.body), content);
     }

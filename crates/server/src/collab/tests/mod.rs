@@ -9,5 +9,6 @@ mod rig;
 mod rooms;
 mod saving;
 mod settling;
+mod shares;
 mod sockets;
 mod store;

@@ -1,5 +1,5 @@
 import { Extension } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 /**
@@ -23,9 +23,32 @@ function forgetFocus(view: EditorView): void {
   if (typeof input === "object" && input !== null) Reflect.set(input, "lastFocus", 0);
 }
 
+/**
+ * Whether it only draws something: the caret of somebody else, or colours for code. It carries the caret
+ * that ProseMirror knew when it was made. When the page gets the focus, ProseMirror is the one that knows
+ * where the caret belongs, and the browser has it at the start.
+ */
+function onlyDraws(tr: Transaction): boolean {
+  const isFocus = tr.getMeta("focus") !== undefined || tr.getMeta("blur") !== undefined;
+  return !tr.docChanged && !tr.selectionSet && !isFocus;
+}
+
 export const NativeCaret = Extension.create({
   name: "nativeCaret",
   addProseMirrorPlugins: () => [
     new Plugin({ props: { handleDOMEvents: { keydown: (view) => forgetFocus(view) } } }),
   ],
+  dispatchTransaction({ transaction, next }) {
+    const { view } = this.editor;
+    // While a word is composed, the caret belongs to the input method.
+    if (onlyDraws(transaction) && !view.composing) {
+      readCaret(view);
+      const { selection } = view.state;
+      const { storedMarks } = transaction;
+      if (!selection.eq(transaction.selection)) {
+        transaction.setSelection(selection).setStoredMarks(storedMarks);
+      }
+    }
+    next(transaction);
+  },
 });

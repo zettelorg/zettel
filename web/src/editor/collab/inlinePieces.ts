@@ -21,7 +21,7 @@ export const sizeOfAll = (pieces: readonly InlinePiece[]): number =>
   pieces.reduce((sum, piece) => sum + sizeOf(piece), 0);
 
 /** Unicode's stand-in for an object in a text. */
-const OBJECT = "\ufffc";
+export const OBJECT = "\ufffc";
 
 /**
  * An inline node as one unit of a block, for comparing blocks. Text has a unit per UTF-16 unit. What
