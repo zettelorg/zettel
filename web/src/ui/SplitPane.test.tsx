@@ -2,7 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { readStored, writeStored } from "../lib/storage";
 import { SplitPane } from "./SplitPane";
+
+const saved = (key: string) => readStored(key);
 
 function Split({ storageKey, collapsed }: { storageKey?: string; collapsed?: boolean }) {
   return (
@@ -121,7 +124,8 @@ describe("SplitPane", () => {
     const first = render(<Split storageKey="test.sidebar" />);
     await user.tab();
     await user.keyboard("{ArrowRight}");
-    expect(window.localStorage.getItem("test.sidebar")).toBe("276");
+    // Under the prefix that sign-out erases.
+    expect(window.localStorage.getItem("zettel:test.sidebar")).toBe("276");
     first.unmount();
 
     render(<Split storageKey="test.sidebar" />);
@@ -132,10 +136,64 @@ describe("SplitPane", () => {
     ["nonsense", "260"],
     ["9000", "400"],
     ["12", "200"],
-  ])("reads a saved width of %o as %o", (saved, expected) => {
-    window.localStorage.setItem("test.sidebar", saved);
+  ])("reads a saved width of %o as %o", (stored, expected) => {
+    writeStored("test.sidebar", stored);
     render(<Split storageKey="test.sidebar" />);
     expect(handle()).toHaveAttribute("aria-valuenow", expected);
+  });
+
+  it("saves only what the user did: nothing on mount, and a drag when it ends", () => {
+    render(<Split storageKey="test.sidebar" />);
+    expect(saved("test.sidebar")).toBeNull();
+
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 260, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 300, pointerId: 1 });
+    expect(saved("test.sidebar")).toBeNull();
+
+    fireEvent.pointerUp(handle(), { pointerId: 1 });
+    expect(saved("test.sidebar")).toBe("300");
+  });
+
+  it("saves a reset by double click", async () => {
+    const user = userEvent.setup();
+    writeStored("test.sidebar", "320");
+    render(<Split storageKey="test.sidebar" />);
+
+    await user.dblClick(handle());
+
+    expect(saved("test.sidebar")).toBe("260");
+  });
+
+  it("reads the other key's width when the key changes, and overwrites neither", () => {
+    writeStored("test.work", "300");
+    writeStored("test.home", "220");
+    const { rerender } = render(<Split storageKey="test.work" />);
+    expect(handle()).toHaveAttribute("aria-valuenow", "300");
+
+    rerender(<Split storageKey="test.home" />);
+
+    expect(handle()).toHaveAttribute("aria-valuenow", "220");
+    expect(saved("test.work")).toBe("300");
+    expect(saved("test.home")).toBe("220");
+
+    rerender(<Split storageKey="test.new" />);
+    expect(handle()).toHaveAttribute("aria-valuenow", "260");
+    expect(saved("test.new")).toBeNull();
+  });
+
+  it("ends a drag when it collapses under the pointer", () => {
+    const { container, rerender } = render(<Split />);
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 260, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 300, pointerId: 1 });
+    expect(container.firstChild).toHaveClass("select-none");
+
+    rerender(<Split collapsed />);
+    expect(container.firstChild).not.toHaveClass("select-none");
+
+    rerender(<Split />);
+    expect(handle()).not.toHaveAttribute("data-dragging");
+    fireEvent.pointerMove(handle(), { clientX: 380, pointerId: 1 });
+    expect(handle()).toHaveAttribute("aria-valuenow", "300");
   });
 
   it("drops the pane and its handle when collapsed, and keeps the content mounted", () => {
