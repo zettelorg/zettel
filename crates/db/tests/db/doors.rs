@@ -76,9 +76,10 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "body/open.rs: raise_schema",
         "body/revisions.rs: capture_revision_now",
         "body/save.rs: write_batches",
+        "body/sessions.rs: require_sessions",
         "body/snapshot.rs: store_snapshot_now",
         "body/start_over.rs: keep_damaged",
-        "body/writer.rs: new_epoch",
+        "body/writer.rs: announce",
     ]);
     assert_eq!(found, listed, "use `Db::write` or `Db::write_in`");
     Ok(())
