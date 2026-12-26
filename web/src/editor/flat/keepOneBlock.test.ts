@@ -32,6 +32,43 @@ describe("a page without a block", () => {
     expect(client.editor.state.selection.head).toBe(3);
   });
 
+  /** A key on a page that somebody has written on and then undone everything. */
+  function undoneThenKey(...keys: KeyboardEventInit[]) {
+    const client = openClient(seedPage([]));
+    const { view, commands } = client.editor;
+    view.someProp("handleTextInput", (handle) => handle(view, 0, 0, "ab", () => view.state.tr));
+    commands.undo();
+    expect(client.editor.state.doc.childCount).toBe(0);
+    for (const key of keys) {
+      const event = new KeyboardEvent("keydown", key);
+      view.someProp("handleKeyDown", (handle) => handle(view, event));
+    }
+    return client;
+  }
+
+  it("gets none from a key that does not write", () => {
+    const keys = ["Escape", "Shift", "ArrowDown", "Home", "Backspace", "F5"];
+    const client = undoneThenKey(...keys.map((key) => ({ key })), { key: "c", ctrlKey: true });
+    expect(client.editor.state.doc.childCount).toBe(0);
+  });
+
+  it("can be redone after everything was undone, by key and after a click", () => {
+    const byKey = undoneThenKey({ key: "z", ctrlKey: true, shiftKey: true });
+    expect(outline(byKey)).toBe("ab");
+    const client = undoneThenKey();
+    const { view } = client.editor;
+    const click = new MouseEvent("click");
+    view.someProp("handleClick", (handle) => handle(view, 0, click));
+    expect(client.editor.state.doc.childCount).toBe(1);
+    client.editor.commands.redo();
+    expect(outline(client)).toBe("ab");
+  });
+
+  it("gets one from an input method, which writes where the caret is", () => {
+    const client = undoneThenKey({ key: "Process" });
+    expect(client.editor.state.doc.childCount).toBe(1);
+  });
+
   it("does not come from deleting the last block oneself", () => {
     const client = openClient(seedPage([block("x", "one")]));
     select(client, 0, 0);

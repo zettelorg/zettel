@@ -4,7 +4,8 @@ import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
 import { type Edit, readEdit, type Write } from "./edits";
 import { hasChanged, isAlive, spansIn, wasThereBefore } from "./changes";
-import { nameOf } from "./inlinePieces";
+import { units } from "./inlineContent";
+import { lastAttribute, nameOf } from "./inlinePieces";
 import { type Joined, joinTexts } from "./joinTexts";
 import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
@@ -49,6 +50,8 @@ export class MergeGuard {
   private write: Write | null = null;
   private edit: Edit | null = null;
   private joined: Joined[] = [];
+  /** The blocks that came with a click on an empty page. */
+  private readonly unasked = new Set<string>();
 
   constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
     if (!fragment.doc) throw new Error("The fragment must belong to a document");
@@ -69,6 +72,9 @@ export class MergeGuard {
     });
     this.doc.on("afterTransaction", (transaction: Y.Transaction) => {
       this.edit = this.write ? readEdit(transaction, this.write, this.lineage) : null;
+      if (transaction.meta.get("addToHistory") === false) {
+        for (const name of this.edit?.added.blocks ?? []) this.unasked.add(name);
+      }
       this.write = null;
       this.received.observe(transaction);
     });
@@ -170,6 +176,7 @@ export class MergeGuard {
       const missing = runs.filter((run) => !isBack(run));
       this.note(placeRuns(this.fragment, missing, { createId: this.createId, isKnown: false }));
       for (const block of blocksOf(this.fragment)) this.name(block);
+      this.dropUnasked();
       this.copies.resolve();
     }, mergeGuardOrigin);
     return outcome;
@@ -180,6 +187,17 @@ export class MergeGuard {
     if (blockId(block) !== null) return;
     const [name, id] = [nameOf(block), block._item?.id];
     block.setAttribute("id", name !== null && id ? copyId(name, id) : this.createId());
+  }
+
+  /** An empty line that nobody has asked for is of no use when a redo brings the page back. */
+  private dropUnasked(): void {
+    const blocks = blocksOf(this.fragment);
+    const isUnused = (block: Y.XmlElement) =>
+      this.unasked.has(blockId(block) ?? "") &&
+      units(block).length === 0 &&
+      (lastAttribute(block, "kind") ?? "paragraph") === "paragraph";
+    const index = blocks.findIndex(isUnused);
+    if (index !== -1 && blocks.length > 1) this.fragment.delete(index, 1);
   }
 
   /** Remembers of what the text that was put back is a copy. */

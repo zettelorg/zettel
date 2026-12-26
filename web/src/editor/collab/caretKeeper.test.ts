@@ -37,6 +37,24 @@ describe("whoever types goes on in the same text when somebody else", () => {
     expect(typeOn(command)[1]).toBe(expected);
   });
 
+  it("writes something, although the browser has only just moved the caret", () => {
+    const pair = new Pair(blocks);
+    const { view } = pair.a.editor;
+    document.body.append(view.dom);
+    view.focus();
+    select(pair.a, 1, 5);
+    // As Home does it. ProseMirror hears of it later.
+    const words = Array.from(view.dom.querySelectorAll("*")).findLast(
+      ({ textContent }) => textContent === "two words",
+    );
+    document.getSelection()?.collapse(words?.firstChild ?? null, 0);
+    type(pair.b, 2, 0, "!");
+    pair.sync();
+    view.dispatch(view.state.tr.insertText("Z"));
+    view.dom.remove();
+    expect(pair.merged()).toBe("one | Ztwo words | !three");
+  });
+
   it("moves it before the last words have arrived", () => {
     const [bare, kept] = typeOn(turnInto({ kind: "code" }), { typed: " AB" });
     expect(kept).toBe("one | codeBlock:two AB! words | three");

@@ -8,6 +8,7 @@ import { UniqueIds } from "../schema/uniqueIds";
 import { PasteIntoCells } from "./cells";
 import { KeepOneBlock } from "./keepOneBlock";
 import { BlockKeys } from "./keymap";
+import { NativeCaret } from "./nativeCaret";
 import { Outline } from "./outlinePlugin";
 
 /** The schema with everything a page needs to be edited, by one person or by many. */
@@ -15,6 +16,7 @@ export const blockEditing = (createId: CreateId): AnyExtension[] => [
   ...schemaExtensions,
   NoAutomaticTableRepair,
   UniqueIds.configure({ createId }),
+  NativeCaret,
   KeepOneBlock,
   Outline,
   PasteIntoCells,

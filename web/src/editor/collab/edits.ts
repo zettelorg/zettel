@@ -5,7 +5,7 @@ import * as Y from "yjs";
 
 import { idOf } from "../flat/model";
 import { aroundWrites } from "./binding";
-import { blocksOf, originalId } from "./blocks";
+import { blockId, blocksOf, originalId } from "./blocks";
 import {
   addedItems,
   contentOf,
@@ -46,14 +46,18 @@ export interface Write {
   /** The blocks in Yjs before and after it. */
   before: Y.XmlElement[];
   after: Y.XmlElement[];
+  /** The ids of the blocks before it. */
+  ids: (string | null)[];
 }
 
 /** Has to be the outermost extension around the writes, so that it sees what the others do to them. */
 export const watchEdits = (learn: (write: Write) => void): Extension =>
   aroundWrites("watchEdits", (write, { page, body, changes }) => {
     const before = blocksOf(body);
+    // The binding also writes when only the selection has changed, and then there are no steps.
+    const ids = changes?.[0]?.before.children.map(idOf) ?? before.map(blockId);
     write();
-    learn({ changes: changes ?? [], page, before, after: blocksOf(body) });
+    learn({ changes: changes ?? [], page, before, ids, after: blocksOf(body) });
   });
 
 /** Text or an inline node, where it is on the page and what it is in Yjs. */
@@ -150,9 +154,8 @@ function* rewritten(transaction: Y.Transaction, { changes, page, before, after }
 }
 
 /** The names of the blocks that only one of the pages has. */
-function changedBlocks(before: Node | undefined, after: Node): [Set<string>, Set<string>] {
-  const ids = [before?.children ?? [], after.children].map((blocks) => blocks.map(idOf));
-  const [old = [], now = []] = ids;
+function changedBlocks(old: readonly (string | null)[], page: Node): [Set<string>, Set<string>] {
+  const now = page.children.map(idOf);
   const isSame = old.length === now.length && old.every((id, index) => id === now[index]);
   return isSame ? [new Set(), new Set()] : [namesOnlyIn(old, now), namesOnlyIn(now, old)];
 }
@@ -181,7 +184,7 @@ export function readEdit(transaction: Y.Transaction, write: Write, lineage: Line
       again.add(copy);
     }
   }
-  const [gone, made] = changedBlocks(write.changes[0]?.before, write.page);
+  const [gone, made] = changedBlocks(write.ids, write.page);
   const meant = (spans: readonly Span[]) => spans.flatMap((span) => [...again.without(span)]);
   return {
     added: { text: meant(contentOf(addedItems(transaction))), blocks: made },
