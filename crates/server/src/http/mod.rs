@@ -24,7 +24,8 @@ use tower_http::trace::TraceLayer;
 
 use crate::{AppState, compression};
 
-/// The largest request body, in bytes. A larger one is `payload_too_large`.
+/// The largest request body, in bytes. A larger one is `payload_too_large`. A route that takes more has a
+/// layer of its own with its limit, and one that takes a file counts itself.
 const BODY_LIMIT: usize = 1024 * 1024;
 
 /// Whether `path` belongs to the API, whether or not a route has it. Everything else is the UI's.
