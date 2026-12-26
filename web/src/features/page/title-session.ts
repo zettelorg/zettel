@@ -30,7 +30,8 @@ export type Failure =
 export interface TitleSessionOptions {
   /**
    * Sends a title, and answers with what the server made of it. It rejects when the title was not
-   * saved, or when nobody knows. `signal` lets a request go that nobody waits for any longer.
+   * saved, or when nobody knows, which includes that the server stayed silent for too long.
+   * `signal` lets the request go when the person it was typed by is gone.
    */
   send: (save: Save, signal: AbortSignal) => Promise<string>;
   failure: (error: unknown) => Failure;
@@ -46,7 +47,7 @@ export interface TitleSessionOptions {
 export class TitleSession {
   readonly #options: TitleSessionOptions;
   readonly #listeners = new Set<() => void>();
-  /** The requests that are on their way, by the number of their save. */
+  /** The requests that are on their way, by the number of their save: to let them go at the end. */
   readonly #requests = new Map<number, AbortController>();
   #state: TitleState;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -85,17 +86,17 @@ export class TitleSession {
 
   /** The field was left, Enter was pressed, or the person asked to try again. */
   flush(): void {
-    this.#apply({ type: "flush", now: Date.now() });
+    this.#apply({ type: "flush" });
   }
 
   /** The window is hidden, closed, reloaded or left for another site. */
   hide(): void {
-    this.#apply({ type: "hide", now: Date.now() });
+    this.#apply({ type: "hide" });
   }
 
   /** The screen with the field is left for another, or the field is taken away. */
   leave(): void {
-    this.#apply({ type: "leave", now: Date.now() });
+    this.#apply({ type: "leave" });
   }
 
   /** A screen shows the field, again or for the first time. */
@@ -110,7 +111,7 @@ export class TitleSession {
 
   /** Somebody else's title stands in the way, and the person says that theirs is to replace it. */
   insist(): void {
-    this.#apply({ type: "insist", now: Date.now() });
+    this.#apply({ type: "insist" });
   }
 
   /** Somebody else's title stands in the way, and the person lets it stand. */
@@ -141,8 +142,7 @@ export class TitleSession {
   }
 
   /** Does what a step asks for besides the new state. */
-  #act({ save, replaced, unsaved, abandoned }: Step): void {
-    if (abandoned !== null) this.#requests.get(abandoned)?.abort();
+  #act({ save, replaced, unsaved }: Step): void {
     if (save !== null) this.#send(save);
     if (replaced !== null) this.#options.tell({ what: "replaced", theirs: replaced });
     if (unsaved !== null) this.#options.tell({ what: "unsaved", ...unsaved });
@@ -169,7 +169,7 @@ export class TitleSession {
     this.#options.send(save, request.signal).then(
       (answer) => {
         this.#requests.delete(id);
-        this.#apply({ type: "saved", id, title: answer, now: Date.now() });
+        this.#apply({ type: "saved", id, title: answer });
       },
       (error: unknown) => {
         this.#requests.delete(id);
@@ -179,14 +179,13 @@ export class TitleSession {
   }
 
   #failed(id: number, failure: Failure): TitleEvent {
-    const now = Date.now();
     switch (failure.kind) {
       case "lost":
-        return { type: "failed", id, lost: true, why: "", now };
+        return { type: "failed", id, lost: true, why: "" };
       case "refused":
-        return { type: "failed", id, lost: false, why: failure.why, now };
+        return { type: "failed", id, lost: false, why: failure.why };
       case "taken":
-        return { type: "taken", id, theirs: failure.theirs, now };
+        return { type: "taken", id, theirs: failure.theirs };
     }
   }
 }

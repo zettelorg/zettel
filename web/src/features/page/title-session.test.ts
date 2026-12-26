@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Kept } from "./kept";
-import { GIVE_UP_AFTER_MS, SAVE_AFTER_MS } from "./title-draft";
+import { SAVE_AFTER_MS } from "./title-draft";
 import { TitleSession, type Told } from "./title-session";
 
 interface Asked {
@@ -175,21 +175,6 @@ describe("a title that cannot be saved", () => {
       },
     ]);
   });
-
-  it("gives up on an answer after 20 s, lets the request go, and does not make later typing wait", async () => {
-    const { session, asked, titles } = serve();
-    session.typed("Plan B");
-    session.flush();
-    await vi.advanceTimersByTimeAsync(GIVE_UP_AFTER_MS - 1);
-    expect(session.state().title.status).toBe("saving");
-    expect(asked[0]?.signal.aborted).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(session.state().title).toMatchObject({ status: "failed", lost: true });
-    expect(asked[0]?.signal.aborted).toBe(true);
-    session.typed("Plan Bee");
-    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
-    expect(titles()).toEqual(["Plan B", "Plan Bee"]);
-  });
 });
 
 describe("a title whose screen is left and shown again", () => {
@@ -307,7 +292,7 @@ describe("a title whose person is gone from this tab", () => {
     session.leave();
     session.flush();
     asked[0]?.answer();
-    await vi.advanceTimersByTimeAsync(GIVE_UP_AFTER_MS);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(titles()).toEqual(["Plan one"]);
     expect(told).toEqual([]);
     // What was typed is still what the field holds, for as long as the page is there.
