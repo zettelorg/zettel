@@ -1,0 +1,470 @@
+{
+  "$comment": "Every frame on the socket of a page, in bytes and in words. `zeros` more zero bytes follow `hex`. `close` is the code the server closes with.",
+  "from_client": [
+    {
+      "name": "a first visit",
+      "hex": "6601e4a101000100",
+      "frame": {
+        "join": {
+          "schema_version": 1,
+          "client": 20708,
+          "point": null,
+          "state_vector": "00"
+        }
+      }
+    },
+    {
+      "name": "back with a point",
+      "hex": "6601ffffffff0f18000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c",
+      "frame": {
+        "join": {
+          "schema_version": 1,
+          "client": 4294967295,
+          "point": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "state_vector": "01e4a1010c"
+        }
+      }
+    },
+    {
+      "name": "the largest point",
+      "hex": "66ac020018ffffffffffffffff0190b2f07c3a7e4b9a510242ac1200020501e4a1010c",
+      "frame": {
+        "join": {
+          "schema_version": 300,
+          "client": 0,
+          "point": "ffffffffffffffff0190b2f07c3a7e4b9a510242ac120002",
+          "state_vector": "01e4a1010c"
+        }
+      }
+    },
+    {
+      "name": "an update",
+      "hex": "00020401020304",
+      "frame": {
+        "update": "01020304"
+      }
+    },
+    {
+      "name": "an update with a length of two bytes",
+      "hex": "00028002000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "frame": {
+        "update": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+      }
+    },
+    {
+      "name": "a cursor",
+      "hex": "011501e4a101030f7b22637572736f72223a6e756c6c7d",
+      "frame": {
+        "awareness": [
+          {
+            "client": 20708,
+            "clock": 3,
+            "state": "{\"cursor\":null}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a client that leaves",
+      "hex": "010a01e4a10104046e756c6c",
+      "frame": {
+        "awareness": [
+          {
+            "client": 20708,
+            "clock": 4,
+            "state": null
+          }
+        ]
+      }
+    }
+  ],
+  "from_client_broken": [
+    {
+      "name": "nothing",
+      "hex": "",
+      "close": 4400
+    },
+    {
+      "name": "a sync step 1",
+      "hex": "00000501e4a1010c",
+      "close": 4400
+    },
+    {
+      "name": "a sync step 2",
+      "hex": "00010401020304",
+      "close": 4400
+    },
+    {
+      "name": "a request for everybody's awareness",
+      "hex": "03",
+      "close": 4400
+    },
+    {
+      "name": "a Log, which only the server sends",
+      "hex": "6418000000010000002a0190b2f07c3a7e4b9a510242ac12000200",
+      "close": 4400
+    },
+    {
+      "name": "an unknown type",
+      "hex": "70",
+      "close": 4400
+    },
+    {
+      "name": "a point of 23 bytes",
+      "hex": "6601e4a10117000000010000002a0190b2f07c3a7e4b9a510242ac12000501e4a1010c",
+      "close": 4400
+    },
+    {
+      "name": "a point of 25 bytes",
+      "hex": "6601e4a10119000000010000002a0190b2f07c3a7e4b9a510242ac120002000501e4a1010c",
+      "close": 4400
+    },
+    {
+      "name": "a Join that ends too soon",
+      "hex": "6601e4a10118000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a101",
+      "close": 4400
+    },
+    {
+      "name": "a Join one byte too long",
+      "hex": "6601e4a10118000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c00",
+      "close": 4400
+    },
+    {
+      "name": "a client id of 33 bits",
+      "hex": "66018080808010000501e4a1010c",
+      "close": 4400
+    },
+    {
+      "name": "a schema version of 33 bits",
+      "hex": "66808080801001000501e4a1010c",
+      "close": 4400
+    },
+    {
+      "name": "a number that JavaScript cannot hold",
+      "hex": "66ffffffffffffff7f",
+      "close": 4400
+    },
+    {
+      "name": "an update one byte too long",
+      "hex": "0002040102030400",
+      "close": 4400
+    },
+    {
+      "name": "an update that ends too soon",
+      "hex": "00020501020304",
+      "close": 4400
+    },
+    {
+      "name": "an update one byte over the limit",
+      "hex": "000281808004",
+      "zeros": 8388609,
+      "close": 4413
+    },
+    {
+      "name": "a cursor one byte over the limit",
+      "hex": "01818001",
+      "zeros": 16385,
+      "close": 4400
+    },
+    {
+      "name": "a Join over the limit",
+      "hex": "66010100808840",
+      "zeros": 1049600,
+      "close": 4400
+    },
+    {
+      "name": "a state that is not an object",
+      "hex": "010801e4a10103025b5d",
+      "close": 4400
+    }
+  ],
+  "broken_once_joined": [
+    {
+      "name": "a second Join",
+      "hex": "6601e4a10118000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c",
+      "close": 4400
+    }
+  ],
+  "from_server": [
+    {
+      "name": "an empty Log, to show that the server is there",
+      "hex": "6418000000010000002a0190b2f07c3a7e4b9a510242ac12000200",
+      "frame": {
+        "log": {
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "received": 0,
+          "entries": []
+        }
+      }
+    },
+    {
+      "name": "two entries of others",
+      "hex": "6418000000010000002a0190b2f07c3a7e4b9a510242ac120002000401020304020506",
+      "frame": {
+        "log": {
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "received": 0,
+          "entries": ["01020304", "0506"]
+        }
+      }
+    },
+    {
+      "name": "a confirmation",
+      "hex": "6418000000010000002a0190b2f07c3a7e4b9a510242ac120002ac02",
+      "frame": {
+        "log": {
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "received": 300,
+          "entries": []
+        }
+      }
+    },
+    {
+      "name": "a confirmation with an entry",
+      "hex": "6418ffffffffffffffff0190b2f07c3a7e4b9a510242ac12000201020506",
+      "frame": {
+        "log": {
+          "through": "ffffffffffffffff0190b2f07c3a7e4b9a510242ac120002",
+          "received": 1,
+          "entries": ["0506"]
+        }
+      }
+    },
+    {
+      "name": "a Document, history nothing_to_say",
+      "hex": "670018000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c0401020304",
+      "frame": {
+        "document": {
+          "history": 0,
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "state_vector": "01e4a1010c",
+          "update": "01020304"
+        }
+      }
+    },
+    {
+      "name": "a Document, history restored",
+      "hex": "670118000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c0401020304",
+      "frame": {
+        "document": {
+          "history": 1,
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "state_vector": "01e4a1010c",
+          "update": "01020304"
+        }
+      }
+    },
+    {
+      "name": "a Document, history not_known",
+      "hex": "670218000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c0401020304",
+      "frame": {
+        "document": {
+          "history": 2,
+          "through": "000000010000002a0190b2f07c3a7e4b9a510242ac120002",
+          "state_vector": "01e4a1010c",
+          "update": "01020304"
+        }
+      }
+    },
+    {
+      "name": "ready",
+      "hex": "657b2274797065223a227265616479222c226c6576656c223a2265646974227d",
+      "frame": {
+        "message": {
+          "type": "ready",
+          "level": "edit"
+        }
+      }
+    },
+    {
+      "name": "a lower level",
+      "hex": "657b2274797065223a226c6576656c222c226c6576656c223a2276696577227d",
+      "frame": {
+        "message": {
+          "type": "level",
+          "level": "view"
+        }
+      }
+    },
+    {
+      "name": "refused, not_allowed",
+      "hex": "657b2274797065223a2272656675736564222c226669727374223a332c22726561736f6e223a226e6f745f616c6c6f776564227d",
+      "frame": {
+        "message": {
+          "type": "refused",
+          "first": 3,
+          "reason": "not_allowed"
+        }
+      }
+    },
+    {
+      "name": "refused, update_too_large",
+      "hex": "657b2274797065223a2272656675736564222c226669727374223a332c22726561736f6e223a227570646174655f746f6f5f6c61726765227d",
+      "frame": {
+        "message": {
+          "type": "refused",
+          "first": 3,
+          "reason": "update_too_large"
+        }
+      }
+    },
+    {
+      "name": "refused, document_full",
+      "hex": "657b2274797065223a2272656675736564222c226669727374223a332c22726561736f6e223a22646f63756d656e745f66756c6c227d",
+      "frame": {
+        "message": {
+          "type": "refused",
+          "first": 3,
+          "reason": "document_full"
+        }
+      }
+    },
+    {
+      "name": "refused, invalid",
+      "hex": "657b2274797065223a2272656675736564222c226669727374223a332c22726561736f6e223a22696e76616c6964227d",
+      "frame": {
+        "message": {
+          "type": "refused",
+          "first": 3,
+          "reason": "invalid"
+        }
+      }
+    },
+    {
+      "name": "refused, paused",
+      "hex": "657b2274797065223a2272656675736564222c226669727374223a332c22726561736f6e223a22706175736564227d",
+      "frame": {
+        "message": {
+          "type": "refused",
+          "first": 3,
+          "reason": "paused"
+        }
+      }
+    },
+    {
+      "name": "storage degraded",
+      "hex": "657b2274797065223a2273746f72616765222c227374617465223a226465677261646564227d",
+      "frame": {
+        "message": {
+          "type": "storage",
+          "state": "degraded"
+        }
+      }
+    },
+    {
+      "name": "storage back",
+      "hex": "657b2274797065223a2273746f72616765222c227374617465223a226f6b227d",
+      "frame": {
+        "message": {
+          "type": "storage",
+          "state": "ok"
+        }
+      }
+    },
+    {
+      "name": "somebody's cursor",
+      "hex": "0164010701607b22637572736f72223a6e756c6c2c2275736572223a7b22757365725f6964223a2230313930623266302d376333612d376534622d396135312d303234326163313230303032222c226e616d65223a22416e61222c22636f6c6f72223a337d7d",
+      "frame": {
+        "awareness": [
+          {
+            "client": 7,
+            "clock": 1,
+            "state": "{\"cursor\":null,\"user\":{\"user_id\":\"0190b2f0-7c3a-7e4b-9a51-0242ac120002\",\"name\":\"Ana\",\"color\":3}}"
+          }
+        ]
+      }
+    }
+  ],
+  "from_server_broken": [
+    {
+      "name": "a Log with a point of 23 bytes",
+      "hex": "6417000000010000002a0190b2f07c3a7e4b9a510242ac120000"
+    },
+    {
+      "name": "a Log whose last entry is cut",
+      "hex": "6418000000010000002a0190b2f07c3a7e4b9a510242ac1200020004010203"
+    },
+    {
+      "name": "a history of 3",
+      "hex": "670318000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c0401020304"
+    },
+    {
+      "name": "a Document one byte too long",
+      "hex": "670018000000010000002a0190b2f07c3a7e4b9a510242ac1200020501e4a1010c040102030400"
+    },
+    {
+      "name": "an update, which only the client sends",
+      "hex": "00020401020304"
+    },
+    {
+      "name": "a message that is not JSON",
+      "hex": "657b"
+    },
+    {
+      "name": "a message of an unknown type",
+      "hex": "657b2274797065223a2278227d"
+    }
+  ],
+  "closes": [
+    {
+      "name": "stopping",
+      "code": 1001,
+      "after": "reconnect"
+    },
+    {
+      "name": "restarting",
+      "code": 1012,
+      "after": "reconnect"
+    },
+    {
+      "name": "busy",
+      "code": 1013,
+      "after": "reconnect"
+    },
+    {
+      "name": "invalid",
+      "code": 4400,
+      "after": "stop"
+    },
+    {
+      "name": "signed_out",
+      "code": 4401,
+      "after": "stop"
+    },
+    {
+      "name": "forbidden",
+      "code": 4403,
+      "after": "stop"
+    },
+    {
+      "name": "gone",
+      "code": 4404,
+      "after": "stop"
+    },
+    {
+      "name": "client_id_taken",
+      "code": 4409,
+      "after": "start_fresh"
+    },
+    {
+      "name": "unreadable",
+      "code": 4410,
+      "after": "stop"
+    },
+    {
+      "name": "started_over",
+      "code": 4412,
+      "after": "start_fresh"
+    },
+    {
+      "name": "too_large",
+      "code": 4413,
+      "after": "stop"
+    },
+    {
+      "name": "other_schema",
+      "code": 4426,
+      "after": "stop"
+    }
+  ]
+}

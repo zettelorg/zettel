@@ -1,0 +1,186 @@
+//! Taking an update, or not.
+
+use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
+use zettel_doc::engine::{Applied, ApplyError, AwarenessUpdate, DocEngine, Fault, Refusal};
+
+use super::io::{Allowance, Output, ReloadReason};
+use super::unseen::Taken;
+use super::{Body, Room};
+use crate::close::CloseReason;
+use crate::frames::FrameError;
+use crate::position::LogSeq;
+use crate::slot::PeerId;
+use crate::update::OriginalUpdate;
+
+/// What becomes of a socket after its update was refused. `None`: it stays open for reading.
+fn close_after(reason: EditRefusal) -> Option<CloseReason> {
+    match reason {
+        EditRefusal::NotAllowed | EditRefusal::Paused => None,
+        EditRefusal::UpdateTooLarge | EditRefusal::DocumentFull => Some(CloseReason::TooLarge),
+        EditRefusal::Invalid => Some(CloseReason::Invalid),
+    }
+}
+
+fn reason_for(refusal: &Refusal) -> EditRefusal {
+    match refusal {
+        Refusal::UpdateTooLarge { .. } | Refusal::TooManyStructs { .. } => {
+            EditRefusal::UpdateTooLarge
+        }
+        Refusal::DocumentTooLarge { .. } => EditRefusal::DocumentFull,
+        // The page takes nobody new until it has started over.
+        Refusal::TooManyClients { .. } => EditRefusal::NotAllowed,
+        Refusal::WouldWait
+        | Refusal::OtherClient { .. }
+        | Refusal::Malformed(_)
+        | Refusal::Unsupported(_)
+        | Refusal::OtherRoot(_)
+        | Refusal::NestedTooDeeply { .. }
+        | Refusal::NumberInMark(_)
+        | Refusal::Undecodable(_) => EditRefusal::Invalid,
+    }
+}
+
+fn reason_for_fault(fault: &Fault) -> EditRefusal {
+    match fault {
+        Fault::DocumentTooLarge { .. } => EditRefusal::DocumentFull,
+        Fault::Unusable | Fault::Failed(_) | Fault::NestedTooDeeply { .. } | Fault::Panicked(_) => {
+            EditRefusal::Invalid
+        }
+    }
+}
+
+impl<E: DocEngine> Room<E> {
+    pub(super) fn bad_frame(&mut self, id: PeerId, error: &FrameError) {
+        if let FrameError::UpdateTooLarge(_) = error {
+            // The browser is told which edit it was, and shows it.
+            self.refuse(id, EditRefusal::UpdateTooLarge);
+        } else {
+            self.close(id, error.close_reason());
+        }
+    }
+
+    /// Why this peer may not edit now, if so.
+    fn objection(&self, id: PeerId) -> Option<EditRefusal> {
+        let peer = self.peers.get(id)?;
+        if !peer.live()?.can_edit() {
+            return Some(EditRefusal::NotAllowed);
+        }
+        let allowance = self.allowances.get(&peer.account());
+        let may_write = match allowance.copied().unwrap_or(Allowance::Everything) {
+            Allowance::Everything => true,
+            Allowance::KnownClients => !self.claims.is_unused(peer.client),
+            Allowance::Reading => false,
+        };
+        let has_numbers = self.log.head() < LogSeq::LAST_FOR_EDITS;
+        (!may_write || !has_numbers).then_some(EditRefusal::Paused)
+    }
+
+    pub(super) fn update(&mut self, id: PeerId, update: OriginalUpdate) {
+        let takes_updates = self.starting_over.takes_updates();
+        let Some(live) = self.peers.live_mut(id) else {
+            return;
+        };
+        if live.receipts.next().is_none() {
+            return;
+        }
+        if !takes_updates {
+            return live.receipts.miss();
+        }
+        if let Some(reason) = self.objection(id) {
+            return self.refuse(id, reason);
+        }
+        let unsaved = self.log.slot().unsaved_bytes() + update.as_bytes().len();
+        if unsaved > self.settings.policy.unsaved_bytes {
+            return self.close(id, CloseReason::Busy);
+        }
+        self.apply(id, update);
+    }
+
+    fn apply(&mut self, id: PeerId, update: OriginalUpdate) {
+        let Some(peer) = self.peers.get(id) else {
+            return;
+        };
+        let (client, account) = (peer.client, peer.account());
+        let has_note = self.notes.has_client(client);
+        let Body::Open(document) = &mut self.body else {
+            return;
+        };
+        let new_text = has_note.then(|| document.new_text(&update));
+        match document.apply(&update, client) {
+            Ok(Applied::Unchanged) => self.repeated(id),
+            Ok(Applied::Changed { cleanup, unseen }) => {
+                let taken = Taken {
+                    peer: id,
+                    client,
+                    account,
+                    update,
+                    cleanup: cleanup.map(|update| OriginalUpdate::new(update.into())),
+                    new_text: new_text.unwrap_or_default(),
+                };
+                if unseen.is_empty() {
+                    self.store(taken, Vec::new(), Vec::new());
+                } else {
+                    self.ask_for_unseen(taken, unseen);
+                }
+            }
+            Err(ApplyError::Refused(refusal)) => self.refuse(id, reason_for(&refusal)),
+            Err(ApplyError::Fault(fault)) => {
+                self.refuse(id, reason_for_fault(&fault));
+                // Whatever the fault, this update is the one that broke the document.
+                self.close(id, CloseReason::Invalid);
+                self.out.push(Output::Strike(account));
+                self.reload(ReloadReason::Fault(fault));
+            }
+        }
+    }
+
+    /// The update brought nothing new. It is stored when all that the document holds now is.
+    fn repeated(&mut self, id: PeerId) {
+        let head = self.log.head();
+        let stored = self.log.stored();
+        let Some(live) = self.peers.live_mut(id) else {
+            return;
+        };
+        live.receipts.take(head);
+        if live.receipts.confirm(stored) {
+            self.confirm_only(id);
+        }
+    }
+
+    /// Takes nothing from this socket any more, from this update on. The ones before it are stored
+    /// and confirmed as usual.
+    pub(super) fn refuse(&mut self, id: PeerId, reason: EditRefusal) {
+        let Some(live) = self.peers.live_mut(id) else {
+            return;
+        };
+        let Some(first) = live.receipts.next() else {
+            return;
+        };
+        live.receipts.refuse();
+        self.tell(id, PageServerMessage::Refused { first, reason });
+        if let Some(why) = close_after(reason) {
+            self.close(id, why);
+        }
+    }
+
+    pub(super) fn cursor(&mut self, id: PeerId, update: &AwarenessUpdate) {
+        let Some(peer) = self.peers.get(id) else {
+            return;
+        };
+        // A browser also repeats what it has heard of others.
+        let mut own = update.entries.iter();
+        let Some(entry) = own.find(|entry| entry.client() == peer.client) else {
+            return;
+        };
+        let needs = peer.live().and_then(|live| live.receipts.needs());
+        self.presence.offer(entry, &peer.person, needs);
+    }
+
+    /// Whether the editor of this client is there to put back its own text.
+    pub(super) fn can_rescue(&self, client: zettel_doc::engine::ClientId) -> bool {
+        let mut live = self.peers.all_live();
+        live.any(|(_, peer, live)| {
+            peer.client == client && self.shown_level(live.level) >= AccessLevel::Edit
+        })
+    }
+}

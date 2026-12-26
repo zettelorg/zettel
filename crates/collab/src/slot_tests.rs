@@ -1,0 +1,224 @@
+use std::time::Duration;
+
+use bytes::Bytes;
+use uuid::Uuid;
+
+use super::*;
+
+fn slot() -> SaveSlot {
+    let body = BodyId {
+        workspace: WorkspaceId(Uuid::nil()),
+        page: PageId(Uuid::nil()),
+        generation: Generation::new(1),
+    };
+    let policy = Policy {
+        batch_bytes: 100,
+        batch_rows: 5,
+        ..Policy::default()
+    };
+    SaveSlot::new(body, &policy)
+}
+
+/// A group of rows with these numbers, of so many bytes each.
+fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
+    let origin = Origin {
+        writer: ClientId::new(7).unwrap(),
+        peer: None,
+    };
+    let rows = seqs.clone().map(|seq| Row {
+        seq: LogSeq::new(seq),
+        update: OriginalUpdate::new(Bytes::from(vec![0; bytes])),
+        author: None,
+        origin,
+    });
+    Group {
+        first: LogSeq::new(*seqs.start()),
+        rows: rows.collect(),
+        client: None,
+        notes_made: Vec::new(),
+        notes_settled: Vec::new(),
+        ticket: None,
+        taken_at: Instant::now(),
+    }
+}
+
+fn numbers(batch: &Batch) -> Vec<u32> {
+    batch.rows().map(|row| row.seq.get()).collect()
+}
+
+fn end(slot: &SaveSlot, batch: &Arc<Batch>, result: SaveResult) -> Settled {
+    slot.settle(&batch.ended(result))
+}
+
+#[test]
+fn nothing_is_handed_out_while_a_batch_is_out() {
+    let slot = slot();
+    assert!(slot.freeze().is_none());
+    slot.push(group(1..=1, 10));
+    let first = slot.freeze().unwrap();
+    slot.push(group(2..=2, 10));
+    slot.push(group(3..=3, 10));
+    assert!(slot.freeze().is_none());
+    assert!(!slot.is_ready());
+    let settled = end(&slot, &first, SaveResult::Saved);
+    assert!(matches!(settled, Settled::Stored(_)));
+    assert_eq!(numbers(&slot.freeze().unwrap()), [2, 3]);
+}
+
+#[test]
+fn what_was_not_stored_goes_again_unchanged() {
+    for result in [SaveResult::Locked, SaveResult::Failed, SaveResult::Unclear] {
+        let slot = slot();
+        slot.push(group(1..=2, 10));
+        let batch = slot.freeze().unwrap();
+        slot.push(group(3..=3, 10));
+        assert!(matches!(end(&slot, &batch, result), Settled::Again));
+        assert!(slot.is_ready());
+        let again = slot.freeze().unwrap();
+        assert!(Arc::ptr_eq(&batch, &again), "{result:?}");
+        assert!(slot.freeze().is_none());
+    }
+}
+
+#[test]
+fn only_the_batch_that_is_out_can_end() {
+    let slot = slot();
+    slot.push(group(1..=1, 10));
+    let first = slot.freeze().unwrap();
+    assert!(matches!(
+        end(&slot, &first, SaveResult::Saved),
+        Settled::Stored(_)
+    ));
+    slot.push(group(2..=2, 10));
+    let second = slot.freeze().unwrap();
+    // An answer that comes twice must not confirm what comes after it.
+    assert!(matches!(
+        end(&slot, &first, SaveResult::Saved),
+        Settled::Ignored
+    ));
+    assert!(!slot.is_empty());
+    assert!(matches!(
+        end(&slot, &second, SaveResult::Failed),
+        Settled::Again
+    ));
+    // It came back, so this cannot be about the next try.
+    assert!(matches!(
+        end(&slot, &second, SaveResult::Saved),
+        Settled::Ignored
+    ));
+}
+
+#[test]
+fn a_batch_ends_at_its_limits_and_keeps_the_order() {
+    let slot = slot();
+    for seq in 1..=7 {
+        slot.push(group(seq..=seq, 10));
+    }
+    slot.push(group(8..=8, 95));
+    slot.push(group(9..=9, 10));
+    let mut batches = Vec::new();
+    while let Some(batch) = slot.freeze() {
+        batches.push(numbers(&batch));
+        assert!(matches!(
+            end(&slot, &batch, SaveResult::Saved),
+            Settled::Stored(_)
+        ));
+    }
+    assert_eq!(batches, [vec![1, 2, 3, 4, 5], vec![6, 7], vec![8], vec![9]]);
+}
+
+#[test]
+fn a_group_is_never_cut() {
+    let slot = slot();
+    slot.push(group(1..=2, 10));
+    slot.push(group(3..=20, 50));
+    slot.push(group(21..=21, 10));
+    let mut sizes = Vec::new();
+    while let Some(batch) = slot.freeze() {
+        sizes.push(numbers(&batch).len());
+        assert!(matches!(
+            end(&slot, &batch, SaveResult::Saved),
+            Settled::Stored(_)
+        ));
+    }
+    assert_eq!(sizes, [2, 18, 1]);
+}
+
+#[test]
+fn unsaved_bytes_are_counted_until_they_are_stored() {
+    let slot = slot();
+    slot.push(group(1..=2, 40));
+    slot.push(group(3..=3, 40));
+    assert_eq!(slot.unsaved_bytes(), 120);
+    let batch = slot.freeze().unwrap();
+    assert_eq!(batch.bytes(), 80);
+    assert_eq!(slot.unsaved_bytes(), 120);
+    assert!(matches!(
+        end(&slot, &batch, SaveResult::Unclear),
+        Settled::Again
+    ));
+    assert_eq!(slot.unsaved_bytes(), 120);
+    let batch = slot.freeze().unwrap();
+    assert!(matches!(
+        end(&slot, &batch, SaveResult::Saved),
+        Settled::Stored(_)
+    ));
+    assert_eq!(slot.unsaved_bytes(), 40);
+}
+
+#[test]
+fn a_batch_without_rows_knows_its_place() {
+    let slot = slot();
+    let empty = Group {
+        rows: Vec::new(),
+        ..group(4..=4, 0)
+    };
+    slot.push(empty);
+    let batch = slot.freeze().unwrap();
+    assert_eq!((batch.first(), batch.rows().count()), (LogSeq::new(4), 0));
+}
+
+#[test]
+fn after_a_conflict_everything_gets_new_numbers_in_the_same_order() {
+    let slot = slot();
+    slot.push(group(1..=2, 10));
+    let batch = slot.freeze().unwrap();
+    slot.push(group(3..=3, 11));
+    assert!(matches!(
+        end(&slot, &batch, SaveResult::Conflict),
+        Settled::Conflict
+    ));
+    slot.hold(true);
+    assert!(slot.freeze().is_none());
+    assert_eq!(slot.renumber(LogSeq::new(10)), LogSeq::new(13));
+    assert_eq!(slot.unsaved_bytes(), 31);
+    slot.hold(false);
+    let batch = slot.freeze().unwrap();
+    assert_eq!(
+        (batch.first(), numbers(&batch)),
+        (LogSeq::new(11), vec![11, 12, 13])
+    );
+}
+
+#[test]
+fn the_oldest_edit_counts_whether_it_is_out_or_not() {
+    let slot = slot();
+    assert_eq!(slot.oldest(), None);
+    let old = Instant::now();
+    slot.push(Group {
+        taken_at: old,
+        ..group(1..=1, 10)
+    });
+    slot.push(Group {
+        taken_at: old + Duration::from_secs(1),
+        ..group(2..=6, 10)
+    });
+    assert_eq!(slot.oldest(), Some(old));
+    let batch = slot.freeze().unwrap();
+    assert_eq!(slot.oldest(), Some(old));
+    assert!(matches!(
+        end(&slot, &batch, SaveResult::Saved),
+        Settled::Stored(_)
+    ));
+    assert_eq!(slot.oldest(), Some(old + Duration::from_secs(1)));
+}

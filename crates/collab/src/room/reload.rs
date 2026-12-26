@@ -1,0 +1,86 @@
+//! Reading the document again after something went wrong with it.
+//!
+//! The engine cannot undo. So after a fault, or after a change that was made only in part, the
+//! document is dropped and loaded from what is stored and what waits in the save slot. Nobody
+//! notices more than a pause.
+
+use zettel_doc::engine::{ClientId, DocEngine};
+
+use super::io::{EditRefused, OpenBody, Output, ReloadReason};
+use super::{Body, Room, settling};
+use crate::close::CloseReason;
+use crate::document::Document;
+use crate::position::LogSeq;
+
+/// What the page that is loaded can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Trust {
+    /// The room knows what is stored, and needs only the content.
+    Room,
+    /// The database knows, and what waits gets new numbers.
+    Database,
+}
+
+impl<E: DocEngine> Room<E> {
+    pub(super) fn reload(&mut self, why: ReloadReason) {
+        if matches!(self.body, Body::Over(_)) {
+            return;
+        }
+        let trust = match why {
+            ReloadReason::Fault(_) | ReloadReason::Undo | ReloadReason::Diverged => Trust::Room,
+            ReloadReason::Conflict | ReloadReason::LeftOut(_) => Trust::Database,
+        };
+        self.log.slot().hold(true);
+        self.body = Body::Reloading(trust);
+        self.out.push(Output::Reload(why));
+    }
+
+    /// Other entries have the numbers of the ones that were to be saved. Nobody has heard of those, so
+    /// they get new numbers. What the sockets were sent no longer fits the log, so they join again.
+    pub(super) fn renumber(&mut self, why: ReloadReason) {
+        self.close_all(CloseReason::Restarting);
+        for (ticket, _) in std::mem::take(&mut self.unchanged_edits) {
+            self.answer(ticket, Err(EditRefused::Busy));
+        }
+        self.reload(why);
+    }
+
+    pub(super) fn reloaded(&mut self, body: &OpenBody, client: ClientId) {
+        let Body::Reloading(trust) = self.body else {
+            return;
+        };
+        let config = self.settings.document.clone();
+        let mut document = match Document::load(&body.content, client, config) {
+            Ok(document) => document,
+            Err(error) => {
+                self.out.push(Output::Unreadable(error));
+                return self.end(CloseReason::Unreadable);
+            }
+        };
+        if trust == Trust::Database {
+            self.log.rebase(body.last);
+            self.settling = settling(body, self.now);
+        }
+        for row in self.log.slot().rows() {
+            if document.apply(&row.update, row.origin.writer).is_err() {
+                return self.leave_out(row.seq);
+            }
+        }
+        self.document_bytes = body.content.bytes() + self.log.slot().unsaved_bytes();
+        self.body = Body::Open(document);
+        self.log.slot().hold(false);
+    }
+
+    /// An entry that waited does not fit the document any more. It is not saved, and nobody was told
+    /// that it is.
+    fn leave_out(&mut self, seq: LogSeq) {
+        let Some(group) = self.log.slot().remove(seq) else {
+            // The end of a batch is open, so nothing can be moved.
+            return self.end(CloseReason::Restarting);
+        };
+        if let Some(ticket) = group.ticket {
+            self.answer(ticket, Err(EditRefused::Busy));
+        }
+        self.renumber(ReloadReason::LeftOut(seq));
+    }
+}

@@ -1,0 +1,84 @@
+//! The numbers a room runs with.
+
+use std::time::Duration;
+
+const KIB: usize = 1 << 10;
+const MIB: usize = 1 << 20;
+
+/// Every threshold and every delay of a room. [`Policy::default`] is what the server uses; tests use
+/// smaller ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Policy {
+    /// Bytes that may wait to be saved on one page.
+    pub unsaved_bytes: usize,
+    /// Bytes and entries of one save. A group is never cut, so one alone may be larger.
+    pub batch_bytes: usize,
+    pub batch_rows: usize,
+    /// Stored entries that are kept for somebody who is just catching up.
+    pub tail_bytes: usize,
+    pub tail_rows: usize,
+    /// How often somebody who catches up may fall behind the tail.
+    pub join_gaps: u8,
+    /// When people are told that their edits wait.
+    pub storage_late: Duration,
+    /// Between two messages with cursors.
+    pub presence_every: Duration,
+    /// A socket that got nothing for this long gets an empty Log.
+    pub silence: Duration,
+    /// How long an open page has to put back its own text.
+    pub rescue: Duration,
+    /// A room that nobody is in closes after this.
+    pub empty: Duration,
+    /// Settling starts this long after the last save, and while saves go on, this often.
+    pub settle_after: Duration,
+    pub settle_every: Duration,
+    /// Settling that failed is tried again after this.
+    pub settle_retry: Duration,
+    /// A snapshot is due past this much log, or half the size of the snapshot before it.
+    pub snapshot_log_bytes: usize,
+    pub snapshot_log_rows: usize,
+    pub revision_every: Duration,
+    /// From this many client ids on, the page starts over when nobody is there.
+    pub many_clients: usize,
+    /// From here on it does not wait for that. Below the number at which the engine refuses new
+    /// ones, see [`Limits::clients`](zettel_doc::engine::Limits::clients).
+    pub too_many_clients: usize,
+    /// The same, for a page that can have no snapshot.
+    pub long_log_bytes: usize,
+    /// With people there, a page starts over after this long without an edit,
+    pub start_over_quiet: Duration,
+    /// or when it has waited this long.
+    pub start_over_latest: Duration,
+    /// Updates that are on their way when a page starts over are still taken for this long.
+    pub start_over_grace: Duration,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            unsaved_bytes: 8 * MIB,
+            batch_bytes: MIB,
+            batch_rows: 1_000,
+            tail_bytes: MIB,
+            tail_rows: 512,
+            join_gaps: 5,
+            storage_late: Duration::from_secs(2),
+            presence_every: Duration::from_millis(100),
+            silence: Duration::from_secs(20),
+            rescue: Duration::from_secs(10),
+            empty: Duration::from_mins(1),
+            settle_after: Duration::from_secs(1),
+            settle_every: Duration::from_secs(10),
+            settle_retry: Duration::from_secs(10),
+            snapshot_log_bytes: 64 * KIB,
+            snapshot_log_rows: 2_000,
+            revision_every: Duration::from_mins(10),
+            many_clients: 50_000,
+            too_many_clients: 60_000,
+            long_log_bytes: 16 * MIB,
+            start_over_quiet: Duration::from_secs(2),
+            start_over_latest: Duration::from_mins(10),
+            start_over_grace: Duration::from_secs(1),
+        }
+    }
+}

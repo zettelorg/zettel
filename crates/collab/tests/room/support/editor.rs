@@ -1,0 +1,179 @@
+//! An editor in a browser: a plain Yjs document that sends what it changes itself.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use y_octo::{
+    Any, Doc, DocOptions, JwstCodecResult, Origin, Subscription, TextDeltaOp, TextInsert,
+    TransactionMut, Value, XMLElement, XMLFragment, XMLText, encode_state_vector_from_update_v1,
+};
+use zettel_doc::engine::lib0::write_uint;
+
+pub(crate) struct Editor {
+    doc: Doc,
+    root: XMLFragment,
+    sent: Arc<Mutex<Vec<Vec<u8>>>>,
+    _subscription: Subscription,
+}
+
+/// A block as a person sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) id: String,
+    pub(crate) text: String,
+}
+
+impl Editor {
+    pub(crate) fn new(client: u64) -> Self {
+        let doc = DocOptions::from_identity(client, String::new()).build();
+        let root = doc.get_or_create_xml_fragment("default").unwrap();
+        let sent = Arc::<Mutex<Vec<Vec<u8>>>>::default();
+        let sink = Arc::clone(&sent);
+        let subscription = doc.subscribe(move |event| {
+            if event.local {
+                sink.lock().unwrap().push(event.update.clone());
+            }
+        });
+        Self {
+            doc,
+            root,
+            sent,
+            _subscription: subscription,
+        }
+    }
+
+    pub(crate) fn receive(&mut self, update: &[u8]) {
+        self.doc.apply_update_from_binary_v1(update).unwrap();
+    }
+
+    /// Makes one change, which is one update.
+    fn change(
+        &self,
+        change: impl FnOnce(&mut TransactionMut<'_>) -> JwstCodecResult<()>,
+    ) -> Vec<u8> {
+        self.doc
+            .transact_mut(Origin::new("editor"), change)
+            .unwrap();
+        let mut sent = self.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1, "a change is one update");
+        sent.remove(0)
+    }
+
+    fn elements(&self) -> Vec<XMLElement> {
+        let children = self.root.iter();
+        children
+            .filter_map(|child| child.to_xml_element())
+            .collect()
+    }
+
+    pub(crate) fn blocks(&self) -> Vec<Shown> {
+        let id = |block: &XMLElement| match block.get_attribute("id") {
+            Some(Value::Any(Any::String(id))) => id,
+            Some(other) => panic!("an id is a string: {other:?}"),
+            None => String::new(),
+        };
+        let shown = |block: &XMLElement| Shown {
+            id: id(block),
+            text: texts(block).iter().map(text_of).collect(),
+        };
+        self.elements().iter().map(shown).collect()
+    }
+
+    /// Makes a block to insert. Yjs types are made outside a change.
+    fn block(&self, block: &Shown) -> XMLElement {
+        let mut element = self.doc.create_xml_element("textBlock").unwrap();
+        element.set_attribute("id", block.id.as_str()).unwrap();
+        let mut text = self.doc.create_xml_text().unwrap();
+        text.insert(0, &block.text).unwrap();
+        element.push(text).unwrap();
+        element
+    }
+
+    pub(crate) fn add_block(&self, index: usize, id: &str, text: &str) -> Vec<u8> {
+        let block = Shown {
+            id: id.to_owned(),
+            text: text.to_owned(),
+        };
+        let element = self.block(&block);
+        self.change(|tx| tx.xml_fragment(&self.root)?.insert(index as u64, element))
+    }
+
+    /// The bytes that delete a block and do not name what is in it, as no editor writes them.
+    pub(crate) fn kill_without_naming(&self, index: usize) -> Vec<u8> {
+        let id = self.elements()[index].id().unwrap();
+        // No structs. One client with one deleted range, of one clock.
+        let mut update = vec![0, 1];
+        write_uint(&mut update, id.client);
+        update.push(1);
+        write_uint(&mut update, id.clock);
+        update.push(1);
+        update
+    }
+
+    /// Types at the start or the end of a block.
+    pub(crate) fn type_in(&self, index: usize, at_end: bool, typed: &str) -> Vec<u8> {
+        let text = texts(&self.elements()[index]).remove(0);
+        let end = text_of(&text).encode_utf16().count() as u64;
+        self.change(|tx| {
+            tx.xml_text(&text)?
+                .insert(if at_end { end } else { 0 }, typed)
+        })
+    }
+
+    pub(crate) fn delete_block(&self, index: usize) -> Vec<u8> {
+        self.change(|tx| tx.xml_fragment(&self.root)?.remove(index as u64, 1))
+    }
+
+    /// As editors move a block: they delete it and insert a copy.
+    pub(crate) fn move_block(&self, from: usize, to: usize) -> Vec<u8> {
+        let copy = self.block(&self.blocks()[from]);
+        self.change(|tx| {
+            let mut root = tx.xml_fragment(&self.root)?;
+            root.remove(from as u64, 1)?;
+            root.insert(to as u64, copy)
+        })
+    }
+
+    pub(crate) fn everything(&self) -> Vec<u8> {
+        self.doc.encode_update_v1().unwrap()
+    }
+
+    pub(crate) fn state_vector(&self) -> Vec<u8> {
+        encode_state_vector_from_update_v1(&self.everything()).unwrap()
+    }
+
+    /// How much of each client it has.
+    pub(crate) fn clocks(&self) -> BTreeMap<u64, u64> {
+        let state = self.doc.get_state_vector();
+        state
+            .iter()
+            .map(|(client, clock)| (*client, *clock))
+            .collect()
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let blocks = self.blocks().into_iter().map(|block| block.text);
+        blocks.collect::<Vec<_>>().join("\n")
+    }
+}
+
+fn texts(block: &XMLElement) -> Vec<XMLText> {
+    block
+        .iter()
+        .filter_map(|child| child.to_xml_text())
+        .collect()
+}
+
+fn text_of(text: &XMLText) -> String {
+    let mut content = String::new();
+    for op in text.to_delta() {
+        if let TextDeltaOp::Insert {
+            insert: TextInsert::Text(text),
+            ..
+        } = op
+        {
+            content.push_str(&text);
+        }
+    }
+    content
+}

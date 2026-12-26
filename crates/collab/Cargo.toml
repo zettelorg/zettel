@@ -1,0 +1,26 @@
+[package]
+name = "zettel-collab"
+description = "An open page as a state machine: who is on it, what is saved, and what everybody is told. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+zettel-api = { workspace = true }
+zettel-doc = { workspace = true }
+
+[dev-dependencies]
+hex = { workspace = true }
+proptest = { workspace = true }
+serde = { workspace = true }
+# The browsers in the tests: they type into a text, which no edit of the engine does.
+y-octo = { workspace = true }

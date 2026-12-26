@@ -1,0 +1,56 @@
+//! An open page as a state machine: who is on it, what is saved when, and what everybody is told.
+//!
+//! A [`Room`] does no I/O, has no clock and starts no task. The server tells it what happens
+//! ([`Input`]) and does what it answers ([`Output`]). So a crash is a value that is dropped, a race is
+//! an order of inputs, and both are ordinary property tests (`tests/model.rs`).
+//!
+//! # What it promises
+//!
+//! **When a person is told "Saved", the text is stored, and no text is lost without somebody having
+//! decided so.** Everything here follows from one rule: *nobody receives an edit before it is
+//! stored*. So nobody holds somebody else's unsaved edit, and a crash can lose only what its own
+//! author still has and sends again.
+//!
+//! The types keep the rule where they can:
+//!
+//! - An [`OriginalUpdate`] cannot be put into a frame. A [`StoredUpdate`] can, and only the end of the
+//!   very batch that was handed out turns one into the other.
+//! - A [`Difference`] is not an [`OriginalUpdate`]: it no longer tells what its authors deleted, so it
+//!   can be sent to somebody who opens the page and cannot be stored.
+//! - A [`Position`] has no order. A backup that was restored gives the same number to another entry,
+//!   so only the log can tell what came first: [`LogView::catch_up`].
+//!
+//! # The way of an edit
+//!
+//! ```text
+//! Frame ─▶ Room ─▶ SaveSlot ─▶ Batch ─▶ the database ─▶ BatchOutcome ─▶ Room ─▶ everybody
+//! ```
+//!
+//! [`Output::Ready`] says that [`SaveSlot::freeze`] has a batch. Whoever takes one always sends back
+//! how it ended, with [`Batch::ended`] and [`Input::Saved`].
+
+mod catch_up;
+mod close;
+mod document;
+pub mod frames;
+mod policy;
+mod position;
+mod put_back;
+mod room;
+mod slot;
+mod update;
+
+pub use catch_up::{CatchUp, History, LogView};
+pub use close::{AfterClose, CloseReason};
+pub use document::{StoredBody, UnseenQuestion};
+pub use policy::Policy;
+pub use position::{Generation, LogSeq, Position, WriterEpoch};
+pub use room::{
+    Allowance, EditRefused, Entering, FreshDocumentError, Have, Input, OpenBody, Output, Plan,
+    ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar, SnapshotNews,
+    StartOverReason, StartOverResult, fresh_document,
+};
+pub use slot::{
+    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, NoteKey, PeerId, Row, SaveResult, SaveSlot,
+};
+pub use update::{Difference, OriginalUpdate, StateVector, StoredUpdate};
