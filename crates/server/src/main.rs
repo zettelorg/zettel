@@ -185,7 +185,8 @@ async fn start() -> anyhow::Result<(TcpListener, Db, Config)> {
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
-    tracing::info!(%addr, "listening");
+    // The address with its port, which is chosen now if the setting says 0.
+    tracing::info!(addr = %listener.local_addr()?, "listening");
     Ok((listener, db, config))
 }
 
