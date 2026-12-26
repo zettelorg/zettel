@@ -19,7 +19,7 @@ export interface Pressed {
 export type KeyIntent =
   | { do: "focus"; key: string }
   | { do: "toggle"; key: string }
-  | { do: "open"; row: PageRow }
+  | { do: "activate"; row: ItemRow }
   | { do: "rename"; row: PageRow }
   | { do: "step"; row: PageRow; step: Step };
 
@@ -55,11 +55,6 @@ function left(row: ItemRow): KeyIntent | null {
   return row.kind === "page" ? { do: "focus", key: parentKey(row.parent) } : null;
 }
 
-function activate(row: ItemRow): KeyIntent | null {
-  if (row.kind === "page") return { do: "open", row };
-  return row.twist === "none" ? null : { do: "toggle", key: row.key };
-}
-
 const steps: Partial<Record<string, Step>> = {
   ArrowUp: "up",
   ArrowDown: "down",
@@ -93,7 +88,7 @@ function plain(list: RowList, row: ItemRow, at: number, key: string): KeyIntent 
       return left(row);
     case "Enter":
     case " ":
-      return activate(row);
+      return { do: "activate", row };
     case "F2":
       return row.kind === "page" && canEdit[row.node.level] ? { do: "rename", row } : null;
     default:

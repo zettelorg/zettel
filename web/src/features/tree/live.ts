@@ -19,7 +19,7 @@ export interface Live {
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
    * the workspace is over for the person.
    */
-  connect(onEnd: (why: WorkspaceEnd) => void): () => void;
+  connect: (onEnd: (why: WorkspaceEnd) => void) => () => void;
 }
 
 /** How long the tree may be newer than its saved copy. */

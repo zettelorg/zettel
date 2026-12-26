@@ -8,6 +8,7 @@ import { showToast } from "@/ui";
 
 import type { WorkspaceEnd } from "./events";
 import { createLive } from "./live";
+import { Sidebar } from "./Sidebar";
 import { LiveTree } from "./tree";
 
 const endings = {
@@ -42,6 +43,7 @@ export function PagesLayout() {
 
   return (
     <LiveTree value={live}>
+      <Sidebar />
       <Outlet />
     </LiveTree>
   );

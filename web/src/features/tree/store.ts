@@ -14,9 +14,9 @@ export interface TreeSnapshot {
 
 export interface StoreHooks {
   /** These pages are gone for the reader: whatever else is kept about them must go too. */
-  gone(ids: readonly PageId[]): void;
+  gone: (ids: readonly PageId[]) => void;
   /** What the server said has changed, and `snapshot()` gives it. */
-  saved(): void;
+  saved: () => void;
 }
 
 /** Calls `again` later, the later the more often it has failed in a row. */

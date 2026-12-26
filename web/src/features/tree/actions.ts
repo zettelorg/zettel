@@ -28,8 +28,8 @@ import type { TreeStore } from "./store";
  * a caller that goes on with the answer, and has to catch.
  */
 export interface TreeAction<Input, Output> {
-  mutate(input: Input): void;
-  mutateAsync(input: Input): Promise<Output>;
+  mutate: (input: Input) => void;
+  mutateAsync: (input: Input) => Promise<Output>;
 }
 
 export interface CreateInput {
@@ -58,7 +58,7 @@ export interface TreeActions {
   trash: TreeAction<{ page: PageId }, null>;
   duplicate: TreeAction<{ page: PageId; subpages: SubpageCopy }, DuplicatedPage>;
   /** The move the person agreed to, although it changes who can open the page. */
-  accept(move: MoveInput): Promise<Page>;
+  accept: (move: MoveInput) => Promise<Page>;
 }
 
 /** What the actions need of the app around them. */
@@ -67,11 +67,11 @@ export interface ActionContext {
   workspace: WorkspaceId;
   store: TreeStore;
   /** A page was made and is to be shown. */
-  opened(node: PageNode): void;
+  opened: (node: PageNode) => void;
   /** A move would change who can open the page: the person has to agree first. */
-  ask(move: MoveInput): void;
+  ask: (move: MoveInput) => void;
   /** A refusal that nothing else shows. */
-  refused(error: unknown): void;
+  refused: (error: unknown) => void;
 }
 
 /** What an answer says about the tree. */
@@ -86,8 +86,8 @@ interface Change<Output> {
   queue: string | null;
   /** What the tree shows until the server has answered. */
   op: PendingOp | null;
-  send(): Promise<Output>;
-  landed(output: Output): Landed;
+  send: () => Promise<Output>;
+  landed: (output: Output) => Landed;
 }
 
 const onePage = (page: Page): Landed => ({ changed: [page.node], removed: [] });

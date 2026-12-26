@@ -65,14 +65,13 @@ describe("keyIntent", () => {
     { name: "right opens a closed page", at: P(2), key: "ArrowRight" },
     { name: "left closes an open page", at: P(1), key: "ArrowLeft" },
     { name: "left closes an open space", at: S1, key: "ArrowLeft" },
-    { name: "enter opens or closes a space", at: S1, key: "Enter" },
-    { name: "the space bar does the same", at: "shared", key: " " },
   ])("$name", ({ at, key }) => {
     expect(keyIntent(list, at, press(key))).toEqual({ do: "toggle", key: at });
   });
 
-  it.each(["Enter", " "])("%j opens the page", (key) => {
-    expect(keyIntent(list, P(2), press(key))).toMatchObject({ do: "open", row: { key: P(2) } });
+  it.each(["Enter", " "])("%j is for the row's owner to act on, whatever the row", (key) => {
+    expect(keyIntent(list, P(2), press(key))).toMatchObject({ do: "activate", row: { key: P(2) } });
+    expect(keyIntent(list, S1, press(key))).toMatchObject({ do: "activate", row: { key: S1 } });
   });
 
   it("F2 renames a page the reader may change, and no other row", () => {

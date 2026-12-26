@@ -4,9 +4,9 @@ import type { PageId, PageNode, TreePage, WorkspaceId } from "@/api/types";
 /** Where the pages of a workspace come from. A test plays the server through this. */
 export interface TreeSource {
   /** The part of the tree after the page `after`, or the first one. */
-  part(after: PageId | null, signal: AbortSignal): Promise<TreePage>;
+  part: (after: PageId | null, signal: AbortSignal) => Promise<TreePage>;
   /** Those of the pages `ids` that the reader can open now. */
-  pages(ids: readonly PageId[]): Promise<readonly PageNode[]>;
+  pages: (ids: readonly PageId[]) => Promise<readonly PageNode[]>;
 }
 
 /** The most titles the browser holds. Beyond that the tree is cut off, and says so. */

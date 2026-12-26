@@ -77,6 +77,8 @@ describe("an invite opened by someone who is signed in", () => {
     await waitFor(() => expect(api.calls("POST /api/auth/invites/accept")).toHaveLength(1));
     await user.click(screen.getByRole("link", { name: "Open Zettel without joining" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
+    // Until the screen they went to is drawn, the invite is still what they see.
+    await screen.findByRole("button", { name: /^Family/ });
 
     await act(async () => {
       answer.resolve();
