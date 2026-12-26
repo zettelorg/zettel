@@ -8,6 +8,10 @@ import type { Page } from "@playwright/test";
  */
 export async function comeToRest(page: Page): Promise<void> {
   // As text, like all code here that runs in the page: these files are compiled for Node.
+  // What has just come begins to move in the next frame, and nothing says so before.
+  await page.evaluate(
+    "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))",
+  );
   await page.evaluate(`Promise.allSettled(
     document.getAnimations()
       .filter(({ effect }) => effect?.target?.checkVisibility() !== false)
