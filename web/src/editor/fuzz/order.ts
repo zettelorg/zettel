@@ -40,6 +40,11 @@ export class Order {
     }
   }
 
+  /** Text whose neighbour somebody deleted has nothing to say about where that belongs. */
+  forget(isDeleted: (char: string) => boolean): void {
+    for (const [key, pair] of this.pairs) if (pair.some(isDeleted)) this.pairs.delete(key);
+  }
+
   /** Whatever a person's own operation did to the order was meant. */
   accept(view: View): void {
     for (const [first, second] of this.inverted(view)) this.pairs.delete(first + second);

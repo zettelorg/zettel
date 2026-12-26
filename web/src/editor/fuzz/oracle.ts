@@ -19,6 +19,9 @@ const DELETING: ReadonlySet<OperationName> = new Set([
 ]);
 const HISTORY: ReadonlySet<OperationName> = new Set(["undo", "redo"]);
 
+/** Operations that write text again although its block stays. */
+const REWRITING = ["split", "paste", "link", "undo", "redo"];
+
 /** What only the browser of its author can put back, by its characters. */
 export interface Excused {
   /** Page links that are gone because the page of their author is. */
@@ -68,6 +71,8 @@ export class Oracle {
   private readonly order = new Order();
   /** Typed in italics, which no operation here changes. */
   private readonly italic = new Set<string>();
+  /** Blocks out of which somebody took italic text. */
+  private readonly torn = new Set<string>();
   /** Descriptions of images, and those of them that nobody has moved with their image. */
   private readonly alts = new Set<string>();
   private readonly loose = new Set<string>();
@@ -87,13 +92,14 @@ export class Oracle {
     this.forgetMarks(view);
   }
 
-  /** Deleting italic text takes the italics of whatever somebody else types in the middle of it. */
-  private forgetTorn(before: View, after: View): void {
-    const torn = [...before].flatMap(([char, [place]]) =>
-      place?.isItalic && !after.has(char) ? [this.typedIn.get(char)] : [],
-    );
-    for (const char of this.italic) {
-      if (torn.includes(this.typedIn.get(char))) this.italic.delete(char);
+  /**
+   * Deleting italic text, or taking it to another block, takes the italics of whatever somebody else
+   * types in the middle of it. Joining a block to it moves the end of the italics.
+   */
+  private forgetTorn(before: View, after: View, name: OperationName): void {
+    for (const [char, [place]] of before) {
+      const isTorn = name === "join" || after.get(char)?.[0]?.block !== place?.block;
+      if (place?.isItalic && isTorn) this.torn.add(place.block);
     }
   }
 
@@ -114,11 +120,12 @@ export class Oracle {
       if (old && old !== image) this.loose.delete(char);
     }
     const after = readView(client.editor.state.doc);
+    this.order.forget((char) => before.has(char) && !after.has(char));
     this.order.accept(after);
     this.order.learn(after);
     this.order.forgive(after);
     this.learn(before, after);
-    this.forgetTorn(before, after);
+    this.forgetTorn(before, after, name);
     this.forgetMarks(after);
     return [...before].flatMap(([char, { length: seen }]) =>
       this.countDeleted(client.index, name, char, seen, after.get(char)?.length ?? 0) ? [char] : [],
@@ -192,13 +199,13 @@ export class Oracle {
   }
 
   /**
-   * A page link splits the text it is put into, and what is behind it is written again. So is what an
-   * undo restores. What somebody else types next to that meanwhile stays where the old text was. And
-   * two people may each put back their own text at the same place.
+   * Splitting a block, or putting a page link into it, writes what is behind that place again. So does
+   * an undo with what it restores. What somebody else types there meanwhile stays where the old text
+   * was. And two people may each put back their own text at the same place.
    */
   private scrambled(view: View): string[] {
     const wasRewritten = (char: string) =>
-      ["link", "undo", "redo"].some((name) => this.history.wasCopiedBy(char, name));
+      REWRITING.some((name) => this.history.wasCopiedBy(char, name));
     return this.order.scrambled(view).flatMap(([first, second]) => {
       const authors = [this.author.get(first), this.author.get(second)];
       const isShared = !authors.includes(-1) && authors[0] !== authors[1];
@@ -219,6 +226,7 @@ export class Oracle {
     }
     const unmarked = [...this.italic].filter((char) => {
       const place = onlyPlace(view, char);
+      if (this.torn.has(this.typedIn.get(char) ?? "")) return false;
       return place && !place.isItalic && !place.isCode && !excused.plain.includes(char);
     });
     return { lost, duplicated, unmarked, scrambled: this.scrambled(view) };

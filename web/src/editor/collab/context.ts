@@ -19,15 +19,23 @@ export const contextAt = (units: readonly string[], offset: number): Context => 
   offset,
 });
 
-const isInsideEmoji = (units: readonly string[], at: number): boolean =>
-  /^[\ud800-\udbff]$/.test(units[at - 1] ?? "") && /^[\udc00-\udfff]$/.test(units[at] ?? "");
+const isFirstHalf = (unit = ""): boolean => /^[\ud800-\udbff]$/.test(unit);
+const isSecondHalf = (unit = ""): boolean => /^[\udc00-\udfff]$/.test(unit);
 
-/** How many units on both sides of `at` are those of the context. */
+const isInsideEmoji = (units: readonly string[], at: number): boolean =>
+  isFirstHalf(units[at - 1]) && isSecondHalf(units[at]);
+
+/**
+ * How many units on both sides of `at` are those of the context. Half an emoji does not count: many
+ * share their first half.
+ */
 function agreement(units: readonly string[], { before, after }: Context, at: number): number {
   let left = 0;
   while (left < before.length && left < at && before.at(-1 - left) === units[at - 1 - left]) left++;
   let right = 0;
   while (right < after.length && after[right] === units[at + right]) right++;
+  if (left > 0 && isSecondHalf(before.at(-left))) left--;
+  if (isFirstHalf(after[right - 1])) right--;
   return left + right;
 }
 

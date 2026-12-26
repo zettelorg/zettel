@@ -49,10 +49,8 @@ export function misplacedCaret({ around, view }: CaretPlace, state: EditorState)
     [around.after[0], now.after],
   ] as const;
   // Of two copies the caret may have been in the one that is gone.
-  const known = sides.filter(
-    ([char]) => char !== undefined && present.has(char) && onlyPlace(view, char),
-  );
-  if (known.length === 0) return null;
-  const isNextTo = known.some(([char, side]) => side.find((other) => view.has(other)) === char);
+  const left = sides.filter(([char]) => char !== undefined && present.has(char));
+  if (!left.some(([char = ""]) => onlyPlace(view, char))) return null;
+  const isNextTo = left.some(([char, side]) => side.find((other) => view.has(other)) === char);
   return isNextTo ? null : `${around.before[0] ?? ""}|${around.after[0] ?? ""}`;
 }

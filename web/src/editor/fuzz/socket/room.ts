@@ -28,8 +28,6 @@ export interface Peer {
   unconfirmed: { number: number; needs: number }[];
   /** A difference that waits until everything in it is stored. */
   document: Document | null;
-  /** The last entry it got in a document, and not as its author sent it. */
-  logFrom: number;
 }
 
 const FIRST_SERVER_CLIENT = 900_000;
@@ -65,9 +63,12 @@ export class Room {
   private floor = 0;
   private epoch = 1;
   /** Page links that only the page of their author would put back, until it does. */
-  private links: { client: number; char: string; since: number }[] = [];
-  /** Client ids of pages that will never come back. */
-  private readonly retired = new Set<number>();
+  private links: { client: number; char: string }[] = [];
+  /**
+   * Client ids of pages that will never come back, or that got a document. That names all that is
+   * dead, their own text too, so they cannot tell what somebody deleted without having seen it.
+   */
+  private readonly uninformed = new Set<number>();
   /** Text that was put back here, without its marks. */
   private plain = "";
 
@@ -106,7 +107,6 @@ export class Room {
       taken: 0,
       unconfirmed: [],
       document: null,
-      logFrom: 0,
     };
     this.peers.add(peer);
     if (point && history === "known") {
@@ -179,7 +179,7 @@ export class Room {
 
   private handle(unseen: Unseen): void {
     for (const [char] of unseen.links.matchAll(TRACKED)) {
-      this.links.push({ client: unseen.client, char, since: this.log.length });
+      this.links.push({ client: unseen.client, char });
     }
     if (unseen.units.length === 0) return;
     const isOpen = [...this.peers].some(({ clientId }) => clientId === unseen.client);
@@ -189,13 +189,11 @@ export class Room {
 
   /** A page was closed for good. */
   retire(client: number): void {
-    this.retired.add(client);
+    this.uninformed.add(client);
   }
 
   get excused(): Excused {
-    const links = this.links.filter(
-      ({ client, since }) => this.retired.has(client) || since <= this.logFrom(client),
-    );
+    const links = this.links.filter(({ client }) => this.uninformed.has(client));
     return { links: links.map(({ char }) => char).join(""), plain: this.plain };
   }
 
@@ -213,17 +211,10 @@ export class Room {
     this.takeOver(() => true);
   }
 
-  /**
-   * Puts back what waits for pages that are not there, or that heard of the deletion only through a
-   * document: that does not tell what its author had seen.
-   */
+  /** Puts back what waits for pages that are not there, or cannot know of it. */
   helpTheAbsent(): void {
-    this.takeOver(({ client, since }) => since <= this.logFrom(client));
-  }
-
-  /** The last entry that the client did not get as its author sent it. */
-  private logFrom(client: number): number {
-    return [...this.peers].find(({ clientId }) => clientId === client)?.logFrom ?? Infinity;
+    const open = new Set([...this.peers].map(({ clientId }) => clientId));
+    this.takeOver(({ client }) => !open.has(client) || this.uninformed.has(client));
   }
 
   private putBack(texts: readonly Unseen[]): void {
@@ -238,7 +229,7 @@ export class Room {
     if (!document || document.point.seq > this.stored) return;
     peer.document = null;
     peer.heard = document.point.seq;
-    peer.logFrom = peer.heard;
+    this.uninformed.add(peer.clientId);
     peer.send({ ...document, point: this.pointAt(document.point.seq) });
     peer.send({ type: "ready" });
   }

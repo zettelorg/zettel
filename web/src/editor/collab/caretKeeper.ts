@@ -83,7 +83,7 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
     const { at, agreement } = placeIn(element, end.context);
     if (!isCopy && agreement === 0) return [];
     // A block with nothing else in it was split off.
-    const isKin = agreement === content.length || (isCopy && agreement > 0);
+    const isKin = agreement > 0 && (isCopy || agreement === content.length);
     return [{ pos: start + at, agreement, score: agreement + (isKin ? ENOUGH : 0) }];
   });
   const [best] = matches.toSorted((a, b) => b.score - a.score || b.agreement - a.agreement);

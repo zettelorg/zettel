@@ -24,7 +24,6 @@ interface Note {
 export interface Due {
   client: number;
   patience: number;
-  since: number;
 }
 
 const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
@@ -84,8 +83,8 @@ export class Notes {
   /** What the server has to put back itself, with the entry `at`. */
   takeOver(at: number, when: (note: Readonly<Due>) => boolean): Unseen[] {
     const due = this.notes.filter((note) => {
-      const { unseen, patience, since } = note;
-      return isOpen(note) && when({ client: unseen.client, patience, since });
+      const { unseen, patience } = note;
+      return isOpen(note) && when({ client: unseen.client, patience });
     });
     return due.map(({ unseen, waiting }) => {
       const units = waiting.filter(({ done }) => done === null);
