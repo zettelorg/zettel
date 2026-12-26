@@ -84,7 +84,7 @@ function align(body: Y.XmlFragment, page: Node): void {
  * it takes one block for another and writes the text of the one into the other, so what somebody
  * types meanwhile ends up in the wrong block.
  */
-export const BlockIdentity = aroundWrites("blockIdentity", (write, page, _transaction, body) => {
+export const BlockIdentity = aroundWrites("blockIdentity", (write, { page, body }) => {
   align(body, page);
   write();
 });

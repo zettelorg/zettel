@@ -232,21 +232,29 @@ fn others_are_said_beside_the_readers() {
 fn a_tag_is_named_with_who_sees_it() {
     let tag = || plain(TagName::try_from("Soup → Family".to_owned()).unwrap());
     let seen_by = people(4, 1);
-    let to_name = |of| Deed::Name { of, seen_by };
-    let to_delete = |pages, hidden| Deed::DeleteTag {
+    let to_delete = |seen, trashed, hidden| Deed::DeleteTag {
         tag: tag(),
-        pages,
-        hidden,
+        pages: Tagged {
+            seen,
+            trashed,
+            hidden,
+        },
     };
     let on = || at("Family", &["Recipes"]);
     // The arrow is ours alone.
     for (deed, says) in [
         (
-            to_name(Named::NewTag),
+            Deed::Name {
+                of: Named::NewTag,
+                seen_by,
+            },
             "New tag. The name is seen by 4 people, 1 of them a guest",
         ),
         (
-            to_name(Named::Tag(tag())),
+            Deed::RenameTag {
+                tag: tag(),
+                seen_by,
+            },
             "Rename a tag. The name is seen by 4 people, 1 of them a guest. Now: Soup Family",
         ),
         (
@@ -257,11 +265,16 @@ fn a_tag_is_named_with_who_sees_it() {
             "Change the color of a tag. It is seen by 4 people, 1 of them a guest: Soup Family",
         ),
         (
-            to_delete(3, Hidden::Nothing),
+            to_delete(3, 0, Hidden::Nothing),
             "For good: a tag, which goes off 3 of the pages that you can see: Soup Family",
         ),
         (
-            to_delete(0, Hidden::FromThePerson),
+            to_delete(3, 1, Hidden::Nothing),
+            "For good: a tag, which goes off 3 of the pages that you can see, 1 of them in the trash: \
+             Soup Family",
+        ),
+        (
+            to_delete(0, 0, Hidden::FromThePerson),
             "For good: a tag, which goes off 0 of the pages that you can see, and some that you cannot \
              see: Soup Family",
         ),

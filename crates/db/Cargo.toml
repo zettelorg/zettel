@@ -32,6 +32,7 @@ uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-doc = { workspace = true }
+zettel-text = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

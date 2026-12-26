@@ -8,7 +8,7 @@ import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { ana, aPage, aSpace, ben, positions } from "@/test/sharing";
-import { mockSockets } from "@/test/socket-mock";
+import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 export const W = "/api/workspaces/{workspace_id}";
 export const P = `${W}/pages/{page_id}`;
@@ -94,7 +94,7 @@ export function serve({
   /** Says something on every connection of the workspace. */
   const say = (event: object) => {
     act(() => {
-      for (const socket of sockets) {
+      for (const socket of workspaceSockets(sockets)) {
         socket.accept();
         socket.deliver(event);
       }
@@ -117,7 +117,7 @@ export type Served = ReturnType<typeof serve>;
 export async function open(path: string, served: Served) {
   const app = renderApp(path);
   await waitFor(() => {
-    if (served.sockets.length === 0) throw new Error("no socket yet");
+    if (workspaceSockets(served.sockets).length === 0) throw new Error("no socket yet");
   });
   served.say({ type: "ready" });
   return { ...app, user: userEvent.setup() };

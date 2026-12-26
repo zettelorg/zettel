@@ -70,6 +70,8 @@ pub(crate) async fn tenant_rows(
            FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
           WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
             AND a.attname = 'workspace_id'
+            -- What is left to delete, which has a test of its own.
+            AND c.relname <> 'dropped_blobs'
           ORDER BY c.relname",
     )
     .bind(workspace.0)

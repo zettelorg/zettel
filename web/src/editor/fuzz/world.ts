@@ -34,7 +34,8 @@ export interface Failure {
 export type MakeNetwork = (clients: readonly Client[], page: Uint8Array) => Network;
 
 const MAX_ROUNDS = 2000;
-const MAX_MILLISECONDS = 5000;
+/** A trace takes well under a second, but the machine can be busy with something else. */
+const MAX_MILLISECONDS = 30_000;
 
 /**
  * Two comments on the same text have no fixed order: each client lists them as its own copy of Yjs
@@ -70,7 +71,7 @@ export class World {
   constructor(makeNetwork: MakeNetwork, { mix, blocks, clientIds }: Trace) {
     this.keepsBlocks = mix === "arranging";
     const page = seedPage(blocks);
-    this.oracle.add(blocks.map((block) => block.text).join(""), -1);
+    this.oracle.begin(blocks.map((block) => block.text).join(""));
     this.clients = clientIds.map((clientId, index) => this.openClient(page, { index, clientId }));
     this.network = makeNetwork(this.clients, page);
     for (const client of this.clients) {

@@ -1,14 +1,17 @@
 //! Finding titles.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::lexicon::Slot;
 use super::marks::marks;
 use super::row::Row;
 use super::{Numbered, TitleHit, TitleIndex};
-use crate::constants::TITLES_FOUND;
-use crate::found::{Found, FoundBy, best_name};
+use crate::constants::{PAGES_ABOVE, TITLES_FOUND};
+use crate::found::{Found, FoundBy, Hit, best_name};
 use crate::score::Score;
 use crate::stage::Stage;
 use crate::steps::{Step, Steps};
-use crate::terms::{Alternative, Typing};
+use crate::terms::{Alternative, Terms, Typing};
 use crate::title::{Title, answers};
 
 impl TitleIndex {
@@ -73,7 +76,15 @@ impl TitleIndex {
     }
 
     fn best(&self, found: &Found<Numbered>) -> Vec<TitleHit> {
-        let hits = found.best(TITLES_FOUND, |_| true);
+        // For each step, the rows that have each of its required terms: made when two rows are equal.
+        let mut having: BTreeMap<usize, Vec<BTreeSet<Slot>>> = BTreeMap::new();
+        let above = |hit: &Hit<Numbered>, number: usize, step: &Step| {
+            let having = having
+                .entry(number)
+                .or_insert_with(|| self.rows_having(&step.terms));
+            self.above_have(hit.key.slot, having)
+        };
+        let hits = found.best_by(TITLES_FOUND, |_| true, above);
         let hits = hits.filter_map(|(hit, step)| {
             let (_, named) = self
                 .row(hit.key.slot)?
@@ -90,5 +101,38 @@ impl TitleIndex {
             })
         });
         hits.collect()
+    }
+
+    /// For each required term, the rows that are called something with it.
+    fn rows_having(&self, terms: &Terms) -> Vec<BTreeSet<Slot>> {
+        let rows = terms.required().map(|term| {
+            let mut rows = BTreeSet::new();
+            for Alternative { form, .. } in &term.alternatives {
+                self.rows_with(form, |slot| {
+                    rows.insert(slot);
+                });
+            }
+            rows
+        });
+        rows.collect()
+    }
+
+    /// How many of the terms the pages above a row have between them. "Meeting notes" below
+    /// "Website" has one more of "website meeting" than "Meeting notes" below "Kitchen".
+    fn above_have(&self, slot: Slot, having: &[BTreeSet<Slot>]) -> u32 {
+        let mut found: BTreeSet<usize> = BTreeSet::new();
+        let mut above = self.row(slot).and_then(|row| row.above);
+        for _ in 0..PAGES_ABOVE {
+            let Some(slot) = above.and_then(|number| self.slots.get(&number)) else {
+                break;
+            };
+            let has = having
+                .iter()
+                .enumerate()
+                .filter(|(_, rows)| rows.contains(slot));
+            found.extend(has.map(|(term, _)| term));
+            above = self.row(*slot).and_then(|row| row.above);
+        }
+        u32::try_from(found.len()).unwrap_or(u32::MAX)
     }
 }

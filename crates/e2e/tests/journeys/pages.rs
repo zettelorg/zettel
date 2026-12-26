@@ -4,70 +4,25 @@ use anyhow::Result;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewSpace, Page,
     PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep, RestrictPage, SetGrant,
-    Space, TrashPart, UpdateWorkspace, WorkspaceEvent, WorkspaceSummary,
+    Space, TrashPart, WorkspaceEvent,
 };
 use zettel_e2e::{CallError, Member, Stage, refused, typed};
-use zettel_test_support::socket::{Client, Heard};
+
+use crate::family::{Family, changed};
 
 use WorkspaceEvent::{AccessChanged, SpacesChanged};
 
-/// One of the three, with the page open.
-struct Reader {
-    name: &'static str,
-    member: Member,
-    socket: Client,
-}
-
-impl Reader {
-    async fn new(name: &'static str, member: Member) -> Result<Self> {
-        let socket = member.listen().await?;
-        Ok(Self {
-            name,
-            member,
-            socket,
-        })
-    }
-
-    /// Everything they heard before the workspace got another name.
-    async fn heard(&mut self) -> Result<Vec<WorkspaceEvent>> {
-        let mut all = Vec::new();
-        loop {
-            match self.socket.next().await? {
-                Heard::Event(WorkspaceEvent::WorkspaceChanged) => return Ok(all),
-                Heard::Event(event) => all.push(event),
-                ended @ (Heard::Closed(_) | Heard::Lost) => anyhow::bail!("{ended:?}"),
-            }
-        }
-    }
-}
-
-/// The owner, a member and a guest of a workspace.
-struct Family {
-    readers: [Reader; 3],
-}
-
 impl Family {
-    fn owner(&self) -> &Member {
-        &self.readers[0].member
-    }
-
     /// What each of the three has heard of since the last time, and the titles of the pages that each can
     /// see now, those that were there before all this left out.
-    ///
-    /// Nobody can tell from silence that nothing will come. So the owner gives the workspace another name,
-    /// which everybody is told, and whatever was said before is all there is. Call it after every single
-    /// change: two that come close together may be told as one.
     async fn expect(
         &mut self,
         what: &str,
         heard: [&[WorkspaceEvent]; 3],
         titles: [&[&str]; 3],
     ) -> Result<()> {
-        let name = UpdateWorkspace { name: typed(what)? };
-        let rename = self.owner().call("rename_workspace", &[]).body(&name);
-        rename.get::<WorkspaceSummary>().await?;
-        for ((reader, heard), titles) in self.readers.iter_mut().zip(heard).zip(titles) {
-            assert_eq!(reader.heard().await?, heard, "{what}: {}", reader.name);
+        self.have_heard(what, heard).await?;
+        for (reader, titles) in self.readers.iter().zip(titles) {
             assert_eq!(new_titles(&reader.member).await?, titles, "{what}");
         }
         Ok(())
@@ -79,12 +34,6 @@ async fn new_titles(member: &Member) -> Result<Vec<String>, CallError> {
     let mut titles = member.titles().await?;
     titles.retain(|title| title.starts_with("Z "));
     Ok(titles)
-}
-
-fn changed(pages: &[PageId]) -> WorkspaceEvent {
-    let mut page_ids = pages.to_vec();
-    page_ids.sort_by_key(|page| page.0);
-    WorkspaceEvent::PagesChanged { page_ids }
 }
 
 fn removed(pages: &[PageId]) -> WorkspaceEvent {
@@ -108,13 +57,7 @@ async fn rename(member: &Member, page: PageId, title: &str) -> Result<(), CallEr
 async fn three_people_hear_of_exactly_what_they_can_see() -> Result<()> {
     let stage = Stage::new().await?;
     let a = &stage.world.a;
-    let mut family = Family {
-        readers: [
-            Reader::new("owner", stage.member(&a.owner)?).await?,
-            Reader::new("member", stage.member(&a.member)?).await?,
-            Reader::new("guest", stage.member(&a.guest)?).await?,
-        ],
-    };
+    let mut family = Family::of(&stage).await?;
     let owner = stage.member(&a.owner)?;
     let member = stage.member(&a.member)?;
     let guest = stage.member(&a.guest)?;

@@ -3,7 +3,7 @@ import type * as Y from "yjs";
 import { errorMessage } from "@/api/errors";
 
 import { nowKnown } from "./known";
-import { type PageRecord, recordOf, settle, type Upload } from "./record";
+import { holderOf, type PageRecord, recordOf, settle, type Upload } from "./record";
 import type { FileStore } from "./store";
 
 type Running = Extract<Upload, { is: "uploading" }>;
@@ -55,7 +55,8 @@ export function upload(doc: Y.Doc, files: FileStore, block: string, file: File):
     (stored) => {
       nowKnown(record.known, [stored]);
       record.placed.set(block, stored);
-      settle(doc);
+      const now = holderOf(record);
+      if (now) settle(now);
       end(record, block, first, null);
     },
     (error: unknown) => {

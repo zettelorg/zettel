@@ -7,11 +7,6 @@ const PATIENCE = 40;
 /** One unit of the text, and the entry of the log with which it was dealt with. */
 interface Waiting extends Typed {
   done: number | null;
-  /**
-   * The page has put it back, but somebody has deleted a character from the middle of that range
-   * meanwhile. So the range is not found in one piece, and the text will be there twice.
-   */
-  isTorn: boolean;
 }
 
 interface Note {
@@ -28,30 +23,49 @@ export interface Due {
   client: number;
   patience: number;
   units: readonly Typed[];
-  isTorn: boolean;
 }
 
 const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
 
+/** The characters of a text in what was added, and how many others are in between. */
+interface Found {
+  run: Typed[];
+  passed: number;
+}
+
 /**
  * Where the wanted characters stand next to each other in `added`. In between there may only be some
- * that are `taken`, for something else that was put back with them.
+ * that are `taken`, for something else that was put back with them, and `most` others.
  */
 function findRun(
   added: readonly Typed[],
   wanted: readonly Typed[],
   taken: ReadonlySet<Typed>,
-): Typed[] | null {
+  most: number,
+): Found | null {
+  let best: Found | null = null;
   for (const start of added.keys()) {
-    const run: Typed[] = [];
-    for (const one of added.slice(start)) {
-      if (taken.has(one)) continue;
-      if (one.unit !== wanted[run.length]?.unit) break;
-      run.push(one);
-      if (run.length === wanted.length) return run;
-    }
+    if (added[start]?.unit !== wanted[0]?.unit) continue;
+    const found = follow(added.slice(start), wanted, taken, best ? best.passed - 1 : most);
+    if (found) best = found;
   }
-  return null;
+  return best;
+}
+
+function follow(
+  added: readonly Typed[],
+  wanted: readonly Typed[],
+  taken: ReadonlySet<Typed>,
+  most: number,
+): Found | null {
+  const found: Found = { run: [], passed: 0 };
+  for (const one of added) {
+    if (found.run.length === wanted.length || found.passed > most) break;
+    if (taken.has(one)) continue;
+    if (one.unit === wanted[found.run.length]?.unit) found.run.push(one);
+    else found.passed += 1;
+  }
+  return found.run.length === wanted.length && found.passed <= most ? found : null;
 }
 
 /** Text the server left to the page of its author, which puts it back in a better way. */
@@ -59,41 +73,43 @@ export class Notes {
   private notes: Note[] = [];
 
   add(unseen: Unseen, since: number): void {
-    const waiting = unseen.units.map((unit) => ({ ...unit, done: null, isTorn: false }));
+    const waiting = unseen.units.map((unit) => ({ ...unit, done: null }));
     this.notes.push({ unseen, waiting, patience: PATIENCE, since });
   }
 
   /**
    * The page says that it put back what it typed at these clocks, with the entry `at`, which `added`
    * something. Each range is decided for itself: its characters leave the notes of this client if they
-   * are there under later clocks, next to each other or with only others of the claim in between. What
-   * was added once counts once.
+   * are there under later clocks, next to each other or with only others of the claim in between, and as
+   * many more as were named without a note of them. What was added once counts once.
    */
   settle(client: number, clocks: readonly ClockRange[], added: readonly Typed[], at: number): void {
-    const own = this.notes
+    const open = this.notes
       .filter(({ unseen }) => unseen.client === client)
       .flatMap(({ waiting }) => waiting)
+      .filter(({ done }) => done === null)
       .toSorted((a, b) => a.clock - b.clock);
-    let ranges = clocks.map(([start, length]) => {
-      const named = own.filter(({ clock }) => clock >= start && clock < start + length);
-      const wanted = named.filter(({ done }) => done === null);
-      const later = added.filter(({ clock }) => clock >= start + length);
-      return { wanted, later, isTorn: wanted.length < named.length };
-    });
+    let ranges = clocks.map(([start, length]) => ({
+      wanted: open.filter(({ clock }) => clock >= start && clock < start + length),
+      later: added.filter(({ clock }) => clock >= start + length),
+    }));
+    const named = clocks.reduce((sum, [, length]) => sum + length, 0);
+    let unknown = named - ranges.reduce((sum, { wanted }) => sum + wanted.length, 0);
     const taken = new Set<Typed>();
-    const isFound = ({ wanted, later }: (typeof ranges)[number]) => {
-      const run = findRun(later, wanted, taken);
-      run?.forEach((one) => taken.add(one));
-      if (run) for (const one of wanted) one.done = at;
-      return run !== null;
+    const isFound = ({ wanted, later }: (typeof ranges)[number], most: number) => {
+      const found = findRun(later, wanted, taken, most);
+      if (!found) return false;
+      unknown -= found.passed;
+      for (const one of found.run) taken.add(one);
+      for (const one of wanted) one.done = at;
+      return true;
     };
     // One that is found can be what stands between the characters of another one.
-    for (let count = -1; count !== ranges.length;) {
-      count = ranges.length;
-      ranges = ranges.filter((range) => !isFound(range));
-    }
-    for (const one of ranges.flatMap(({ wanted, isTorn }) => (isTorn ? wanted : []))) {
-      one.isTorn = true;
+    for (const isStrict of [true, false]) {
+      for (let count = -1; count !== ranges.length;) {
+        count = ranges.length;
+        ranges = ranges.filter((range) => !isFound(range, isStrict ? 0 : unknown));
+      }
     }
   }
 
@@ -119,7 +135,6 @@ export class Notes {
           client: unseen.client,
           patience,
           units: waiting.filter(({ done }) => done === null),
-          isTorn: waiting.every(({ done, isTorn }) => done !== null || isTorn),
         })
       );
     });

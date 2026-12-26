@@ -12,7 +12,7 @@ const wasRewritten = (item: Y.Item, { beforeState }: Y.Transaction): boolean =>
  * again behind. Whoever deletes the old link meanwhile then deletes the new one, which they never
  * saw. No command changes an inline node, so where one has changed a new one takes its place.
  */
-export const InlineIdentity = aroundWrites("inlineIdentity", (write, _page, transaction) => {
+export const InlineIdentity = aroundWrites("inlineIdentity", (write, { transaction }) => {
   write();
   for (const { _item: item } of [...transaction.changed.keys()]) {
     const node = item && inlineNodeIn(item);

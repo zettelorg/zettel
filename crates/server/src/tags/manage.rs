@@ -3,14 +3,21 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{NewTag, Tag, TagEdit, TagId, WorkspaceId};
+use serde::Deserialize;
+use zettel_api::{NewTag, SearchText, Tag, TagEdit, TagId, WorkspaceId};
 
 use super::TagPath;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, FullMember, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::{Body, PathParams, Query};
 use crate::{ApiError, AppState};
+
+/// `?name=`, a part of the name of what is looked for.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Named {
+    name: Option<SearchText>,
+}
 
 /// Lists the tags of the workspace, by name.
 ///
@@ -26,6 +33,7 @@ use crate::{ApiError, AppState};
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
+        ("name" = Option<SearchText>, Query, description = "Only the tags that have this in their name, whatever its case and accents"),
     ),
     responses(
         (status = 200, description = "The tags", body = [Tag]),
@@ -35,14 +43,19 @@ use crate::{ApiError, AppState};
 pub(crate) async fn list_tags(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(Named { name }): Query<Named>,
 ) -> Result<Json<Vec<Tag>>, AppError> {
-    Ok(Json(state.db().tags(&scope).await?))
+    let db = state.db();
+    Ok(Json(match name {
+        None => db.tags(&scope).await?,
+        Some(part) => db.tags_named(&scope, &part).await?,
+    }))
 }
 
 /// Makes a tag that is on no page yet.
 ///
 /// Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever
-/// its case (`field` is `name`).
+/// its case (`field` is `name`), or the workspace has 5,000 tags, which is the most.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/tags",

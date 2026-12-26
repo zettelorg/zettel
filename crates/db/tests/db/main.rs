@@ -2,6 +2,7 @@
 //! the migrated template, and ends with `db.close().await`.
 
 mod access;
+mod approver;
 mod body;
 mod cleanup;
 mod connect;
@@ -11,6 +12,7 @@ mod identity;
 mod imports;
 mod personal;
 mod principal;
+mod spelling;
 mod sso;
 mod stored;
 mod support;

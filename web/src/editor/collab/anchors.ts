@@ -1,5 +1,7 @@
 import * as Y from "yjs";
 
+import { addedItems } from "./changes";
+
 /** Items of one list, by where they are in it. Dead ones count too. */
 function placesIn(item: Y.Item): Map<Y.Item | Y.GC, number> {
   let first = item;
@@ -15,16 +17,6 @@ function neighbour(item: Y.Item, side: "left" | "right"): Y.Item | null {
   let next = item[side];
   while (next && isLater(next)) next = next[side];
   return next;
-}
-
-/** What this client added to lists of others or its own, attributes left out. */
-function addedItems({ doc, beforeState }: Y.Transaction): Y.Item[] {
-  const structs = doc.store.clients.get(doc.clientID) ?? [];
-  const from = beforeState.get(doc.clientID) ?? 0;
-  const first = structs.findLastIndex(({ id }) => id.clock < from) + 1;
-  return structs
-    .slice(first)
-    .flatMap((one) => (one instanceof Y.Item && one.parentSub === null ? [one] : []));
 }
 
 /**
@@ -45,7 +37,8 @@ export function straightenAnchors(transaction: Y.Transaction): number {
     return places;
   };
   const crossed = addedItems(transaction).filter((item) => {
-    if (!item.rightOrigin) return false;
+    // Attributes are in no list.
+    if (!item.rightOrigin || item.parentSub !== null) return false;
     const places = placesAround(item);
     return (places.get(Y.getItem(store, item.rightOrigin)) ?? -1) <= (places.get(item) ?? 0);
   });

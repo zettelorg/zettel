@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{AccessLevel, PageId, PageList, TagId, WorkspaceId};
+use zettel_api::{AccessLevel, PageId, PageList, Tag, TagId, WorkspaceId};
 
 use super::TagPath;
 use crate::app_error::AppError;
@@ -54,7 +54,7 @@ pub(crate) async fn list_tagged_pages(
     Ok(Json(state.db().tagged_pages(&scope, tag_id, after).await?))
 }
 
-/// Lists the ids of the tags on a page, by the names of the tags.
+/// Lists the tags on a page, by name.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags",
@@ -70,7 +70,7 @@ pub(crate) async fn list_tagged_pages(
         ("page_id" = PageId, Path),
     ),
     responses(
-        (status = 200, description = "The tags of the page", body = [TagId]),
+        (status = 200, description = "The tags of the page", body = [Tag]),
         Refusals,
     )
 )]
@@ -78,14 +78,15 @@ pub(crate) async fn list_tags_on_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-) -> Result<Json<Vec<TagId>>, AppError> {
+) -> Result<Json<Vec<Tag>>, AppError> {
     let access = state.db().page_access(&scope, page_id, AccessLevel::View);
     Ok(Json(state.db().tags_on_page(&access.await?).await?))
 }
 
 /// Puts a tag on a page.
 ///
-/// A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+/// A page that has it already stays as it is. `page_trashed`: the page is in the trash. `conflict`: it has
+/// 100 tags, which is the most.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
@@ -119,7 +120,7 @@ pub(crate) async fn tag_page(
 
 /// Takes a tag off a page.
 ///
-/// A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+/// A page that does not have it stays as it is, also if there is no such tag at all. `page_trashed`: the page is in the trash.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",

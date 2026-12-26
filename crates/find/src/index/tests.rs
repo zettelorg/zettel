@@ -3,12 +3,13 @@ use proptest::prelude::*;
 use super::*;
 use crate::constants::TITLES_FOUND;
 
-fn row(number: u32, title: &str) -> TitleRow {
+pub(super) fn row(number: u32, title: &str) -> TitleRow {
     TitleRow {
         number,
         title: title.to_owned(),
         names: Vec::new(),
         age: Days::new(1_000.0),
+        above: None,
     }
 }
 
@@ -19,7 +20,7 @@ fn index(titles: &[&str]) -> TitleIndex {
     index
 }
 
-fn found(index: &TitleIndex, text: &str) -> Vec<u32> {
+pub(super) fn found(index: &TitleIndex, text: &str) -> Vec<u32> {
     index.search(text).iter().map(|hit| hit.number).collect()
 }
 
@@ -135,6 +136,7 @@ fn recent_and_marked_pages_come_first() {
     index.patch(
         [TitleRow {
             age: Days::new(0.0),
+            above: None,
             ..row(3, "Weekly notes")
         }],
         [],
@@ -240,6 +242,7 @@ fn an_unfinished_compound_is_not_complete() {
     ];
     let newer = (3..).zip(newer).map(|(number, title)| TitleRow {
         age: Days::new(0.0),
+        above: None,
         ..row(number, title)
     });
     index.patch(newer, []);
@@ -436,6 +439,7 @@ fn a_whole_title_comes_first_whatever_else_speaks_for_another() {
     index.patch(
         [TitleRow {
             age: Days::new(0.0),
+            above: None,
             ..row(1, "Plan for today")
         }],
         [],

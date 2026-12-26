@@ -106,8 +106,46 @@ impl<K: Copy + Ord> Found<K> {
         most: usize,
         is_wanted: impl Fn(&Hit<K>) -> bool,
     ) -> impl Iterator<Item = (Hit<K>, &Step)> {
-        let hits = self.hits.iter().copied().filter(|hit| is_wanted(hit));
-        let hits = best(hits.collect(), most, |hit| (Reverse(hit.score), hit.key));
-        hits.filter_map(|hit| Some((hit, self.steps.get(hit.step)?)))
+        self.best_by(most, is_wanted, |_, _, _| 0)
     }
+
+    /// The same, where `above` decides between pages with one score, and only between those. It is
+    /// asked, with the number of the step that found the page and the step, how much the pages above it
+    /// have of what was typed, and the page with more comes first. It is asked about nothing when no
+    /// two of the best are equal.
+    pub fn best_by(
+        &self,
+        most: usize,
+        is_wanted: impl Fn(&Hit<K>) -> bool,
+        mut above: impl FnMut(&Hit<K>, usize, &Step) -> u32,
+    ) -> impl Iterator<Item = (Hit<K>, &Step)> {
+        let hits = self.hits.iter().copied().filter(|hit| is_wanted(hit));
+        let hits: Vec<Hit<K>> = hits.collect();
+        let place = |hit: &Hit<K>| (Reverse(hit.score), hit.key);
+        let first: Vec<Hit<K>> = best(hits.clone(), most, place).collect();
+        let chosen = match first.last().map(|hit| hit.score) {
+            Some(last) if has_equals(&first, &hits, last) => {
+                // Everything that is not worse than the last of the best could take its place.
+                let level = hits.into_iter().filter(|hit| hit.score >= last);
+                let weighed = level.map(|hit| {
+                    let step = self.steps.get(hit.step);
+                    (hit, step.map_or(0, |step| above(&hit, hit.step, step)))
+                });
+                let key = |(hit, has): &(Hit<K>, u32)| (Reverse(hit.score), Reverse(*has), hit.key);
+                let chosen = best(weighed.collect(), most, key);
+                chosen.map(|(hit, _)| hit).collect()
+            }
+            Some(_) | None => first,
+        };
+        let step = |hit: Hit<K>| Some((hit, self.steps.get(hit.step)?));
+        chosen.into_iter().filter_map(step)
+    }
+}
+
+/// Whether two of the best have the same score, or one of them has the score of a page that was left
+/// out: only then is there anything to decide.
+fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Score) -> bool {
+    let mut among = first.iter().zip(first.iter().skip(1));
+    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.score == last).count();
+    among.any(|(one, next)| one.score == next.score) || scored(all) > scored(first)
 }

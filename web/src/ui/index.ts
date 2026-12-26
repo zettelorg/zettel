@@ -90,6 +90,7 @@ export {
   type ThemePreference,
 } from "./theme";
 export { dismissToast, showToast, Toaster, type ToastOptions, type ToastTone } from "./Toast";
-export { Tooltip, TooltipProvider, type TooltipProps } from "./Tooltip";
+export { Tooltip, type TooltipProps } from "./Tooltip";
+export { TooltipProvider } from "./TooltipProvider";
 export { UiProvider } from "./UiProvider";
 export { VisuallyHidden } from "./VisuallyHidden";

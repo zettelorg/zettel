@@ -82,6 +82,44 @@ async fn a_guest_and_a_program_do_not_learn_that_others_share_something() -> Res
     rig.test_db.close().await
 }
 
+/// A guest knows the tags of what they can read, so these come and go with the access.
+#[tokio::test]
+async fn a_tag_is_news_to_a_guest_who_can_read_a_page_with_it_in_the_end() -> Result<()> {
+    let rig = Rig::new().await?;
+    let db = Db::from_pool(rig.test_db.pool().clone());
+    let (a, pages) = (&rig.world.a, &rig.pages);
+    let listener = listener(&db, &a.guest, a.id).await?;
+    let one = access(&db, &listener).await?;
+    let user = Grantee::User {
+        user_id: a.guest.id,
+    };
+    let (kept, other) = (pages.extended_list, pages.closed.list);
+    Tree::new(&rig.test_db, a)
+        .grant(other, user, AccessLevel::View)
+        .await?;
+    let two = access(&db, &listener).await?;
+    let (access_changed, tags) = (WorkspaceEvent::AccessChanged, WorkspaceEvent::TagsChanged);
+    for (before, after, list, is_told) in [
+        (&one, &two, other, true),
+        (&two, &one, other, false),
+        (&two, &one, kept, true),
+        (&one, &two, pages.team.list, false),
+    ] {
+        let of_the_tag = || vec![WorkspaceSignal::TagsChanged(vec![list])];
+        let of_access = || vec![WorkspaceSignal::AccessChanged(Readers::Everyone)];
+        for commits in [
+            vec![of_the_tag(), of_access()],
+            vec![of_access(), of_the_tag()],
+        ] {
+            let told = tell(before, Some(after), &rig.heard(commits));
+            let expected = is_told.then(|| tags.clone());
+            let expected = [access_changed.clone()].into_iter().chain(expected);
+            assert_eq!(told, expected.collect::<Vec<_>>(), "{list:?}");
+        }
+    }
+    rig.test_db.close().await
+}
+
 /// Nobody can tell whether a change that is announced during a load is in what was loaded.
 #[tokio::test]
 async fn access_has_to_be_loaded_again_when_it_changes_meanwhile() -> Result<()> {

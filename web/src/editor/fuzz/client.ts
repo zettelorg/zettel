@@ -65,6 +65,8 @@ export class Client {
       onContentError: ({ error }) => this.contentErrors.push(error.message),
       extensions: [...extensions.filter(({ name }) => !left.has(name)), LoopLimit],
     });
+    // However slow the machine is: `stopCapturing` says when an entry ends.
+    undoManagerOf({ editor }).captureTimeout = Infinity;
     return { doc, editor, guard, gate };
   }
 
@@ -153,9 +155,15 @@ export function type(client: Client, line: number, offset: number, text: string)
   client.editor.view.dispatch(client.editor.state.tr.insertText(text));
 }
 
+export function undoManagerOf({ editor }: Pick<Client, "editor">): Y.UndoManager {
+  const manager: unknown = yUndoPluginKey.getState(editor.state)?.undoManager;
+  if (!(manager instanceof Y.UndoManager)) throw new Error("There is no undo manager");
+  return manager;
+}
+
 /** What comes next is undone on its own. */
-export function stopCapturing({ editor }: Client): void {
-  yUndoPluginKey.getState(editor.state)?.undoManager.stopCapturing();
+export function stopCapturing(client: Client): void {
+  undoManagerOf(client).stopCapturing();
 }
 
 /** The position, or the one before when it is in the middle of an emoji. No caret can be there. */

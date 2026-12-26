@@ -93,6 +93,7 @@ mod excerpt;
 mod fold;
 mod lexeme;
 mod matcher;
+mod name;
 mod query;
 mod runs;
 mod snippet;
@@ -110,6 +111,7 @@ mod property_tests;
 mod testing;
 
 pub use block::{Block, BlockKind};
+pub use name::FoldedName;
 pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query};
 pub use runs::is_unspaced;
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};

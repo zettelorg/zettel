@@ -137,7 +137,7 @@ impl Listener {
                 | WorkspaceSignal::Pages(_)
                 | WorkspaceSignal::BodyProjected(_)
                 | WorkspaceSignal::FavoritesChanged(_)
-                | WorkspaceSignal::TagsChanged => {}
+                | WorkspaceSignal::TagsChanged(_) => {}
             }
         }
         backlog.access_changes += usize::from(changes_access);
@@ -187,7 +187,12 @@ pub(super) fn tell(
             WorkspaceSignal::FavoritesChanged(user) => {
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
-            WorkspaceSignal::TagsChanged => others.tags |= !is_confined,
+            WorkspaceSignal::TagsChanged(lists) => {
+                let is_guest = after.scope.require(WorkspaceRole::Member).is_err();
+                // Whoever has lost a page with it since is told that access changed, and fetches the tags too.
+                others.tags |=
+                    (!is_guest && !is_confined) || lists.iter().any(|list| after.reads(*list));
+            }
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
             // Not for browsers: they hear of the page itself.

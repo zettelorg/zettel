@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{BlockColor, PageId, TagId, WorkspaceId};
 
-use super::pages::PageWorld;
+use super::pages::{PageWorld, position};
 use super::world::Fixture;
 use crate::TestDb;
 
@@ -56,13 +56,19 @@ impl<'a> Tags<'a> {
         color: BlockColor,
         pages: &[PageId],
     ) -> anyhow::Result<TagId> {
+        let others: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM property_options WHERE workspace_id = $1 AND property_id = $2",
+        )
+        .bind(self.workspace.0)
+        .bind(self.property)
+        .fetch_one(self.pool)
+        .await?;
         let id = TagId::generate();
         let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
         sqlx::query(
             "WITH tag AS (
                INSERT INTO property_options (workspace_id, property_id, id, name, color, position)
-               SELECT $1, $2, $3, $4, $5, 'a' || (100000 + count(*)) FROM property_options
-                WHERE workspace_id = $1 AND property_id = $2
+               VALUES ($1, $2, $3, $4, $5, $7)
              ) INSERT INTO property_values (workspace_id, page_id, property_id, slot, option_id)
                SELECT $1, page, $2, $3, $3 FROM unnest($6::uuid[]) AS page",
         )
@@ -72,6 +78,7 @@ impl<'a> Tags<'a> {
         .bind(name)
         .bind(color.as_str())
         .bind(pages)
+        .bind(position(others.try_into()?))
         .execute(self.pool)
         .await?;
         Ok(id)

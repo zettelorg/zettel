@@ -8,14 +8,7 @@ import { readStored, writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
 import { aPerson, signedIn } from "@/test/people";
 
-import {
-  claimBrowser,
-  comparePerson,
-  diskOwner,
-  eraseLocalData,
-  eraseMemory,
-  eraseSavedData,
-} from "./erase";
+import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { queryClient } from "./query-client";
 
 vi.mock("idb-keyval", () => ({ clear: vi.fn(() => Promise.resolve()) }));
@@ -148,13 +141,5 @@ describe("claimBrowser", () => {
     await expect(claimBrowser(bob)).rejects.toThrow("disk");
     await claimBrowser(bob);
     expect(clear).toHaveBeenCalledTimes(2);
-  });
-
-  it("still knows the person after a sign-out that did not reach the server", async () => {
-    await eraseSavedData();
-    expect(readStored("last-workspace")).toBeNull();
-    vi.mocked(clear).mockClear();
-    await claimBrowser(bob);
-    expect(clear).toHaveBeenCalledOnce();
   });
 });

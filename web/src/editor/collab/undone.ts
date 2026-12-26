@@ -1,102 +1,112 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 
-import { blocksOf, elementIn, rescuedBy } from "./blocks";
+import { blocksOf, elementIn } from "./blocks";
+import { addedItems, contentOf, deletedItems, type Struct, wasThereBefore } from "./changes";
 import { addsNothing } from "./copies";
-import { holdsInlineContent, units } from "./inlineContent";
-import { everythingIn, nodeUnit, lastAttributes, sizeOfAll } from "./inlinePieces";
-import { contentIn, type Edit, type Lineage, nameOf, ofRoot } from "./lineage";
+import type { Parts } from "./edits";
+import { itemsOf, nameOf, sizeOfAll } from "./inlinePieces";
+import { type Lineage, ofRoot } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
 import { type Span, SpanSet, spansOf } from "./spans";
 
-/** What an undo or a redo did, to an edit made here. */
+/** What an undo or a redo did. */
 export interface Step {
-  type: "undo" | "redo";
-  edit: Edit;
-  /** What it was to restore. */
-  deletions: DeleteSet;
+  /** What it may take away. */
+  meant: Parts;
   transaction: Y.Transaction;
 }
 
-/** What a step took away and must not have. */
-export interface Taken {
+/** What a step took away and must not have, and what nobody had expected back. */
+export interface Outcome {
   /** Dead blocks of which no copy is left. */
   blocks: Y.XmlElement[];
   runs: LostRun[];
+  /**
+   * What the step was to bring back, and has not: Yjs restores it into the last copy that it knows of
+   * the block, and somebody has written another one since.
+   */
+  unborn: LostRun[];
+  /**
+   * What somebody had deleted, and the step brought back all the same: Yjs restores a line as the edit
+   * found it. The next step may take that away again.
+   */
+  revived: Parts;
 }
 
-/** An undo takes back what was typed, and a redo discards again what was discarded. */
-const meantBy = ({ type, edit }: Step) =>
-  type === "undo"
-    ? { text: edit.typed, blocks: edit.created }
-    : { text: edit.discarded, blocks: edit.removed };
+/** What parts of the page were first typed as. */
+const rootsOf = (lineage: Lineage, spans: readonly Span[]): Span[] =>
+  spans.flatMap((span) => Array.from(lineage.rootsOf(span), ({ root }) => root));
 
-/**
- * The text and inline nodes that are gone with this step from everywhere, although the edit had only
- * written them again, or somebody else had typed them.
- */
-function lastCopies(step: Step, lineage: Lineage): Span[] {
-  const { transaction } = step;
-  const allowed = new SpanSet(
-    meantBy(step).text.flatMap((span) => Array.from(lineage.rootsOf(span), ({ root }) => root)),
-  );
-  // Two copies can go at once. One comes back.
-  const settled = new SpanSet([]);
-  return contentIn(transaction, transaction.deleteSet).flatMap((span) =>
+/** What the step brought back that was on the page neither as itself nor as a copy. */
+function revivedBy({ transaction }: Step, body: Y.XmlFragment, lineage: Lineage): Parts {
+  const restored = addedItems(transaction);
+  const wasThere = (item: Struct) => wasThereBefore(transaction, item);
+  const text = rootsOf(lineage, contentOf(restored)).flatMap((root) => [
+    ...lineage.aliveOf(root, wasThere).without(root),
+  ]);
+  const namesOf = (items: readonly Y.Item[]) =>
+    items.flatMap((item) => {
+      const block = item.parent === body ? elementIn(item) : null;
+      return block ? [nameOf(block) ?? ""] : [];
+    });
+  const present = new Set(namesOf([...itemsOf(body)].filter(wasThere)));
+  const blocks = namesOf(restored).filter((name) => !present.has(name));
+  return { text, blocks: new Set(blocks) };
+}
+
+/** The parts of the text and the inline nodes among the items that are not on the page, nor `allowed`. */
+function missingOf(items: readonly Y.Item[], lineage: Lineage, allowed: SpanSet): Span[] {
+  return contentOf(items).flatMap((span) =>
     [...lineage.rootsOf(span)].flatMap((copy) =>
       [...allowed.without(copy.root)]
-        .flatMap((root) => [...settled.without(root)])
-        .flatMap((root) => {
-          settled.add(root);
-          return [...lineage.aliveOf(root).without(root)];
-        })
+        .flatMap((root) => [...lineage.aliveOf(root).without(root)])
         .map((root) => ofRoot(copy, root)),
     ),
   );
 }
 
-/** Whether the item was there before the step. */
-export const wasAliveBefore = ({ transaction }: Pick<Step, "transaction">, item: Y.Item): boolean =>
-  !item.deleted || Y.isDeleted(transaction.deleteSet, item.id);
-
-/** Dead blocks that nobody has a copy of, and that the edit had neither made nor removed. */
-function lastBlocks(step: Step, body: Y.XmlFragment, runs: readonly LostRun[]): Y.XmlElement[] {
-  const { transaction } = step;
-  const meant = meantBy(step).blocks;
-  const present = new Map<string | null, Y.XmlElement[]>();
-  const note = (id: string | null, block: Y.XmlElement) =>
-    present.set(id, [...(present.get(id) ?? []), block]);
-  for (const block of blocksOf(body)) note(nameOf(block), block);
-  const lost: Y.XmlElement[] = [];
-  Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
-    const block = struct instanceof Y.Item && struct.parent === body ? elementIn(struct) : null;
-    const id = block && nameOf(block);
-    if (!block || id === null || meant.has(id)) return;
-    // The text is looked at on its own. The words of an image are attributes of the block.
-    const isThere = (one: Y.XmlElement) => holdsInlineContent(block) || addsNothing(block, one);
-    if (present.get(id)?.some(isThere)) return;
-    // One that was made for lost text goes with the text.
-    if (rescuedBy(id) && !runs.some(({ container }) => container === block)) return;
-    note(id, block);
-    lost.push(block);
+/** The text and the inline nodes that a step took, as what `spans` are lost of it. */
+function runsOf({ transaction }: Step, body: Y.XmlFragment, spans: readonly Span[]): LostRun[] {
+  if (spans.length === 0) return [];
+  const lost = new SpanSet(spans);
+  const others = spansOf(transaction.deleteSet).flatMap((span) => [...lost.without(span)]);
+  return collectLostContent({
+    transaction,
+    fragment: body,
+    explicit: new SpanSet(others).toDeleteSet(),
+    isOurs: () => true,
   });
-  return lost;
 }
 
-/** Whether all that the block said before the step is in the live copy of it, if there is one. */
-function isElsewhere(step: Step, body: Y.XmlFragment, container: Y.XmlElement): boolean {
-  const id = nameOf(container);
-  if (id === null) return false;
-  const said = [...everythingIn(container)].flatMap(({ item, ...written }) => {
-    if (!wasAliveBefore(step, item)) return [];
-    if (written.node === null) return written.text.split("");
-    return [nodeUnit(written.node.nodeName, lastAttributes(written.node))];
-  });
-  return blocksOf(body).some((block) => {
-    if (block === container || nameOf(block) !== id) return false;
-    let next = 0;
-    for (const unit of units(block)) if (unit === said[next]) next += 1;
-    return next === said.length;
-  });
+/**
+ * Dead blocks that nobody has a copy of, and that the edit had neither made nor removed. One that it
+ * had is needed all the same when some of the text in it has to stay.
+ */
+function lastBlocks(
+  { transaction, meant }: Step,
+  body: Y.XmlFragment,
+  runs: readonly LostRun[],
+): Y.XmlElement[] {
+  const holders = new Set(runs.map(({ container }) => container));
+  const present = new Map<string, Y.XmlElement[]>();
+  const note = (block: Y.XmlElement) => {
+    const name = nameOf(block) ?? "";
+    present.set(name, [...(present.get(name) ?? []), block]);
+  };
+  for (const block of blocksOf(body)) note(block);
+  const lost: Y.XmlElement[] = [];
+  for (const item of deletedItems(transaction, transaction.deleteSet)) {
+    const block = item.parent === body ? elementIn(item) : null;
+    const name = block && nameOf(block);
+    if (!block || name === null) continue;
+    if (meant.blocks.has(name) && !holders.has(block)) continue;
+    // Text is looked at on its own. What an image says are attributes of the block.
+    const hasAll = (one: Y.XmlElement) => block.length > 0 || addsNothing(block, one);
+    if (present.get(name)?.some(hasAll)) continue;
+    note(block);
+    lost.push(block);
+  }
+  return lost;
 }
 
 /**
@@ -105,18 +115,21 @@ function isElsewhere(step: Step, body: Y.XmlFragment, container: Y.XmlElement): 
  * what others did meanwhile can leave the step with the one to delete and nothing to restore. Yjs also
  * keeps restored text in one item with its neighbours, and deletes that item to its end.
  */
-export function collectTaken(step: Step, body: Y.XmlFragment, lineage: Lineage): Taken {
-  const { transaction } = step;
-  lineage.observeUndo(transaction, step.deletions);
-  const kept = new SpanSet(lastCopies(step, lineage));
-  const meant = spansOf(transaction.deleteSet).flatMap((span) => [...kept.without(span)]);
-  const runs = collectLostContent({
-    transaction,
-    fragment: body,
-    explicit: new SpanSet(meant).toDeleteSet(),
-    isOurs: () => true,
-  }).filter(({ container }) => !container || !isElsewhere(step, body, container));
-  return { runs, blocks: lastBlocks(step, body, runs) };
+export function judge(step: Step, body: Y.XmlFragment, lineage: Lineage): Outcome {
+  const { transaction, meant } = step;
+  const revived = revivedBy(step, body, lineage);
+  const dead = deletedItems(transaction, transaction.deleteSet);
+  const wasThere = (item: Y.Item) => wasThereBefore(transaction, item);
+  // What was gone from everywhere, although the edit had only written it again, or it is somebody else's.
+  const allowed = new SpanSet(rootsOf(lineage, meant.text));
+  const runs = runsOf(step, body, missingOf(dead.filter(wasThere), lineage, allowed));
+  const late = dead.filter((item) => !wasThere(item));
+  return {
+    runs,
+    unborn: runsOf(step, body, missingOf(late, lineage, new SpanSet([]))),
+    blocks: lastBlocks(step, body, runs),
+    revived,
+  };
 }
 
 /** The set without the text of the runs, so that it is not restored a second time. */

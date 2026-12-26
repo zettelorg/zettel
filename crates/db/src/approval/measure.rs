@@ -8,14 +8,15 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, GroupName, PageId, PageTitle, SpaceId, SpaceName,
-    UserId,
+    TagId, TagName, UserId,
 };
 
-use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Who};
+use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Tagged, Who};
 use crate::access::{as_person, as_reader, chain_cte, people_cte, readable_cte};
 use crate::codec::decode;
+use crate::tags::{lists_with_tag, seen_tags};
 use crate::write::WorkspaceTx;
-use crate::{DbError, Refusal};
+use crate::{Constraint, DbError, Refusal, Scope};
 
 /// How many titles of a path are named, the nearest ones.
 const TITLES: i32 = 5;
@@ -233,6 +234,69 @@ pub(super) async fn label_of_group(
     found.ok_or(crate::tenancy::NO_GROUP.into())
 }
 
+/// One of the tags that the caller knows of. That there is another one which looks like it on a page that they
+/// cannot open is not said.
+pub(super) async fn label_of_tag(
+    tx: &mut WorkspaceTx,
+    tag: TagId,
+) -> Result<Label<TagName>, DbError> {
+    let scope = tx.scope().clone();
+    // An id of ours says when it was made.
+    let tags = as_reader::<NameRow>(
+        concat!(
+            seen_tags!(),
+            "SELECT id, name, coalesce(uuid_extract_timestamp(id), 'epoch') AS created_at FROM seen
+              ORDER BY created_at, id"
+        ),
+        &scope,
+    );
+    let tags = tags.fetch_all(tx.conn()).await?;
+    let tags: Vec<_> = tags.iter().collect();
+    let found = label(&tags, tag.0, |name| scope.look_of_name(name))?;
+    found.ok_or(Constraint::TagUnknown.refusal().into())
+}
+
+/// Everybody who knows of a tag: the members who are no guests, and the guests who can read a page with it.
+pub(super) async fn who_sees(tx: &mut WorkspaceTx, tag: TagId) -> Result<Readers, DbError> {
+    let all = members(tx, None).await?;
+    let workspace = tx.scope().workspace_id();
+    let lists = lists_with_tag(tx.conn(), workspace, tag).await?;
+    let guests = Readers::of(&people_on_any(tx, &lists).await?).guests;
+    Ok(Readers {
+        people: all.people.saturating_sub(all.guests).saturating_add(guests),
+        guests,
+    })
+}
+
+pub(super) async fn pages_with(tx: &mut WorkspaceTx, tag: TagId) -> Result<Tagged, DbError> {
+    let scope = tx.scope().clone();
+    let sql = concat!(
+        readable_cte!(),
+        "SELECT count(*) FILTER (WHERE is_seen), count(*) FILTER (WHERE is_seen AND is_trashed), count(*)
+           FROM (SELECT p.access_list_id IN (SELECT id FROM readable), p.trashed_at IS NOT NULL
+                   FROM property_values v JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
+                  WHERE v.workspace_id = $1 AND v.option_id = $5) AS page (is_seen, is_trashed)"
+    );
+    let (seen, trashed, all): (i64, i64, i64) = as_reader(sql, &scope)
+        .bind(tag.0)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(Tagged {
+        seen: number(seen)?,
+        trashed: number(trashed)?,
+        hidden: hidden_from(&scope, seen < all),
+    })
+}
+
+/// Whose fault it is that something is not seen, if anything is not.
+fn hidden_from(scope: &Scope, hides_some: bool) -> Hidden {
+    match (hides_some, scope.is_confined()) {
+        (false, _) => Hidden::Nothing,
+        (true, false) => Hidden::FromThePerson,
+        (true, true) => Hidden::FromTheProgram,
+    }
+}
+
 /// Which pages below one go along with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Along {
@@ -284,14 +348,9 @@ pub(super) async fn below(
         .bind(follows)
         .fetch_one(tx.conn())
         .await?;
-    let hidden = match (hides_some, scope.is_confined()) {
-        (false, _) => Hidden::Nothing,
-        (true, false) => Hidden::FromThePerson,
-        (true, true) => Hidden::FromTheProgram,
-    };
     Ok(Below {
         seen: number(seen)?,
-        hidden,
+        hidden: hidden_from(&scope, hides_some),
         lists,
     })
 }

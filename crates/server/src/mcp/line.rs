@@ -8,7 +8,7 @@ use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, Worksp
 use zettel_db::Scope;
 use zettel_db::approval::{
     Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
-    Shift, Thing, Who,
+    Shift, Tagged, Thing, Who,
 };
 use zettel_mcp::{Approval, words};
 
@@ -40,6 +40,18 @@ fn line(deed: &Deed) -> String {
         Deed::Write { to, readers } => {
             words::writes_to(&place(to), (readers.people, readers.guests))
         }
+        Deed::CopyFiles {
+            count: files,
+            from,
+            to,
+            readers,
+        } => format!(
+            "Copy {files} file{}. Read by {}. Page: {} → {}",
+            if *files == 1 { "" } else { "s" },
+            count(*readers),
+            place(from),
+            place(to)
+        ),
         Deed::Copy {
             from,
             left_out,
@@ -167,14 +179,19 @@ fn line(deed: &Deed) -> String {
             pages(*opens),
             returned.map(no_longer_in).unwrap_or_default()
         ),
+        Deed::RenameTag { tag, seen_by } => format!(
+            "Rename a tag. The name is seen by {}. Now: {}",
+            count(*seen_by),
+            tag_name(tag)
+        ),
         Deed::ColorTag { tag, seen_by } => format!(
             "Change the color of a tag. It is seen by {}: {}",
             count(*seen_by),
             tag_name(tag)
         ),
-        Deed::DeleteTag { tag, pages, hidden } => format!(
-            "For good: a tag, which goes off {pages} of the pages that you can see{}: {}",
-            and_hidden(*hidden, ""),
+        Deed::DeleteTag { tag, pages } => format!(
+            "For good: a tag, which goes off {}: {}",
+            tagged(*pages),
             tag_name(tag)
         ),
         Deed::TagPage { tag, to, readers } => tag_on_page("Put a tag on a page", tag, to, *readers),
@@ -188,6 +205,19 @@ fn line(deed: &Deed) -> String {
 fn tag_on_page(what: &str, tag: &Label<TagName>, page: &Place, readers: Readers) -> String {
     let (tag, page) = (tag_name(tag), place(page));
     format!("{what}. Read by {}: {tag} → {page}", count(readers))
+}
+
+/// `3 of the pages that you can see, 1 of them in the trash, and some that you cannot see`
+fn tagged(pages: Tagged) -> String {
+    let trashed = match pages.trashed {
+        0 => String::new(),
+        trashed => format!(", {trashed} of them in the trash"),
+    };
+    let hidden = and_hidden(pages.hidden, "");
+    format!(
+        "{} of the pages that you can see{trashed}{hidden}",
+        pages.seen
+    )
 }
 
 fn place(place: &Place) -> String {
@@ -438,7 +468,6 @@ fn named(of: &Named) -> (&'static str, String) {
         Named::Workspace(name) => ("Rename the workspace", now(words::title(name.as_str()))),
         Named::Group(name) => ("Rename a group", now(group_name(name))),
         Named::NewGroup => ("New group", String::new()),
-        Named::Tag(name) => ("Rename a tag", now(tag_name(name))),
         Named::NewTag => ("New tag", String::new()),
     }
 }

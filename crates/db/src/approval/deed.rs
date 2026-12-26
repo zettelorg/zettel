@@ -135,6 +135,16 @@ pub enum Hidden {
     FromTheProgram,
 }
 
+/// The pages that have a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tagged {
+    /// How many of them the caller can see, in the trash or not.
+    pub seen: u32,
+    /// How many of those are in the trash.
+    pub trashed: u32,
+    pub hidden: Hidden,
+}
+
 /// Somebody that something is shared with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
@@ -158,7 +168,6 @@ pub enum Named {
     Workspace(WorkspaceName),
     Group(Label<GroupName>),
     NewGroup,
-    Tag(Label<TagName>),
     NewTag,
 }
 
@@ -197,6 +206,13 @@ pub struct Returned {
 pub enum Deed {
     /// Text goes to a page or the top of a space, or to its name.
     Write {
+        to: Place,
+        readers: Readers,
+    },
+    /// So many files of a page go to another one as well.
+    CopyFiles {
+        count: u32,
+        from: Place,
         to: Place,
         readers: Readers,
     },
@@ -278,6 +294,12 @@ pub enum Deed {
         opens: Opens,
         returned: Option<Returned>,
     },
+    /// These people see the new name.
+    RenameTag {
+        /// With the name that it has had.
+        tag: Label<TagName>,
+        seen_by: Readers,
+    },
     /// These people see the new colour.
     ColorTag {
         tag: Label<TagName>,
@@ -286,9 +308,7 @@ pub enum Deed {
     /// Off every page that has it.
     DeleteTag {
         tag: Label<TagName>,
-        /// How many of those the caller can see.
-        pages: u32,
-        hidden: Hidden,
+        pages: Tagged,
     },
     TagPage {
         tag: Label<TagName>,

@@ -3,8 +3,13 @@ import * as Y from "yjs";
 import { bodyOf } from "../../collab/body";
 import { units as unitsOf } from "../../collab/inlineContent";
 import { setAttributes } from "../../collab/inlinePieces";
-import { collectLostContent, type DeleteSet, type LostRun } from "../../collab/lostContent";
-import { blockId, blocksOf, insertBelow } from "../../collab/blocks";
+import {
+  collectLostContent,
+  containerOf,
+  type DeleteSet,
+  type LostRun,
+} from "../../collab/lostContent";
+import { blockId, blocksOf, insertBelow, removeBlock } from "../../collab/blocks";
 import { toHeldText } from "../../collab/rescue";
 
 /** A UTF-16 unit, and the clock under which its author typed it. */
@@ -76,52 +81,72 @@ export function applyWatching(doc: Y.Doc, update: Uint8Array): Outcome {
   return { unseen, deleted };
 }
 
+/** Text that is back, and where its first unit was written. The others follow it. */
+export interface Placed extends Unseen {
+  written: Y.ID;
+}
+
+/** The name, with a number behind it if another block has it already. */
+function freeName(name: string, blocks: readonly Y.XmlElement[]): string {
+  const taken = new Set(blocks.map(blockId));
+  let free = name;
+  for (let number = 1; taken.has(free); number++) free = `${name}.${number}`;
+  return free;
+}
+
 /**
  * Writes the text into a plain block of its own: below the live copy of its block, else where that
- * was, else at the end of the page. Does nothing when a block of that name is there already.
+ * was, else at the end of the page.
  */
-export function putBack(doc: Y.Doc, unseen: Unseen): void {
+export function putBack(doc: Y.Doc, unseen: Unseen): Placed {
   const { id, blockId: from, after, indent } = unseen;
   const body = bodyOf(doc);
   const blocks = blocksOf(body);
   const named = (name: string | null) =>
     name === null ? undefined : blocks.find((block) => blockId(block) === name);
-  if (named(id)) return;
   const above = named(from) ?? (after === null ? null : (named(after) ?? blocks.at(-1) ?? null));
   const block = new Y.XmlElement("textBlock");
   insertBelow(body, above, block);
-  setAttributes(block, { id, kind: "paragraph", indent });
+  setAttributes(block, { id: freeName(id, blocks), kind: "paragraph", indent });
   const content = new Y.XmlText();
   block.insert(0, [content]);
+  const written = Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID));
   content.insert(0, textOf(unseen));
+  return { ...unseen, written };
+}
+
+/** Deletes these letters, wherever they are, and their block if nothing else was ever written in it. */
+function deleteLetters(doc: Y.Doc, { client, clock }: Y.ID, places: readonly number[]): void {
+  const first = Y.getItem(doc.store, Y.createID(client, clock));
+  const letters = Y.createDeleteSet();
+  letters.clients.set(
+    client,
+    places.map((at) => ({ clock: clock + at, len: 1 })),
+  );
+  doc.transact((transaction) => {
+    Y.iterateDeletedStructs(transaction, letters, (struct) => {
+      if (struct instanceof Y.Item) struct.delete(transaction);
+    });
+    const text = first instanceof Y.Item && first.parent instanceof Y.XmlText ? first.parent : null;
+    const block = text?._item && containerOf(text._item);
+    if (block && unitsOf(block).length === 0) removeBlock(block);
+  });
 }
 
 /**
- * Takes out of a block that was put back what its author had deleted after all, unless somebody has
- * worked on it since. Returns what is left to correct.
+ * Takes away what was put back although its author had deleted it: the very letters that the server
+ * wrote, whatever became of their block. Returns what is left to correct.
  */
 export function correct(
   doc: Y.Doc,
-  placed: Unseen,
+  placed: Placed,
   isErased: (client: number, clock: number) => boolean,
-): Unseen {
-  const units = placed.units.filter(({ clock }) => !isErased(placed.client, clock));
-  const corrected = { ...placed, units };
-  if (units.length === placed.units.length) return placed;
-  const body = bodyOf(doc);
-  // A page can have made one of the same name for what its author wrote since.
-  const block = blocksOf(body).find(
-    (one) => blockId(one) === placed.id && one._item?.id.client === doc.clientID,
-  );
-  const content = block?.get(0);
-  if (!block || !(content instanceof Y.XmlText)) return corrected;
-  if (unitsOf(block).join("") !== textOf(placed)) return corrected;
-  if (units.length === 0) body.delete(body.toArray().indexOf(block));
-  else {
-    // Only that. If the rest was written again, what arrives for it now would lose its place.
-    for (const [at, { clock }] of [...placed.units.entries()].toReversed()) {
-      if (isErased(placed.client, clock)) content.delete(at, 1);
-    }
-  }
-  return corrected;
+): Placed {
+  // Those that are gone keep their places, by which the others are found.
+  const isGone = ({ unit, clock }: Typed) => unit !== "" && isErased(placed.client, clock);
+  const gone = placed.units.flatMap((unit, at) => (isGone(unit) ? [at] : []));
+  if (gone.length === 0) return placed;
+  deleteLetters(doc, placed.written, gone);
+  const units = placed.units.map((unit) => (isGone(unit) ? { ...unit, unit: "" } : unit));
+  return { ...placed, units };
 }

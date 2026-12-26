@@ -2,6 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 import { expectFits } from "./app.ts";
+import { comeToRest } from "./rest.ts";
 
 /** A desktop, and a phone. */
 export const sizes = [
@@ -11,19 +12,6 @@ export const sizes = [
 
 // Light last, because that is how Playwright starts a page.
 const themes = ["dark", "light"] as const;
-
-/**
- * Waits until nothing on the page fades or moves any more. What has faded in by half has half the contrast.
- * What goes round for ever, such as a spinner, is not waited for.
- */
-async function comeToRest(page: Page): Promise<void> {
-  // As text, like all code here that runs in the page: these files are compiled for Node.
-  await page.evaluate(`Promise.allSettled(
-    document.getAnimations()
-      .filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity)
-      .map((animation) => animation.finished),
-  ).then(() => undefined)`);
-}
 
 /**
  * Fails when axe finds a problem on the page as it is now, in either theme. The page has to follow

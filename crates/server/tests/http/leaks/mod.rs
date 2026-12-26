@@ -79,7 +79,7 @@ async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     for workspace in [stage.world.a.id.0, stage.world.b.id.0] {
         everything(&stage, workspace, &truth, &mut tally).await?;
     }
-    for route in routes_with_titles() {
+    for route in routes_with_titles(&tally) {
         let shown = tally.shown.get(&route).copied().unwrap_or(0);
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
@@ -146,7 +146,17 @@ async fn whatever_happens_nobody_learns_what_they_cannot_open() -> Result<()> {
 /// Fails if a kind of change that matters for access was never made, so that a mistake in how the requests
 /// are written does not go unseen.
 fn stage_is_varied(changes: &Changes) -> Result<()> {
-    for what in ["create", "move", "share", "restrict", "trash", "come in"] {
+    for what in [
+        "create",
+        "move",
+        "share",
+        "restrict",
+        "trash",
+        "come in",
+        "tag",
+        "untag",
+        "delete a tag",
+    ] {
         let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
         ensure!(made, "no `{what}` succeeded: {changes:?}");
     }

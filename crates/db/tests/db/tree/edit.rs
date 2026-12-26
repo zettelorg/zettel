@@ -6,8 +6,8 @@ use anyhow::Result;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, ApiErrorCode, Icon, MovePage, PageEdit, PageId, PageOrder, PageTitle,
-    RestorePage, SubpageCopy,
+    AccessChangeConsent, ApiErrorCode, Icon, MovePage, OtherName, PageEdit, PageId, PageOrder,
+    PageTitle, RestorePage, SubpageCopy,
 };
 
 use super::support::{Stage, announced, below, same_list};
@@ -24,6 +24,15 @@ fn title(text: &str) -> Result<PageEdit> {
 fn icon(text: &str) -> Result<PageEdit> {
     let icon = Icon::try_from(text.to_owned())?;
     Ok(PageEdit::SetIcon { icon })
+}
+
+fn other_names(names: &[&str]) -> Result<PageEdit> {
+    let names = names
+        .iter()
+        .map(|name| OtherName::try_from((*name).to_owned()));
+    Ok(PageEdit::SetOtherNames {
+        names: names.collect::<Result<_, _>>()?,
+    })
 }
 
 #[tokio::test]
@@ -75,6 +84,37 @@ async fn only_whoever_may_edit_a_page_edits_it() -> Result<()> {
     stage.close().await
 }
 
+#[tokio::test]
+async fn a_page_gets_other_names_beside_its_title() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let version = "SELECT search_version::text FROM pages WHERE id = $1::uuid";
+    let version = async || stage.test_db.texts(version, &[&page.0.to_string()]).await;
+    let mut signals = stage.db.signals();
+    let several: &[&[&str]] = &[&["Costs", "Übersicht"], &["Übersicht"], &[]];
+    for names in several {
+        let before = version().await?;
+        let edit = other_names(names)?;
+        let node = stage.db.edit_page(&stage.member, page, &edit).await?.node;
+        let shown: Vec<_> = node.other_names.iter().map(OtherName::as_str).collect();
+        assert_eq!((node.title.as_str(), shown.as_slice()), ("Budget", *names));
+        let told = same_list(stage.pages.team.list, &[page]);
+        assert_eq!(announced(&mut signals)?, [told]);
+        let after = version().await?;
+        assert_ne!(after, before, "search does not find it by {names:?}");
+        stage.db.edit_page(&stage.member, page, &edit).await?;
+        announced(&mut signals)?;
+        assert_eq!(version().await?, after, "they are the same");
+    }
+    let (guest, page) = (&stage.guest, stage.pages.extended);
+    let refused = stage
+        .db
+        .edit_page(guest, page, &other_names(&["Mine"])?)
+        .await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
+    stage.close().await
+}
+
 /// When each page was last edited.
 async fn dates(stage: &Stage) -> Result<BTreeMap<Uuid, OffsetDateTime>> {
     let dates: Vec<(Uuid, OffsetDateTime)> = sqlx::query_as("SELECT id, updated_at FROM pages")
@@ -116,6 +156,9 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     unchanged("an icon").await?;
     db.edit_page(owner, child, &PageEdit::ClearIcon).await?;
     unchanged("no icon").await?;
+    db.edit_page(owner, child, &other_names(&["Costs"])?)
+        .await?;
+    unchanged("another name beside the title").await?;
     let first = into(below(root), PageOrder::First);
     db.move_page(owner, pages.extended, &first).await?;
     unchanged("another order").await?;

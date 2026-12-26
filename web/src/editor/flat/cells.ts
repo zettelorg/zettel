@@ -29,6 +29,18 @@ function linesFor(state: EditorState, { content }: Slice): Slice | null {
   return new Slice(blocksAsLines(state.schema, content.content), 0, 0);
 }
 
+/**
+ * The same cells, all of them whole. ProseMirror's table paste loses an empty cell that the selection
+ * began or ended in, and then throws, because one of the rows has no width.
+ */
+const wholeCells = (state: EditorState, { content, openStart, openEnd }: Slice): Slice | null =>
+  isInTable(state) &&
+  content.firstChild &&
+  isPartOfTable(content.firstChild) &&
+  openStart + openEnd > 0
+    ? new Slice(content, 0, 0)
+    : null;
+
 /** A table cell has no blocks. ProseMirror would tear the table apart to make room for them. */
 export const PasteIntoCells = Extension.create({
   name: "pasteIntoCells",
@@ -37,13 +49,13 @@ export const PasteIntoCells = Extension.create({
     new Plugin({
       props: {
         handlePaste: (view, event, slice, isPlain) => {
-          const lines = linesFor(view.state, slice);
-          if (!lines) return false;
+          const fitting = linesFor(view.state, slice) ?? wholeCells(view.state, slice);
+          if (!fitting) return false;
           const isDone = view.someProp("handlePaste", (handle) =>
-            handle(view, event, lines, isPlain),
+            handle(view, event, fitting, isPlain),
           );
           if (isDone !== true)
-            view.dispatch(view.state.tr.replaceSelection(lines).scrollIntoView());
+            view.dispatch(view.state.tr.replaceSelection(fitting).scrollIntoView());
           return true;
         },
       },

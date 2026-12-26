@@ -25,13 +25,14 @@ pub enum WorkspaceEvent {
     },
     /// More than 100 pages changed at once: fetch the tree again.
     TreeChanged,
-    /// What the reader may see changed: fetch the tree and the open pages again.
+    /// What the reader may see changed: fetch the tree, the tags and the open pages again.
     AccessChanged,
     SpacesChanged,
     MembersChanged,
     WorkspaceChanged,
     FavoritesChanged,
-    /// A tag was made, changed or deleted. A page that gets or loses one is in `pages_changed`.
+    /// A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no
+    /// page is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.
     TagsChanged,
 }
 

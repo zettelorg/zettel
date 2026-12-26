@@ -9,6 +9,7 @@ import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aPerson, aWorkspace, signedIn } from "@/test/people";
 import { freshQueryClient } from "@/test/render-app";
+import { pause } from "@/test/rest";
 import { mockSockets } from "@/test/socket-mock";
 
 import { claimBrowser, diskOwner } from "./erase";
@@ -142,6 +143,62 @@ describe("other tabs", () => {
     await signOut();
     back();
     expectReload();
+  });
+});
+
+describe("signing out while another tab has something unsaved", () => {
+  let stop: () => void;
+  let otherTab: BroadcastChannel;
+  /** What the other tab says it has, whenever it is asked. */
+  let has = { pages: 1, uploads: 0 };
+  let asked = 0;
+
+  beforeEach(async () => {
+    stop = watchPerson();
+    has = { pages: 1, uploads: 0 };
+    asked = 0;
+    otherTab = new BroadcastChannel("zettel");
+    otherTab.addEventListener("message", ({ data }: MessageEvent<Record<string, unknown>>) => {
+      if (data["is"] !== "ask") return;
+      asked += 1;
+      otherTab.postMessage({
+        is: "answer",
+        tab: "other",
+        to: data["tab"],
+        question: data["question"],
+        work: has,
+      });
+    });
+    otherTab.postMessage({ is: "roll", tab: "other", says: "hello" });
+    queryClient.setQueryData(keys.session, signedIn());
+    await pause(20);
+  });
+  afterEach(() => {
+    stop();
+    otherTab.close();
+  });
+
+  it("waits, and signs out by itself once that tab has saved", async () => {
+    const api = mockApi({ "POST /api/auth/logout": () => null });
+    const signedOut = signOut();
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await pause(100);
+    // Nobody is signed out while the other tab still has its words.
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(0);
+    expect(leaveFor).not.toHaveBeenCalled();
+    has = { pages: 0, uploads: 0 };
+    await signedOut;
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
+    expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out");
+  });
+
+  it("does not wait for a tab that has nothing", async () => {
+    has = { pages: 0, uploads: 0 };
+    const api = mockApi({ "POST /api/auth/logout": () => null });
+    const before = Date.now();
+    await signOut();
+    expect(Date.now() - before).toBeLessThan(900);
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
   });
 });
 

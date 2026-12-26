@@ -143,7 +143,7 @@ impl Person {
             path: path.iter().map(|part| part.segment()).collect(),
             query: Vec::new(),
             headers: Vec::new(),
-            body: Ok(None),
+            body: Ok(Body::None),
         }
     }
 
@@ -206,11 +206,21 @@ ids!(
     WorkspaceId,
     SessionId,
     zettel_api::ApiTokenId,
+    zettel_api::FileId,
     zettel_api::GroupId,
     zettel_api::PageId,
     zettel_api::SpaceId,
+    zettel_api::TagId,
     zettel_api::UserId
 );
+
+/// What goes along with a request.
+#[derive(Debug)]
+enum Body {
+    None,
+    Json(serde_json::Value),
+    File(Vec<u8>),
+}
 
 /// A request that is about to be sent.
 #[derive(Debug)]
@@ -220,13 +230,20 @@ pub struct Call<'a> {
     path: Vec<String>,
     query: Vec<(&'static str, String)>,
     headers: Vec<(&'static str, String)>,
-    body: Result<Option<serde_json::Value>, serde_json::Error>,
+    body: Result<Body, serde_json::Error>,
 }
 
 impl Call<'_> {
     #[must_use]
     pub fn body(mut self, body: &impl Serialize) -> Self {
-        self.body = serde_json::to_value(body).map(Some);
+        self.body = serde_json::to_value(body).map(Body::Json);
+        self
+    }
+
+    /// The bytes of a file.
+    #[must_use]
+    pub fn file(mut self, bytes: Vec<u8>) -> Self {
+        self.body = Ok(Body::File(bytes));
         self
     }
 
@@ -253,6 +270,17 @@ impl Call<'_> {
         let body = answer.bytes().await.map_err(CallError::from)?;
         let read = serde_json::from_slice(&body);
         Ok(read.with_context(|| format!("{}", String::from_utf8_lossy(&body)))?)
+    }
+
+    /// Sends it, and reads a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is refused, or not answered to the end.
+    pub async fn bytes(self) -> Result<Vec<u8>, CallError> {
+        let answer = self.send().await?;
+        let body = answer.bytes().await.map_err(CallError::from)?;
+        Ok(body.to_vec())
     }
 
     /// Sends it. The answer has nothing in it.
@@ -299,9 +327,13 @@ impl Call<'_> {
         for (name, value) in self.headers.iter().cloned().chain(self.person.credential()) {
             request = request.header(name, value);
         }
-        if let Some(body) = self.body.context("writing the request")? {
-            request = request.json(&body);
-        }
+        request = match self.body.context("writing the request")? {
+            Body::None => request,
+            Body::Json(body) => request.json(&body),
+            Body::File(bytes) => request
+                .header("content-type", "application/octet-stream")
+                .body(bytes),
+        };
         let answer = request.send().await.map_err(CallError::from)?;
         self.person.remember(&answer)?;
         let status = answer.status();

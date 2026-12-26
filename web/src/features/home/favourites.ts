@@ -3,7 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { request } from "@/api/request";
 import type { Favorite, PageId, PageNode, PageOrder, WorkspaceId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { showAtOnce, useChange } from "@/features/settings";
+import { showAtOnce, useChange } from "@/features/changes";
 import { called, favoritesQuery, sentenceStart } from "@/features/tree";
 import { showToast } from "@/ui";
 

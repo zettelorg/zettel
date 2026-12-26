@@ -397,6 +397,7 @@ proptest! {
             title: sheet.title.clone(),
             names: sheet.names.clone(),
             age: Days::new(f64::from(i32::try_from(TODAY - sheet.edited).unwrap())),
+            above: None,
         }));
         let in_browser: Vec<u32> = titles.search(&text).iter().map(|hit| hit.number).collect();
 

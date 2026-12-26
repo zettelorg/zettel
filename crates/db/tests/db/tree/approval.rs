@@ -1,57 +1,19 @@
 //! A caller whose changes somebody has to agree to.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageEdit,
     PageId, PageOrder, PageTitle, TokenScope, WorkspaceRole,
 };
-use zettel_db::approval::{Approver, Deed, Hidden, Mark, Place, Readers, Thing};
+use zettel_db::approval::{Deed, Hidden, Mark, Place, Readers, Thing};
 use zettel_db::{DbError, Intent, Refusal, Scope};
 use zettel_test_support::fixtures::{Actor, Tree};
 
 use super::support::{Stage, below, refusal};
+use crate::approver::Always;
 use crate::support::{scope, token_scope};
-
-/// Always decides the same, and remembers what it was asked about.
-#[derive(Debug, Default)]
-struct Always {
-    agrees: bool,
-    asked: Mutex<Vec<Deed>>,
-}
-
-impl Approver for Always {
-    fn approves(&self, deed: &Deed) -> bool {
-        self.list().push(deed.clone());
-        self.agrees
-    }
-
-    /// Whoever approves does not tell upper case from lower.
-    fn look_of_title(&self, title: &str) -> String {
-        title.to_lowercase()
-    }
-
-    fn look_of_name(&self, name: &str) -> String {
-        name.to_lowercase()
-    }
-}
-
-impl Always {
-    fn new(agrees: bool) -> Arc<Self> {
-        let asked = Mutex::default();
-        Arc::new(Self { agrees, asked })
-    }
-
-    fn asked(&self) -> Vec<Deed> {
-        self.list().clone()
-    }
-
-    fn list(&self) -> MutexGuard<'_, Vec<Deed>> {
-        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
 
 fn people(people: u32, guests: u32) -> Readers {
     Readers { people, guests }

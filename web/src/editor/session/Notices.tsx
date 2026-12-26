@@ -1,0 +1,258 @@
+import { Check, Copy, TriangleAlert, X } from "lucide-react";
+import { useRef, useState, useSyncExternalStore } from "react";
+
+import { Button, Dialog, DialogClose, Icon, IconButton, TextArea, VisuallyHidden } from "@/ui";
+
+import { board, type Leaving } from "./board";
+import type { CopyOffer, UnsentText } from "./copy-offer";
+import type { OfferReason } from "./machine";
+
+const NOT_SAVED = "These edits were not saved";
+
+/** Why the text is shown, and what to do with it. */
+const words = {
+  signed_out: {
+    title: "You were signed out before this was saved",
+    text: "Copy it if you need it elsewhere. It is still on the page, and is saved when you sign in again.",
+  },
+  id_taken: {
+    title: NOT_SAVED,
+    text: "The page had to be loaded anew, and they are not on it any more. Copy them, and add them to the page again.",
+  },
+  started_over: {
+    title: NOT_SAVED,
+    text: "The page was loaded anew while you were typing, and they are not on it any more. Copy them, and add them to the page again.",
+  },
+  restored: {
+    title: "This page was restored to an earlier state. Your copy has text it does not have",
+    text: "This is the page as you had it. Copy what you want to keep, and add it to the page again.",
+  },
+  refused: {
+    title: NOT_SAVED,
+    text: "The server does not take changes from you on this page at the moment. They are still in this tab. Copy them if you need them elsewhere.",
+  },
+  invalid: {
+    title: NOT_SAVED,
+    text: "The page has stopped saving. Copy them before you reload it.",
+  },
+  update_too_large: {
+    title: NOT_SAVED,
+    text: "A change was too large for the server. Copy them before you reload the page.",
+  },
+  document_full: {
+    title: NOT_SAVED,
+    text: "The page has no room for more. Copy them before you reload it.",
+  },
+  too_large: {
+    title: NOT_SAVED,
+    text: "The page has no room for more. Copy them before you reload it.",
+  },
+  forbidden: {
+    title: NOT_SAVED,
+    text: "You can no longer open the page they were typed on. This is what the server did not get.",
+  },
+  gone: {
+    title: NOT_SAVED,
+    text: "You can no longer open the page they were typed on. This is what the server did not get.",
+  },
+  unreadable: {
+    title: NOT_SAVED,
+    text: "The text of the page cannot be read at the moment. This is what the server did not get.",
+  },
+  other_schema: {
+    title: NOT_SAVED,
+    text: "Zettel was updated, and this tab can no longer save to the page. Copy them before you reload.",
+  },
+} as const satisfies Record<OfferReason, { title: string; text: string }>;
+
+/** "3 other changes were not saved": there are no words to show for them. */
+export function othersLine(others: number): string | null {
+  if (others === 0) return null;
+  const what = others === 1 ? "1 other change was" : `${others} other changes were`;
+  return `${what} not saved: text that was moved, deleted or formatted.`;
+}
+
+type Outcome = "none" | "copied" | "selected";
+
+const outcomeText: Record<Outcome, string> = {
+  none: "",
+  copied: "Copied",
+  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
+};
+
+/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
+async function copy(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** As many lines as the text has, within what a panel has room for. */
+const rowsFor = (text: string): number => Math.min(Math.max(text.split("\n").length, 2), 8);
+
+/** The words that were not saved, to read, to select and to copy. */
+function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [outcome, setOutcome] = useState<Outcome>("none");
+  const others = othersLine(unsent.others);
+  const onCopy = async () => {
+    const copied = await copy(unsent.text);
+    // Where the button cannot copy, the text is selected for the keys that can.
+    if (!copied) box.current?.select();
+    setOutcome(copied ? "copied" : "selected");
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {unsent.text !== "" && (
+        <>
+          <TextArea
+            ref={box}
+            label={label}
+            hideLabel
+            readOnly
+            dir="auto"
+            rows={rowsFor(unsent.text)}
+            value={unsent.text}
+          />
+          <div className="flex items-center gap-3">
+            <Button
+              variant="primary"
+              size="sm"
+              iconStart={<Icon icon={outcome === "copied" ? Check : Copy} />}
+              onClick={() => void onCopy()}
+            >
+              Copy text
+            </Button>
+            <p role="status" className="text-xs text-ink-muted">
+              {outcomeText[outcome]}
+            </p>
+          </div>
+        </>
+      )}
+      {others !== null && <p className="text-xs text-ink-muted">{others}</p>}
+    </div>
+  );
+}
+
+function Offer({ offer }: { offer: CopyOffer }) {
+  const { title, text } = words[offer.why];
+  return (
+    <section
+      aria-label={title}
+      className="mx-auto flex w-full max-w-measure animate-rise flex-col gap-2.5 rounded-md bg-warn-soft p-3.5 text-sm"
+    >
+      <div className="flex items-start gap-3">
+        <Icon icon={TriangleAlert} className="mt-0.5 text-warn" />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold text-pretty text-ink">{title}</h2>
+          <p className="mt-0.5 text-pretty text-ink-muted">{text}</p>
+        </div>
+        <IconButton
+          icon={X}
+          label="Close, and drop this text"
+          size="sm"
+          onClick={() => board.closeOffer(offer.id)}
+        />
+      </div>
+      <Unsent unsent={offer} label="Text that was not saved" />
+    </section>
+  );
+}
+
+const files = (count: number): string => (count === 1 ? "1 file is" : `${count} files are`);
+
+/** What is not saved and has no words to show: files on their way, and whatever other tabs have. */
+export function waitingFor({
+  uploads,
+  elsewhere,
+}: Pick<Leaving, "uploads" | "elsewhere">): string[] {
+  const lines: string[] = [];
+  if (uploads > 0) lines.push(`${files(uploads)} still on the way to the server.`);
+  if (elsewhere.pages > 0) {
+    lines.push("Another tab of this browser has changes that are not saved yet.");
+  }
+  if (elsewhere.uploads > 0) {
+    lines.push(`In another tab, ${files(elsewhere.uploads)} still on the way to the server.`);
+  }
+  return lines;
+}
+
+/**
+ * The wait before the pages are closed, as when signing out, while something is not saved here or in
+ * another tab. It ends by itself when everything is. Until then the person can go all the same, or stay.
+ */
+function LeavingDialog({ leaving }: { leaving: Leaving }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) leaving.decide(false);
+      }}
+      title="Not everything is saved yet"
+      description="You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser."
+      initialFocus={stay}
+      footer={
+        <>
+          <DialogClose>
+            <Button ref={stay}>Stay signed in</Button>
+          </DialogClose>
+          <Button variant="danger" onClick={() => leaving.decide(true)}>
+            Sign out now
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {leaving.unsent.map((unsent) => (
+          <Unsent key={unsent.page} unsent={unsent} label="Text that is not saved" />
+        ))}
+        {/* Said anew when it changes: a file arrives, another tab is done. */}
+        <div role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
+          {waitingFor(leaving).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+const offersNow = () => board.offers();
+const leavingNow = () => board.leaving();
+
+/**
+ * Unsent text, on screen until the person closes it. It stands above whatever screen is shown, since
+ * the page it was typed on may not be there any more, and stays there while that screen scrolls. It
+ * takes room of its own and covers nothing: what the page says about itself is still to be read. It
+ * does not take the focus, which may be in the text somebody is typing. A screen reader is told that
+ * it is there.
+ */
+export function Notices() {
+  const offers = useSyncExternalStore(board.subscribe, offersNow);
+  const leaving = useSyncExternalStore(board.subscribe, leavingNow);
+  return (
+    <>
+      <VisuallyHidden>
+        <span role="status">
+          {offers.length > 0 && "Text that was not saved is shown above the page, ready to copy."}
+        </span>
+      </VisuallyHidden>
+      {offers.length > 0 && (
+        <div
+          role="region"
+          aria-label="Text that was not saved"
+          className="sticky top-0 z-10 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto bg-canvas px-gutter py-3"
+        >
+          {offers.map((offer) => (
+            <Offer key={offer.id} offer={offer} />
+          ))}
+        </div>
+      )}
+      {leaving !== null && <LeavingDialog leaving={leaving} />}
+    </>
+  );
+}

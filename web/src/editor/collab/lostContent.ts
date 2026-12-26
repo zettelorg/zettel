@@ -53,10 +53,14 @@ export interface LostRun extends LostText {
 
 const parentOf = (type: Placed): Y.Item["parent"] => type._item?.parent ?? null;
 
-/** Live block just before the place where `element` is or was. `null` means the start of the page. */
+/**
+ * Live block just before the place where `element` is or was. `null` means the start of the page.
+ * `restored` has the live blocks that were written for dead ones, by the items of these.
+ */
 export function liveBlockBefore(
   element: Y.XmlElement,
   fragment: Y.XmlFragment,
+  restored: ReadonlyMap<Y.Item | null, Y.XmlElement> = new Map(),
 ): Y.XmlElement | null {
   let block: Placed = element;
   for (;;) {
@@ -66,8 +70,8 @@ export function liveBlockBefore(
     block = parent;
   }
   let item = block._item;
-  while (item?.deleted) item = item.left;
-  return item && elementIn(item);
+  while (item?.deleted && !restored.has(item)) item = item.left;
+  return restored.get(item) ?? (item && elementIn(item));
 }
 
 /** What is known of it before its place is. */

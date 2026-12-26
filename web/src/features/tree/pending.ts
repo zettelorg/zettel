@@ -1,5 +1,6 @@
 import { parseId, timestamp } from "@/api/boundary";
 import type { Icon, PageId, PageNode, PageOrder, PageTitle, ParentRef } from "@/api/types";
+import { randomUuid } from "@/lib/random-uuid";
 
 import { insertInOrder, parentKey, parentOf, withLists, type Tree, type TreeParent } from "./model";
 
@@ -32,7 +33,7 @@ export interface Shown {
  * written into yet. It has no position: the server makes every one.
  */
 export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): PageNode {
-  const id = parseId("PageId", crypto.randomUUID());
+  const id = parseId("PageId", randomUuid());
   if (id === null) throw new Error("no id for a new page");
   const above = parent.in === "page" ? tree.byId.get(parent.page_id) : undefined;
   return {
