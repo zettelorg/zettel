@@ -378,7 +378,7 @@ async fn a_page_with_very_many_entries_goes_in_parts() -> Result<()> {
     let left = count(&test_db, left).await?;
     ensure!(0 < left && left <= 2000, "{left} are left");
     tree.go_on_removing().await?;
-    assert_eq!(db.remove_deleted().await?, 1);
+    ensure!(db.clean_up_dropped().await, "it failed");
     assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
     test_db.close().await
 }
