@@ -29,6 +29,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
         }
         Some(
             it @ (Made::Page { .. }
+            | Made::Copy { .. }
             | Made::Space { .. }
             | Made::Group { .. }
             | Made::Workspace { .. }),
@@ -37,23 +38,37 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             it.kind(),
             it.id()
         ),
-        None if route.is_some_and(|(schemas, operation)| shows_a_secret(schemas, operation)) => {
+        None => unnamed(route).to_owned(),
+    }
+}
+
+/// What it made has no id, or is gone, or the server could not say.
+fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
+    let Some((schemas, operation)) = route else {
+        return "Do not repeat it";
+    };
+    if operation.id.as_str() == "change_password" {
+        return "Sign in with the new password: `ztl login --password`";
+    }
+    match &operation.answer {
+        // A link and nothing else: it belongs to something that was there before, and has one at a time.
+        Answer::Json(shape) if shape.schema().name() == "CopyableLink" => {
             "Nobody has seen the link that it made: repeat it for a new one, which takes its place"
-                .to_owned()
         }
-        None => "Do not repeat it".to_owned(),
+        Answer::Json(shape) if schemas.secret_in(shape.schema()).is_some() => {
+            "Nobody has seen its secret, and another one does not take its place: if it is in the list, revoke \
+             it"
+        }
+        Answer::Json(_)
+        | Answer::Nothing
+        | Answer::Bytes(_)
+        | Answer::Socket
+        | Answer::Redirect => "Do not repeat it",
     }
 }
 
 fn is_about_a_page(operation: &Operation) -> bool {
     operation.path.placeholders().any(|name| name == "page_id")
-}
-
-fn shows_a_secret(schemas: &Schemas, operation: &Operation) -> bool {
-    match &operation.answer {
-        Answer::Json(shape) => schemas.secret_in(shape.schema()).is_some(),
-        Answer::Nothing | Answer::Bytes(_) | Answer::Socket | Answer::Redirect => false,
-    }
 }
 
 #[cfg(test)]
@@ -76,6 +91,26 @@ mod tests {
                 format!("Do not repeat it: it is about the page {}", page_id.0),
             ),
             ("trash_page", None, "Do not repeat it".to_owned()),
+            (
+                "duplicate_page",
+                Some(Made::Copy {
+                    page_id,
+                    skipped_restricted: 2,
+                }),
+                format!("about the copy {}", page_id.0),
+            ),
+            ("create_group", None, "Do not repeat it".to_owned()),
+            (
+                "create_token",
+                None,
+                "if it is in the list, revoke it".to_owned(),
+            ),
+            (
+                "create_invite",
+                None,
+                "if it is in the list, revoke it".to_owned(),
+            ),
+            ("change_password", None, "`ztl login --password`".to_owned()),
             (
                 "create_token",
                 Some(Made::Token { token_id }),
