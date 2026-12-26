@@ -7,6 +7,7 @@ import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
 import { markSignedOut } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
+import { patiently } from "@/lib/patience";
 
 import {
   claimBrowser,
@@ -89,7 +90,9 @@ const never = () => new Promise<never>(() => undefined);
 
 async function loadSession(signal: AbortSignal): Promise<SessionState> {
   const isOutdated = watchForNews();
-  const now = await request("GET /api/session", {}, signal);
+  // With a time limit: a question that gets no answer would stay on its way for ever, and
+  // nothing asks again while one is.
+  const now = await patiently((within) => request("GET /api/session", {}, within), signal);
   if (leaving) return never();
   const person = personIn(now);
   if (isOutdated(idOf(person))) return loadSession(signal);
@@ -129,15 +132,15 @@ export const sessionQuery = queryOptions({
 });
 
 /**
- * Who is using this browser, for code that waits for the answer, as the router does before every
- * screen. From the cache, or from the server once the session was invalidated.
+ * Who is using this browser, asked for and waited for. From the cache, or from the server once
+ * the session was invalidated.
  *
  * Anything may invalidate the session at any time, also while it is being asked for: the request
  * on its way is then dropped for a new one, and whoever waited for it gets the new one's answer.
  * So the newest answer wins, and a dropped request is never a failure. Only on a page that is
  * about to leave is nothing asked again: its cache was emptied for good.
  */
-export async function latestSession(): Promise<SessionState> {
+async function askedSession(): Promise<SessionState> {
   for (;;) {
     try {
       return await queryClient.query(sessionQuery);
@@ -145,6 +148,46 @@ export async function latestSession(): Promise<SessionState> {
       if (leaving || !(error instanceof CancelledError)) throw error;
     }
   }
+}
+
+/** How long a screen waits for a new answer about the session while it knows one. */
+export const SESSION_WAIT = 2000;
+
+/** A new answer was waited for once already, and the question for it is still on its way. */
+let stillAsking = false;
+
+/**
+ * Who is using this browser, for the router before every screen.
+ *
+ * While nobody is known there is nobody to draw the app for: the answer is waited for, and a
+ * failure is one.
+ *
+ * Once somebody is known, the app stays theirs. A session that was marked as out of date is asked
+ * for again, as after every change to what the person may open, but a screen waits only
+ * `SESSION_WAIT` for the answer, and only once for the same question. A question that fails or
+ * gets no answer leaves the known session in place, and is asked again before the next screen.
+ * Only an answer changes who the app is drawn for, whenever it comes: one that says the session
+ * has ended opens the sign-in dialog above the page, and one that names somebody else starts
+ * the app again (`loadSession`).
+ */
+export async function latestSession(): Promise<SessionState> {
+  const known = queryClient.getQueryData(sessionQuery.queryKey);
+  if (known === undefined) return askedSession();
+  const fetching = queryClient.getQueryState(sessionQuery.queryKey)?.fetchStatus === "fetching";
+  if (!fetching) stillAsking = false;
+  const asked = askedSession().catch(() => null);
+  if (stillAsking) return known;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      stillAsking = true;
+      resolve(null);
+    }, SESSION_WAIT);
+  });
+  const answer = await Promise.race([asked, waited]);
+  clearTimeout(timer);
+  // Whatever the person is by now: an answer that came meanwhile has changed the cache already.
+  return answer ?? queryClient.getQueryData(sessionQuery.queryKey) ?? known;
 }
 
 export function useSession(): SessionState {
