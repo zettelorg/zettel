@@ -65,6 +65,10 @@ deny = [
     "zettel-mcp",
     "zettel-e2e",
   ], reason = "only zettel-mcp speaks MCP; call it instead" },
+  # What is in an index depends on who may read it. One crate holds the only way to look into one.
+  { name = "tantivy", wrappers = [
+    "zettel-index",
+  ], reason = "only zettel-index reads and writes the search index; call it instead" },
   # sqlx's own parts, so nobody goes around the rule above by naming one. The wrappers are the
   # crates inside sqlx that use each part; a sqlx release that rearranges them fails here.
   { name = "sqlx-core", wrappers = [

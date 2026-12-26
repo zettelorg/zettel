@@ -13,7 +13,9 @@ beforeAll(() => {
 
 /** What a search finds, as plain values. */
 const found = (index: TitleIndex, text: string) =>
-  index.search(text).map(({ number, name, marks }) => ({ number, name, marks: [...marks] }));
+  index
+    .search(text)
+    .map(({ number, name, marks, guessed }) => ({ number, name, marks: [...marks], guessed }));
 
 it("finds titles with the WebAssembly file that the browser gets", () => {
   const index = new TitleIndex();
@@ -23,10 +25,10 @@ it("finds titles with the WebAssembly file that the browser gets", () => {
     new TitleRow(2, "The budget", [], 400),
   ]);
   expect(found(index, "budget cafe")).toEqual([
-    { number: 0, name: undefined, marks: [3, 7, 8, 14] },
-    { number: 2, name: undefined, marks: [4, 10] },
+    { number: 0, name: undefined, marks: [3, 7, 8, 14], guessed: false },
+    { number: 2, name: undefined, marks: [4, 10], guessed: true },
   ]);
-  expect(found(index, "vacat")).toEqual([{ number: 1, name: 0, marks: [0, 8] }]);
+  expect(found(index, "vacat")).toEqual([{ number: 1, name: 0, marks: [0, 8], guessed: false }]);
 
   index.personal([new Visit(2, 9000, 1)], Uint32Array.of(1));
   expect(found(index, "budget").map(({ number }) => number)).toEqual([2, 0]);

@@ -6,19 +6,19 @@ use zettel_text::{
 };
 
 use crate::constants::{FORM, NUMBER_PREFIX, PREFIX, TERMS};
-use crate::quality::is_number;
+use crate::quality::{Likeness, is_number};
 use crate::share::Share;
 use crate::terms::{Alternative, Form, Rarity, Reading, Term, Terms, Typing};
 use crate::vocabulary::{Vocabulary, count_form};
-use crate::{compounds, dates, joined, layout, numbers};
+use crate::{compounds, dates, joined, layout, numbers, umlauts};
 
 /// Reads a query. Each typed word becomes a term with alternatives that all mean the same: its other
 /// forms, spellings of numbers and dates, and the word it makes with its neighbour. `None` if there
 /// is nothing to look for.
 ///
-/// What was typed always stays one of the alternatives. The one exception is a text without a single
-/// known word that makes sense on another keyboard layout; [`Terms::reading`] then says how it was
-/// read.
+/// What was typed always stays one of the alternatives, with two exceptions. A text without a single
+/// known word may make sense on another keyboard layout; [`Terms::reading`] then says how it was read.
+/// And an unknown word with `ae`, `oe` or `ue` is read with the umlaut.
 pub fn understand(text: &str, typing: Typing, words: &dyn Vocabulary) -> Option<Terms> {
     on_either_layout(text, |text| read(text, typing, words, Compounds::Whole))
 }
@@ -73,12 +73,15 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds
             return None;
         }
     }
+    for typed in &mut typed {
+        read_umlauts(typed, words);
+    }
     let mut terms: Vec<Term> = typed.iter().map(|typed| term(typed, words)).collect();
     for (term, typed) in terms.iter_mut().zip(&typed) {
         numbers::add(term, typed);
         compounds::add(term);
     }
-    dates::add(&mut terms, &typed);
+    dates::add(&mut terms, &typed, text, words);
     joined::add(&mut terms, words);
     for term in &mut terms {
         weigh(term, words);
@@ -88,7 +91,19 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds
         terms,
         excluded: query.excluded().iter().map(as_typed).collect(),
         reading: Reading::AsTyped,
+        likeness: Likeness::Certain,
     })
+}
+
+/// Puts the umlauts back into a word that no page has as it was typed.
+fn read_umlauts(typed: &mut QueryTerm, words: &dyn Vocabulary) {
+    if typed.quoting == Quoting::Plain
+        && let [word] = typed.words.as_mut_slice()
+        && let Some(read) = umlauts::read(&word.pattern.text)
+        && words.count(&word.pattern.text, WordEnd::Open) == 0
+    {
+        word.pattern.text = read;
+    }
 }
 
 /// The term with what was typed, and other forms of a plain word.

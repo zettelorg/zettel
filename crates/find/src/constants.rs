@@ -30,6 +30,9 @@ pub const LENGTH: f64 = 0.25;
 pub const USUAL_WORDS: f64 = 240.0;
 /// The typed words stand side by side in the text.
 pub const PROXIMITY: f64 = 0.8;
+/// So many of the typed words as [`VERBATIM_MOST`] stand in the text just as they were typed. Three do as
+/// much as a title with all of them, because three are hardly side by side by chance.
+pub const VERBATIM: f64 = 8.0;
 /// Strength of a word that is the name of whoever made the page. Below a word in the text.
 pub const BY_PERSON: Share = Share::new(0.35);
 /// The page was edited today.
@@ -57,9 +60,13 @@ pub const MISSING_POWER: f64 = 1.5;
 pub const SCORE_STEPS: f64 = 1e9;
 /// The least rarity of a word that was understood only by spelling it otherwise.
 pub const LEAST_RARITY: f64 = 0.1;
+/// What a word that a page need not have adds, next to one of the same rarity that it must have. Also the
+/// most that all of them add. "war" in "war diary" is a common German word, but a page that has it is the
+/// better answer.
+pub const OPTIONAL: f64 = 0.25;
 /// The typed text is a title, and nothing but that. More than all that a page can have going for it
 /// otherwise, so that a pasted title always finds its page first.
-pub const WHOLE_TITLE: f64 = 3.0;
+pub const WHOLE_TITLE: f64 = 14.0;
 /// It has every word as typed.
 pub const WHOLE: f64 = 1.0;
 /// It has every word, but some only in another spelling.
@@ -99,44 +106,19 @@ pub const ONLY_BEGINNING: f64 = 0.1;
 
 // ── Which other spellings are tried first ─────────────────────────────────────────────────────────
 
-/// An error counts 1. This is what another first letter counts.
-pub const COST_FIRST_LETTER: f64 = 0.7;
-/// What it counts if only the beginning of the word was typed.
+/// An error counts 1. This is what it counts if only the beginning of the word was typed.
 pub const COST_BEGINNING: f64 = 0.6;
 /// How much a common word is preferred, times the logarithm of its pages.
 pub const COST_COMMON: f64 = 0.12;
 /// A known word is doubted only for a neighbour on this many times as many pages.
 pub const MUCH_COMMONER: u32 = 5;
 
-// ── Candidates in the index of texts ──────────────────────────────────────────────────────────────
-
-/// Weight of a word in a title.
-pub const CANDIDATE_TITLE: f64 = 2.0;
-/// Weight of the beginning of a word in a title.
-pub const CANDIDATE_PREFIX: f64 = 1.5;
-/// Weight of a sequence of words.
-pub const CANDIDATE_PHRASE: f64 = 1.2;
-/// Weight of the inside of a word in a title.
-pub const CANDIDATE_INSIDE: f64 = 0.9;
-/// Weight of the name of whoever made the page.
-pub const CANDIDATE_PERSON: f64 = 0.3;
-/// Weight of a page the person opened or marked, so that it is always among the candidates.
-pub const CANDIDATE_OWN: f64 = 6.0;
-/// Weight of a page edited lately.
-pub const CANDIDATE_RECENT: f64 = 0.15;
-/// How much the weaker of several alternatives add to the strongest.
-pub const CANDIDATE_TIE: f64 = 0.1;
-/// Words in a title on average, which the index is told instead of counting.
-pub const AVERAGE_TITLE: f64 = 4.0;
-/// Words in a text on average, likewise.
-pub const AVERAGE_TEXT: f64 = 480.0;
-
 // ── Lengths of words, in characters ────────────────────────────────────────────────────────────────
 
-/// The shortest beginning of a word that counts although another word follows it, and the shortest
-/// text that is looked for inside words.
+/// The shortest beginning that counts of a word that another one follows, of the last word of a wording, and
+/// of somebody's name. Also the shortest text that is looked for inside words.
 pub const SHORTEST_PART: usize = 3;
-/// What two forms of a word have in common at least.
+/// What two words that may be forms of one have in common at least, if no stem says so.
 pub const SAME_LETTERS: usize = 4;
 /// The most letters in which each of two forms differs from the other, at the end.
 pub const OTHER_LETTERS: usize = 3;
@@ -148,6 +130,10 @@ pub const TWO_ERRORS_IF_NEEDED: usize = 5;
 pub const TWO_ERRORS: usize = 8;
 /// The shortest word that is split in two.
 pub const SPLIT_WORD: usize = 6;
+/// The shortest word of a text that is looked at for another one at its end.
+pub const COMPOUND_WORD: usize = 8;
+/// The shortest word that is looked for at the end of those.
+pub const INSIDE_WORD: usize = 5;
 /// The fewest letters of each half.
 pub const SPLIT_LETTERS: usize = 3;
 /// The fewest digits of each half of a number.
@@ -159,12 +145,21 @@ pub const SPLIT_DIGITS: usize = 2;
 pub const TERMS: usize = 16;
 /// The most other spellings tried for one word.
 pub const SPELLINGS: usize = 6;
-/// The most candidates one stage of a search in texts looks at.
+/// The most longer words tried for one that may be at their end.
+pub const COMPOUNDS: usize = 32;
+/// The most candidates that a search in texts looks at in one go.
 pub const CANDIDATES: usize = 200;
-/// The most words with one beginning that a search in texts looks at.
+/// How often it may go on with the next ones.
+pub const ROUNDS: usize = 5;
+/// The most words with one beginning whose places in a text are compared.
 pub const WORDS_OF_A_BEGINNING: usize = 64;
-/// A beginning with more words than this counts as if every page had it.
-pub const COMMON_BEGINNING: usize = 2_000;
+/// The fewest typed words side by side that count as the wording of a text.
+pub const VERBATIM_LEAST: usize = 3;
+/// More of them do not count for more.
+pub const VERBATIM_MOST: usize = 5;
+/// How much they need of what the page has to have, by rarity. Just less than a half, so that one of two
+/// equal words is enough.
+pub const VERBATIM_ASKED: f64 = 0.499;
 /// The most places of a word that are compared to see how near the typed words are.
 pub const PLACES: usize = 32;
 /// The most titles that the browser scores for one key.
@@ -178,6 +173,8 @@ pub const PAGES_ABOVE: usize = 32;
 pub const RARE_PAGES: u32 = 5;
 /// A word on fewer than one page in so many is rare.
 pub const RARE_ONE_IN: u32 = 2_000;
+/// The decades in which "14 march" finds `2026-03-14`: from 1900 to 2099.
+pub const DECADES: std::ops::Range<u16> = 190..210;
 /// Results below this number make the search go on with a word left out.
 pub const ENOUGH: usize = 3;
 
