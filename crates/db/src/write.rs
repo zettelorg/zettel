@@ -25,7 +25,7 @@
 //! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
 //! `reset_password` and `delete_workspace` need it.
 
-mod retry;
+mod attempts;
 
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,8 +47,8 @@ use crate::{
     WorkspaceAudit, WorkspaceSignal,
 };
 
-use retry::began;
-pub(crate) use retry::retry;
+use attempts::began;
+pub(crate) use attempts::retry;
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
 const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(12);
