@@ -1,6 +1,9 @@
 //! What is written down about programs, below what a client sees of it.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
+use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenScope};
 use zettel_db::{Intent, NewReads};
 
@@ -32,6 +35,92 @@ async fn a_token_that_has_ended_begins_nothing() -> Result<()> {
     // The line about what it began is still there, though the token is not.
     let lines = test_db.texts(LINES, &[]).await?;
     assert_eq!(lines, [Some("rest create_page open".to_owned())]);
+    test_db.close().await
+}
+
+/// A program that tries the same thing again and again adds to a number, and fills nothing.
+#[tokio::test]
+async fn refusals_that_are_alike_are_one_line_that_counts_them() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let a = &world.a;
+    let program = token_scope(&test_db, &db, a, &a.member, TokenScope::Read).await?;
+    let (soup, stew) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let forbidden = ApiErrorCode::Forbidden;
+    const COUNTED: &str =
+        "SELECT operation || ' ' || outcome || ' ' || attempts || ' ' || coalesce(subject_id::text, 'several')
+           FROM token_activity ORDER BY operation, outcome";
+    let counted = async |lines: usize, attempts: i64| -> Result<Vec<Option<String>>> {
+        let total = "SELECT sum(attempts)::text FROM token_activity";
+        for _ in 0..200 {
+            // First the sum: once it is right, no more is counted, and the lines stay as they are.
+            let sum = test_db.texts(total, &[]).await?;
+            let found = test_db.texts(COUNTED, &[]).await?;
+            if found.len() == lines && sum == [Some(attempts.to_string())] {
+                return Ok(found);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        anyhow::bail!("never {lines} lines with {attempts} attempts")
+    };
+
+    for _ in 0..3 {
+        db.count_refusal(&program, "change_page", Some(soup), forbidden);
+    }
+    let one = format!("change_page forbidden 3 {soup}");
+    assert_eq!(counted(1, 3).await?, [Some(one)]);
+
+    // About another page: the line cannot name one any more. Another operation or reason is another line.
+    db.count_refusal(&program, "change_page", Some(stew), forbidden);
+    db.count_refusal(&program, "change_page", Some(soup), forbidden);
+    db.count_refusal(&program, "trash_page", Some(soup), forbidden);
+    db.count_refusal(
+        &program,
+        "trash_page",
+        Some(soup),
+        ApiErrorCode::RateLimited,
+    );
+    assert_eq!(
+        counted(3, 7).await?,
+        [
+            Some("change_page forbidden 5 several".to_owned()),
+            Some(format!("trash_page forbidden 1 {soup}")),
+            Some(format!("trash_page rate_limited 1 {soup}")),
+        ]
+    );
+
+    // In the next hour it is a new line. A change that was begun is never counted into one.
+    test_db
+        .run(
+            "UPDATE token_activity SET refused_in = refused_in - interval '1 hour'",
+            &[],
+        )
+        .await?;
+    db.count_refusal(&program, "change_page", Some(soup), forbidden);
+    let begun = db
+        .begin_activity(program.clone(), "change_page", Some(soup), Intent::ToChange)
+        .await?;
+    db.end_activity(begun.activity().context("no line")?, Err(forbidden));
+    counted(5, 9).await?;
+
+    // Nobody's program has no line, and neither has a token that is gone.
+    let person = scope(&db, &a.member, a.id).await?;
+    db.count_refusal(&person, "change_page", Some(soup), forbidden);
+    db.count_refusal(&program, "change_page", Some(soup), forbidden);
+    counted(5, 10).await?;
+    test_db.run("DELETE FROM api_tokens", &[]).await?;
+    db.count_refusal(&program, "delete_page", Some(soup), forbidden);
+    db.count_refusal(&program, "change_page", Some(soup), forbidden);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    counted(5, 10).await?;
+
+    // The owner reads the number with the line.
+    let listed = db.token_activity(&person, None).await?.entries;
+    let attempts: Vec<u32> = listed.iter().map(|line| line.attempts).collect();
+    assert_eq!(attempts.iter().sum::<u32>(), 10);
+    assert_eq!(
+        listed.iter().filter(|line| line.subject.is_none()).count(),
+        1
+    );
     test_db.close().await
 }
 

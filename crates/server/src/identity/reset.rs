@@ -7,7 +7,7 @@ use zettel_db::{Refusal, SecretHash};
 
 use crate::app_error::AppError;
 use crate::error::PublicRefusals;
-use crate::http::Body;
+use crate::http::{Body, Named};
 use crate::{ApiError, AppState};
 
 /// Sets a new password with the token from a reset link.
@@ -30,6 +30,7 @@ use crate::{ApiError, AppState};
 )]
 pub(crate) async fn reset_password(
     State(state): State<AppState>,
+    Named(change): Named,
     Body(ResetPassword { token, password }): Body<ResetPassword>,
 ) -> Result<Json<PasswordResetDone>, AppError> {
     let token = SecretHash::of(&token);
@@ -38,6 +39,6 @@ pub(crate) async fn reset_password(
         return Err(Refusal::LINK_INVALID.into());
     }
     let new = state.hasher().hash(password).await?;
-    let account = state.db().reset_password(&token, &new).await?;
+    let account = state.db().reset_password(&token, &new, change).await?;
     Ok(Json(PasswordResetDone { account }))
 }

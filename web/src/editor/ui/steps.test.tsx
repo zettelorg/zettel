@@ -79,7 +79,12 @@ async function withRefusedPicture(): Promise<OpenPage> {
   const page = openStored(pageOf(line("a")), { ui: [{ files: fake.store }] });
   caretAt(page, [0, 1]);
   pasteFiles(page, [png()]);
-  const body = { code: "payload_too_large", message: "Too large", field: null } as const;
+  const body = {
+    code: "payload_too_large",
+    message: "Too large",
+    field: null,
+    made: null,
+  } as const;
   act(() => fake.pending[0]?.fail(new ApiError(413, "Too large", body)));
   await settle();
   caretAt(page, [0, 1]);

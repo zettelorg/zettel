@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { SessionState } from "@/api/types";
 import { readStored } from "@/lib/storage";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
@@ -194,6 +195,46 @@ describe("an invite opened by someone who is not signed in", () => {
     );
     // Not a second account.
     expect(api.calls("POST /api/auth/invites/accept")).toHaveLength(1);
+  });
+
+  it("signs in to the account that was made when only the answer got lost", async () => {
+    const me = aPerson({ workspaces: [work] });
+    let session: SessionState = anonymous();
+    const api = mockApi({
+      "GET /api/session": () => session,
+      "POST /api/auth/invites/preview": toAnyone,
+      "POST /api/auth/invites/accept": () => apiFailure("already_done"),
+      "POST /api/auth/login": () => {
+        session = { state: "authenticated", me };
+        return me;
+      },
+    });
+    const { user, router } = await open();
+    await fillIn(user);
+    await user.click(createButton());
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/work"));
+    expect(api.calls("POST /api/auth/login")).toHaveLength(1);
+  });
+
+  it("says that the account is ready when that does not work either", async () => {
+    let used = false;
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/invites/preview": () => (used ? apiFailure("link_invalid") : toAnyone()),
+      "POST /api/auth/invites/accept": () => {
+        used = true;
+        return apiFailure("already_done");
+      },
+      "POST /api/auth/login": () => apiFailure("unavailable"),
+    });
+    const { user } = await open();
+    await fillIn(user);
+    await user.click(createButton());
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Your account is ready" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument();
   });
 });
 

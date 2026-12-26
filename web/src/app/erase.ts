@@ -2,7 +2,7 @@ import { clear } from "idb-keyval";
 
 import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
-import { clearSignedOut, clearStay } from "@/lib/signed-out";
+import { clearSignedOut, clearStay, owedNote } from "@/lib/signed-out";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 import { queryClient } from "./query-client";
@@ -55,7 +55,7 @@ async function hasDatabase(): Promise<boolean> {
 /** The owner's name goes last: if the database fails, the next page still sees whose it is. */
 async function eraseDisk(): Promise<void> {
   if (await hasDatabase()) await clear();
-  eraseStored();
+  eraseStored(owedNote);
 }
 
 /** Erases the person's data from this page, and not from the disk. */

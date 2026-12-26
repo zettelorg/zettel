@@ -355,6 +355,34 @@ async fn a_deep_tree_goes_from_its_lowest_page_up() -> Result<()> {
     test_db.close().await
 }
 
+/// One page can have more than all others together, so it does not go in one step either.
+#[tokio::test]
+async fn a_page_with_very_many_entries_goes_in_parts() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    furnish(&test_db, &world.a).await?;
+    // Of one that has none below it, whose turn comes first.
+    let entries =
+        "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, writer)
+                   SELECT workspace_id, page_id, generation, n, '\\x00', uuidv7()
+                     FROM generate_series(1001, 6000) n, (
+                            SELECT * FROM page_doc d WHERE NOT EXISTS (
+                              SELECT 1 FROM pages c WHERE c.parent_id = d.page_id) LIMIT 1) AS doc";
+    assert_eq!(test_db.run(entries, &[]).await?, 5000);
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.delete_workspace(&owner, &slug("a")?).await?;
+    // No page can go, so what is gone nevertheless went in steps of its own.
+    let tree = Tree::new(&test_db, &world.a);
+    tree.stop_removing().await?;
+    ensure!(db.remove_deleted().await.is_err(), "it was not stopped");
+    let left = "SELECT count(*)::text FROM page_doc_update WHERE seq > 1000";
+    let left = count(&test_db, left).await?;
+    ensure!(0 < left && left <= 2000, "{left} are left");
+    tree.go_on_removing().await?;
+    assert_eq!(db.remove_deleted().await?, 1);
+    assert_eq!(filled(&test_db, &world.a).await?, BTreeSet::new());
+    test_db.close().await
+}
+
 /// Somebody signs in whom a group at the provider lets in, and waits for the workspace while it is deleted.
 #[tokio::test]
 async fn nobody_joins_a_workspace_that_was_deleted_meanwhile() -> Result<()> {

@@ -4,8 +4,8 @@ use anyhow::anyhow;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, Grantee, Icon, NewSpace, Position, SetGrant, Space,
-    SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, Grantee, Icon, Made, NewSpace, Position, SetGrant,
+    Space, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
@@ -226,7 +226,7 @@ impl Db {
         let name = &new.name;
         tx.audit(&WorkspaceAudit::SpaceCreated { space, name })
             .await?;
-        tx.tell_made(space.0);
+        tx.tell_made(Made::Space { space_id: space });
         tx.tell_new_space(name, new.everyone, list).await?;
         let made = space_of(&mut tx, space).await?;
         tx.signal(WorkspaceSignal::SpacesChanged(list));

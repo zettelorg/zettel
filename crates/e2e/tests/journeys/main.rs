@@ -5,14 +5,18 @@ mod command_line;
 mod content;
 mod database_gone;
 mod deleting;
+#[cfg(test)]
+mod desk;
 mod dying;
 mod family;
 mod files;
 mod harness;
 mod mcp;
 mod new_server;
+mod once;
 mod operator;
 mod pages;
+mod sent_again;
 mod settings;
 mod slow_network;
 mod sso;

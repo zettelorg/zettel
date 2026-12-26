@@ -1,5 +1,5 @@
 import { useBlocker } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Timestamp } from "@/api/types";
 import { Button, Callout, CopyField, Dialog } from "@/ui";
@@ -57,9 +57,10 @@ const texts: Record<SecretKind, SecretTexts> = {
 interface RevealProps {
   secret: Secret;
   onClose: () => void;
+  children: ReactNode;
 }
 
-function Reveal({ secret, onClose }: RevealProps) {
+function Reveal({ secret, onClose, children }: RevealProps) {
   // Escape, a click outside and the close button only ask. One of them by accident would lose
   // what cannot be shown again.
   const [asking, setAsking] = useState(false);
@@ -77,6 +78,7 @@ function Reveal({ secret, onClose }: RevealProps) {
     <Dialog
       open
       onOpenChange={(open) => setAsking(!open)}
+      size={children == null ? "md" : "lg"}
       title={title}
       footer={
         asking ? (
@@ -109,6 +111,7 @@ function Reveal({ secret, onClose }: RevealProps) {
           value={secret.value}
           description={`Works until ${formatMoment(secret.expiresAt)}.`}
         />
+        {children}
       </div>
     </Dialog>
   );
@@ -119,12 +122,19 @@ export interface SecretDialogProps {
   secret: Secret | null;
   /** Forget the secret: the dialog has been closed on purpose. */
   onClose: () => void;
+  /** What to do with the secret next, below it: it goes when the dialog does. */
+  children?: ReactNode;
 }
 
 /**
  * Shows a new link or token, once. It closes with "I have copied it"; every other way out asks
  * first, because nothing can bring the secret back.
  */
-export function SecretDialog({ secret, onClose }: SecretDialogProps) {
-  return secret === null ? null : <Reveal secret={secret} onClose={onClose} />;
+export function SecretDialog({ secret, onClose, children }: SecretDialogProps) {
+  if (secret === null) return null;
+  return (
+    <Reveal secret={secret} onClose={onClose}>
+      {children}
+    </Reveal>
+  );
 }

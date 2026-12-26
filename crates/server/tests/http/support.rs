@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use tokio::runtime::Handle;
 use tokio::task::spawn_blocking;
 use tower::ServiceExt as _;
-use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
 use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
@@ -26,6 +26,8 @@ use crate::described;
 
 /// Which site the page belongs to that a request comes from. Browsers add it to every request.
 pub(crate) const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+pub(crate) const CHANGE_KEY: HeaderName = HeaderName::from_static("change-key");
 
 /// The application, served to one test.
 #[derive(Debug, Clone)]
@@ -163,6 +165,11 @@ impl Call {
     /// Signs the request in as `actor`, with the cookie for plain HTTP.
     pub(crate) fn cookie(self, actor: &Actor) -> Self {
         self.header(header::COOKIE, actor.cookie())
+    }
+
+    /// Names the change that is asked for.
+    pub(crate) fn key(self, key: ChangeKey) -> Self {
+        self.header(CHANGE_KEY, key.0.to_string())
     }
 
     /// Sends `body` as JSON, whether it is or not.

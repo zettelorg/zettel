@@ -5,8 +5,6 @@ import { pasteHtml, pasteText } from "../../fuzz/client";
 import { sharedFiles } from "../files/lazy";
 import type { FileStore } from "../files/store";
 import { caretAt, openPage, type OpenPage } from "../testing";
-import * as cleanParts from "./clean";
-import { type CleanParts, lazyCleaning, sharedCleaning } from "./lazy";
 import { pastePlugin } from "./paste";
 
 /** Gives an open page a way of its own to paste, in place of the one it was opened with. */
@@ -14,27 +12,24 @@ export function withPaste(
   page: OpenPage,
   files: FileStore | null = null,
   lazy = sharedFiles,
-  cleaning = sharedCleaning,
 ): void {
   act(() => {
     page.editor.unregisterPlugin("pasteCleaning");
-    page.editor.registerPlugin(pastePlugin(page.editor, files, lazy, cleaning));
+    page.editor.registerPlugin(pastePlugin(page.editor, files, lazy));
   });
 }
 
 /**
  * A page that pastes as a page of the app does, with the caret at the start of its first block.
- * `lazy`: how it fetches what copies files, and `cleaning`: how it fetches what reads the HTML of
- * other programs, when the test is about that.
+ * `lazy`: how it fetches what copies files, when the test is about that.
  */
 export function openForPaste(
   lines: readonly string[] = [""],
   files: FileStore | null = null,
   lazy = sharedFiles,
-  cleaning = sharedCleaning,
 ) {
   const page = openPage(lines);
-  withPaste(page, files, lazy, cleaning);
+  withPaste(page, files, lazy);
   caretAt(page, [0, 0]);
   return page;
 }
@@ -64,31 +59,6 @@ export function pasteEvent({ editor }: OpenPage, given: Given): boolean {
     editor.view.dom.dispatchEvent(event);
   });
   return event.defaultPrevented;
-}
-
-/** A way to fetch what reads the HTML of other programs that the test ends when it wants to. */
-export function slowCleaning() {
-  const ends: { arrive: (parts: CleanParts) => void; fail: (error: unknown) => void }[] = [];
-  const load = vi.fn(
-    () =>
-      new Promise<CleanParts>((arrive, fail) => {
-        ends.push({ arrive, fail });
-      }),
-  );
-  const end = (how: (last: (typeof ends)[number]) => void) =>
-    act(async () => {
-      const last = ends.pop();
-      if (last) how(last);
-      await Promise.resolve();
-    });
-  return {
-    load,
-    lazy: lazyCleaning(load),
-    /** It has come. */
-    arrive: () => end(({ arrive }) => arrive(cleanParts)),
-    /** It could not be fetched, as without a connection. */
-    fail: () => end(({ fail }) => fail(new TypeError("Failed to fetch"))),
-  };
 }
 
 export function paste(page: OpenPage, html: string): void {

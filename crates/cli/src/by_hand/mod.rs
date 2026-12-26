@@ -5,6 +5,7 @@ mod completions;
 mod login;
 mod mcp;
 mod raw;
+mod replace;
 mod whoami;
 
 use clap::{ArgMatches, Command};

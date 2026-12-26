@@ -4,6 +4,8 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, WorkspaceRole};
 
+use crate::once::Unnamed;
+
 use super::tests::{A_MOMENT, code, mark, marked, next, scope, world};
 
 #[tokio::test]
@@ -20,7 +22,7 @@ async fn a_member_goes_on_with_their_role_and_nothing_is_written() -> Result<()>
     .into_iter()
     .enumerate()
     {
-        let tx = db.write_as_invitee(world.a.id).await?;
+        let tx = db.write_as_invitee(world.a.id, Unnamed::Machine).await?;
         let mut tx = tx.go_on_as(actor.id).await?;
         assert_eq!(
             (tx.scope().user_id(), tx.scope().shown_role()),
@@ -43,7 +45,7 @@ async fn a_member_goes_on_with_their_role_and_nothing_is_written() -> Result<()>
 async fn somebody_who_is_no_member_there_does_not_go_on() -> Result<()> {
     let (test_db, world, db) = world().await?;
     for stranger in [&world.outsider, &world.b.owner, &world.instance_admin] {
-        let tx = db.write_as_invitee(world.a.id).await?;
+        let tx = db.write_as_invitee(world.a.id, Unnamed::Machine).await?;
         let refused = tx
             .go_on_as(stranger.id)
             .await
@@ -63,7 +65,7 @@ async fn a_member_who_is_removed_at_the_same_moment_does_not_go_on() -> Result<(
     let mut waiting = JoinSet::new();
     let (other, workspace, guest) = (db.clone(), world.a.id, world.a.guest.id);
     waiting.spawn(async move {
-        let tx = other.write_as_invitee(workspace).await?;
+        let tx = other.write_as_invitee(workspace, Unnamed::Machine).await?;
         tx.go_on_as(guest).await.map(drop)
     });
     tokio::time::sleep(A_MOMENT).await;

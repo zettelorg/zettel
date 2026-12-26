@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { errorCode } from "@/api/errors";
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ChangePassword, SessionInfo } from "@/api/types";
-import { settle, useChange } from "@/features/settings";
+import { completeSignIn, useMe } from "@/app/session";
+import { refusals, settle, useChange } from "@/features/settings";
 
 import { describeDevice } from "./devices";
 
@@ -26,12 +28,37 @@ export function useSignInWays() {
   });
 }
 
-/** Changes the password. The server signs the other devices out with it, so the list is reloaded. */
+export const passwordRefusals = refusals(
+  ["invalid_credentials", "That is not your current password. Check it and try again."],
+  [
+    "already_done",
+    "Your password was changed, and this browser was signed out with it. Load this page again and sign in with the new password.",
+  ],
+);
+
+/**
+ * Changes the password. The server signs the other devices out with it, so the list is reloaded.
+ *
+ * The answer gives this browser's session a new secret. If it got lost on the way, the password is
+ * changed and nobody is signed in here any more, so the new password signs the person in again.
+ */
 export function useChangePassword() {
   const client = useQueryClient();
+  const { email } = useMe();
   return useChange({
-    send: (passwords: ChangePassword) => request("PUT /api/me/password", { body: passwords }),
+    send: async (passwords: ChangePassword) => {
+      try {
+        await request("PUT /api/me/password", { body: passwords });
+      } catch (error) {
+        if (errorCode(error) !== "already_done") throw error;
+        const body = { email, password: passwords.new, kind: "browser" } as const;
+        const me = await request("POST /api/auth/login", { body }).catch(() => null);
+        if (me === null) throw error;
+        await completeSignIn(me);
+      }
+    },
     notDone: () => "Your password was not changed.",
+    known: () => passwordRefusals,
     done: () => client.invalidateQueries({ queryKey: keys.devices }),
   });
 }

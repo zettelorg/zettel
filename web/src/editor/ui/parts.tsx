@@ -10,8 +10,9 @@ import { codeBlockView } from "./code/CodeBlockView";
 import { CodeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
 import type { FilesContext } from "./files/context";
-import { FileBlocks, pickLater } from "./files/fileBlocks";
+import { FileBlocks } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
+import { pickFiles } from "./files/place";
 import type { FileStore } from "./files/store";
 import { lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
 import { createFormatState, Formatting } from "./format/range";
@@ -62,8 +63,8 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
     ...(files && {
-      image: (editor: Editor) => pickLater(lazy, editor, uploads, "image"),
-      file: (editor: Editor) => pickLater(lazy, editor, uploads, "file"),
+      image: (editor: Editor) => pickFiles(editor, uploads, "image", lazy),
+      file: (editor: Editor) => pickFiles(editor, uploads, "file", lazy),
     }),
     ...(pages && {
       pageLink: askForPage,

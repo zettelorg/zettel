@@ -1,0 +1,172 @@
+//! There is one way to a transaction for what somebody asks for, and it asks in whose name (`Open::begin`). Rust cannot hold everybody to it:
+//! whoever has the pool can begin a transaction, change something without one, or say that there is nobody. So
+//! this reads the sources and has a list of each. Adding a line is a decision that a review sees.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+
+/// The files of this crate without their tests, by their path in `src/`.
+fn sources() -> Result<Vec<(String, String)>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut open = vec![root.clone()];
+    let mut found = Vec::new();
+    while let Some(at) = open.pop() {
+        for entry in fs::read_dir(&at)? {
+            let path = entry?.path();
+            let name = path.strip_prefix(&root)?.to_string_lossy().into_owned();
+            if path.is_dir() {
+                open.push(path);
+            } else if !name.ends_with("tests.rs") {
+                let text = fs::read_to_string(&path).with_context(|| name.clone())?;
+                let code = text.split("\nmod tests {").next().unwrap_or_default();
+                let code = code
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"));
+                found.push((name, code.collect::<Vec<_>>().join("\n")));
+            }
+        }
+    }
+    assert!(found.len() > 60, "too few files: {}", found.len());
+    Ok(found)
+}
+
+/// Each function of a file by its name, up to where the next one begins.
+fn functions(code: &str) -> impl Iterator<Item = (&str, &str)> {
+    code.split("fn ").skip(1).map(|text| {
+        let end = text.find(|c: char| !c.is_alphanumeric() && c != '_');
+        (&text[..end.unwrap_or(text.len())], text)
+    })
+}
+
+fn set<const N: usize>(lines: [&str; N]) -> BTreeSet<String> {
+    lines.map(str::to_owned).into()
+}
+
+#[test]
+fn a_transaction_begins_in_one_place() -> Result<()> {
+    let begins = |code: &str| {
+        let ways = [
+            ".begin(",
+            ".begin_with(",
+            ".try_begin(",
+            "\"BEGIN",
+            "\"START TRANSACTION",
+        ];
+        ways.iter().any(|way| code.contains(way))
+    };
+    let mut found = BTreeSet::new();
+    for (name, code) in sources()? {
+        for (function, _) in functions(&code).filter(|(_, text)| begins(text)) {
+            found.insert(format!("{name}: {function}"));
+        }
+    }
+    let listed = set([
+        "write/commit.rs: begin",
+        // What is on pages, by the server itself: it stores what a room has taken, or what follows from it.
+        // Nobody asks for one of these by a request. For the text that a program changes see
+        // `TAKE_NO_NOTICE` in `http/once.rs` of the server.
+        "body/cleanup.rs: clean_log",
+        "body/damage.rs: mark_damaged",
+        "body/open.rs: find_body",
+        "body/open.rs: lock_settled",
+        "body/open.rs: make_row",
+        "body/open.rs: raise_schema",
+        "body/revisions.rs: capture_revision_now",
+        "body/save.rs: write_batches",
+        "body/snapshot.rs: store_snapshot_now",
+        "body/start_over.rs: keep_damaged",
+        "body/writer.rs: new_epoch",
+    ]);
+    assert_eq!(found, listed, "use `Db::write` or `Db::write_in`");
+    Ok(())
+}
+
+/// Whoever has a `Scope`, a `SessionPrincipal` or an `InstanceAdmin` passes it on instead.
+#[test]
+fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
+    let mut found = BTreeSet::new();
+    for (name, code) in sources()? {
+        for text in code.split("Unnamed::").skip(1) {
+            let end = text.find(|c: char| !c.is_alphanumeric());
+            found.insert(format!("{name}: {}", &text[..end.unwrap_or(text.len())]));
+        }
+    }
+    let listed = set([
+        "identity/resets.rs: Machine",
+        "identity/sessions.rs: SigningIn",
+        "identity/sessions.rs: SigningOut",
+        "sso/attempts.rs: SigningIn",
+        "sso/groups.rs: SigningIn",
+        "sso/invites.rs: SigningIn",
+        "sso/issuer.rs: Machine",
+        "sso/links.rs: SigningIn",
+        "sso/logout.rs: Machine",
+        "sso/settle.rs: Machine",
+        "sso/sign_in.rs: SigningIn",
+        "write/apart.rs: Machine",
+        "write/commit.rs: Machine",
+    ]);
+    assert_eq!(found, listed);
+    Ok(())
+}
+
+/// Such a transaction must not be the change that somebody asks for, or that one can happen twice.
+#[test]
+fn whatever_comes_before_a_change_is_listed() -> Result<()> {
+    let sources = sources()?.into_iter();
+    let found = sources.filter(|(_, code)| code.contains(".beforehand()"));
+    let found: BTreeSet<_> = found.map(|(name, _)| name).collect();
+    assert_eq!(found, set(["body/agree.rs", "files/upload.rs"]));
+    Ok(())
+}
+
+/// Such a change has no name, so it has to leave the same behind when it is made twice.
+#[test]
+fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
+    let mut found = BTreeSet::new();
+    for (name, code) in sources()? {
+        for (function, text) in functions(&code) {
+            let on_the_pool = |call: &str| {
+                text.split(call).skip(1).any(|after| {
+                    let given = after.split(')').next().unwrap_or_default();
+                    given.starts_with('&') && given.ends_with("pool")
+                })
+            };
+            let writes = ["INSERT INTO ", "UPDATE ", "DELETE FROM "];
+            let writes = writes.iter().any(|verb| text.contains(verb));
+            let reads = ["fetch_one(", "fetch_optional(", "fetch_all("];
+            if on_the_pool("execute(") || (writes && reads.iter().any(|call| on_the_pool(call))) {
+                found.insert(format!("{name}: {function}"));
+            }
+        }
+    }
+    let listed = set([
+        // The bytes of a file on its way, or of one that is gone. They count for nothing before
+        // `finish_upload`, which is the change and has its name.
+        "files/dropped.rs: delete_dropped_chunks",
+        "files/incoming.rs: give_up",
+        "files/pg_chunks.rs: delete",
+        "files/pg_chunks.rs: insert",
+        // The server at its start, before anybody can ask it for something.
+        "identity/setup.rs: replace_setup_token",
+        // When something was used, and a visit: the time of it, once a minute at most.
+        "last_used.rs: write_note",
+        "personal.rs: record_visit_once",
+        // No change: it asks whether Postgres is there.
+        "lib.rs: ping",
+        // Takes a row away. The second one finds none.
+        "sso/attempts.rs: take_sso_attempt",
+        "sso/links.rs: drop_connection",
+        // What is written down about a request by a program, not what it asks for.
+        "tenancy/activity.rs: add_token_reads",
+        "tenancy/activity.rs: begin_activity",
+        "tenancy/activity.rs: count_refusal",
+        "tenancy/activity.rs: forget_activity",
+        "tenancy/activity.rs: store_outcome",
+    ]);
+    assert_eq!(found, listed);
+    Ok(())
+}

@@ -7,7 +7,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
 use zettel_db::{
-    Channel, Credential, Db, DbError, InstanceAdmin, Principal, Refusal, SecretHash,
+    Channel, Credential, Db, DbError, InstanceAdmin, NamedChange, Principal, Refusal, SecretHash,
     SessionPrincipal, SessionSecret,
 };
 
@@ -86,7 +86,13 @@ async fn session(
 ) -> Result<Option<SessionPrincipal>, AppError> {
     let client = client_info(parts, &state.config().trusted_proxies);
     let directory = directory(parts, state)?;
-    Ok(directory.principal_by_session(secret, client).await?)
+    let found = directory.principal_by_session(secret, client).await?;
+    Ok(found.map(|person| person.naming(change(parts))))
+}
+
+/// The name that the request gives its change: see `http::once`.
+fn change(parts: &Parts) -> Option<NamedChange> {
+    parts.extensions.get().copied()
 }
 
 /// Which way a request came. Whoever passes one on inside the server says so in its extensions, which
@@ -97,7 +103,7 @@ fn channel(parts: &Parts) -> Channel {
 }
 
 /// Whoever sent the request, a person or a program.
-pub(super) async fn principal(
+pub(crate) async fn principal(
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<Principal>, AppError> {
@@ -106,9 +112,13 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => Ok(directory(parts, state)?
-            .principal_by_token(&secret, channel(parts))
-            .await?),
+        Presented::Token(secret) => {
+            let directory = directory(parts, state)?;
+            let found = directory
+                .principal_by_token(&secret, channel(parts))
+                .await?;
+            Ok(found.map(|program| program.naming(change(parts))))
+        }
     }
 }
 

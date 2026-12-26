@@ -2,6 +2,7 @@
 
 use zettel_api::ApiErrorCode;
 
+use crate::once::Unnamed;
 use crate::{Db, DbError, Refusal};
 
 const CONNECTED_TO_BOTH: Refusal = Refusal::new(
@@ -21,7 +22,7 @@ impl Db {
         if old == new {
             return Ok(0);
         }
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::Machine).await?;
         let clashes: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM identities a JOIN identities b
                                 ON b.subject = a.subject OR b.user_id = a.user_id
