@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { REMAKE } from "@/api/errors";
 import { messageAt } from "@/api/form-problem";
 import type { McpWrites, TokenLifetime, TokenScope } from "@/api/types";
 import { useWorkspace } from "@/app/session";
@@ -41,7 +42,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
     <FormDialog
       title="New token"
       description={`For a script or a program that uses ${workspace.name} as you. It can never do more than you may.`}
-      submitLabel="Create token"
+      submitLabel={create.remakes ? REMAKE : "Create token"}
       pending={create.isPending}
       ready={typed !== ""}
       error={messageAt(problem, "form")}

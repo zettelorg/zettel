@@ -5,10 +5,12 @@ import type {
   AccessListId,
   ApiTokenId,
   AuditEntryId,
+  ChangeKey,
   ConnectionId,
   GroupId,
   InviteId,
   InviteToken,
+  Made,
   PageId,
   PageNode,
   Position,
@@ -64,6 +66,19 @@ export function parseId<Brand extends keyof WireIds>(
 ): WireIds[Brand] | null {
   const id = raw?.toLowerCase();
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
+}
+
+/**
+ * A new name for a change: a random UUID. Made of random bytes, because `crypto.randomUUID` is only
+ * there on a page that came over HTTPS, and a server at home is often reached without.
+ */
+export function newChangeKey(): ChangeKey {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // The bits that say which kind of UUID it is: version 4, variant 1.
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") as ChangeKey;
 }
 
 /**
@@ -139,6 +154,25 @@ const events = {
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 
 const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
+
+/** Everything a change can make, with the field that names it. */
+const idOfMade = {
+  page: "page_id",
+  space: "space_id",
+  group: "group_id",
+  workspace: "workspace_id",
+  invite: "invite_id",
+  token: "token_id",
+} as const satisfies Record<Made["kind"], string>;
+
+/** What an error says that a change has made, or `null` when it is nothing this build knows. */
+export function madeBy(value: unknown): Made | null {
+  if (typeof value !== "object" || value === null || !("kind" in value)) return null;
+  const { kind } = value;
+  if (typeof kind !== "string" || !Object.hasOwn(idOfMade, kind)) return null;
+  const ids = new Map<string, unknown>(Object.entries(value));
+  return isId(ids.get(idOfMade[kind as Made["kind"]])) ? (value as Made) : null;
+}
 
 /**
  * Reads one frame of the workspace socket, or `null` when it is not an event this build knows, as

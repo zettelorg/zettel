@@ -4,6 +4,7 @@ import { keys } from "@/api/keys";
 import { request } from "@/api/request";
 import type { ApiToken, NewApiToken } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { tokenId, useRemake } from "@/features/changes";
 
 import { useChange } from "../shared/change";
 import { refusals, refusalsAbout } from "../shared/refusals";
@@ -33,18 +34,28 @@ export function useCreateToken(show: (secret: Secret) => void) {
   const { id, name: workspace } = useWorkspace();
   const client = useQueryClient();
   const whileHere = useWhileHere();
-  return useChange({
+  const remake = useRemake({
+    idOf: tokenId,
+    takeBack: (token_id) =>
+      request("DELETE /api/workspaces/{workspace_id}/tokens/{token_id}", {
+        path: { workspace_id: id, token_id },
+      }),
+  });
+  const change = useChange({
     send: async (token: NewApiToken) => {
-      const created = await request("POST /api/workspaces/{workspace_id}/tokens", {
-        path: { workspace_id: id },
-        body: token,
-      });
+      const created = await remake.instead(() =>
+        request("POST /api/workspaces/{workspace_id}/tokens", {
+          path: { workspace_id: id },
+          body: token,
+        }),
+      );
       show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
     },
     notDone: ({ name }) => `The token “${name}” was not made.`,
     known: () => whileHere(scopeRefusals.about(workspace)),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
+  return { ...change, remakes: remake.needed };
 }
 
 export const revokeRefusals = refusals(["not_found", "This token is gone already."]);

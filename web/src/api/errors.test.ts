@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, behaviourOf, errorBehaviour, errorMessage } from "./errors";
 
 const refused = (code: "bad_request" | "not_found" | "internal", message = "no") =>
-  new ApiError(400, "GET / failed", { code, message, field: null });
+  new ApiError(400, "GET / failed", { code, message, field: null, made: null });
 
 describe("errorBehaviour", () => {
   it("says what each code does", () => {
@@ -19,6 +19,7 @@ describe("errorBehaviour", () => {
       unknown_route: "page",
       method_not_allowed: "toast",
       conflict: "toast",
+      already_done: "inline",
       email_taken: "inline",
       slug_taken: "inline",
       last_owner: "toast",
@@ -59,7 +60,7 @@ describe("errorMessage", () => {
   });
 
   it("does not say to try again when the change may be saved", () => {
-    const body = { code: "outcome_unknown", message: "no", field: null } as const;
+    const body = { code: "outcome_unknown", message: "no", field: null, made: null } as const;
     expect(errorMessage(new ApiError(504, "POST /api/x failed", body))).toBe(
       "This took too long, and may be saved or not. Look before you try again.",
     );

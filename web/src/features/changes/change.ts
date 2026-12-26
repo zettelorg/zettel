@@ -73,8 +73,11 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
   };
 
   const { notDone, known } = options;
-  const sentence = (input: Input, error: unknown): string =>
-    `${notDone(input)} ${said(error, known?.(input))}`;
+  const sentence = (input: Input, error: unknown): string => {
+    const why = said(error, known?.(input));
+    // It was done, and only what it answered is lost.
+    return errorCode(error) === "already_done" ? why : `${notDone(input)} ${why}`;
+  };
   const tell = (input: Input, error: Error) => {
     showToast({ title: sentence(input, error), tone: "danger", timeout: 0 });
   };

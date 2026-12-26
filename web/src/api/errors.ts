@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ApiErrorCode } from "./types";
+import type { ApiErrorBody, ApiErrorCode, Made } from "./types";
 
 /**
  * Who shows an error.
@@ -23,6 +23,8 @@ export const errorBehaviour = {
   unknown_route: "page",
   method_not_allowed: "toast",
   conflict: "toast",
+  // Few ever come this far: see `done-before.ts`.
+  already_done: "inline",
   email_taken: "inline",
   slug_taken: "inline",
   last_owner: "toast",
@@ -92,6 +94,22 @@ export function behaviourOf(error: unknown): ErrorBehaviour {
   return code === null ? "toast" : errorBehaviour[code];
 }
 
+/** What the button says that takes back what nobody has seen the secret of, and makes another. */
+export const REMAKE = "Take it back and make another";
+
+/**
+ * A change was made whose answer cannot be had again, because it had a secret in it. A link that
+ * was renewed has no name of its own.
+ */
+function lostSecret(made: Made | null): string {
+  const lost = "but it got lost on the way to you, and it cannot be shown again.";
+  if (made?.kind === "token") return `The token was made, ${lost} Take it back and make another.`;
+  if (made?.kind === "invite") {
+    return `The invite was made with a link, ${lost} Take it back and make another.`;
+  }
+  return `A new link was made, ${lost} Make another one, which takes its place.`;
+}
+
 /** One sentence about `error` for the person at the screen. Never a status, a URL or a stack. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -99,6 +117,7 @@ export function errorMessage(error: unknown): string {
     if (error.code === "outcome_unknown") {
       return "This took too long, and may be saved or not. Look before you try again.";
     }
+    if (error.code === "already_done") return lostSecret(error.body?.made ?? null);
     if (error.body === null || error.status >= 500 || error.code === "internal") {
       return "Something went wrong on the server. Try again.";
     }

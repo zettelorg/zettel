@@ -160,6 +160,38 @@ describe("a new token", () => {
     expect(await row("Sync")).toBeInTheDocument();
   });
 
+  it("takes back a token whose secret got lost on the way, and makes another", async () => {
+    const user = userEvent.setup();
+    const token_id = testId("ApiTokenId", 8);
+    const answers = [
+      // The browser has sent it twice, and only the second answer came.
+      () => apiFailure("already_done", { made: { kind: "token", token_id } }),
+      () => ({ token: backup, secret }),
+    ];
+    const { api } = serve("member", {
+      [`POST ${W}/tokens`]: () => answers.shift()?.() ?? apiFailure("internal"),
+      [`DELETE ${W}/tokens/{token_id}`]: () => null,
+    });
+    renderApp(path);
+    const form = await openForm(user);
+    await user.type(within(form).getByLabelText("Name"), "Sync");
+    await user.click(within(form).getByRole("button", { name: "Create token" }));
+
+    const said = await within(form).findByText(/^The token was made, but it got lost/);
+    // It would not be true, and somebody would be left with a token they do not know of.
+    expect(form).not.toHaveTextContent("was not made");
+    expect(said).toHaveTextContent("Take it back and make another.");
+    expect(api.calls(`DELETE ${W}/tokens/{token_id}`)).toHaveLength(0);
+    await user.click(within(form).getByRole("button", { name: "Take it back and make another" }));
+
+    const shown = await screen.findByRole("dialog", { name: "Copy your new token" });
+    expect(within(shown).getByLabelText("Token")).toHaveValue(secret);
+    expect(api.calls(`DELETE ${W}/tokens/{token_id}`)).toMatchObject([
+      { path: { workspace_id, token_id } },
+    ]);
+    expect(api.calls(`POST ${W}/tokens`)).toHaveLength(2);
+  });
+
   it("takes the form away the moment the secret is there, not when the list is back", async () => {
     const user = userEvent.setup();
     let asked = 0;

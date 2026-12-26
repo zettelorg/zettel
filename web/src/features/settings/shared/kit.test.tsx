@@ -98,7 +98,12 @@ describe("ListSection", () => {
 
   it("says what could not be loaded, and loads it again when asked", async () => {
     const user = userEvent.setup();
-    const body = { code: "unavailable", message: "database unreachable", field: null } as const;
+    const body = {
+      code: "unavailable",
+      message: "database unreachable",
+      field: null,
+      made: null,
+    } as const;
     const load = vi
       .fn<() => Promise<Row[]>>()
       .mockRejectedValueOnce(new ApiError(503, "unavailable", body))
