@@ -111,6 +111,8 @@ export interface Operation {
   line: number;
   offset: number;
   extra: number;
+  /** Whether it follows so closely on the one before that both are undone together. */
+  isQuick?: boolean;
 }
 
 interface Context {
@@ -253,7 +255,7 @@ export function perform(client: Client, operation: Operation, newText: Context["
   if (first) view.dispatch(first);
   if (operation.name !== "undo" && operation.name !== "redo") {
     if (!placeCaret(client, operation)) return;
-    stopCapturing(client);
+    if (operation.isQuick !== true) stopCapturing(client);
   }
   RUNNERS[operation.name]({ client, extra: operation.extra, newText });
 }

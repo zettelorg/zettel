@@ -70,7 +70,7 @@ export class World {
   constructor(makeNetwork: MakeNetwork, { mix, blocks, clientIds }: Trace) {
     this.keepsBlocks = mix === "arranging";
     const page = seedPage(blocks);
-    this.oracle.add(blocks.map((block) => block.text).join(""), -1);
+    this.oracle.begin(blocks.map((block) => block.text).join(""));
     this.clients = clientIds.map((clientId, index) => this.openClient(page, { index, clientId }));
     this.network = makeNetwork(this.clients, page);
     for (const client of this.clients) {
