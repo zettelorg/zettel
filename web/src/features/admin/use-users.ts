@@ -33,8 +33,8 @@ export interface AccountChange {
 
 /**
  * Disables or enables an account, or gives or takes the server admin role. The list shows it
- * once the server has answered, and says account by account whose change is on its way and whose
- * was refused.
+ * once the server has answered, and says account by account whose change is on its way. Each of
+ * them is asked about first, so a refusal is said by the dialog that asked.
  */
 export function useChangeUser() {
   const me = useMe();
