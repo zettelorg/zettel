@@ -54,8 +54,8 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        AccountRole, ApiErrorCode, AuditAction, InstanceRole, InviteRole, NewAccounts,
-        PasswordSignIn, SsoFailure, TokenScope, WorkspaceRole,
+        AccountRole, ApiErrorCode, AuditAction, BlockColor, InstanceRole, InviteRole, NewAccounts,
+        PasswordSignIn, SsoFailure, TextKind, TokenScope, WorkspaceRole,
     };
 
     fn assert_words_match_json<T>(all: &[T])
@@ -79,6 +79,8 @@ pub(crate) mod tests {
         assert_words_match_json(TokenScope::ALL);
         assert_words_match_json(AuditAction::ALL);
         assert_words_match_json(ApiErrorCode::ALL);
+        assert_words_match_json(TextKind::ALL);
+        assert_words_match_json(BlockColor::ALL);
         assert_words_match_json(AccountRole::ALL);
         assert_words_match_json(PasswordSignIn::ALL);
         assert_words_match_json(NewAccounts::ALL);

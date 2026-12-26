@@ -1,0 +1,74 @@
+//! The blocks of a page, and the only code that knows how they are kept in its document.
+//!
+//! | Need                                       | Entry point                           |
+//! | ------------------------------------------ | ------------------------------------- |
+//! | the blocks of a document                   | [`read()`]                            |
+//! | nodes to insert                            | [`write()`]                           |
+//! | the first snapshot of a new page           | [`seed()`]                            |
+//! | the changes that make a page as wanted     | [`replace()`]                         |
+//! | the text of a page, for search             | [`SearchText`]                        |
+//! | the pages, files and people a page names   | [`links()`]                           |
+//!
+//! ```
+//! use zettel_api::{Block, BlockContent, Inline};
+//! use zettel_doc::blocks::{read, seed};
+//! use zettel_doc::engine::{ClientId, DocEngine, OctoEngine, Stored};
+//! use zettel_doc::schema::engine_config;
+//!
+//! let hello = Inline::Text { text: "Hello".to_owned(), marks: Vec::new() };
+//! let block = Block::new(BlockContent::Paragraph { text: vec![hello] });
+//! let snapshot = seed(std::slice::from_ref(&block))?;
+//!
+//! let stored = Stored { snapshot: Some(snapshot.as_bytes()), log: Vec::new() };
+//! let page = OctoEngine::load(ClientId::random(), &stored, engine_config())?;
+//! let blocks = read(&page.tree()?);
+//! assert_eq!(blocks.first().map(|block| &block.content), Some(&block.content));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # One form
+//!
+//! The same page could be written down as blocks in several ways. [`read()`] always gives one of
+//! them, and whatever is written is brought into it first:
+//!
+//! - A block is at most one level deeper than the block above it. A merge can leave a larger
+//!   `indent` in a document. It is lowered when it is read, as in the editor, and not repaired in
+//!   the document: two servers or browsers that did would work against each other.
+//! - Neighbouring pieces of text with the same marks are one piece, and none is empty. Marks are in
+//!   the order of [`Mark`](zettel_api::Mark), each once.
+//! - A line break inside a line of text is an [`Inline::LineBreak`](zettel_api::Inline::LineBreak),
+//!   never a character. Lines in code end with `\n`. The description of an image and the name of a
+//!   file are one line.
+//! - There is no NUL character, which Postgres cannot store.
+//! - An id is used once. The second block with it gets a new one.
+
+mod align;
+mod change_line;
+mod change_table;
+mod difference;
+mod line;
+mod lines;
+mod links;
+mod numbers;
+mod outline;
+mod read;
+mod replace;
+mod seed;
+mod sequence;
+mod text;
+mod text_parts;
+mod write;
+
+pub(crate) use difference::{Gap, Unit, difference};
+pub(crate) use line::{Line, canonical_marks, clean, single_line};
+pub(crate) use lines::{lines, lines_mut};
+pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
+pub(crate) use outline::canonical;
+pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
+
+pub use links::{Links, links};
+pub use read::read;
+pub use replace::replace;
+pub use seed::{SeedError, seed};
+pub use text::SearchText;
+pub use write::{WriteError, write};

@@ -122,6 +122,16 @@ unicode-normalization = "=0.1.26"
 unicode-segmentation = "=1.14.0"
 rust-stemmers = "=1.2.0"
 
+# --- document engine (Yjs) ---
+# Exact on purpose: a release can change how stored pages load or merge, and `zettel_doc::engine`
+# works around known faults of this one (its tests pin each). `serde_json` stays off: that feature
+# cuts integers to 32 bits. `random` draws the engine's client ids and hash seeds.
+y-octo = { version = "=0.5.0", default-features = false, features = ["random"] }
+
+# --- Markdown ---
+# Without the HTML renderer: nothing on the server makes HTML.
+pulldown-cmark = { version = "0.13.6", default-features = false }
+
 # --- WebAssembly for the browser (crates/find-wasm) ---
 # The library and the generator of its JavaScript have to be of one version. Both depend on the same
 # exact version of `wasm-bindgen-shared`, so cargo refuses to resolve any other pair.

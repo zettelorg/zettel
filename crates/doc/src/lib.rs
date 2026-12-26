@@ -1,3 +1,7 @@
 //! Page content, as pure code: no I/O, no async and no database.
-//!
-//! Empty until the document engine arrives. The text analyzer is `zettel-text`.
+
+pub mod blocks;
+pub mod engine;
+pub mod markdown;
+pub mod media;
+pub mod schema;

@@ -1,0 +1,39 @@
+//! Blocks, Markdown and file types, seen from outside.
+
+// `cfg(test)` tells clippy that all of it is test code.
+#[cfg(test)]
+mod changes;
+#[cfg(test)]
+mod changes_tables;
+#[cfg(test)]
+mod generate;
+#[cfg(test)]
+mod markdown;
+#[cfg(test)]
+mod markdown_hostile;
+#[cfg(test)]
+mod markdown_loss;
+#[cfg(test)]
+mod markdown_properties;
+#[cfg(test)]
+mod markdown_rewrite;
+#[cfg(test)]
+mod markdown_rewrite_properties;
+#[cfg(test)]
+mod markdown_rewrite_tables;
+#[cfg(test)]
+mod markdown_support;
+#[cfg(test)]
+mod media;
+#[cfg(test)]
+mod properties;
+#[cfg(test)]
+mod read;
+#[cfg(test)]
+mod replace;
+#[cfg(test)]
+mod support;
+#[cfg(test)]
+mod text;
+#[cfg(test)]
+mod write;

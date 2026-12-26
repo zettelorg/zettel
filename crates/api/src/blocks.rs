@@ -1,0 +1,439 @@
+//! What a page is made of: a flat list of blocks, one to one with the document that browsers edit.
+//!
+//! The children of a block are the blocks right after it with a larger `indent`. `zettel-doc` maps
+//! blocks to the document and back, and to Markdown.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::newtypes::branded;
+use crate::text::wire_text;
+use crate::words::words;
+use crate::{FileId, Icon, LinkHref, PageId, UserId};
+
+wire_text! {
+    /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
+    /// are not UUIDs.
+    #[derive(Debug, PartialOrd, Ord)]
+    BlockId {
+        what: "block id",
+        rule: "ASCII letters, digits, dots, hyphens and underscores",
+        format: "block-id",
+        chars: 1..=200,
+        normalize: |raw| raw,
+        accept: is_id,
+        read: as_str,
+        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
+    }
+}
+
+wire_text! {
+    /// The comment thread that a stretch of text belongs to.
+    #[derive(Debug, PartialOrd, Ord)]
+    ThreadId {
+        what: "thread id",
+        rule: "ASCII letters, digits, dots, hyphens and underscores",
+        format: "thread-id",
+        chars: 1..=200,
+        normalize: |raw| raw,
+        accept: is_id,
+        read: as_str,
+        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
+    }
+}
+
+wire_text! {
+    /// The language of a code block, such as `rust` or `c++`, in lower case.
+    #[derive(Debug)]
+    CodeLanguage {
+        what: "code language",
+        rule: "ASCII letters, digits and the characters + # . -",
+        format: "code-language",
+        chars: 1..=40,
+        normalize: |raw| raw.to_ascii_lowercase(),
+        accept: |text| text.bytes().all(|b| b.is_ascii_alphanumeric() || b"+#.-".contains(&b)),
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+branded!(BlockId);
+branded!(ThreadId);
+
+fn is_id(text: &str) -> bool {
+    text.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+impl BlockId {
+    /// A fresh id, by the half of a UUIDv7 that does not tell the time.
+    #[must_use]
+    pub fn generate() -> Self {
+        let (_, random) = Uuid::now_v7().as_u64_pair();
+        Self(format!("{random:016x}"))
+    }
+}
+
+/// Why a number was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{what} must be {min} to {max}")]
+pub struct NumberError {
+    what: &'static str,
+    min: u8,
+    max: u8,
+}
+
+/// Declares a small whole number with limits, which are written once, here.
+macro_rules! small_number {
+    ($(#[$meta:meta])* $name:ident, $what:literal, $min:tt..=$max:tt) => {
+        $(#[$meta])*
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
+            Serialize, Deserialize, ToSchema, TS,
+        )]
+        #[serde(try_from = "u8", into = "u8")]
+        #[schema(value_type = u8, minimum = $min, maximum = $max)]
+        #[ts(type = "number")]
+        pub struct $name(u8);
+
+        impl $name {
+            pub const MIN: Self = Self($min);
+            pub const MAX: Self = Self($max);
+
+            #[must_use]
+            pub const fn get(self) -> u8 {
+                self.0
+            }
+        }
+
+        impl TryFrom<u8> for $name {
+            type Error = NumberError;
+
+            fn try_from(number: u8) -> Result<Self, Self::Error> {
+                if ($min..=$max).contains(&number) {
+                    Ok(Self(number))
+                } else {
+                    Err(NumberError { what: $what, min: $min, max: $max })
+                }
+            }
+        }
+
+        impl From<$name> for u8 {
+            fn from(number: $name) -> Self {
+                number.0
+            }
+        }
+    };
+}
+
+small_number! {
+    /// How deep a block is nested.
+    Indent, "indent", 0..=32
+}
+small_number! {
+    /// The width of an image in percent of the width of the text.
+    ImageWidth, "image width", 10..=100
+}
+small_number! {
+    /// How many columns or rows a table cell covers.
+    CellSpan, "the span of a cell", 1..=100
+}
+
+/// One block of a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct Block {
+    /// `null` when the block has not been given one yet.
+    pub id: Option<BlockId>,
+    /// 0 for the first block, and at most one more than that of the block before: a larger one is
+    /// lowered to that.
+    pub indent: Indent,
+    pub content: BlockContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BlockContent {
+    Paragraph {
+        text: Vec<Inline>,
+    },
+    Heading {
+        level: HeadingLevel,
+        text: Vec<Inline>,
+    },
+    Bulleted {
+        text: Vec<Inline>,
+    },
+    Numbered {
+        /// The number of this item. `null` goes on from the item before, or begins at 1.
+        start: Option<u32>,
+        text: Vec<Inline>,
+    },
+    Todo {
+        state: TodoState,
+        text: Vec<Inline>,
+    },
+    Toggle {
+        text: Vec<Inline>,
+    },
+    Quote {
+        text: Vec<Inline>,
+    },
+    Callout {
+        icon: Option<Icon>,
+        color: BlockColor,
+        text: Vec<Inline>,
+    },
+    Code {
+        language: Option<CodeLanguage>,
+        text: String,
+    },
+    Divider,
+    Image {
+        /// `null` while the picture is uploaded, or when it is lost.
+        file_id: Option<FileId>,
+        alt: String,
+        width: Option<ImageWidth>,
+    },
+    File {
+        /// `null` while the file is uploaded, or when it is lost.
+        file_id: Option<FileId>,
+        name: String,
+    },
+    /// A link to a page on a line of its own. Readers see the title that the page has for them.
+    PageLink {
+        page_id: PageId,
+    },
+    Table {
+        rows: Vec<TableRow>,
+    },
+    /// Something this version does not know. It can be read, not written.
+    Unsupported {
+        name: String,
+        text: String,
+    },
+}
+
+/// The kinds of blocks that are a line of text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TextKind {
+    Paragraph,
+    Heading,
+    Bulleted,
+    Numbered,
+    Todo,
+    Toggle,
+    Quote,
+    Callout,
+}
+words!(TextKind {
+    Paragraph = "paragraph",
+    Heading = "heading",
+    Bulleted = "bulleted",
+    Numbered = "numbered",
+    Todo = "todo",
+    Toggle = "toggle",
+    Quote = "quote",
+    Callout = "callout",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum HeadingLevel {
+    One,
+    Two,
+    Three,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoState {
+    Open,
+    Done,
+}
+
+/// The colours of callouts, text and tags.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockColor {
+    Grey,
+    Blue,
+    Green,
+    Amber,
+    Rose,
+    Violet,
+}
+words!(BlockColor {
+    Grey = "grey",
+    Blue = "blue",
+    Green = "green",
+    Amber = "amber",
+    Rose = "rose",
+    Violet = "violet",
+});
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+pub struct TableRow {
+    pub cells: Vec<TableCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+pub struct TableCell {
+    pub kind: CellKind,
+    pub columns: CellSpan,
+    pub rows: CellSpan,
+    pub text: Vec<Inline>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CellKind {
+    Data,
+    Header,
+}
+
+/// A piece of a line of text. Mentions and page links hold ids only: the name or title depends on
+/// who reads.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Inline {
+    Text {
+        text: String,
+        marks: Vec<Mark>,
+    },
+    LineBreak,
+    Mention {
+        id: Option<BlockId>,
+        user_id: UserId,
+    },
+    PageLink {
+        page_id: PageId,
+    },
+}
+
+/// The look of a piece of text. A piece has each at most once, except comments.
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Mark {
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Code,
+    Link {
+        href: LinkHref,
+    },
+    Color {
+        text: Option<BlockColor>,
+        background: Option<BlockColor>,
+    },
+    /// It can be read, not written.
+    Comment {
+        thread_id: ThreadId,
+    },
+}
+
+/// Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.
+///
+/// - `color`: colours of text, and the grey of a callout, which Markdown has as blue.
+/// - `comment`: where a comment is.
+/// - `image_width`.
+/// - `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first
+///   row or missing there, and tables without any cell.
+/// - `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.
+///   They are on a level above.
+/// - `list_number`: a number that is over 999,999,999 or belongs to a to-do.
+/// - `unknown_block`: a block that this version does not know. Its text is a paragraph.
+/// - `address`: an address that no link can have, relative ones included.
+/// - `link_title`: what a link shows when the pointer is over it.
+/// - `link_definition`: an address that was defined and not used.
+/// - `image`: a picture from the web or within a line, which is a link.
+/// - `heading_level`: a heading below level 3, which is one of level 3.
+/// - `table_alignment`.
+/// - `code_info`: what stands behind the language of a code block.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownLoss {
+    Color,
+    Comment,
+    ImageWidth,
+    TableLayout,
+    Nesting,
+    ListNumber,
+    UnknownBlock,
+    Address,
+    LinkTitle,
+    LinkDefinition,
+    Image,
+    HeadingLevel,
+    TableAlignment,
+    CodeInfo,
+}
+
+/// A piece of the Markdown of a page, and what to put in its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TextExchange {
+    /// It has to occur exactly once in the page.
+    pub old: String,
+    pub new: String,
+}
+
+impl Block {
+    /// A block at the top level that has no id yet.
+    #[must_use]
+    pub fn new(content: BlockContent) -> Self {
+        Self {
+            id: None,
+            indent: Indent::MIN,
+            content,
+        }
+    }
+}
+
+impl BlockContent {
+    /// The kind and the text of a block that is a line of text.
+    #[must_use]
+    pub fn as_line(&self) -> Option<(TextKind, &[Inline])> {
+        match self {
+            Self::Paragraph { text } => Some((TextKind::Paragraph, text)),
+            Self::Heading { text, .. } => Some((TextKind::Heading, text)),
+            Self::Bulleted { text } => Some((TextKind::Bulleted, text)),
+            Self::Numbered { text, .. } => Some((TextKind::Numbered, text)),
+            Self::Todo { text, .. } => Some((TextKind::Todo, text)),
+            Self::Toggle { text } => Some((TextKind::Toggle, text)),
+            Self::Quote { text } => Some((TextKind::Quote, text)),
+            Self::Callout { text, .. } => Some((TextKind::Callout, text)),
+            Self::Code { .. }
+            | Self::Divider
+            | Self::Image { .. }
+            | Self::File { .. }
+            | Self::PageLink { .. }
+            | Self::Table { .. }
+            | Self::Unsupported { .. } => None,
+        }
+    }
+}
+
+impl HeadingLevel {
+    /// 1 for the largest.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
+            Self::Three => 3,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "blocks_tests.rs"]
+mod tests;

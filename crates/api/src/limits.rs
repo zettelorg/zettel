@@ -1,0 +1,61 @@
+//! The limits that the UI has to know, in one place.
+
+use serde::Serialize;
+
+use crate::{Indent, LinkHref};
+
+/// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
+/// its types are generated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct WireLimits {
+    /// The version of the nodes, attributes and marks in a document. A client with another one may
+    /// not join a page.
+    pub doc_schema_version: u32,
+    pub max_indent: u8,
+    /// Bytes of one update on the page socket.
+    pub update_bytes: usize,
+    /// Bytes of a whole document as Yjs encodes it.
+    pub document_bytes: usize,
+    /// Bytes of a request that writes the body of a page, and of the Markdown in one.
+    pub body_request_bytes: usize,
+    /// Of the name of an uploaded file. In the block of a file the name is a text of the page like any
+    /// other, and only the size of the page limits it.
+    pub file_name_chars: usize,
+    pub link_chars: usize,
+    pub tag_name_chars: usize,
+}
+
+const MIB: usize = 1 << 20;
+
+/// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
+/// limits of its engine.
+pub const WIRE_LIMITS: WireLimits = WireLimits {
+    doc_schema_version: 1,
+    max_indent: Indent::MAX.get(),
+    update_bytes: 8 * MIB,
+    document_bytes: 16 * MIB,
+    body_request_bytes: 8 * MIB,
+    file_name_chars: 255,
+    link_chars: LinkHref::MAX_CHARS,
+    tag_name_chars: 100,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_numbers_are_the_published_ones() {
+        let json = serde_json::json!({
+            "doc_schema_version": 1,
+            "max_indent": 32,
+            "update_bytes": 8_388_608,
+            "document_bytes": 16_777_216,
+            "body_request_bytes": 8_388_608,
+            "file_name_chars": 255,
+            "link_chars": 2048,
+            "tag_name_chars": 100,
+        });
+        assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
+    }
+}

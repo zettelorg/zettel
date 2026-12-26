@@ -1,6 +1,6 @@
 [package]
 name = "zettel-doc"
-description = "Page content. Pure code, no I/O."
+description = "Page content: the document engine, blocks and Markdown. Pure code, no I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,18 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+pulldown-cmark = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+y-octo = { workspace = true }
+zettel-api = { workspace = true }
+zettel-text = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+uuid = { workspace = true }
