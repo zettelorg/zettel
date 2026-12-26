@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, PageId};
+use zettel_api::ApiErrorCode;
 use zettel_e2e::{Member, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
 
@@ -104,7 +104,15 @@ async fn hundreds_of_uploads_of_one_account_take_no_connection_from_others() -> 
     stage.end().await
 }
 
-/// Somebody closes the window while ten files wait, opens it again and begins anew.
+/// Whether somebody who wants to send a file is refused. Whoever waits gets no answer.
+async fn is_refused(upload: &mut Slow) -> Result<bool> {
+    match tokio::time::timeout(Duration::from_millis(300), upload.status()).await {
+        Ok(status) => Ok(status? == 429),
+        Err(_elapsed) => Ok(false),
+    }
+}
+
+/// Somebody closes the window while many files wait, opens it again and begins anew.
 #[tokio::test]
 async fn whoever_goes_away_leaves_the_line_to_others() -> Result<()> {
     let stage = Stage::new().await?;
@@ -115,22 +123,20 @@ async fn whoever_goes_away_leaves_the_line_to_others() -> Result<()> {
     }
     until_there_are(&stage, 3, 0).await?;
     let mut waiting = Vec::new();
-    for _ in 0..7 {
-        waiting.push(Slow::upload(&member, page, 100 * CHUNK).await?);
+    loop {
+        let mut one_more = Slow::upload(&member, page, CHUNK).await?;
+        if is_refused(&mut one_more).await? {
+            break;
+        }
+        waiting.push(one_more);
+        anyhow::ensure!(waiting.len() < 20, "nobody is refused");
     }
-    /// Whoever waits is not answered yet.
-    async fn is_let_in(member: &Member, page: PageId) -> Result<bool> {
-        let mut one_more = Slow::upload(member, page, CHUNK).await?;
-        let answer = tokio::time::timeout(Duration::from_millis(300), one_more.status());
-        Ok(answer.await.is_err())
-    }
-    until("all places are taken", async || {
-        Ok(!is_let_in(&member, page).await?)
-    })
-    .await?;
     drop(waiting);
-    let free = until("there is a place", async || is_let_in(&member, page).await);
-    // Long before anybody's patience ends.
+    let free = until("there is a place", async || {
+        let mut one_more = Slow::upload(&member, page, CHUNK).await?;
+        Ok(!is_refused(&mut one_more).await?)
+    });
+    // Long before the patience of anybody ends.
     tokio::time::timeout(QUICK, free).await??;
     drop(running);
     stage.end().await
