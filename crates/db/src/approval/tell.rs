@@ -2,18 +2,23 @@
 //! takes what it saw at the first one ([`Before`]); without an [`Approver`](super::Approver) nobody looks,
 //! and all of this does nothing.
 
+use std::collections::BTreeSet;
+
+use uuid::Uuid;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, UserId,
     WorkspaceRole,
 };
 
-use super::deed::{Change, Deed, Hidden, InGroup, Named, People, Place, Readers, Thing, Who};
+use super::deed::{
+    Change, Deed, Hidden, InGroup, Named, Opens, People, Place, Readers, Returned, Thing, Who,
+};
 use super::measure::{
-    Along, Lists, below, label_of_group, lists_of, lists_with, members, opens, people_on, place_of,
-    space_label, spot_of, who,
+    Along, Lists, below, label_of_group, lists_of, lists_of_pages, lists_with, members, opens,
+    people_on, people_on_any, place_of, seen_lists, space_label, spot_of, who,
 };
 use crate::DbError;
-use crate::access::{level_on, stored_list};
+use crate::access::{level_on, private_list, stored_list};
 use crate::write::WorkspaceTx;
 
 /// A page or a space as it was before a change.
@@ -21,12 +26,8 @@ use crate::write::WorkspaceTx;
 pub(crate) struct Before {
     thing: Thing,
     people: People,
-}
-
-impl Before {
-    fn readers(&self) -> Readers {
-        Readers::of(&self.people)
-    }
+    /// The lists of what goes along with it.
+    lists: Vec<Uuid>,
 }
 
 /// Somebody that a page or a space is about to be shared with, or not any more.
@@ -42,6 +43,10 @@ pub(crate) struct BeforeShare {
 pub(crate) struct BeforePerson {
     who: Who,
     lists: Lists,
+    /// Those that the caller could see something with.
+    seen: BTreeSet<Uuid>,
+    /// Whoever is in their private space, if they have one.
+    home: Option<(AccessListId, People)>,
 }
 
 /// What was below a page that is deleted.
@@ -49,6 +54,8 @@ pub(crate) struct BeforePerson {
 pub(crate) struct Doomed {
     pub(crate) gone: usize,
     pub(crate) keeps_some: bool,
+    /// Of what is gone. Nobody looks if nobody has to approve it.
+    pub(crate) readers: Readers,
 }
 
 /// Which group somebody goes into, or out of.
@@ -64,8 +71,8 @@ fn number(count: usize) -> Result<u32, DbError> {
 
 /// Whether there are live pages below one that the caller cannot see.
 pub(crate) async fn hides_some_below(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
-    let (_, hidden) = below(tx, page, Along::All { root: None }).await?;
-    Ok(hidden != Hidden::Nothing)
+    let below = below(tx, page, Along::All { root: None }).await?;
+    Ok(below.hidden != Hidden::Nothing)
 }
 
 impl WorkspaceTx {
@@ -114,14 +121,15 @@ impl WorkspaceTx {
         }
         let spot = spot_of(self, page).await?;
         let (space, _) = spot.container();
-        let (below, hidden) = below(self, page, along).await?;
+        let below = below(self, page, along).await?;
         Ok(Some(Before {
             thing: Thing {
                 place: place_of(self, (space, Some(page))).await?,
-                below,
-                hidden,
+                below: below.seen,
+                hidden: below.hidden,
             },
             people: people_on(self, spot.list()).await?,
+            lists: below.lists,
         }))
     }
 
@@ -140,6 +148,7 @@ impl WorkspaceTx {
                 hidden: Hidden::Nothing,
             },
             people: people_on(self, list).await?,
+            lists: Vec::new(),
         }))
     }
 
@@ -151,6 +160,14 @@ impl WorkspaceTx {
         Ok((to, people))
     }
 
+    /// Those who read one of the pages that went along with `page`, and not `page` itself, which `people` do.
+    async fn only_below(&mut self, page: PageId, people: &People) -> Result<Readers, DbError> {
+        let below = below(self, page, Along::All { root: None }).await?;
+        let mut all = people_on_any(self, &below.lists).await?;
+        all.retain(|id, _| !people.contains_key(id));
+        Ok(Readers::of(&all))
+    }
+
     pub(crate) async fn tell_move(
         &mut self,
         page: PageId,
@@ -158,10 +175,12 @@ impl WorkspaceTx {
     ) -> Result<(), DbError> {
         if let Some(before) = before {
             let (to, now) = self.now(page).await?;
+            let only_below = self.only_below(page, &now).await?;
             self.tell(Deed::Move {
                 readers: Change::between(&before.people, &now),
                 page: before.thing,
                 to,
+                only_below,
             });
         }
         Ok(())
@@ -174,10 +193,12 @@ impl WorkspaceTx {
     ) -> Result<(), DbError> {
         if let Some(before) = before {
             let (to, now) = self.now(page).await?;
+            let only_below = self.only_below(page, &now).await?;
             self.tell(Deed::Restore {
                 readers: Change::between(&before.people, &now),
                 page: before.thing,
                 to,
+                only_below,
             });
         }
         Ok(())
@@ -206,13 +227,29 @@ impl WorkspaceTx {
         Ok(())
     }
 
-    pub(crate) fn tell_trash(&mut self, before: Option<Before>) {
-        if let Some(before) = before {
+    pub(crate) async fn tell_trash(&mut self, before: Option<Before>) -> Result<(), DbError> {
+        if let Some(Before {
+            thing,
+            mut people,
+            lists,
+        }) = before
+        {
+            people.extend(people_on_any(self, &lists).await?);
             self.tell(Deed::Trash {
-                readers: before.readers(),
-                page: before.thing,
+                readers: Readers::of(&people),
+                page: thing,
             });
         }
+        Ok(())
+    }
+
+    /// Everybody who reads one of these pages, before they are deleted.
+    pub(crate) async fn look_at_readers_of(&mut self, pages: &[Uuid]) -> Result<Readers, DbError> {
+        if !self.needs_approval() {
+            return Ok(Readers::default());
+        }
+        let lists = lists_of_pages(self, pages).await?;
+        Ok(Readers::of(&people_on_any(self, &lists).await?))
     }
 
     pub(crate) fn tell_delete(
@@ -222,7 +259,7 @@ impl WorkspaceTx {
     ) -> Result<(), DbError> {
         if let Some(before) = before {
             self.tell(Deed::DeletePage {
-                readers: before.readers(),
+                readers: below.readers,
                 page: Thing {
                     below: number(below.gone)?,
                     hidden: Hidden::Nothing,
@@ -354,10 +391,29 @@ impl WorkspaceTx {
         if !self.needs_approval() {
             return Ok(None);
         }
+        let home = match private_list(self, user).await? {
+            Some(list) => Some((list, people_on(self, list).await?)),
+            None => None,
+        };
         Ok(Some(BeforePerson {
             who: who(self, Grantee::User { user_id: user }).await?,
             lists: lists_of(self, user).await?,
+            seen: seen_lists(self).await?,
+            home,
         }))
+    }
+
+    /// What somebody can open now, among what the caller could see before, and what they can see now: the
+    /// change may be about the caller as well.
+    async fn opens_now(
+        &mut self,
+        user: UserId,
+        before: &Lists,
+        mut seen: BTreeSet<Uuid>,
+    ) -> Result<Opens, DbError> {
+        let now = lists_of(self, user).await?;
+        seen.extend(seen_lists(self).await?);
+        opens(self, before, &now, &seen).await
     }
 
     pub(crate) async fn tell_group(
@@ -367,13 +423,15 @@ impl WorkspaceTx {
         group: GroupId,
         turn: Turn,
     ) -> Result<(), DbError> {
-        if let Some(BeforePerson { who, lists }) = before {
-            let now = lists_of(self, user).await?;
+        if let Some(BeforePerson {
+            who, lists, seen, ..
+        }) = before
+        {
             let change = InGroup {
                 who,
                 group: label_of_group(self, group).await?,
                 people: members(self, Some(group)).await?,
-                opens: opens(self, &lists, &now).await?,
+                opens: self.opens_now(user, &lists, seen).await?,
             };
             self.tell(match turn {
                 Turn::In => Deed::JoinGroup(change),
@@ -396,16 +454,46 @@ impl WorkspaceTx {
         Ok(())
     }
 
+    /// Who of `people` is not in the private space of `owner` any more.
+    async fn returned(
+        &mut self,
+        owner: UserId,
+        list: AccessListId,
+        mut people: People,
+    ) -> Result<Option<Returned>, DbError> {
+        let now = people_on(self, list).await?;
+        people.retain(|id, _| *id != owner.0 && !now.contains_key(id));
+        let caller = self.scope().user_id().0;
+        Ok((!people.is_empty()).then(|| Returned {
+            from: Readers::of(&people),
+            from_the_caller: people.contains_key(&caller),
+        }))
+    }
+
     pub(crate) async fn tell_role(
         &mut self,
         before: Option<BeforePerson>,
         user: UserId,
         to: WorkspaceRole,
     ) -> Result<(), DbError> {
-        if let Some(BeforePerson { who, lists }) = before {
-            let now = lists_of(self, user).await?;
-            let opens = opens(self, &lists, &now).await?;
-            self.tell(Deed::ChangeRole { who, to, opens });
+        if let Some(BeforePerson {
+            who,
+            lists,
+            seen,
+            home,
+        }) = before
+        {
+            let opens = self.opens_now(user, &lists, seen).await?;
+            let returned = match home {
+                Some((list, people)) => self.returned(user, list, people).await?,
+                None => None,
+            };
+            self.tell(Deed::ChangeRole {
+                who,
+                to,
+                opens,
+                returned,
+            });
         }
         Ok(())
     }

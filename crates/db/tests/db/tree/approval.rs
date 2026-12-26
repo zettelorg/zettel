@@ -149,7 +149,13 @@ async fn a_move_says_who_comes_and_who_goes() -> Result<()> {
     let page = below_it.node.id;
     stage.db.move_page(&member, page, &to).await?;
     let deed = approver.asked().pop().context("not asked")?;
-    let Deed::Move { page, to, readers } = deed else {
+    let Deed::Move {
+        page,
+        to,
+        readers,
+        only_below,
+    } = deed
+    else {
         anyhow::bail!("{deed:?}");
     };
     let names = |place: &Place| {
@@ -159,6 +165,7 @@ async fn a_move_says_who_comes_and_who_goes() -> Result<()> {
             .map(|title| title.name.as_str().to_owned());
         names.collect::<Vec<_>>()
     };
+    assert_eq!(only_below, people(0, 0));
     // The member cannot open the space `Board`.
     assert_eq!(to.space, None);
     assert_eq!(names(&to), ["Party"]);

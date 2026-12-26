@@ -10,15 +10,15 @@ use super::{Assistant, Told, trusted};
 use crate::support::App;
 use crate::tenancy::world;
 
-struct Scene {
-    db: TestDb,
-    app: App,
-    world: World,
-    pages: PageWorld,
+pub(super) struct Scene {
+    pub(super) db: TestDb,
+    pub(super) app: App,
+    pub(super) world: World,
+    pub(super) pages: PageWorld,
 }
 
 impl Scene {
-    async fn new() -> Result<Self> {
+    pub(super) async fn new() -> Result<Self> {
         let (db, world, app) = world().await?;
         let pages = PageWorld::create(&db, &world.a).await?;
         Ok(Self {
@@ -29,14 +29,14 @@ impl Scene {
         })
     }
 
-    async fn assistant(&self, of: &Actor) -> Result<Assistant> {
+    pub(super) async fn assistant(&self, of: &Actor) -> Result<Assistant> {
         let token = trusted(&self.db, &self.world.a, of, TokenScope::Admin).await?;
         Ok(Assistant::new(&self.app, token))
     }
 }
 
 /// The line of a change that was not made, and that is not asked for in any other way.
-async fn line(assistant: &Assistant, tool: &str, arguments: Value) -> Result<String> {
+pub(super) async fn line(assistant: &Assistant, tool: &str, arguments: Value) -> Result<String> {
     let told = assistant.call(tool, arguments).await?;
     match (told.code().to_owned(), told) {
         (code, Told::Refused(error)) if code == "destination_changed" => {
@@ -47,16 +47,16 @@ async fn line(assistant: &Assistant, tool: &str, arguments: Value) -> Result<Str
     }
 }
 
-fn in_page(page: PageId) -> Value {
+pub(super) fn in_page(page: PageId) -> Value {
     json!({ "in": "page", "page_id": page })
 }
 
-fn in_space(space: SpaceId) -> Value {
+pub(super) fn in_space(space: SpaceId) -> Value {
     json!({ "in": "space", "space_id": space })
 }
 
 /// Checks these lines, all of one caller.
-async fn say(assistant: &Assistant, expected: &[(&str, Value, &str)]) -> Result<()> {
+pub(super) async fn say(assistant: &Assistant, expected: &[(&str, Value, &str)]) -> Result<()> {
     let mut wrong = Vec::new();
     for (tool, arguments, expected) in expected {
         let found = line(assistant, tool, arguments.clone()).await;
@@ -98,7 +98,7 @@ async fn what_happens_to_a_page_is_said() -> Result<()> {
         (
             "move_page_changing_access",
             to(pages.child, in_space(pages.empty.id)),
-            "Move, and some below that you cannot see. Readers: 4 → 1. 3 people can do less: 3 no access. Page: General / Plan / Budget → Garden",
+            "Move, and some below that you cannot see. Readers: 4 → 1. 3 people can do less: 3 no access. 1 person reads only something below it. Page: General / Plan / Budget → Garden",
         ),
         (
             "move_page_changing_access",
@@ -294,123 +294,6 @@ async fn what_happens_to_spaces_groups_and_people_is_said() -> Result<()> {
     scene.db.close().await
 }
 
-/// Somebody has a page in a space that they cannot open, and somebody else keeps one below a page that is
-/// deleted. Neither is named, and both are said. Nobody is told how many there are.
-#[tokio::test]
-async fn what_the_caller_cannot_see_is_said_and_not_counted() -> Result<()> {
-    let scene = Scene::new().await?;
-    let (pages, a) = (&scene.pages, &scene.world.a);
-    let made = "SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') FROM pages
-                 WHERE id = $1::uuid";
-    let made = scene.db.texts(made, &[&pages.shared.0.to_string()]).await?;
-    let made = made[0].as_deref().context("no time")?;
-    let title = json!({ "page_id": pages.shared, "body": { "edit": "set_title", "title": "x" } });
-    let line_there =
-        format!("Read by 2 people: ‹a space you cannot open› / Minutes ‹made on {made}›");
-    let member = scene.assistant(&a.member).await?;
-    say(&member, &[("change_page", title, &line_there)]).await?;
-
-    let tree = Tree::new(&scene.db, a);
-    let mut lines = Vec::new();
-    let owner = scene.assistant(&a.owner).await?;
-    let admin = Grantee::User {
-        user_id: a.admin.id,
-    };
-    let kept = tree.restrict(pages.trashed_child).await?;
-    tree.grant(kept, admin, AccessLevel::Full).await?;
-    for _ in 0..2 {
-        let page = tree.page(in_the(pages.child), "Hidden").await?;
-        tree.grant(tree.restrict(page).await?, admin, AccessLevel::Full)
-            .await?;
-        let to = json!({ "page_id": pages.child, "parent": in_page(pages.root), "order": { "to": "last" } });
-        lines.push(line(&owner, "move_page", to).await?);
-    }
-    assert_eq!(lines[0], lines[1]);
-    let says = "Move, and some below that you cannot see. Read by 4 people. Page: ";
-    assert!(lines[0].starts_with(says), "{lines:?}");
-    let delete = json!({ "page_id": pages.trashed });
-    let line_there = "For good; some that you cannot fully access are kept. Read by 4 people. \
-                      Page: General / Old plan";
-    say(&owner, &[("delete_page", delete, line_there)]).await?;
-
-    // The person perhaps can see them, and their token cannot.
-    let token = a
-        .space_token(&scene.db, &a.member, TokenScope::Write, pages.team.id)
-        .await?;
-    let confined = Assistant::new(&scene.app, token);
-    let to =
-        json!({ "page_id": pages.child, "parent": in_page(pages.root), "order": { "to": "last" } });
-    let said = line(&confined, "move_page", to).await?;
-    assert!(
-        said.starts_with("Move, and some below that this token cannot see."),
-        "{said}"
-    );
-    let told = confined
-        .call("trash_page", json!({ "page_id": pages.child }))
-        .await?;
-    let Told::Refused(error) = told else {
-        anyhow::bail!("{told:?}");
-    };
-    let message = "there are some pages below this one that this token cannot see";
-    assert_eq!(
-        (&error["code"], &error["message"]),
-        (&json!("forbidden"), &json!(message))
-    );
-    scene.db.close().await
-}
-
-/// As many people read it as before, and they can do more.
-#[tokio::test]
-async fn it_is_said_what_people_can_do_and_not_only_how_many_read() -> Result<()> {
-    let scene = Scene::new().await?;
-    let (pages, a) = (&scene.pages, &scene.world.a);
-    let tree = Tree::new(&scene.db, a);
-    let person = |actor: &Actor| Grantee::User { user_id: actor.id };
-    tree.grant(pages.team.list, person(&a.member), AccessLevel::Full)
-        .await?;
-    let page = tree.page(in_the(pages.root), "Rules").await?;
-    let list = tree.restrict(page).await?;
-    tree.grant(list, Grantee::Everyone, AccessLevel::View)
-        .await?;
-    tree.grant(list, person(&a.owner), AccessLevel::Full)
-        .await?;
-    let order = json!({ "to": "last" });
-    let inside = tree.page(in_the(page), "Draft").await?;
-    let up = json!({ "page_id": inside, "parent": in_page(pages.root), "order": order });
-    let down = json!({ "page_id": pages.child, "parent": in_page(page), "order": order });
-    let group = json!({ "kind": "group", "group_id": a.group });
-    let share = json!({ "page_id": page, "grantee": group, "change": { "change": "set", "level": "edit" } });
-    let owner = scene.assistant(&a.owner).await?;
-    let expected = [
-        (
-            "inherit_page_access",
-            json!({ "page_id": page }),
-            "Share with whoever reads what it is in, and nobody else. Read by 4 people. 3 people can do \
-             more: 2 edit, 1 full access. Page, and 1 below: General / Plan / Rules",
-        ),
-        (
-            "move_page_changing_access",
-            up,
-            "Move. Read by 4 people. 3 people can do more: 2 edit, 1 full access. \
-             Page: General / Plan / Rules / Draft → General / Plan",
-        ),
-        (
-            "move_page_changing_access",
-            down,
-            "Move, and some below that you cannot see. Read by 4 people. 3 people can do less: 3 view. \
-             Page: General / Plan / Budget → General / Plan / Rules",
-        ),
-        (
-            "set_page_access",
-            share,
-            "Friends (group of 1 person) will be able to edit; now can view. Read by 4 people. \
-             1 person can do more: 1 edit. Page, and 1 below: General / Plan / Rules",
-        ),
-    ];
-    say(&owner, &expected).await?;
-    scene.db.close().await
-}
-
 /// A line that was approved for one page does not put another one in the trash that has the same title in the
 /// same place.
 #[tokio::test]
@@ -440,7 +323,7 @@ async fn a_twin_has_another_line() -> Result<()> {
     scene.db.close().await
 }
 
-fn in_the(page_id: PageId) -> ParentRef {
+pub(super) fn in_the(page_id: PageId) -> ParentRef {
     ParentRef::Page { page_id }
 }
 

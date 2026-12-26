@@ -191,3 +191,39 @@ fn it_is_said_what_somebody_can_do_with_the_pages() {
         );
     }
 }
+
+#[test]
+fn others_are_said_beside_the_readers() {
+    for (readers, says) in [
+        (people(0, 0), ""),
+        (people(1, 0), ". 1 person reads only something below it"),
+        (
+            people(1, 1),
+            ". 1 person, a guest, reads only something below it",
+        ),
+        (
+            people(3, 1),
+            ". 3 people, 1 of them a guest, read only something below it",
+        ),
+    ] {
+        assert_eq!(others(readers), says);
+    }
+    for (from, from_the_caller, says) in [
+        (people(1, 0), true, "you have"),
+        (people(1, 1), false, "1 person, a guest, has"),
+        (people(3, 0), false, "3 people have"),
+        (
+            people(3, 1),
+            true,
+            "3 people, 1 of them a guest, and you are one of them, have",
+        ),
+    ] {
+        let returned = Returned {
+            from,
+            from_the_caller,
+        };
+        let begin = ". Their private space is theirs alone again: ";
+        let said = format!("{begin}{says} no access to it any more");
+        assert_eq!(no_longer_in(returned), said);
+    }
+}
