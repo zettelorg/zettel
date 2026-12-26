@@ -67,5 +67,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SpaceId::export_all(config)?;
     PageId::export_all(config)?;
     AccessListId::export_all(config)?;
-    ConnectionId::export_all(config)
+    ConnectionId::export_all(config)?;
+    FileId::export_all(config)
 }

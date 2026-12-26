@@ -4922,6 +4922,7 @@ dependencies = [
  "hex",
  "password-auth",
  "proptest",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "subtle",
@@ -5031,6 +5032,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.23.1",
  "futures-util",
  "getrandom 0.4.4",
  "hyper",
@@ -5057,6 +5059,7 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-db",
+ "zettel-doc",
  "zettel-oidc",
  "zettel-oidc-mock",
  "zettel-ops",
@@ -5069,11 +5072,13 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "hex",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "testcontainers-modules",
  "tokio",
  "zettel-api",
+ "zettel-doc",
 ]
 
 [[package]]

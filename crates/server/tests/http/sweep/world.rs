@@ -7,18 +7,21 @@ use anyhow::{Result, ensure};
 use axum::http::header;
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{self, Actor, Fixture, PageWorld};
+use zettel_test_support::fixtures::{self, Actor, BodyWorld, Fixture, PageWorld};
 
 use crate::support::Call;
 
-/// The people and workspaces of [`fixtures::World`], which it can be used as, and pages in both. A
-/// case finds the ids it needs in `a` and `pages`.
+/// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
+/// both. A case finds the ids it needs in `a`, `pages` and `bodies`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
     people: fixtures::World,
     /// In workspace A.
     pub(super) pages: PageWorld,
     pages_of_b: PageWorld,
+    /// What is on `pages`.
+    pub(super) bodies: BodyWorld,
+    bodies_of_b: BodyWorld,
 }
 
 impl Deref for World {
@@ -34,9 +37,13 @@ impl World {
     /// so when they are refused, it is because an id is from the other one.
     pub(super) async fn create(db: &TestDb) -> Result<Self> {
         let people = fixtures::World::create(db).await?;
+        let pages = PageWorld::create(db, &people.a).await?;
+        let pages_of_b = PageWorld::create(db, &people.b).await?;
         let world = Self {
-            pages: PageWorld::create(db, &people.a).await?,
-            pages_of_b: PageWorld::create(db, &people.b).await?,
+            bodies: BodyWorld::create(db, &people.a, &pages).await?,
+            bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
+            pages,
+            pages_of_b,
             people,
         };
         let both = world.both.id.0.to_string();
@@ -174,6 +181,8 @@ pub(super) fn swapped(world: &World) -> World {
         },
         pages: world.pages_of_b.clone(),
         pages_of_b: world.pages.clone(),
+        bodies: world.bodies_of_b.clone(),
+        bodies_of_b: world.bodies.clone(),
     }
 }
 

@@ -29,6 +29,13 @@ use crate::router::documented;
             zettel_api::SsoFailure,
             // On the event socket.
             zettel_api::WorkspaceEvent,
+            // On the socket of a page, inside its frames.
+            zettel_api::PageServerMessage,
+            zettel_api::PresentPerson,
+            // In the query, where the types of a route are not found by themselves.
+            zettel_api::FileDisposition,
+            // The values of `kind` on a text in a document.
+            zettel_api::TextKind,
         ),
         responses(ApiError)
     )

@@ -10,6 +10,7 @@
 //! that file's `NOT_BUILT`; take it out when the handler is written.
 
 mod cases_bodies;
+mod cases_files;
 mod cases_identity;
 mod cases_live;
 mod cases_pages;
@@ -28,7 +29,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
-use zettel_ops::{Answer as Documented, Audience, Place};
+use zettel_ops::{Answer as Documented, Audience, Body, Place};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
@@ -45,7 +46,7 @@ struct Case {
     path: fn(&World) -> Vec<(&'static str, String)>,
     /// With its `?`, or empty.
     query: fn(&World) -> String,
-    /// `null` for none.
+    /// `null` for none. For a route that takes bytes, a string of them.
     body: fn(&World) -> Value,
     caller: Caller,
     success: StatusCode,
@@ -121,11 +122,15 @@ impl Sweep<'_> {
         } else {
             self.app.call(self.method()?, &uri)
         };
-        let body = (self.case.body)(world);
-        Ok(if body.is_null() {
-            call
-        } else {
-            call.json(body.to_string())
+        let sent = (self.case.body)(world);
+        let takes_bytes = self
+            .promise
+            .operation
+            .is_some_and(|operation| operation.body == Body::Bytes);
+        Ok(match (sent, takes_bytes) {
+            (Value::Null, _) => call,
+            (Value::String(bytes), true) => call.bytes(bytes),
+            (json, _) => call.json(json.to_string()),
         })
     }
 
@@ -428,7 +433,7 @@ impl Sweep<'_> {
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [cases_bodies::NOT_BUILT];
+    let areas = [cases_bodies::NOT_BUILT, cases_files::NOT_BUILT];
     areas.into_iter().flatten().copied()
 }
 
@@ -471,6 +476,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_pages::cases(),
         cases_live::cases(),
         cases_bodies::cases(),
+        cases_files::cases(),
     ];
     for case in areas.iter().flatten() {
         assert!(
@@ -516,6 +522,11 @@ async fn sweep_pages() -> Result<()> {
 #[tokio::test]
 async fn sweep_bodies() -> Result<()> {
     sweep(cases_bodies::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_files() -> Result<()> {
+    sweep(cases_files::cases()).await
 }
 
 #[tokio::test]

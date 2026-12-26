@@ -114,6 +114,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_pages::cases(),
         super::cases_live::cases(),
         super::cases_bodies::cases(),
+        super::cases_files::cases(),
     ];
     let promises = super::promises()?;
     let without: Vec<&str> = areas

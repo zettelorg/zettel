@@ -84,6 +84,7 @@ fn with_page(world: &World, page: PageId) -> World {
     let mut world = world.clone();
     let pages = &mut world.pages;
     for about in [
+        &mut world.bodies.damaged,
         &mut pages.root,
         &mut pages.child,
         &mut pages.extended,

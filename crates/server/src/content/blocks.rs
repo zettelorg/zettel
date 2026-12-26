@@ -1,0 +1,83 @@
+//! The content of a page as blocks.
+
+use axum::Json;
+use axum::extract::State;
+use zettel_api::{PageBody, PageId, WorkspaceId, WriteBody, WrittenBody};
+
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, PageScoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::pages::PagePath;
+use crate::stub::not_built;
+use crate::{ApiError, AppState};
+
+/// Gets the content of a page as blocks.
+///
+/// It is what is stored at this moment, also while people edit the page. `page_damaged`: the content
+/// cannot be read; the last version that can is at `recovery`.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/body",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 200, description = "The content", body = PageBody),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn get_page_blocks(
+    State(_state): State<AppState>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+) -> Result<Json<PageBody>, AppError> {
+    Err(not_built())
+}
+
+/// Writes blocks at the end of a page, or in place of all that is there.
+///
+/// It answers once the change is stored. People who have the page open see it at once, and what they
+/// type meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`
+/// also for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its
+/// content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
+/// get too large.
+#[utoipa::path(
+    put,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/body",
+    tag = "pages",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    request_body = WriteBody,
+    responses(
+        (status = 200, description = "The version that has the change", body = WrittenBody),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn write_page_blocks(
+    State(_state): State<AppState>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    Body(_write): Body<WriteBody>,
+) -> Result<Json<WrittenBody>, AppError> {
+    Err(not_built())
+}

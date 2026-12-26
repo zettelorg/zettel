@@ -119,9 +119,14 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::InheritedAccessIsWider
         | ApiErrorCode::AccessWouldChange
         | ApiErrorCode::PageTrashed
-        | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
+        | ApiErrorCode::ParentTrashed
+        | ApiErrorCode::PageDamaged
+        | ApiErrorCode::BodyChanged
+        | ApiErrorCode::ImportRunning => StatusCode::CONFLICT,
         ApiErrorCode::LinkInvalid => StatusCode::GONE,
-        ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        ApiErrorCode::PayloadTooLarge | ApiErrorCode::QuotaExceeded => {
+            StatusCode::PAYLOAD_TOO_LARGE
+        }
         ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,

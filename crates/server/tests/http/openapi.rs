@@ -74,9 +74,9 @@ fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
     let mut failures = 0;
     for (path, (method, operation)) in operations {
         for (status, response) in operation["responses"].as_object().into_iter().flatten() {
-            // 303 is how a browser gets back from the sign-in provider, whatever happened, and 101 how
-            // a WebSocket begins.
-            if status.starts_with('2') || matches!(status.as_str(), "101" | "303") {
+            // 303 is how a browser gets back from the sign-in provider, whatever happened, 101 how a
+            // WebSocket begins, and 304 and 416 are about the bytes of a file and have no body.
+            if status.starts_with('2') || matches!(status.as_str(), "101" | "303" | "304" | "416") {
                 continue;
             }
             failures += 1;

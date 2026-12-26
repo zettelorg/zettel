@@ -1,5 +1,6 @@
 import type { Attributes } from "@tiptap/core";
 
+import type { BlockColor, TextKind } from "@/api/types";
 import { tagColors } from "@/ui/Tag";
 
 import { choiceAttribute, flagAttribute, numberAttribute, textAttribute } from "./attributes";
@@ -14,9 +15,9 @@ export const TEXT_KINDS = [
   "toggle",
   "quote",
   "callout",
-] as const;
+] as const satisfies readonly TextKind[];
 
-export type TextKind = (typeof TEXT_KINDS)[number];
+export type { TextKind };
 
 export const HEADING_LEVELS = [1, 2, 3] as const;
 
@@ -52,5 +53,5 @@ export const textBlockAttributes: Attributes = {
   start: numberAttribute("start", START),
   checked: flagAttribute("checked"),
   icon: textAttribute("icon"),
-  color: choiceAttribute("color", tagColors),
+  color: choiceAttribute("color", tagColors satisfies readonly BlockColor[]),
 };

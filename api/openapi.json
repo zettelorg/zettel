@@ -398,8 +398,12 @@
           "access_would_change",
           "page_trashed",
           "parent_trashed",
+          "page_damaged",
+          "body_changed",
+          "import_running",
           "link_invalid",
           "payload_too_large",
+          "quota_exceeded",
           "rate_limited",
           "internal",
           "unavailable"
@@ -408,10 +412,12 @@
         "x-status": {
           "access_would_change": 409,
           "bad_request": 400,
+          "body_changed": 409,
           "conflict": 409,
           "cross_origin": 403,
           "email_taken": 409,
           "forbidden": 403,
+          "import_running": 409,
           "inherited_access_is_wider": 409,
           "internal": 500,
           "invalid_credentials": 401,
@@ -421,10 +427,12 @@
           "link_invalid": 410,
           "method_not_allowed": 405,
           "not_found": 404,
+          "page_damaged": 409,
           "page_trashed": 409,
           "parent_trashed": 409,
           "password_sign_in_off": 403,
           "payload_too_large": 413,
+          "quota_exceeded": 413,
           "rate_limited": 429,
           "reauthenticate": 403,
           "slug_taken": 409,
@@ -709,6 +717,450 @@
           }
         ]
       },
+      "Block": {
+        "description": "One block of a page.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/BlockContent"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BlockId",
+                "description": "`null` when the block has not been given one yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "indent": {
+            "$ref": "#/components/schemas/Indent",
+            "description": "0 for the first block, and at most one more than that of the block before: a larger one is\nlowered to that."
+          }
+        },
+        "required": [
+          "indent",
+          "content"
+        ],
+        "type": "object"
+      },
+      "BlockColor": {
+        "description": "The colours of callouts, text and tags.",
+        "enum": [
+          "grey",
+          "blue",
+          "green",
+          "amber",
+          "rose",
+          "violet"
+        ],
+        "type": "string"
+      },
+      "BlockContent": {
+        "oneOf": [
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "paragraph"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/HeadingLevel"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "heading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "bulleted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "numbered"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/TodoState"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "todo"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "toggle"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "quote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "color": {
+                "$ref": "#/components/schemas/BlockColor"
+              },
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "callout"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "color",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "language": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CodeLanguage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "divider"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "alt": {
+                "type": "string"
+              },
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "`null` while the picture is uploaded, or when it is lost."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "image"
+                ],
+                "type": "string"
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ImageWidth"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "alt",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "`null` while the file is uploaded, or when it is lost."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "file"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A link to a page on a line of its own. Readers see the title that the page has for them.",
+            "properties": {
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "rows": {
+                "items": {
+                  "$ref": "#/components/schemas/TableRow"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "table"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "rows",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something this version does not know. It can be read, not written.",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "unsupported"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "BlockId": {
+        "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+        "format": "block-id",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "BodyPoint": {
+        "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
+        "maxLength": 48,
+        "minLength": 48,
+        "pattern": "^[0-9a-f]{48}$",
+        "type": "string"
+      },
+      "CellKind": {
+        "enum": [
+          "data",
+          "header"
+        ],
+        "type": "string"
+      },
+      "CellSpan": {
+        "description": "How many columns or rows a table cell covers.",
+        "format": "int32",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
       "ChangePassword": {
         "properties": {
           "current": {
@@ -752,6 +1204,13 @@
         ],
         "type": "object"
       },
+      "CodeLanguage": {
+        "description": "The language of a code block, such as `rust` or `c++`, in lower case.",
+        "format": "code-language",
+        "maxLength": 40,
+        "minLength": 1,
+        "type": "string"
+      },
       "ConfirmConnection": {
         "description": "A yes, and to which question. Another tab may have asked a newer one meanwhile, about another account.",
         "properties": {
@@ -776,6 +1235,42 @@
           "sign_in"
         ],
         "type": "string"
+      },
+      "CopiedFile": {
+        "description": "A file that was copied, and what it is on the page it was copied to.",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/StoredFile"
+          },
+          "from": {
+            "$ref": "#/components/schemas/FileId"
+          }
+        },
+        "required": [
+          "from",
+          "file"
+        ],
+        "type": "object"
+      },
+      "CopyFiles": {
+        "description": "Files of another page to put on this one as well.",
+        "properties": {
+          "file_ids": {
+            "description": "1 to 100.",
+            "items": {
+              "$ref": "#/components/schemas/FileId"
+            },
+            "type": "array"
+          },
+          "from_page_id": {
+            "$ref": "#/components/schemas/PageId"
+          }
+        },
+        "required": [
+          "from_page_id",
+          "file_ids"
+        ],
+        "type": "object"
       },
       "CopyableLink": {
         "description": "A link that is shown once. Its secret is in the fragment, as in\n`https://notes.example.org/reset#…`, which browsers do not send to servers.",
@@ -922,6 +1417,17 @@
         ],
         "type": "object"
       },
+      "EditRefusal": {
+        "description": "Why an update was not taken.",
+        "enum": [
+          "not_allowed",
+          "update_too_large",
+          "document_full",
+          "invalid",
+          "paused"
+        ],
+        "type": "string"
+      },
       "EmailAddress": {
         "description": "An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.",
         "format": "email",
@@ -944,6 +1450,36 @@
           "position"
         ],
         "type": "object"
+      },
+      "FileDisposition": {
+        "description": "What a browser does with a file.\n\n- `inline`: shows it, if it is an image, a sound or a video.\n- `attachment`: saves it.",
+        "enum": [
+          "inline",
+          "attachment"
+        ],
+        "type": "string"
+      },
+      "FileId": {
+        "description": "A file on a page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "FileKind": {
+        "description": "How the UI shows a file. The server finds out by looking into it.",
+        "enum": [
+          "image",
+          "audio",
+          "video",
+          "document"
+        ],
+        "type": "string"
+      },
+      "FileName": {
+        "description": "What a file is called: a single line without `/` and `\\`, which become `_`, as do control\ncharacters and those that change the direction of the text.",
+        "format": "file-name",
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
       },
       "GrantChange": {
         "oneOf": [
@@ -1112,6 +1648,14 @@
         ],
         "type": "string"
       },
+      "HeadingLevel": {
+        "enum": [
+          "one",
+          "two",
+          "three"
+        ],
+        "type": "string"
+      },
       "Health": {
         "description": "Liveness of the server, plus the state of its dependencies.",
         "properties": {
@@ -1139,6 +1683,20 @@
         "minLength": 1,
         "type": "string"
       },
+      "ImageWidth": {
+        "description": "The width of an image in percent of the width of the text.",
+        "format": "int32",
+        "maximum": 100,
+        "minimum": 10,
+        "type": "integer"
+      },
+      "Indent": {
+        "description": "How deep a block is nested.",
+        "format": "int32",
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      },
       "Info": {
         "description": "Build metadata for the running server.",
         "properties": {
@@ -1154,6 +1712,96 @@
           "version"
         ],
         "type": "object"
+      },
+      "Inline": {
+        "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
+        "oneOf": [
+          {
+            "properties": {
+              "marks": {
+                "items": {
+                  "$ref": "#/components/schemas/Mark"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "mention"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            },
+            "required": [
+              "user_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "type": {
+                "enum": [
+                  "page_link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "InstanceRole": {
         "description": "What an account may do on the whole server.",
@@ -1520,6 +2168,36 @@
           }
         ]
       },
+      "LastGoodBody": {
+        "description": "The newest content of a damaged page that can still be read.",
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BodyPoint"
+          }
+        },
+        "required": [
+          "version",
+          "at",
+          "blocks"
+        ],
+        "type": "object"
+      },
+      "LinkHref": {
+        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+        "format": "link-address",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
       "LinkState": {
         "description": "Whether an account is connected to a provider.",
         "oneOf": [
@@ -1592,6 +2270,203 @@
           "kind"
         ],
         "type": "object"
+      },
+      "Mark": {
+        "description": "The look of a piece of text. A piece has each at most once, except comments.",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "bold"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "italic"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "underline"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "strike"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/LinkHref"
+              },
+              "type": {
+                "enum": [
+                  "link"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "background": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockColor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockColor"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "color"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It can be read, not written.",
+            "properties": {
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              },
+              "type": {
+                "enum": [
+                  "comment"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread_id",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "MarkdownBody": {
+        "description": "The content of a page as Markdown.",
+        "properties": {
+          "loses": {
+            "description": "What this page has and Markdown cannot say. It stays on every block that is not changed.",
+            "items": {
+              "$ref": "#/components/schemas/MarkdownLoss"
+            },
+            "type": "array"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/MarkdownVersion"
+          }
+        },
+        "required": [
+          "version",
+          "markdown",
+          "loses"
+        ],
+        "type": "object"
+      },
+      "MarkdownLoss": {
+        "description": "Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.\n\n- `color`: colours of text, and the grey of a callout, which Markdown has as blue.\n- `comment`: where a comment is.\n- `image_width`.\n- `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first\n  row or missing there, and tables without any cell.\n- `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.\n  They are on a level above.\n- `list_number`: a number that is over 999,999,999 or belongs to a to-do.\n- `unknown_block`: a block that this version does not know. Its text is a paragraph.\n- `address`: an address that no link can have, relative ones included.\n- `link_title`: what a link shows when the pointer is over it.\n- `link_definition`: an address that was defined and not used.\n- `image`: a picture from the web or within a line, which is a link.\n- `heading_level`: a heading below level 3, which is one of level 3.\n- `table_alignment`.\n- `code_info`: what stands behind the language of a code block.",
+        "enum": [
+          "color",
+          "comment",
+          "image_width",
+          "table_layout",
+          "nesting",
+          "list_number",
+          "unknown_block",
+          "address",
+          "link_title",
+          "link_definition",
+          "image",
+          "heading_level",
+          "table_alignment",
+          "code_info"
+        ],
+        "type": "string"
+      },
+      "MarkdownVersion": {
+        "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
+        "maxLength": 64,
+        "minLength": 64,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
       },
       "McpWrites": {
         "description": "What an AI client may do with a token for the whole workspace. `refused`: it only reads, whatever\nthe scope. `allowed`: it writes wherever the token's owner may, which they agreed to.",
@@ -1978,6 +2853,26 @@
         ],
         "type": "object"
       },
+      "PageBody": {
+        "description": "The content of a page at one moment.",
+        "properties": {
+          "blocks": {
+            "description": "From top to bottom. What is inside a block comes right after it, with a larger `indent`.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/BodyPoint"
+          }
+        },
+        "required": [
+          "version",
+          "blocks"
+        ],
+        "type": "object"
+      },
       "PageEdit": {
         "description": "One change to a page.",
         "oneOf": [
@@ -2037,6 +2932,32 @@
         "description": "A page.",
         "format": "uuid",
         "type": "string"
+      },
+      "PageList": {
+        "description": "One part of a list of pages, by id.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
       },
       "PageNode": {
         "description": "A page as the tree shows it.",
@@ -2164,6 +3085,93 @@
             "required": [
               "page_id",
               "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PageServerMessage": {
+        "description": "What the server says about the page and about this socket's edits.",
+        "oneOf": [
+          {
+            "description": "Caught up: the text may be edited from now on.",
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/AccessLevel"
+              },
+              "type": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What this person may do has changed.",
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/AccessLevel"
+              },
+              "type": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "This socket takes no update from number `first` on. The ones before it are not affected.",
+            "properties": {
+              "first": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/EditRefusal"
+              },
+              "type": {
+                "enum": [
+                  "refused"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "reason",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whether edits can be stored at the moment.",
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/StorageState"
+              },
+              "type": {
+                "enum": [
+                  "storage"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "type"
             ],
             "type": "object"
           }
@@ -2429,6 +3437,29 @@
         "minLength": 2,
         "type": "string"
       },
+      "PresentPerson": {
+        "description": "Somebody who has the page open: what the server puts into `user` of an awareness state. The rest\nof the state is `cursor`, as the editor writes it.",
+        "properties": {
+          "color": {
+            "description": "1 to 8, the same for a person everywhere.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
         "oneOf": [
@@ -2519,6 +3550,23 @@
           "visited_at",
           "score_milli"
         ],
+        "type": "object"
+      },
+      "RecoverBody": {
+        "description": "What a damaged page starts again with.",
+        "properties": {
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BodyPoint",
+                "description": "The version that was offered, or `null` to start with an empty page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "type": "object"
       },
       "ResetAccount": {
@@ -3326,6 +4374,39 @@
           }
         ]
       },
+      "StorageState": {
+        "description": "Whether the server can store edits.",
+        "enum": [
+          "ok",
+          "degraded"
+        ],
+        "type": "string"
+      },
+      "StoredFile": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FileKind"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName"
+          },
+          "size_bytes": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "size_bytes"
+        ],
+        "type": "object"
+      },
       "SubpageCopy": {
         "description": "What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,\nbut for those with a restricted access list of their own.",
         "enum": [
@@ -3333,6 +4414,46 @@
           "all"
         ],
         "type": "string"
+      },
+      "TableCell": {
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CellKind"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "text": {
+            "items": {
+              "$ref": "#/components/schemas/Inline"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows",
+          "text"
+        ],
+        "type": "object"
+      },
+      "TableRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/TableCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "type": "object"
       },
       "Takeover": {
         "description": "Taking over orphaned content. The reason is written to the audit log.",
@@ -3353,9 +4474,54 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "TextExchange": {
+        "description": "A piece of the Markdown of a page, and what to put in its place.",
+        "properties": {
+          "new": {
+            "type": "string"
+          },
+          "old": {
+            "description": "It has to occur exactly once in the page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object"
+      },
+      "TextKind": {
+        "description": "The kinds of blocks that are a line of text.",
+        "enum": [
+          "paragraph",
+          "heading",
+          "bulleted",
+          "numbered",
+          "todo",
+          "toggle",
+          "quote",
+          "callout"
+        ],
+        "type": "string"
+      },
+      "ThreadId": {
+        "description": "The comment thread that a stretch of text belongs to.",
+        "format": "thread-id",
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
       "Timestamp": {
         "description": "A point in time: RFC 3339 in UTC, always with six digits after the second, such as\n`2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.",
         "format": "date-time",
+        "type": "string"
+      },
+      "TodoState": {
+        "enum": [
+          "open",
+          "done"
+        ],
         "type": "string"
       },
       "TokenLifetime": {
@@ -3797,6 +4963,174 @@
           "name",
           "slug",
           "role"
+        ],
+        "type": "object"
+      },
+      "WriteBody": {
+        "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there.",
+        "oneOf": [
+          {
+            "description": "Adds them at the end.",
+            "properties": {
+              "blocks": {
+                "items": {
+                  "$ref": "#/components/schemas/Block"
+                },
+                "type": "array"
+              },
+              "mode": {
+                "enum": [
+                  "append"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "blocks",
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Makes them all there is. `expected` is the version that was read, and nothing is written if the\npage has another one by now; `null` replaces whatever is there.",
+            "properties": {
+              "blocks": {
+                "items": {
+                  "$ref": "#/components/schemas/Block"
+                },
+                "type": "array"
+              },
+              "expected": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BodyPoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "replace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "blocks",
+              "mode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "WriteMarkdown": {
+        "description": "What to do with the content of a page, in Markdown.",
+        "oneOf": [
+          {
+            "description": "Adds it at the end.",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "append"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown",
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.\n`expected` is the version that was read, and nothing is written if the page or a name in it has\nchanged since; `null` replaces whatever is there.",
+            "properties": {
+              "expected": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MarkdownVersion"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "markdown": {
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "replace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown",
+              "mode"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once\nin the Markdown that was read, and no two may overlap.",
+            "properties": {
+              "expected": {
+                "$ref": "#/components/schemas/MarkdownVersion"
+              },
+              "mode": {
+                "enum": [
+                  "exchange"
+                ],
+                "type": "string"
+              },
+              "pieces": {
+                "items": {
+                  "$ref": "#/components/schemas/TextExchange"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "pieces",
+              "expected",
+              "mode"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "WrittenBody": {
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/BodyPoint"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "WrittenMarkdown": {
+        "properties": {
+          "lost": {
+            "description": "What the Markdown said and a page cannot hold, and what changed blocks had to give up.",
+            "items": {
+              "$ref": "#/components/schemas/MarkdownLoss"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/MarkdownVersion"
+          }
+        },
+        "required": [
+          "version",
+          "lost"
         ],
         "type": "object"
       }
@@ -7308,6 +8642,309 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/backlinks": {
+      "get": {
+        "description": "Only those that the caller can see, and none that is in the trash. A new link is there after some\nseconds.",
+        "operationId": "list_page_backlinks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageList"
+                }
+              }
+            },
+            "description": "One part of the pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the pages that link to a page, by id and 100 at a time.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/body": {
+      "get": {
+        "description": "It is what is stored at this moment, also while people edit the page. `page_damaged`: the content\ncannot be read; the last version that can is at `recovery`.",
+        "operationId": "get_page_blocks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody"
+                }
+              }
+            },
+            "description": "The content"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets the content of a page as blocks.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "put": {
+        "description": "It answers once the change is stored. People who have the page open see it at once, and what they\ntype meanwhile stays. `body_changed`: the page is not the version in `expected` any more. `bad_request`\nalso for a block that can only be read. `page_trashed`: the page is in the trash. `page_damaged`: its\ncontent has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would\nget too large.",
+        "operationId": "write_page_blocks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenBody"
+                }
+              }
+            },
+            "description": "The version that has the change"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Writes blocks at the end of a page, or in place of all that is there.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover": {
+      "post": {
+        "description": "What could not be read is kept in the database. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
+        "operationId": "recover_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenBody"
+                }
+              }
+            },
+            "description": "The version it starts with"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Starts a damaged page again with the content that was offered, or empty.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
       "post": {
         "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.\n`page_trashed`: the page is in the trash.",
@@ -7515,6 +9152,339 @@
         "x-effect": "change",
         "x-level": "view",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/files": {
+      "get": {
+        "operationId": "list_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StoredFile"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The files"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the files of a page, oldest first.",
+        "tags": [
+          "files"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "post": {
+        "description": "The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the\nserver finds out by itself. The page does not show it before a block names it. `bad_request`: the length\nis missing or wrong. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:\nthe workspace has no room for it. `page_trashed`: the page is in the trash.",
+        "operationId": "upload_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "What the file is called",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileName"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredFile"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Uploads a file to a page.",
+        "tags": [
+          "files"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/files/copy": {
+      "post": {
+        "description": "It takes `view` on the other page. The copies stay when the originals go. A file that is not on the\nother page is `not_found`, and nothing is copied then. `forbidden` also for a program that may not\nshare, when other people read this page than the other one. `page_trashed`: this page is in the trash.",
+        "operationId": "copy_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CopiedFile"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The copies, in the order of the request"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Copies files of another page to this one.",
+        "tags": [
+          "files"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": {
+      "get": {
+        "description": "A `Range` header asks for a part, and `If-None-Match` with the `ETag` of an earlier answer for nothing\nif the file is still the same. A file of another page is `not_found`.",
+        "operationId": "download_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          },
+          {
+            "description": "What the browser does with it; `attachment` if left out, and always for a document",
+            "in": "query",
+            "name": "disposition",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileDisposition"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The file"
+          },
+          "206": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "The part that was asked for"
+          },
+          "304": {
+            "description": "The caller has it already"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "416": {
+            "description": "The file has no such part"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads a file of a page, or a part of it.",
+        "tags": [
+          "files"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": {
@@ -7808,6 +9778,154 @@
         "x-token": "none"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/markdown": {
+      "get": {
+        "description": "Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller\ncan see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be\nread; the last version that can is at `recovery`.",
+        "operationId": "read_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkdownBody"
+                }
+              }
+            },
+            "description": "The content"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads the content of a page as Markdown.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "put": {
+        "description": "It answers once the change is stored. Only blocks that differ are changed, and the rest keeps its\ncolours and comments. People who have the page open see it at once, and what they type meanwhile stays.\n`body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`\nalso for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.\n`page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,\nor the page would get too large.",
+        "operationId": "write_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteMarkdown"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrittenMarkdown"
+                }
+              }
+            },
+            "description": "The version that has the change, and what was lost"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
         "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
@@ -7888,6 +10006,74 @@
         "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/recovery": {
+      "get": {
+        "description": "`conflict`: the page is not damaged. `not_found`: also when nothing readable is left, and the page can\nonly start empty.",
+        "operationId": "get_page_recovery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastGoodBody"
+                }
+              }
+            },
+            "description": "What the page can start again with"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets the last content of a damaged page that can still be read.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
