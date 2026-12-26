@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::client::ClientId;
 use super::clocks::Clocks;
 use super::nodes::Nodes;
-use super::ranges::{Ranges, of, within, without};
+use super::ranges::{Ranges, add, of, within, without};
 use super::unseen::{Characters, UnseenText};
 use super::update::{Holds, Id, Place, Section, UpdateScan};
 
@@ -37,6 +37,8 @@ impl Grave {
 #[derive(Debug, Default)]
 pub(super) struct Graves {
     nodes: BTreeMap<Id, Arc<Grave>>,
+    /// Everything that somebody has deleted by name.
+    named: Ranges,
     /// The letters that were in a text when it was deleted, with that text.
     letters: Stretches,
     /// Everything that was typed since the document was loaded, with the text that it is in. If
@@ -45,6 +47,23 @@ pub(super) struct Graves {
 }
 
 impl Graves {
+    /// What nobody has deleted by name before. Only that can be alive, so that it costs nothing to
+    /// name the same again and again.
+    pub(super) fn named_first(&mut self, named: &Ranges) -> Ranges {
+        let mut new = Ranges::new();
+        for (client, named) in named {
+            let known = self.named.entry(*client).or_default();
+            let first: Vec<_> = named
+                .iter()
+                .flat_map(|range| add(known, range.clone()))
+                .collect();
+            if !first.is_empty() {
+                new.insert(*client, first);
+            }
+        }
+        new
+    }
+
     pub(super) fn bury(&mut self, node: Id, grave: Arc<Grave>) {
         self.nodes.insert(node, grave);
     }

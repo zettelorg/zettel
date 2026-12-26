@@ -1,5 +1,7 @@
 use super::OctoEngine;
-use crate::engine::{ClientId, Config, DocEngine, Edit, Element, NodePath, Stored};
+use crate::engine::ranges::union;
+use crate::engine::update::scan;
+use crate::engine::{Applied, ClientId, Config, DocEngine, Edit, Element, NodePath, Stored};
 
 fn edit(engine: &mut OctoEngine, delete: std::ops::Range<usize>, add: usize) -> Vec<u8> {
     let edit = Edit::Replace {
@@ -53,4 +55,28 @@ fn the_places_are_only_found_next_to_what_is_long_gone() {
     let _ = room.apply_update(&update, peer).unwrap();
     assert!(room.places.is_some());
     assert_eq!(room.tree().unwrap().children, page.tree().unwrap().children);
+}
+
+/// Looking for what dies goes through the blocks of the page. Whoever names the same again must not
+/// make the engine do that each time, whether the update was the first to bring it or not.
+#[test]
+fn what_is_deleted_by_name_is_looked_for_once() {
+    let (_, mut room, peer) = page_and_room(3, 0..1);
+    // An element that is deleted in the update that brings it.
+    let element = [
+        7, 1, 7, b'd', b'e', b'f', b'a', b'u', b'l', b't', 3, 1, b'a',
+    ];
+    let brings = [&[1, 1, 9, 0][..], &element, &[1, 9, 1, 0, 1]].concat();
+    let writer = ClientId::new(9).unwrap();
+    let applied = room.apply_update(&brings, writer).unwrap();
+    assert!(matches!(applied, Applied::Changed { .. }));
+    let names_it = [0, 1, 9, 1, 0, 1];
+    let named = scan(&names_it, 10).unwrap().deletions();
+    assert!(room.graves.named_first(&named).is_empty());
+
+    // Everything that was there before.
+    let count = room.clocks.of(peer.get());
+    let everything = union([(peer.get(), 0..count)]);
+    room.bury(&everything).unwrap();
+    assert!(room.graves.named_first(&everything).is_empty());
 }
