@@ -71,6 +71,7 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "body/cleanup.rs: clean_log",
         "body/damage.rs: mark_damaged",
         "body/open.rs: find_body",
+        "body/open.rs: lock_settled",
         "body/open.rs: make_row",
         "body/open.rs: raise_schema",
         "body/revisions.rs: capture_revision_now",
