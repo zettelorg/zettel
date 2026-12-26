@@ -10,6 +10,7 @@ import { useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
 import { Or, ProviderButtons, textLink } from "./parts";
 import { returnPath } from "./return-path";
+import { LastUserWarning } from "./signed-out-notice";
 import { useReveal, useSlow } from "./use-reveal";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 
@@ -163,12 +164,18 @@ function Choices(props: ChoicesProps) {
   const { place, passwordForm, address, standing, sso, purpose, form, onAskAgain } = props;
   const { offered, failed, asking, name } = standing;
   const formId = useId();
+  // On the sign-in page, unless its address says that the person signed out just now: the page
+  // then tells them what that leaves open. A dialog is for somebody who is still at work.
+  const warns = place === "page" && !address.signedOut;
   return (
     <>
       {asking ? (
         <Asking formShown={form.shown} />
       ) : (
         <FailureNotice words={address.failure} provider={name} />
+      )}
+      {offered !== null && warns && (
+        <LastUserWarning providers={offered.providers} verb="Continue" />
       )}
       {offered !== null && (
         <div className="grid gap-2">

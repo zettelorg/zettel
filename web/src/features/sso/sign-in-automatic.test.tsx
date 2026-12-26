@@ -111,6 +111,31 @@ describe("going to the provider without a click", () => {
   });
 });
 
+describe("a browser that somebody signed out of", () => {
+  it("says on the sign-in page as whom the provider's button would sign in", async () => {
+    markSignedOut();
+    mockApi({ [METHODS]: () => methods() });
+    renderAt("/login", options());
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "Somebody signed out of Zettel in this browser, and it may still be signed in to authentik. “Continue with authentik” would then sign in as whoever used authentik here last. If that was not you, sign out of authentik first.",
+    );
+  });
+
+  it("leaves that to the page when the address says that they signed out just now, and to nobody in the dialog", async () => {
+    markSignedOut();
+    mockApi({ [METHODS]: () => methods() });
+    const page = renderAt("/login?signed_out=true", options());
+    await providerButton();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    page.unmount();
+
+    renderAt("/w/family", options({ place: "dialog" }));
+    await providerButton();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
 describe("going to the provider, decided once for a visit", () => {
   it("is not decided again when the server later says something else", async () => {
     const api = mockApi({ [METHODS]: () => methods(), [START]: () => ({ url: authorize }) });
