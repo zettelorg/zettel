@@ -398,6 +398,21 @@ async fn a_server_that_starts_finds_the_pages_that_are_not_settled() -> Result<(
     // Never projected; and a note, whatever else is missing. Not those that are projected or damaged.
     let mut expected = HashMap::from([(pages.child, Needs::Settling), (pages.shared, Needs::Room)]);
     assert_eq!(behind().await?, expected);
+    // One that cannot be read cannot be settled either.
+    for (set, is_listed) in [
+        (
+            "UPDATE page_doc SET damage = 'log' WHERE page_id = $1",
+            false,
+        ),
+        ("UPDATE page_doc SET damage = NULL WHERE page_id = $1", true),
+    ] {
+        server.run(set, pages.child).await?;
+        assert_eq!(
+            behind().await?.contains_key(&pages.child),
+            is_listed,
+            "{set}"
+        );
+    }
 
     server
         .run(
