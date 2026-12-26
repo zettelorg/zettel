@@ -38,21 +38,70 @@ function inGroups<Item>(items: readonly Item[], size: number): Item[][] {
   return groups;
 }
 
+/** How long an answer is waited for. A request that takes longer has failed, and is made again. */
+export const PATIENCE = 20_000;
+
+/**
+ * Runs a request that gives up after `PATIENCE`, or when `stop` says so. An answer that never
+ * comes would otherwise be waited for without end, with the tree as it was still on screen.
+ */
+export function patiently<Answer>(
+  run: (signal: AbortSignal) => Promise<Answer>,
+  stop?: AbortSignal,
+): Promise<Answer> {
+  const request = new AbortController();
+  const giveUp = () => {
+    request.abort();
+  };
+  stop?.addEventListener("abort", giveUp);
+  return new Promise<Answer>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      giveUp();
+      reject(new Error("the server did not answer in time"));
+    }, PATIENCE);
+    const done = () => {
+      clearTimeout(timer);
+      stop?.removeEventListener("abort", giveUp);
+    };
+    run(request.signal).then(
+      (answer) => {
+        done();
+        resolve(answer);
+      },
+      (error: unknown) => {
+        done();
+        reject(error instanceof Error ? error : new Error("the request failed"));
+      },
+    );
+  });
+}
+
 /** The pages of `workspace`, from the server. */
 export function treeSource(workspace: WorkspaceId): TreeSource {
   const path = { workspace_id: workspace };
   return {
-    part: (after, signal) =>
-      request("GET /api/workspaces/{workspace_id}/tree", { path, query: { after } }, signal),
+    part: (after, stop) =>
+      patiently(
+        (signal) =>
+          request("GET /api/workspaces/{workspace_id}/tree", { path, query: { after } }, signal),
+        stop,
+      ),
     // Groups do not depend on each other, so they are asked for at the same time.
     pages: async (ids) => {
       const answers = await Promise.all(
         inGroups(ids, IDS_PER_REQUEST).map((group) =>
-          request("GET /api/workspaces/{workspace_id}/pages", { path, query: { ids: group } }),
+          patiently((signal) =>
+            request(
+              "GET /api/workspaces/{workspace_id}/pages",
+              { path, query: { ids: group } },
+              signal,
+            ),
+          ),
         ),
       );
       return answers.flat();
     },
-    spaces: () => request("GET /api/workspaces/{workspace_id}/spaces", { path }),
+    spaces: () =>
+      patiently((signal) => request("GET /api/workspaces/{workspace_id}/spaces", { path }, signal)),
   };
 }

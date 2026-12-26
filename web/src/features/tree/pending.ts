@@ -28,7 +28,8 @@ export interface Shown {
 
 /**
  * The row of a page that is being made. Its id is only for this browser, until the server answers
- * with the real page. It has no position: the server makes every one.
+ * with the real page, so it is a page the reader may only look at: it cannot be renamed, moved or
+ * written into yet. It has no position: the server makes every one.
  */
 export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): PageNode {
   const id = parseId("PageId", crypto.randomUUID());
@@ -41,7 +42,8 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
     position: null,
     title,
     icon: null,
-    level: above?.level ?? "edit",
+    // Nothing can be done with it before the server has made it.
+    level: "view",
     updated_at: timestamp(new Date()),
   };
 }
