@@ -10,9 +10,9 @@ use zettel_api::UserId;
 use zettel_collab::CloseReason;
 use zettel_test_support::Browser;
 
-use super::memory::{LINES, SMALL, fill, open, why};
-use super::rig::{Rig, Tab, ms};
-use crate::collab::memory::{Load, Owner, Payer, Purpose};
+use super::memory::{LINES, SMALL, fill, moving, open, why};
+use super::rig::{Rig, Tab, everything, ms};
+use crate::collab::memory::{FOR_SAVES, Load, Owner, Payer, Purpose};
 use crate::collab::registry::Handle;
 use crate::{Lane, Memory};
 
@@ -359,6 +359,44 @@ async fn too_much_open_is_said_to_whom_it_is_about() -> Result<()> {
     assert_eq!(ben.end().await?, CloseReason::Busy);
     drop((hers, ben));
     rig.open(0, 3).await?;
+    Ok(())
+}
+
+/// Mallory reads nothing of what he and Ana get at the same time, page after page.
+#[tokio::test]
+async fn whoever_has_read_a_page_does_not_pay_for_somebody_who_has_not() -> Result<()> {
+    let rig = Rig::new(12).await?;
+    for page in 0..12 {
+        let mut tab = rig.open(page, 1).await?;
+        tab.write(&"x".repeat(3 * MIB)).await?;
+        tab.saved().await?;
+        drop(tab);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+    }
+    let (ana, mallory) = (UserId::generate(), UserId::generate());
+    let mut his = Vec::new();
+    for page in 0..12 {
+        let mut hers = rig.reserve(page, ana, Browser::new(2)?).await?;
+        let theirs = rig.reserve(page, mallory, Browser::new(3)?).await?;
+        hers.enter(everything()).await?;
+        theirs.enter(everything()).await?;
+        // Until both of them have it before them.
+        tokio::time::sleep(ms(5)).await;
+        hers.until(Tab::is_ready).await?;
+        assert!(!hers.signs.cut_token().is_cancelled());
+        drop(hers);
+        // As the socket does that is cut off.
+        if !theirs.signs.cut_token().is_cancelled() {
+            his.push(theirs);
+        }
+        a_while().await;
+        assert_eq!(moving(&rig).taken(Owner::Account(ana)), 0, "page {page}");
+        let before = tokio::time::Instant::now();
+        let letter = rig.rooms().claim_moving(payer(&rig, ana), 100, FOR_SAVES);
+        assert!(letter.await.is_ok());
+        assert_eq!(before.elapsed(), Duration::ZERO, "page {page}");
+    }
+    assert!(!his.is_empty());
     Ok(())
 }
 

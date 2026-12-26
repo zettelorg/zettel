@@ -33,6 +33,7 @@ mod store;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod unread;
 mod watch;
 
 pub(crate) use damage::damage_of;

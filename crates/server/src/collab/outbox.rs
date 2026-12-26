@@ -1,7 +1,7 @@
 //! What waits to be written to one socket.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Weak};
 
 use axum::body::Bytes;
 use tokio::sync::{mpsc, watch};
@@ -10,6 +10,7 @@ use zettel_collab::CloseReason;
 use zettel_collab::frames::is_document;
 
 use super::memory::{Ledger, Load, Owner, Payer, Purpose};
+use super::unread::{Part, Unread};
 
 /// How many frames may wait for a client that does not read.
 const MOST_FRAMES: usize = 256;
@@ -28,34 +29,17 @@ pub(super) enum Outgoing {
     Close(CloseReason),
 }
 
-/// A document that somebody has not read yet. Many can get the same bytes, which count for the first of them until the
-/// last one has read them.
-#[derive(Debug, Default)]
-pub(super) struct Unread {
-    /// Where they are, and how many. Nothing else can be there for as long as the load is.
-    at: (usize, usize),
-    load: Weak<Load>,
-}
-
-impl Unread {
-    fn load(&mut self, frame: &Bytes, claimed: Option<Load>) -> Option<Arc<Load>> {
-        let at = (frame.as_ptr().addr(), frame.len());
-        if let Some(load) = self.load.upgrade().filter(|_| self.at == at) {
-            // What was claimed for one more is given back.
-            return Some(load);
-        }
-        let mut load = claimed?;
-        load.set(frame.len());
-        let load = Arc::new(load);
-        (self.at, self.load) = (at, Arc::downgrade(&load));
-        Some(load)
-    }
+/// What a frame takes, for as long as it is there.
+#[derive(Debug)]
+enum Taken {
+    Alone { _load: Load },
+    Shared { _part: Part },
 }
 
 /// Counts a frame until it is written.
 #[derive(Debug)]
 pub(super) struct Waits {
-    _load: Arc<Load>,
+    _memory: Taken,
     shared: usize,
     waiting: Arc<Waiting>,
 }
@@ -140,16 +124,23 @@ impl Outbox {
     pub(super) fn send(&mut self, frame: Bytes, unread: &mut Unread) -> Result<(), TooSlow> {
         let bytes = frame.len();
         let take = || self.ledger.take(self.payer, Purpose::Have, bytes).ok();
-        let load = if is_document(&frame) {
-            let claimed = self.room.take().or_else(take);
-            unread.load(&frame, claimed)
+        let claimed = if is_document(&frame) {
+            self.room.take().or_else(take)
         } else {
-            take().map(Arc::new)
+            take()
         };
         let is_small = bytes <= SMALL;
         let owners = || self.payer.owners(Purpose::Have);
-        let load = load.or_else(|| is_small.then(|| Arc::new(self.ledger.weigh(owners(), bytes))));
-        self.push_frame(frame, load, 0)
+        let load = claimed.or_else(|| is_small.then(|| self.ledger.weigh(owners(), bytes)));
+        let taken = load.map(|load| {
+            if is_document(&frame) {
+                let part = unread.hand_out(&frame, self.payer, load, &self.cut);
+                Taken::Shared { _part: part }
+            } else {
+                Taken::Alone { _load: load }
+            }
+        });
+        self.push_frame(frame, taken, 0)
     }
 
     /// Leaves a frame that others on the page get too. The room counts it for everybody together.
@@ -159,25 +150,22 @@ impl Outbox {
         let owners = self.payer.account.map(Owner::Account);
         let owners: Vec<_> = owners.into_iter().collect();
         let has_room = waits <= SHARED || self.ledger.has_room(self.payer, Purpose::Have, bytes);
-        let load = has_room.then(|| Arc::new(self.ledger.weigh(owners, bytes)));
-        self.push_frame(frame, load, bytes)
+        let taken = has_room.then(|| Taken::Alone {
+            _load: self.ledger.weigh(owners, bytes),
+        });
+        self.push_frame(frame, taken, bytes)
     }
 
-    fn push_frame(
-        &self,
-        frame: Bytes,
-        load: Option<Arc<Load>>,
-        shared: usize,
-    ) -> Result<(), TooSlow> {
+    fn push_frame(&self, frame: Bytes, taken: Option<Taken>, shared: usize) -> Result<(), TooSlow> {
         let has_place = self.waiting.frames.load(Ordering::Relaxed) < MOST_FRAMES;
-        let Some(load) = load.filter(|_| has_place) else {
+        let Some(taken) = taken.filter(|_| has_place) else {
             self.cut.cancel();
             return Err(TooSlow);
         };
         self.waiting.shared.fetch_add(shared, Ordering::Relaxed);
         self.waiting.frames.fetch_add(1, Ordering::Relaxed);
         let waits = Waits {
-            _load: load,
+            _memory: taken,
             shared,
             waiting: Arc::clone(&self.waiting),
         };
@@ -350,35 +338,93 @@ mod tests {
         assert_eq!(ledger.taken(Owner::All), 0);
     }
 
+    /// What somebody gets who has the memory for it. As every frame with a document begins.
+    fn hand_out(
+        ledger: &Ledger,
+        payer: Payer,
+        document: &Bytes,
+        unread: &mut Unread,
+    ) -> (Mail, Signs) {
+        let (mut outbox, mail, signs) = outbox(ledger.clone(), payer);
+        outbox.make_room(ledger.take(payer, Purpose::Have, document.len()).unwrap());
+        outbox.send(document.clone(), unread).unwrap();
+        (mail, signs)
+    }
+
+    fn document(bytes: usize) -> Bytes {
+        let mut document = vec![0; bytes];
+        document[0] = 0x67;
+        document.into()
+    }
+
     /// Many get the same bytes, and one of them reads slowly.
     #[tokio::test]
-    async fn a_document_for_many_counts_once_until_the_last_one_has_read_it() {
+    async fn a_document_for_many_counts_once_and_only_for_those_who_still_read_it() {
         let ledger = Ledger::new(40 * MIB);
+        let of = |who: Payer| ledger.taken(Owner::Account(who.account.unwrap()));
         let mut unread = Unread::default();
-        let mut document = vec![0; 3 * MIB];
-        document[0] = 0x67;
-        let document = Bytes::from(document);
-        let mut mails = Vec::new();
-        for _ in 0..50 {
+        let document = document(3 * MIB);
+        let mut readers = Vec::new();
+        for _ in 0..48 {
             let who = somebody();
-            let (mut outbox, mail, _signs) = outbox(ledger.clone(), who);
-            outbox.make_room(ledger.take(who, Purpose::Have, 3 * MIB).unwrap());
-            outbox.send(document.clone(), &mut unread).unwrap();
-            mails.push(mail);
+            let (mail, _signs) = hand_out(&ledger, who, &document, &mut unread);
+            readers.push((who, mail));
         }
         assert_eq!(ledger.taken(Owner::All), 3 * MIB);
-        let mut last = mails.pop().unwrap();
-        for mut mail in mails {
+        for (who, _) in &readers {
+            assert_eq!(of(*who), MIB / 16);
+        }
+        let (slow, mut last) = readers.pop().unwrap();
+        for (_, mail) in &mut readers {
             drop(mail.next().await);
         }
         assert_eq!(ledger.taken(Owner::All), 3 * MIB);
-        // Another one is somewhere else.
-        let who = somebody();
-        let (mut outbox, mail, _signs) = outbox(ledger.clone(), who);
+        assert_eq!(of(slow), 3 * MIB);
+        for (who, _) in &readers {
+            assert_eq!(of(*who), 0, "they have read it");
+        }
+        // Whoever comes now shares it with that one.
+        let new = somebody();
+        let (mut mail, _signs) = hand_out(&ledger, new, &document, &mut unread);
+        assert_eq!((of(slow), of(new)), (3 * MIB / 2, 3 * MIB / 2));
+        drop(mail.next().await);
+        assert_eq!((of(slow), of(new)), (3 * MIB, 0));
+        // The same text somewhere else is another one.
         let other = Bytes::copy_from_slice(&document);
-        outbox.send(other, &mut unread).unwrap();
+        let (other, _signs) = hand_out(&ledger, somebody(), &other, &mut unread);
         assert_eq!(ledger.taken(Owner::All), 6 * MIB);
-        drop((last.next().await, mail));
+        drop((last.next().await, other));
         assert_eq!(ledger.taken(Owner::All), 0);
+    }
+
+    /// While Ana read them too, he had half of each. Now he has more than he could take.
+    #[tokio::test]
+    async fn whoever_is_left_with_too_much_to_read_is_cut_off_and_nobody_else() {
+        let ledger = Ledger::new(40 * MIB);
+        let ana = somebody();
+        let colleague = || Payer {
+            workspace: ana.workspace,
+            ..somebody()
+        };
+        let (mallory, ben) = (colleague(), colleague());
+        let mut pages = Vec::new();
+        for _ in 0..4 {
+            let (document, mut unread) = (document(4 * MIB), Unread::default());
+            let hers = hand_out(&ledger, ana, &document, &mut unread);
+            let his = hand_out(&ledger, mallory, &document, &mut unread);
+            pages.push((hers, his));
+        }
+        let _ben = ledger.take(ben, Purpose::Have, 12 * MIB).unwrap();
+        let mut reading = Vec::new();
+        for ((mut mail, signs), his) in pages {
+            drop(mail.next().await);
+            assert!(!signs.cut_token().is_cancelled());
+            // Whoever is cut off is gone.
+            if !his.1.cut_token().is_cancelled() {
+                reading.push(his);
+            }
+        }
+        assert_eq!(ledger.taken(Owner::Account(ana.account.unwrap())), 0);
+        assert_eq!(reading.len(), 2);
     }
 }

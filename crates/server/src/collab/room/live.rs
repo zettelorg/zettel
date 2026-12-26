@@ -22,9 +22,10 @@ use super::{End, Enter, ToRoom};
 use crate::Lane;
 use crate::collab::course::{Course, Phase};
 use crate::collab::memory::{Load, ROOM};
-use crate::collab::outbox::{Outbox, Unread};
+use crate::collab::outbox::Outbox;
 use crate::collab::registry::{Handle, Stage};
 use crate::collab::saver::{Page, SavedRoom};
+use crate::collab::unread::Unread;
 use crate::collab::{Rooms, now, sleep_until, stored_bytes};
 
 /// The ends of saves that may wait. There is one batch out at a time, and one more if one was given up.
