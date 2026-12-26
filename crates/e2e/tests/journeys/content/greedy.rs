@@ -7,24 +7,11 @@ use zettel_api::{
     PageId, ParentRef, SubpageCopy, WIRE_LIMITS, WriteBody, WriteMarkdown, WrittenBody,
     WrittenMarkdown,
 };
-use zettel_e2e::{Member, Stage, refused, until};
+use zettel_e2e::{Member, refused, until};
 use zettel_test_support::fixtures::Tree;
 
-use super::as_in_the_image;
+use super::{MOST, MOST_MORE, as_in_the_image, peak, settled};
 use crate::typing::measure::memory;
-
-/// What the server may have at most, in MiB. Most of it is for the pages that are still open.
-const MOST: usize = 950;
-/// What reading and copying may add to that.
-const MOST_MORE: usize = 400;
-
-/// The most memory that the server has had, in MiB.
-fn peak(stage: &Stage) -> Result<usize> {
-    let status = std::fs::read_to_string(format!("/proc/{}/status", stage.server.id()?))?;
-    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
-    let kib = line.context("no memory")?.trim().trim_end_matches(" kB");
-    Ok(kib.parse::<usize>()? / 1024)
-}
 
 async fn append(member: &Member, page: PageId, markdown: &str) -> Result<Option<ApiErrorCode>> {
     let markdown = markdown.to_owned();
@@ -111,14 +98,7 @@ async fn one_person_does_not_take_the_memory_of_all_others() -> Result<()> {
         books.push(book);
     }
     // What is made of a page after it was changed takes memory as well.
-    let behind = "SELECT 1::text FROM page_doc d LEFT JOIN page_projection p USING (page_id)
-                   WHERE d.page_id = ANY(string_to_array($1, ' ')::uuid[]) AND p.page_id IS NULL";
-    let ids: Vec<_> = books.iter().map(|book| book.0.to_string()).collect();
-    until("the pages are settled", async || {
-        let rows = stage.db.texts(behind, &[&ids.join(" ")]).await?;
-        Ok(rows.is_empty())
-    })
-    .await?;
+    settled(&stage, &books).await?;
     let before = memory(&stage)?;
     let over = tokio::sync::watch::Sender::new(false);
     // Whoever only reads a short page is never sent away, and gets it while the others are still at it.

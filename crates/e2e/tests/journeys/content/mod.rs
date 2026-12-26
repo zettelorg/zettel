@@ -3,6 +3,7 @@
 //! The rule is that of `typing`: every line that somebody has written is on the page once, unless somebody who
 //! has read it has taken it away.
 
+mod assistants;
 mod breaking;
 mod greedy;
 #[cfg(test)]
@@ -11,9 +12,9 @@ mod programs;
 mod recovery;
 mod together;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use zettel_api::PageId;
-use zettel_e2e::{Settings, Stage};
+use zettel_e2e::{Settings, Stage, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::page_client::Address;
 
@@ -34,6 +35,31 @@ async fn as_in_the_image() -> Result<Stage> {
         .set("MALLOC_ARENA_MAX", "2")
         .set("ZETTEL_MEMORY", "1GiB");
     Stage::with(db, &settings).await
+}
+
+/// What such a server may have at most, in MiB. Most of it is for the pages that are open.
+const MOST: usize = 950;
+/// What reading and copying may add to that.
+const MOST_MORE: usize = 400;
+
+/// The most memory that the server has had, in MiB.
+fn peak(stage: &Stage) -> Result<usize> {
+    let status = std::fs::read_to_string(format!("/proc/{}/status", stage.server.id()?))?;
+    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+    let kib = line.context("no memory")?.trim().trim_end_matches(" kB");
+    Ok(kib.parse::<usize>()? / 1024)
+}
+
+/// Waits until everything is made of these pages that is made of a page after it was changed.
+async fn settled(stage: &Stage, pages: &[PageId]) -> Result<()> {
+    let behind = "SELECT 1::text FROM page_doc d LEFT JOIN page_projection p USING (page_id)
+                   WHERE d.page_id = ANY(string_to_array($1, ' ')::uuid[]) AND p.page_id IS NULL";
+    let ids: Vec<_> = pages.iter().map(|page| page.0.to_string()).collect();
+    let ids = ids.join(" ");
+    until("the pages are settled", async || {
+        Ok(stage.db.texts(behind, &[&ids]).await?.is_empty())
+    })
+    .await
 }
 
 /// What a page says, a line for each of its paragraphs.

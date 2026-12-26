@@ -122,7 +122,13 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
         ),
         Documented::Bytes(_) | Documented::Socket => {}
         Documented::Json(shape) => {
-            let json = serde_json::from_slice(&answer.body).context("the document says JSON")?;
+            let json: Value =
+                serde_json::from_slice(&answer.body).context("the document says JSON")?;
+            // The MCP server passes it on without reading it, and counts on that.
+            ensure!(
+                json.to_string().len() == answer.body.len(),
+                "the answer is not written as `serde_json` does it"
+            );
             shown(shape, &json).context("the answer is not what the document says")?;
         }
     }
