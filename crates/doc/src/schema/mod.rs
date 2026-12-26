@@ -3,7 +3,7 @@
 //! A document is a flat list of blocks. A block's children are the blocks right after it with a
 //! larger `indent`, so no block is inside another, and moving one never copies its children.
 //!
-//! The editor in the browser has the same schema in its own terms. [`describe`] gives this one as
+//! The editor in the browser has the same schema in its own terms. [`describe()`] gives this one as
 //! data, and a test there compares the two.
 
 mod describe;
@@ -18,7 +18,7 @@ pub(crate) use names::{MarkKind, NodeKind, attribute};
 use crate::engine::Config;
 
 /// The version of the schema. A client with another version may not edit, because an editor deletes
-/// what its schema does not have. Raise it with any change to [`describe`].
+/// what its schema does not have. Raise it with any change to [`describe()`].
 pub const DOC_SCHEMA_VERSION: u32 = zettel_api::WIRE_LIMITS.doc_schema_version;
 
 /// The nodes that contain an `XmlText` even when they are empty.

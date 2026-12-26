@@ -12,7 +12,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`rewrite`] changes a page that is there already: what Markdown cannot say stays on everything that
+//! [`rewrite()`] changes a page that is there already: what Markdown cannot say stays on everything that
 //! did not change.
 //!
 //! # What is ours
