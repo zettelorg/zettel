@@ -18,7 +18,7 @@ export const holdsInlineContent = (element: Y.XmlElement): boolean =>
 const isAlive = (item: Y.Item): boolean => !item.deleted;
 
 /** The strings a text shows, with their marks. */
-const liveText = (text: Y.XmlText): { text: string; marks: Record<string, unknown> }[] =>
+export const liveText = (text: Y.XmlText): { text: string; marks: Record<string, unknown> }[] =>
   [...textItems(text, isAlive)].flatMap(({ item, text: string, marks }) =>
     isAlive(item) && string !== null ? [{ text: string, marks }] : [],
   );

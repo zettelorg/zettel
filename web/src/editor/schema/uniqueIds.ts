@@ -54,6 +54,10 @@ function nameBlocks(tr: Transaction, { from, to, blocks }: Run, createId: Create
   tr.setSelection(Selection.fromJSON(tr.doc, selection.toJSON()));
 }
 
+/** Whether it changes nothing that an undo would take back. */
+const isNoStep = (tr: Transaction): boolean =>
+  !tr.docChanged || tr.getMeta("addToHistory") === false;
+
 /** The same blocks apart from their text: nothing can have lost or duplicated an id. */
 function onlyTextChanged(before: Node, after: Node): boolean {
   return (
@@ -81,6 +85,8 @@ export const UniqueIds = Extension.create<{ createId: CreateId }>({
           if (!changedHere(transactions) || onlyTextChanged(before.doc, after.doc)) return null;
           const { tr } = after;
           for (const run of findBlocksToName(after.doc)) nameBlocks(tr, run, createId);
+          // The names are a part of the change, so they are undone with it, or neither of them is.
+          if (transactions.every(isNoStep)) tr.setMeta("addToHistory", false);
           return tr.docChanged ? tr : null;
         },
       }),

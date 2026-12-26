@@ -4,6 +4,7 @@ import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import type * as Y from "yjs";
 
+import { readCaret } from "../flat/nativeCaret";
 import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
@@ -118,6 +119,7 @@ function follow(end: End, before: readonly Holder[], after: readonly Holder[]): 
 
 /** Remembers the selection, and gives back what puts it where its text went. */
 function keep(view: EditorView, body: Y.XmlFragment): () => void {
+  readCaret(view);
   const { selection, doc } = view.state;
   if (!(selection instanceof TextSelection)) return () => undefined;
   const before = holdersIn(doc, body);

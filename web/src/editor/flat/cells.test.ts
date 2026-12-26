@@ -96,3 +96,15 @@ describe("pasting blocks into a cell", () => {
     expect(cells(client)).toEqual([["ab", "1\n2\n3", ...first.slice(2)], ...others]);
   });
 });
+
+it("pastes cells of which the first one was copied empty", () => {
+  const client = openBlocks([{ ...block("t", "abcd"), table: true }, block("x", "text")]);
+  // From inside the last cell of a row to inside the first one of the next.
+  const [first, second] = ["<tr><td></td></tr>", "<tr><td>!</td></tr>"];
+  select(client, 0, 0);
+  pasteHtml(client, `<table data-pm-slice="3 3 []"><tbody>${first}${second}</tbody></table>`);
+  expect(cells(client)).toEqual([
+    ["", "b"],
+    ["!", "d"],
+  ]);
+});

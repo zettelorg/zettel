@@ -12,9 +12,9 @@ import {
 } from "./support/app.ts";
 
 /**
- * What the browser tests of the blocks share: `blocks`, `blocks-edits` and `blocks-together`. They
- * run against the page of the app, in the image. Until a page has its text they run on the editor's
- * own page of a development server:
+ * What the browser tests of the blocks share: `blocks`, `blocks-edits`, `blocks-together` and
+ * `blocks-typing`. They run against the page of the app, in the image. Until a page has its text they
+ * run on the editor's own page of a development server:
  *
  *   ZETTEL_EDITOR_PAGE='http://127.0.0.1:5227/__gallery?view=editor&page=empty' playwright test blocks
  *

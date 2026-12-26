@@ -213,6 +213,33 @@ describe("undoing the deletion of a word whose block has come and gone since", (
     const pair = deletedTwice({ gc: false });
     pair.a.editor.commands.undo();
     expect(pair.merged()).toBe("one |  words");
+    pair.a.editor.commands.redo();
+    expect(pair.merged()).toBe("one");
+    pair.a.editor.commands.undo();
+    expect(pair.merged()).toBe("one |  words");
+  });
+
+  it("brings it back as a part of the edit, which can be done again", () => {
+    const pair = new Pair([block("x", "one here"), block("y", "two words")]);
+    select(pair.a, 1, 3, 9);
+    pair.a.editor.commands.deleteSelection();
+    // Undone together with this one.
+    select(pair.a, 0, 3, 8);
+    pair.a.editor.commands.deleteSelection();
+    stopCapturing(pair.a);
+    runAt(pair.a, 1, 0, deleteBlocks);
+    pair.a.editor.commands.undo();
+    type(pair.a, 0, 3, "!");
+    stopCapturing(pair.a);
+    pair.sync();
+    runAt(pair.b, 1, 0, deleteBlocks);
+    pair.sync();
+    pair.a.editor.commands.undo();
+    const pages = (["undo", "redo", "undo", "redo"] as const).map((step) => {
+      pair.a.editor.commands[step]();
+      return pair.merged();
+    });
+    expect(pages).toEqual(["one here |  words", "one", "one here |  words", "one"]);
   });
 
   it("fails in Yjs where that clears deleted blocks, but leaves the page whole and the same", () => {
