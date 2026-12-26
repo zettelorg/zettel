@@ -236,6 +236,11 @@ run = "pnpm test"
 description = "All tests: Rust, UI and the ratchets' own unit tests"
 depends = ["test:rust", "test:ui", "ratchet:test"]
 
+[tasks."test:leaks"]
+description = "Random requests by everybody, for longer than CI does: ZETTEL_LEAK_WORLDS=1000 mise run test:leaks. Needs Docker"
+# ZETTEL_LEAK_FIRST is the number of the first world: one that failed is made again by its number.
+run = 'ZETTEL_LEAK_WORLDS="${ZETTEL_LEAK_WORLDS:-200}" cargo nextest run --locked --profile journeys --no-capture -p zettel-server --test http -E "test(leaks::whatever_happens)"'
+
 # ── Ratchets (see docs/ratchets.md) ───────────────────────────────────────────────────────────
 # Each ratchet only tightens: exception lists live in crates/xtask as frozen numbers, and a
 # number that improved without being lowered ("slack") fails just like a regression.
@@ -337,6 +342,11 @@ description = "Browser tests (web/e2e) against the container image, each spec fi
 # `bash scripts/ci/e2e.sh smoke` runs one spec file against the image as it was last built.
 depends = ["build:image"]
 run = "bash scripts/ci/e2e.sh"
+
+[tasks."bench:ui"]
+description = "How long a person waits in a workspace of 10,000 pages, against the budget itself: ZETTEL_E2E_PAGES=100000 mise run bench:ui"
+# The same times as in test:e2e, where three times the budget is allowed. It uses the image as it was last built.
+run = 'ZETTEL_E2E_FACTOR="${ZETTEL_E2E_FACTOR:-1}" bash scripts/ci/e2e.sh perf'
 
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"

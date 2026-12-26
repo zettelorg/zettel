@@ -8,8 +8,7 @@ import type { PageTitle } from "./PageTitle";
  */
 export type PageEdit = { "edit": "set_title", title: PageTitle, 
 /**
- * The titles that the caller knows of. If the page has another one by now, nothing is changed and the
- * answer is `title_changed`. So a request that comes late does not undo a newer one, and nobody's
- * title is replaced unseen. Left out, the last change wins.
+ * The titles that this may replace. If the page has another one by now, nothing is changed, and the
+ * answer is `title_changed`. Left out, the last change wins.
  */
 expected?: KnownTitles, } | { "edit": "set_icon", icon: Icon, } | { "edit": "clear_icon" };

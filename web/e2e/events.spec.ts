@@ -1,12 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { at, call, claim, newPerson, read, signIn, workspaceId } from "./support/app.ts";
+import { row, tree } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const P = "/api/workspaces/{workspace_id}/pages";
-
-const tree = (page: Page) => page.getByRole("tree", { name: "Pages" });
-const row = (page: Page, name: string) => tree(page).getByRole("treeitem", { name, exact: true });
 
 /** What the tests learn on the way and need later. They run in order, on one server. */
 const known = { family: "", general: "", plan: "", budget: "" };

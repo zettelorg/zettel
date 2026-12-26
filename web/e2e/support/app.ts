@@ -1,4 +1,10 @@
-import { type APIResponse, type Browser, expect, type Page } from "@playwright/test";
+import {
+  type APIResponse,
+  type Browser,
+  type BrowserContextOptions,
+  expect,
+  type Page,
+} from "@playwright/test";
 
 import type { ApiRoutes } from "../../src/api/types.ts";
 
@@ -232,6 +238,13 @@ export async function claim(page: Page, person: Person, workspace: string): Prom
   await page.goto("/");
 }
 
+/** The account that `scripts/ci/e2e.sh` made on a server it filled: Ana, who owns Family. */
+export function seeded(): Person {
+  const [email, password] = [process.env["SEEDED_EMAIL"], process.env["SEEDED_PASSWORD"]];
+  if (email === undefined || password === undefined) throw new Error("the server was not filled");
+  return { name: "Ana", email, password };
+}
+
 /** Signs in without the form and opens the app. A spec about the sign-in screen fills it in itself. */
 export async function signIn(page: Page, { email, password }: Person): Promise<void> {
   await post(page, "/api/auth/login", { email, password, kind: "browser" });
@@ -239,7 +252,10 @@ export async function signIn(page: Page, { email, password }: Person): Promise<v
 }
 
 /** A page in a browser of its own: nothing is shared with other pages, the session included. */
-export async function newPerson(browser: Browser): Promise<Page> {
-  const context = await browser.newContext();
+export async function newPerson(
+  browser: Browser,
+  options: BrowserContextOptions = {},
+): Promise<Page> {
+  const context = await browser.newContext(options);
   return context.newPage();
 }

@@ -158,7 +158,10 @@ impl Writer {
             }
             Change::Rename(page) => {
                 let title = typed(&title)?;
-                let edit = PageEdit::SetTitle { title };
+                let edit = PageEdit::SetTitle {
+                    title,
+                    expected: None,
+                };
                 call("change_page", page).body(&edit).get::<Page>().await?;
             }
             Change::Move { page, below } => {
