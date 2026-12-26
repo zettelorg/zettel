@@ -46,6 +46,8 @@ pub(crate) trait Gate {
 pub(crate) enum TokenRule {
     /// `read` for GET, `write` for everything else.
     ByMethod,
+    /// Every one that gets into the workspace: for a POST that only asks.
+    Read,
     /// For what a token that only writes must not do: share, or delete for good.
     Full,
     Admin,
@@ -71,6 +73,8 @@ macro_rules! gates {
 gates! {
     /// Everyone in the workspace, guests included.
     AnyMember = Guest, ByMethod;
+    /// Everyone, for a POST that only asks. The document says `x-effect: read`.
+    AnyMemberAsking = Guest, Read;
     /// Everyone, for what takes full access to a page.
     AnyMemberWithFull = Guest, Full;
     /// Everyone, but at a browser.
@@ -176,6 +180,7 @@ fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bo
         return true;
     };
     let needed = match rule {
+        TokenRule::Read => TokenScope::Read,
         TokenRule::ByMethod if matches!(*method, Method::GET | Method::HEAD) => TokenScope::Read,
         TokenRule::ByMethod => TokenScope::Write,
         TokenRule::Full => TokenScope::Full,

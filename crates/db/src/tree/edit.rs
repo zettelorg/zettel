@@ -5,6 +5,7 @@ use zettel_api::{AccessLevel, Icon, Page, PageEdit, PageId};
 use super::LivePage;
 use super::announce::announce_changed;
 use super::read::read_page;
+use crate::stub::not_built;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Scope};
 
@@ -27,6 +28,7 @@ pub(super) async fn store(
         PageEdit::SetTitle { title } => (SET_TITLE, Some(title.as_str())),
         PageEdit::SetIcon { icon } => (SET_ICON, Some(Icon::as_str(icon))),
         PageEdit::ClearIcon => (SET_ICON, None),
+        PageEdit::SetOtherNames { .. } => return not_built(),
     };
     sqlx::query(sql)
         .bind(tx.scope().workspace_id().0)

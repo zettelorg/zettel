@@ -1399,6 +1399,68 @@
         ],
         "type": "object"
       },
+      "DateRange": {
+        "description": "Some days, in UTC.",
+        "oneOf": [
+          {
+            "properties": {
+              "range": {
+                "enum": [
+                  "today"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "range"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "days": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "range": {
+                "enum": [
+                  "last_days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "days",
+              "range"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Both days are part of it.",
+            "properties": {
+              "from": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "range": {
+                "enum": [
+                  "between"
+                ],
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/components/schemas/Day"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "range"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Day": {
         "description": "A day in UTC, such as `2026-12-25`.",
         "format": "date",
@@ -1481,6 +1543,14 @@
         ],
         "type": "object"
       },
+      "Edge": {
+        "description": "Whether the text of a page goes on where a snippet of it ends: `cut` if it does.",
+        "enum": [
+          "whole",
+          "cut"
+        ],
+        "type": "string"
+      },
       "EditRefusal": {
         "description": "Why an update was not taken.",
         "enum": [
@@ -1497,6 +1567,14 @@
         "format": "email",
         "maxLength": 254,
         "minLength": 3,
+        "type": "string"
+      },
+      "Emphasis": {
+        "description": "How a piece of text is shown: `matched` is what somebody looked for.",
+        "enum": [
+          "plain",
+          "matched"
+        ],
         "type": "string"
       },
       "Favorite": {
@@ -1754,12 +1832,606 @@
         "minimum": 10,
         "type": "integer"
       },
+      "Import": {
+        "properties": {
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "file_name": {
+            "$ref": "#/components/schemas/FileName"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ImportId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportStatus"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "created_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ImportId": {
+        "description": "An import of pages from another program.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "ImportItem": {
+        "description": "A note of an export, or a further place of one.",
+        "properties": {
+          "note_type": {
+            "description": "As Trilium calls it.",
+            "type": "string"
+          },
+          "ordinal": {
+            "$ref": "#/components/schemas/ItemOrdinal"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportItemState"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "title",
+          "note_type",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ImportItemFilter": {
+        "description": "Which items to list, by the word of their state.",
+        "enum": [
+          "pending",
+          "imported",
+          "existing",
+          "skipped",
+          "failed",
+          "clone"
+        ],
+        "type": "string"
+      },
+      "ImportItemState": {
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "pending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "imported"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An earlier import made its page, which is still there and which the importer can edit.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "existing"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "skipped"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/ImportSkip"
+              }
+            },
+            "required": [
+              "reason",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Its page is empty, because its content could not be read.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A further place of another item.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "clone"
+                ],
+                "type": "string"
+              },
+              "of": {
+                "$ref": "#/components/schemas/ItemOrdinal"
+              }
+            },
+            "required": [
+              "of",
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ImportItems": {
+        "description": "Up to 500 items of an import, in their order.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemOrdinal",
+                "description": "The last ordinal of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ImportOutcome": {
+        "description": "What became of the notes of an import, each counted once.",
+        "properties": {
+          "existing": {
+            "description": "Notes whose page was there already.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Notes whose page is empty, because their content could not be read.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "imported": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imported",
+          "existing",
+          "skipped",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "ImportProblem": {
+        "description": "Why an import has failed as a whole.\n\n- `not_a_zip`: the file is no ZIP, or a damaged one.\n- `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.\n- `wrong_format`: the notes were exported as Markdown. It has to be HTML.\n- `too_large`: it has more notes or files, or larger ones, than this server takes.\n- `unsafe`: it has names that lead out of it, or unpacks to far more than its size.\n- `interrupted`: the upload broke off.\n- `no_room`: the workspace has no room for the files.\n- `internal`: the server is at fault.",
+        "enum": [
+          "not_a_zip",
+          "not_a_trilium_export",
+          "wrong_format",
+          "too_large",
+          "unsafe",
+          "interrupted",
+          "no_room",
+          "internal"
+        ],
+        "type": "string"
+      },
+      "ImportReport": {
+        "description": "What an import would do. Every note of the export is counted once, as `importable` or as `skipped`.",
+        "properties": {
+          "by_type": {
+            "items": {
+              "$ref": "#/components/schemas/TypeCount"
+            },
+            "type": "array"
+          },
+          "clones": {
+            "description": "Further places of notes that are in several. Such a note becomes one page, in the first of them.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "description": "Files and pictures that go along.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "importable": {
+            "description": "Notes that become pages.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notes_in_export": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Notes that do not. The items of the import say why.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tags": {
+            "description": "The 1,000 labels that most pages have, which can become tags.",
+            "items": {
+              "$ref": "#/components/schemas/TagCandidate"
+            },
+            "type": "array"
+          },
+          "unlinked_attachments": {
+            "description": "Files of notes that no page would show.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unresolved_links": {
+            "description": "Links to something that is not imported. Their text stays.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notes_in_export",
+          "importable",
+          "skipped",
+          "clones",
+          "files",
+          "unlinked_attachments",
+          "unresolved_links",
+          "by_type",
+          "tags",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "ImportSkip": {
+        "description": "Why a note does not become a page.\n\n- `unsupported_type`: there is nothing here that could hold a note of this type.\n- `script`: it is a program or a widget for Trilium.\n- `protected`: the export has only a placeholder for it.\n- `unsupported_format`: its text was not exported as HTML.\n- `missing_file`: the export does not have its file.\n- `too_large`: its content is larger than this server takes.\n- `invalid_id`, `duplicate_id`: the export gives it no id of its own.\n- `clone_without_original`: it is a further place of a note that is not in the export.\n- `shared_file`: its file is the content of another note.",
+        "enum": [
+          "unsupported_type",
+          "script",
+          "protected",
+          "unsupported_format",
+          "missing_file",
+          "too_large",
+          "invalid_id",
+          "duplicate_id",
+          "clone_without_original",
+          "shared_file"
+        ],
+        "type": "string"
+      },
+      "ImportStatus": {
+        "description": "How far an import is.",
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "uploading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "analysing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It waits to be started or cancelled. After seven days it is dropped.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "report": {
+                "$ref": "#/components/schemas/ImportReport"
+              }
+            },
+            "required": [
+              "report",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "done": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "is": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              },
+              "root_page_id": {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that everything is put under."
+              },
+              "total": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "root_page_id",
+              "done",
+              "total",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "is": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/ImportOutcome"
+              },
+              "report": {
+                "$ref": "#/components/schemas/ImportReport"
+              },
+              "root_page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "root_page_id",
+              "report",
+              "outcome",
+              "at",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "problem": {
+                "$ref": "#/components/schemas/ImportProblem"
+              }
+            },
+            "required": [
+              "problem",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The pages that were made before stay.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "root_page_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PageId",
+                    "description": "`null` if it had not been started."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ImportWarning": {
+        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.",
+        "enum": [
+          "malformed_entry",
+          "malformed_children",
+          "malformed_attributes",
+          "malformed_attachments",
+          "title_shortened",
+          "title_cleaned",
+          "invalid_mime_type",
+          "shared_file",
+          "invalid_file_name",
+          "unusable_file",
+          "missing_file",
+          "parent_not_imported",
+          "parent_unusable",
+          "collection_layout_lost",
+          "damaged_content",
+          "invalid_utf8",
+          "markup_too_complex",
+          "nesting_flattened",
+          "unsupported_element",
+          "formatting_lost",
+          "layout_lost",
+          "active_content_removed",
+          "comment_removed",
+          "unknown_callout",
+          "custom_task_state",
+          "formula_as_text",
+          "included_note_as_link",
+          "embed_as_link",
+          "note_image_as_link",
+          "missing_image",
+          "drawing_removed",
+          "embedded_data_removed",
+          "missing_attachment",
+          "checkbox_lost",
+          "link_removed",
+          "anchor_lost",
+          "truncated"
+        ],
+        "type": "string"
+      },
       "Indent": {
         "description": "How deep a block is nested.",
         "format": "int32",
         "maximum": 32,
         "minimum": 0,
         "type": "integer"
+      },
+      "IndexState": {
+        "oneOf": [
+          {
+            "properties": {
+              "index": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Not every page can be found yet.",
+            "properties": {
+              "index": {
+                "enum": [
+                  "building"
+                ],
+                "type": "string"
+              },
+              "percent": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "percent",
+              "index"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Info": {
         "description": "Build metadata for the running server.",
@@ -2232,6 +2904,12 @@
             "type": "object"
           }
         ]
+      },
+      "ItemOrdinal": {
+        "description": "The place of an item in its import, from 0 on: parents before children, and siblings in their order.",
+        "format": "int32",
+        "minimum": 0,
+        "type": "integer"
       },
       "LastGoodBody": {
         "description": "The newest content of a damaged page that can still be read.",
@@ -2797,6 +3475,21 @@
         ],
         "type": "object"
       },
+      "NewTag": {
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "name": {
+            "$ref": "#/components/schemas/TagName"
+          }
+        },
+        "required": [
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
       "NewWorkspace": {
         "properties": {
           "name": {
@@ -2886,6 +3579,13 @@
           "page_count"
         ],
         "type": "object"
+      },
+      "OtherName": {
+        "description": "Something else that people call a page, such as \"Vacation\" for \"Annual leave\". Search treats it like the\ntitle.",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
       },
       "Page": {
         "description": "A page without its content.",
@@ -2990,6 +3690,28 @@
               "edit"
             ],
             "type": "object"
+          },
+          {
+            "description": "Makes these, at most 10, all there are. The date of the last edit stays.",
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_other_names"
+                ],
+                "type": "string"
+              },
+              "names": {
+                "items": {
+                  "$ref": "#/components/schemas/OtherName"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "names",
+              "edit"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -3044,6 +3766,13 @@
             "$ref": "#/components/schemas/AccessLevel",
             "description": "What the reader may do with the page."
           },
+          "other_names": {
+            "description": "What else the page is called. Whoever can read the title can read these.",
+            "items": {
+              "$ref": "#/components/schemas/OtherName"
+            },
+            "type": "array"
+          },
           "placement": {
             "$ref": "#/components/schemas/Placement"
           },
@@ -3081,6 +3810,7 @@
           "id",
           "placement",
           "title",
+          "other_names",
           "level",
           "updated_at"
         ],
@@ -3396,6 +4126,62 @@
         ],
         "type": "string"
       },
+      "PathStep": {
+        "description": "A step on the way down to a page.",
+        "oneOf": [
+          {
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/SpaceName"
+              },
+              "step": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "step"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "step": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "title",
+              "step"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Something that the reader cannot open.",
+            "properties": {
+              "step": {
+                "enum": [
+                  "hidden"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "step"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PendingConnection": {
         "description": "The question before an account is connected. Nothing is connected without a yes.",
         "properties": {
@@ -3596,6 +4382,25 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "ReadAs": {
+        "description": "How a word was read, if not as it was typed. Every word is on a page of this part.",
+        "properties": {
+          "typed": {
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "typed",
+          "words"
+        ],
+        "type": "object"
+      },
       "RecentPage": {
         "properties": {
           "page_id": {
@@ -3744,6 +4549,403 @@
         "format": "return-path",
         "maxLength": 500,
         "minLength": 1,
+        "type": "string"
+      },
+      "SearchCursor": {
+        "description": "A place in the results of a search. Send back what `next` says, with the same search.",
+        "maxLength": 48,
+        "minLength": 48,
+        "pattern": "^[0-9a-f]{48}$",
+        "type": "string"
+      },
+      "SearchFilter": {
+        "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
+        "oneOf": [
+          {
+            "description": "Pages below this one, at any depth.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "below"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "tag"
+                ],
+                "type": "string"
+              },
+              "tag_id": {
+                "$ref": "#/components/schemas/TagId"
+              }
+            },
+            "required": [
+              "tag_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "created_by"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            },
+            "required": [
+              "user_id",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "edited"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/components/schemas/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "enum": [
+                  "created"
+                ],
+                "type": "string"
+              },
+              "within": {
+                "$ref": "#/components/schemas/DateRange"
+              }
+            },
+            "required": [
+              "within",
+              "filter"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Looks for the words in titles and other names only.",
+            "properties": {
+              "filter": {
+                "enum": [
+                  "title_only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "filter"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SearchHit": {
+        "description": "A page that was found.",
+        "properties": {
+          "name": {
+            "description": "The other name of the page that fits better than its title; `null` if none does.",
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "path": {
+            "description": "From the space down, without the page itself.",
+            "items": {
+              "$ref": "#/components/schemas/PathStep"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SearchReason"
+          },
+          "snippet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchSnippet",
+                "description": "`null` if nothing in the text of the page was found."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "page",
+          "title",
+          "path",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SearchIndexInfo": {
+        "description": "The search index of a workspace.",
+        "properties": {
+          "pages": {
+            "description": "How many pages are in it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "size_kib": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IndexState"
+          },
+          "written_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When something was last written to it; `null` if nothing was since the server started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "pages",
+          "size_kib"
+        ],
+        "type": "object"
+      },
+      "SearchReason": {
+        "description": "Why a page is in the results.",
+        "oneOf": [
+          {
+            "properties": {
+              "why": {
+                "enum": [
+                  "as_typed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Some words were read as others that are written alike.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "respelled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "why"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "These words are not on the page.",
+            "properties": {
+              "why": {
+                "enum": [
+                  "without"
+                ],
+                "type": "string"
+              },
+              "words": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "words",
+              "why"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SearchRequest": {
+        "properties": {
+          "after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchCursor",
+                "description": "The `next` of the part before this one; `null` for the first part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "description": "At most 20. Filters of one kind widen each other, and different kinds narrow.",
+            "items": {
+              "$ref": "#/components/schemas/SearchFilter"
+            },
+            "type": "array"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SearchSort"
+          },
+          "text": {
+            "$ref": "#/components/schemas/SearchText"
+          },
+          "typing": {
+            "$ref": "#/components/schemas/Typing"
+          }
+        },
+        "required": [
+          "text",
+          "typing",
+          "filters",
+          "sort"
+        ],
+        "type": "object"
+      },
+      "SearchResponse": {
+        "description": "Up to 20 pages. There is no total: it would count pages that the reader cannot see.",
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            },
+            "type": "array"
+          },
+          "index": {
+            "$ref": "#/components/schemas/IndexState"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SearchCursor",
+                "description": "Where this part ends, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_as": {
+            "items": {
+              "$ref": "#/components/schemas/ReadAs"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hits",
+          "read_as",
+          "index"
+        ],
+        "type": "object"
+      },
+      "SearchSnippet": {
+        "description": "A piece of the text of a page, around what was found in it.",
+        "properties": {
+          "end": {
+            "$ref": "#/components/schemas/Edge"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/TextPart"
+            },
+            "type": "array"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        "required": [
+          "parts",
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
+      "SearchSort": {
+        "description": "What comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
+        "enum": [
+          "best",
+          "edited_newest",
+          "edited_oldest",
+          "created_newest",
+          "created_oldest"
+        ],
+        "type": "string"
+      },
+      "SearchText": {
+        "description": "What somebody typed into the search, as they typed it: white space at the end says that the last word\nis whole. May be empty.",
+        "format": "single-line",
+        "maxLength": 500,
+        "minLength": 0,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "SecretUrl": {
@@ -4344,6 +5546,30 @@
         ],
         "type": "object"
       },
+      "StartImport": {
+        "description": "Where an import goes, and what comes along.",
+        "properties": {
+          "parent": {
+            "$ref": "#/components/schemas/ParentRef"
+          },
+          "tags": {
+            "description": "Those `tags` of the report that become tags, by their names.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unlinked_attachments": {
+            "$ref": "#/components/schemas/UnlinkedChoice"
+          }
+        },
+        "required": [
+          "parent",
+          "tags",
+          "unlinked_attachments"
+        ],
+        "type": "object"
+      },
       "StartSso": {
         "description": "What somebody wants from the provider.",
         "oneOf": [
@@ -4524,6 +5750,98 @@
         ],
         "type": "object"
       },
+      "Tag": {
+        "description": "A tag of a workspace. Pages name it by its id.",
+        "properties": {
+          "color": {
+            "$ref": "#/components/schemas/BlockColor"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/TagName"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
+      "TagCandidate": {
+        "description": "A label without a value.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pages": {
+            "description": "How many of the pages would have it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "pages"
+        ],
+        "type": "object"
+      },
+      "TagEdit": {
+        "description": "One change to a tag, on every page that has it.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/TagName"
+              }
+            },
+            "required": [
+              "name",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "color": {
+                "$ref": "#/components/schemas/BlockColor"
+              },
+              "edit": {
+                "enum": [
+                  "set_color"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "color",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "TagId": {
+        "description": "A tag.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "TagName": {
+        "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
       "Takeover": {
         "description": "Taking over orphaned content. The reason is written to the audit log.",
         "properties": {
@@ -4573,6 +5891,21 @@
           "callout"
         ],
         "type": "string"
+      },
+      "TextPart": {
+        "properties": {
+          "emphasis": {
+            "$ref": "#/components/schemas/Emphasis"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "emphasis"
+        ],
+        "type": "object"
       },
       "ThreadId": {
         "description": "The comment thread that a stretch of text belongs to.",
@@ -4898,6 +6231,39 @@
         ],
         "type": "object"
       },
+      "TypeCount": {
+        "description": "Notes of one type.",
+        "properties": {
+          "importable": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "note_type": {
+            "description": "As Trilium calls it, such as `text` or `mindMap`.",
+            "type": "string"
+          },
+          "skipped": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_type",
+          "importable",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "Typing": {
+        "description": "Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
+        "enum": [
+          "in_progress",
+          "complete"
+        ],
+        "type": "string"
+      },
       "UnlinkedAccount": {
         "description": "An account that nobody has connected to the provider.",
         "properties": {
@@ -4917,6 +6283,14 @@
           "email"
         ],
         "type": "object"
+      },
+      "UnlinkedChoice": {
+        "description": "What happens to files that no page would show: `append` puts them at the end of the page of their note, and\n`leave` does not import them.",
+        "enum": [
+          "append",
+          "leave"
+        ],
+        "type": "string"
       },
       "UpdateMember": {
         "properties": {
@@ -4976,6 +6350,23 @@
         "description": "An account.",
         "format": "uuid",
         "type": "string"
+      },
+      "WarningCount": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warning": {
+            "$ref": "#/components/schemas/ImportWarning"
+          }
+        },
+        "required": [
+          "warning",
+          "count"
+        ],
+        "type": "object"
       },
       "WorkspaceEvent": {
         "description": "Something changed in a workspace. An event names pages by id at most: never a title, a name or an\naccess list.",
@@ -5131,6 +6522,21 @@
               "type": {
                 "enum": [
                   "favorites_changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A tag was made, changed or deleted. A page that gets or loses one is in `pages_changed`.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "tags_changed"
                 ],
                 "type": "string"
               }
@@ -7729,6 +9135,442 @@
         "x-token": "admin"
       }
     },
+    "/api/workspaces/{workspace_id}/imports": {
+      "get": {
+        "operationId": "list_imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Import"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The imports"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the imports of the caller, newest first; an admin gets those of everybody.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the\nimport is started. `import_running`: the caller has one already that is not started. `bad_request`: the\nlength is missing or wrong. `payload_too_large`: the file is larger than this server takes.\n`quota_exceeded`: the workspace has no room for it.",
+        "operationId": "upload_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "What the file is called",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileName"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The ZIP",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            },
+            "description": "The import, which is being analysed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Uploads an export of Trilium, a ZIP with the notes as HTML, and has it analysed.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/imports/{import_id}": {
+      "delete": {
+        "description": "One that is over stays as it is. One of somebody else is `not_found`, unless the caller is an admin.",
+        "operationId": "cancel_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It makes no more pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Cancels an import, and keeps the pages that it has made already.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
+      },
+      "get": {
+        "description": "One of somebody else is `not_found`, unless the caller is an admin.",
+        "operationId": "get_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            },
+            "description": "The import"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows how far an import is, and what it does or would do.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/imports/{import_id}/items": {
+      "get": {
+        "description": "One of somebody else is `not_found`, unless the caller is an admin.",
+        "operationId": "list_import_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "description": "Only those in this state; left out for all",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImportItemFilter"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemOrdinal"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportItems"
+                }
+              }
+            },
+            "description": "One part of the notes"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the notes of an import and what becomes of each, 500 at a time.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/imports/{import_id}/start": {
+      "post": {
+        "description": "It takes `edit` on the page or the space it goes in. Everything is put under one new page there. `conflict`:\nthe import is not ready. `import_running`: another one is running in the workspace. `page_trashed`: the\nparent is in the trash.",
+        "operationId": "start_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Import"
+                }
+              }
+            },
+            "description": "The import, which is running"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Starts an import that is ready, and goes on with it after the answer.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-level": "edit",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/invites": {
       "get": {
         "description": "Those that were accepted or have expired stay in the list for 30 days.\n\nInvites to a single page are not listed here.",
@@ -8685,7 +10527,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Changes the title or the icon of a page.",
+        "summary": "Changes the title, the icon or the other names of a page.",
         "tags": [
           "pages"
         ],
@@ -10689,6 +12531,220 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/tags": {
+      "get": {
+        "operationId": "list_tags_on_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagId"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The tags of the page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the ids of the tags on a page, by the names of the tags.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": {
+      "delete": {
+        "description": "A page that does not have it stays as it is. `page_trashed`: the page is in the trash.",
+        "operationId": "untag_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page does not have the tag"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a tag off a page.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      },
+      "put": {
+        "description": "A page that has it already stays as it is. `page_trashed`: the page is in the trash.",
+        "operationId": "tag_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page has the tag"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts a tag on a page.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/trash": {
       "post": {
         "description": "`page_trashed`: it is there already.",
@@ -10877,6 +12933,199 @@
         "x-level": "view",
         "x-mcp": "core",
         "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/search": {
+      "post": {
+        "description": "Without any text, it lists the newest pages that the filters leave. A filter that names something the\ncaller cannot see leaves none. A POST, so that no address says what somebody looks for. To go on, send the\nsame search with the `next` of the answer as its `after`. `bad_request`: there are more than 20 filters.",
+        "operationId": "search_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            },
+            "description": "One part of the results"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Searches the titles and the text of the pages that the caller can see, 20 at a time.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "read",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/search/rebuild": {
+      "post": {
+        "description": "The old one answers until then, unless it is damaged. `conflict`: that is being done already.",
+        "operationId": "rebuild_search",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchIndexInfo"
+                }
+              }
+            },
+            "description": "The index, which is being made"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes the search index of the workspace anew, in the background.",
+        "tags": [
+          "search"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "change",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/search/state": {
+      "get": {
+        "operationId": "get_search_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchIndexInfo"
+                }
+              }
+            },
+            "description": "The index"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shows the state of the search index of the workspace.",
+        "tags": [
+          "search"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
       }
     },
     "/api/workspaces/{workspace_id}/spaces": {
@@ -11361,6 +13610,358 @@
           "spaces"
         ],
         "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tags": {
+      "get": {
+        "description": "A guest, and a token for one space, get only those that are on a page they can read.",
+        "operationId": "list_tags",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Tag"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The tags"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the tags of the workspace, by name.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-token": "read"
+      },
+      "post": {
+        "description": "Everybody in the workspace but guests can see its name. `conflict`: there is one with this name, whatever\nits case (`field` is `name`).",
+        "operationId": "create_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            },
+            "description": "The new tag"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a tag that is on no page yet.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tags/{tag_id}": {
+      "delete": {
+        "operationId": "delete_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no such tag any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a tag and takes it off every page, also off those that the caller cannot see.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "destroy",
+        "x-token": "admin"
+      },
+      "patch": {
+        "description": "`conflict`: there is another one with this name, whatever its case (`field` is `name`).",
+        "operationId": "change_tag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            },
+            "description": "The changed tag"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a tag another name or colour, on every page that has it.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tags/{tag_id}/pages": {
+      "get": {
+        "description": "Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the\ncaller is `not_found`.",
+        "operationId": "list_tagged_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tag_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TagId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageList"
+                }
+              }
+            },
+            "description": "One part of the pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the pages that have a tag, by id and 100 at a time.",
+        "tags": [
+          "tags"
+        ],
+        "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
         "x-token": "read"

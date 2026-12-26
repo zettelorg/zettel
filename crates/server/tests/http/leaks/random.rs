@@ -108,7 +108,8 @@ async fn take(
 /// One world, in which `count` things happen.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
-    let pages = super::furnish(&stage).await?;
+    let pages = super::furnish(&stage.db, &stage.world.a).await?;
+    super::furnish(&stage.db, &stage.world.b).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
     let mut steps = Steps {

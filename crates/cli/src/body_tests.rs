@@ -91,7 +91,7 @@ fn what_was_not_said_is_asked_for_and_not_filled_in() {
         ),
         (
             "pages change ID",
-            "say --edit <set_title|set_icon|clear_icon>",
+            "say --edit <set_title|set_icon|clear_icon|set_other_names>",
         ),
         ("pages change ID --edit set_title", "say --title <TITLE>"),
         (

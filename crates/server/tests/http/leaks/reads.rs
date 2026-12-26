@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 use uuid::Uuid;
+use zettel_api::ImportItemFilter;
 use zettel_ops::{Answer as Documented, Method, Operation, Place};
+use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
 use super::truth::{Known, Truth, VIEW, marks};
@@ -54,9 +56,16 @@ pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
     Ok(())
 }
 
+/// How much one server is asked before another takes its place. It counts what a program asks for, and lets it
+/// wait after some hundred requests.
+const ONE_SERVER: usize = 300;
+
 /// One reading of everything by one caller.
 struct Reading<'a> {
-    app: &'a App,
+    db: &'a TestDb,
+    app: App,
+    /// How often this server was asked.
+    asked: usize,
     truth: &'a Truth,
     caller: &'a Caller,
     known: Known,
@@ -66,7 +75,11 @@ struct Reading<'a> {
 
 impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, uri: &str) -> Result<Answer> {
-        let answer = self.caller.get(self.app, uri).await?;
+        if self.asked == ONE_SERVER {
+            (self.app, self.asked) = (App::new(self.db), 0);
+        }
+        self.asked += 1;
+        let answer = self.caller.get(&self.app, uri).await?;
         let refused = answer.status.is_client_error();
         let is_fine = answer.is_stub || !answer.status.is_server_error();
         ensure!(is_fine, "{answer:?}");
@@ -120,6 +133,15 @@ impl Reading<'_> {
             files
                 .map(|file| vec![page(file.page), ("{file_id}", file.id)])
                 .collect()
+        } else if path.contains("{tag_id}") {
+            truth
+                .tags
+                .iter()
+                .map(|it| vec![("{tag_id}", it.id)])
+                .collect()
+        } else if path.contains("{import_id}") {
+            let imports = truth.imports.iter();
+            imports.map(|it| vec![("{import_id}", it.id)]).collect()
         } else if path.contains("{page_id}") {
             truth.pages.iter().map(|it| vec![page(it.id)]).collect()
         } else if path.contains("{space_id}") {
@@ -146,6 +168,10 @@ impl Reading<'_> {
                     queries.extend(parts);
                 }
                 (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "state") => {
+                    let states = ImportItemFilter::ALL.iter();
+                    queries.extend(states.map(|state| format!("?state={}", state.as_str())));
+                }
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
                 }
@@ -165,6 +191,10 @@ impl Reading<'_> {
                 let uri = format!("{address}{query}");
                 let answer = self.ask(operation, &uri).await;
                 let answer = answer.with_context(|| format!("{} read {uri}", self.caller.name))?;
+                if answer.is_stub {
+                    // It is not written yet, and says the same to everybody who gets that far.
+                    return Ok(());
+                }
                 let Some(id) = id else {
                     continue;
                 };
@@ -193,7 +223,9 @@ pub(super) async fn everything(
     let mut problems = Vec::new();
     for caller in &stage.callers {
         let mut reading = Reading {
-            app: &stage.app,
+            db: &stage.db,
+            app: App::new(&stage.db),
+            asked: 0,
             truth,
             caller,
             known: truth.known(caller),

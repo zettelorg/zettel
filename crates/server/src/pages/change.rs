@@ -49,7 +49,7 @@ pub(crate) async fn create_page(
     Ok((StatusCode::CREATED, Json(page)))
 }
 
-/// Changes the title or the icon of a page.
+/// Changes the title, the icon or the other names of a page.
 ///
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(

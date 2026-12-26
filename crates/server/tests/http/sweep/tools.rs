@@ -27,6 +27,9 @@ fn every_case() -> impl Iterator<Item = Case> {
         super::cases_sso::cases(),
         super::cases_bodies::cases(),
         super::cases_files::cases(),
+        super::cases_tags::cases(),
+        super::cases_imports::cases(),
+        super::cases_search::cases(),
     ];
     areas.into_iter().flatten()
 }

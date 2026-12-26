@@ -20,7 +20,7 @@ async fn read(scope: TokenScope, pages: usize, top: Value, audience: Value) -> (
         let placement = if n + 1 == pages { &top } else { &above };
         let node = json!({
             "id": id(n), "space_id": null, "placement": placement, "position": null,
-            "title": format!("P{n}"), "icon": null, "level": "edit",
+            "title": format!("P{n}"), "other_names": [], "icon": null, "level": "edit",
             "updated_at": "2026-12-25T15:00:00.000000Z",
         });
         let page = json!({

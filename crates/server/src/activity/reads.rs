@@ -154,7 +154,7 @@ mod tests {
         let ids = operations.map(|operation| operation.id.as_str());
         let mut counted: Vec<_> = ids.filter(|id| Count::of(id).is_some()).collect();
         counted.sort_unstable();
-        let mut expected = PAGES;
+        let mut expected = [PAGES.as_slice(), &SEARCHES].concat();
         expected.sort_unstable();
         assert_eq!(counted, expected);
     }

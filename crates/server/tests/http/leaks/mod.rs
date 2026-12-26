@@ -1,8 +1,8 @@
 //! Titles, names and ids that must not reach somebody.
 //!
-//! Every page is called `SECRET-<number>.`, every space `ROOM-<number>.` and every file `FILE-<number>.`, so
-//! an answer that names one of them can be seen, whatever the rest of it is. Who may open which page is worked out a second time in
-//! [`truth`], and everything a route says is held against that.
+//! Every page is called `SECRET-<number>.`, also by its other name, every space `ROOM-<number>.`, and so on: see
+//! `NAMES`. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
+//! is worked out a second time in [`truth`], and everything a route says is held against that.
 
 mod people;
 mod random;
@@ -14,7 +14,8 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_api::ApiErrorCode;
-use zettel_test_support::fixtures::{BodyWorld, PageWorld};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld};
 
 use self::people::Stage;
 use self::random::{Changes, world};
@@ -23,27 +24,28 @@ use self::truth::{EDIT, Truth};
 use crate::support::App;
 use crate::tenancy::{send, uri, world as two_workspaces};
 
-/// Gives everything in the database that has a title one that is a mark.
+/// Gives every page, space, file, tag, archive and imported note a name that is a mark.
+const NAMES: [&str; 6] = [
+    "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
+    "UPDATE spaces s SET name = 'ROOM-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM spaces) n WHERE n.id = s.id",
+    "UPDATE files f SET name = 'FILE-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM files) n WHERE n.id = f.id",
+    "UPDATE property_options o SET name = 'TAG-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM property_options) n WHERE n.id = o.id",
+    "UPDATE imports i SET file_name = 'ZIP-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM imports) n WHERE n.id = i.id",
+    "UPDATE import_items i SET title = 'NOTE-' || n.number || '.'
+       FROM (SELECT import_id, ordinal, row_number() OVER (ORDER BY import_id, ordinal) AS number
+               FROM import_items) n WHERE n.import_id = i.import_id AND n.ordinal = i.ordinal",
+];
+
 async fn mark(stage: &Stage) -> Result<()> {
     let db = &stage.db;
-    db.run(
-        "UPDATE pages p SET title = 'SECRET-' || n.number || '.'
-           FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
-        &[],
-    )
-    .await?;
-    db.run(
-        "UPDATE spaces s SET name = 'ROOM-' || n.number || '.'
-           FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM spaces) n WHERE n.id = s.id",
-        &[],
-    )
-    .await?;
-    db.run(
-        "UPDATE files f SET name = 'FILE-' || n.number || '.'
-           FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM files) n WHERE n.id = f.id",
-        &[],
-    )
-    .await?;
+    for sql in NAMES {
+        db.run(sql, &[]).await?;
+    }
     // What the server writes when a space is made. Nobody is named as the one who did it.
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)
@@ -54,22 +56,21 @@ async fn mark(stage: &Stage) -> Result<()> {
     Ok(())
 }
 
-/// Fills both workspaces, and gives back the pages of the first.
-async fn furnish(stage: &Stage) -> Result<PageWorld> {
-    let (db, world) = (&stage.db, &stage.world);
-    let mut found = None;
-    for workspace in [&world.b, &world.a] {
-        let pages = PageWorld::create(db, workspace).await?;
-        BodyWorld::create(db, workspace, &pages).await?;
-        found = Some(pages);
-    }
-    found.context("no workspace")
+/// Fills a workspace.
+async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
+    let pages = PageWorld::create(db, workspace).await?;
+    BodyWorld::create(db, workspace, &pages).await?;
+    TagWorld::create(db, workspace, &pages).await?;
+    Ok(pages)
 }
 
 #[tokio::test]
 async fn no_route_names_what_its_reader_cannot_open() -> Result<()> {
     let mut stage = Stage::new().await?;
-    let pages = furnish(&stage).await?;
+    let pages = furnish(&stage.db, &stage.world.a).await?;
+    let elsewhere = furnish(&stage.db, &stage.world.b).await?;
+    ImportWorld::create(&stage.db, &stage.world.a, &pages).await?;
+    ImportWorld::create(&stage.db, &stage.world.b, &elsewhere).await?;
     stage.add_programs(pages.closed.id).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
