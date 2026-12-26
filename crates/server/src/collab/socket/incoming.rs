@@ -1,13 +1,13 @@
 //! What a client has sent, on its way to the room, with the memory that it takes.
 
 use axum::body::Bytes;
+use zettel_collab::CloseReason;
 use zettel_collab::frames::{ClientFrame, is_cursor};
-use zettel_collab::{CloseReason, PeerId};
 use zettel_doc::engine::{UpdateWeight, weigh_update};
 
 use crate::Lane;
 use crate::collab::memory::{FOR_SAVES, Payer, Purpose};
-use crate::collab::room::ToRoom;
+use crate::collab::room::Taken;
 use crate::collab::{Rooms, weigh};
 
 impl Rooms {
@@ -16,9 +16,8 @@ impl Rooms {
     pub(in crate::collab) async fn take_in(
         &self,
         payer: Payer,
-        peer: PeerId,
         frame: Bytes,
-    ) -> Result<ToRoom, CloseReason> {
+    ) -> Result<Taken, CloseReason> {
         let on_its_way = self.claim_moving(payer, frame.len(), FOR_SAVES).await;
         // It is about what is not saved, and not about what is open.
         let mut loads = vec![on_its_way.map_err(|_shortage| CloseReason::Busy)?];
@@ -28,8 +27,7 @@ impl Rooms {
             let bytes = weight.bytes.min(self.pools.most_of_page());
             loads.push(self.claim(payer, Purpose::Write, bytes).await?);
         }
-        Ok(ToRoom::Frame {
-            peer,
+        Ok(Taken {
             frame,
             weight,
             loads,

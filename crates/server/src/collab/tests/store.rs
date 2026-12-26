@@ -31,6 +31,8 @@ pub(in crate::collab) enum Fate {
     Stored,
     /// The same, after a while.
     Slow(Duration),
+    /// The same, when [`FakeStore::let_go`] is called.
+    Held,
     /// It is not stored, and nobody ever hears of it.
     Hangs,
     /// Nothing is stored, and the database says so.
@@ -208,6 +210,8 @@ pub(in crate::collab) struct FakeStore {
     /// Reading waits while this is held back.
     reads: Arc<watch::Sender<bool>>,
     takes: Arc<Mutex<Duration>>,
+    /// Whether saves that are held may go on.
+    goes_on: Arc<watch::Sender<bool>>,
     /// How many read something at the moment.
     readers: Arc<AtomicUsize>,
 }
@@ -243,6 +247,7 @@ impl FakeStore {
             log_lag: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
             takes: Arc::default(),
+            goes_on: Arc::new(watch::Sender::new(false)),
             readers: Arc::default(),
         }
     }
@@ -284,6 +289,11 @@ impl FakeStore {
     /// Everything but saving takes so long from now on.
     pub(in crate::collab) fn slow_down(&self, takes: Duration) {
         *self.takes.lock().unwrap() = takes;
+    }
+
+    /// Everything that was held is stored now.
+    pub(in crate::collab) fn let_go(&self) {
+        self.goes_on.send_replace(true);
     }
 
     /// How many connections reading takes at the moment.
@@ -363,6 +373,11 @@ impl FakeStore {
                 Ok(self.store(&batches))
             }
             Fate::Hangs => std::future::pending().await,
+            Fate::Held => {
+                // An error would mean that the store is gone.
+                let _ = self.goes_on.subscribe().wait_for(|goes_on| *goes_on).await;
+                Ok(self.store(&batches))
+            }
             Fate::Fails => Err(SaveError::Failed(DbError::Internal(anyhow!("it failed")))),
             Fate::AnswerLost => {
                 self.store(&batches);

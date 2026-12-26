@@ -21,6 +21,7 @@ use super::pace::CURSORS;
 use super::upgrade::PageSocket;
 use super::{End, Table};
 use crate::collab::outbox::{Mail, Outgoing, Signs};
+use crate::collab::room::ToRoom;
 use crate::collab::{Rooms, now};
 use crate::http::buckets::Buckets;
 use crate::http::last_word;
@@ -118,12 +119,15 @@ impl<'t, 's> Reader<'t, 's> {
                 tokio::time::sleep(wait).await;
             }
         }
-        let letter = visit.rooms.take_in(visit.payer(), visit.peer, frame);
-        let letter = letter.await?;
+        let taken = visit.rooms.take_in(visit.payer(), frame).await?;
         // Whatever comes in after a right was taken away is not taken, not even while nobody has looked yet what
-        // became of this person. So it waits here, and the room hears first what they may do now.
+        // became of this person. So it waits here, and tells the room what they may do now.
         visit.watch.certain().await;
-        self.table.tell_level().await?;
+        let letter = ToRoom::Frame {
+            peer: visit.peer,
+            level: visit.watch.level(),
+            taken,
+        };
         // This waits while the room has too much to do.
         Ok(self.table.seat.send(letter).await?)
     }

@@ -82,12 +82,12 @@ impl<'a> Guest<'a> {
         }
         let (visit, client) = (self.table.visit, self.join.client);
         let store = &visit.rooms.store;
-        let owner = store.client_owner(visit.body, generation, client).await;
+        let owner = self.read(store.client_owner(visit.body, generation, client));
         let reserve = Reserve {
             peer: visit.peer,
             client,
             person: visit.person.clone(),
-            stored_owner: owner.map_err(turned_away)?,
+            stored_owner: owner.await?,
         };
         let letter = ToRoom::Reserve {
             reserve,
@@ -111,7 +111,7 @@ impl<'a> Guest<'a> {
         }
     }
 
-    /// Asks the database when it is their turn, and holds that no longer than it takes: nobody waits until a client
+    /// Asks the database when it is their turn, and holds the turn no longer than it takes: nobody waits until a client
     /// has read what somebody else needs a turn for.
     async fn read<T>(&self, question: impl Future<Output = Result<T, DbError>>) -> Result<T, End> {
         let visit = self.table.visit;

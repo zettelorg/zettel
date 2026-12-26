@@ -1,56 +1,49 @@
 //! Somebody types on one page, and everything else that a server does goes on beside it.
+//!
+//! Nothing here looks at a clock: what is in the way stays in the way until the typing is over. If anybody had to wait
+//! for it, the typing would never be over. How long a letter takes is measured by `typing/measure.rs` in `crates/e2e`.
 
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::sync_channel;
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
+use futures_util::future::join_all;
 use zettel_test_support::page_client::PageClient;
 
 use super::{Rig, ms};
+use crate::Lane;
 use crate::collab::tests::store::Fate;
 
-/// Ten edits a second. Returns how long each took to being confirmed and to being seen, the longest last.
-async fn type_for(
-    time: Duration,
-    writer: &mut PageClient,
-    reader: &mut PageClient,
-) -> Result<(Vec<Duration>, Vec<Duration>)> {
-    let (mut confirmed, mut seen) = (Vec::new(), Vec::new());
-    let begin = Instant::now();
-    while begin.elapsed() < time {
-        let sent = Instant::now();
+/// More than fit into anything that could be waiting somewhere.
+const EDITS: usize = 50;
+
+/// One edit after the other: each is saved, and seen by somebody else, before the next one.
+async fn type_on(writer: &mut PageClient, reader: &mut PageClient) -> Result<()> {
+    for _ in 0..EDITS {
         let before = reader.browser.entries;
         writer.browser.type_into_first("a")?;
         writer.send_all().await?;
-        let (is_saved, is_seen) = tokio::join!(
-            async {
-                writer.saved().await?;
-                anyhow::Ok(sent.elapsed())
-            },
-            async {
-                let has_it = |reader: &PageClient| reader.browser.entries > before;
-                reader.until(has_it).await?;
-                anyhow::Ok(sent.elapsed())
-            }
-        );
-        confirmed.push(is_saved?);
-        seen.push(is_seen?);
-        tokio::time::sleep(ms(100).saturating_sub(sent.elapsed())).await;
+        let has_it = |reader: &PageClient| reader.browser.entries > before;
+        tokio::try_join!(writer.saved(), reader.until(has_it))?;
     }
-    confirmed.sort_unstable();
-    seen.sort_unstable();
-    Ok((confirmed, seen))
+    Ok(())
 }
 
-/// Holds the lock that every change in a workspace needs, for longer than this test takes.
+/// Holds the lock that every change in a workspace needs, until it is told to let go.
 const HOLD_WORKSPACE: &str = "DO $$ BEGIN PERFORM 1 FROM workspaces FOR UPDATE;
-    FOR waited IN 1..1000 LOOP
+    FOR waited IN 1..60000 LOOP
       EXIT WHEN EXISTS (SELECT 1 FROM instance_settings WHERE workspace_quota_bytes = 1);
       PERFORM pg_sleep(0.01);
     END LOOP; END $$";
 const LET_GO: &str = "UPDATE instance_settings SET workspace_quota_bytes = 1";
+const HOLDERS: &str = "SELECT l.pid::text FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+      WHERE c.relname = 'workspaces' AND l.mode = 'RowShareLock' AND l.granted
+        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())";
 
+/// One page is locked by somebody else, the save of another one does not end, all that is made in the background waits,
+/// a transaction holds the workspace, and a page of 3 MB is pasted, saved and opened.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn typing_is_not_delayed() -> Result<()> {
+async fn typing_waits_for_nothing_that_goes_on_beside_it() -> Result<()> {
     let rig = Rig::new().await?;
     let (page, a) = (rig.pages.root, &rig.world.a);
     let mut ana = rig.open(page, &a.member, 1).await?;
@@ -59,62 +52,74 @@ async fn typing_is_not_delayed() -> Result<()> {
     ana.saved().await?;
     ben.until(|ben| ben.browser.entries == 1).await?;
 
-    // One page is locked by somebody else, and the save of another one takes very long.
     let (locked, stuck) = (rig.pages.child, rig.pages.extended);
     let mut on_locked = rig.open(locked, &a.owner, 3).await?;
     let mut on_stuck = rig.open(stuck, &a.owner, 4).await?;
     rig.stored(locked, |page| page.is_locked = true);
     rig.store.decide(move |call| {
         if call.pages.contains(&stuck) {
-            Fate::Slow(Duration::from_secs(8))
+            Fate::Held
         } else {
             Fate::Stored
         }
     });
     on_locked.write("waits").await?;
     on_stuck.write("is stuck").await?;
-    let mut large = rig.open(rig.pages.shared, &a.member, 5).await?;
-
-    // A thread that is kept busy shows here.
-    let mut longest = Duration::ZERO;
-    let blocked = async {
-        loop {
-            let before = Instant::now();
-            tokio::time::sleep(ms(5)).await;
-            longest = longest.max(before.elapsed());
-        }
+    let is_stuck = || {
+        let calls = rig.store.calls();
+        calls.iter().any(|call| call.pages.contains(&stuck))
     };
+    while !is_stuck() {
+        tokio::time::sleep(ms(5)).await;
+    }
+
+    // Every place on the processor for what is made in the background is taken.
+    let cpu = rig.state.cpu().clone();
+    let places = 64;
+    let (finish, finished) = sync_channel::<()>(0);
+    let finished = std::sync::Arc::new(std::sync::Mutex::new(finished));
+    let busy = join_all((0..places).map(|_| {
+        let finished = std::sync::Arc::clone(&finished);
+        cpu.run(Lane::Settle, move || finished.lock().unwrap().recv())
+    }));
+
+    let mut large = rig.open(rig.pages.shared, &a.member, 5).await?;
+    let is_over = AtomicBool::new(false);
     let holding = rig.test_db.run(HOLD_WORKSPACE, &[]);
     let others = async {
-        // A page of 3 MB, which is pasted, saved, settled and opened.
-        for _ in 0..3 {
-            large.write(&"x".repeat(1 << 20)).await?;
-            large.saved().await?;
+        // Again and again, for as long as somebody types.
+        let mut client = 6;
+        while client == 6 || !is_over.load(Ordering::Relaxed) {
+            if client < 9 {
+                large.write(&"x".repeat(1 << 20)).await?;
+                large.saved().await?;
+            }
+            drop(rig.open(rig.pages.shared, &a.admin, client).await?);
+            client += 1;
         }
-        rig.open(rig.pages.shared, &a.admin, 6).await.map(drop)
+        anyhow::Ok(())
     };
     let typing = async {
-        let times = type_for(Duration::from_secs(5), &mut ana, &mut ben).await?;
+        while rig.test_db.texts(HOLDERS, &[]).await?.is_empty() {
+            tokio::time::sleep(ms(5)).await;
+        }
+        type_on(&mut ana, &mut ben).await?;
+        is_over.store(true, Ordering::Relaxed);
         rig.test_db.run(LET_GO, &[]).await?;
-        anyhow::Ok(times)
+        drop(finish);
+        anyhow::Ok(())
     };
-    let work = async { tokio::try_join!(holding, others, typing) };
-    let (_, _, (confirmed, seen)) = tokio::select! {
-        done = work => done?,
-        never = blocked => never,
-    };
-    let last = *confirmed.last().context("nothing was typed")?;
-    let usual = seen[seen.len() * 95 / 100];
-    println!("last {last:?}, seen {usual:?}, a thread was busy for {longest:?}");
-    assert!(last < Duration::from_secs(1), "{last:?}");
-    assert!(usual < ms(300), "{usual:?}");
-    // It is 50 ms on a machine that has nothing else to do.
-    assert!(longest < ms(400), "a thread was busy for {longest:?}");
+    let (_, (), (), _) = tokio::try_join!(holding, others, typing, async {
+        busy.await;
+        anyhow::Ok(())
+    })?;
+    // They really were in the way all the time.
     assert_eq!(
         (on_locked.browser.unsettled(), on_stuck.browser.unsettled()),
         (1, 1)
     );
     rig.stored(locked, |page| page.is_locked = false);
+    rig.store.let_go();
     on_locked.saved().await?;
     on_stuck.saved().await?;
     rig.stop().await
