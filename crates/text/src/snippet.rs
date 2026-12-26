@@ -2,10 +2,10 @@
 
 use std::ops::{ControlFlow, Range};
 
+use super::block::Block;
 use super::excerpt::{self, Excerpt};
 use super::matcher::{Match, Matcher};
 use super::query::SearchQuery;
-use super::tsvector::Block;
 use super::window::{Densest, Search, widen};
 
 /// How long a snippet may get, in characters.

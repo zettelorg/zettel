@@ -98,6 +98,7 @@
 //! happen in the middle of a Korean syllable. The interface is expected to keep showing the
 //! previous results when a keystroke finds nothing, until the typing stops.
 
+mod block;
 mod candidate;
 mod clause;
 mod excerpt;
@@ -118,6 +119,7 @@ mod window;
 #[cfg(test)]
 mod testing;
 
+pub use block::{Block, BlockKind};
 pub use candidate::{
     Candidate, CandidateSearch, CandidateTsQuery, Completeness, Confirmation, Confirmed,
     LimitedPages,
@@ -126,7 +128,7 @@ pub use query::{LastWord, NothingToSearch, ParsedQuery, SearchQuery, parse_query
 pub use render::{SearchIn, TsQueryLiteral};
 pub use snippet::{Edge, Emphasis, Segment, Snippet, SnippetWidth, build_snippet, highlight_title};
 pub use title::{TitleKey, title_key};
-pub use tsvector::{Block, BlockKind, Coverage, IndexedPage, TsVectorLiteral, index_page};
+pub use tsvector::{Coverage, IndexedPage, TsVectorLiteral, index_page};
 
 /// The version of the analyzer's output.
 ///

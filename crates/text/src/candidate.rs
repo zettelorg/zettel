@@ -2,12 +2,12 @@
 
 use std::ops::ControlFlow;
 
+use super::block::Block;
 use super::excerpt::{cut_end, offsets};
 use super::literal::text_type;
 use super::matcher::{Match, Matcher};
 use super::query::SearchQuery;
 use super::snippet::{Snippet, SnippetWidth, snippet_around};
-use super::tsvector::Block;
 
 text_type! {
     /// The text form of a `tsquery` that also finds pages that do not match. Bind it as `text` and
