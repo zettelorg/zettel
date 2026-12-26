@@ -7,7 +7,7 @@ import { Spinner } from "./Spinner";
 export type ButtonVariant = "primary" | "outline" | "soft" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
-const variants: Record<ButtonVariant, string> = {
+export const buttonVariants: Record<ButtonVariant, string> = {
   primary: "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-hover",
   outline: "border border-line-strong text-ink hover:bg-hover active:bg-pressed",
   soft: "bg-hover text-ink hover:bg-pressed active:bg-pressed",
@@ -16,9 +16,9 @@ const variants: Record<ButtonVariant, string> = {
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: "h-[calc(var(--control-h)-4px)] gap-1 px-2 text-xs",
+  sm: "h-control-sm gap-1 px-2 text-xs",
   md: "h-control gap-1.5 px-2.5 text-sm",
-  lg: "h-[calc(var(--control-h)+6px)] gap-2 px-3.5 text-base",
+  lg: "h-control-lg gap-2 px-3.5 text-base",
 };
 
 export const buttonBase =
@@ -58,7 +58,7 @@ export function Button({
       disabled={disabled || loading}
       focusableWhenDisabled={loading || props.focusableWhenDisabled === true}
       aria-busy={loading || undefined}
-      className={cx(buttonBase, variants[variant], sizes[size], className)}
+      className={cx(buttonBase, buttonVariants[variant], sizes[size], className)}
     >
       {loading ? <Spinner size="sm" label={null} /> : iconStart}
       {children}

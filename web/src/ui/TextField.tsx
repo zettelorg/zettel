@@ -2,9 +2,9 @@ import { Field } from "@base-ui/react/field";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cx } from "./cx";
-import { controlField, fieldHint, fieldLabel } from "./recipes";
+import { fieldHint, fieldLabel, textInput } from "./recipes";
 
-/** What every field shares: `TextField`, `TextArea` and `Select` take exactly these. */
+/** What every field shares: the text fields and `Select` take exactly these. */
 export interface FieldChromeProps {
   /** Always given. `hideLabel` keeps it for screen readers when the design shows none. */
   label: string;
@@ -20,13 +20,30 @@ export interface FieldChromeProps {
   className?: string | undefined;
 }
 
+/** Splits a field's props into what goes around the control and what goes on it. */
+export function takeChrome<Props extends FieldChromeProps>({
+  label,
+  hideLabel,
+  description,
+  error,
+  disabled,
+  className,
+  ...control
+}: Props) {
+  return { chrome: { label, hideLabel, description, error, disabled, className }, control };
+}
+
 interface FieldFrameProps extends FieldChromeProps {
-  /** `text` when the control is a button, as a select's is: a native label would click it. */
+  /** `button` when the control is one, as a select's is: a native label would click it. */
   labelFor?: "input" | "button";
   children: ReactNode;
 }
 
-/** Label, description and error around one control, wired up by Base UI's Field. */
+/**
+ * Label, description and error around one control, wired up by Base UI's Field. The control
+ * inside is a `Field.Control`, or a Base UI control that knows Field, and takes every prop the
+ * caller gave: Field then merges a caller's `aria-describedby` with the description and error.
+ */
 export function FieldFrame({
   label,
   hideLabel = false,
@@ -69,32 +86,21 @@ export function FieldFrame({
   );
 }
 
-export interface TextFieldProps
-  extends FieldChromeProps, Omit<ComponentProps<typeof Field.Control>, "className" | "render"> {
+/** Everything a `Field.Control` takes, which is what an `<input>` takes plus `onValueChange`. */
+export type FieldControlProps = Omit<ComponentProps<typeof Field.Control>, "className" | "render">;
+
+export interface TextFieldProps extends FieldChromeProps, FieldControlProps {
   /** An `<Icon>` shown inside the control, before the text. */
   iconStart?: ReactNode;
+  /** A small control inside the field, after the text: an `IconButton size="sm"`. */
+  end?: ReactNode;
 }
 
 /** `onValueChange` gives the text; `onChange` the event. */
-export function TextField({
-  label,
-  hideLabel,
-  description,
-  error,
-  disabled,
-  className,
-  iconStart,
-  ...props
-}: TextFieldProps) {
+export function TextField({ iconStart, end, ...props }: TextFieldProps) {
+  const { chrome, control } = takeChrome(props);
   return (
-    <FieldFrame
-      label={label}
-      hideLabel={hideLabel}
-      description={description}
-      error={error}
-      disabled={disabled}
-      className={className}
-    >
+    <FieldFrame {...chrome}>
       <span className="relative flex">
         {iconStart != null && (
           <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-ink-faint">
@@ -102,13 +108,10 @@ export function TextField({
           </span>
         )}
         <Field.Control
-          {...props}
-          className={cx(
-            controlField,
-            "h-[calc(var(--control-h)+4px)] px-2.5",
-            iconStart != null && "pl-8.5",
-          )}
+          {...control}
+          className={cx(textInput, iconStart != null && "pl-8.5", end != null && "pr-10")}
         />
+        {end != null && <span className="absolute inset-y-0 right-2 flex items-center">{end}</span>}
       </span>
     </FieldFrame>
   );

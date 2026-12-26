@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
-import { controlField, fieldHint } from "./recipes";
+import { fieldHint, textInput } from "./recipes";
 import { FieldFrame } from "./TextField";
 
 export interface CopyFieldProps {
@@ -58,13 +58,10 @@ export function CopyField({ label, hideLabel, value, description, className }: C
             readOnly
             value={value}
             onFocus={(event) => event.currentTarget.select()}
-            className={cx(
-              controlField,
-              "h-[calc(var(--control-h)+4px)] min-w-0 flex-1 px-2.5 font-mono text-xs",
-            )}
+            className={cx(textInput, "min-w-0 flex-1 font-mono text-xs")}
           />
           <Button
-            className="min-h-[calc(var(--control-h)+4px)]"
+            className="min-h-field"
             iconStart={<Icon icon={outcome === "copied" ? Check : Copy} />}
             onClick={() => void onCopy()}
           >

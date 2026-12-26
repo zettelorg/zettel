@@ -5,7 +5,7 @@ import type { Ref } from "react";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 import { menuRow, overlayLayer, popupMotion, popupSurface } from "./recipes";
-import { FieldFrame, type FieldChromeProps } from "./TextField";
+import { FieldFrame, takeChrome, type FieldChromeProps } from "./TextField";
 
 export interface SelectOption<Value extends string> {
   value: Value;
@@ -20,30 +20,27 @@ const triggers: Record<SelectVariant, string> = {
   ghost: "border border-line text-ink hover:bg-hover",
 };
 
-export interface SelectProps<Value extends string> extends FieldChromeProps {
-  options: readonly SelectOption<Value>[];
-  value?: Value | null;
-  defaultValue?: Value;
-  onValueChange?: (value: Value) => void;
-  placeholder?: string;
-  variant?: SelectVariant;
-  /** Set to send the value with a form. */
-  name?: string;
-  defaultOpen?: boolean;
-  ref?: Ref<HTMLButtonElement>;
-}
+/** Its owner holds the value, and then must take the changes, or it holds its own. */
+type SelectValue<Value extends string> =
+  | { value: Value | null; onValueChange: (value: Value) => void; defaultValue?: undefined }
+  | { value?: undefined; defaultValue?: Value; onValueChange?: (value: Value) => void };
+
+export type SelectProps<Value extends string> = FieldChromeProps &
+  SelectValue<Value> & {
+    options: readonly SelectOption<Value>[];
+    placeholder?: string;
+    variant?: SelectVariant;
+    /** Set to send the value with a form. */
+    name?: string;
+    defaultOpen?: boolean;
+    ref?: Ref<HTMLButtonElement>;
+  };
 
 /**
  * Picks one of a short list. Type a letter while it is open or focused to jump to an option. It
  * takes `label`, `description` and `error` as the text fields do.
  */
 export function Select<Value extends string>({
-  label,
-  hideLabel,
-  description,
-  error,
-  disabled = false,
-  className,
   options,
   value,
   defaultValue,
@@ -53,17 +50,12 @@ export function Select<Value extends string>({
   name,
   defaultOpen = false,
   ref,
+  ...props
 }: SelectProps<Value>) {
+  const { chrome } = takeChrome(props);
+  const disabled = chrome.disabled ?? false;
   return (
-    <FieldFrame
-      label={label}
-      hideLabel={hideLabel}
-      description={description}
-      error={error}
-      disabled={disabled}
-      className={className}
-      labelFor="button"
-    >
+    <FieldFrame {...chrome} labelFor="button">
       <BaseSelect.Root<Value>
         items={options}
         {...(value !== undefined && { value })}
