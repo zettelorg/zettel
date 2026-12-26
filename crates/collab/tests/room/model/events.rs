@@ -509,8 +509,8 @@ impl World {
                 return self.check_end();
             }
             if self.is_behind() && round % 10 == 9 {
-                // It finds out when somebody comes who has read more than it knows, and that takes a few rounds.
-                self.everybody_leaves()?;
+                // It finds out with the next edit, whoever makes it, unless it is just starting over.
+                self.api(0, true)?;
             }
             self.wait(Duration::from_secs(1))?;
         }
