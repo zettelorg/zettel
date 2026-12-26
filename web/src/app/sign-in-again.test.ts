@@ -153,7 +153,7 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     expect(leaveFor).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
     // The same when this page asks the server who is signed in, and hears that it is Eve.
-    void queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
+    void queryClient.query({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
     await pause(50);
     expect(api.calls("GET /api/session")).toHaveLength(1);
     expect(leaveFor).not.toHaveBeenCalled();
