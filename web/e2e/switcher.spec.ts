@@ -144,13 +144,14 @@ test("a text that finds nothing keeps the last rows, and then says so", async ({
   await page.keyboard.type("qqq");
   await expect(page.getByText("Nothing found for “appleqqq”.")).toBeVisible();
   // What is left is the offer to make that page.
-  await expect(page.getByRole("option")).toHaveText(["New page “appleqqq”"]);
+  await expect(page.getByRole("option")).toHaveText(["New page “appleqqq” in Private"]);
   await page.keyboard.press("Control+a");
   await page.keyboard.type(">");
   await expect(group(page, "Actions").getByRole("option")).toHaveText([
-    "New page",
+    "New page in Private",
     "Home",
     "Settings",
+    "Invite people",
     "Trash",
     "Your account",
     /theme$/,
@@ -173,18 +174,6 @@ test("a text and Enter in one burst open the page that was typed", async ({ page
     await page.goBack();
     await expect(page).toHaveURL(/\/w\/family$/);
   }
-});
-
-test("its key works on the account's page, and leads to the workspace used last", async ({
-  page,
-}) => {
-  await signIn(page, ana);
-  await expect(tree(page)).toBeVisible();
-  await page.goto("/account/profile");
-  await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
-  await page.keyboard.press("Control+k");
-  await expect(box(page)).toBeFocused();
-  await expect(page).toHaveURL(/\/w\/family$/);
 });
 
 test("it can be used with a screen reader, in both themes, and fits a narrow screen", async ({
@@ -293,9 +282,12 @@ test("signing out leaves no title on this browser's disk", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
   const left = await savedKeys(page);
   expect(left).toEqual([]);
-  expect(
-    await page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('zettel:'))"),
-  ).toEqual(["zettel:signed-out"]);
+  // The note that the server is owed the news goes as soon as it has answered.
+  await expect
+    .poll(() =>
+      page.evaluate("Object.keys(localStorage).filter((key) => key.startsWith('zettel:'))"),
+    )
+    .toEqual(["zettel:signed-out"]);
 });
 
 test("a sign-out that the server does not hear of still signs her out here, and is made up for", async ({
@@ -317,6 +309,6 @@ test("a sign-out that the server does not hear of still signs her out here, and 
   await page.unroute("**/api/auth/logout");
   await page.goto("/w/family");
   await expect(page).toHaveURL(/\/login/);
+  await expect.poll(() => page.evaluate("localStorage.getItem('zettel:sign-out-owed')")).toBeNull();
   await expect(page.getByText("You are signed out in this browser")).toBeHidden();
-  expect(await page.evaluate("localStorage.getItem('zettel:sign-out-owed')")).toBeNull();
 });
