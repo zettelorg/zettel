@@ -10,7 +10,7 @@ use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
 
 /// Members of the workspace `$1`.
 macro_rules! members {
@@ -164,7 +164,7 @@ impl Db {
             Permit::Ordinary => WorkspaceAudit::MemberRoleChanged { user, from, to },
             Permit::Recovery => WorkspaceAudit::OwnerRecovered { user },
         };
-        commit_people(tx, &entry).await?;
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await?;
         Ok(Member { role: to, ..member })
     }
 
@@ -199,6 +199,6 @@ impl Db {
             .bind(user.0)
             .execute(tx.conn())
             .await?;
-        commit_people(tx, &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 }

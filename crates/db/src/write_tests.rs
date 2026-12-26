@@ -482,7 +482,7 @@ async fn joining_is_logged_in_the_name_of_who_joined_and_announced() -> Result<(
         id: world.a.id,
         signals: vec![
             WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged,
+            WorkspaceSignal::AccessChanged(Readers::People(vec![new])),
         ],
     };
     assert_eq!(next(&mut signals).await?, joined);

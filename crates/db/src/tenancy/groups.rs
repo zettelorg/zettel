@@ -2,12 +2,15 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Group, GroupId, GroupName, UserId, WorkspaceId, WorkspaceRole};
+use zettel_api::{
+    ApiErrorCode, Grantee, Group, GroupId, GroupName, UserId, WorkspaceId, WorkspaceRole,
+};
 
 use super::{commit_people, read_all};
+use crate::access::readers_of;
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
+use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit};
 
 /// How many groups a workspace may have, because they are all sent in one answer.
 const MOST_GROUPS: i64 = 200;
@@ -116,7 +119,7 @@ impl Db {
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
-        commit_people(tx, &WorkspaceAudit::GroupCreated { group, name }).await?;
+        commit_people(tx, None, &WorkspaceAudit::GroupCreated { group, name }).await?;
         Ok(Group {
             id: group,
             name: name.clone(),
@@ -159,7 +162,7 @@ impl Db {
             group: id,
             to: name,
         };
-        commit_people(tx, &entry).await?;
+        commit_people(tx, None, &entry).await?;
         Ok(Group {
             name: name.clone(),
             ..group
@@ -177,6 +180,7 @@ impl Db {
 
     async fn delete_group_once(&self, scope: &Scope, id: GroupId) -> Result<(), DbError> {
         let (mut tx, group) = self.write_in_group(scope, id).await?;
+        let members = readers_of(&mut tx, Grantee::Group { group_id: id }).await?;
         sqlx::query("DELETE FROM groups WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
@@ -186,7 +190,7 @@ impl Db {
             group: id,
             name: &group.name,
         };
-        commit_people(tx, &entry).await
+        commit_people(tx, Some(members), &entry).await
     }
 
     /// Puts a member of the workspace in a group. Does nothing if they are in it.
@@ -227,7 +231,7 @@ impl Db {
             user,
             group: &group.name,
         };
-        commit_people(tx, &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 
     /// Takes someone out of a group. Does nothing if they are not in it.
@@ -266,6 +270,6 @@ impl Db {
             user,
             group: &group.name,
         };
-        commit_people(tx, &entry).await
+        commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 }
