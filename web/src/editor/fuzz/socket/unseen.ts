@@ -115,36 +115,38 @@ export function putBack(doc: Y.Doc, unseen: Unseen): Placed {
   return { ...unseen, written };
 }
 
+/** Deletes these letters, wherever they are, and their block if nothing else was ever written in it. */
+function deleteLetters(doc: Y.Doc, { client, clock }: Y.ID, places: readonly number[]): void {
+  const first = Y.getItem(doc.store, Y.createID(client, clock));
+  const letters = Y.createDeleteSet();
+  letters.clients.set(
+    client,
+    places.map((at) => ({ clock: clock + at, len: 1 })),
+  );
+  doc.transact((transaction) => {
+    Y.iterateDeletedStructs(transaction, letters, (struct) => {
+      if (struct instanceof Y.Item) struct.delete(transaction);
+    });
+    const text = first instanceof Y.Item && first.parent instanceof Y.XmlText ? first.parent : null;
+    const block = text?._item && containerOf(text._item);
+    if (block && unitsOf(block).length === 0) removeBlock(block);
+  });
+}
+
 /**
  * Takes away what was put back although its author had deleted it: the very letters that the server
- * wrote, whatever became of their block. That goes too when nothing else was ever written in it.
- * Returns what is left to correct.
+ * wrote, whatever became of their block. Returns what is left to correct.
  */
 export function correct(
   doc: Y.Doc,
   placed: Placed,
   isErased: (client: number, clock: number) => boolean,
 ): Placed {
-  const { client, clock } = placed.written;
-  const gone = placed.units.flatMap((unit, at) =>
-    unit.unit !== "" && isErased(placed.client, unit.clock) ? [at] : [],
-  );
+  // Those that are gone keep their places, by which the others are found.
+  const isGone = ({ unit, clock }: Typed) => unit !== "" && isErased(placed.client, clock);
+  const gone = placed.units.flatMap((unit, at) => (isGone(unit) ? [at] : []));
   if (gone.length === 0) return placed;
-  const first = Y.getItem(doc.store, placed.written);
-  doc.transact((transaction) => {
-    const set = Y.createDeleteSet();
-    set.clients.set(
-      client,
-      gone.map((at) => ({ clock: clock + at, len: 1 })),
-    );
-    Y.iterateDeletedStructs(transaction, set, (struct) => {
-      if (struct instanceof Y.Item) struct.delete(transaction);
-    });
-    const text = first instanceof Y.Item && first.parent instanceof Y.XmlText ? first.parent : null;
-    const element = text?._item && containerOf(text._item);
-    if (element && unitsOf(element).length === 0) removeBlock(element);
-  });
-  // The others keep their places, by which they are found.
-  const units = placed.units.map((unit, at) => (gone.includes(at) ? { ...unit, unit: "" } : unit));
+  deleteLetters(doc, placed.written, gone);
+  const units = placed.units.map((unit) => (isGone(unit) ? { ...unit, unit: "" } : unit));
   return { ...placed, units };
 }
