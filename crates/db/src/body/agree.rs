@@ -64,8 +64,9 @@ impl Db {
         }
     }
 
+    /// Beforehand: the change that has the name comes after this, and may be lost.
     async fn ask_about_text(&self, page: &PageAccess, change: TextChange) -> Result<(), DbError> {
-        let mut tx = self.write_in(page.scope()).await?;
+        let mut tx = self.write_in(&page.scope().beforehand()).await?;
         let live = tx.live_page(page.page_id(), AccessLevel::Edit).await?;
         tx.tell_text(&live, change).await?;
         tx.commit().await

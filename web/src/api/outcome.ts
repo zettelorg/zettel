@@ -1,11 +1,12 @@
-import { ApiError, behaviourOf } from "./errors";
+import { ApiError, behaviourOf, errorCode } from "./errors";
 
 /**
  * Whether the server said no. Only then is it known that nothing was changed. No answer at all, an
  * answer from something in between, or a failure inside the server leave open what was done.
  */
 export function wasRefused(error: unknown): boolean {
-  return error instanceof ApiError && error.body !== null && error.status < 500;
+  if (!(error instanceof ApiError) || error.body === null) return false;
+  return error.status < 500 && error.code !== "already_done";
 }
 
 /** What is said in place of "it was not done" when nobody knows. */
@@ -22,7 +23,12 @@ export const LOOK_FIRST =
  */
 export class AnswerLost extends ApiError {
   constructor(cause: unknown) {
-    super(503, "the answer never came", { code: "unavailable", message: LOOK_FIRST, field: null });
+    super(503, "the answer never came", {
+      code: "unavailable",
+      message: LOOK_FIRST,
+      field: null,
+      made: null,
+    });
     this.name = "AnswerLost";
     this.cause = cause;
   }
@@ -41,5 +47,6 @@ export function withCode(error: unknown): unknown {
  */
 export function unknownOutcome(error: unknown): string | null {
   if (error == null || wasRefused(error) || behaviourOf(error) === "sign_in") return null;
+  if (errorCode(error) === "already_done") return null;
   return `${UNKNOWN} ${LOOK_FIRST}`;
 }

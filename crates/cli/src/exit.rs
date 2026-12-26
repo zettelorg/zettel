@@ -23,6 +23,8 @@ pub(crate) enum Exit {
     NoAnswer,
     /// The server is older than the command.
     TooOld,
+    /// The change was made before, by the same request, and not again. What it answered then is lost.
+    DoneBefore,
     /// Somebody ended the program with SIGTERM. The number is the one that a shell shows for that.
     Stopped,
     /// The same for SIGINT.
@@ -42,6 +44,7 @@ impl Exit {
             Self::TooFast => 7,
             Self::NoAnswer => 8,
             Self::TooOld => 9,
+            Self::DoneBefore => 10,
             Self::Stopped => 143,
             Self::Interrupted => 130,
         }
@@ -73,6 +76,7 @@ impl Exit {
             | ApiErrorCode::ImportRunning
             // Nothing is wrong with the file: the workspace is full.
             | ApiErrorCode::QuotaExceeded => Self::Clash,
+            ApiErrorCode::AlreadyDone => Self::DoneBefore,
             ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => Self::TooFast,
             ApiErrorCode::Internal => Self::Other,
             ApiErrorCode::OutcomeUnknown | ApiErrorCode::Unavailable => Self::NoAnswer,

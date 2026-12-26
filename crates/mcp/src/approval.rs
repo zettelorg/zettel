@@ -13,15 +13,36 @@ pub struct Approval {
     said: Arc<str>,
     /// What is true, once somebody has found that it is not what was said.
     truth: Arc<Mutex<Option<String>>>,
+    standing: Standing,
+}
+
+/// What can become of a call, as far as that is known before its route is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// The route decides.
+    Open,
+    /// No call of this tool does anything with the token of this caller. The route is asked all the same:
+    /// it is what writes down that a program tried, and it has to refuse.
+    InVain,
 }
 
 impl Approval {
-    pub(crate) fn new(tool: &str, said: &str) -> Self {
+    pub(crate) fn new(tool: &str, said: &str, standing: Standing) -> Self {
         Self {
             tool: tool.into(),
             said: said.into(),
             truth: Arc::default(),
+            standing,
         }
+    }
+
+    /// Whether the token of the caller is not enough for this tool, whatever the call is about. The route
+    /// would not always know: it refuses a change of who reads a page only where there is one. Whoever lets
+    /// callers in has to refuse this one, and write down that it was tried, as for every other tool that a
+    /// token may not use.
+    #[must_use]
+    pub fn is_in_vain(&self) -> bool {
+        self.standing == Standing::InVain
     }
 
     /// The tool that was called. Two of them can be the same route.

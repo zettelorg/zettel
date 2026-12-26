@@ -23,6 +23,7 @@ mod cases_tenancy;
 mod confined;
 mod effects;
 mod levels;
+mod once;
 mod promise;
 mod rooms;
 mod tools;
@@ -467,6 +468,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         let mut found = vec![swept];
         if is_built(case.op) {
             found.push(levels::check(case, promise).await);
+            found.push(once::check(case, promise).await);
         }
         if promise.in_space() {
             found.push(confined::check(case, promise).await);

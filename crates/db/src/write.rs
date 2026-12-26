@@ -1,6 +1,6 @@
 //! Transactions: who may write, in what order, and what is announced afterwards.
 //!
-//! Every function that writes inside a workspace takes a [`Scope`], opens [`Db::write_in`], decides
+//! Every function that writes inside a workspace takes a [`Scope`], opens [`crate::Db::write_in`], decides
 //! what is allowed from what it reads there, and commits. Those writers wait for each other, first in
 //! this process and then by the lock on the workspace's row, so nothing a decision rests on can
 //! change under it. Nor can what the request was sent with: see [`Scope::hold`].
@@ -19,6 +19,10 @@
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
 //!    none of the three.
 //!
+//! Before all of these comes the row with the name of the change (see `once`), for which nobody waits but the
+//! same request that arrives a second time. It refers to the account's row, which therefore cannot be deleted
+//! meanwhile. Nobody who changes that row waits for this.
+//!
 //! One transaction breaks the order on purpose. A password reset takes no lock of a workspace (see
 //! `end_all_invites_of`), but the line it writes to a workspace's log refers to the workspace's row,
 //! and so asks for that row after the reset has deleted invites. Deleting the workspace holds the row
@@ -30,6 +34,7 @@
 mod apart;
 mod attempts;
 mod commit;
+mod open;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,11 +47,10 @@ use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::{
-    AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
+    AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
 };
 pub(crate) use apart::ApartTx;
-use attempts::began;
 pub(crate) use attempts::retry;
 pub use commit::WRITE_LIMIT;
 pub(crate) use commit::is_open;
@@ -62,6 +66,11 @@ pub(crate) struct WriteTx {
 impl WriteTx {
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         self.open.conn()
+    }
+
+    /// See [`Open::is_by`].
+    pub(crate) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.open.is_by(user).await
     }
 
     /// Announces `signal` if, and only if, the transaction is committed.
@@ -126,6 +135,11 @@ pub(crate) struct LockedTx {
 impl LockedTx {
     pub(crate) fn conn(&mut self) -> &mut PgConnection {
         self.open.conn()
+    }
+
+    /// See [`Open::is_by`].
+    pub(crate) async fn is_by(&mut self, user: UserId) -> Result<(), DbError> {
+        self.open.is_by(user).await
     }
 
     /// Announces `signal` if, and only if, the transaction is committed.
@@ -232,7 +246,7 @@ impl LockedTx {
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
-/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
+/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`crate::Db::write_in`],
 /// [`LockedTx::join`] and [`LockedTx::go_on_as`] make one, and nothing outside this crate can call
 /// those. The first of these two examples compiles, so nothing but `write_in` can be what is wrong with
 /// the second.
@@ -297,7 +311,8 @@ impl WorkspaceTx {
 
     /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
-        approval::conclude(&mut self).await?;
+        let made = approval::conclude(&mut self).await?;
+        self.locked.open.made = made.map(|made| (made, self.locked.workspace));
         self.locked.commit().await
     }
 
@@ -347,56 +362,6 @@ impl WorkspaceTx {
         .execute(self.conn())
         .await?;
         Ok(())
-    }
-}
-
-impl Db {
-    /// A transaction outside any workspace.
-    pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
-        Ok(WriteTx {
-            open: Open::begin(self, &self.pool, None, Row::Locked, began()).await?,
-            signals: Vec::new(),
-        })
-    }
-
-    /// A transaction that holds the workspace's lock, for someone who is no member yet.
-    pub(crate) async fn write_as_invitee(
-        &self,
-        workspace: WorkspaceId,
-    ) -> Result<LockedTx, DbError> {
-        let began = began();
-        // Before a connection is taken: see `queue.rs`.
-        let turn = self.queue.turn(workspace).await?;
-        let mut open = Open::begin(self, &self.pool, Some(turn), Row::Locked, began).await?;
-        // A statement of its own: everything else is read by later ones, and so sees what was
-        // committed while this one waited. One statement that locks and reads sees old rows.
-        let found: Option<i32> =
-            sqlx::query_scalar("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
-                .bind(workspace.0)
-                .fetch_optional(open.conn())
-                .await?;
-        found.ok_or(Refusal::NO_WORKSPACE)?;
-        Ok(LockedTx {
-            open,
-            workspace,
-            signals: Vec::new(),
-            general: None,
-        })
-    }
-
-    /// A transaction for a member. Someone who has left since `scope` was made is refused like a
-    /// stranger, someone whose session or token has ended like someone who is not signed in, and an
-    /// API token that can only read is refused at once.
-    pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
-        scope.may_write()?;
-        let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
-        let scope = scope.hold(locked.conn()).await?;
-        Ok(WorkspaceTx {
-            id: TxId::next(),
-            locked,
-            scope,
-            told: Told::default(),
-        })
     }
 }
 

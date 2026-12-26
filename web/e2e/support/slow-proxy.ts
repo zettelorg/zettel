@@ -16,6 +16,9 @@ import { ORIGIN } from "./app.ts";
  * answer to a request that `hold` names stays on its way for as long as the test says, as on a
  * slow line. What the server did, it did at once; the browser hears of it later, or never, if it
  * has given the request up by then.
+ *
+ * It can also break: the connection of a request that `cut` names ends once the server has done what it
+ * asks for, and nothing of the answer arrives.
  */
 export interface SlowProxy {
   /** Where a browser finds the server through this proxy. */
@@ -25,6 +28,10 @@ export interface SlowProxy {
    * for the same path replaces the rule; answers that are held already stay held.
    */
   hold: (path: string, ms: number, count?: number) => void;
+  /** Breaks the connection of the next request that changes something, to an address that ends with `path`. */
+  cut: (path: string) => void;
+  /** How often such a request has come so far. */
+  times: (path: string) => number;
   /** How many answers are being held right now. */
   holding: () => number;
   /** Done when no answer is held any more: each was passed on, or its request was given up. */
@@ -94,6 +101,27 @@ class Rules {
   }
 }
 
+/** Which connection breaks, and every address that a change was sent to. */
+class Breaks {
+  readonly #came: string[] = [];
+  #next: string | null = null;
+
+  cut = (path: string): void => {
+    this.#next = path;
+  };
+
+  times = (path: string): number => this.#came.filter((url) => url.endsWith(path)).length;
+
+  /** Notes a request, and says whether its connection is the one to break. */
+  note({ method, url = "" }: IncomingMessage): boolean {
+    if (method === "GET") return false;
+    this.#came.push(url);
+    if (this.#next === null || !url.endsWith(this.#next)) return false;
+    this.#next = null;
+    return true;
+  }
+}
+
 /** Passes the server's answer on to the browser, after `wait`, unless the browser has gone by then. */
 function passOn(answer: IncomingMessage, response: ServerResponse, wait: number, held: Held): void {
   const pass = () => {
@@ -141,6 +169,7 @@ function tunnel(
 export async function slowProxy(): Promise<SlowProxy> {
   const rules = new Rules();
   const held = new Held();
+  const breaks = new Breaks();
   let origin = "";
   /** Every connection, to end them all: one that became a socket of a workspace ends no other way. */
   const open = new Set<Socket>();
@@ -151,6 +180,7 @@ export async function slowProxy(): Promise<SlowProxy> {
 
   const proxy = createServer((request, response) => {
     const wait = rules.waitFor(request);
+    const isCut = breaks.note(request);
     const sent = ask(
       {
         hostname: server.hostname,
@@ -160,7 +190,8 @@ export async function slowProxy(): Promise<SlowProxy> {
         headers: forwarded(request.headers, origin),
       },
       (answer) => {
-        passOn(answer, response, wait, held);
+        if (isCut) request.socket.destroy();
+        else passOn(answer, response, wait, held);
       },
     );
     sent.on("error", () => response.destroy());
@@ -178,6 +209,8 @@ export async function slowProxy(): Promise<SlowProxy> {
   return {
     origin,
     hold: rules.hold,
+    cut: breaks.cut,
+    times: breaks.times,
     holding: held.count,
     quiet: held.quiet,
     close: () =>

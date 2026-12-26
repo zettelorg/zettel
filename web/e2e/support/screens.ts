@@ -2,61 +2,17 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import { call, signIn } from "./app.ts";
 import { menuOf } from "./pages.ts";
+import { dialogOf, type Made, press, rowDialog, type Screen } from "./screen.ts";
+import { settingsScreens } from "./settings-screens.ts";
+
+export type { Made, Screen };
 
 /** Who looks at nearly everything: she owns the workspace and runs the server. */
 export const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 
-/** What `a11y.spec.ts` makes before it opens the screens, and what some of their addresses need. */
-export interface Made {
-  invite: string;
-  reset: string;
-  /** Pages, by what they are for. */
-  page: string;
-  trashed: string;
-  restricted: string;
-}
-
-/** One thing that a person can have in front of them. */
-export interface Screen {
-  /** The route in `src/app/routes.tsx`: `tooling/screens.test.ts` fails for one that is not here. */
-  route: string;
-  /** What is open on it, for a screen that is here more than once. */
-  name?: string;
-  /** Who looks at it, if not Ana. */
-  who?: "nobody" | "guest" | "without a workspace";
-  /** Its address, if that is more than the route with `family` in it. */
-  address?: (made: Made) => string;
-  /** Opens what is to be looked at and answers with it. Without one it is the heading of the screen. */
-  open?: (page: Page) => Promise<Locator>;
-  /** What `expectAccessible` looks at, if not everything. */
-  part?: "[role=menu]";
-}
-
 const PAGE = "/w/$slug/p/$pageRef";
 const TRASH = "/w/$slug/trash";
 const MENU = "[role=menu]";
-const SETTINGS = "/w/$slug/settings";
-
-const press = (page: Page, name: string | RegExp) => page.getByRole("button", { name }).click();
-
-/** Presses a button and answers with the dialog that it opens. */
-const dialogOf = (button: string | RegExp) => async (page: Page) => {
-  await press(page, button);
-  return page.getByRole("dialog");
-};
-
-/** Chooses from the menu of the first row in a list, and answers with the dialog that it opens. */
-const rowDialog =
-  (subject: string, item: string, role: "dialog" | "alertdialog") => async (page: Page) => {
-    await press(page, `Actions for ${subject}`);
-    await page.getByRole("menuitem", { name: item, exact: true }).click();
-    return page.getByRole(role);
-  };
-
-const alert = (button: string | RegExp) => async (page: Page) => {
-  await press(page, button);
-  return page.getByRole("alertdialog");
-};
 
 /** Opens the drawer that holds the sidebar where the window is too narrow for both. */
 async function showSidebar(page: Page): Promise<void> {
@@ -78,7 +34,6 @@ async function share(page: Page): Promise<Locator> {
 }
 
 const onPage = { route: PAGE, address: (made: Made) => made.page };
-const settings = (page: string) => `${SETTINGS}/${page}`;
 
 export const screens: readonly Screen[] = [
   // ── Before somebody is signed in ────────────────────────────────────────────────────────────────
@@ -276,93 +231,5 @@ export const screens: readonly Screen[] = [
     open: rowDialog("Old plan", "Delete for good…", "alertdialog"),
   },
 
-  // ── The settings of a workspace ─────────────────────────────────────────────────────────────────
-  { route: settings("general") },
-  { route: settings("general"), name: "leaving", open: alert("Leave workspace…") },
-  { route: settings("general"), name: "deleting", open: dialogOf("Delete workspace…") },
-  { route: settings("members") },
-  {
-    route: settings("members"),
-    name: "removing somebody",
-    open: rowDialog("Bob", "Remove from workspace…", "alertdialog"),
-  },
-  { route: settings("groups") },
-  { route: settings("groups"), name: "new", open: dialogOf("New group") },
-  {
-    route: settings("groups"),
-    name: "renaming",
-    open: rowDialog("Staff", "Rename…", "dialog"),
-  },
-  { route: settings("groups"), name: "members", open: dialogOf("Members of Staff") },
-  {
-    route: settings("groups"),
-    name: "deleting",
-    open: rowDialog("Staff", "Delete…", "alertdialog"),
-  },
-  { route: settings("invites") },
-  { route: settings("invites"), name: "new", open: dialogOf("New invite") },
-  {
-    route: settings("invites"),
-    name: "the link of a new one",
-    open: async (page) => {
-      await press(page, "New invite");
-      await press(page, "Create invite");
-      return page.getByRole("textbox", { name: "Invite link" });
-    },
-  },
-  {
-    route: settings("invites"),
-    name: "a new link",
-    open: rowDialog("“Dora”", "Make a new link…", "alertdialog"),
-  },
-  {
-    route: settings("invites"),
-    name: "revoking",
-    open: rowDialog("“Dora”", "Revoke…", "alertdialog"),
-  },
-  { route: settings("tokens") },
-  { route: settings("tokens"), name: "new", open: dialogOf("New token") },
-  { route: settings("tokens"), name: "revoking", open: alert("Revoke Backup") },
-  { route: settings("audit") },
-  { route: settings("spaces") },
-  { route: settings("spaces"), name: "new", open: dialogOf("New space") },
-  {
-    route: settings("spaces"),
-    name: "who can open it",
-    open: rowDialog("General", "Who can open it…", "dialog"),
-  },
-  {
-    route: settings("spaces"),
-    name: "its icon",
-    open: rowDialog("General", "Change icon…", "dialog"),
-  },
-  {
-    route: settings("spaces"),
-    name: "renaming",
-    open: rowDialog("General", "Rename…", "dialog"),
-  },
-  {
-    route: settings("spaces"),
-    name: "deleting",
-    open: rowDialog("General", "Delete…", "alertdialog"),
-  },
-  { route: settings("orphans") },
-  { route: settings("orphans"), name: "taking over", open: dialogOf(/^Take over/) },
-
-  // ── The account, and the server ─────────────────────────────────────────────────────────────────
-  { route: "/account/profile" },
-  { route: "/account/security" },
-  { route: "/admin/users" },
-  {
-    route: "/admin/users",
-    name: "disabling somebody",
-    open: rowDialog("Bob", "Disable account…", "alertdialog"),
-  },
-  {
-    route: "/admin/users",
-    name: "a reset link",
-    open: rowDialog("Bob", "Make a reset link…", "alertdialog"),
-  },
-  { route: "/admin/audit" },
-  { route: "/admin/sso" },
+  ...settingsScreens,
 ];

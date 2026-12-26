@@ -70,6 +70,9 @@ export function SettingsFrame({ area, items, children }: SettingsFrameProps) {
 export const pageLink =
   "inline-flex items-center gap-1.5 rounded-xs text-sm font-medium text-accent-text underline underline-offset-[3px]";
 
+/** A link in the middle of a sentence, which breaks where the sentence does. */
+export const textLink = "rounded-xs font-medium text-accent-text underline underline-offset-[3px]";
+
 export interface SettingsPageProps {
   title: string;
   /** One or two sentences: what is on this page and what it is for. */

@@ -47,6 +47,19 @@ pub(super) fn line(current: &CurrentToken) -> String {
     )
 }
 
+/// The same for a question about two tokens: which one this is, and how far it goes.
+pub(super) fn short(current: &CurrentToken) -> String {
+    let token = &current.token;
+    format!(
+        "{} of {}, which may at most {}, over MCP at most {}. Where: {}",
+        token.name.as_str(),
+        owner(current),
+        may(token.scope),
+        over_mcp(token.scope, token.reach),
+        reach(token.reach)
+    )
+}
+
 /// Whose it is, with the role they have now. It may have been another one when the token was made.
 fn owner(current: &CurrentToken) -> String {
     let (name, role) = (&current.user.display_name, current.workspace.role);

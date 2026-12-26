@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use zettel_api::{
-    ConnectionId, InstanceRole, NewAccounts, PendingConnection, ProviderName, SessionState,
-    SsoRedirect,
+    ChangeKey, ConnectionId, InstanceRole, NewAccounts, PendingConnection, ProviderName,
+    SessionState, SsoRedirect,
 };
 use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, MockProvider, Persona};
@@ -157,12 +157,15 @@ pub(super) fn link() -> Value {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Browser {
     pub(super) cookies: Cookies,
+    /// The `Change-Key` of whatever it sends from now on.
+    pub(super) key: Option<ChangeKey>,
 }
 
 impl Browser {
     pub(super) fn of(actor: &Actor) -> Self {
         Self {
             cookies: Cookies::from_header(&actor.cookie()),
+            key: None,
         }
     }
 
@@ -179,6 +182,9 @@ impl Browser {
         }
         if let Some(body) = body {
             call = call.json(body.to_string());
+        }
+        if let Some(key) = self.key {
+            call = call.key(key);
         }
         let answer = call.send().await?;
         for line in answer.headers.get_all(header::SET_COOKIE) {
