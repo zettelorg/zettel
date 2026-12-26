@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { cx, Icon, Kbd } from "@/ui";
 
@@ -13,13 +13,13 @@ const EDGE = 12;
  * Below the place the sign was typed at, above it where there is no room, and never outside the
  * window: on a phone the menu is nearly as wide as the screen.
  */
-function place(editor: Editor, from: number, menu: HTMLElement): CSSProperties {
+function place(editor: Editor, from: number, menu: HTMLElement): void {
   const caret = editor.view.coordsAtPos(from);
   const { width, height } = menu.getBoundingClientRect();
   const fitsBelow = caret.bottom + GAP + height + EDGE <= window.innerHeight;
   const top = fitsBelow ? caret.bottom + GAP : Math.max(EDGE, caret.top - GAP - height);
   const left = Math.max(EDGE, Math.min(caret.left, window.innerWidth - width - EDGE));
-  return { top, left };
+  Object.assign(menu.style, { top: `${top}px`, left: `${left}px` });
 }
 
 function Glyph({ icon }: { icon: Entry["icon"] }) {
@@ -84,11 +84,11 @@ function grouped(entries: readonly Entry[]) {
 export function SuggestMenu({ editor, sources }: { editor: Editor; sources: readonly Source[] }) {
   const open = useEditorValue(editor, openMenu);
   const menu = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<CSSProperties | null>(null);
   const from = open?.from ?? null;
   const count = open?.entries.length ?? 0;
+  // Before the browser paints: the menu is never seen anywhere else.
   useLayoutEffect(() => {
-    setPosition(from !== null && menu.current ? place(editor, from, menu.current) : null);
+    if (from !== null && menu.current) place(editor, from, menu.current);
   }, [editor, from, count]);
   if (!open) return null;
   const label = sources.find(({ name }) => name === open.source)?.label ?? "";
@@ -100,7 +100,6 @@ export function SuggestMenu({ editor, sources }: { editor: Editor; sources: read
       aria-label={label}
       tabIndex={-1}
       onMouseDown={(event) => event.preventDefault()}
-      style={position ?? { visibility: "hidden" }}
       className="fixed z-(--layer-overlay) max-h-[min(336px,calc(100dvh-24px))] w-[min(308px,calc(100vw-24px))] overflow-y-auto rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-md"
     >
       {grouped(open.entries).map(([group, lines]) => (

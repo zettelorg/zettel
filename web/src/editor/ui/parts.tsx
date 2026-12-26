@@ -2,7 +2,11 @@ import type { AnyExtension, Editor } from "@tiptap/core";
 
 import { CaretBlockMark } from "./blocks/caretBlock";
 import { BlockViews } from "./blocks/views";
+import { Handle } from "./handle/Handle";
+import { createHandleState } from "./handle/held";
+import { HandleHover } from "./handle/hover";
 import { Layer, type LayerPart } from "./layer";
+import { BlockSelecting } from "./select/selecting";
 import { MarkdownShortcuts } from "./shortcuts";
 import { type BlockMakers, slashSource } from "./slash/source";
 import { Suggest, type Source } from "./suggest/suggest";
@@ -19,7 +23,12 @@ export function assemble(): AnyExtension[] {
     subpage: nothing,
   };
   const sources: readonly Source[] = [slashSource(makers)];
+  const handle = createHandleState();
   const parts: readonly LayerPart[] = [
+    {
+      name: "handle",
+      Part: ({ editor }: { editor: Editor }) => <Handle editor={editor} state={handle} />,
+    },
     {
       name: "suggest",
       Part: ({ editor }: { editor: Editor }) => <SuggestMenu editor={editor} sources={sources} />,
@@ -29,6 +38,8 @@ export function assemble(): AnyExtension[] {
     BlockViews,
     CaretBlockMark,
     MarkdownShortcuts,
+    BlockSelecting,
+    HandleHover.configure({ state: handle }),
     Suggest.configure({ sources }),
     Layer.configure({ parts }),
   ];
