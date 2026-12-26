@@ -14,7 +14,10 @@
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
 //! 5. `sso_attempts`, `sso_pending_links` and `identities`. All of them belong to an account, and
 //!    whoever changes one that others can see holds that account's lock,
-//! 6. everything else.
+//! 6. everything else. Spaces, access lists and pages are changed by nobody who does not hold the
+//!    workspace's lock, so there is no order to keep among them: one statement may lock lists and pages
+//!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
+//!    none of the three.
 
 use std::pin::pin;
 use std::time::Duration;
@@ -282,8 +285,18 @@ impl LockedTx {
 }
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
+///
+/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`] and
+/// [`LockedTx::join`] make one, and nothing outside this crate can call those:
+///
+/// ```compile_fail,E0624
+/// # use zettel_db::{Db, Scope};
+/// async fn open(db: &Db, scope: &Scope) {
+///     let _ = db.write_in(scope).await;
+/// }
+/// ```
 #[derive(Debug)]
-pub(crate) struct WorkspaceTx {
+pub struct WorkspaceTx {
     locked: LockedTx,
     scope: Scope,
 }
@@ -404,7 +417,7 @@ where
 
 #[cfg(test)]
 #[path = "write_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "commit_tests.rs"]

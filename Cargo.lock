@@ -4396,6 +4396,7 @@ dependencies = [
  "anyhow",
  "hex",
  "password-auth",
+ "proptest",
  "sha2 0.11.3",
  "sqlx",
  "subtle",
