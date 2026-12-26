@@ -105,6 +105,20 @@ async fn target(
 }
 
 impl Db {
+    /// Whoever calls, to be shown to others by name.
+    ///
+    /// # Errors
+    ///
+    /// As `unauthenticated` if the account is gone. Otherwise fails if the query fails.
+    pub async fn caller(&self, scope: &Scope) -> Result<Person, DbError> {
+        let user = scope.user_id().0;
+        let name = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+            .bind(user)
+            .fetch_optional(&self.pool)
+            .await?;
+        person(Some(user), name)?.ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
+    }
+
     /// The people in the workspace, by name. Only somebody who acts as an admin sees whose account is
     /// disabled.
     ///
