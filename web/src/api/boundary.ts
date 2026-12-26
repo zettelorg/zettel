@@ -8,6 +8,7 @@ import type {
   AuditEntryId,
   BlockId,
   ConnectionId,
+  Day,
   EditRefusal,
   FileId,
   GroupId,
@@ -19,6 +20,7 @@ import type {
   PageServerMessage,
   Position,
   ResetToken,
+  SearchCursor,
   SessionId,
   SetupToken,
   SpaceId,
@@ -85,9 +87,11 @@ export function parseId<Brand extends keyof WireIds>(
  */
 interface WireTexts {
   BlockId: BlockId;
+  Day: Day;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
+  SearchCursor: SearchCursor;
   SetupToken: SetupToken;
   ThreadId: ThreadId;
   TrashCursor: TrashCursor;
@@ -100,9 +104,13 @@ const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
 
 const shapes = {
   BlockId: nameInDocument,
+  // The form alone: whether the month has that day is for whoever read it from somebody's typing.
+  Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
+  // The server makes every one, and reads its own. Here it is only what a test's server answers with.
+  SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
   ThreadId: nameInDocument,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.

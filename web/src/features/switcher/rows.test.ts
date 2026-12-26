@@ -8,6 +8,7 @@ import { groupsOf, switcherRows, withoutGone, type Found, type Groups } from "./
 const found = (n: number, changes: Partial<Found> = {}): Found => ({
   page: aNode(n),
   marks: [],
+  also: null,
   path: [],
   visited: null,
   ...changes,
@@ -76,6 +77,7 @@ describe("the rows of the switcher", () => {
       key: aNode(1).id,
       page: aNode(1),
       marks: [0, 4],
+      also: null,
       path: ["Engineering"],
       visited,
     });

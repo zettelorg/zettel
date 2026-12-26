@@ -1,13 +1,15 @@
 import { useParams } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { Favorite, PageId, RecentPage, WorkspaceSummary } from "@/api/types";
 import { useMe, useSessionEnded, useWorkspace, WorkspaceScope } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { useFavourites, useRecent } from "@/features/home";
-import { pageIdOf, useSpaces, useTree, WorkspacePages } from "@/features/tree";
+import { TextHits, useKnown } from "@/features/search";
+import { called, pageIdOf, useSpaces, useTree, WorkspacePages } from "@/features/tree";
 import { modKey } from "@/lib/platform";
 import { Icon, IconButton, Kbd, sidebarRow } from "@/ui";
 
@@ -29,7 +31,7 @@ function usePageOnScreen(has: (id: PageId) => boolean): PageId | null {
 }
 
 /** Everything the switcher lists that is not typed, as the workspace holds it right now. */
-function useLists(): Lists {
+function useLists(text: string): Lists {
   const state = useTree();
   const spaces = useSpaces();
   const me = useMe().user_id;
@@ -40,17 +42,23 @@ function useLists(): Lists {
   const onScreen = usePageOnScreen((id) => tree?.byId.has(id) ?? false);
   const actions = useActions(onScreen);
   const offers = useOffers(onScreen);
+  const sources = useMemo(
+    () => (tree === null || spaces === undefined ? null : { tree, spaces, me }),
+    [tree, spaces, me],
+  );
+  const known = useKnown(sources, onScreen, text);
   return useMemo(
     () => ({
-      sources: tree === null || spaces === undefined ? null : { tree, spaces, me },
+      sources,
       recent,
       favourites,
       actions,
       offers,
       onScreen,
       complete,
+      known,
     }),
-    [tree, spaces, me, recent, favourites, actions, offers, onScreen, complete],
+    [sources, recent, favourites, actions, offers, onScreen, complete, known],
   );
 }
 
@@ -84,14 +92,26 @@ function SearchButtons({ disabled }: { disabled: boolean }) {
 function SwitcherOf({ buttons }: { buttons: boolean }) {
   useSwitcherDrawn();
   const { open, since } = useSwitcherOpening();
+  const client = useQueryClient();
+  const { id } = useWorkspace();
   const [titles] = useState(() => new Titles(openTitles));
-  const [model] = useState(() => new SwitcherModel(titles));
-  const lists = useLists();
+  const [texts] = useState(() => new TextHits(client, id));
+  const [model] = useState(() => new SwitcherModel(titles, undefined, texts));
+  // The text decides what is asked for: tags and people only once a filter names them.
+  const text = useSyncExternalStore(model.subscribe, () => model.view().text);
+  const lists = useLists(text);
   const tree = lists.sources?.tree;
+  const here = useMemo(() => {
+    const page = lists.onScreen === null ? undefined : tree?.byId.get(lists.onScreen);
+    const below =
+      page === undefined ? [] : (tree?.childrenOf({ in: "page", page_id: page.id }) ?? []);
+    return page === undefined || below.length === 0 ? null : { id: page.id, name: called(page) };
+  }, [tree, lists.onScreen]);
 
   // After the first paint: the worker, the compiled matcher and the index hold nothing up.
   useEffect(() => titles.start(), [titles]);
   useEffect(() => model.connect(), [model]);
+  useEffect(() => () => texts.close(), [texts]);
   useEffect(() => {
     if (tree !== undefined) titles.setTree(tree);
   }, [titles, tree]);
@@ -111,7 +131,13 @@ function SwitcherOf({ buttons }: { buttons: boolean }) {
   return (
     <>
       {buttons && <SearchButtons disabled={ended} />}
-      <SwitcherDialog model={model} open={open && !ended} since={since} onClose={closeSwitcher} />
+      <SwitcherDialog
+        model={model}
+        here={here}
+        open={open && !ended}
+        since={since}
+        onClose={closeSwitcher}
+      />
     </>
   );
 }

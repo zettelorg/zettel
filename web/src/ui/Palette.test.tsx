@@ -235,3 +235,103 @@ it("leaves to an input method the keys it takes, and the one that ends a composi
   fireEvent.keyDown(field, { key: "Enter" });
   expect(entered).toHaveBeenCalledOnce();
 });
+
+/** A palette with what its owner can put between the box and the list, and rows of two kinds. */
+function Filtered({
+  onChoose,
+  onEscape,
+}: {
+  onChoose: (row: string) => void;
+  onEscape: () => boolean;
+}) {
+  const [open, setOpen] = useState(true);
+  const [text, setText] = useState("");
+  const [pressed, setPressed] = useState(0);
+  const [composing, setComposing] = useState("no");
+  return (
+    <Palette<string>
+      open={open}
+      onOpenChange={setOpen}
+      label="Find a page"
+      placeholder="Find a page"
+      text={text}
+      onTextChange={setText}
+      groups={[{ id: "pages", label: "Pages", rows: ["Budget", "Old answer"] }]}
+      rowKey={(row) => row}
+      rowHref={(row) => `/p/${row}`}
+      renderRow={(row) => row}
+      rowDimmed={(row) => row === "Old answer"}
+      selected="Old answer"
+      onSelect={nothing}
+      onMove={nothing}
+      onEnter={nothing}
+      onChoose={onChoose}
+      onComposing={(now) => setComposing(now ? "yes" : "done")}
+      onEscape={onEscape}
+      below={
+        <button type="button" onClick={() => setPressed(pressed + 1)}>
+          Tag filter, pressed {pressed} times
+        </button>
+      }
+      note={<p>Composing: {composing}</p>}
+    />
+  );
+}
+
+it("shows a row that is off among others, and neither selects nor opens it", async () => {
+  const chosen = vi.fn();
+  const user = userEvent.setup();
+  render(<Filtered onChoose={chosen} onEscape={() => false} />);
+  await box();
+  const old = screen.getByRole("option", { name: "Old answer" });
+  expect(old).toHaveAttribute("aria-disabled", "true");
+  expect(old).toHaveAttribute("aria-selected", "false");
+  expect(screen.getByRole("option", { name: "Budget" })).not.toHaveAttribute("aria-disabled");
+  await user.click(old);
+  // Not with Ctrl either, which would let the browser follow the link.
+  fireEvent.click(old, { ctrlKey: true });
+  expect(chosen).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("option", { name: "Budget" }));
+  expect(chosen).toHaveBeenCalledExactlyOnceWith("Budget");
+});
+
+it("gives the focus back to its box after a press on a button of its own, by key too", async () => {
+  const user = userEvent.setup();
+  render(<Filtered onChoose={nothing} onEscape={() => false} />);
+  const field = await box();
+  const filter = screen.getByRole("button", { name: /^Tag filter/ });
+  await user.click(filter);
+  expect(field).toHaveFocus();
+  act(() => filter.focus());
+  await user.keyboard("{Enter}");
+  expect(filter).toHaveTextContent("pressed 2 times");
+  expect(field).toHaveFocus();
+});
+
+it("lets its owner take something back with Escape before it closes", async () => {
+  const user = userEvent.setup();
+  let filters = 1;
+  const onEscape = () => {
+    const had = filters > 0;
+    filters = 0;
+    return had;
+  };
+  render(<Filtered onChoose={nothing} onEscape={onEscape} />);
+  await box();
+  await user.keyboard("x{Escape}");
+  expect(await box()).toHaveValue("");
+  // The box is empty: the filter goes, and the palette stays.
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("combobox", { name: "Find a page" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+});
+
+it("says when an input method begins a word, and when it has finished one", async () => {
+  render(<Filtered onChoose={nothing} onEscape={() => false} />);
+  const field = await box();
+  fireEvent.compositionStart(field);
+  expect(screen.getByText("Composing: yes")).toBeInTheDocument();
+  fireEvent.compositionEnd(field);
+  expect(screen.getByText("Composing: done")).toBeInTheDocument();
+});

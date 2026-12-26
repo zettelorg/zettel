@@ -29,7 +29,7 @@ describe("which row may be selected by itself", () => {
   });
   const [page] = switcherRows({
     ...noGroups,
-    pages: [{ page: budget, marks: [], path: [], visited: null }],
+    pages: [{ page: budget, marks: [], also: null, path: [], visited: null }],
   });
 
   it.each<[string, Row | undefined, string, boolean]>([

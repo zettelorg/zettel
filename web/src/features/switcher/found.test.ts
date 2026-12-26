@@ -70,16 +70,33 @@ describe("the pages a text finds", () => {
     const renamed = aNode(2, { title: "Budget 2027" });
     const from = sources(aNode(1, { title: "Budget" }), renamed);
     const pages = foundByTitle(from, [
-      { id: renamed.id, marks: [0, 6] },
-      { id: aNode(1).id, marks: [0, 6] },
+      { id: renamed.id, name: null, marks: [0, 6] },
+      { id: aNode(1).id, name: null, marks: [0, 6] },
     ]);
     expect(pages).toEqual([
-      { page: renamed, marks: [0, 6], path: ["Engineering"], visited: null },
-      { page: aNode(1, { title: "Budget" }), marks: [0, 6], path: ["Engineering"], visited: null },
+      { page: renamed, marks: [0, 6], also: null, path: ["Engineering"], visited: null },
+      {
+        page: aNode(1, { title: "Budget" }),
+        marks: [0, 6],
+        also: null,
+        path: ["Engineering"],
+        visited: null,
+      },
     ]);
   });
 
+  it("shows the other name that was found, with the marks in it, and none in the title", () => {
+    const leave = aNode(3, { title: "Annual leave", other_names: ["Time off", "Vacation"] });
+    const [row] = foundByTitle(sources(leave), [{ id: leave.id, name: 1, marks: [0, 3] }]);
+    expect(row).toMatchObject({ marks: [], also: { name: "Vacation", marks: [0, 3] } });
+    // The index may be a moment behind the page: a name that is gone marks nothing.
+    const [late] = foundByTitle(sources(leave), [{ id: leave.id, name: 5, marks: [0, 3] }]);
+    expect(late).toMatchObject({ marks: [0, 3], also: null });
+  });
+
   it("leaves out a hit whose page is not in the tree any more", () => {
-    expect(foundByTitle(sources(aNode(1)), [{ id: aNode(9).id, marks: [] }])).toEqual([]);
+    expect(foundByTitle(sources(aNode(1)), [{ id: aNode(9).id, name: null, marks: [] }])).toEqual(
+      [],
+    );
   });
 });
