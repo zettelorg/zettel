@@ -81,6 +81,8 @@ COPY crates ./crates
 COPY migrations ./migrations
 # The SPA must be in place before compiling: rust-embed reads it now.
 COPY --from=web /web/dist ./web/dist
+# What `GET /api/info` answers. Here, so that another version compiles only what is below.
+ARG ZETTEL_VERSION=0.0.0-dev
 RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
     --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
     cargo build --release --locked -p zettel-server --bin zettel --features embed-ui

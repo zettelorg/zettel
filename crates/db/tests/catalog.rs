@@ -24,7 +24,7 @@ const GLOBAL: [&str; 11] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 12] = [
+const TENANT: [&str; 14] = [
     "access_grants",
     "access_lists",
     "api_tokens",
@@ -37,6 +37,8 @@ const TENANT: [&str; 12] = [
     "page_visits",
     "pages",
     "spaces",
+    "token_activity",
+    "token_reads",
 ];
 
 /// Tables without a primary key. They need a unique key that contains `workspace_id` instead.
@@ -207,7 +209,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`), or the tree of pages
 /// and their access lists, which only changes under the workspace's lock.
-const ONLY_A_BUG: [&str; 52] = [
+const ONLY_A_BUG: [&str; 54] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -259,8 +261,24 @@ const ONLY_A_BUG: [&str; 52] = [
     "sso_pending_links.sso_pending_links_user_id_fkey",
     "sso_sessions.sso_sessions_identity_fkey",
     "sso_sessions.sso_sessions_session_id_fkey",
+    "token_activity.token_activity_member_fkey",
+    "token_reads.token_reads_member_fkey",
     "workspaces.workspaces_created_by_fkey",
 ];
+
+/// What a program did stays in the logs when its token is gone, so nothing there refers to the token.
+#[tokio::test]
+async fn what_is_written_about_a_token_outlives_it() -> Result<()> {
+    let db = TestDb::new().await?;
+    let to_tokens: Vec<String> = sqlx::query_scalar(
+        "SELECT conrelid::regclass::text FROM pg_constraint
+          WHERE contype = 'f' AND confrelid = 'api_tokens'::regclass",
+    )
+    .fetch_all(db.pool())
+    .await?;
+    assert!(to_tokens.is_empty(), "{to_tokens:?}");
+    db.close().await
+}
 
 /// Every unique key, unique index and foreign key, as `table.name`. Primary keys are left out: they
 /// hold ids that the server makes, or a pair that it checks first.

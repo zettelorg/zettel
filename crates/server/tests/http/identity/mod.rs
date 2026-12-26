@@ -18,7 +18,7 @@ use crate::support::{Answer, App};
 
 /// The body of a sign-in.
 fn typed(email: &str, password: &str) -> String {
-    serde_json::json!({ "email": email, "password": password }).to_string()
+    serde_json::json!({ "email": email, "password": password, "kind": "browser" }).to_string()
 }
 
 async fn sign_in(app: &App, email: &str, password: &str) -> Result<Answer> {

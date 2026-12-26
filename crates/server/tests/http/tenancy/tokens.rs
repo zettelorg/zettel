@@ -3,7 +3,10 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ApiToken, CreatedApiToken, TokenScope};
+use zettel_api::{
+    ApiErrorCode, ApiToken, AuditAction, AuditPage, AuditVia, CreatedApiToken, CurrentToken,
+    TokenScope, WorkspaceRole,
+};
 use zettel_test_support::fixtures::PageWorld;
 
 use super::{send, send_with_token, uri, world};
@@ -172,5 +175,122 @@ async fn an_ai_client_writes_only_with_consent_or_inside_a_space() -> Result<()>
         let is_refused = answer.status == StatusCode::FORBIDDEN;
         assert_eq!(is_refused, !gets_in, "{answer:?}");
     }
+    db.close().await
+}
+
+/// Each token has 60 changes, and gets one back every 10 seconds. A slow machine may see a few more go
+/// through.
+#[tokio::test]
+async fn an_ai_client_changes_only_so_much_and_reads_on() -> Result<()> {
+    let (db, world, rest) = world().await?;
+    let (a, admin) = (&world.a, &world.a.admin);
+    let allowed = json!({ "kind": "workspace", "mcp": "allowed" });
+    let new =
+        json!({ "name": "Assistant", "scope": "admin", "reach": allowed, "lifetime": "week" });
+    let made = send(&rest, admin, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let groups = uri(a, "/groups");
+    let name = |n: u32| json!({ "name": format!("Group {n}") });
+
+    let app = App::for_ai_clients(&db);
+    let mut changed = 0;
+    let refused = loop {
+        let answer = send_with_token(&app, secret, Method::POST, &groups, name(changed)).await?;
+        if answer.status != StatusCode::CREATED {
+            break answer;
+        }
+        changed += 1;
+        anyhow::ensure!(changed < 120, "nothing stops it");
+    };
+    assert_eq!(refused.refused_as()?, (429, ApiErrorCode::RateLimited));
+    assert!(refused.headers.contains_key("retry-after"), "{refused:?}");
+    assert!(changed >= 60, "{changed}");
+
+    let read = send_with_token(&app, secret, Method::GET, &groups, Value::Null).await?;
+    assert_eq!(read.status, StatusCode::OK);
+    let person = send(&app, admin, Method::POST, &groups, name(200)).await?;
+    assert_eq!(person.status, StatusCode::CREATED);
+    for n in 201..270 {
+        let program = send_with_token(&rest, secret, Method::POST, &groups, name(n)).await?;
+        assert_eq!(program.status, StatusCode::CREATED, "over REST");
+    }
+    db.close().await
+}
+
+#[tokio::test]
+async fn a_program_can_ask_what_its_token_is() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let (a, member) = (&world.a, &world.a.member);
+    let reach = json!({ "kind": "workspace", "mcp": "refused" });
+    let new = json!({ "name": "Backup", "scope": "write", "reach": reach, "lifetime": "week" });
+    let made = send(&app, member, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let own = send_with_token(&app, secret, Method::GET, "/api/token", Value::Null).await?;
+    assert!(!String::from_utf8_lossy(&own.body).contains(secret));
+    let own: CurrentToken = own.json()?;
+    assert_eq!(
+        (own.token.id, own.token.name),
+        (made.token.id, made.token.name)
+    );
+    assert_eq!(
+        (own.token.scope, own.token.reach),
+        (made.token.scope, made.token.reach)
+    );
+    assert_eq!(
+        (own.workspace.id, own.workspace.role),
+        (a.id, WorkspaceRole::Member)
+    );
+    assert_eq!(own.user.user_id, member.id);
+
+    let person = send(&app, member, Method::GET, "/api/token", Value::Null).await?;
+    assert_eq!(person.refused_as()?, (403, ApiErrorCode::Forbidden));
+    let path = uri(a, &format!("/tokens/{}", made.token.id.0));
+    send(&app, member, Method::DELETE, &path, Value::Null).await?;
+    let ended = send_with_token(&app, secret, Method::GET, "/api/token", Value::Null).await?;
+    assert_eq!(ended.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+    db.close().await
+}
+
+/// Admins see that a program did it, and which one, also when its token is gone.
+#[tokio::test]
+async fn the_log_says_through_what_something_was_done() -> Result<()> {
+    let (db, world, rest) = world().await?;
+    let (a, admin) = (&world.a, &world.a.admin);
+    let ai = App::for_ai_clients(&db);
+    let allowed = json!({ "kind": "workspace", "mcp": "allowed" });
+    let new =
+        json!({ "name": "Assistant", "scope": "admin", "reach": allowed, "lifetime": "week" });
+    let made = send(&rest, admin, Method::POST, &uri(a, "/tokens"), new).await?;
+    let made: CreatedApiToken = made.json()?;
+    let secret = made.secret.expose();
+    let groups = uri(a, "/groups");
+    let name = |name: &str| json!({ "name": name });
+    send(&rest, admin, Method::POST, &groups, name("by hand")).await?;
+    send_with_token(&rest, secret, Method::POST, &groups, name("by a script")).await?;
+    send_with_token(&ai, secret, Method::POST, &groups, name("by an AI")).await?;
+    let path = uri(a, &format!("/tokens/{}", made.token.id.0));
+    send(&rest, admin, Method::DELETE, &path, Value::Null).await?;
+
+    let log = send(&rest, admin, Method::GET, &uri(a, "/audit"), Value::Null).await?;
+    let log: AuditPage = log.json()?;
+    let created = log.entries.into_iter();
+    let created = created.filter(|entry| entry.action == AuditAction::GroupCreated);
+    let created: Vec<_> = created
+        .map(|entry| (entry.detail.unwrap_or_default(), entry.via))
+        .collect();
+    let token = made.token.name;
+    let expected = [
+        (
+            "by an AI".to_owned(),
+            AuditVia::Mcp {
+                token: token.clone(),
+            },
+        ),
+        ("by a script".to_owned(), AuditVia::Rest { token }),
+        ("by hand".to_owned(), AuditVia::Session),
+    ];
+    assert_eq!(created, expected);
     db.close().await
 }

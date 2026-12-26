@@ -1,5 +1,6 @@
 //! Who can read and change which page.
 
+mod audience;
 mod backfill;
 mod entries;
 mod forest;

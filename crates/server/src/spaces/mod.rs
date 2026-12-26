@@ -6,6 +6,8 @@ mod manage;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+pub(crate) use self::manage::SpacePath;
+
 use crate::AppState;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {

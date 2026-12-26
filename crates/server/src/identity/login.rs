@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{EmailAddress, LoginRequest, Me, PasswordInput, UserId};
-use zettel_db::{Refusal, SecretHash, SessionSecret, VerifiedPassword};
+use zettel_db::{NewSession, Refusal, SecretHash, SessionSecret, VerifiedPassword};
 
 use crate::app_error::AppError;
 use crate::auth::{HashError, PresentedSession, SetCookie, random_bytes};
@@ -34,12 +34,19 @@ pub(crate) async fn start_session(
     State(state): State<AppState>,
     PresentedSession(replaces): PresentedSession,
     client: Client,
-    Body(LoginRequest { email, password }): Body<LoginRequest>,
+    Body(LoginRequest {
+        email,
+        password,
+        kind,
+    }): Body<LoginRequest>,
 ) -> Result<(SetCookie, Json<Me>), AppError> {
     let (user, password) = check_password(&state, &client, &email, password).await?;
     let secret = SessionSecret::from_bytes(&random_bytes()?);
     let token = SecretHash::of(&secret);
-    let session = client.new_session(&token);
+    let session = NewSession {
+        kind,
+        ..client.new_session(&token)
+    };
     let policy = state.config().password_sign_in;
     let me = state
         .db()
