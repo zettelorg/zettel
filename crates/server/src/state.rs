@@ -9,6 +9,7 @@ use zettel_db::Db;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::config::Config;
 use crate::http::Limits;
+use crate::sso::SsoProviderState;
 
 /// Everything a handler can reach. Cheap to clone, and clones share everything.
 #[derive(Debug, Clone)]
@@ -17,6 +18,7 @@ pub struct AppState {
     config: Arc<Config>,
     hasher: PasswordHasher,
     limits: Arc<Limits>,
+    sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
 }
@@ -27,8 +29,10 @@ impl AppState {
     #[must_use]
     pub fn new(db: Db, config: Config) -> Self {
         zettel_oidc::use_ring();
+        let sso = config.sso.clone().map(SsoProviderState::new);
         Self {
             db,
+            sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
             limits: Arc::default(),
@@ -56,6 +60,12 @@ impl AppState {
     #[must_use]
     pub fn limits(&self) -> &Limits {
         &self.limits
+    }
+
+    /// The provider people can sign in through, if there is one.
+    #[must_use]
+    pub fn sso(&self) -> Option<&Arc<SsoProviderState>> {
+        self.sso.as_ref()
     }
 
     /// Cancelled when the server begins to stop. A request that would otherwise never end must

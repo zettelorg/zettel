@@ -3,6 +3,7 @@
 use std::fmt;
 
 use password_auth::VerifyError;
+use sha2::{Digest as _, Sha256};
 use zettel_api::{NewPassword, PasswordInput};
 
 /// A hashed password in PHC form (`$argon2id$…`), the only form in which one is stored.
@@ -65,6 +66,13 @@ impl PasswordHash {
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The SHA-256 of the hash. It says which password was checked, for something that is stored
+    /// between the check and what the check is for. A new password changes it, and so does choosing
+    /// the same one again, because of the salt.
+    pub(crate) fn fingerprint(&self) -> [u8; 32] {
+        Sha256::digest(&self.0).into()
+    }
 }
 
 impl VerifiedPassword {
@@ -117,6 +125,19 @@ mod tests {
             "PasswordHash(..) Some(VerifiedPassword(..))"
         );
         assert_eq!(PasswordHash::try_from(hash.as_str().to_owned()), Ok(hash));
+    }
+
+    #[test]
+    fn a_fingerprint_changes_with_the_password_and_with_the_salt() {
+        let password = NewPassword::try_from("correct horse".to_owned()).unwrap();
+        let (one, two) = (PasswordHash::of(&password), PasswordHash::of(&password));
+        assert_eq!(one.fingerprint(), one.clone().fingerprint());
+        assert_ne!(one.fingerprint(), two.fingerprint());
+        // As Postgres makes it: `sha256(convert_to(password_hash, 'UTF8'))`.
+        assert_eq!(
+            hex::encode(PasswordHash::nobody().fingerprint()),
+            hex::encode(Sha256::digest(NOBODY.as_bytes()))
+        );
     }
 
     #[test]

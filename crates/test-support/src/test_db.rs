@@ -14,6 +14,11 @@ use crate::{ADMIN_URL_ENV, DbName, TEMPLATE_DB};
 /// one server, and Postgres' default `max_connections` is 100.
 const POOL_SIZE: u32 = 4;
 
+/// How long `Drop` waits. It blocks the test's own runtime, so a connection that was being opened
+/// there stays half open, and `DROP DATABASE` waits for it, as does every other test. When the
+/// process ends, so does that.
+const DROP_LIMIT: Duration = Duration::from_secs(5);
+
 /// A database cloned from [`TEMPLATE_DB`] for one test.
 ///
 /// Clean up with [`TestDb::close`], which is async and reports failures:
@@ -210,7 +215,11 @@ impl Cleanup {
                 .enable_all()
                 .build()
                 .context("building the cleanup runtime")?
-                .block_on(self.run())
+                .block_on(async {
+                    let run = tokio::time::timeout(DROP_LIMIT, self.run());
+                    run.await
+                        .context("Postgres is still waiting for this test to end")?
+                })
         });
         match thread.join() {
             Ok(result) => result,

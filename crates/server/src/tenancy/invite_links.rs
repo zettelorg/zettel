@@ -40,7 +40,8 @@ pub(crate) async fn preview_invite(
 ///
 /// `link_invalid`: as for the preview. `email_taken`: sign in with that account
 /// instead. `conflict`: already a member. `unauthenticated`: nobody is signed
-/// in; an API token does not count.
+/// in; an API token does not count. `password_sign_in_off`: new accounts are made
+/// through the provider, not with a password.
 #[utoipa::path(
     post,
     path = "/api/auth/invites/accept",
@@ -51,6 +52,7 @@ pub(crate) async fn preview_invite(
         (status = 200, description = "The joined workspace", body = WorkspaceSummary),
         PublicRefusals,
         (status = 401, response = ApiError),
+        (status = 403, response = ApiError),
         (status = 409, response = ApiError),
         (status = 410, response = ApiError),
     )

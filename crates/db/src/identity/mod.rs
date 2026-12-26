@@ -1,6 +1,7 @@
 //! Accounts, sessions, and setting the server up.
 
 mod accounts;
+mod admin;
 mod resets;
 pub(crate) mod sessions;
 mod setup;

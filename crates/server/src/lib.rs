@@ -13,6 +13,7 @@ mod openapi;
 mod redacted;
 mod router;
 mod spa;
+pub mod sso;
 mod state;
 mod stub;
 mod tenancy;
