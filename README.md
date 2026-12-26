@@ -70,7 +70,10 @@ counts as unset.
 | `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
+| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
 | `RUST_LOG`               | `info`                      | log filter                                            |
+
+**AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does
 not do for you. Signing in through an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs

@@ -13,6 +13,7 @@ use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
 use crate::access::{as_reader, readable_cte, readable_level};
+use crate::approval::hides_some_below;
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
@@ -23,6 +24,12 @@ impl Refusal {
     pub(crate) const PARENT_TRASHED: Self = Self::new(
         ApiErrorCode::ParentTrashed,
         "this page was in one that is in the trash: choose another place",
+    );
+
+    /// For a program that may only go into one space, without its restricted pages.
+    pub(crate) const HIDDEN_BELOW: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "there are some pages below this one that this token cannot see",
     );
 }
 
@@ -165,6 +172,15 @@ impl PageInTrash {
     }
 }
 
+/// Refuses a program that is confined to a space if there is something below the page that it cannot see: it
+/// would take away pages that it knows nothing about, and so nobody would tell the person behind it.
+async fn only_what_it_can_see(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
+    if tx.scope().is_confined() && hides_some_below(tx, page).await? {
+        return Err(Refusal::HIDDEN_BELOW.into());
+    }
+    Ok(())
+}
+
 impl Db {
     /// What the caller can see of the trash, newest first: the first 500 pages, or those that follow
     /// `after`. That is what somebody put there, and what went along with a page that the caller cannot
@@ -191,7 +207,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. Otherwise fails if a query fails.
+    /// As for `WorkspaceTx::live_page`, where the caller needs `edit`. `forbidden` for a program that is confined
+    /// to a space and cannot see all of these pages. Otherwise fails if a query fails.
     pub async fn trash_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         retry(|| self.trash_page_once(scope, page)).await
     }
@@ -199,7 +216,10 @@ impl Db {
     async fn trash_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Edit).await?;
+        only_what_it_can_see(&mut tx, page).await?;
+        let before = tx.look_at_page(page, None).await?;
         live.trash(&mut tx).await?;
+        tx.tell_trash(before);
         tx.commit().await
     }
 
@@ -229,6 +249,7 @@ impl Db {
     ) -> Result<Page, DbError> {
         let mut tx = self.write_in(scope).await?;
         let trashed = tx.page_in_trash(page, AccessLevel::Edit).await?;
+        let before = tx.look_at_page(page, Some(trashed.root())).await?;
         match *to {
             RestorePage::Original => {
                 if !trashed.can_go_back(&mut tx).await? {
@@ -249,6 +270,7 @@ impl Db {
                 relocate(&mut tx, live, &to).await?;
             }
         }
+        tx.tell_restore(page, before).await?;
         let restored = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;
         Ok(restored)

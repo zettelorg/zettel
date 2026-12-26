@@ -1,0 +1,193 @@
+use std::collections::BTreeMap;
+
+use zettel_api::{DisplayName, EmailAddress, PageTitle, Timestamp};
+
+use super::*;
+
+const VIEW: Option<AccessLevel> = Some(AccessLevel::View);
+const EDIT: Option<AccessLevel> = Some(AccessLevel::Edit);
+const FULL: Option<AccessLevel> = Some(AccessLevel::Full);
+
+fn people(people: u32, guests: u32) -> Readers {
+    Readers { people, guests }
+}
+
+fn plain<T>(name: T) -> Label<T> {
+    Label { name, mark: None }
+}
+
+fn at(space: &str, titles: &[&str]) -> Place {
+    let title = |title: &&str| plain(PageTitle::try_from((*title).to_owned()).unwrap());
+    Place {
+        space: Some(plain(SpaceName::try_from(space.to_owned()).unwrap())),
+        is_cut: false,
+        titles: titles.iter().map(title).collect(),
+    }
+}
+
+fn page(below: u32, hidden: Hidden) -> Thing {
+    Thing {
+        place: at("Family", &["Recipes"]),
+        below,
+        hidden,
+    }
+}
+
+type Levels<'a> = &'a [(Option<AccessLevel>, u32)];
+
+fn to(guests: u32, levels: Levels<'_>) -> Shift {
+    Shift {
+        who: people(levels.iter().map(|(_, count)| count).sum(), guests),
+        to: levels.iter().copied().collect::<BTreeMap<_, _>>(),
+    }
+}
+
+#[test]
+fn a_change_says_who_can_do_what() {
+    let nobody = || to(0, &[]);
+    for (before, after, more, less, says) in [
+        (
+            people(4, 0),
+            people(4, 0),
+            nobody(),
+            nobody(),
+            "Read by 4 people",
+        ),
+        (
+            people(4, 0),
+            people(4, 0),
+            to(0, &[(EDIT, 2), (FULL, 1)]),
+            nobody(),
+            "Read by 4 people. 3 people can do more: 2 edit, 1 full access",
+        ),
+        (
+            people(4, 0),
+            people(5, 1),
+            to(1, &[(VIEW, 1)]),
+            nobody(),
+            "Readers: 4 → 5, 1 a guest. 1 person, a guest, can do more: 1 view",
+        ),
+        (
+            people(4, 0),
+            people(4, 2),
+            to(2, &[(EDIT, 3)]),
+            to(0, &[(None, 3), (VIEW, 1)]),
+            "Read by 4 people, 2 of them guests. 3 people, 2 of them guests, can do more: 3 edit. \
+             4 people can do less: 3 no access, 1 view",
+        ),
+        (
+            people(5, 3),
+            people(3, 3),
+            nobody(),
+            to(0, &[(None, 2)]),
+            "Readers: 5 → 3, 3 guests. 2 people can do less: 2 no access",
+        ),
+    ] {
+        let readers = Change {
+            before,
+            after,
+            more,
+            less,
+        };
+        assert_eq!(change(&readers), says);
+    }
+}
+
+#[test]
+fn what_goes_along_and_what_stays_is_said() {
+    let end = ". Read by 1 person. Page: Family / Recipes";
+    for (below, hidden, says) in [
+        (0, Hidden::Nothing, ""),
+        (3, Hidden::Nothing, ", and 3 below"),
+        (
+            0,
+            Hidden::FromThePerson,
+            ", and some below that you cannot see",
+        ),
+        (
+            3,
+            Hidden::FromTheProgram,
+            ", and 3 below, and some below that this token cannot see",
+        ),
+    ] {
+        let deed = Deed::Trash {
+            page: page(below, hidden),
+            readers: people(1, 0),
+        };
+        assert_eq!(line(&deed), format!("To the trash{says}{end}"));
+    }
+    let deed = Deed::DeletePage {
+        page: page(12, Hidden::Nothing),
+        keeps_some: true,
+        readers: people(1, 0),
+    };
+    let says = "For good, and 12 below; some that you cannot fully access are kept";
+    assert_eq!(line(&deed), format!("{says}{end}"));
+    let deed = Deed::Copy {
+        from: page(2, Hidden::Nothing),
+        left_out: 1,
+        to: at("Garden", &[]),
+        readers: people(3, 1),
+    };
+    assert_eq!(
+        line(&deed),
+        "Copy, and 2 below; 1 restricted below it is left out. Read by 3 people, 1 of them a guest. \
+         Page: Family / Recipes → Garden"
+    );
+}
+
+/// Everybody chooses their own name, and somebody else has named every group and page.
+#[test]
+fn no_name_can_say_something_else() {
+    let person = Who::Person {
+        name: DisplayName::try_from("Mum (owner, mum@example.org)".to_owned()).unwrap(),
+        email: EmailAddress::try_from("gus@example.org".to_owned()).unwrap(),
+        role: WorkspaceRole::Guest,
+    };
+    let said = who(&person);
+    assert!(said.ends_with(" (guest, gus@example.org)"), "{said}");
+    assert_eq!(said.matches('(').count(), 1, "{said}");
+    let name = GroupName::try_from("Family (group of 1 person)".to_owned()).unwrap();
+    let made: Timestamp = serde_json::from_value("2026-12-25T15:04:05Z".into()).unwrap();
+    let mark = Some(Mark::Twin {
+        nth: 2,
+        of: 2,
+        made,
+    });
+    let group = Who::Group {
+        name: Label { name, mark },
+        people: people(9, 2),
+    };
+    assert_eq!(
+        who(&group),
+        "Family group of 1 person ‹2 of 2 with this name, made on 2026-12-25 15:04:05› \
+         (group of 9 people, 2 of them guests)"
+    );
+}
+
+#[test]
+fn it_is_said_what_somebody_can_do_with_the_pages() {
+    for (new, gone, more, less, says) in [
+        (0, 0, 0, 0, "open the same as now, and can do the same"),
+        (3, 0, 0, 0, "open 3 more"),
+        (
+            3,
+            2,
+            5,
+            0,
+            "open 3 more, and open 2 fewer, and can do more with 5 that they can open now",
+        ),
+        (0, 0, 0, 1, "can do less with 1 that they can open now"),
+    ] {
+        let said = pages(Opens {
+            new,
+            gone,
+            more,
+            less,
+        });
+        assert_eq!(
+            said,
+            format!(". Of the pages that you can see, they {says}")
+        );
+    }
+}

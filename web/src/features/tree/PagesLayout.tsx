@@ -3,7 +3,7 @@ import { Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef } from "react";
 
 import { keys } from "@/api/keys";
-import { useWorkspace } from "@/app/session";
+import { sessionEnded, useWorkspace } from "@/app/session";
 import { showToast } from "@/ui";
 
 import type { WorkspaceEnd } from "./events";
@@ -36,6 +36,11 @@ export function PagesLayout() {
   useEffect(
     () =>
       live.connect((why) => {
+        // The session is over: the page stays, and the dialog above it asks to sign in again.
+        if (why === "signed_out") {
+          sessionEnded();
+          return;
+        }
         // The workspace is over for the person: what was loaded of it goes, and the start page
         // asks the server where they belong now.
         showToast({ title: endings[why](named.current) });

@@ -1,5 +1,6 @@
 //! The order and the structure of pages.
 
+mod approval;
 mod create;
 mod deadlock;
 mod duplicate;
