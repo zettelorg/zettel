@@ -5243,6 +5243,7 @@
         ],
         "x-audience": "token",
         "x-in-space": true,
+        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -6766,6 +6767,7 @@
         "x-effect": "add",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -6889,6 +6891,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "patch": {
@@ -6969,6 +6972,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -7810,7 +7814,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -7887,6 +7891,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -8031,6 +8036,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -8148,6 +8154,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     },
@@ -8207,6 +8214,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "post": {
@@ -8918,6 +8926,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     }
