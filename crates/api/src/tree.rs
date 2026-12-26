@@ -44,7 +44,9 @@ pub struct PageNode {
     /// `null` when the reader may not open the space.
     pub space_id: Option<SpaceId>,
     pub placement: Placement,
-    pub position: Position,
+    /// Among its siblings. `null` when the reader may not see what the page is in, a page above it or
+    /// the space, because it hints at siblings they may not see either.
+    pub position: Option<Position>,
     pub title: PageTitle,
     pub icon: Option<Icon>,
     /// What the reader may do with the page.
@@ -65,4 +67,31 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ParentRef::export_all(config)?;
     PageOrder::export_all(config)?;
     TreePage::export_all(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_page_below_a_hidden_one_has_no_position() {
+        let node = json!({
+            "id": PageId::generate(),
+            "space_id": null,
+            "placement": { "at": "detached" },
+            "position": null,
+            "title": "Notes",
+            "icon": null,
+            "level": "view",
+            "updated_at": "2026-12-25T15:00:00.000000Z",
+        });
+        let read: PageNode = serde_json::from_value(node.clone()).unwrap();
+        assert_eq!(
+            (read.placement, &read.position),
+            (Placement::Detached, &None)
+        );
+        assert_eq!(serde_json::to_value(read).unwrap(), node);
+    }
 }

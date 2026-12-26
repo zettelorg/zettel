@@ -1779,7 +1779,15 @@
             "$ref": "#/components/schemas/Placement"
           },
           "position": {
-            "$ref": "#/components/schemas/Position"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Position",
+                "description": "Among its siblings. `null` when the reader may not see what the page is in, a page above it or\nthe space, because it hints at siblings they may not see either."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "space_id": {
             "oneOf": [
@@ -1803,7 +1811,6 @@
         "required": [
           "id",
           "placement",
-          "position",
           "title",
           "level",
           "updated_at"

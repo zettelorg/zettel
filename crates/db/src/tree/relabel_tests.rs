@@ -314,3 +314,29 @@ async fn a_page_of_another_transaction_is_not_changed() -> Result<()> {
     drop(second);
     test_db.close().await
 }
+
+/// The value was read before the page above got another list, and still says the old one.
+#[tokio::test]
+async fn a_page_whose_list_changed_from_above_is_changed_from_what_is_stored() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let tree = Tree::new(&test_db, &world.a);
+    let space = tree.team_space("General").await?;
+    tree.grant(space.list, Grantee::Everyone, AccessLevel::Full)
+        .await?;
+    let above = tree.page(space.top(), "above").await?;
+    let page = tree
+        .page(ParentRef::Page { page_id: above }, "page")
+        .await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut tx = db.write_in(&owner).await?;
+    let mut page = tx.live_page(page, AccessLevel::Full).await?;
+    let mut above = tx.live_page(above, AccessLevel::Full).await?;
+    relabel(&mut tx, &mut above, SharingMode::Restricted).await?;
+    let changed = relabel(&mut tx, &mut page, SharingMode::Extended).await?;
+    assert_eq!(changed, [page.page_id()]);
+    tx.commit().await?;
+    let stored = checked(test_db.pool(), space).await?;
+    let list = stored.lists.get(&page.page_id()).copied();
+    assert_eq!(list, Some(page.list().effective()));
+    test_db.close().await
+}
