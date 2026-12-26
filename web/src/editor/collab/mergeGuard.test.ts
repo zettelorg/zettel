@@ -6,17 +6,15 @@ import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
 import { indent } from "../flat/nesting";
 import { joinBackward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
-import { type Client, onLocalUpdate, run, select, type } from "../fuzz/client";
+import { onLocalUpdate, run, select, type } from "../fuzz/client";
 import { closeClientsAfterEach, openClient, outline, Pair, runAt } from "../fuzz/pair";
 import { block, seedPage } from "../fuzz/seed";
+import { threeLines as blocks, typistAndMover } from "../fuzz/typist";
 import { bodyOf } from "./body";
-import { setAttributes } from "./inlinePieces";
 import { type MergeGuard, mergeGuardOrigin } from "./mergeGuard";
-import type { PutBack } from "./rescue";
 
 closeClientsAfterEach();
 
-const blocks = [block("x", "one"), block("y", "two"), block("z", "three")];
 const unguarded = { without: ["mergeGuard"] } as const;
 
 /** What the two see in the end, first without the guard and then with it. */
@@ -166,34 +164,6 @@ describe("limits that are known", () => {
   });
 });
 
-/** What A does while B types "!" at the end of the first block, as A's updates one by one. */
-function typistAndMover(...commands: Command[]) {
-  const page = seedPage(blocks);
-  const mover = openClient(page, { index: 0, clientId: 100 });
-  const typist = openClient(page, { index: 1, clientId: 200 });
-  const moves: Uint8Array[] = [];
-  onLocalUpdate(mover, (bytes) => moves.push(bytes));
-  for (const command of commands) runAt(mover, 1, 0, command);
-  const mine: Uint8Array[] = [];
-  onLocalUpdate(typist, (bytes) => mine.push(bytes));
-  type(typist, 0, 3, "!");
-  return { mover, typist, moves, mine };
-}
-
-/** A plain block that somebody adds in front of the last one: the server, when it puts text back. */
-function blockBy(clientId: number, id: string, text: string): Uint8Array[] {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, seedPage(blocks));
-  doc.clientID = clientId;
-  const changes: Uint8Array[] = [];
-  doc.on("update", (bytes: Uint8Array) => changes.push(bytes));
-  const added = new Y.XmlElement("textBlock");
-  bodyOf(doc).insert(2, [added]);
-  setAttributes(added, { id, kind: "paragraph", indent: 0 });
-  added.insert(0, [new Y.XmlText(text)]);
-  return changes;
-}
-
 describe("a batch", () => {
   it("has the effect of its updates one by one, in one transaction and one repair", () => {
     const outcome = [true, false].map((asBatch) => {
@@ -218,110 +188,6 @@ describe("a batch", () => {
     expect(listeners()).toBe(before);
     typist.receive([Uint8Array.of(0, 0)]);
     expect(outline(typist)).toBe("one! | two | three");
-  });
-});
-
-describe("what the guard tells about the text it puts back", () => {
-  /** Ana types at the end of the first block, which Bob moves. */
-  function told(act: (ana: Client, server: (id: string, text: string) => void) => void) {
-    const { typist, moves } = typistAndMover(moveUp);
-    const putBack: PutBack[] = [];
-    typist.guard.onPutBack((one) => putBack.push(...one));
-    const changes: Uint8Array[] = [];
-    act(typist, (id, text) => changes.push(...blockBy(500, id, text)));
-    typist.receive([...moves, ...changes]);
-    return { clocks: putBack.flatMap(({ clocks }) => clocks), text: outline(typist) };
-  }
-
-  it("adds them in the order in which they read, however often it has to insert", () => {
-    const { typist, moves } = typistAndMover(moveUp);
-    type(typist, 0, 4, " saved text");
-    select(typist, 0, 4);
-    // What the server had is in between.
-    const server = blockBy(500, "r200-0", "! saved text");
-    type(typist, 0, 5, "un");
-    type(typist, 0, 12, "ed");
-    const from = Y.getState(typist.doc.store, 200);
-    typist.receive([...moves, ...server]);
-    const { structs } = Y.decodeUpdate(Y.encodeStateAsUpdate(typist.doc));
-    const added = structs.filter(({ id }) => id.client === 200 && id.clock >= from);
-    const texts = added.flatMap((item) =>
-      item instanceof Y.Item && item.content instanceof Y.ContentString ? [item.content.str] : [],
-    );
-    expect(outline(typist)).toBe("two | one | ! unsaveded text | three");
-    expect(texts).toEqual(["un", "ed"]);
-  });
-
-  it("names its characters by the clocks they were typed under", () => {
-    expect(told((ana) => type(ana, 0, 4, " and 👍"))).toEqual({
-      clocks: [[0, 8]],
-      text: "two | one! and 👍 | three",
-    });
-  });
-
-  it("leaves out what the server put back, and what their author had erased", () => {
-    const outcome = told((ana, putBackByServer) => {
-      type(ana, 0, 4, " saved");
-      putBackByServer("r200-0", "! saved");
-      // None of this has reached the server: "ve" is gone and " not" is new.
-      select(ana, 0, 7, 9);
-      ana.editor.commands.deleteSelection();
-      type(ana, 0, 5, "not ");
-    });
-    expect(outcome).toEqual({ clocks: [[7, 4]], text: "two | one | ! not saved | three" });
-  });
-
-  it("finds what the server put back when its first character is erased", () => {
-    const outcome = told((ana, putBackByServer) => {
-      type(ana, 0, 4, " saved");
-      putBackByServer("r200-0", "! saved");
-      select(ana, 0, 3, 5);
-      ana.editor.commands.deleteSelection();
-      type(ana, 0, 8, "!!");
-    });
-    expect(outcome).toEqual({ clocks: [[7, 2]], text: "two | one | ! saved!! | three" });
-  });
-
-  it("finds both parts of a line with a page link, which the server put back one by one", () => {
-    const { typist, moves } = typistAndMover(moveUp);
-    typist.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: "p1" } });
-    typist.editor.commands.insertContent("2");
-    const clock = Y.getState(typist.doc.store, 200) - 1;
-    const both = [...blockBy(501, `r200-${clock}`, "2"), ...blockBy(500, "r200-0", "!")];
-    typist.receive([...moves, ...both]);
-    expect(outline(typist)).toBe("two | one | ! | 2 | three");
-    expect(JSON.stringify(typist.editor.getJSON()).split('"p1"')).toHaveLength(2);
-  });
-
-  it("puts a page link beside the text that the server put back", () => {
-    const { typist, moves } = typistAndMover(moveUp);
-    typist.editor.commands.insertContent({ type: "pageLink", attrs: { pageId: "p1" } });
-    typist.receive([...moves, ...blockBy(500, "r200-0", "!")]);
-    const [, , rescued] = typist.editor.getJSON().content;
-    expect(rescued?.content).toEqual([
-      { type: "text", text: "!" },
-      { type: "pageLink", attrs: { pageId: "p1" } },
-    ]);
-  });
-});
-
-describe("text that the server has put back", () => {
-  it.each([
-    ["is not put back again", "r200-0", "two | one | ! | three"],
-    ["has a name, and any other block changes nothing", "r200-1", "two | one! | ! | three"],
-  ])("%s", (_name, id, expected) => {
-    const { typist, moves } = typistAndMover(moveUp);
-    typist.receive([...moves, ...blockBy(500, id, "!")]);
-    expect(outline(typist)).toBe(expected);
-  });
-
-  it("gets the same name from the guard, where it needs a block of its own", () => {
-    const { typist, moves } = typistAndMover(deleteBlocks);
-    type(typist, 1, 3, "!");
-    typist.receive(moves);
-    const ids = typist.editor.state.doc.children.map(({ attrs }): unknown => attrs["id"]);
-    expect(outline(typist)).toBe("one! | ! | three");
-    expect(ids).toEqual(["x", "r200-1", "z"]);
   });
 });
 

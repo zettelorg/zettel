@@ -115,8 +115,10 @@ export function correct(
   if (unitsOf(block).join("") !== textOf(placed)) return corrected;
   if (units.length === 0) body.delete(body.toArray().indexOf(block));
   else {
-    content.delete(0, content.length);
-    content.insert(0, textOf(corrected));
+    // Only that. If the rest was written again, what arrives for it now would lose its place.
+    for (const [at, { clock }] of [...placed.units.entries()].toReversed()) {
+      if (isErased(placed.client, clock)) content.delete(at, 1);
+    }
   }
   return corrected;
 }

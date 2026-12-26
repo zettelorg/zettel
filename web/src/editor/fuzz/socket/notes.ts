@@ -27,23 +27,25 @@ export interface Due {
 
 const isOpen = ({ waiting }: Note): boolean => waiting.some(({ done }) => done === null);
 
-/** Stands where text was taken out of another one. No page writes it. */
-const GAP = "\0";
-
 /**
- * What of `added` is the wanted text, up to where it ends. Its author can have typed in the middle of
- * it before they heard that it was gone, so something else may be in between.
+ * Where the wanted characters stand next to each other in `added`. In between there may only be some
+ * that are `taken`, for something else that was put back with them.
  */
-function findIn(added: readonly Typed[], wanted: readonly Typed[]): Typed[] {
-  const found: Typed[] = [];
-  for (const [at, one] of added.entries()) {
-    const [next, second] = wanted.slice(found.length);
-    // Many emoji have the same first half.
-    const isHalf = /^[\ud800-\udbff]$/.test(one.unit);
-    if (one.unit !== next?.unit || (isHalf && added[at + 1]?.unit !== second?.unit)) continue;
-    found.push(one);
+function findRun(
+  added: readonly Typed[],
+  wanted: readonly Typed[],
+  taken: ReadonlySet<Typed>,
+): Typed[] | null {
+  for (const start of added.keys()) {
+    const run: Typed[] = [];
+    for (const one of added.slice(start)) {
+      if (taken.has(one)) continue;
+      if (one.unit !== wanted[run.length]?.unit) break;
+      run.push(one);
+      if (run.length === wanted.length) return run;
+    }
   }
-  return found;
+  return null;
 }
 
 /** Text the server left to the page of its author, which puts it back in a better way. */
@@ -58,21 +60,28 @@ export class Notes {
   /**
    * The page says that it put back what it typed at these clocks, with the entry `at`, which `added`
    * something. Each range is decided for itself: its characters leave the notes of this client if they
-   * are there in their order under later clocks. What was added once counts once.
+   * are there under later clocks, next to each other or with only others of the claim in between. What
+   * was added once counts once.
    */
   settle(client: number, clocks: readonly ClockRange[], added: readonly Typed[], at: number): void {
-    const own = this.notes.filter(({ unseen }) => unseen.client === client);
-    for (const [start, length] of clocks) {
-      const later = added.filter(({ clock }) => clock >= start + length);
-      for (const { waiting } of own) {
-        const named = waiting.filter(
-          ({ clock, done }) => done === null && clock >= start && clock < start + length,
-        );
-        const used = findIn(later, named);
-        if (used.length < named.length) continue;
-        for (const one of used) one.unit = GAP;
-        for (const one of named) one.done = at;
-      }
+    const open = this.notes
+      .filter(({ unseen }) => unseen.client === client)
+      .flatMap(({ waiting }) => waiting.filter(({ done }) => done === null))
+      .toSorted((a, b) => a.clock - b.clock);
+    let ranges = clocks.map(([start, length]) => ({
+      wanted: open.filter(({ clock }) => clock >= start && clock < start + length),
+      later: added.filter(({ clock }) => clock >= start + length),
+    }));
+    const taken = new Set<Typed>();
+    // One that is found can be what stands between the characters of another one.
+    for (let count = -1; count !== ranges.length;) {
+      count = ranges.length;
+      ranges = ranges.filter(({ wanted, later }) => {
+        const run = findRun(later, wanted, taken);
+        for (const one of run ?? []) taken.add(one);
+        if (run) for (const one of wanted) one.done = at;
+        return !run;
+      });
     }
   }
 

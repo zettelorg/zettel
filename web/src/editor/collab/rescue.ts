@@ -75,10 +75,13 @@ function placesFor(body: Y.XmlFragment, run: LostRun): Place[] {
 /** Characters by the Yjs clocks they were typed under: the first one, and how many UTF-16 units. */
 export type ClockRange = readonly [clock: number, length: number];
 
-/** The clocks of the text among the pieces, in order and without gaps where there are none. */
+/**
+ * The clocks of the text among the pieces, in the order in which it reads. The server looks for the
+ * characters of each range next to each other, so what was typed in between begins another one.
+ */
 function clocksOf(pieces: readonly LostPiece[]): ClockRange[] {
   const ranges: [number, number][] = [];
-  for (const { clock, piece } of pieces.toSorted((a, b) => a.clock - b.clock)) {
+  for (const { clock, piece } of pieces) {
     if (piece.type !== "text") continue;
     const last = ranges.at(-1);
     if (last && last[0] + last[1] === clock) last[1] += piece.text.length;
@@ -98,7 +101,8 @@ export interface Copy {
 export interface PutBack {
   /**
    * The characters that are back, as they were first typed. Not those that the server had put back
-   * already, nor those their author had deleted. Page links and the like are not among them.
+   * already, nor those their author had deleted. Page links and the like are not among them. In the
+   * order in which they read.
    */
   clocks: ClockRange[];
   /** The same with everything else that was written for them. */
