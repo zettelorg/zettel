@@ -2000,6 +2000,18 @@
         "minLength": 0,
         "type": "string"
       },
+      "PasswordResetDone": {
+        "description": "The password is set. Nobody is signed in by that.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ResetAccount"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "type": "object"
+      },
       "PasswordSignIn": {
         "description": "Whose password signs them in.",
         "enum": [
@@ -2209,6 +2221,14 @@
           "score_milli"
         ],
         "type": "object"
+      },
+      "ResetAccount": {
+        "description": "Whether an account can be signed in to once its password has been reset.",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
       },
       "ResetPassword": {
         "properties": {
@@ -3602,7 +3622,7 @@
     },
     "/api/admin/users/{user_id}": {
       "patch": {
-        "description": "Disabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
+        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_user",
         "parameters": [
           {
@@ -3670,7 +3690,7 @@
     },
     "/api/admin/users/{user_id}/reset-link": {
       "post": {
-        "description": "Valid for 24 hours, and replaces an older one. `conflict`: the account is\ndisabled.",
+        "description": "Valid for 24 hours, and replaces an older one. Also for a disabled account,\nwhich stays disabled when the link is used: give a hacked account its new\npassword first, and enable it after that.",
         "operationId": "create_reset_link",
         "parameters": [
           {
@@ -3703,9 +3723,6 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4054,7 +4071,7 @@
     },
     "/api/auth/password-reset": {
       "post": {
-        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. `link_invalid`: the token is unknown, used or\nexpired, or the account is disabled.",
+        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. Signs nobody in, and a\ndisabled account stays disabled, which the answer says. `link_invalid`: the token is unknown, used or\nexpired, or whoever made it is no admin any more.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -4067,7 +4084,14 @@
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetDone"
+                }
+              }
+            },
             "description": "The password has changed, and the account's sessions, API tokens and open invites are gone"
           },
           "400": {

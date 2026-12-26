@@ -17,6 +17,7 @@ afterEach(() => {
   resetLink.forget();
 });
 const anonymous = () => ({ state: "anonymous" }) as const;
+const done = () => ({ account: "enabled" }) as const;
 
 async function open(path = `/reset#${token}`) {
   const app = renderApp(path);
@@ -35,7 +36,7 @@ describe("choosing a new password", () => {
       "GET /api/session": anonymous,
       "POST /api/auth/password-reset": async () => {
         await answer.promise;
-        return null;
+        return done();
       },
     });
     const { user } = await open();
@@ -94,7 +95,7 @@ describe("choosing a new password", () => {
     const api = mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user } = await open();
     await user.type(password(), "short");
@@ -136,7 +137,7 @@ describe("choosing a new password", () => {
     const api = mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": () => signedIn(),
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user } = await open();
     await user.type(password(), "correct horse battery");
@@ -165,7 +166,7 @@ describe("another reset link, pasted into the same tab", () => {
     await user.click(button());
     await screen.findByRole("heading", { level: 1, name: "This reset link no longer works" });
 
-    api.mock({ "POST /api/auth/password-reset": () => null });
+    api.mock({ "POST /api/auth/password-reset": done });
     act(() => router.history.push(`/reset#${other}`));
     expect(await screen.findByLabelText("New password")).toHaveValue("");
     await user.type(password(), "another good passphrase");
@@ -181,7 +182,7 @@ describe("another reset link, pasted into the same tab", () => {
     mockApi({
       "GET /api/auth/methods": passwordOnly,
       "GET /api/session": anonymous,
-      "POST /api/auth/password-reset": () => null,
+      "POST /api/auth/password-reset": done,
     });
     const { user, router } = await open();
     await user.type(password(), "correct horse battery");
@@ -204,7 +205,7 @@ describe("a reset link opened while the server does not answer", () => {
     expect(router.state.location.href).toBe("/reset");
     expect(router.history.length).toBe(1);
 
-    api.mock({ "GET /api/session": anonymous, "POST /api/auth/password-reset": () => null });
+    api.mock({ "GET /api/session": anonymous, "POST /api/auth/password-reset": done });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await user.type(await screen.findByLabelText("New password"), "correct horse battery");
     await user.click(button());
