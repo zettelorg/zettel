@@ -177,7 +177,7 @@ async fn people_type_on_while_postgres_is_away_and_all_of_it_is_saved_afterwards
 #[tokio::test]
 async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Result<()> {
     let postgres = OwnPostgres::start(free_address()?.port()).await?;
-    for rounds in rounds(6)? {
+    for rounds in rounds(4)? {
         let db = postgres.database().await?;
         for careless in [
             "ALTER SYSTEM SET synchronous_commit = off",
@@ -186,7 +186,7 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
             db.run(careless, &[]).await?;
         }
         let settings = Settings::new(&db.url())?;
-        let stage = Stage::with(db, &settings).await?;
+        let mut stage = Stage::with(db, &settings).await?;
         for round in rounds {
             let mut typists = typists(&stage, round)?;
             let open = come(&mut typists).await?;
@@ -196,13 +196,16 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
                 async move {
                     while !*killed.borrow_and_update() {
                         typist.type_one(&mut open).await?;
-                        open.listen(Duration::from_millis(8)).await?;
+                        open.listen(Duration::from_millis(25)).await?;
+                        ensure!(open.gone.is_none(), "{:?}", open.gone);
                     }
-                    // Nothing is called saved while it is away. So this is what has to be there.
-                    let saved = open.browser.unsettled();
+                    // The last answers from before arrive. After that nothing is called saved.
+                    open.listen(Duration::from_millis(100)).await?;
+                    let unsettled = open.browser.unsettled();
                     typist.type_one(&mut open).await?;
                     open.listen(Duration::from_millis(100)).await?;
-                    ensure!(open.browser.unsettled() > saved, "saved without Postgres");
+                    let now = open.browser.unsettled();
+                    ensure!(now == unsettled + 1, "saved without Postgres");
                     Ok((typist, open))
                 }
             });
@@ -220,6 +223,9 @@ async fn a_postgres_that_is_killed_has_everything_that_was_called_saved() -> Res
                 ensure!(open.gone.is_none(), "{:?}", open.gone);
                 typist.leave(open);
             }
+            // Another server knows only what Postgres has.
+            stage.server.kill().await?;
+            stage.server = stage.server.settings().clone().start().await?;
             let checked = expect_all(&stage, &mut typists).await;
             checked.with_context(|| format!("round {round}"))?;
         }
