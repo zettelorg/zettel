@@ -8,10 +8,12 @@
 
 pub mod access;
 mod audit;
+pub mod body;
 mod cleanup;
 mod codec;
 mod connect;
 mod error;
+pub mod files;
 mod identity;
 mod last_used;
 mod password;
@@ -23,6 +25,7 @@ mod secret;
 mod signal;
 pub mod sql;
 pub mod sso;
+mod stub;
 mod tenancy;
 pub mod tree;
 mod write;
@@ -60,6 +63,9 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: PgPool,
+    /// For saving what people type, and what is made from it in the background: requests that take every
+    /// connection of the other pool must not keep it waiting, nor the other way round.
+    body_pool: PgPool,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
@@ -74,8 +80,13 @@ impl Db {
     /// the intended caller. The server uses [`connect_and_migrate`].
     #[must_use]
     pub fn from_pool(pool: PgPool) -> Self {
+        Self::from_pools(pool.clone(), pool)
+    }
+
+    pub(crate) fn from_pools(pool: PgPool, body_pool: PgPool) -> Self {
         Self {
             pool,
+            body_pool,
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),
@@ -110,6 +121,7 @@ impl Db {
         {
             tracing::warn!("closing the database while something is still being written");
         }
+        self.body_pool.close().await;
         self.pool.close().await;
     }
 }

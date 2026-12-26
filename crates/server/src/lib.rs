@@ -4,10 +4,11 @@
 mod app_error;
 mod audience;
 pub mod auth;
-mod collab;
+pub mod collab;
 mod compression;
 mod config;
 mod content;
+mod cpu;
 pub mod error;
 mod events;
 mod files;
@@ -27,8 +28,11 @@ mod state;
 mod stub;
 mod tenancy;
 
+pub use collab::Collab;
 pub use config::{Config, PublicUrl, log_filter_from_env};
+pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
+pub use files::Files;
 pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
 pub use router::router;

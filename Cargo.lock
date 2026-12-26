@@ -4919,6 +4919,8 @@ name = "zettel-db"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "bytes",
+ "futures-util",
  "hex",
  "password-auth",
  "proptest",
@@ -4933,6 +4935,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zettel-api",
+ "zettel-collab",
  "zettel-doc",
  "zettel-test-support",
 ]
@@ -5058,6 +5061,7 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "zettel-api",
+ "zettel-collab",
  "zettel-db",
  "zettel-doc",
  "zettel-oidc",

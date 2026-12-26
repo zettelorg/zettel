@@ -2,3 +2,4 @@
 
 mod fixtures;
 mod migration;
+mod words;
