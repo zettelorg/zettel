@@ -21,6 +21,10 @@ export const popupMotion =
 export const menuRow =
   "flex min-h-control cursor-default items-center gap-2 rounded-sm px-2 py-1 outline-none select-none data-highlighted:bg-hover data-disabled:text-ink-faint data-disabled:opacity-60";
 
+/** One row of the sidebar: a link, a button, or a page somebody keeps there. */
+export const sidebarRow =
+  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink";
+
 export const menuLabel = "px-2 pt-2 pb-1 text-xs font-semibold text-ink-faint";
 
 export const menuSeparator = "mx-1 my-1 h-px bg-line";

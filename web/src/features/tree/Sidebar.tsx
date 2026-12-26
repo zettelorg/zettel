@@ -1,42 +1,24 @@
 import { Plus } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import type { Space, UserId } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import { useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { Icon } from "@/ui";
+import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
 import { MoveDialog } from "./MoveDialog";
-import { canEdit, isOwnSpace } from "./names";
 import { PageTree } from "./PageTree";
-import { useSpaces } from "./places";
 import { useLive, useTree } from "./tree";
+import { useNewPage } from "./use-new-page";
 import { useTreeActions } from "./use-tree-actions";
 import { useTreeUi } from "./use-tree-ui";
 
-/** A row of the sidebar's own lists, as the shell draws its links. */
-const sidebarRow =
-  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink";
-
-/** Where a page goes that was asked for without a place: the person's own space, if they have one. */
-function homeFor(spaces: readonly Space[], me: UserId): Space | undefined {
-  const writable = spaces.filter(({ level }) => canEdit[level]);
-  return writable.find((space) => isOwnSpace(space, me)) ?? writable[0];
-}
-
 /** "New page", above the tree. It is not there for a reader who may write nowhere. */
 function NewPage() {
-  const home = homeFor(useSpaces() ?? [], useMe().user_id);
-  const { create } = useTreeActions();
-  if (home === undefined) return null;
-  const parent = { in: "space", space_id: home.id } as const;
+  const newPage = useNewPage();
+  if (newPage === null) return null;
   return (
-    <button
-      type="button"
-      className={sidebarRow}
-      onClick={() => create.mutate({ parent, order: { to: "last" } })}
-    >
+    <button type="button" className={sidebarRow} onClick={newPage}>
       <Icon icon={Plus} />
       <span className="min-w-0 flex-1 truncate">New page</span>
     </button>

@@ -11,5 +11,10 @@ export { useTreeActions, useTreeActions as treeActions } from "./use-tree-action
 export type { CreateInput, MoveInput, TreeAction, TreeActions } from "./actions";
 export { PagePicker, type PagePickerProps } from "./PagePicker";
 export { AccessChangeConfirm, type AccessChangeConfirmProps } from "./AccessChangeConfirm";
-export { pageIdOf, pageRef } from "./page-ref";
+export { pageIdOf, pagePath, pageRef } from "./page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
+// For whatever lists pages outside the tree: a row's parts, and what things are called.
+export { PageGlyph, RowTitle } from "./row-parts";
+export { SHARED_WITH_ME, spaceLabel, UNTITLED } from "./names";
+export { useSpaces } from "./places";
+export { useNewPage } from "./use-new-page";

@@ -15,3 +15,11 @@ export const UNTITLED = "Untitled";
 export function isOwnSpace(space: Space, me: UserId): boolean {
   return space.kind.kind === "private" && space.kind.owner === me;
 }
+
+/** What the section of pages is called whose place the reader may not know. */
+export const SHARED_WITH_ME = "Shared with me";
+
+/** What a space is called wherever it is named: the reader's own private one is "Private". */
+export function spaceLabel(space: Space, me: UserId): string {
+  return isOwnSpace(space, me) ? "Private" : space.name;
+}
