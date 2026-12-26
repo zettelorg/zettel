@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -58,8 +58,7 @@ export function methods(changes: Partial<SignInMethods> = {}): SignInMethods {
 }
 
 /** What the app puts around every screen: its query cache, emptied, and the toasts. */
-function providers() {
-  const client = freshQueryClient();
+function providers(client: QueryClient = freshQueryClient()) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <UiProvider>{children}</UiProvider>
@@ -68,15 +67,22 @@ function providers() {
 }
 
 /** Around a hook under test. */
-export const hookWrapper = providers;
+export const hookWrapper = () => providers();
 
 /**
  * Draws `node` as the page at `address`, whatever that is. The app's own router drops the
  * parameters its routes do not declare; this one keeps the address as it was written, which is
  * what the page gets once its route declares them.
  */
-export function renderAt(address: string, node: ReactNode) {
-  const Around = providers();
+export function renderAt(
+  address: string,
+  node: ReactNode,
+  /** What the page knows before it is drawn, as when the first code of a page has asked already. */
+  known: (client: QueryClient) => void = () => undefined,
+) {
+  const queryClient = freshQueryClient();
+  known(queryClient);
+  const Around = providers(queryClient);
   const root = createRootRoute();
   const page = createRoute({ getParentRoute: () => root, path: "$", component: () => node });
   const router = createRouter({
@@ -88,7 +94,7 @@ export function renderAt(address: string, node: ReactNode) {
       <RouterProvider router={router} />
     </Around>,
   );
-  return { ...view, router };
+  return { ...view, router, queryClient };
 }
 
 /** Ana's ways in: a password, and authentik in whatever state `link` says. */

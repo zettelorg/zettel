@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, expect, vi } from "vitest";
 
 import { signInPrompt } from "../app/sign-in-prompt";
@@ -9,6 +9,11 @@ import { takeUnmockedCalls } from "./api-mock";
 import { installDom, resetDom } from "./dom";
 
 installDom();
+
+// How long `findBy…` and `waitFor` wait. They end as soon as what they wait for is there, so a generous
+// limit costs passing tests nothing. A screen's code is fetched when it is first shown, so the first
+// test of a file takes much longer than the rest, and longer still on a busy machine.
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();

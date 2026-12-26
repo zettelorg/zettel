@@ -2,11 +2,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 
 import { InviteSignIn } from "./invite-sign-in";
 import { leaveForProvider } from "./leave";
-import { authorize, inviteToken, methods, renderAt } from "./testing";
+import { aProvider, authorize, inviteToken, methods, renderAt } from "./testing";
 
 vi.mock("./leave");
 
@@ -85,6 +86,45 @@ describe("an invite, opened by somebody who is not signed in", () => {
       "This invite no longer works: it was used, revoked or has expired. Ask for a new one.",
     );
     expect(leaveForProvider).not.toHaveBeenCalled();
+  });
+
+  it("warns, after somebody signed out in this browser, as whom the button would join", async () => {
+    // Bob signed out of Zettel here. Cy opens her invite on the same computer.
+    markSignedOut();
+    mockApi({ [METHODS]: () => methods() });
+    renderAt("/invite", invite);
+
+    const warning = await screen.findByRole("note");
+    expect(warning).toHaveTextContent(
+      "Somebody signed out of Zettel in this browser, and it may still be signed in to authentik. “Join with authentik” would then join as whoever used authentik here last, and use up this invite. If that was not you, sign out of authentik first.",
+    );
+    expect(screen.getByRole("link", { name: "sign out of authentik" })).toHaveAttribute(
+      "href",
+      "https://sso.example.org/application/o/zettel/end-session/",
+    );
+    // The warning comes before the button it is about.
+    expect(warning.compareDocumentPosition(await joinButton())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it("says where to sign out when the provider has no page for it that a browser may be sent to", async () => {
+    markSignedOut();
+    mockApi({ [METHODS]: () => methods({ providers: [aProvider({ sign_out_url: null })] }) });
+    renderAt("/invite", invite);
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      /If that was not you, sign out on authentik’s own page first\./,
+    );
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("warns of nothing in a browser nobody signed out of", async () => {
+    mockApi({ [METHODS]: () => methods() });
+    renderAt("/invite", invite);
+
+    await joinButton();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("still offers the form when the server cannot say what else there is", async () => {

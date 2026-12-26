@@ -278,7 +278,12 @@ test("8. Bob's read token reads Family and nothing else, until his account is di
   const family = { workspace_id: known.family };
   const made = await call(page, `POST ${W}/tokens`, {
     path: family,
-    body: { name: "backup", scope: "read", lifetime: "week" },
+    body: {
+      name: "backup",
+      scope: "read",
+      reach: { kind: "workspace", mcp: "refused" },
+      lifetime: "week",
+    },
   });
   expect(made.status).toBe(201);
   const withToken = await playwright.request.newContext({

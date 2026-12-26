@@ -2,9 +2,10 @@
 import type { ApiTokenId } from "./ApiTokenId";
 import type { Timestamp } from "./Timestamp";
 import type { TokenName } from "./TokenName";
+import type { TokenReach } from "./TokenReach";
 import type { TokenScope } from "./TokenScope";
 
-export type ApiToken = { id: ApiTokenId, name: TokenName, scope: TokenScope, 
+export type ApiToken = { id: ApiTokenId, name: TokenName, scope: TokenScope, reach: TokenReach, 
 /**
  * The end of the secret, to tell tokens apart.
  */

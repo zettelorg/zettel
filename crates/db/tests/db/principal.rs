@@ -9,13 +9,18 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
     WorkspaceRole,
 };
-use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash};
+use zettel_db::{
+    Authority, Channel, ClientInfo, Credential, Db, Principal, Reach, Refusal, SecretHash,
+};
+use zettel_test_support::fixtures::PageWorld;
 
 use crate::support::{eventually, principal, refused_as, run, scope, session, session_hash, world};
 
 async fn token(db: &Db, secret: &str) -> Result<Option<Principal>> {
     let secret = ApiTokenSecret::try_from(secret.to_owned())?;
-    Ok(db.principal_by_token(&SecretHash::of(&secret)).await?)
+    Ok(db
+        .principal_by_token(&SecretHash::of(&secret), Channel::Rest)
+        .await?)
 }
 
 #[tokio::test]
@@ -306,7 +311,8 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
     let (test_db, world, db) = world().await?;
     for (scope, ceiling) in [
         (TokenScope::Read, AccessLevel::View),
-        (TokenScope::Write, AccessLevel::Full),
+        (TokenScope::Write, AccessLevel::Edit),
+        (TokenScope::Full, AccessLevel::Full),
         (TokenScope::Admin, AccessLevel::Full),
     ] {
         let secret = world.a.api_token(&test_db, &world.both, scope).await?;
@@ -315,6 +321,11 @@ async fn a_token_enters_only_its_own_workspace() -> Result<()> {
         assert_eq!(
             (inside.ceiling(), inside.authority()),
             (ceiling, Authority::Token(scope))
+        );
+        assert_eq!(
+            inside.may_share().is_ok(),
+            ceiling == AccessLevel::Full,
+            "{scope:?}"
         );
         let elsewhere = db.enter(&program, world.b.id).await;
         assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
@@ -330,6 +341,7 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
     for (scope, write, manage) in [
         (TokenScope::Read, false, false),
         (TokenScope::Write, true, false),
+        (TokenScope::Full, true, false),
         (TokenScope::Admin, true, true),
     ] {
         let secret = world.a.api_token(&test_db, &world.a.owner, scope).await?;
@@ -363,6 +375,74 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
     assert_eq!(
         guest.require(WorkspaceRole::Member),
         Err(Refusal::ROLE_TOO_LOW)
+    );
+    test_db.close().await
+}
+
+/// The one place where a token for the whole workspace becomes one that only reads: on the way from an
+/// AI client, unless its owner agreed. A row that knows nothing of all this has the defaults.
+#[tokio::test]
+async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let (a, team) = (&world.a, pages.team.id);
+    for scope in TokenScope::ALL {
+        for (reach, agreed) in [
+            (Reach::Workspace, false),
+            (Reach::Workspace, true),
+            (Reach::Space(team), false),
+        ] {
+            let fits = match reach {
+                Reach::Workspace => !agreed || *scope != TokenScope::Read,
+                Reach::Space(_) => *scope <= TokenScope::Write,
+            };
+            if !fits {
+                continue;
+            }
+            let secret = match reach {
+                Reach::Workspace => a.api_token(&test_db, &a.owner, *scope).await?,
+                Reach::Space(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
+            };
+            if agreed {
+                sqlx::query(
+                    "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE last_four = $1",
+                )
+                .bind(&secret[secret.len() - 4..])
+                .execute(test_db.pool())
+                .await?;
+            }
+            for channel in [Channel::Rest, Channel::Mcp] {
+                let is_lowered = channel == Channel::Mcp && reach == Reach::Workspace && !agreed;
+                let counts = if is_lowered { TokenScope::Read } else { *scope };
+                let what = format!("{scope:?} {reach:?} {agreed} {channel:?}");
+                let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
+                let found = db.principal_by_token(&hash, channel).await?;
+                let found = found.context("valid")?;
+                // A connection that stays open is looked at in the same way.
+                let again = db.revalidate(&found).await?.context("still valid")?;
+                for principal in [found, again] {
+                    let Credential::Token {
+                        scope,
+                        reach: goes,
+                        channel: by,
+                        ..
+                    } = principal.credential()
+                    else {
+                        anyhow::bail!("not a token");
+                    };
+                    assert_eq!((*scope, *goes, *by), (counts, reach, channel), "{what}");
+                    let inside = db.enter(&principal, a.id).await?;
+                    assert_eq!(inside.authority(), Authority::Token(counts), "{what}");
+                    assert_eq!(inside.reach(), reach, "{what}");
+                    assert_eq!(inside.is_confined(), reach != Reach::Workspace, "{what}");
+                }
+            }
+        }
+    }
+    let person = self::scope(&db, &a.owner, a.id).await?;
+    assert_eq!(
+        (person.reach(), person.is_confined()),
+        (Reach::Workspace, false)
     );
     test_db.close().await
 }

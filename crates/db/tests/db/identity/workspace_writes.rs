@@ -38,7 +38,7 @@ async fn end(
     new: PasswordHash,
 ) -> Result<(), DbError> {
     match ending {
-        Ending::Reset => db.reset_password(&link(), &new).await,
+        Ending::Reset => db.reset_password(&link(), &new).await.map(drop),
         Ending::Disable => {
             let policy = PasswordSignIn::Everyone;
             let done = db.change_user(&admin, owner, UserChange::Disable, policy);
@@ -57,6 +57,7 @@ async fn make_token(db: Db, scope: Scope) -> Result<(), DbError> {
     let new = NewApiToken {
         name: name.map_err(|error| DbError::Internal(error.into()))?,
         scope: TokenScope::Read,
+        reach: crate::tenancy::EVERYWHERE,
         lifetime: TokenLifetime::Year,
     };
     let secret = ApiTokenSecret::from_bytes(&[5; 32]);

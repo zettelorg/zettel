@@ -78,7 +78,7 @@ axum = "0.8.9"
 # What `axum::serve` is made of. It has no time limit for the head of a request and no deadline at
 # shutdown, so the server puts the same parts together itself (crates/server/src/serve.rs).
 hyper = { version = "1.13.1", features = ["http1", "server"] }
-hyper-util = { version = "0.1.22", features = ["http1", "server-auto", "server-graceful", "tokio"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 ipnet = "2.12.3"
 url = "2.5.9"
 tower = "0.5.3"

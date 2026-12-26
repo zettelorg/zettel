@@ -2,19 +2,28 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
-import { ORIGIN } from "./app.ts";
+import { expect, type Page } from "@playwright/test";
+
+import { at, call, ORIGIN, read } from "./app.ts";
+
+/** One of the server's settings, which the test's own process is started with as well. */
+function setting(name: string): string {
+  const value = process.env[name] ?? "";
+  if (value === "") throw new Error(`${name} is not set: see web/e2e/sso.env`);
+  return value;
+}
 
 /**
  * A small OpenID Connect provider for the browser tests, standing in for authentik. It runs in the
  * test's own process on a loopback address, which is the one place the server takes plain HTTP
- * from a provider. The server under test has to be started with the values below:
- * `ZETTEL_OIDC_ISSUER=http://localhost:9400`, `ZETTEL_OIDC_CLIENT_ID=zettel`,
- * `ZETTEL_OIDC_CLIENT_SECRET=e2e-only` and `ZETTEL_OIDC_NAME=authentik`.
+ * from a provider. Who it is comes from the settings the server under test was started with
+ * (`web/e2e/sso.env`), so the two cannot disagree.
  */
-export const ISSUER = "http://localhost:9400";
-const PORT = 9400;
-const CLIENT_ID = "zettel";
-const CLIENT_SECRET = "e2e-only";
+export const ISSUER = setting("ZETTEL_OIDC_ISSUER");
+/** What the server calls the provider on its buttons. */
+export const NAME = setting("ZETTEL_OIDC_NAME");
+const CLIENT_ID = setting("ZETTEL_OIDC_CLIENT_ID");
+const CLIENT_SECRET = setting("ZETTEL_OIDC_CLIENT_SECRET");
 const CALLBACK = `${ORIGIN}/api/auth/sso/oidc/callback`;
 const BACK_CHANNEL = `${ORIGIN}/api/auth/sso/oidc/logout`;
 const LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
@@ -221,7 +230,7 @@ export async function startProvider(): Promise<Provider> {
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(PORT, "127.0.0.1", resolve);
+    server.listen(Number(new URL(ISSUER).port), "127.0.0.1", resolve);
   });
 
   return {
@@ -248,4 +257,35 @@ export async function startProvider(): Promise<Provider> {
         server.close(() => resolve());
       }),
   };
+}
+
+/** The address of the provider's sign-in page, where a browser on its way there is. */
+export const atProvider = new RegExp(`^${ISSUER}/authorize`);
+
+/** Answers the provider's sign-in page as one of the people it knows. */
+export async function signInAtProvider(page: Page, who: Who): Promise<void> {
+  await expect(page).toHaveURL(atProvider);
+  await page.getByRole("button", { name: known[who].name, exact: true }).click();
+}
+
+/**
+ * Starts to connect the account of this page to the provider, and arrives at the provider's
+ * sign-in page. It asks the server for the trip, as "Connect" among the sign-in methods of the
+ * account does, and goes where the server says.
+ */
+export async function beginConnection(page: Page): Promise<void> {
+  const trip = await call(page, "POST /api/auth/sso/{provider}/start", {
+    path: { provider: "oidc" },
+    body: { purpose: "link" },
+  });
+  expect(trip.status, JSON.stringify(trip.body)).toBe(200);
+  await page.goto(read(trip.body, "url"));
+}
+
+/** How the account of this page is connected to the provider, as the server lists it. */
+export async function connectionOf(page: Page): Promise<unknown> {
+  const { status, body } = await call(page, "GET /api/me/sign-in");
+  expect(status, JSON.stringify(body)).toBe(200);
+  const providers = at(body, "providers");
+  return at(Array.isArray(providers) ? providers[0] : undefined, "link");
 }

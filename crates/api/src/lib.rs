@@ -78,8 +78,8 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, ResetPassword, SessionDevice,
-    SessionInfo, SessionState, UpdateProfile,
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
+    ResetPassword, SessionDevice, SessionInfo, SessionState, UpdateProfile,
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
@@ -119,7 +119,9 @@ pub use text::{
     TokenName, WorkspaceName, WorkspaceSlug,
 };
 pub use time::Timestamp;
-pub use token::{ApiToken, CreatedApiToken, NewApiToken, TokenLifetime, TokenScope};
+pub use token::{
+    ApiToken, CreatedApiToken, McpWrites, NewApiToken, TokenLifetime, TokenReach, TokenScope,
+};
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};

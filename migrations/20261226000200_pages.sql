@@ -61,8 +61,10 @@ CREATE TABLE pages (
     CONSTRAINT pages_trash_root_fkey FOREIGN KEY (workspace_id, trash_root_id)
         REFERENCES pages DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX pages_parent ON pages (parent_id);
-CREATE INDEX pages_access_list ON pages (access_list_id);
+-- With workspace_id at the end: before the first ANALYZE the planner else combines them with the primary key, and
+-- reads the whole workspace for each page. Giving 100,000 pages another list took 21 s that way.
+CREATE INDEX pages_parent ON pages (parent_id, workspace_id);
+CREATE INDEX pages_access_list ON pages (access_list_id, workspace_id);
 CREATE INDEX pages_trash_root ON pages (trash_root_id) WHERE trash_root_id IS NOT NULL;
 CREATE INDEX pages_trashed_by ON pages (trashed_by) WHERE trashed_by IS NOT NULL;
 CREATE INDEX pages_created_by ON pages (created_by);
@@ -109,6 +111,76 @@ CREATE INDEX access_lists_last_owner ON access_lists (last_owner_id) WHERE last_
 
 ALTER TABLE pages ADD CONSTRAINT pages_access_list_fkey FOREIGN KEY (workspace_id, space_id, access_list_id)
     REFERENCES access_lists (workspace_id, space_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Who can read a page depends on `pages.access_list_id` alone, so one that is wrong shows a page to others. The
+-- rule: a page has its own list, or else the one of the page above, or at the top of a space the space's
+-- default list; and an own list that extends one extends that same one above. This view has the pages that
+-- break it, and nothing that breaks it can be committed.
+CREATE VIEW pages_with_wrong_list AS
+SELECT p.workspace_id, p.id, p.space_id, p.parent_id
+  FROM pages p
+  LEFT JOIN access_lists own ON own.workspace_id = p.workspace_id AND own.page_id = p.id
+  LEFT JOIN pages up ON up.workspace_id = p.workspace_id AND up.id = p.parent_id
+  LEFT JOIN access_lists top
+    ON top.workspace_id = p.workspace_id AND top.space_id = p.space_id AND top.page_id IS NULL AND p.parent_id IS NULL
+ WHERE p.access_list_id IS DISTINCT FROM coalesce(own.id, up.access_list_id, top.id)
+    OR (own.inherits_from IS NOT NULL AND own.inherits_from IS DISTINCT FROM coalesce(up.access_list_id, top.id));
+
+CREATE FUNCTION refuse_wrong_list(page UUID) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE check_violation USING MESSAGE = format('page %s does not have the nearest access list', page),
+        TABLE = 'pages', CONSTRAINT = 'pages_nearest_list';
+END $$;
+
+-- Both look at what is stored at the commit, and not at the row as it was when the trigger was queued.
+CREATE FUNCTION pages_nearest_list() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    wrong UUID;
+BEGIN
+    SELECT w.id INTO wrong FROM pages_with_wrong_list w WHERE w.workspace_id = NEW.workspace_id AND w.id = NEW.id;
+    -- A page that is new has only new ones below it, which are looked at themselves.
+    IF wrong IS NULL AND TG_OP = 'UPDATE' AND NEW.access_list_id <> OLD.access_list_id THEN
+        SELECT w.id INTO wrong FROM pages_with_wrong_list w
+         WHERE w.workspace_id = NEW.workspace_id AND w.parent_id = NEW.id LIMIT 1;
+    END IF;
+    IF wrong IS NOT NULL THEN
+        PERFORM refuse_wrong_list(wrong);
+    END IF;
+    RETURN NULL;
+END $$;
+
+CREATE FUNCTION access_lists_nearest_list() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    list access_lists;
+    wrong UUID;
+BEGIN
+    -- OLD and NEW are NULL where there is no such row.
+    FOREACH list IN ARRAY ARRAY[OLD, NEW] LOOP
+        CONTINUE WHEN list.id IS NULL;
+        IF list.page_id IS NOT NULL THEN
+            SELECT w.id INTO wrong FROM pages_with_wrong_list w
+             WHERE w.workspace_id = list.workspace_id AND w.id = list.page_id;
+        ELSE
+            SELECT w.id INTO wrong FROM pages_with_wrong_list w
+             WHERE w.workspace_id = list.workspace_id AND w.space_id = list.space_id AND w.parent_id IS NULL LIMIT 1;
+        END IF;
+        IF wrong IS NOT NULL THEN
+            PERFORM refuse_wrong_list(wrong);
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END $$;
+
+-- Measured at a commit: 2.3 s for 100,000 pages that get another list, 3.7 s before the first ANALYZE, and 3.4 s for
+-- 100,000 new pages with their foreign keys. The server waits 10 s for a commit (COMMIT_LIMIT in write.rs).
+CREATE CONSTRAINT TRIGGER pages_nearest_list_new AFTER INSERT ON pages
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pages_nearest_list();
+CREATE CONSTRAINT TRIGGER pages_nearest_list_changed AFTER UPDATE OF parent_id, space_id, access_list_id ON pages
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+    WHEN ((OLD.parent_id, OLD.space_id, OLD.access_list_id) IS DISTINCT FROM (NEW.parent_id, NEW.space_id, NEW.access_list_id))
+    EXECUTE FUNCTION pages_nearest_list();
+CREATE CONSTRAINT TRIGGER access_lists_nearest_list AFTER INSERT OR DELETE OR UPDATE OF id, space_id, page_id, inherits_from
+    ON access_lists DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION access_lists_nearest_list();
 
 -- user_id and group_id both NULL: everyone in the workspace except guests.
 CREATE TABLE access_grants (
@@ -163,6 +235,17 @@ ALTER TABLE invites
     ADD CONSTRAINT invites_page_role_check CHECK (page_id IS NULL OR role = 'guest'),
     ADD CONSTRAINT invites_page_fkey FOREIGN KEY (workspace_id, page_id) REFERENCES pages ON DELETE CASCADE;
 CREATE INDEX invites_page ON invites (page_id) WHERE page_id IS NOT NULL;
+
+-- A token for one space sees and changes nothing outside it. It goes with the space: losing the
+-- reference instead would make it one for the whole workspace.
+ALTER TABLE api_tokens
+    ADD COLUMN space_id UUID, -- NULL: the whole workspace
+    -- Whoever made it agreed that an AI client writes wherever they may. Without it: reading only, over MCP.
+    ADD COLUMN mcp_writes_everywhere BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD CONSTRAINT api_tokens_space_scope_check CHECK (space_id IS NULL OR scope IN ('read', 'write')),
+    ADD CONSTRAINT api_tokens_mcp_check CHECK (NOT mcp_writes_everywhere OR (space_id IS NULL AND scope <> 'read')),
+    ADD CONSTRAINT api_tokens_space_fkey FOREIGN KEY (workspace_id, space_id) REFERENCES spaces ON DELETE CASCADE;
+CREATE INDEX api_tokens_space ON api_tokens (space_id) WHERE space_id IS NOT NULL;
 
 -- Workspaces and members that exist already get what the server gives new ones: a "General" team
 -- space, and a private space per member who is not a guest. Nothing to do on a fresh install.
