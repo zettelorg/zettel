@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 use super::{Asked, Field, Kind, Need, SchemaRef, Schemas};
 use crate::testing::{document, reference};
+use crate::{Body, Catalog};
 
 fn schemas(types: &Value) -> Schemas {
     let (schemas, problems) = Schemas::read(document(&[], types).components.as_ref());
@@ -322,4 +323,22 @@ fn writing_out_a_type_that_contains_itself_ends() {
     let itself = schemas.written_out(&at(&schemas, "Block"));
     assert_eq!(itself.schema, block);
     assert_eq!(itself.defs, written.defs);
+}
+
+/// Consent to a change of access is a tool of its own, but it is made from the same type as this.
+#[test]
+fn moving_a_page_can_be_asked_for_and_accepted() {
+    let file = include_str!("../../../api/openapi.json");
+    let catalog = Catalog::read(&serde_json::from_str(file).unwrap()).unwrap();
+    let Body::Json(body) = &catalog.find("move_page").unwrap().body else {
+        panic!("a body");
+    };
+    let fields = catalog.schemas().fields(body).unwrap();
+    let consent = fields.iter().find(|it| it.name == "access_change");
+    assert_eq!(consent.unwrap().kind, words(&["ask", "accept"]));
+    let written = catalog.schemas().written_out(body);
+    assert_eq!(
+        written.schema["properties"]["access_change"]["enum"],
+        json!(["ask", "accept"])
+    );
 }
