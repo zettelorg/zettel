@@ -16,6 +16,7 @@ import { signedOutHere } from "@/lib/signed-out";
 
 import { diskOwner } from "./erase";
 import { landing } from "./landing";
+import { restoreCache } from "./persist";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
@@ -133,6 +134,8 @@ const root = createRootRoute({
     // even when the server does not answer.
     takeLinkFragment(location);
     askEarly(location.pathname);
+    // Who is signed in may be on this browser's disk, with the pages they were looking at.
+    await restoreCache();
     // From the cache, or from the server once it was invalidated.
     return { session: await queryClient.query(sessionQuery) };
   },
