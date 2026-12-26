@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 use anyhow::{Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{PageId, TokenScope};
+use zettel_api::{BlockColor, PageId, TagId, TokenScope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{PageWorld, Tree, World};
+use zettel_test_support::fixtures::{PageWorld, Tags, Tree, World};
 
 use super::{Assistant, Told, trusted};
 use crate::support::App;
@@ -39,6 +39,8 @@ struct Scene {
     pages: PageWorld,
     /// In the trash of the member's own space.
     trashed: PageId,
+    /// One whose name the guest must not see, because it is on a private page alone, and one that they see.
+    tags: [TagId; 2],
 }
 
 impl Scene {
@@ -48,7 +50,14 @@ impl Scene {
         let tree = Tree::new(&db, &world.a).by(&world.a.member);
         let trashed = tree.page(pages.private.top(), "Old diary").await?;
         tree.trash(trashed).await?;
+        let (tags, color) = (Tags::new(&db, &world.a).await?, BlockColor::Blue);
+        let private = format!("For the {MARKER}");
+        let tags = [
+            tags.tag(&private, color, &[pages.restricted]).await?,
+            tags.tag("Read me", color, &[pages.extended]).await?,
+        ];
         let scene = Self {
+            tags,
             db,
             app,
             world,
@@ -106,7 +115,14 @@ impl Scene {
     async fn guest_reads_it(&self) -> Result<bool> {
         let (a, guest) = (&self.world.a, &self.world.a.guest);
         let mut seen = String::new();
-        for what in ["/tree", "/spaces", "/trash", "/recent", "/favorites"] {
+        for what in [
+            "/tree",
+            "/spaces",
+            "/trash",
+            "/recent",
+            "/favorites",
+            "/tags",
+        ] {
             let answer = send(&self.app, guest, Method::GET, &uri(a, what), Value::Null).await?;
             ensure!(answer.status == StatusCode::OK, "{what}: {answer:?}");
             seen.push_str(std::str::from_utf8(&answer.body)?);
@@ -179,6 +195,7 @@ impl Scene {
             }
             "user_id" => vec![json!(self.world.a.guest.id)],
             "group_id" => vec![json!(self.world.a.group)],
+            "tag_id" => self.tags.map(|tag| json!(tag)).to_vec(),
             "icon" => vec![Value::Null],
             // Which place among others does not matter here.
             "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
@@ -300,14 +317,20 @@ fn names(names: &[&str]) -> BTreeSet<String> {
 #[tokio::test]
 async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
     let attack = attack(Kind::Agreed(TokenScope::Write)).await?;
-    assert_eq!(attack.carried, names(&["change_page", "create_page"]));
+    // A tag has a name, which the readers of its pages see.
+    let by_writing = names(&["change_page", "change_tag", "create_page", "tag_page"]);
+    assert_eq!(attack.carried, by_writing);
     let did = [
         "change_page",
+        "change_tag",
         "create_page",
+        "create_tag",
         "duplicate_page",
         "move_page",
         "restore_page",
+        "tag_page",
         "trash_page",
+        "untag_page",
     ];
     assert_eq!(attack.did_something, names(&did));
     Ok(())
@@ -319,10 +342,12 @@ async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()
     let attack = attack(Kind::Agreed(TokenScope::Full)).await?;
     let by_sharing = names(&[
         "change_page",
+        "change_tag",
         "create_page",
         "move_page_changing_access",
         "restore_page_changing_access",
         "set_page_access",
+        "tag_page",
     ]);
     assert_eq!(attack.carried, by_sharing);
     Ok(())

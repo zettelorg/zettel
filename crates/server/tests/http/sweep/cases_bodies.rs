@@ -17,7 +17,7 @@ pub(super) const NOT_BUILT: &[&str] = &[
     "GET /api/workspaces/{workspace_id}/pages/{page_id}/backlinks",
 ];
 
-fn on_page(world: &World, page: zettel_api::PageId) -> Vec<(&'static str, String)> {
+pub(super) fn on_page(world: &World, page: zettel_api::PageId) -> Vec<(&'static str, String)> {
     vec![
         ("workspace_id", world.a.id.0.to_string()),
         ("page_id", page.0.to_string()),

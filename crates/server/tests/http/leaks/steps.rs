@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::people::Caller;
-use super::truth::{EDIT, FULL, Page, Space, Truth};
+use super::truth::{EDIT, FULL, Page, Space, Tag, Truth};
 
 /// Numbers that look like chance, and are the same again for the same seed (xorshift).
 #[derive(Debug)]
@@ -119,6 +119,68 @@ impl Steps {
             return self.chance.of(&truth.spaces);
         }
         self.chance.of(&here).copied()
+    }
+
+    /// Mostly one that `caller` knows of.
+    fn tag<'a>(&mut self, truth: &'a Truth, caller: &Caller) -> Option<&'a Tag> {
+        let known = |tag: &&Tag| !truth.hides(self.workspace, caller, tag.id);
+        let known: Vec<_> = truth.tags.iter().filter(known).collect();
+        if self.chance.one_in(3) || known.is_empty() {
+            return self.chance.of(&truth.tags);
+        }
+        self.chance.of(&known).copied()
+    }
+
+    /// Tags, and the pages that they are on.
+    pub(super) fn on_tags<'a>(
+        &mut self,
+        truth: &Truth,
+        callers: &'a [Caller],
+    ) -> Option<(&'a Caller, Step)> {
+        let what = self.chance.below(12);
+        if what < 6 {
+            let page = self.page(truth, |page| page.trash_root.is_none())?;
+            let caller = self.caller(callers, |it| truth.on_page(it, page) >= EDIT);
+            let rest = format!("/pages/{}/tags/{}", page.id, self.tag(truth, caller)?.id);
+            let (what, method) = match what {
+                0..=3 => ("tag", Method::PUT),
+                _ => ("untag", Method::DELETE),
+            };
+            let step = self.step(what, method, &rest, Value::Null, Gain::Nobody);
+            return Some((caller, step));
+        }
+        let workspace = self.workspace;
+        let has_role = |caller: &Caller, roles: &[&str]| {
+            let role = truth.role(workspace, caller.user);
+            role.is_some_and(|role| roles.contains(&role)) && caller.token().is_none()
+        };
+        let roles: &[&str] = match what {
+            10 | 11 => &["admin", "owner"],
+            _ => &["member", "admin", "owner"],
+        };
+        let caller = self.caller(callers, |it| has_role(it, roles));
+        let color = self.chance.word(&["blue", "green", "rose"]);
+        if what < 8 {
+            let body = json!({ "name": self.name("TAG"), "color": color });
+            let step = self.step("new tag", Method::POST, "/tags", body, Gain::Nobody);
+            return Some((caller, step));
+        }
+        let at = format!("/tags/{}", self.tag(truth, caller)?.id);
+        let step = match what {
+            8 => {
+                let body = json!({ "edit": "rename", "name": self.name("TAG") });
+                self.step("rename a tag", Method::PATCH, &at, body, Gain::Nobody)
+            }
+            9 => {
+                let body = json!({ "edit": "set_color", "color": color });
+                self.step("colour a tag", Method::PATCH, &at, body, Gain::Nobody)
+            }
+            _ => {
+                let (delete, nothing) = (Method::DELETE, Value::Null);
+                self.step("delete a tag", delete, &at, nothing, Gain::Nobody)
+            }
+        };
+        Some((caller, step))
     }
 
     fn place(&mut self, truth: &Truth) -> Option<Value> {

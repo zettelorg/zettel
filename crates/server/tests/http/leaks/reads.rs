@@ -1,12 +1,15 @@
-//! Every GET of the document, with every id there is, by everybody.
+//! Every route of the document that only reads, with every id there is, by everybody.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use serde_json::Value;
+use axum::http;
+use futures_util::StreamExt as _;
+use futures_util::stream;
+use serde_json::{Value, json};
 use uuid::Uuid;
 use zettel_api::ImportItemFilter;
-use zettel_ops::{Answer as Documented, Method, Operation, Place};
+use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
@@ -24,6 +27,16 @@ pub(super) struct Tally {
     pub(super) refusals: usize,
     /// The marks in what each route answered, counted.
     pub(super) shown: BTreeMap<String, usize>,
+    /// Those that are not written yet.
+    pub(super) stubs: BTreeSet<String>,
+}
+
+/// One request that changes nothing.
+struct Question {
+    /// What decides who may know of what is asked about, if it is about one thing.
+    about: Option<Uuid>,
+    uri: String,
+    body: Value,
 }
 
 /// Every id in a text, whatever is around it.
@@ -70,22 +83,32 @@ struct Reading<'a> {
     caller: &'a Caller,
     known: Known,
     workspace: Uuid,
-    tally: &'a mut Tally,
+    tally: Tally,
 }
 
 impl Reading<'_> {
-    async fn ask(&mut self, operation: &Operation, uri: &str) -> Result<Answer> {
+    async fn ask(&mut self, operation: &Operation, question: &Question) -> Result<Answer> {
+        let Question { uri, body, .. } = question;
         if self.asked == ONE_SERVER {
             (self.app, self.asked) = (App::new(self.db), 0);
         }
         self.asked += 1;
-        let answer = self.caller.get(&self.app, uri).await?;
+        let method: http::Method = operation.method.to_string().parse()?;
+        let answer = self.caller.send(&self.app, method, uri, body).await?;
         let refused = answer.status.is_client_error();
         let is_fine = answer.is_stub || !answer.status.is_server_error();
         ensure!(is_fine, "{answer:?}");
         // What a refusal says is the same for everybody.
-        let nothing = Known::default();
-        names_only(if refused { &nothing } else { &self.known }, &answer)?;
+        let known = if refused {
+            Known::default()
+        } else {
+            // A search repeats the words that it was asked for.
+            self.known.clone().and(Known {
+                marks: marks(&body.to_string()),
+                ..Known::default()
+            })
+        };
+        names_only(&known, &answer)?;
         let text = std::str::from_utf8(&answer.body)?;
         ensure!(!has_secret(text), "it has a secret: {text}");
         self.tally.answers += 1;
@@ -184,34 +207,115 @@ impl Reading<'_> {
         Ok(queries)
     }
 
+    /// Everything that can be in the body, each with the id that it is about. The last of these names nothing
+    /// that is there.
+    fn bodies(&self, operation: &Operation) -> Result<Vec<(Option<Uuid>, Value)>> {
+        let schema = match &operation.body {
+            Body::None => return Ok(vec![(None, Value::Null)]),
+            Body::Json(schema) => schema.name(),
+            Body::Bytes => bail!("a file is no question"),
+        };
+        Ok(match schema {
+            "SearchRequest" => self.searches(),
+            // Somebody who has no link.
+            "InviteTokenInput" => vec![(None, json!({ "token": "0".repeat(64) }))],
+            other => bail!("teach this test what is asked with a {other}"),
+        })
+    }
+
+    /// For everything there is, by its name and by its id.
+    fn searches(&self) -> Vec<(Option<Uuid>, Value)> {
+        let search = |text: &str, filters: Value| {
+            json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best",
+                    "after": null })
+        };
+        let truth = self.truth;
+        let words = ["", "SECRET", "secret", "SECRE", "SECRTE"].into_iter();
+        let titles = truth.pages.iter().map(|page| page.title.as_str());
+        let mut searches: Vec<_> = words
+            .chain(titles)
+            .map(|text| (None, search(text, json!([]))))
+            .collect();
+        let people = truth.accounts.iter();
+        searches.extend(people.map(|user| {
+            let filter = json!([{ "filter": "created_by", "user_id": user }]);
+            (None, search("", filter))
+        }));
+        let mut about = |id: Uuid, kind: &str, field: &str| {
+            let filter = json!([{ "filter": kind, field: id }]);
+            searches.push((Some(id), search("", filter)));
+        };
+        for page in &truth.pages {
+            about(page.id, "below", "page_id");
+        }
+        for space in &truth.spaces {
+            about(space.id, "space", "space_id");
+        }
+        for tag in &truth.tags {
+            about(tag.id, "tag", "tag_id");
+        }
+        about(Uuid::now_v7(), "below", "page_id");
+        searches
+    }
+
+    /// The first one is about an id that nothing has, if there are any about one.
+    fn questions(&self, operation: &Operation) -> Result<Vec<Question>> {
+        let (queries, bodies) = (self.queries(operation)?, self.bodies(operation)?);
+        let mut questions = Vec::new();
+        for (id, address) in self.addresses(operation)?.into_iter().rev() {
+            for query in &queries {
+                questions.extend(bodies.iter().rev().map(|(named, body)| Question {
+                    about: id.or(*named),
+                    uri: format!("{address}{query}"),
+                    body: body.clone(),
+                }));
+            }
+        }
+        Ok(questions)
+    }
+
     async fn read(&mut self, operation: &Operation) -> Result<()> {
         let mut nothing_there = None;
-        for (id, address) in self.addresses(operation)?.into_iter().rev() {
-            for query in self.queries(operation)? {
-                let uri = format!("{address}{query}");
-                let answer = self.ask(operation, &uri).await;
-                let answer = answer.with_context(|| format!("{} read {uri}", self.caller.name))?;
-                if answer.is_stub {
-                    // It is not written yet, and says the same to everybody who gets that far.
-                    return Ok(());
-                }
-                let Some(id) = id else {
-                    continue;
-                };
-                // The first one is an id that nothing has.
-                let nothing = nothing_there.get_or_insert_with(|| answer.clone());
-                if self.truth.hides(self.workspace, self.caller, id) {
-                    ensure!(
-                        (answer.status, &answer.body) == (nothing.status, &nothing.body),
-                        "{} can tell {uri} from nothing: {answer:?}",
-                        self.caller.name
-                    );
-                }
+        for question in self.questions(operation)? {
+            let Question { about, uri, body } = &question;
+            let answer = self.ask(operation, &question).await;
+            let answer =
+                answer.with_context(|| format!("{} read {uri} {body}", self.caller.name))?;
+            if answer.is_stub {
+                // It is not written yet, and says the same to everybody who gets that far.
+                let path = operation.path.as_str().to_owned();
+                self.tally.stubs.insert(path);
+                return Ok(());
+            }
+            let Some(id) = *about else {
+                continue;
+            };
+            let nothing = nothing_there.get_or_insert_with(|| answer.clone());
+            if self.truth.hides(self.workspace, self.caller, id) {
+                ensure!(
+                    (answer.status, &answer.body) == (nothing.status, &nothing.body),
+                    "{} can tell {uri} {body} from nothing: {answer:?}",
+                    self.caller.name
+                );
             }
         }
         Ok(())
     }
 }
+
+impl Tally {
+    fn add(&mut self, more: Self) {
+        self.answers += more.answers;
+        self.refusals += more.refusals;
+        for (route, count) in more.shown {
+            *self.shown.entry(route).or_default() += count;
+        }
+        self.stubs.extend(more.stubs);
+    }
+}
+
+/// How many callers read at the same time. The test waits for Postgres most of the time.
+const AT_ONCE: usize = 4;
 
 /// Reads every route as everybody and fails with everything that is wrong. `workspace` is in every path.
 pub(super) async fn everything(
@@ -220,29 +324,14 @@ pub(super) async fn everything(
     truth: &Truth,
     tally: &mut Tally,
 ) -> Result<()> {
+    let callers = stage.callers.iter();
+    let readings = callers.map(|caller| read_as(stage, workspace, truth, caller));
+    let mut readings = stream::iter(readings).buffered(AT_ONCE);
     let mut problems = Vec::new();
-    for caller in &stage.callers {
-        let mut reading = Reading {
-            db: &stage.db,
-            app: App::new(&stage.db),
-            asked: 0,
-            truth,
-            caller,
-            known: truth.known(caller),
-            workspace,
-            tally,
-        };
-        for operation in described::catalog()?.operations() {
-            // A socket has no answer to read here, and what it sends has a test of its own.
-            let is_read = operation.method == Method::Get
-                && !matches!(operation.answer, Documented::Socket | Documented::Redirect);
-            if is_read && let Err(problem) = reading.read(operation).await {
-                problems.push(format!("{}: {problem:#}", operation.path));
-            }
-        }
-        if let Err(problem) = complete(stage, workspace, truth, caller).await {
-            problems.push(format!("{}: {problem:#}", caller.name));
-        }
+    while let Some(reading) = readings.next().await {
+        let (counted, found) = reading?;
+        tally.add(counted);
+        problems.extend(found);
     }
     ensure!(
         problems.is_empty(),
@@ -251,6 +340,38 @@ pub(super) async fn everything(
         problems.join("\n")
     );
     Ok(())
+}
+
+/// What one caller reads, and what is wrong with it.
+async fn read_as(
+    stage: &Stage,
+    workspace: Uuid,
+    truth: &Truth,
+    caller: &Caller,
+) -> Result<(Tally, Vec<String>)> {
+    let mut problems = Vec::new();
+    let mut reading = Reading {
+        db: &stage.db,
+        app: App::new(&stage.db),
+        asked: 0,
+        truth,
+        caller,
+        known: truth.known(caller),
+        workspace,
+        tally: Tally::default(),
+    };
+    for operation in described::catalog()?.operations() {
+        // A socket has no answer to read here, and what it sends has a test of its own.
+        let is_read = operation.effect == Effect::Read
+            && !matches!(operation.answer, Documented::Socket | Documented::Redirect);
+        if is_read && let Err(problem) = reading.read(operation).await {
+            problems.push(format!("{}: {problem:#}", operation.path));
+        }
+    }
+    if let Err(problem) = complete(stage, workspace, truth, caller).await {
+        problems.push(format!("{}: {problem:#}", caller.name));
+    }
+    Ok((reading.tally, problems))
 }
 
 /// The id and the level of everything in a list.
@@ -321,21 +442,51 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
         .collect();
     let spaces = levels(&list("/spaces").await?)?;
     ensure!(spaces == mine, "the spaces are {spaces:?} and not {mine:?}");
+
+    // Whoever knows of a tag finds all pages with it that they can read.
+    let known: Vec<_> = (truth.tags.iter())
+        .filter(|tag| tag.workspace == workspace && truth.knows_tag(caller, tag))
+        .collect();
+    let tags = ids_in(&list("/tags").await?.to_string());
+    let expected: BTreeSet<_> = known.iter().map(|tag| tag.id).collect();
+    ensure!(
+        tags == expected,
+        "the tags are {tags:?} and not {expected:?}"
+    );
+    for tag in known {
+        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["pages"])?;
+        let has_it = |(page, _): &(&Uuid, &String)| tag.pages.contains(page);
+        let expected = live.iter().filter(has_it);
+        let expected: BTreeMap<_, _> = expected.map(|(id, level)| (*id, level.clone())).collect();
+        ensure!(
+            found == expected,
+            "{found:?} have the tag, and not {expected:?}"
+        );
+    }
     Ok(())
 }
 
-/// Every route that is about pages and spaces, to compare with what a [`Tally`] saw.
-pub(super) fn routes_with_titles() -> Vec<String> {
+/// Every route that shows names of pages, spaces and what is on them, but for those that are not written yet, to
+/// compare with what a [`Tally`] saw.
+pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/audit",
         "/pages",
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
+        "/pages/{page_id}/backlinks",
+        "/pages/{page_id}/files",
+        "/search",
         "/spaces",
         "/spaces/{space_id}/audience",
+        "/tags",
+        "/tags/{tag_id}/pages",
         "/trash",
         "/tree",
     ];
-    rest.map(|rest| format!("{WORKSPACE}{rest}")).into()
+    let routes = rest.into_iter().map(|rest| format!("{WORKSPACE}{rest}"));
+    routes
+        .filter(|route| !tally.stubs.contains(route))
+        .collect()
 }
