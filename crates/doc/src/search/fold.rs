@@ -11,11 +11,7 @@ pub(super) const ZERO_WIDTH_SPACE: char = '\u{200B}';
 /// empty if nothing of the input survives. Folding twice changes nothing.
 pub(super) fn fold(raw: &str) -> String {
     if raw.is_ascii() {
-        return raw
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_lowercase())
-            .collect();
+        return raw.chars().filter_map(fold_basic_letter).collect();
     }
     if let Some(folded) = raw.chars().map(fold_basic_letter).collect() {
         return folded;
@@ -48,6 +44,12 @@ fn fold_basic_letter(c: char) -> Option<char> {
 /// characters such as the soft hyphen and the zero-width joiners.
 pub(super) fn extends_word(c: char) -> bool {
     is_invisible(c) || is_combining_mark(c)
+}
+
+/// The character `text` consists of, if it is a single one.
+pub(super) fn only_char(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
 }
 
 pub(super) fn is_apostrophe(c: char) -> bool {

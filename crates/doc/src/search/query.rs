@@ -1,7 +1,7 @@
 //! Parsing what a user typed into a query.
 
 use super::clause::{Boundary, Clause, Clauses, Polarity, Spelling};
-use super::fold::is_apostrophe;
+use super::fold::{is_apostrophe, only_char};
 use super::lexeme::Lexeme;
 use super::stem::stem;
 use super::token::{Joined, Token, TokenKind, groups};
@@ -309,8 +309,7 @@ impl Step {
         let Some(Operand::Whole(Lexeme::Exact(text))) = self.operands.first() else {
             return None;
         };
-        let mut characters = text.chars();
-        characters.next().filter(|_| characters.next().is_none())
+        only_char(text)
     }
 
     /// Turns the typed word, which is the first operand, into a prefix, also of parts of names if

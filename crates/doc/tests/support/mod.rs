@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use zettel_doc::search::{
-    Block, BlockKind, Candidate, Confirmation, LastWord, ParsedQuery, SearchIn, SearchQuery,
-    SnippetWidth, parse_query,
+    Block, BlockKind, Candidate, Confirmation, LastWord, LimitedPages, ParsedQuery, SearchIn,
+    SearchQuery, SnippetWidth, parse_query,
 };
 
 /// A `tsvector`: lexemes with their positions.
@@ -220,15 +220,17 @@ pub(crate) fn strictly(query: &SearchQuery, page: &Vector) -> bool {
 
 /// Whether the page is a candidate, or found by a query that needs none.
 pub(crate) fn relaxedly(query: &SearchQuery, page: &Vector) -> bool {
-    match query.candidates() {
-        Some(search) => Query::parse(search.tsquery().as_str()).matches(page),
-        None => strictly(query, page),
+    match query.limited_pages() {
+        LimitedPages::Check(search) => Query::parse(search.tsquery().as_str()).matches(page),
+        LimitedPages::Strict => strictly(query, page),
     }
 }
 
 /// Whether reading a page titled "A title" confirms it. `None` if the query needs no confirming.
 pub(crate) fn confirms(query: &SearchQuery, text: &str) -> Option<bool> {
-    let mut search = query.candidates()?;
+    let LimitedPages::Check(mut search) = query.limited_pages() else {
+        return None;
+    };
     let width = SnippetWidth::default();
     match search.confirm(Candidate::new(()), "A title", &[block(text)], width) {
         Confirmation::Confirmed(_) => Some(true),

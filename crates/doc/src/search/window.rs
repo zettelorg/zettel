@@ -172,14 +172,7 @@ fn snap_start(text: &str, start: usize, limit: usize) -> usize {
     if let Some(space) = text[start..limit].find(char::is_whitespace) {
         return start + space;
     }
-    let mut cursor = GraphemeCursor::new(start, text.len(), true);
-    match cursor.is_boundary(text, 0) {
-        Ok(true) | Err(_) => start,
-        Ok(false) => match cursor.next_boundary(text, 0) {
-            Ok(Some(boundary)) => boundary.min(limit),
-            Ok(None) | Err(_) => limit,
-        },
-    }
+    character_at(text, start).end.min(limit)
 }
 
 /// Moves a cut after the matches back to a word boundary, at most to `limit`.
@@ -191,14 +184,19 @@ fn snap_end(text: &str, end: usize, limit: usize) -> usize {
     if let Some(space) = text[limit..end].rfind(char::is_whitespace) {
         return limit + space;
     }
-    let mut cursor = GraphemeCursor::new(end, text.len(), true);
-    match cursor.is_boundary(text, 0) {
-        Ok(true) | Err(_) => end,
-        Ok(false) => match cursor.prev_boundary(text, 0) {
-            Ok(Some(boundary)) => boundary.max(limit),
-            Ok(None) | Err(_) => limit,
-        },
+    character_at(text, end).start.max(limit)
+}
+
+/// The user-visible character that `at` lies inside of, or nothing if `at` is between two.
+fn character_at(text: &str, at: usize) -> Range<usize> {
+    let mut before = GraphemeCursor::new(at, text.len(), true);
+    if before.is_boundary(text, 0) != Ok(false) {
+        return at..at;
     }
+    let mut after = before.clone();
+    let start = before.prev_boundary(text, 0).ok().flatten();
+    let end = after.next_boundary(text, 0).ok().flatten();
+    start.unwrap_or(0)..end.unwrap_or(text.len())
 }
 
 /// Leaves out white space at both ends.

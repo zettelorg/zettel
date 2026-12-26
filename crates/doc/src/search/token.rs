@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::fold::fold;
+use super::fold::{fold, only_char};
 use super::runs::{Class, Run, Runs};
 
 /// Longest folded word or character that is kept, in bytes. Anything longer (encoded data, a
@@ -108,7 +108,7 @@ impl<'a> Compound<'a> {
         let (Some(last), Class::Spaced) = (self.words.last(), next.class) else {
             return false;
         };
-        let Some(separator) = only_char(&self.text[last.resume..next.range.start]) else {
+        let Some(separator) = self.separator_before(next) else {
             return false;
         };
         let is_uniform = self.last_separator.is_none_or(|c| c == separator);
@@ -125,10 +125,14 @@ impl<'a> Compound<'a> {
     }
 
     fn push(&mut self, next: Run) {
-        if let Some(last) = self.words.last() {
-            self.last_separator = only_char(&self.text[last.resume..next.range.start]);
-        }
+        self.last_separator = self.separator_before(&next);
         self.words.push(next);
+    }
+
+    /// The character between the compound so far and `next`, if it is a single one.
+    fn separator_before(&self, next: &Run) -> Option<char> {
+        let last = self.words.last()?;
+        only_char(&self.text[last.resume..next.range.start])
     }
 
     fn finish(self) -> Group {
@@ -162,11 +166,6 @@ fn join(tokens: &[Token]) -> Option<Joined> {
         text: cap(text),
         range: first.range.start..last.range.end,
     })
-}
-
-fn only_char(text: &str) -> Option<char> {
-    let mut chars = text.chars();
-    chars.next().filter(|_| chars.next().is_none())
 }
 
 /// A piece of a date, time, or hardware or IPv6 address.
