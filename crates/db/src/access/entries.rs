@@ -5,9 +5,10 @@ use std::cmp::Reverse;
 use uuid::Uuid;
 use zettel_api::{
     AccessEntry, AccessLevel, AccessListId, AccessSource, AccessStanding, DirectGrant, Grantee,
-    GroupId, PageId, PageSharing, SpaceId, SpaceSharing, UserId,
+    PageId, PageSharing, SpaceId, SpaceSharing,
 };
 
+use super::grants::grantee;
 use super::standing::{Given, Subject};
 use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
@@ -82,15 +83,7 @@ fn highest(is_guest: bool) -> AccessLevel {
 
 impl GrantRow {
     fn grantee(&self) -> Grantee {
-        match (self.user_id, self.group_id) {
-            (Some(user), _) => Grantee::User {
-                user_id: UserId(user),
-            },
-            (None, Some(group)) => Grantee::Group {
-                group_id: GroupId(group),
-            },
-            (None, None) => Grantee::Everyone,
-        }
+        grantee((self.user_id, self.group_id))
     }
 
     fn subject(&self) -> Subject {

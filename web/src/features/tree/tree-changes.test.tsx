@@ -92,10 +92,8 @@ describe("changing pages from the tree", () => {
       title: "",
       icon: null,
     });
-    expect(await screen.findByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    // The address changes first, and the row follows when the page has been opened.
+    await screen.findByRole("treeitem", { name: "Untitled", current: "page" });
   });
 
   it("has a menu on every page: by the right mouse button, and by the button on the row", async () => {

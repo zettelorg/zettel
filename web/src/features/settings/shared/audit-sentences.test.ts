@@ -60,8 +60,17 @@ describe("what the audit log says", () => {
     ["token_created", "read", "Ana made an API token with the scope read."],
     ["token_revoked", null, "Ana revoked an API token."],
     ["space_created", "Engineering", "Ana created the space Engineering."],
+    ["space_renamed", "Labs", "Ana renamed a space to Labs."],
     ["space_deleted", "Engineering", "Ana deleted the space Engineering."],
     ["space_access_changed", null, "Ana changed who can open a space."],
+    [
+      "private_space_returned",
+      null,
+      "Ana gave Cy their private space back. Nobody else can open it any more.",
+    ],
+    ["page_invite_created", null, "Ana invited a guest to a page."],
+    ["page_invite_link_renewed", null, "Ana made a new link for an invite to a page."],
+    ["page_invite_revoked", null, "Ana revoked an invite to a page."],
     [
       "access_taken_over",
       "The owner left",
@@ -74,7 +83,16 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(35);
+    expect(Object.keys(sentences)).toHaveLength(40);
+  });
+
+  it.each<[AuditAction, string]>([
+    ["space_created", "Ana created a space you cannot open."],
+    ["space_renamed", "Ana renamed a space you cannot open."],
+    ["space_deleted", "Ana deleted a space you cannot open."],
+    ["space_access_changed", "Ana changed who can open a space you cannot open."],
+  ])("does not name a space that is hidden from the reader: %s", (action, text) => {
+    expect(told(action, { subject: null, subject_name: null, detail: null })).toBe(text);
   });
 
   it("names someone who has left since by the name the entry brings", () => {
@@ -101,8 +119,5 @@ describe("what the audit log says", () => {
 
   it("stays a sentence when a detail is missing", () => {
     expect(told("group_created", { detail: null })).toBe("Ana created the group (no name).");
-    // Not a missing name: the server leaves out the name of a space the reader cannot open.
-    expect(told("space_created", { detail: null })).toBe("Ana created a space you cannot open.");
-    expect(told("space_deleted", { detail: null })).toBe("Ana deleted a space you cannot open.");
   });
 });

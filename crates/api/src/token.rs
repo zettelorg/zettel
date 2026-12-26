@@ -5,7 +5,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::words::words;
-use crate::{ApiTokenId, ApiTokenSecret, SpaceId, Timestamp, TokenName};
+use crate::{ApiTokenId, ApiTokenSecret, Person, SpaceId, Timestamp, TokenName, WorkspaceSummary};
 
 /// What a token may do, from least to most, within what its owner may do.
 #[derive(
@@ -135,9 +135,19 @@ pub struct CreatedApiToken {
     pub secret: ApiTokenSecret,
 }
 
+/// The API token that a request came with, for a program that wants to know what it may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct CurrentToken {
+    pub token: ApiToken,
+    pub workspace: WorkspaceSummary,
+    /// In whose name the program acts.
+    pub user: Person,
+}
+
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     NewApiToken::export_all(config)?;
-    CreatedApiToken::export_all(config)
+    CreatedApiToken::export_all(config)?;
+    CurrentToken::export_all(config)
 }
 
 #[cfg(test)]

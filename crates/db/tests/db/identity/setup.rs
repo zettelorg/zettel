@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
     AccessLevel, ApiErrorCode, DisplayName, EmailAddress, InstanceRole, NewPassword, PasswordInput,
-    SetupToken, WorkspaceName, WorkspaceRole,
+    SessionKind, SetupToken, WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
     ClientInfo, Committed, Db, DbError, NewAccount, NewSession, PasswordHash, Readers, SecretHash,
@@ -54,6 +54,7 @@ impl Claim {
             token: &self.session,
             ip: None,
             user_agent: None,
+            kind: SessionKind::Browser,
         };
         let workspace = WorkspaceName::try_from("Smith Family".to_owned());
         let workspace = workspace.map_err(|error| DbError::Internal(error.into()))?;

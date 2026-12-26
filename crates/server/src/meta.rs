@@ -16,6 +16,13 @@ use crate::{ApiError, AppState};
 /// answer instead of holding it back.
 const DB_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// The version of this build. A release is built with `ZETTEL_VERSION` from its git tag; the versions of
+/// the crates say nothing.
+const VERSION: &str = match option_env!("ZETTEL_VERSION") {
+    Some(version) => version,
+    None => "0.0.0-dev",
+};
+
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_health))
@@ -85,6 +92,6 @@ async fn probe(state: &AppState) -> Result<(), DbError> {
 pub(crate) async fn get_info() -> Json<Info> {
     Json(Info {
         name: "zettel".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: VERSION.to_owned(),
     })
 }
