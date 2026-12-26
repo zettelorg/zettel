@@ -301,6 +301,7 @@ sources = [
   "Cargo.lock",
   "crates/{text,find,find-wasm}/Cargo.toml",
   "crates/{text,find,find-wasm}/src/**/*.rs",
+  "crates/text/data/*",
   "scripts/find/build.sh",
   "rust-toolchain.toml",
 ]

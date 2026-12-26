@@ -167,7 +167,7 @@ proptest! {
 
     #[test]
     fn any_input_can_be_indexed_and_searched(title in any_text(), text in any_text()) {
-        let tokens = page_tokens(&title, [text.as_str()], [block(&text)]);
+        let tokens = page_tokens(&title, [text.as_str()], [block(&text)]).collect::<Vec<_>>();
         prop_assert!(tokens.is_sorted_by_key(|token| token.position));
         for token in &tokens {
             prop_assert!(!token.lexeme.trim_start_matches(['~', '+']).is_empty());
@@ -182,7 +182,7 @@ proptest! {
 
     #[test]
     fn titles_have_the_words_that_pages_are_indexed_by(title in any_text()) {
-        let tokens = page_tokens(&title, [], []);
+        let tokens = page_tokens(&title, [], []).collect::<Vec<_>>();
         let is_indexed = |text: &str, at: usize| {
             tokens.iter().any(|token| token.lexeme == text && token.position as usize == at + 1)
         };
@@ -227,7 +227,7 @@ proptest! {
             return Ok(());
         };
         let text = page.join(" ");
-        prop_assert_eq!(matches(&query, &text), is_indexed(&query, &page_tokens(&text, [], [])));
+        prop_assert_eq!(matches(&query, &text), is_indexed(&query, &page_tokens(&text, [], []).collect::<Vec<_>>()));
     }
 
     #[test]

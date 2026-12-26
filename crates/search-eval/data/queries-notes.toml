@@ -1,0 +1,874 @@
+# Queries that somebody would type into the notes of a family or a small company, for the pages in
+# `pages-notes.toml` and some of `pages.toml`. They were written before anybody searched for them, and judged
+# by what the pages are about. Rules may be chosen with this set. The filler pages are NOT kept from
+# answering them. The fields are those of `queries.toml`.
+
+[[query]]
+kind = "title"
+text = "eingewöhnung"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "steuererkl"
+want = ["n-steuer"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "heizung entl"
+want = ["n-heizung"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "käsesp"
+want = ["n-kaesespaetzle"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "weihnachtspl"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "ferienwohnung ost"
+want = ["n-ostsee"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "elternabend"
+want = ["n-schule"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "baby sleep"
+want = ["n-sleep"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "songs we can"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "keys alarm"
+want = ["n-keys"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "urlaubsreg"
+want = ["n-urlaub"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "weber metall"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "messe hann"
+want = ["n-messe"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "changing bank"
+want = ["n-bank"]
+set = "notes"
+
+[[query]]
+kind = "title"
+text = "second hand camera"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "eingewönung kindergarten"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "steuererklärug"
+want = ["n-steuer"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "weinachtsplätzchen"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "urlaubsreglung"
+want = ["n-urlaub"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "fridya breakfast"
+want = ["n-bakery-order"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "bewerbugsgespräch"
+want = ["n-bewerbung"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "telefonalage"
+want = ["n-telefon"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "secondhand camra"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "title_typo"
+text = "hochbet"
+want = ["n-garten-de"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "hausschuhe wechselkleidung"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "hausverwaltung dienstags"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "vierkantschlüssel ventil"
+want = ["n-heizung"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "zahnspange kontrolle"
+want = ["n-arzt"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "klassenfahrt harz anzahlung"
+want = ["n-schule"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "schnecken kupferband"
+want = ["n-garten-de"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "strandkorb handtücher"
+want = ["n-ostsee"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "ersatzschläuche luftpumpe"
+want = ["n-fahrrad"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "inkasso gebühr"
+want = ["n-rechnung"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "spaltkeil gehörschutz"
+want = ["n-werkstatt"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "treppengeländer edelstahl"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "roof rack car wash"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "hives behind shed"
+want = ["n-allotment"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "guardian aunt"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "gluten rolls"
+want = ["n-bakery-order"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "rescue console portal"
+want = ["n-hosting"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "standing orders cleaner"
+want = ["n-bank"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "snow chains boot"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "kaution haustiere"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "torte tante"
+want = ["n-oma"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "halle visitenkarten hildesheim"
+want = ["n-messe"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "queen honey jars"
+want = ["n-allotment"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "portraits negatives"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "kuscheltier seidel"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "body"
+text = "käfig wohnzimmer"
+want = ["n-kaninchen"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "stornieren kautionsbetrag stellplatz"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "heisluftballon werner"
+want = ["n-oma"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "vanilekipferl"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "penizillin"
+want = ["n-arzt"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "muskat bergkese"
+want = ["n-kaesespaetzle"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "negatvies lab"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "regstration van diesel"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "rehersal room free"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "body_typo"
+text = "anrufbeantwortr besprechen"
+want = ["n-telefon"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "frau seidel"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "petersen"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "dr brückner"
+want = ["n-arzt"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "okafor"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "sabine weber"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "kowalski"
+want = ["n-rechnung"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "tarik"
+want = ["n-bewerbung"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "familie yilmaz"
+want = ["n-kaninchen"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "jonte impfung"
+want = ["n-arzt"]
+set = "notes"
+
+[[query]]
+kind = "person"
+text = "aunt carol"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "WTU184K0912H"
+want = ["n-fahrrad"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "843 euro"
+want = ["n-steuer"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "20417"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "K-558102"
+want = ["n-hosting"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "HB-KL 2093"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "HBKL 2093"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "31. märz"
+want = ["n-urlaub"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "19 september"
+want = ["n-oma"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "212 tage"
+want = ["n-steuer"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "stern 21"
+want = ["n-telefon"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "C14"
+want = ["n-messe"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "1180 euro"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "code"
+text = "14300"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "is it tomorrow yet"
+want = ["n-quotes"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "to be with you"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "who gets the"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "who gets what"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "is there no"
+want = ["n-tv"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "all of me"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "if you are away"
+want = ["n-bakery-order"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "out by the back"
+want = ["n-keys"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "what to call it"
+want = ["n-names"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "who turned it on"
+want = ["n-quotes"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "not the boss of me"
+want = ["n-quotes"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "when they are ill"
+want = ["sick-days"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "what is it like to be with you"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "was machst du wenn"
+want = ["n-bewerbung"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "nur unter"
+want = ["n-kaninchen"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "one of them"
+want = ["running", "n-bakery-order"]
+set = "notes"
+
+[[query]]
+kind = "common"
+text = "can we"
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "phrase"
+text = '"let it be"'
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "phrase"
+text = '"to be with you"'
+want = ["n-band"]
+set = "notes"
+
+[[query]]
+kind = "phrase"
+text = '"last one out"'
+want = ["n-keys"]
+set = "notes"
+
+[[query]]
+kind = "phrase"
+text = '"kein salat"'
+want = ["n-kaninchen"]
+set = "notes"
+
+[[query]]
+kind = "phrase"
+text = '"zwischen weihnachten und neujahr"'
+want = ["n-urlaub"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "ferien wohnung ostsee"
+want = ["n-ostsee"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "steuer erklärung"
+want = ["n-steuer"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "kinder garten eingewöhnung"
+want = ["n-kita"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "bewerbungs gespräch"
+want = ["n-bewerbung"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "glove box green book"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "fireproof box"
+want = ["n-will"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "hoch beet"
+want = ["n-garten-de"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "secondhand camera"
+want = ["n-camera"]
+set = "notes"
+
+[[query]]
+kind = "joined"
+text = "treppen geländer"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "geburtstag oma"
+want = ["n-oma"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "plätzchen backen"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "kündigung wohnung"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "miete lindenstraße"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "urlaub antrag"
+want = ["n-urlaub"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "mahnung vorlage"
+want = ["n-rechnung"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "bewerbung azubi"
+want = ["n-bewerbung"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "fahrrad kette"
+want = ["n-fahrrad"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "kaninchen impfen"
+want = ["n-kaninchen"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "heizung druck nachfüllen"
+want = ["n-heizung"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "kreissägen unterweisungen"
+want = ["n-werkstatt"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "angry customers"
+want = ["n-complaint"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "kündigung krankenversicherung"
+want = ["de-krankenkasse"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "holzhäuser kosten"
+want = ["de-haeuser"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "umziehen münchen"
+want = ["de-umzug"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "versicherung wechsel"
+want = ["de-krankenkasse"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "mietvertrag kündigen"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "zecken impfung"
+want = ["n-arzt"]
+set = "notes"
+
+[[query]]
+kind = "meaning"
+text = "bienen"
+want = ["n-allotment"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "nachbar plätzchen"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "forms"
+text = "rechnungen mahnen"
+want = ["n-rechnung"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "kaesespaetzle"
+want = ["n-kaesespaetzle"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "lindenstrasse"
+want = ["n-mietvertrag"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "plaetzchen"
+want = ["n-plaetzchen"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "kreissaege"
+want = ["n-werkstatt"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "raeder schloss"
+want = ["n-fahrrad"]
+set = "notes"
+
+[[query]]
+kind = "language"
+text = "zaehlerstaende"
+want = ["de-umzug"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "weber edelstahl geländer angebot preisliste"
+want = ["n-kunde-weber"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "oma geburtstag gästeliste torte"
+want = ["n-oma"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "van registration insurance number"
+want = ["n-van"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "grandad telly remote batteries manual"
+want = ["n-tv"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "heizung entlüften anleitung vaillant"
+want = ["n-heizung"]
+set = "notes"
+
+[[query]]
+kind = "forgiving"
+text = "alarm code office wifi"
+want = ["n-keys"]
+set = "notes"

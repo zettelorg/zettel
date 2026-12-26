@@ -6,7 +6,7 @@ use std::hash::{BuildHasher as _, RandomState};
 use zettel_text::{WordEnd, stem};
 
 use crate::spelling::Speller;
-use crate::vocabulary::{Errors, Similar};
+use crate::vocabulary::Similar;
 
 /// The place of a word in the lexicon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -183,8 +183,8 @@ impl Lexicon {
         self.count(forms.map(|(id, _)| id))
     }
 
-    pub(super) fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
-        let mut speller = Speller::new(word, most, end);
+    /// The words that `speller` finds errors in.
+    pub(super) fn similar(&self, mut speller: Speller) -> Vec<Similar> {
         let similar = self.words().filter_map(|(id, word)| {
             let errors = speller.errors(word)?;
             Some(Similar {

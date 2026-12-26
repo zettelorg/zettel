@@ -9,13 +9,13 @@ use super::token::{Joined, Token, TokenKind, groups};
 /// The most words a query can have. Further words are ignored, which can only find more pages.
 const MAX_WORDS: usize = 64;
 
-/// Common words that say little about what is wanted, folded. They are only ignored outside
-/// quotes and next to other words, so treating a foreign word as one can only find more pages.
-const FILLER_WORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "do", "does", "dont", "for",
-    "from", "how", "i", "if", "in", "into", "is", "it", "its", "me", "my", "of", "on", "or", "our",
-    "that", "the", "their", "then", "there", "these", "they", "this", "to", "was", "we", "were",
-    "what", "when", "where", "which", "who", "why", "will", "with", "you", "your",
+/// Common words that say little about what is wanted, folded, one on each line. People write in more than
+/// one language, often in the same workspace, so the lists count together. They are only optional
+/// outside quotes and next to other words, so a word that means something else in another language can only
+/// find more pages, and still counts a little.
+const FILLER_WORDS: [&str; 2] = [
+    include_str!("../data/filler-words-de.txt"),
+    include_str!("../data/filler-words-en.txt"),
 ];
 
 /// Whether the user may still be typing the last word.
@@ -197,12 +197,18 @@ fn is_lone_jamo(c: char) -> bool {
     matches!(c, '\u{3131}'..='\u{318E}' | '\u{FFA1}'..='\u{FFDC}')
 }
 
+/// Whether a folded word is a common one, such as "the" or "ist", that says little about what is wanted.
+#[must_use]
+pub fn is_filler(word: &str) -> bool {
+    // The lines that explain a list have more than one word, or none.
+    let mut lines = FILLER_WORDS.iter().flat_map(|list| list.lines());
+    lines.any(|line| line == word)
+}
+
 /// A word on its own can be filler. In a compound such as `to-do` it means something.
 fn role(tokens: &[Token], spelling: Spelling) -> Role {
     match (spelling, tokens) {
-        (Spelling::AnyInflection, [token]) if FILLER_WORDS.contains(&token.text.as_str()) => {
-            Role::Filler
-        }
+        (Spelling::AnyInflection, [token]) if is_filler(&token.text) => Role::Filler,
         _ => Role::Content,
     }
 }
