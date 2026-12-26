@@ -67,33 +67,33 @@ impl LivePage {
     /// # Errors
     ///
     /// [`DbError::Internal`] if it was read in another transaction, so that it may be wrong by now.
-    pub fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
+    pub(crate) fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
         same_transaction(self.read_in, tx)
     }
 
     #[must_use]
-    pub fn page_id(&self) -> PageId {
+    pub(crate) fn page_id(&self) -> PageId {
         self.page_id
     }
 
     #[must_use]
-    pub fn space_id(&self) -> SpaceId {
+    pub(crate) fn space_id(&self) -> SpaceId {
         self.space_id
     }
 
     #[must_use]
-    pub fn parent_id(&self) -> Option<PageId> {
+    pub(crate) fn parent_id(&self) -> Option<PageId> {
         self.parent_id
     }
 
     #[must_use]
-    pub fn list(&self) -> PageList {
+    pub(crate) fn list(&self) -> PageList {
         self.list
     }
 
     /// What the caller could do with the page when it was read.
     #[must_use]
-    pub fn level(&self) -> AccessLevel {
+    pub(crate) fn level(&self) -> AccessLevel {
         self.level
     }
 }
@@ -118,22 +118,22 @@ impl PageInTrash {
     /// # Errors
     ///
     /// [`DbError::Internal`] if it was read in another transaction, so that it may be wrong by now.
-    pub fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
+    pub(crate) fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
         same_transaction(self.read_in, tx)
     }
 
     #[must_use]
-    pub fn page_id(&self) -> PageId {
+    pub(crate) fn page_id(&self) -> PageId {
         self.page_id
     }
 
     #[must_use]
-    pub fn space_id(&self) -> SpaceId {
+    pub(crate) fn space_id(&self) -> SpaceId {
         self.space_id
     }
 
     #[must_use]
-    pub fn parent_id(&self) -> Option<PageId> {
+    pub(crate) fn parent_id(&self) -> Option<PageId> {
         self.parent_id
     }
 
@@ -150,7 +150,7 @@ impl PageInTrash {
 
     /// The page that was put in the trash: this one, or one above that took it along.
     #[must_use]
-    pub fn root(&self) -> PageId {
+    pub(crate) fn root(&self) -> PageId {
         self.root
     }
 }
@@ -219,18 +219,18 @@ impl Container {
     /// # Errors
     ///
     /// [`DbError::Internal`] if it was read in another transaction, so that it may be wrong by now.
-    pub fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
+    pub(crate) fn belongs_to(&self, tx: &WorkspaceTx) -> Result<(), DbError> {
         same_transaction(self.read_in, tx)
     }
 
     #[must_use]
-    pub fn space_id(&self) -> SpaceId {
+    pub(crate) fn space_id(&self) -> SpaceId {
         self.space_id
     }
 
     /// `None` at the top of the space.
     #[must_use]
-    pub fn parent_id(&self) -> Option<PageId> {
+    pub(crate) fn parent_id(&self) -> Option<PageId> {
         self.parent_id
     }
 
@@ -249,7 +249,7 @@ impl WorkspaceTx {
     ///
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`], or [`Refusal::PAGE_TRASHED`]. Otherwise fails
     /// if the query fails.
-    pub async fn live_page(
+    pub(crate) async fn live_page(
         &mut self,
         page: PageId,
         need: AccessLevel,
@@ -274,7 +274,7 @@ impl WorkspaceTx {
     ///
     /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`], or [`Refusal::NOT_IN_TRASH`]. Otherwise fails
     /// if the query fails.
-    pub async fn page_in_trash(
+    pub(crate) async fn page_in_trash(
         &mut self,
         page: PageId,
         need: AccessLevel,
@@ -314,7 +314,7 @@ impl WorkspaceTx {
     /// # Errors
     ///
     /// [`Refusal::NO_SPACE`] or [`Refusal::LEVEL_TOO_LOW`]. Otherwise fails if the query fails.
-    pub async fn space(
+    pub(crate) async fn space(
         &mut self,
         space: SpaceId,
         need: AccessLevel,
@@ -336,7 +336,7 @@ impl WorkspaceTx {
     /// # Errors
     ///
     /// As for [`WorkspaceTx::space`] or [`WorkspaceTx::live_page`].
-    pub async fn container(
+    pub(crate) async fn container(
         &mut self,
         parent: ParentRef,
         need: AccessLevel,
