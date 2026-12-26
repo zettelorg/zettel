@@ -3,6 +3,8 @@
 
 use zettel_api::{Position, TextError};
 
+use crate::DbError;
+
 /// Why there is no position between two others. Both callers and rows hold positions made here, so
 /// each of these is a bug.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -13,6 +15,12 @@ pub enum PositionError {
     Malformed,
     #[error("there is no room left between two positions")]
     TooLong(#[from] TextError),
+}
+
+impl From<PositionError> for DbError {
+    fn from(error: PositionError) -> Self {
+        Self::Internal(error.into())
+    }
 }
 
 /// How many digits there are: `0-9A-Za-z`, in byte order.

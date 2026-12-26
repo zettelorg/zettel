@@ -26,6 +26,7 @@ mod tenancy;
 pub mod tree;
 mod write;
 
+pub use access::{PageList, ReadableLists};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
 pub use connect::connect_and_migrate;
 pub use error::{Constraint, DbError, Refusal};
@@ -36,6 +37,7 @@ pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, WorkspaceSignal};
 pub use tenancy::Invitee;
+pub use tree::{PageAccess, PageIds, PagePlace};
 
 use std::sync::Arc;
 use std::time::Duration;

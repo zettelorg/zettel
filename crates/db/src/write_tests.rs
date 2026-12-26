@@ -18,17 +18,17 @@ use super::*;
 use crate::{ClientInfo, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
-pub(super) const A_MOMENT: Duration = Duration::from_millis(150);
+pub(crate) const A_MOMENT: Duration = Duration::from_millis(150);
 pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
-pub(super) async fn world() -> Result<(TestDb, World, Db)> {
+pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
     let test_db = TestDb::new().await?;
     let world = World::create(&test_db).await?;
     let db = Db::from_pool(test_db.pool().clone());
     Ok((test_db, world, db))
 }
 
-pub(super) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
+pub(crate) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
     let secret = SessionSecret::parse(&actor.session_token).context("not a secret")?;
     let session = db
         .principal_by_session(&SecretHash::of(&secret), ClientInfo::default())
@@ -57,7 +57,7 @@ pub(super) async fn next(signals: &mut broadcast::Receiver<Arc<Committed>>) -> R
     Ok((*committed).clone())
 }
 
-fn code(error: &DbError) -> Option<ApiErrorCode> {
+pub(crate) fn code(error: &DbError) -> Option<ApiErrorCode> {
     match error {
         DbError::Refused(refusal) => Some(refusal.code),
         DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_) => None,

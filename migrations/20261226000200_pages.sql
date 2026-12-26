@@ -40,6 +40,7 @@ CREATE TABLE pages (
     trashed_by UUID REFERENCES users ON DELETE SET NULL,
     created_by UUID REFERENCES users ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- When the title or the text was last edited. Moving, ordering, sharing, trashing and icons leave it.
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (workspace_id, id),
     CONSTRAINT pages_space_id_key UNIQUE (workspace_id, space_id, id), -- target of the keys below
@@ -121,11 +122,14 @@ CREATE TABLE page_favorites (
 );
 CREATE INDEX page_favorites_page ON page_favorites (page_id);
 
+-- The 1,000 pages that a member visited last.
 CREATE TABLE page_visits (
     workspace_id UUID NOT NULL,
     user_id UUID NOT NULL,
     page_id UUID NOT NULL,
     visited_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- How often, where each visit counts half after 30 days. As of `visited_at`.
+    score REAL NOT NULL DEFAULT 1 CONSTRAINT page_visits_score_check CHECK (score > 0),
     PRIMARY KEY (workspace_id, user_id, page_id),
     CONSTRAINT page_visits_member_fkey FOREIGN KEY (workspace_id, user_id) REFERENCES memberships ON DELETE CASCADE,
     CONSTRAINT page_visits_page_fkey FOREIGN KEY (workspace_id, page_id) REFERENCES pages ON DELETE CASCADE
