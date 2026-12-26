@@ -1,5 +1,4 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SearchResponse } from "@/api/types";
@@ -14,14 +13,48 @@ import { openTitles } from "./open-titles";
 import { highlighted, openSwitcher, options, packing } from "./screen-testing";
 import { fakeTitleIndex } from "./testing";
 
+/**
+ * The switcher's clock, turned by the test: the moment after which guesses are shown passes when
+ * a test says so, however slow the machine is.
+ */
+const clock = vi.hoisted(() => {
+  let now = 0;
+  const timers = new Set<{ at: number; run: () => void }>();
+  return {
+    now: () => now,
+    after: (ms: number, run: () => void) => {
+      const timer = { at: now + ms, run };
+      timers.add(timer);
+      return () => {
+        timers.delete(timer);
+      };
+    },
+    pass: (ms: number) => {
+      now += ms;
+      for (const timer of [...timers]) {
+        if (timer.at > now) continue;
+        timers.delete(timer);
+        timer.run();
+      }
+    },
+    forget: () => {
+      timers.clear();
+    },
+  };
+});
+
 vi.mock(import("./open-titles"));
+vi.mock(import("./view"), async (original) => ({
+  ...(await original()),
+  wallClock: { now: clock.now, after: clock.after },
+}));
 
 beforeEach(() => {
   vi.mocked(openTitles).mockImplementation(fakeTitleIndex);
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  clock.forget();
 });
 
 const SEARCH = `POST ${W}/search`;
@@ -60,6 +93,9 @@ describe("a title that only resembles what was typed", () => {
     expect(within(group).getByRole("option")).toHaveTextContent("Packing list");
     expect(highlighted()).toContain("Packing list");
     expect(screen.queryByText(/Nothing found/)).not.toBeInTheDocument();
+    // It came below the offer that was on screen before it: nothing moved for it.
+    const listed = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(listed.map((text) => text.slice(0, 8))).toEqual(["New page", "Packing "]);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
   });
@@ -110,29 +146,19 @@ describe("a title that only resembles what was typed", () => {
 
 describe("a server that takes long", () => {
   it("has the similar titles shown after a moment, where they stay when it answers", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const gate = deferred();
-    const { api } = await openSwitcher({
-      more: {
-        [SEARCH]: async () => {
-          await gate.promise;
-          return found([aHit(minutes)]);
-        },
-      },
-    });
+    const { user, answer, asked } = await held(() => found([aHit(minutes)]));
     await user.paste(MISSPELT);
-    await waitFor(() => expect(api.calls(SEARCH)).not.toHaveLength(0));
+    await asked();
     expect(similar()).not.toBeInTheDocument();
     // The clock is turned: nothing here waits for it.
-    await act(() => vi.advanceTimersByTimeAsync(GUESS_AFTER_MS));
+    act(() => clock.pass(GUESS_AFTER_MS));
     const group = await screen.findByRole("group", { name: "Similar titles" });
     const guess = within(group).getByRole("option");
     expect(guess).toHaveTextContent("Packing list");
     // It may not be what was meant: Enter does not open it until the server has had its say.
     expect(highlighted()).toBe("");
 
-    gate.resolve();
+    answer();
     expect(within(await inText()).getByRole("option")).toHaveTextContent("Minutes of May");
     // The guess is where it was, and the page with all that was typed is the one Enter opens.
     expect(within(group).getByRole("option")).toBe(guess);
