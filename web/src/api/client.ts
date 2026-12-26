@@ -11,7 +11,24 @@ import type { ApiErrorBody, ApiErrorCode } from "./types";
  */
 const apiErrorCodes = {
   bad_request: true,
+  unauthenticated: true,
+  invalid_credentials: true,
+  forbidden: true,
+  cross_origin: true,
   not_found: true,
+  conflict: true,
+  email_taken: true,
+  slug_taken: true,
+  last_owner: true,
+  last_admin: true,
+  last_full_access: true,
+  inherited_access_is_wider: true,
+  access_would_change: true,
+  page_trashed: true,
+  parent_trashed: true,
+  link_invalid: true,
+  payload_too_large: true,
+  rate_limited: true,
   internal: true,
   unavailable: true,
 } as const satisfies Record<ApiErrorCode, true>;
@@ -26,9 +43,10 @@ function isApiErrorCode(value: unknown): value is ApiErrorCode {
  */
 function asApiErrorBody(value: unknown): ApiErrorBody | null {
   if (typeof value !== "object" || value === null) return null;
-  if (!("code" in value && "message" in value)) return null;
-  const { code, message } = value;
-  return isApiErrorCode(code) && typeof message === "string" ? { code, message } : null;
+  if (!("code" in value && "message" in value && "field" in value)) return null;
+  const { code, message, field } = value;
+  if (!isApiErrorCode(code) || typeof message !== "string") return null;
+  return field === null || typeof field === "string" ? { code, message, field } : null;
 }
 
 /** Reads a failed response's body as an `ApiErrorBody`, tolerating non-JSON. */

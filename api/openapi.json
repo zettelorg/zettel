@@ -1,182 +1,552 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "zettel",
-    "description": "The HTTP API of the Zettel server.",
-    "license": {
-      "name": "MIT",
-      "identifier": "MIT"
-    },
-    "version": "0.0.0"
-  },
-  "paths": {
-    "/api/health": {
-      "get": {
-        "tags": [
-          "meta"
-        ],
-        "summary": "Liveness probe.",
-        "description": "Always 200 while the process can answer: a database outage is reported as\n`degraded`, not as a failure, so an orchestrator using this\nas a liveness check does not restart a healthy process for it.",
-        "operationId": "health",
-        "responses": {
-          "200": {
-            "description": "The server is up; `status` says whether the database is",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Health"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/info": {
-      "get": {
-        "tags": [
-          "meta"
-        ],
-        "summary": "Name and version of the running server.",
-        "operationId": "info",
-        "responses": {
-          "200": {
-            "description": "Build metadata",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Info"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/items": {
-      "get": {
-        "tags": [
-          "items"
-        ],
-        "summary": "Every stored item, oldest first.",
-        "operationId": "list_items",
-        "responses": {
-          "200": {
-            "description": "All items, oldest first",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Item"
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ApiError"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "items"
-        ],
-        "summary": "Creates an item. The name is trimmed and must be 1 to 200 characters.",
-        "operationId": "create_item",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewItem"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "The created item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Item"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "500": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ApiError"
-          }
-        }
-      }
-    }
-  },
   "components": {
+    "responses": {
+      "ApiError": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorBody"
+            }
+          }
+        },
+        "description": "The request failed; `code` says why."
+      }
+    },
     "schemas": {
-      "ApiErrorBody": {
-        "type": "object",
-        "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
+      "AcceptInvite": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/InviteeAccount"
+          },
+          "token": {
+            "$ref": "#/components/schemas/InviteToken"
+          }
+        },
         "required": [
-          "code",
-          "message"
+          "token",
+          "account"
         ],
+        "type": "object"
+      },
+      "AccessLevel": {
+        "description": "What someone may do with a page, from least to most. Each level includes the ones before it.",
+        "enum": [
+          "view",
+          "comment",
+          "edit",
+          "full"
+        ],
+        "type": "string"
+      },
+      "AccessListId": {
+        "description": "An access list.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AccountStatus": {
+        "description": "Whether an account can sign in.",
+        "oneOf": [
+          {
+            "properties": {
+              "status": {
+                "enum": [
+                  "enabled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "status": {
+                "enum": [
+                  "disabled"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "status"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AdminUser": {
+        "description": "An account as an instance admin sees it.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountStatus"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "instance_role": {
+            "$ref": "#/components/schemas/InstanceRole"
+          },
+          "last_seen_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "The latest use of any of the account's sessions that still exist."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "instance_role",
+          "account",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ApiErrorBody": {
+        "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
         "properties": {
           "code": {
             "$ref": "#/components/schemas/ApiErrorCode"
           },
+          "field": {
+            "description": "The part of the request the error is about, when it is about one: the name of a field, or a\npath such as `account.email`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "message": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
       },
       "ApiErrorCode": {
-        "type": "string",
         "description": "Machine-readable reason for a failed request. Each code maps to exactly one\nHTTP status. Add variants as new failure modes appear; the UI handles every\ncode exhaustively, so a new variant breaks `tsc` until it does.",
         "enum": [
           "bad_request",
+          "unauthenticated",
+          "invalid_credentials",
+          "forbidden",
+          "cross_origin",
           "not_found",
+          "conflict",
+          "email_taken",
+          "slug_taken",
+          "last_owner",
+          "last_admin",
+          "last_full_access",
+          "inherited_access_is_wider",
+          "access_would_change",
+          "page_trashed",
+          "parent_trashed",
+          "link_invalid",
+          "payload_too_large",
+          "rate_limited",
           "internal",
           "unavailable"
-        ]
+        ],
+        "type": "string",
+        "x-status": {
+          "access_would_change": 409,
+          "bad_request": 400,
+          "conflict": 409,
+          "cross_origin": 403,
+          "email_taken": 409,
+          "forbidden": 403,
+          "inherited_access_is_wider": 409,
+          "internal": 500,
+          "invalid_credentials": 401,
+          "last_admin": 409,
+          "last_full_access": 409,
+          "last_owner": 409,
+          "link_invalid": 410,
+          "not_found": 404,
+          "page_trashed": 409,
+          "parent_trashed": 409,
+          "payload_too_large": 413,
+          "rate_limited": 429,
+          "slug_taken": 409,
+          "unauthenticated": 401,
+          "unavailable": 503
+        }
+      },
+      "ApiToken": {
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ApiTokenId"
+          },
+          "last_four": {
+            "description": "The end of the secret, to tell tokens apart.",
+            "type": "string"
+          },
+          "last_used_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/TokenName"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TokenScope"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "last_four",
+          "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "ApiTokenId": {
+        "description": "An API token (not its secret).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "ApiTokenSecret": {
+        "description": "What a program sends as `Authorization: Bearer …`: `ztl_pat_`, 64 hexadecimal digits, and the\nfirst 8 digits of their SHA-256, by which a mistyped token is refused without a query.",
+        "format": "secret",
+        "maxLength": 80,
+        "minLength": 80,
+        "type": "string"
+      },
+      "AuditAction": {
+        "description": "Everything that is logged. Sharing of single pages is not: the line itself would tell an admin\nthat a private page exists.",
+        "enum": [
+          "instance_claimed",
+          "workspace_created",
+          "workspace_deleted",
+          "user_disabled",
+          "user_enabled",
+          "user_made_admin",
+          "user_admin_removed",
+          "reset_link_created",
+          "password_reset",
+          "workspace_renamed",
+          "member_joined",
+          "member_role_changed",
+          "member_removed",
+          "member_left",
+          "owner_recovered",
+          "group_created",
+          "group_renamed",
+          "group_deleted",
+          "group_member_added",
+          "group_member_removed",
+          "invite_created",
+          "invite_link_renewed",
+          "invite_revoked",
+          "token_created",
+          "token_revoked",
+          "space_created",
+          "space_deleted",
+          "space_access_changed",
+          "access_taken_over"
+        ],
+        "type": "string"
+      },
+      "AuditEntry": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AuditAction"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` for the command line, or once the account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "detail": {
+            "description": "Never holds a page title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/AuditEntryId"
+          },
+          "subject": {
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "action"
+        ],
+        "type": "object"
+      },
+      "AuditEntryId": {
+        "description": "One line of an audit log.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AuditPage": {
+        "description": "Up to 100 entries, newest first.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuditEntryId",
+                "description": "Where the next page starts; `null` on the last one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "ChangePassword": {
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/PasswordInput"
+          },
+          "new": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "current",
+          "new"
+        ],
+        "type": "object"
+      },
+      "ClaimInstance": {
+        "description": "Makes the first account, an admin, and its first workspace.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "token": {
+            "$ref": "#/components/schemas/SetupToken"
+          },
+          "workspace_name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
+        "required": [
+          "token",
+          "email",
+          "display_name",
+          "password",
+          "workspace_name"
+        ],
+        "type": "object"
+      },
+      "CopyableLink": {
+        "description": "A link that is shown once. Its secret is in the fragment, as in\n`https://notes.example.org/reset#…`, which browsers do not send to servers.",
+        "properties": {
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "CreatedApiToken": {
+        "description": "The only answer that ever holds the secret.",
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/ApiTokenSecret"
+          },
+          "token": {
+            "$ref": "#/components/schemas/ApiToken"
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "CreatedInvite": {
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/Invite"
+          },
+          "link": {
+            "$ref": "#/components/schemas/CopyableLink"
+          }
+        },
+        "required": [
+          "invite",
+          "link"
+        ],
+        "type": "object"
+      },
+      "DisplayName": {
+        "description": "What a person is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "EmailAddress": {
+        "description": "An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.",
+        "format": "email",
+        "maxLength": 254,
+        "minLength": 3,
+        "type": "string"
+      },
+      "Group": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/GroupId"
+          },
+          "member_ids": {
+            "items": {
+              "$ref": "#/components/schemas/UserId"
+            },
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/GroupName"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "member_ids"
+        ],
+        "type": "object"
+      },
+      "GroupId": {
+        "description": "A group of members.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "GroupInput": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/GroupName"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "GroupName": {
+        "description": "What a group is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "GuestLevel": {
+        "description": "What a guest may do with the page they are invited to.",
+        "enum": [
+          "view",
+          "comment",
+          "edit"
+        ],
+        "type": "string"
       },
       "Health": {
-        "type": "object",
         "description": "Liveness of the server, plus the state of its dependencies.",
-        "required": [
-          "status"
-        ],
         "properties": {
           "status": {
             "$ref": "#/components/schemas/HealthStatus"
           }
-        }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
       },
       "HealthStatus": {
-        "type": "string",
         "description": "What a responding server reports about itself. A server that answers at\nall is alive; the variant says whether its dependencies are too.",
         "enum": [
           "ok",
           "degraded"
-        ]
+        ],
+        "type": "string"
+      },
+      "Icon": {
+        "description": "The emoji in front of a page or a space.",
+        "format": "emoji",
+        "maxLength": 16,
+        "minLength": 1,
+        "type": "string"
       },
       "Info": {
-        "type": "object",
         "description": "Build metadata for the running server.",
-        "required": [
-          "name",
-          "version"
-        ],
         "properties": {
           "name": {
             "type": "string"
@@ -184,59 +554,2928 @@
           "version": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "name",
+          "version"
+        ],
+        "type": "object"
       },
-      "Item": {
-        "type": "object",
-        "description": "A stored item.",
+      "InstanceRole": {
+        "description": "What an account may do on the whole server.",
+        "enum": [
+          "user",
+          "admin"
+        ],
+        "type": "string"
+      },
+      "Invite": {
+        "description": "An invite as the workspace's admins see it. The link itself is shown only when it is made.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/InviteGrant"
+          },
+          "id": {
+            "$ref": "#/components/schemas/InviteId"
+          },
+          "label": {
+            "$ref": "#/components/schemas/InviteLabel"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InviteStatus"
+          }
+        },
         "required": [
           "id",
-          "name"
+          "grant",
+          "label",
+          "created_at",
+          "expires_at",
+          "status"
         ],
+        "type": "object"
+      },
+      "InviteGrant": {
+        "description": "What an invite gives to whoever accepts it.",
+        "oneOf": [
+          {
+            "description": "Membership in the workspace.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/InviteRole"
+              }
+            },
+            "required": [
+              "role",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One page, as a guest.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "$ref": "#/components/schemas/GuestLevel"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "InviteId": {
+        "description": "An invite (not its secret).",
+        "format": "uuid",
+        "type": "string"
+      },
+      "InviteLabel": {
+        "description": "A note that tells invites apart in the admins' list, such as \"Ana\". May be empty. White\nspace around it is removed.",
+        "format": "single-line",
+        "maxLength": 100,
+        "minLength": 0,
+        "type": "string"
+      },
+      "InviteLifetime": {
+        "description": "How long an invite stays valid.",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ],
+        "type": "string"
+      },
+      "InvitePreview": {
+        "description": "What an invite link shows before it is accepted.",
         "properties": {
-          "id": {
-            "$ref": "#/components/schemas/ItemId"
+          "expires_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "invited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/InviteViewer"
+          },
+          "workspace_name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
+        "required": [
+          "workspace_name",
+          "role",
+          "expires_at",
+          "viewer"
+        ],
+        "type": "object"
+      },
+      "InviteRole": {
+        "description": "The role an invite gives. An owner is promoted, never invited.",
+        "enum": [
+          "admin",
+          "member",
+          "guest"
+        ],
+        "type": "string"
+      },
+      "InviteStatus": {
+        "oneOf": [
+          {
+            "properties": {
+              "status": {
+                "enum": [
+                  "pending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "status": {
+                "enum": [
+                  "expired"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` once that account is deleted."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "enum": [
+                  "accepted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "status"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "InviteToken": {
+        "description": "Proves that its holder was invited to a workspace.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "InviteTokenInput": {
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/InviteToken"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "InviteViewer": {
+        "description": "Who opened an invite link.",
+        "oneOf": [
+          {
+            "properties": {
+              "viewer": {
+                "enum": [
+                  "anonymous"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "viewer"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "display_name": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "viewer": {
+                "enum": [
+                  "signed_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "display_name",
+              "viewer"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Already in the workspace.",
+            "properties": {
+              "slug": {
+                "$ref": "#/components/schemas/WorkspaceSlug"
+              },
+              "viewer": {
+                "enum": [
+                  "member"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "slug",
+              "viewer"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "InviteeAccount": {
+        "description": "The account that joins.",
+        "oneOf": [
+          {
+            "description": "The one that is signed in.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "current"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A new one, which is signed in afterwards.",
+            "properties": {
+              "display_name": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "email": {
+                "$ref": "#/components/schemas/EmailAddress"
+              },
+              "kind": {
+                "enum": [
+                  "new"
+                ],
+                "type": "string"
+              },
+              "password": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            },
+            "required": [
+              "email",
+              "display_name",
+              "password",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "LoginRequest": {
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "password": {
+            "$ref": "#/components/schemas/PasswordInput"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "type": "object"
+      },
+      "Me": {
+        "description": "The signed-in account.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "instance_role": {
+            "$ref": "#/components/schemas/InstanceRole"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "workspaces": {
+            "description": "Every workspace the account is a member of, by name.",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "instance_role",
+          "workspaces"
+        ],
+        "type": "object"
+      },
+      "Member": {
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailAddress"
+          },
+          "joined_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "email",
+          "role",
+          "joined_at"
+        ],
+        "type": "object"
+      },
+      "NewApiToken": {
+        "properties": {
+          "lifetime": {
+            "$ref": "#/components/schemas/TokenLifetime"
           },
           "name": {
-            "$ref": "#/components/schemas/ItemName"
+            "$ref": "#/components/schemas/TokenName"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/TokenScope"
           }
-        }
+        },
+        "required": [
+          "name",
+          "scope",
+          "lifetime"
+        ],
+        "type": "object"
       },
-      "ItemId": {
-        "type": "string",
-        "format": "uuid",
-        "description": "Identity of an item: a UUID, assigned by the server."
+      "NewInvite": {
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/InviteLabel"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/InviteLifetime"
+          },
+          "role": {
+            "$ref": "#/components/schemas/InviteRole"
+          }
+        },
+        "required": [
+          "role",
+          "label",
+          "lifetime"
+        ],
+        "type": "object"
       },
-      "ItemName": {
-        "type": "string",
-        "description": "What an item is called: a single line. White space around it is removed.",
+      "NewPassword": {
+        "description": "A password somebody chose, taken exactly as typed.",
+        "format": "password",
         "maxLength": 200,
-        "minLength": 1,
-        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$"
+        "minLength": 10,
+        "type": "string"
       },
-      "NewItem": {
-        "type": "object",
-        "description": "Request body of `POST /api/items`.",
+      "NewWorkspace": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "name",
+          "slug"
+        ],
+        "type": "object"
+      },
+      "PageId": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "PageTitle": {
+        "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
+        "format": "single-line",
+        "maxLength": 500,
+        "minLength": 0,
+        "type": "string"
+      },
+      "PasswordInput": {
+        "description": "What somebody typed as their current password. Only its length is checked, so that signing\nin does not explain the rules for passwords.",
+        "format": "password",
+        "maxLength": 1000,
+        "minLength": 0,
+        "type": "string"
+      },
+      "Person": {
+        "description": "A name to show next to something. Never an email address.",
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "Position": {
+        "description": "Where something stands among its siblings: compare as text, byte by byte. The server makes\nevery position.",
+        "format": "position",
+        "maxLength": 200,
+        "minLength": 2,
+        "type": "string"
+      },
+      "ResetPassword": {
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "token": {
+            "$ref": "#/components/schemas/ResetToken"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "type": "object"
+      },
+      "ResetToken": {
+        "description": "Lets its holder choose a new password for one account.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "SessionDevice": {
+        "description": "Whether a session is the one that asks.",
+        "enum": [
+          "this",
+          "other"
+        ],
+        "type": "string"
+      },
+      "SessionId": {
+        "description": "A signed-in browser.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "SessionInfo": {
+        "description": "A browser that is signed in to the account.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "device": {
+            "$ref": "#/components/schemas/SessionDevice"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "device",
+          "created_at",
+          "last_seen_at"
+        ],
+        "type": "object"
+      },
+      "SessionState": {
+        "description": "Who is using this browser. The UI asks for it first.",
+        "oneOf": [
+          {
+            "description": "Nobody has claimed this server yet.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "setup_required"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Nobody is signed in.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "anonymous"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "me": {
+                "$ref": "#/components/schemas/Me"
+              },
+              "state": {
+                "enum": [
+                  "authenticated"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "me",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SetupToken": {
+        "description": "Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.",
+        "format": "secret",
+        "maxLength": 64,
+        "minLength": 64,
+        "type": "string"
+      },
+      "SpaceId": {
+        "description": "A space.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "SpaceName": {
+        "description": "What a space is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "TakeoverReason": {
+        "description": "Why an admin took over content that nobody had full access to: a single line.",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "Timestamp": {
+        "description": "A point in time: RFC 3339 in UTC, always with six digits after the second, such as\n`2026-12-25T15:00:00.500000Z`. So two of them compare as text the way they do in time.",
+        "format": "date-time",
+        "type": "string"
+      },
+      "TokenLifetime": {
+        "description": "How long a token stays valid. Every token expires.",
+        "enum": [
+          "week",
+          "month",
+          "quarter",
+          "year"
+        ],
+        "type": "string"
+      },
+      "TokenName": {
+        "description": "What an API token is for: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "TokenScope": {
+        "description": "What a token may do, from least to most, within what its owner may do.",
+        "enum": [
+          "read",
+          "write",
+          "admin"
+        ],
+        "type": "string"
+      },
+      "UpdateMember": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "UpdateProfile": {
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "type": "object"
+      },
+      "UpdateUser": {
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/UserChange"
+          }
+        },
+        "required": [
+          "change"
+        ],
+        "type": "object"
+      },
+      "UpdateWorkspace": {
+        "description": "The address of a workspace never changes, so links to it stay valid.",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "UserChange": {
+        "enum": [
+          "disable",
+          "enable",
+          "make_admin",
+          "remove_admin"
+        ],
+        "type": "string"
+      },
+      "UserId": {
+        "description": "An account.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "WorkspaceId": {
+        "description": "A workspace.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "WorkspaceName": {
+        "description": "What a workspace is called: a single line. White space around it is removed.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "WorkspaceRole": {
+        "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
+        "enum": [
+          "guest",
+          "member",
+          "admin",
+          "owner"
+        ],
+        "type": "string"
+      },
+      "WorkspaceSlug": {
+        "description": "A workspace's part of a URL: lower-case ASCII letters, digits and inner hyphens.",
+        "format": "slug",
+        "maxLength": 48,
+        "minLength": 1,
+        "type": "string"
+      },
+      "WorkspaceSummary": {
+        "description": "A workspace, and the caller's role in it.",
         "properties": {
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
           "name": {
-            "$ref": "#/components/schemas/ItemName"
+            "$ref": "#/components/schemas/WorkspaceName"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
+          "slug": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
           }
-        }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "role"
+        ],
+        "type": "object"
       }
+    }
+  },
+  "info": {
+    "description": "The HTTP API of the Zettel server.",
+    "license": {
+      "identifier": "MIT",
+      "name": "MIT"
     },
-    "responses": {
-      "ApiError": {
-        "description": "The request failed; `code` says why.",
-        "content": {
-          "application/json": {
+    "title": "zettel",
+    "version": "0.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/admin/audit": {
+      "get": {
+        "operationId": "instance_audit",
+        "parameters": [
+          {
+            "description": "The `next` of the page before this one; left out for the first page",
+            "in": "query",
+            "name": "before",
+            "required": false,
             "schema": {
-              "$ref": "#/components/schemas/ApiErrorBody"
+              "$ref": "#/components/schemas/AuditEntryId"
             }
           }
-        }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "One page of the log"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What happened to accounts and workspaces on this server, newest first, 100\nat a time.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "users",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUser"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The accounts"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Every account on this server, by name.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/users/{user_id}": {
+      "patch": {
+        "description": "Disabling signs it out everywhere and stops its API tokens. `last_admin`: no\nenabled admin would be left. `conflict`: nobody can disable themselves.",
+        "operationId": "change_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            },
+            "description": "The changed account"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Disables or enables an account, or changes whether it is an admin.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/users/{user_id}/reset-link": {
+      "post": {
+        "description": "Valid for 24 hours, and replaces an older one. `conflict`: the account is\ndisabled.",
+        "operationId": "create_reset_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyableLink"
+                }
+              }
+            },
+            "description": "The link, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a link with which its holder sets a new password for the account.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/auth/invites/accept": {
+      "post": {
+        "description": "`link_invalid`: as for the preview. `email_taken`: sign in with that account\ninstead. `conflict`: already a member. `unauthenticated`: nobody is signed\nin; an API token does not count.",
+        "operationId": "accept_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummary"
+                }
+              }
+            },
+            "description": "The joined workspace"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Joins a workspace, as the signed-in account or as a new one, which is then\nsigned in.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/invites/preview": {
+      "post": {
+        "description": "`link_invalid`: the invite is unknown, used, expired or withdrawn, or its\ncreator could not make it any more.",
+        "operationId": "preview_invite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreview"
+                }
+              }
+            },
+            "description": "The invite"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What an invite link leads to, before accepting it.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "description": "An unknown address, a wrong password and a disabled account give the same\nanswer, `invalid_credentials`, after the same time.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "The signed-in account"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Signs in with a password.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "The session has ended"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Signs out. Also succeeds when nobody is signed in.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/auth/password-reset": {
+      "post": {
+        "description": "Signs the account out everywhere and deletes its API tokens. `link_invalid`:\nthe token is unknown, used or expired, or the account is disabled.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password has changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Sets a new password with the token from a reset link.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Always 200 while the process can answer: a database outage is reported as\n`degraded`, not as a failure, so an orchestrator using this\nas a liveness check does not restart a healthy process for it.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "The server is up; `status` says whether the database is"
+          }
+        },
+        "summary": "Liveness probe.",
+        "tags": [
+          "meta"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/info": {
+      "get": {
+        "operationId": "info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            },
+            "description": "Build metadata"
+          }
+        },
+        "summary": "Name and version of the running server.",
+        "tags": [
+          "meta"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/me": {
+      "patch": {
+        "operationId": "update_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "The changed account"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the name other people see.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/me/password": {
+      "put": {
+        "description": "Signs out every other session and deletes open reset links.\n`invalid_credentials`: the current password is wrong.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password has changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the password.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/me/sessions": {
+      "delete": {
+        "operationId": "end_other_sessions",
+        "responses": {
+          "204": {
+            "description": "The other sessions have ended"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Signs out every session but this one.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      },
+      "get": {
+        "operationId": "sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The sessions"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Where the account is signed in, the most recently used first.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/me/sessions/{session_id}": {
+      "delete": {
+        "operationId": "end_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SessionId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The session has ended"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Signs out one session, which may be this one.",
+        "tags": [
+          "me"
+        ],
+        "x-audience": "session",
+        "x-token": "none"
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "description": "503 while the database does not answer, so that a proxy sends requests\nelsewhere, or holds them back, until it does.",
+        "operationId": "ready",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "The server and its database answer"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Readiness probe: whether requests can be served now.",
+        "tags": [
+          "meta"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/session": {
+      "get": {
+        "description": "Being signed out is an answer here, not a failure. An API token does not\ncount as being signed in.",
+        "operationId": "current_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionState"
+                }
+              }
+            },
+            "description": "The state of this browser"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Who is signed in, if anybody.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/setup": {
+      "post": {
+        "description": "Needs the token from the link that an unclaimed server prints when it\nstarts. `link_invalid`: the token is wrong or was replaced by a restart.\n`conflict`: the server has been claimed.",
+        "operationId": "claim_instance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimInstance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "The new account"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes the first account, an admin, and its first workspace, and signs in.",
+        "tags": [
+          "session"
+        ],
+        "x-audience": "public"
+      }
+    },
+    "/api/workspaces": {
+      "post": {
+        "description": "`slug_taken`: another workspace has this address.",
+        "operationId": "create_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewWorkspace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummary"
+                }
+              }
+            },
+            "description": "The new workspace"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Creates a workspace. Whoever creates it is its owner.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}": {
+      "delete": {
+        "description": "`bad_request`: `confirm` is not the address of the workspace.",
+        "operationId": "delete_workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The address of the workspace",
+            "in": "query",
+            "name": "confirm",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceSlug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The workspace is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes the workspace and everything in it, for good.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_owner",
+        "x-token": "none"
+      },
+      "get": {
+        "operationId": "workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummary"
+                }
+              }
+            },
+            "description": "The workspace"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The workspace, and the caller's role in it.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "member",
+        "x-token": "read"
+      },
+      "patch": {
+        "operationId": "rename_workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkspace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSummary"
+                }
+              }
+            },
+            "description": "The renamed workspace"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Renames the workspace. Its address stays the same.",
+        "tags": [
+          "workspaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/audit": {
+      "get": {
+        "operationId": "audit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the page before this one; left out for the first page",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AuditEntryId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "One page of the log"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "What was changed in the workspace, and by whom, newest first, 100 at a time.",
+        "tags": [
+          "audit"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/groups": {
+      "get": {
+        "operationId": "groups",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The groups"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The groups of the workspace, by name.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "full_member",
+        "x-token": "read"
+      },
+      "post": {
+        "description": "`conflict`: a group with this name exists, whatever its case.",
+        "operationId": "create_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "The new group"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Creates an empty group.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/groups/{group_id}": {
+      "delete": {
+        "operationId": "delete_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GroupId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The group is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a group, and with it the access it gave.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      },
+      "patch": {
+        "description": "`conflict`: another group has this name, whatever its case.",
+        "operationId": "rename_group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GroupId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "The renamed group"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Renames a group.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
+      "delete": {
+        "operationId": "remove_group_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GroupId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The member is not in the group"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes someone out of a group. Also succeeds when they are not in it.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      },
+      "put": {
+        "operationId": "add_group_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GroupId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The member is in the group"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts a member of the workspace in a group. Also succeeds when they are in\nit.",
+        "tags": [
+          "groups"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/invites": {
+      "get": {
+        "description": "Invites to a single page are not listed here.",
+        "operationId": "invites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Invite"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The invites"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Invites to the workspace, newest first. Accepted ones stay in the list for\n30 days.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      },
+      "post": {
+        "operationId": "create_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInvite"
+                }
+              }
+            },
+            "description": "The invite, and its link, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes an invite: a link that lets one person join.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/invites/{invite_id}": {
+      "delete": {
+        "operationId": "revoke_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InviteId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invite is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Withdraws an invite. Its link stops working.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/invites/{invite_id}/link": {
+      "post": {
+        "description": "The old link stops working, the end date stays, and the invite counts as the\ncaller's from now on. `conflict`: it has been accepted or has expired.",
+        "operationId": "renew_invite_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InviteId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyableLink"
+                }
+              }
+            },
+            "description": "The link, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a new link for an invite, because the old one cannot be shown again.",
+        "tags": [
+          "invites"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/members": {
+      "get": {
+        "operationId": "members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The members"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The people in the workspace, by name.",
+        "tags": [
+          "members"
+        ],
+        "x-audience": "full_member",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/members/{user_id}": {
+      "delete": {
+        "description": "Everyone may remove themselves. Removing someone else needs an admin, and\nremoving an owner needs an owner (`forbidden`). `last_owner`: no owner would\nbe left.",
+        "operationId": "remove_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The member is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Removes a member, or leaves the workspace.",
+        "tags": [
+          "members"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
+      },
+      "patch": {
+        "description": "Only an owner at a browser can appoint or demote an owner (`forbidden`),\nexcept that an admin may appoint one when no owner's account is enabled.\n`last_owner`: no owner would be left.",
+        "operationId": "change_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UserId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            },
+            "description": "The changed member"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes a member's role.",
+        "tags": [
+          "members"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tokens": {
+      "get": {
+        "operationId": "api_tokens",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApiToken"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The tokens, without their secrets"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The caller's own API tokens for this workspace, newest first.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "`forbidden`: the `admin` scope needs an admin.",
+        "operationId": "create_api_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewApiToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedApiToken"
+                }
+              }
+            },
+            "description": "The token, and its secret, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes an API token: access to this workspace for a program, in the caller's\nname.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tokens/{token_id}": {
+      "delete": {
+        "operationId": "revoke_api_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ApiTokenId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The token no longer works"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Revokes one of the caller's own API tokens.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "member",
+        "x-token": "none"
       }
     }
   }

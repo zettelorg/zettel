@@ -2,8 +2,8 @@
 
 A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
 
-- **API**: [axum](https://github.com/tokio-rs/axum) with `GET /api/health`, `GET /api/info` and an
-  example `GET`/`POST /api/items` resource, OpenAPI via utoipa, and Swagger UI at `/api/docs`.
+- **API**: [axum](https://github.com/tokio-rs/axum) with OpenAPI via utoipa, and Swagger UI at
+  `/api/docs`.
 - **Database**: Postgres through [sqlx](https://github.com/launchbadge/sqlx) (runtime queries, no
   build-time database), with migrations in `migrations/` applied on startup.
 - **Tests**: nextest, with integration and end-to-end tests against a real Postgres that

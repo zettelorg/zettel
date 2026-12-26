@@ -60,7 +60,7 @@ describe("eslint refuses", () => {
       "react-hooks/rules-of-hooks",
       `import { useState } from "react"; export function A({ b }: { b: boolean }) { if (b) useState(0); return null; }`,
     ],
-    ["no-restricted-imports", `export type { Item } from "./api/generated/Item";`],
+    ["no-restricted-imports", `export type { Info } from "./api/generated/Info";`],
     ["complexity", `export function f(a: number) { ${"if (a > 1) a++; ".repeat(15)} return a; }`],
   ])("%s", async (rule, code) => {
     const rules = await broken(UI, code);
@@ -117,31 +117,31 @@ describe("eslint refuses", () => {
     ["src/api/client.test.ts", "./types"],
   ])("a type predicate that makes up an id in %s", async (path, from) => {
     const predicate = (type: string) =>
-      `import type { ItemId } from "${from}"; export function isId(raw: string): ${type} { return raw !== ""; }`;
-    expect(await broken(path, predicate("raw is ItemId"))).toEqual(["no-restricted-syntax"]);
-    expect(await broken(path, predicate("asserts raw is ItemId"))).toContain(
+      `import type { PageId } from "${from}"; export function isId(raw: string): ${type} { return raw !== ""; }`;
+    expect(await broken(path, predicate("raw is PageId"))).toEqual(["no-restricted-syntax"]);
+    expect(await broken(path, predicate("asserts raw is PageId"))).toContain(
       "no-restricted-syntax",
     );
   });
 
   it.each([
-    `Object.assign("x", { __brand: "ItemId" as const })`,
-    `Object.assign("x", { "__brand": "ItemId" as const })`,
-    `Object.assign("x", { ["__brand"]: "ItemId" as const })`,
-    "Object.assign('x', { [`__brand`]: 'ItemId' as const })",
+    `Object.assign("x", { __brand: "PageId" as const })`,
+    `Object.assign("x", { "__brand": "PageId" as const })`,
+    `Object.assign("x", { ["__brand"]: "PageId" as const })`,
+    "Object.assign('x', { [`__brand`]: 'PageId' as const })",
   ])("an id made by naming its brand: %s", async (made) => {
     for (const [path, from] of [
       [UI, "./api/types"],
       ["src/api/client.ts", "./types"],
       ["tooling/compile.ts", "../src/api/types"],
     ] as const) {
-      const code = `import type { ItemId } from "${from}"; export const id: ItemId = ${made};`;
+      const code = `import type { PageId } from "${from}"; export const id: PageId = ${made};`;
       expect(await broken(path, code), path).toContain("no-restricted-syntax");
     }
   });
 
   it("a brand of one's own", async () => {
-    const type = `export type Mine = { __brand: "ItemId" } & string;`;
+    const type = `export type Mine = { __brand: "PageId" } & string;`;
     expect(await broken(UI, type)).toContain("no-restricted-syntax");
     expect(await broken("src/api/boundary.ts", type)).not.toContain("no-restricted-syntax");
   });
@@ -170,7 +170,7 @@ describe("eslint allows", () => {
   });
 
   it("parseId and a type predicate that no brand needs, where they belong", async () => {
-    const parse = `import { parseId } from "./api/boundary"; export const id = parseId("ItemId", "x");`;
+    const parse = `import { parseId } from "./api/boundary"; export const id = parseId("PageId", "x");`;
     expect(await broken(UI, parse)).toEqual([]);
     const predicate = `export const isText = (a: unknown): a is string => typeof a === "string";`;
     expect(await broken("src/api/client.ts", predicate)).toEqual([]);
@@ -189,8 +189,8 @@ describe("eslint allows", () => {
   it("a branded id and a number in a template, and a short event handler", async () => {
     const code = `
       import { useState } from "react";
-      import type { ItemId } from "./api/types";
-      export function A({ id, n }: { id: ItemId; n: number }) {
+      import type { PageId } from "./api/types";
+      export function A({ id, n }: { id: PageId; n: number }) {
         const [open, setOpen] = useState(false);
         return <button type="button" onClick={() => setOpen(!open)}>{\`\${id} \${n}\`}</button>;
       }`;

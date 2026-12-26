@@ -1,8 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId } from "./boundary";
+import { parseId, parseText } from "./boundary";
 import source from "./boundary.ts?raw";
-import type { Item, ItemId } from "./types";
+import type { WorkspaceId, WorkspaceSummary } from "./types";
 
 const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
   path.replace(/^\.\/generated\//, "").replace(/\.ts$/, ""),
@@ -20,8 +20,8 @@ describe("parseId", () => {
   const id = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
 
   it("accepts a UUID and normalizes its case", () => {
-    expect(parseId("ItemId", id)).toBe(id);
-    expect(parseId("ItemId", id.toUpperCase())).toBe(id);
+    expect(parseId("WorkspaceId", id)).toBe(id);
+    expect(parseId("WorkspaceId", id.toUpperCase())).toBe(id);
   });
 
   // The same cases as `an_id_has_exactly_one_form` in `crates/api/src/newtypes.rs`.
@@ -36,11 +36,38 @@ describe("parseId", () => {
     `{${id}}`,
     `urn:uuid:${id}`,
   ])("refuses %j", (raw) => {
-    expect(parseId("ItemId", raw)).toBeNull();
+    expect(parseId("WorkspaceId", raw)).toBeNull();
   });
 
   it("returns the brand it was asked for, the one responses carry", () => {
-    expectTypeOf(parseId("ItemId", id)).toEqualTypeOf<ItemId | null>();
-    expectTypeOf<Item["id"]>().toEqualTypeOf<ItemId>();
+    expectTypeOf(parseId("WorkspaceId", id)).toEqualTypeOf<WorkspaceId | null>();
+    expectTypeOf<WorkspaceSummary["id"]>().toEqualTypeOf<WorkspaceId>();
   });
+});
+
+// The same rules as `is_hex_secret` and `WorkspaceSlug` in `crates/api`.
+describe("parseText", () => {
+  const token = "ab".repeat(32);
+
+  it("accepts a token of a link", () => {
+    expect(parseText("InviteToken", token)).toBe(token);
+  });
+
+  it.each([undefined, "", token.toUpperCase(), token.slice(1), `${token}0`, `#${token}`])(
+    "refuses the token %j",
+    (raw) => {
+      expect(parseText("ResetToken", raw)).toBeNull();
+    },
+  );
+
+  it.each(["a", "smith-family", "a--9", "a".repeat(48)])("accepts the address %j", (raw) => {
+    expect(parseText("WorkspaceSlug", raw)).toBe(raw);
+  });
+
+  it.each(["", "-a", "a-", "-", "A", "a_b", "a b", "é", "a".repeat(49)])(
+    "refuses the address %j",
+    (raw) => {
+      expect(parseText("WorkspaceSlug", raw)).toBeNull();
+    },
+  );
 });

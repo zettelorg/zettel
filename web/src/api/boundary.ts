@@ -1,5 +1,20 @@
 import type { GetPath, GetRoutes } from "./routes";
-import type { ItemId } from "./types";
+import type {
+  AccessListId,
+  ApiTokenId,
+  AuditEntryId,
+  GroupId,
+  InviteId,
+  InviteToken,
+  PageId,
+  ResetToken,
+  SessionId,
+  SetupToken,
+  SpaceId,
+  UserId,
+  WorkspaceId,
+  WorkspaceSlug,
+} from "./types";
 
 /**
  * Where untyped input becomes a wire type. This is the only module eslint lets assert a type, so
@@ -11,13 +26,22 @@ import type { ItemId } from "./types";
  * under another name.
  */
 export interface WireIds {
-  ItemId: ItemId;
+  AccessListId: AccessListId;
+  ApiTokenId: ApiTokenId;
+  AuditEntryId: AuditEntryId;
+  GroupId: GroupId;
+  InviteId: InviteId;
+  PageId: PageId;
+  SessionId: SessionId;
+  SpaceId: SpaceId;
+  UserId: UserId;
+  WorkspaceId: WorkspaceId;
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
- * Reads an id from text the user controls, such as a URL parameter: `parseId("ItemId", params.id)`.
+ * Reads an id from text the user controls, such as a URL parameter: `parseId("PageId", params.id)`.
  * `null` when it is not a UUID with hyphens, in either case: the one form the server reads. An id
  * in a response is branded already and needs no parsing.
  *
@@ -29,6 +53,34 @@ export function parseId<Brand extends keyof WireIds>(
 ): WireIds[Brand] | null {
   const id = raw?.toLowerCase();
   return id !== undefined && uuid.test(id) ? (id as WireIds[Brand]) : null;
+}
+
+/** Other branded text that a person can bring along, in a link or by typing it. */
+interface WireTexts {
+  InviteToken: InviteToken;
+  ResetToken: ResetToken;
+  SetupToken: SetupToken;
+  WorkspaceSlug: WorkspaceSlug;
+}
+
+const token = /^[0-9a-f]{64}$/;
+
+const shapes = {
+  InviteToken: token,
+  ResetToken: token,
+  SetupToken: token,
+  WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
+} as const satisfies Record<keyof WireTexts, RegExp>;
+
+/**
+ * Reads the token of a link, `parseText("InviteToken", location.hash.slice(1))`, or a workspace
+ * address somebody typed. `null` when the server would refuse it anyway.
+ */
+export function parseText<Brand extends keyof WireTexts>(
+  brand: Brand,
+  raw: string | undefined,
+): WireTexts[Brand] | null {
+  return raw !== undefined && shapes[brand].test(raw) ? (raw as WireTexts[Brand]) : null;
 }
 
 /**

@@ -1,0 +1,171 @@
+//! Membership in one workspace.
+
+use sqlx::PgConnection;
+use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, UserId, WorkspaceId, WorkspaceRole};
+
+use crate::codec::decode;
+use crate::{Credential, Db, DbError, Principal, Refusal};
+
+/// How far the credential of a request goes, whatever the person behind it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Authority {
+    /// A person at a browser, who may do all they may do.
+    Session,
+    /// A program, with the scope of its API token.
+    Token(TokenScope),
+}
+
+/// What kind of credential a request came with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Session,
+    Token,
+}
+
+/// A member of a workspace. Its fields are private and only [`Db::enter`] makes one, so holding it
+/// proves the membership. Every function that touches a workspace's rows takes one.
+#[derive(Debug, Clone)]
+pub struct Scope {
+    workspace_id: WorkspaceId,
+    user_id: UserId,
+    role: WorkspaceRole,
+    authority: Authority,
+}
+
+impl Scope {
+    #[must_use]
+    pub fn workspace_id(&self) -> WorkspaceId {
+        self.workspace_id
+    }
+
+    #[must_use]
+    pub fn user_id(&self) -> UserId {
+        self.user_id
+    }
+
+    #[must_use]
+    pub fn role(&self) -> WorkspaceRole {
+        self.role
+    }
+
+    #[must_use]
+    pub fn authority(&self) -> Authority {
+        self.authority
+    }
+
+    #[must_use]
+    pub fn via(&self) -> Via {
+        match self.authority {
+            Authority::Session => Via::Session,
+            Authority::Token(_) => Via::Token,
+        }
+    }
+
+    /// The highest level the credential allows on any page.
+    #[must_use]
+    pub fn ceiling(&self) -> AccessLevel {
+        match self.authority {
+            Authority::Token(TokenScope::Read) => AccessLevel::View,
+            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => {
+                AccessLevel::Full
+            }
+        }
+    }
+
+    /// Whether the caller has `role` or more, and a credential that goes that far: managing the
+    /// workspace takes a token with the `admin` scope, and what only owners do takes a person at a
+    /// browser.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::ROLE_TOO_LOW`] or [`Refusal::TOKEN_TOO_WEAK`].
+    pub fn require(&self, role: WorkspaceRole) -> Result<(), Refusal> {
+        if self.role < role {
+            return Err(Refusal::ROLE_TOO_LOW);
+        }
+        let far_enough = match (role, self.authority) {
+            (_, Authority::Session) => true,
+            (WorkspaceRole::Guest | WorkspaceRole::Member, Authority::Token(_)) => true,
+            (WorkspaceRole::Admin, Authority::Token(scope)) => scope == TokenScope::Admin,
+            (WorkspaceRole::Owner, Authority::Token(_)) => false,
+        };
+        far_enough.then_some(()).ok_or(Refusal::TOKEN_TOO_WEAK)
+    }
+
+    pub(crate) fn may_write(&self) -> Result<(), Refusal> {
+        match self.authority {
+            Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
+            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => Ok(()),
+        }
+    }
+
+    pub(crate) fn with_role(self, role: WorkspaceRole) -> Self {
+        Self { role, ..self }
+    }
+}
+
+impl Refusal {
+    /// For a workspace that does not exist and for one the caller is not in: the two must not be
+    /// told apart.
+    pub const NO_WORKSPACE: Self = Self::new(ApiErrorCode::NotFound, "no such workspace");
+
+    /// For a member whose role does not allow something.
+    pub const ROLE_TOO_LOW: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "your role in this workspace does not allow this",
+    );
+
+    /// For an API token whose scope does not allow something its owner may do.
+    pub const TOKEN_TOO_WEAK: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "this API token does not allow this",
+    );
+
+    /// For someone who shows no valid credential.
+    pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");
+}
+
+impl Db {
+    /// Lets a caller into a workspace.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_WORKSPACE`] if there is no such workspace, the caller is not a member, or the
+    /// caller is an API token for another one. Otherwise fails if the query fails.
+    pub async fn enter(
+        &self,
+        principal: &Principal,
+        workspace: WorkspaceId,
+    ) -> Result<Scope, DbError> {
+        let authority = match principal.credential() {
+            Credential::Session { .. } => Authority::Session,
+            Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
+                return Err(Refusal::NO_WORKSPACE.into());
+            }
+            Credential::Token { scope, .. } => Authority::Token(*scope),
+        };
+        let mut conn = self.pool.acquire().await?;
+        Ok(Scope {
+            workspace_id: workspace,
+            user_id: principal.user_id(),
+            role: role_in(&mut conn, workspace, principal.user_id()).await?,
+            authority,
+        })
+    }
+}
+
+/// The role `user` has now, or [`Refusal::NO_WORKSPACE`].
+pub(crate) async fn role_in(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    user: UserId,
+) -> Result<WorkspaceRole, DbError> {
+    let role: Option<String> = sqlx::query_scalar(
+        "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
+    )
+    .bind(workspace.0)
+    .bind(user.0)
+    .fetch_optional(conn)
+    .await?;
+    decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())
+}

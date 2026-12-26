@@ -19,7 +19,9 @@ function stubFetch(routes: Routes) {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const handler = routes[url];
     return Promise.resolve(
-      handler ? handler() : json({ code: "not_found", message: `no such API route: ${url}` }, 404),
+      handler
+        ? handler()
+        : json({ code: "not_found", message: `no such API route: ${url}`, field: null }, 404),
     );
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -71,7 +73,8 @@ describe("App", () => {
 
   it("shows an error state when the API is unreachable", async () => {
     stubFetch({
-      "/api/info": () => json({ code: "internal", message: "internal server error" }, 500),
+      "/api/info": () =>
+        json({ code: "internal", message: "internal server error", field: null }, 500),
       "/api/health": () => new Response("upstream down", { status: 503 }),
     });
 

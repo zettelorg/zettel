@@ -1,6 +1,7 @@
-//! The two ways to declare a wire newtype: `wire_id!` for identifiers and `wire_name!` for
-//! short validated text. Each takes one line per type and always derives serde, utoipa and ts-rs
-//! together, so no id or name can leave one of them, or its validation, out.
+//! The ways to declare a wire newtype: `wire_id!` for identifiers, `wire_name!` for short
+//! validated text and `wire_secret!` for secrets. Each takes one line per type and always derives
+//! serde, utoipa and ts-rs together, so no such type can leave one of them, or its validation, out.
+//! Text with rules of its own is in `text.rs`.
 
 use serde::de::{Deserialize as _, Deserializer, Error as _};
 use ts_rs::TS;
@@ -23,14 +24,14 @@ pub enum NameError {
 /// Characters no name may contain. Postgres cannot store a NUL in `text` at all; the other control
 /// characters and separators break anything that shows a name on one line, and the direction
 /// embeddings, overrides and isolates let a name reorder the text around it.
-fn is_forbidden(c: char) -> bool {
+pub(crate) fn is_forbidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Characters that show nothing by themselves: white space, the blank Braille cell, and Unicode's
 /// `Default_Ignorable_Code_Point`. Allowed next to visible ones, since emoji and several scripts
 /// need joiners and variation selectors.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,
@@ -81,10 +82,31 @@ pub(crate) fn hyphenated_uuid<'de, D: Deserializer<'de>>(json: D) -> Result<Uuid
     Uuid::try_parse(&id).map_err(D::Error::custom)
 }
 
-/// Ties an id declared with `wire_id!` to the type ts-rs renders for it. Implemented only by
-/// that macro.
-pub trait WireId {
+/// Ties a type to the branded string that ts-rs renders for it. Implemented only by `branded!`.
+pub trait Branded {
     type Brand: TS;
+}
+
+/// Makes a type a branded string in TypeScript, `{ "__brand": "PageId" } & string`, so that `tsc`
+/// refuses a plain string, or another brand, in its place. The type itself needs
+/// `#[ts(as = "<Self as crate::newtypes::Branded>::Brand")]`.
+///
+/// The brand exists only in the types: it is what ts-rs renders for an internally tagged enum, which
+/// is why this declares one, never constructed, with the type's own name as its variant.
+macro_rules! branded {
+    ($name:ident) => {
+        const _: () = {
+            #[derive(Debug, ts_rs::TS)]
+            #[ts(tag = "__brand")]
+            pub enum Brand {
+                $name(String),
+            }
+
+            impl crate::newtypes::Branded for $name {
+                type Brand = Brand;
+            }
+        };
+    };
 }
 
 /// Declares an id: a UUID in a string on the wire, checked when it is deserialized.
@@ -96,10 +118,8 @@ pub trait WireId {
 /// }
 /// ```
 ///
-/// In TypeScript the id is a branded string, `{ "__brand": "PageId" } & string`, so `tsc` refuses a
-/// `PageId` where a `UserId` is expected, and refuses a plain string for either. The brand exists
-/// only in the types: it is what ts-rs renders for an internally tagged enum, which is why the
-/// macro declares one, never constructed, with the id's own name as its variant.
+/// In TypeScript the id is a branded string, so `tsc` refuses a `PageId` where a `UserId` is
+/// expected.
 macro_rules! wire_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
@@ -109,22 +129,20 @@ macro_rules! wire_id {
         )]
         #[serde(transparent)]
         #[schema(value_type = String, format = "uuid")]
-        #[ts(as = "<Self as crate::newtypes::WireId>::Brand")]
+        #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
         pub struct $name(
             #[serde(deserialize_with = "crate::newtypes::hyphenated_uuid")] pub uuid::Uuid,
         );
 
-        const _: () = {
-            #[derive(Debug, ts_rs::TS)]
-            #[ts(tag = "__brand")]
-            pub enum Brand {
-                $name(String),
+        impl $name {
+            /// A fresh id: a UUIDv7, so ids sort by the time they were made.
+            #[must_use]
+            pub fn generate() -> Self {
+                Self(uuid::Uuid::now_v7())
             }
+        }
 
-            impl crate::newtypes::WireId for $name {
-                type Brand = Brand;
-            }
-        };
+        crate::newtypes::branded!($name);
     };
 }
 
@@ -188,7 +206,91 @@ macro_rules! wire_name {
     };
 }
 
-pub(crate) use {wire_id, wire_name};
+/// Why a string is not a valid secret. It never repeats the string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this is not a valid token")]
+pub struct SecretError;
+
+/// Declares a secret made by the server: 32 random bytes, 64 lower-case hex digits on the wire.
+///
+/// ```ignore
+/// wire_secret! {
+///     /// Proves that its holder was invited.
+///     InviteToken
+/// }
+/// ```
+///
+/// `Debug` hides the value, so a DTO that holds one can be logged. `expose` is the only way to
+/// read it, which makes each place that does easy to find. Declare one type per use: a reset token
+/// cannot be passed where an invite token is expected, in TypeScript either. Compare hashes of secrets, never two of
+/// these: `==` stops at the first difference, so its duration depends on the value.
+macro_rules! wire_secret {
+    ($(#[$meta:meta])* $name:ident) => {
+        $(#[$meta])*
+        #[derive(
+            Clone, PartialEq, Eq,
+            serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
+        )]
+        #[serde(try_from = "String", into = "String")]
+        #[schema(value_type = String, min_length = 64, max_length = 64, format = "secret")]
+        #[ts(as = "<Self as crate::newtypes::Branded>::Brand")]
+        pub struct $name(String);
+
+        impl $name {
+            /// Writes `random` the way it travels.
+            #[must_use]
+            pub fn from_bytes(random: &[u8; 32]) -> Self {
+                Self(hex::encode(random))
+            }
+
+            /// The secret itself, to put in a link or to hash.
+            #[must_use]
+            pub fn expose(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = crate::newtypes::SecretError;
+
+            fn try_from(secret: String) -> Result<Self, Self::Error> {
+                if crate::newtypes::is_hex_secret(&secret) {
+                    Ok(Self(secret))
+                } else {
+                    Err(crate::newtypes::SecretError)
+                }
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(secret: $name) -> Self {
+                secret.0
+            }
+        }
+
+        crate::newtypes::redacted_debug!($name);
+        crate::newtypes::branded!($name);
+    };
+}
+
+/// Implements a `Debug` that names the type and hides its value.
+macro_rules! redacted_debug {
+    ($name:ident) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(concat!(stringify!($name), "(..)"))
+            }
+        }
+    };
+}
+
+/// Whether `raw` is 32 bytes in lower-case hex, the way every secret of the server is written.
+#[must_use]
+pub fn is_hex_secret(raw: &str) -> bool {
+    raw.len() == 64 && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub(crate) use {branded, redacted_debug, wire_id, wire_name, wire_secret};
 
 #[cfg(test)]
 mod tests {
@@ -196,32 +298,32 @@ mod tests {
     use utoipa::PartialSchema as _;
 
     use super::*;
-    use crate::{ItemId, ItemName};
+    use crate::{PageId, SpaceName};
 
-    const WHAT: &str = "item name";
+    const WHAT: &str = "space name";
 
     fn name(raw: &str) -> Result<String, NameError> {
-        ItemName::try_from(raw.to_owned()).map(String::from)
+        SpaceName::try_from(raw.to_owned()).map(String::from)
     }
 
-    fn id(raw: &str) -> serde_json::Result<ItemId> {
+    fn id(raw: &str) -> serde_json::Result<PageId> {
         serde_json::from_value(raw.into())
     }
 
     #[test]
     fn an_id_is_branded_with_its_own_name() {
         assert_eq!(
-            ItemId::decl(&Config::new()),
-            r#"type ItemId = { "__brand": "ItemId" } & string;"#
+            PageId::decl(&Config::new()),
+            r#"type PageId = { "__brand": "PageId" } & string;"#
         );
     }
 
     #[test]
     fn an_id_is_a_uuid_string_in_json_and_openapi() {
         let json = r#""00000000-0000-0000-0000-000000000000""#;
-        let id: ItemId = serde_json::from_str(json).unwrap();
+        let id: PageId = serde_json::from_str(json).unwrap();
         assert_eq!(serde_json::to_string(&id).unwrap(), json);
-        let schema = serde_json::to_value(ItemId::schema()).unwrap();
+        let schema = serde_json::to_value(PageId::schema()).unwrap();
         assert_eq!(schema["type"], "string", "{schema}");
         assert_eq!(schema["format"], "uuid", "{schema}");
     }
@@ -231,7 +333,7 @@ mod tests {
         for bad in ["", "42", "../../etc", "é90b2f0-7c3a-7e4b-9a51-0242ac120002"] {
             assert!(id(bad).is_err(), "{bad}");
         }
-        assert!(serde_json::from_str::<ItemId>("42").is_err());
+        assert!(serde_json::from_str::<PageId>("42").is_err());
     }
 
     /// The same cases as `parseId` in `web/src/api/boundary.test.ts`.
@@ -256,7 +358,7 @@ mod tests {
 
     #[test]
     fn a_name_is_trimmed_and_bounded() {
-        let max = ItemName::MAX_CHARS;
+        let max = SpaceName::MAX_CHARS;
         assert_eq!(name("  a b \n").as_deref(), Ok("a b"));
         assert!(name(&"é".repeat(max)).is_ok());
         assert_eq!(
@@ -322,17 +424,17 @@ mod tests {
 
     #[test]
     fn a_name_is_documented_with_its_own_limits() {
-        let schema = serde_json::to_value(ItemName::schema()).unwrap();
+        let schema = serde_json::to_value(SpaceName::schema()).unwrap();
         assert_eq!(schema["type"], "string", "{schema}");
         assert_eq!(schema["minLength"], 1, "{schema}");
-        assert_eq!(schema["maxLength"], ItemName::MAX_CHARS, "{schema}");
-        assert_eq!(ItemName::decl(&Config::new()), "type ItemName = string;");
+        assert_eq!(schema["maxLength"], SpaceName::MAX_CHARS, "{schema}");
+        assert_eq!(SpaceName::decl(&Config::new()), "type SpaceName = string;");
     }
 
     /// Every character, alone and between two letters, so the document cannot go stale.
     #[test]
     fn the_documented_pattern_accepts_what_the_server_accepts() {
-        let schema = serde_json::to_value(ItemName::schema()).unwrap();
+        let schema = serde_json::to_value(SpaceName::schema()).unwrap();
         let pattern = regex::Regex::new(schema["pattern"].as_str().unwrap()).unwrap();
         for c in char::MIN..=char::MAX {
             let alone = c.to_string();

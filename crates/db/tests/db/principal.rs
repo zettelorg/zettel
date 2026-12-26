@@ -1,0 +1,260 @@
+//! Which credentials let somebody in, and into what.
+
+use std::net::IpAddr;
+
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
+    WorkspaceRole,
+};
+use zettel_db::{Authority, ClientInfo, Credential, Db, Principal, Refusal, SecretHash, Via};
+
+use crate::support::{principal, refused_as, run, scope, session, session_hash, world};
+
+async fn token(db: &Db, secret: &str) -> Result<Option<Principal>> {
+    let secret = ApiTokenSecret::try_from(secret.to_owned())?;
+    Ok(db.principal_by_token(&SecretHash::of(&secret)).await?)
+}
+
+#[tokio::test]
+async fn a_session_is_found_by_its_secret() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = session(&db, &world.a.owner).await?.context("signed in")?;
+    assert_eq!(owner.user_id(), world.a.owner.id);
+    assert_eq!(owner.session_id(), world.a.owner.session);
+    assert!(owner.instance_admin().is_none());
+    let root = session(&db, &world.instance_admin).await?;
+    let root = root.context("signed in")?.instance_admin();
+    assert_eq!(
+        root.map(|admin| admin.user_id()),
+        Some(world.instance_admin.id)
+    );
+
+    run(
+        test_db.pool(),
+        "UPDATE sessions SET token_sha256 = sha256('other') WHERE user_id = $1",
+        &world.a.owner,
+    )
+    .await?;
+    assert!(session(&db, &world.a.owner).await?.is_none());
+    test_db.close().await
+}
+
+/// Each of these ends a session, for a request and for a connection that is already open.
+#[tokio::test]
+async fn an_ended_session_is_not_valid() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let people = [
+        &world.a.owner,
+        &world.a.admin,
+        &world.a.member,
+        &world.a.guest,
+    ];
+    let ends = [
+        "UPDATE sessions SET expires_at = now() WHERE user_id = $1",
+        "UPDATE sessions SET last_seen_at = now() - interval '30 days' WHERE user_id = $1",
+        "UPDATE users SET disabled_at = now() WHERE id = $1",
+        "DELETE FROM sessions WHERE user_id = $1",
+    ];
+    for (actor, end) in people.into_iter().zip(ends) {
+        let open = principal(&db, actor).await?;
+        let still = db.revalidate(&open).await?.context("still valid")?;
+        assert_eq!(still.user_id(), actor.id);
+        run(test_db.pool(), end, actor).await?;
+        assert!(session(&db, actor).await?.is_none(), "{end}");
+        assert!(db.revalidate(&open).await?.is_none(), "{end}");
+    }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn the_last_use_of_a_session_is_written_once_in_five_minutes() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = &world.a.owner;
+    let secret = session_hash(owner)?;
+    let seen = || async {
+        let row: (bool, Option<String>, Option<String>, i64) = sqlx::query_as(
+            "SELECT last_seen_at > now() - interval '1 minute', host(ip), user_agent,
+                    xmin::text::bigint
+               FROM sessions WHERE id = $1",
+        )
+        .bind(owner.session.0)
+        .fetch_one(test_db.pool())
+        .await?;
+        anyhow::Ok(row)
+    };
+    let from = |ip: &str, user_agent: &'static str| {
+        let ip: Option<IpAddr> = ip.parse().ok();
+        ClientInfo {
+            ip,
+            user_agent: Some(user_agent),
+        }
+    };
+
+    let fresh = seen().await?;
+    db.principal_by_session(&secret, from("192.0.2.1", "one"))
+        .await?;
+    assert_eq!(seen().await?, fresh, "a session just made is not stale");
+
+    run(
+        test_db.pool(),
+        "UPDATE sessions SET last_seen_at = now() - interval '6 minutes' WHERE user_id = $1",
+        owner,
+    )
+    .await?;
+    assert!(
+        db.principal_by_session(&secret, from("2001:db8::1", "two"))
+            .await?
+            .is_some()
+    );
+    let used = seen().await?;
+    assert_eq!(
+        (used.0, used.1.as_deref(), used.2.as_deref()),
+        (true, Some("2001:db8::1"), Some("two"))
+    );
+    db.principal_by_session(&secret, from("192.0.2.3", "three"))
+        .await?;
+    assert_eq!(seen().await?, used, "it was written again");
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_token_is_valid_until_it_expires_or_its_owner_cannot_use_it() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let (a, pool) = (&world.a, test_db.pool());
+    let secret = a.api_token(&test_db, &a.owner, TokenScope::Write).await?;
+    let found = token(&db, &secret).await?.context("valid")?;
+    assert_eq!(found.user_id(), a.owner.id);
+    let Credential::Token {
+        workspace_id,
+        scope,
+        ..
+    } = found.credential()
+    else {
+        anyhow::bail!("not a token: {found:?}");
+    };
+    assert_eq!((*workspace_id, *scope), (a.id, TokenScope::Write));
+    let used: bool =
+        sqlx::query_scalar("SELECT last_used_at IS NOT NULL FROM api_tokens WHERE user_id = $1")
+            .bind(a.owner.id.0)
+            .fetch_one(pool)
+            .await?;
+    assert!(used);
+    assert!(db.revalidate(&found).await?.is_some());
+
+    let unknown = ApiTokenSecret::from_bytes(&[0; 32]);
+    assert!(token(&db, unknown.expose()).await?.is_none());
+
+    for (actor, end) in [
+        (
+            &a.member,
+            "UPDATE api_tokens SET expires_at = now() WHERE user_id = $1",
+        ),
+        (
+            &a.admin,
+            "UPDATE users SET disabled_at = now() WHERE id = $1",
+        ),
+        (&a.guest, "DELETE FROM memberships WHERE user_id = $1"),
+    ] {
+        let secret = a.api_token(&test_db, actor, TokenScope::Read).await?;
+        let open = token(&db, &secret).await?.context("valid")?;
+        sqlx::query(end).bind(actor.id.0).execute(pool).await?;
+        assert!(token(&db, &secret).await?.is_none(), "{end}");
+        assert!(db.revalidate(&open).await?.is_none(), "{end}");
+    }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn only_members_enter_a_workspace() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for (actor, role) in [
+        (&world.a.owner, WorkspaceRole::Owner),
+        (&world.a.admin, WorkspaceRole::Admin),
+        (&world.a.member, WorkspaceRole::Member),
+        (&world.a.guest, WorkspaceRole::Guest),
+    ] {
+        let scope = db.enter(&principal(&db, actor).await?, world.a.id).await?;
+        assert_eq!((scope.role(), scope.user_id()), (role, actor.id));
+        assert_eq!(
+            (scope.ceiling(), scope.via()),
+            (AccessLevel::Full, Via::Session)
+        );
+    }
+    let nowhere = db
+        .enter(
+            &principal(&db, &world.a.owner).await?,
+            WorkspaceId::generate(),
+        )
+        .await;
+    let nowhere = nowhere.err().context("no such workspace")?.to_string();
+    for stranger in [&world.b.owner, &world.outsider, &world.instance_admin] {
+        let stranger = principal(&db, stranger).await?;
+        let refused = db.enter(&stranger, world.a.id).await;
+        let message = refused.as_ref().err().map(ToString::to_string);
+        assert_eq!(
+            message.as_ref(),
+            Some(&nowhere),
+            "the answers must not differ"
+        );
+        assert_eq!(refused_as(refused), Some(ApiErrorCode::NotFound));
+    }
+    test_db.close().await
+}
+
+/// The person is an owner of both workspaces; the token is for one of them.
+#[tokio::test]
+async fn a_token_enters_only_its_own_workspace() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    for (scope, ceiling) in [
+        (TokenScope::Read, AccessLevel::View),
+        (TokenScope::Write, AccessLevel::Full),
+        (TokenScope::Admin, AccessLevel::Full),
+    ] {
+        let secret = world.a.api_token(&test_db, &world.both, scope).await?;
+        let program = token(&db, &secret).await?.context("valid")?;
+        let inside = db.enter(&program, world.a.id).await?;
+        assert_eq!((inside.ceiling(), inside.via()), (ceiling, Via::Token));
+        let elsewhere = db.enter(&program, world.b.id).await;
+        assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
+    }
+    test_db.close().await
+}
+
+/// How far a token goes is part of the scope, so nothing further down has to remember to ask.
+#[tokio::test]
+async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let name = WorkspaceName::try_from("New".to_owned())?;
+    for (scope, write, manage) in [
+        (TokenScope::Read, false, false),
+        (TokenScope::Write, true, false),
+        (TokenScope::Admin, true, true),
+    ] {
+        let secret = world.a.api_token(&test_db, &world.a.owner, scope).await?;
+        let program = token(&db, &secret).await?.context("valid")?;
+        let program = db.enter(&program, world.a.id).await?;
+        assert_eq!(program.authority(), Authority::Token(scope));
+        assert!(program.require(WorkspaceRole::Member).is_ok());
+        assert_eq!(
+            program.require(WorkspaceRole::Admin).is_ok(),
+            manage,
+            "{scope:?}"
+        );
+        assert_eq!(
+            program.require(WorkspaceRole::Owner),
+            Err(Refusal::TOKEN_TOO_WEAK),
+            "what only owners do takes a person"
+        );
+        let renamed = db.rename_workspace(&program, &name).await;
+        assert_eq!(renamed.is_ok(), write && manage, "{scope:?}: {renamed:?}");
+    }
+    let person = self::scope(&db, &world.a.owner, world.a.id).await?;
+    assert!(person.require(WorkspaceRole::Owner).is_ok());
+    let guest = self::scope(&db, &world.a.guest, world.a.id).await?;
+    assert_eq!(
+        guest.require(WorkspaceRole::Member),
+        Err(Refusal::ROLE_TOO_LOW)
+    );
+    test_db.close().await
+}

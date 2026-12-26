@@ -1,0 +1,105 @@
+//! Signing in.
+
+use std::net::IpAddr;
+use std::time::Duration;
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+use zettel_api::{ApiErrorCode, Me, SessionId, UserId};
+
+use crate::{
+    AccountSignal, ClientInfo, Db, DbError, Refusal, SecretHash, SessionSecret, VerifiedPassword,
+};
+
+/// How long a session lasts at most, however often it is used. Its cookie lasts as long.
+pub const SESSION_LIFETIME: Duration = Duration::from_secs(180 * 24 * 60 * 60);
+
+/// A session about to be made.
+#[derive(Debug, Clone, Copy)]
+pub struct NewSession<'a> {
+    pub token: &'a SecretHash<SessionSecret>,
+    pub ip: Option<IpAddr>,
+    /// Kept up to 400 characters.
+    pub user_agent: Option<&'a str>,
+}
+
+const WRONG_CREDENTIALS: Refusal =
+    Refusal::new(ApiErrorCode::InvalidCredentials, "wrong email or password");
+
+impl Db {
+    /// Signs `user` in, after they typed their password.
+    ///
+    /// Checking a password takes long enough for the account to be disabled or its password to be
+    /// reset meanwhile, and a session made then would outlive that. So the account's row is locked
+    /// here, which waits for such a change, and the hash compared once more.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_credentials` if the account is gone or disabled, or has another password by now.
+    /// Otherwise fails if a query fails.
+    pub async fn start_session(
+        &self,
+        user: UserId,
+        password: &VerifiedPassword,
+        session: NewSession<'_>,
+    ) -> Result<Me, DbError> {
+        let mut tx = self.write().await?;
+        let current: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT password_hash FROM users WHERE id = $1 AND disabled_at IS NULL
+                FOR NO KEY UPDATE",
+        )
+        .bind(user.0)
+        .fetch_optional(tx.conn())
+        .await?;
+        if current.flatten().as_deref() != Some(password.hash().as_str()) {
+            return Err(WRONG_CREDENTIALS.into());
+        }
+        insert_session(tx.conn(), user, session).await?;
+        tx.commit().await?;
+        self.account(user).await
+    }
+
+    /// Signs out the browser with this secret. Does nothing if its session is gone already.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn end_session(&self, secret: &SecretHash<SessionSecret>) -> Result<(), DbError> {
+        let mut tx = self.write().await?;
+        let ended: Option<Uuid> =
+            sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
+                .bind(secret.as_bytes())
+                .fetch_optional(tx.conn())
+                .await?;
+        if let Some(id) = ended {
+            tx.signal(AccountSignal::SessionEnded(SessionId(id)));
+        }
+        tx.commit().await
+    }
+}
+
+/// Stores a session. The caller has made sure, in the same transaction, that `user` may sign in.
+pub(crate) async fn insert_session(
+    conn: &mut PgConnection,
+    user: UserId,
+    session: NewSession<'_>,
+) -> Result<SessionId, DbError> {
+    let client = ClientInfo {
+        ip: session.ip,
+        user_agent: session.user_agent,
+    };
+    let id = SessionId::generate();
+    sqlx::query(
+        "INSERT INTO sessions (id, user_id, token_sha256, expires_at, ip, user_agent)
+         VALUES ($1, $2, $3, now() + $6, $4::text::inet, $5)",
+    )
+    .bind(id.0)
+    .bind(user.0)
+    .bind(session.token.as_bytes())
+    .bind(client.ip_text())
+    .bind(client.short_user_agent())
+    .bind(SESSION_LIFETIME)
+    .execute(conn)
+    .await?;
+    Ok(id)
+}

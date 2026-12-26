@@ -15,7 +15,7 @@ function dig(json: unknown, ...keys: string[]): unknown {
   );
 }
 
-/** How `routes.ts` would write a schema: `Item` or `Item[]`. */
+/** How `routes.ts` would write a schema: `Info` or `Info[]`. */
 function typeName(schema: unknown): string | undefined {
   if (dig(schema, "type") === "array") return `${typeName(dig(schema, "items")) ?? "unknown"}[]`;
   const ref = dig(schema, "$ref");
@@ -59,12 +59,12 @@ describe("GetRoutes", () => {
 
   it.each([
     ['"/api/info": Health;', "/api/info: Health, but the server documents Info"],
-    ['"/api/items": Item;', "/api/items: Item, but the server documents Item[]"],
+    ['"/api/me/sessions": Info;', "/api/me/sessions: Info, but the server documents SessionInfo[]"],
     ['"/api/nope": Info;', "/api/nope: Info, but the server documents undefined"],
     ['"/api/info": Mine;', "/api/info: Mine is not from ./types"],
     ['"/api/info": { name: string };', 'not a route: "/api/info": { name: string };'],
   ])("refuses %s", (line, problem) => {
-    const routes = `import type { Health, Info, Item } from "./types";\nexport interface GetRoutes {\n  ${line}\n}\n`;
+    const routes = `import type { Health, Info } from "./types";\nexport interface GetRoutes {\n  ${line}\n}\n`;
     expect(problems(routes, doc)).toEqual([problem]);
   });
 

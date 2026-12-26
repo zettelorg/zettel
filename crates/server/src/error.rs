@@ -1,16 +1,19 @@
 //! The server's error type. A failing handler returns [`ApiError`], which is
 //! sent as an [`ApiErrorBody`] with the status its code implies.
 //!
-//! To extend it: add an [`ApiErrorCode`] variant in `zettel-api` (then
-//! [`ApiError::status`] fails to compile until the variant has a status), add
+//! To extend it: add an [`ApiErrorCode`] variant in `zettel-api` (then the
+//! table of statuses here fails to compile until the variant has one), add
 //! a constructor here, or add `impl From<SourceError> for ApiError` next to the
 //! error's source so handlers can use `?`.
 
+use std::collections::BTreeMap;
+use std::time::Duration;
+
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
-use utoipa::{ToResponse, ToSchema as _};
+use utoipa::{IntoResponses, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 
 /// A failed API request: a machine-readable code plus a human message.
@@ -18,6 +21,10 @@ use zettel_api::{ApiErrorBody, ApiErrorCode};
 pub struct ApiError {
     code: ApiErrorCode,
     message: String,
+    /// The part of the request that has to change.
+    field: Option<String>,
+    /// Seconds, for the `Retry-After` header.
+    retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -26,6 +33,21 @@ impl ApiError {
         Self {
             code,
             message: message.into(),
+            field: None,
+            retry_after: None,
+        }
+    }
+
+    /// 429: too many attempts. `Retry-After` is `wait` in whole seconds,
+    /// rounded up, and at least one.
+    pub fn rate_limited(wait: Duration) -> Self {
+        let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+        Self {
+            retry_after: Some(seconds.max(1)),
+            ..Self::new(
+                ApiErrorCode::RateLimited,
+                "too many attempts, try again later",
+            )
         }
     }
 
@@ -45,20 +67,51 @@ impl ApiError {
         Self::new(ApiErrorCode::Internal, "internal server error")
     }
 
+    /// Says which part of the request the error is about.
+    #[must_use]
+    pub fn about(self, field: impl Into<Option<String>>) -> Self {
+        Self {
+            field: field.into(),
+            ..self
+        }
+    }
+
     /// The machine-readable code.
     pub fn code(&self) -> ApiErrorCode {
         self.code
     }
 
-    /// The HTTP status this error is sent with. Exhaustive on purpose: a new
-    /// code must choose its status here.
+    /// The HTTP status this error is sent with.
     pub fn status(&self) -> StatusCode {
-        match self.code {
-            ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
-            ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
-            ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-            ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        status(self.code)
+    }
+}
+
+/// The HTTP status of every code. Exhaustive on purpose: a new code must
+/// choose its status here. The OpenAPI document holds the same table.
+pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
+    match code {
+        ApiErrorCode::BadRequest => StatusCode::BAD_REQUEST,
+        ApiErrorCode::Unauthenticated | ApiErrorCode::InvalidCredentials => {
+            StatusCode::UNAUTHORIZED
         }
+        ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
+        ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ApiErrorCode::Conflict
+        | ApiErrorCode::EmailTaken
+        | ApiErrorCode::SlugTaken
+        | ApiErrorCode::LastOwner
+        | ApiErrorCode::LastAdmin
+        | ApiErrorCode::LastFullAccess
+        | ApiErrorCode::InheritedAccessIsWider
+        | ApiErrorCode::AccessWouldChange
+        | ApiErrorCode::PageTrashed
+        | ApiErrorCode::ParentTrashed => StatusCode::CONFLICT,
+        ApiErrorCode::LinkInvalid => StatusCode::GONE,
+        ApiErrorCode::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
@@ -77,13 +130,45 @@ impl<'r> ToResponse<'r> for ApiError {
     }
 }
 
+/// The statuses any route for a signed-in caller can fail with, for its
+/// `responses(..)`. It adds the ones that are its own.
+pub(crate) struct Refusals;
+
+impl IntoResponses for Refusals {
+    fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
+        failures(&["400", "401", "403", "404", "429", "500", "503"])
+    }
+}
+
+/// The same for a route anyone may call.
+pub(crate) struct PublicRefusals;
+
+impl IntoResponses for PublicRefusals {
+    fn responses() -> BTreeMap<String, RefOr<openapi::Response>> {
+        failures(&["400", "429", "500", "503"])
+    }
+}
+
+fn failures(statuses: &[&str]) -> BTreeMap<String, RefOr<openapi::Response>> {
+    let (name, _) = ApiError::response();
+    let shared = Ref::from_response_name(name);
+    statuses
+        .iter()
+        .map(|status| ((*status).to_owned(), RefOr::Ref(shared.clone())))
+        .collect()
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.status();
         let body = ApiErrorBody {
             code: self.code,
             message: self.message,
+            field: self.field,
         };
-        (status, Json(body)).into_response()
+        let retry_after = self
+            .retry_after
+            .map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
+        (status, retry_after, Json(body)).into_response()
     }
 }

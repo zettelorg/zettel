@@ -16,7 +16,6 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
-use utoipa::OpenApi as _;
 
 /// What `zettel_api::export_typescript` writes, as type name (from the
 /// `<Name>.ts` file name) to file content.
@@ -215,19 +214,23 @@ fn weak_ids(node: &Value, at: &str, ids: &BTreeSet<String>) -> Vec<String> {
     problems
 }
 
-/// Components with a `pattern`: only `wire_name!` writes one.
+/// Text components that say what they accept: `wire_name!` writes a `pattern`, and the other text
+/// types in `crates/api` a `format`.
 fn wire_names(doc: &Value) -> BTreeSet<String> {
     doc["components"]["schemas"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(_, schema)| schema["pattern"].is_string())
+        .filter(|(_, schema)| {
+            let format = schema["format"].as_str();
+            schema["pattern"].is_string() || format.is_some_and(|format| format != "uuid")
+        })
         .map(|(name, _)| name.clone())
         .collect()
 }
 
 fn openapi_schema_names() -> BTreeSet<String> {
-    zettel_server::ApiDoc::openapi()
+    zettel_server::document()
         .components
         .map(|components| components.schemas.into_keys().collect())
         .unwrap_or_default()

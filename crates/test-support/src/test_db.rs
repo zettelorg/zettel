@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{Connection as _, PgConnection, PgPool};
+use sqlx::{ConnectOptions as _, Connection as _, PgConnection, PgPool};
 
 use crate::template::ddl;
 use crate::{ADMIN_URL_ENV, DbName, TEMPLATE_DB};
@@ -112,6 +112,44 @@ impl TestDb {
     #[must_use]
     pub fn name(&self) -> &DbName {
         &self.name
+    }
+
+    /// A connection URL for the database, for code that connects by itself.
+    #[must_use]
+    pub fn url(&self) -> String {
+        self.pool.connect_options().to_url_lossy().to_string()
+    }
+
+    /// Runs a statement and returns how many rows it changed, for tests in crates that may not use
+    /// `sqlx`. Values are bound as text, so write `$1::uuid` for an id.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn run(&self, sql: &'static str, values: &[&str]) -> anyhow::Result<u64> {
+        let mut query = sqlx::query(sql);
+        for value in values {
+            query = query.bind(*value);
+        }
+        Ok(query.execute(&self.pool).await?.rows_affected())
+    }
+
+    /// Runs a query that returns one text column, for tests in crates that may not use `sqlx`.
+    /// Values are bound as in [`TestDb::run`]; write `x::text` for a column that is not text.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query does.
+    pub async fn texts(
+        &self,
+        sql: &'static str,
+        values: &[&str],
+    ) -> anyhow::Result<Vec<Option<String>>> {
+        let mut query = sqlx::query_scalar(sql);
+        for value in values {
+            query = query.bind(*value);
+        }
+        Ok(query.fetch_all(&self.pool).await?)
     }
 
     /// Closes the pool and drops the database.
