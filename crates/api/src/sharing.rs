@@ -97,7 +97,7 @@ pub enum AccessSource {
     HiddenSpace,
 }
 
-/// One line of the share dialog: someone who has access.
+/// One line of the share dialog of a page: someone who has access.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AccessEntry {
     pub grantee: Grantee,
@@ -107,7 +107,7 @@ pub struct AccessEntry {
     pub level: AccessLevel,
     /// Where `level` comes from.
     pub source: AccessSource,
-    /// What this page or space itself grants them.
+    /// What this page itself grants them.
     pub direct: Option<AccessLevel>,
 }
 
@@ -121,7 +121,17 @@ pub struct PageSharing {
 /// Who can open a space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SpaceSharing {
-    pub entries: Vec<AccessEntry>,
+    pub entries: Vec<SpaceAccessEntry>,
+}
+
+/// One line of the share dialog of a space: someone who has access. Nothing is above a space, so
+/// all of it is granted here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct SpaceAccessEntry {
+    pub grantee: Grantee,
+    /// What to call them; for everyone, the name of the workspace.
+    pub name: String,
+    pub level: AccessLevel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

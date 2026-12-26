@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, Grantee};
+use zettel_api::{ApiErrorCode, Grantee, SharingMode};
 use zettel_test_support::fixtures::{Actor, PageWorld, Tree};
 
 use super::*;
@@ -195,6 +195,61 @@ async fn a_space_and_a_container_are_found_with_their_lists() -> Result<()> {
     test_db.close().await
 }
 
+/// `Is::<T>::CLONE` is this constant where its bound holds, and else the one of [`Otherwise`].
+struct Is<T>(std::marker::PhantomData<T>);
+
+impl<T: Clone> Is<T> {
+    const CLONE: bool = true;
+}
+
+trait Otherwise {
+    const CLONE: bool = false;
+}
+
+impl<T> Otherwise for Is<T> {}
+
+/// A copy could be kept, and used after the original has changed.
+#[test]
+fn what_was_read_under_the_lock_cannot_be_copied() {
+    let locked = [
+        Is::<LivePage>::CLONE,
+        Is::<PageInTrash>::CLONE,
+        Is::<LockedSpace>::CLONE,
+        Is::<Container>::CLONE,
+    ];
+    // And one that is, or the others prove nothing.
+    assert_eq!((locked, Is::<PageList>::CLONE), ([false; 4], true));
+}
+
+#[tokio::test]
+async fn what_was_read_belongs_to_its_transaction() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut first = db.write_in(&owner).await?;
+    let page = first.live_page(pages.root, VIEW).await?;
+    let trashed = first.page_in_trash(pages.trashed, VIEW).await?;
+    let space = first.space(pages.team.id, VIEW).await?;
+    let container = first.container(pages.team.top(), VIEW).await?;
+    page.belongs_to(&first)?;
+    trashed.belongs_to(&first)?;
+    space.belongs_to(&first)?;
+    container.belongs_to(&first)?;
+    first.commit().await?;
+
+    let second = db.write_in(&owner).await?;
+    for result in [
+        page.belongs_to(&second),
+        trashed.belongs_to(&second),
+        space.belongs_to(&second),
+        container.belongs_to(&second),
+    ] {
+        assert!(matches!(result, Err(DbError::Internal(_))), "{result:?}");
+    }
+    drop(second);
+    test_db.close().await
+}
+
 /// A second server, so that nothing but the row in Postgres makes one wait for the other.
 fn another(test_db: &zettel_test_support::TestDb) -> Db {
     Db::from_pool(test_db.pool().clone())
@@ -260,7 +315,6 @@ async fn a_page_made_while_its_parent_is_restricted_is_restricted_too() -> Resul
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    let own = AccessListId::generate();
 
     let mut first = another(&test_db).write_in(&owner).await?;
     let mut root = first.live_page(pages.root, FULL).await?;
@@ -288,15 +342,8 @@ async fn a_page_made_while_its_parent_is_restricted_is_restricted_too() -> Resul
     });
     tokio::time::sleep(A_MOMENT).await;
     assert!(second.try_join_next().is_none(), "it did not wait");
-    sqlx::query(
-        "INSERT INTO access_lists (workspace_id, id, space_id, page_id) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(world.a.id.0)
-    .bind(own.0)
-    .bind(root.space_id().0)
-    .bind(root.page_id().0)
-    .execute(first.conn())
-    .await?;
+    relabel(&mut first, &mut root, SharingMode::Restricted).await?;
+    let own = root.list().effective();
     sqlx::query(
         "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
          VALUES ($1, $2, $3, 30)",
@@ -306,7 +353,6 @@ async fn a_page_made_while_its_parent_is_restricted_is_restricted_too() -> Resul
     .bind(world.a.member.id.0)
     .execute(first.conn())
     .await?;
-    relabel(&mut first, &mut root, PageList::Restricted(own)).await?;
     first.commit().await?;
 
     let page = second.join_next().await.context("no task")???;

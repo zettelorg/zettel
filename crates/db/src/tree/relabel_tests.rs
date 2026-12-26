@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
-use zettel_api::{AccessLevel, AccessListId, Grantee, ParentRef};
+use zettel_api::{AccessLevel, AccessListId, Grantee, ParentRef, SharingMode};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, TestSpace, Tree};
 
@@ -13,14 +13,11 @@ use super::*;
 use crate::Db;
 use crate::write::tests::{A_MOMENT, scope, world};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Inherited,
-    Extended,
-    Restricted,
-}
-
-const KINDS: [Kind; 3] = [Kind::Inherited, Kind::Extended, Kind::Restricted];
+const MODES: [SharingMode; 3] = [
+    SharingMode::Inherited,
+    SharingMode::Extended,
+    SharingMode::Restricted,
+];
 
 /// ```text
 /// home
@@ -44,7 +41,7 @@ struct Pages {
     closed: PageId,
 }
 
-async fn pages(db: &TestDb, workspace: &Fixture, kind: Kind) -> Result<Pages> {
+async fn pages(db: &TestDb, workspace: &Fixture, kind: SharingMode) -> Result<Pages> {
     let tree = Tree::new(db, workspace);
     let below = |page_id| ParentRef::Page { page_id };
     let space = tree.team_space("General").await?;
@@ -55,11 +52,11 @@ async fn pages(db: &TestDb, workspace: &Fixture, kind: Kind) -> Result<Pages> {
     let elsewhere_list = tree.extend(elsewhere).await?;
     let root = tree.page(below(home), "root").await?;
     match kind {
-        Kind::Inherited => {}
-        Kind::Extended => {
+        SharingMode::Inherited => {}
+        SharingMode::Extended => {
             tree.extend(root).await?;
         }
-        Kind::Restricted => {
+        SharingMode::Restricted => {
             let list = tree.restrict(root).await?;
             tree.grant(list, Grantee::Everyone, AccessLevel::Edit)
                 .await?;
@@ -139,28 +136,6 @@ async fn checked(pool: &PgPool, space: TestSpace) -> Result<Stored> {
     Ok(stored)
 }
 
-/// Stores the list that `to` needs, as whoever calls `relabel` does.
-async fn write_own_list(tx: &mut WorkspaceTx, page: &LivePage, to: PageList) -> Result<()> {
-    let (own, parent) = match to {
-        PageList::Inherited(_) => return Ok(()),
-        PageList::Extended { own, parent } => (own, Some(parent.0)),
-        PageList::Restricted(own) => (own, None),
-    };
-    sqlx::query(
-        "INSERT INTO access_lists (workspace_id, id, space_id, page_id, inherits_from)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (workspace_id, id) DO UPDATE SET inherits_from = $5",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(own.0)
-    .bind(page.space_id().0)
-    .bind(page.page_id().0)
-    .bind(parent)
-    .execute(tx.conn())
-    .await?;
-    Ok(())
-}
-
 fn own_list(list: PageList) -> Option<AccessListId> {
     match list {
         PageList::Inherited(_) => None,
@@ -169,7 +144,7 @@ fn own_list(list: PageList) -> Option<AccessListId> {
 }
 
 /// Goes from one kind to another, in place or together with a move, and returns what `relabel` did.
-async fn change(from: Kind, to: Kind, moved: bool) -> Result<()> {
+async fn change(from: SharingMode, to: SharingMode, moved: bool) -> Result<()> {
     let what = format!("{from:?} to {to:?}, moved: {moved}");
     let (test_db, world, db) = world().await?;
     let pages = pages(&test_db, &world.a, from).await?;
@@ -190,21 +165,31 @@ async fn change(from: Kind, to: Kind, moved: bool) -> Result<()> {
     } else {
         pages.space.list
     };
-    let own = own_list(old).unwrap_or_else(AccessListId::generate);
-    let new = match to {
-        Kind::Inherited => PageList::Inherited(above),
-        Kind::Extended => PageList::Extended { own, parent: above },
-        Kind::Restricted => PageList::Restricted(own),
-    };
-    write_own_list(&mut tx, &root, new).await?;
-    let changed = relabel(&mut tx, &mut root, new).await?;
-    assert_eq!(root.list(), new, "{what}");
-    if to == Kind::Inherited {
-        sqlx::query("DELETE FROM access_lists WHERE page_id = $1")
-            .bind(pages.root.0)
-            .execute(tx.conn())
-            .await?;
+    let changed = relabel(&mut tx, &mut root, to).await?;
+    let new = root.list();
+    assert_eq!(new.mode(), to, "{what}");
+    match new {
+        PageList::Inherited(list) => assert_eq!(list, above, "{what}"),
+        PageList::Extended { parent, .. } => assert_eq!(parent, above, "{what}"),
+        PageList::Restricted(_) => {}
     }
+    if let (Some(before), Some(after)) = (own_list(old), own_list(new)) {
+        assert_eq!(
+            before, after,
+            "{what}: whoever was on the list is on it still"
+        );
+    }
+    sqlx::query(
+        "INSERT INTO access_grants (workspace_id, access_list_id, level) VALUES ($1, $2, 10)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(world.a.id.0)
+    .bind(new.effective().0)
+    .execute(tx.conn())
+    .await?;
+    // What the value says is what is stored.
+    let again = tx.live_page(pages.root, AccessLevel::View).await;
+    assert_eq!(again.map(|page| page.list()).ok(), Some(new), "{what}");
     // Only now does Postgres check that every list and page points at something.
     tx.commit().await.with_context(|| what.clone())?;
 
@@ -223,10 +208,19 @@ async fn change(from: Kind, to: Kind, moved: bool) -> Result<()> {
         .collect();
     assert_eq!(returned, differ, "{what}");
     let mut alone = BTreeSet::from([pages.closed]);
-    if to == Kind::Restricted {
+    if to == SharingMode::Restricted {
         alone.insert(pages.root);
     }
     assert_eq!(after.alone, alone, "{what}");
+    let own: Option<Uuid> = sqlx::query_scalar("SELECT id FROM access_lists WHERE page_id = $1")
+        .bind(pages.root.0)
+        .fetch_optional(test_db.pool())
+        .await?;
+    assert_eq!(
+        own.map(AccessListId),
+        own_list(new),
+        "{what}: the stored list"
+    );
     if old.effective() == new.effective() {
         assert!(changed.is_empty(), "{what}");
     } else {
@@ -237,8 +231,8 @@ async fn change(from: Kind, to: Kind, moved: bool) -> Result<()> {
 
 #[tokio::test]
 async fn from_every_kind_of_list_to_every_other() -> Result<()> {
-    for from in KINDS {
-        for to in KINDS {
+    for from in MODES {
+        for to in MODES {
             for moved in [false, true] {
                 change(from, to, moved).await?;
             }
@@ -263,7 +257,6 @@ async fn sharing_a_page_while_the_one_above_is_restricted() -> Result<()> {
         .await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let member = scope(&db, &world.a.member, world.a.id).await?;
-    let own = AccessListId::generate();
 
     let mut first = db.write_in(&owner).await?;
     let mut restricted = first.live_page(above, AccessLevel::Full).await?;
@@ -273,41 +266,51 @@ async fn sharing_a_page_while_the_one_above_is_restricted() -> Result<()> {
         async move {
             let mut tx = db.write_in(&member).await?;
             let mut page = tx.live_page(page, AccessLevel::Full).await?;
-            let to = PageList::Extended {
-                own,
-                parent: page.list().effective(),
-            };
-            write_own_list(&mut tx, &page, to).await?;
-            relabel(&mut tx, &mut page, to).await?;
+            relabel(&mut tx, &mut page, SharingMode::Extended).await?;
             tx.commit().await?;
-            anyhow::Ok(())
+            anyhow::Ok(page.list().effective())
         }
     });
     tokio::time::sleep(A_MOMENT).await;
     assert!(second.try_join_next().is_none(), "it did not wait");
-    let alone = AccessListId::generate();
-    let to = PageList::Restricted(alone);
-    write_own_list(&mut first, &restricted, to).await?;
+    let changed = relabel(&mut first, &mut restricted, SharingMode::Restricted).await?;
+    assert_eq!(changed.len(), 2);
     for user in [&world.a.owner, &world.a.member] {
         sqlx::query(
             "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
              VALUES ($1, $2, $3, 40)",
         )
         .bind(world.a.id.0)
-        .bind(alone.0)
+        .bind(restricted.list().effective().0)
         .bind(user.id.0)
         .execute(first.conn())
         .await?;
     }
-    let changed = relabel(&mut first, &mut restricted, to).await?;
-    assert_eq!(changed.len(), 2);
     first.commit().await?;
-    second.join_next().await.context("no task")???;
+    let own = second.join_next().await.context("no task")???;
 
     let stored = checked(test_db.pool(), space).await?;
     assert_eq!(stored.lists.get(&page), Some(&own));
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let read = db.page_access(&admin, page, AccessLevel::View).await;
     assert!(read.is_err(), "it is open to everyone again: {read:?}");
+    test_db.close().await
+}
+
+/// What was read in one transaction may be wrong by the time of the next one.
+#[tokio::test]
+async fn a_page_of_another_transaction_is_not_changed() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = pages(&test_db, &world.a, SharingMode::Inherited).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut first = db.write_in(&owner).await?;
+    let mut root = first.live_page(pages.root, AccessLevel::View).await?;
+    first.commit().await?;
+
+    let mut second = db.write_in(&owner).await?;
+    let refused = relabel(&mut second, &mut root, SharingMode::Restricted).await;
+    assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
+    assert_eq!(root.list(), PageList::Inherited(pages.space.list));
+    drop(second);
     test_db.close().await
 }

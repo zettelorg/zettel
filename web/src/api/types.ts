@@ -120,6 +120,7 @@ export type { SetupToken } from "./generated/SetupToken";
 export type { SharingMode } from "./generated/SharingMode";
 export type { SignInMethods } from "./generated/SignInMethods";
 export type { Space } from "./generated/Space";
+export type { SpaceAccessEntry } from "./generated/SpaceAccessEntry";
 export type { SpaceEdit } from "./generated/SpaceEdit";
 export type { SpaceId } from "./generated/SpaceId";
 export type { SpaceKind } from "./generated/SpaceKind";

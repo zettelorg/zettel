@@ -5,7 +5,7 @@ use anyhow::ensure;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, InviteId, InviteToken, PageId, ParentRef, SpaceId,
+    AccessLevel, AccessListId, Grantee, InviteId, InviteToken, PageId, ParentRef, SpaceId, UserId,
     WorkspaceId,
 };
 
@@ -34,14 +34,26 @@ impl TestSpace {
 pub struct Tree<'a> {
     pool: &'a PgPool,
     workspace: WorkspaceId,
+    author: UserId,
 }
 
 impl<'a> Tree<'a> {
+    /// What it makes is made by the workspace's owner; see [`Tree::by`].
     #[must_use]
     pub fn new(db: &'a TestDb, workspace: &Fixture) -> Self {
         Self {
             pool: db.pool(),
             workspace: workspace.id,
+            author: workspace.owner.id,
+        }
+    }
+
+    /// The same in the name of somebody else: whoever makes a page, or puts it in the trash.
+    #[must_use]
+    pub fn by(self, author: &Actor) -> Self {
+        Self {
+            author: author.id,
+            ..self
         }
     }
 
@@ -102,7 +114,7 @@ impl<'a> Tree<'a> {
     ///
     /// # Errors
     ///
-    /// Fails if there is no such parent in the workspace.
+    /// Fails if there is no such parent in the workspace, or it is in the trash.
     pub async fn page(&self, parent: ParentRef, title: &str) -> anyhow::Result<PageId> {
         let (space, page) = match parent {
             ParentRef::Space { space_id } => (Some(space_id.0), None),
@@ -120,12 +132,13 @@ impl<'a> Tree<'a> {
         .await?;
         let id = PageId::generate();
         let made = sqlx::query(
-            "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title)
-             SELECT $1, $4, space_id, NULL, $5, id, $6 FROM access_lists
+            "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
+                                created_by)
+             SELECT $1, $4, space_id, NULL, $5, id, $6, $7 FROM access_lists
               WHERE workspace_id = $1 AND space_id = $2 AND page_id IS NULL
              UNION ALL
-             SELECT $1, $4, space_id, id, $5, access_list_id, $6 FROM pages
-              WHERE workspace_id = $1 AND id = $3",
+             SELECT $1, $4, space_id, id, $5, access_list_id, $6, $7 FROM pages
+              WHERE workspace_id = $1 AND id = $3 AND trashed_at IS NULL",
         )
         .bind(self.workspace.0)
         .bind(space)
@@ -133,9 +146,13 @@ impl<'a> Tree<'a> {
         .bind(id.0)
         .bind(position(siblings.try_into()?))
         .bind(title)
+        .bind(self.author.0)
         .execute(self.pool)
         .await?;
-        ensure!(made.rows_affected() == 1, "no such parent: {parent:?}");
+        ensure!(
+            made.rows_affected() == 1,
+            "no such parent, or it is in the trash: {parent:?}"
+        );
         Ok(id)
     }
 
@@ -224,11 +241,13 @@ impl<'a> Tree<'a> {
                UNION ALL
                SELECT c.id FROM below b JOIN pages c ON c.parent_id = b.id AND c.trashed_at IS NULL
              )
-             UPDATE pages p SET trashed_at = now(), trash_root_id = $2 FROM below
+             UPDATE pages p SET trashed_at = now(), trash_root_id = $2, trashed_by = $3
+               FROM below
               WHERE p.workspace_id = $1 AND p.id = below.id",
         )
         .bind(self.workspace.0)
         .bind(page.0)
+        .bind(self.author.0)
         .execute(self.pool)
         .await?;
         ensure!(moved.rows_affected() > 0, "no such page outside the trash");
@@ -285,17 +304,24 @@ impl<'a> Tree<'a> {
     }
 }
 
-/// The position of item `index` in a list that only ever grew at its end: `a0`, `a1` and so on.
+/// The position of item `index` in a list that only ever grew at its end: `a0` to `az`, then `b00` to
+/// `bzz`, and so on, one digit more each time.
 fn position(index: usize) -> String {
     const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    let digit = |value: usize| {
-        let digit = DIGITS.get(value % DIGITS.len()).copied();
-        char::from(digit.unwrap_or(b'0'))
-    };
-    match index.checked_sub(DIGITS.len()) {
-        None => format!("a{}", digit(index)),
-        Some(rest) => format!("b{}{}", digit(rest / DIGITS.len()), digit(rest)),
+    let (mut head, mut count, mut rest) = (b'a', DIGITS.len(), index);
+    while rest >= count {
+        rest -= count;
+        count *= DIGITS.len();
+        head += 1;
     }
+    let mut position = String::from(char::from(head));
+    while count > 1 {
+        count /= DIGITS.len();
+        let digit = DIGITS.get(rest / count).copied().unwrap_or(b'0');
+        position.push(char::from(digit));
+        rest %= count;
+    }
+    position
 }
 
 /// A workspace with something in it.
@@ -316,6 +342,7 @@ fn position(index: usize) -> String {
 ///   diary
 /// ```
 ///
+/// The owner made all pages but the diary, and the member put `trashed` where it is.
 /// The guest has `extended` as a favourite, and opened it last.
 #[derive(Debug, Clone)]
 pub struct PageWorld {
@@ -381,7 +408,7 @@ impl PageWorld {
 
         let trashed = tree.page(team.top(), "Old plan").await?;
         let trashed_child = tree.page(below(trashed), "Old budget").await?;
-        tree.trash(trashed).await?;
+        tree.by(member).trash(trashed).await?;
         let orphaned = tree.page(team.top(), "Left behind").await?;
         let orphaned_list = tree.restrict(orphaned).await?;
 
@@ -389,7 +416,7 @@ impl PageWorld {
         let shared_list = tree.extend(shared).await?;
         tree.grant(shared_list, person(member), AccessLevel::Edit)
             .await?;
-        let diary = tree.page(private.top(), "Diary").await?;
+        let diary = tree.by(member).page(private.top(), "Diary").await?;
         tree.keep(&workspace.guest, extended).await?;
         let (page_invite, page_invite_token) =
             tree.invite(restricted, AccessLevel::View, member).await?;
@@ -414,5 +441,25 @@ impl PageWorld {
             page_invite,
             page_invite_token,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions_keep_their_order_however_many_there_are() {
+        for (index, expected) in [
+            (0, "a0"),
+            (61, "az"),
+            (62, "b00"),
+            (62 + 3843, "bzz"),
+            (62 + 3844, "c000"),
+        ] {
+            assert_eq!(position(index), expected);
+        }
+        let positions: Vec<String> = (0..250_000).map(position).collect();
+        assert!(positions.is_sorted_by(|a, b| a < b));
     }
 }
