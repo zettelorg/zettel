@@ -1,18 +1,24 @@
 import { type Editor, getMarkType } from "@tiptap/core";
-import type { Command } from "@tiptap/pm/state";
+import type { MarkType, Node } from "@tiptap/pm/model";
+import type { Command, EditorState } from "@tiptap/pm/state";
 
 import type { BlockColor } from "@/api/types";
+import { modKey } from "@/lib/platform";
 
+import { type Kept, type Range, rangeOf } from "../kept";
 import { asOneStep, runAsStep } from "../steps";
-import type { Range } from "./range";
+import { asColour } from "./colours";
 
-/** The marks with a button of their own, and the key that does the same. */
+/** A shortcut as it is printed on this keyboard: "Ctrl K", and "⌘ K" on a Mac. */
+export const withMod = (keys: string): string => `${modKey()} ${keys}`;
+
+/** The marks with a button of their own, and what is pressed with Ctrl or ⌘ to do the same. */
 export const SIMPLE_MARKS = [
-  { name: "bold", label: "Bold", shortcut: "Ctrl B" },
-  { name: "italic", label: "Italic", shortcut: "Ctrl I" },
-  { name: "underline", label: "Underline", shortcut: "Ctrl U" },
-  { name: "strike", label: "Strikethrough", shortcut: "Ctrl Shift S" },
-  { name: "code", label: "Code", shortcut: "Ctrl E" },
+  { name: "bold", label: "Bold", keys: "B" },
+  { name: "italic", label: "Italic", keys: "I" },
+  { name: "underline", label: "Underline", keys: "U" },
+  { name: "strike", label: "Strikethrough", keys: "Shift S" },
+  { name: "code", label: "Code", keys: "E" },
 ] as const;
 
 export type SimpleMark = (typeof SIMPLE_MARKS)[number]["name"];
@@ -24,30 +30,60 @@ export function toggleMark(editor: Editor, name: SimpleMark): void {
 /** Which of the two colours of text: its own, or the one behind it. */
 export type ColourPart = "text" | "background";
 
-/** The colours of the marked text. `null` is the colour text has by itself. */
-export function coloursOf(editor: Editor): Record<ColourPart, BlockColor | null> {
-  const { text, background }: Record<string, unknown> = editor.getAttributes("color");
-  const known = (value: unknown): BlockColor | null =>
-    value === "grey" ||
-    value === "blue" ||
-    value === "green" ||
-    value === "amber" ||
-    value === "rose" ||
-    value === "violet"
-      ? value
-      : null;
-  return { text: known(text), background: known(background) };
+/** Both colours of a piece of text. `null` is the colour text has by itself. */
+type Colours = Record<ColourPart, BlockColor | null>;
+
+function coloursAt(node: Node, type: MarkType): Colours {
+  const attrs: Record<string, unknown> = type.isInSet(node.marks)?.attrs ?? {};
+  return { text: asColour(attrs["text"]), background: asColour(attrs["background"]) };
 }
 
-/** Colours the marked text. With neither colour left, the mark goes. */
-export function paintText(editor: Editor, part: ColourPart, color: BlockColor | null): void {
-  const next = { ...coloursOf(editor), [part]: color };
-  const isPlain = next.text === null && next.background === null;
-  asOneStep(editor, () => {
-    const chain = editor.chain().focus();
-    if (isPlain) chain.unsetMark("color").run();
-    else chain.setMark("color", next).run();
+interface Piece extends Range {
+  node: Node;
+}
+
+/** The marked text, piece by piece: what has the same marks, and how much of it is marked. */
+function markedPieces({ doc, selection: { from, to } }: EditorState): Piece[] {
+  const pieces: Piece[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isInline) return;
+    pieces.push({ node, from: Math.max(pos, from), to: Math.min(pos + node.nodeSize, to) });
   });
+  return pieces;
+}
+
+/** The colours of the marked text: for each part the one that all of it has, else `null`. */
+export function coloursOf(state: EditorState): Colours {
+  const type = getMarkType("color", state.schema);
+  const [first, ...rest] = markedPieces(state).map(({ node }) => coloursAt(node, type));
+  const shared = (part: ColourPart): BlockColor | null =>
+    first && rest.every((colours) => colours[part] === first[part]) ? first[part] : null;
+  return { text: shared("text"), background: shared("background") };
+}
+
+/**
+ * Colours the marked text. Only the part that is asked for changes, and each piece keeps the other
+ * colour it has: one stretch may be blue and the next on amber. A piece with neither colour left
+ * loses the mark.
+ */
+export const paint =
+  (part: ColourPart, color: BlockColor | null): Command =>
+  (state, dispatch) => {
+    const type = getMarkType("color", state.schema);
+    const { tr } = state;
+    for (const { node, from, to } of markedPieces(state)) {
+      const next = { ...coloursAt(node, type), [part]: color };
+      if (next.text === null && next.background === null) tr.removeMark(from, to, type);
+      else tr.addMark(from, to, type.create(next));
+    }
+    if (!tr.docChanged) return false;
+    dispatch?.(tr);
+    return true;
+  };
+
+export function paintText(editor: Editor, part: ColourPart, color: BlockColor | null): void {
+  runAsStep(editor, paint(part, color));
+  editor.view.focus();
 }
 
 /** Makes the text of the range a link. A mark: the text itself is not written again. */
@@ -66,7 +102,18 @@ export const removeLink =
     return true;
   };
 
+/** Sets or takes away the link of a stretch of text as it is now, and goes back to the text. */
 export const applyLink = (editor: Editor, range: Range, href: string | null): void => {
   runAsStep(editor, href === null ? removeLink(range) : setLink(range, href));
   editor.view.focus();
 };
+
+/**
+ * The same for a stretch that was held while a field was open: it is looked up now, and nothing is
+ * written when its text is gone. Tells whether there was text to write to.
+ */
+export function linkKept(editor: Editor, kept: Kept, href: string | null): boolean {
+  const range = rangeOf(editor.state, kept);
+  if (range) applyLink(editor, range, href);
+  return range !== null;
+}

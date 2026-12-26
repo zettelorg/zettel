@@ -1,19 +1,15 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  caretAt,
-  closePagesAfterEach,
-  openPage,
-  openPair,
-  press,
-  shown,
-  typeText,
-  type OpenPage,
-} from "../testing";
+import { caretAt, closePagesAfterEach, openPage, press, shown, type OpenPage } from "../testing";
+import { scroll, stopFrames, textAt } from "./testing";
 
 closePagesAfterEach();
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const bar = () => screen.queryByRole("toolbar", { name: "Formatting" });
 const button = (name: string) => screen.getByRole("button", { name });
@@ -82,13 +78,16 @@ describe("the bar over marked text", () => {
     expect(page.editor.view.hasFocus()).toBe(true);
   });
 
+  const colourMenu = async (group: string) => {
+    await userEvent.click(button("Colour"));
+    return within(await screen.findByRole("group", { name: group }));
+  };
+  const pick = (entries: Awaited<ReturnType<typeof colourMenu>>, name: string) =>
+    userEvent.click(entries.getByRole("menuitem", { name: new RegExp(name) }));
+  const paint = async (group: string, name: string) => pick(await colourMenu(group), name);
+
   it("colours the text and what is behind it, and takes a colour away again", async () => {
     const page = marked(["hello"], [0, 0], [0, 5]);
-    const paint = async (group: string, name: string) => {
-      await userEvent.click(button("Colour"));
-      const entries = within(await screen.findByRole("group", { name: group }));
-      await userEvent.click(entries.getByRole("menuitem", { name: new RegExp(name) }));
-    };
     await paint("Text colour", "Rose");
     await paint("Background", "Blue");
     const colour = () => page.editor.state.doc.child(0).firstChild?.marks[0]?.attrs;
@@ -99,77 +98,90 @@ describe("the bar over marked text", () => {
     expect(pieces(page)).toEqual(["hello"]);
   });
 
+  it("changes only the colour that is asked for, and each piece keeps its other one", async () => {
+    const page = marked(["one two three"], [0, 0], [0, 3]);
+    /** Each piece of the line: its text, its own colour, and the one behind it. */
+    const colours = () =>
+      page.editor.state.doc.child(0).children.map((node) => {
+        const attrs: Record<string, unknown> = node.marks[0]?.attrs ?? {};
+        return [node.text, attrs["text"] ?? null, attrs["background"] ?? null];
+      });
+    await paint("Text colour", "Blue");
+    caretAt(page, [0, 4], [0, 7]);
+    await paint("Background", "Amber");
+    caretAt(page, [0, 0], [0, 13]);
+    // Blue is the colour of a part of the marked text only: the menu names none as the one it has.
+    const entries = await colourMenu("Text colour");
+    expect(entries.queryByRole("menuitem", { current: true })).toBeNull();
+    await pick(entries, "Rose");
+    expect(colours()).toEqual([
+      ["one ", "rose", null],
+      ["two", "rose", "amber"],
+      [" three", "rose", null],
+    ]);
+    await paint("Text colour", "Default");
+    expect(colours()).toEqual([
+      ["one ", null, null],
+      ["two", null, "amber"],
+      [" three", null, null],
+    ]);
+    act(() => {
+      page.editor.commands.undo();
+    });
+    expect(colours()[1]).toEqual(["two", "rose", "amber"]);
+  });
+
+  it("names its keys as they are printed on the keyboard: ⌘ on a Mac", async () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    marked(["hello"], [0, 0], [0, 5]);
+    await userEvent.hover(button("Bold"));
+    expect(await screen.findByText("⌘ B")).toBeInTheDocument();
+  });
+
+  it("is not there on a page that may only be read", () => {
+    const page = marked(["hello"], [0, 0], [0, 5]);
+    expect(bar()).not.toBeNull();
+    act(() => page.editor.setEditable(false));
+    expect(bar()).toBeNull();
+    expect(press(page, "Alt-F10")).toBe(false);
+    act(() => page.editor.setEditable(true));
+    expect(bar()).not.toBeNull();
+  });
+
+  it("goes with its text when the page scrolls, once a frame, and hides while the text is out of view", () => {
+    const frames = stopFrames();
+    const page = marked(["hello world"], [0, 0], [0, 5]);
+    frames.next();
+    textAt(page, 300);
+    scroll();
+    scroll();
+    scroll();
+    expect(frames.waiting()).toBe(1);
+    frames.next();
+    // Above the text, which jsdom gives no height.
+    expect(bar()?.style.top).toBe("294px");
+    // A change of the page moves its text too.
+    textAt(page, 500);
+    caretAt(page, [0, 0], [0, 7]);
+    frames.next();
+    expect(bar()?.style.top).toBe("494px");
+    textAt(page, -200);
+    scroll();
+    frames.next();
+    expect(bar()).toBeNull();
+    textAt(page, 120);
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    frames.next();
+    expect(bar()?.style.top).toBe("114px");
+  });
+
   it("turns the block into another kind, and names the kind it is", async () => {
     const page = marked(["hello"], [0, 0], [0, 5]);
     await userEvent.click(button("Turn into: Text"));
     await userEvent.click(await screen.findByRole("menuitem", { name: /^Heading 2/ }));
     expect(shown(page)).toEqual(["heading:hello"]);
     expect(button("Turn into: Heading 2")).toBeInTheDocument();
-  });
-});
-
-describe("a link", () => {
-  const field = () => screen.findByRole("textbox", { name: "Address" });
-
-  it("is made with Ctrl and K: the address is typed, and Enter puts it on the marked text", async () => {
-    const { a, b, sync } = openPair(["read the docs"]);
-    caretAt(a, [0, 9], [0, 13]);
-    expect(press(a, "Mod-k")).toBe(true);
-    expect(await field()).toHaveFocus();
-    // Somebody else writes in the block meanwhile: only a mark is added, so nothing of it is lost.
-    caretAt(b, [0, 0], [0, 0], { focus: false });
-    typeText(b, "Please ");
-    await userEvent.keyboard("example.org/docs{Enter}");
-    sync();
-    for (const page of [a, b]) {
-      expect(pieces(page)).toEqual(["Please read the ", "link:docs"]);
-      expect(page.editor.state.doc.child(0).lastChild?.marks[0]?.attrs["href"]).toBe(
-        "https://example.org/docs",
-      );
-    }
-    expect(a.editor.view.hasFocus()).toBe(true);
-  });
-
-  it("refuses an address a link may not lead to, and says so", async () => {
-    const page = marked(["click me"], [0, 0], [0, 5]);
-    press(page, "Mod-k");
-    await field();
-    await userEvent.keyboard("javascript:alert(1){Enter}");
-    expect(await screen.findByText(/A link cannot lead there/)).toBeInTheDocument();
-    expect(await field()).toHaveAttribute("aria-invalid", "true");
-    expect(pieces(page)).toEqual(["click me"]);
-    await userEvent.keyboard("{Escape}");
-    expect(page.editor.view.hasFocus()).toBe(true);
-  });
-
-  it("shows where it leads while the caret is in it, and can be opened, edited and removed", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const page = marked(["see docs"], [0, 4], [0, 8]);
-    press(page, "Mod-k");
-    await field();
-    await userEvent.keyboard("https://example.org/{Enter}");
-    caretAt(page, [0, 6]);
-    const group = within(screen.getByRole("toolbar", { name: "Link" }));
-    expect(screen.getByRole("toolbar", { name: "Link" })).toHaveTextContent("example.org");
-    await userEvent.click(group.getByRole("button", { name: "Open link" }));
-    expect(open).toHaveBeenCalledWith("https://example.org/", "_blank", "noopener,noreferrer");
-    // Ctrl and K with the caret in a link edits that link, whole.
-    press(page, "Mod-k");
-    expect(await field()).toHaveValue("https://example.org/");
-    await userEvent.clear(await field());
-    await userEvent.keyboard("{Enter}");
-    expect(pieces(page)).toEqual(["see docs"]);
-  });
-
-  it("is removed by its button, and leaves the key to others when nothing is marked", async () => {
-    const page = marked(["see docs"], [0, 4], [0, 8]);
-    act(() => {
-      page.editor.commands.setMark("link", { href: "https://example.org/" });
-    });
-    caretAt(page, [0, 5]);
-    await userEvent.click(screen.getByRole("button", { name: "Remove link" }));
-    expect(pieces(page)).toEqual(["see docs"]);
-    caretAt(page, [0, 1]);
-    expect(press(page, "Mod-k")).toBe(false);
   });
 });

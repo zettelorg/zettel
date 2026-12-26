@@ -1,28 +1,24 @@
 import type { Editor } from "@tiptap/core";
 import { ArrowDown, ArrowUp, Copy, Palette, Repeat2, Trash2 } from "lucide-react";
 
-import type { BlockColor } from "@/api/types";
-import { MenuItem, MenuSeparator, MenuSub, tagColors } from "@/ui";
+import { isApple, modKey } from "@/lib/platform";
+import { MenuItem, MenuSeparator, MenuSub } from "@/ui";
 
+import { idOf } from "../../flat/model";
 import { deleteBlocks, duplicateBlocks, moveDown, moveUp } from "../../flat/moving";
 import { turnInto } from "../../flat/turnInto";
+import { colourName, COLOURS } from "../format/colours";
 import { TEXT_CHOICES } from "../slash/catalogue";
 import { TableMenuItems } from "../table/TableMenu";
 import { useEditorValue } from "../useEditorValue";
 import { onBlock, paint } from "./actions";
 
-const COLOUR_NAMES: Record<BlockColor, string> = {
-  grey: "Grey",
-  blue: "Blue",
-  green: "Green",
-  amber: "Amber",
-  rose: "Rose",
-  violet: "Violet",
-};
-
-/** What the kind of block at `index` is, to know which entries make sense for it. */
-function useBlockKind(editor: Editor, index: number) {
-  const node = useEditorValue(editor, (state) => state.doc.maybeChild(index));
+/** What kind of block it is by now, to know which entries make sense for it. */
+function useBlockKind(editor: Editor, id: string) {
+  const node = useEditorValue(
+    editor,
+    (state) => state.doc.children.find((block) => idOf(block) === id) ?? null,
+  );
   return {
     isText: node?.isTextblock === true,
     isCallout: node?.attrs["kind"] === "callout",
@@ -30,20 +26,27 @@ function useBlockKind(editor: Editor, index: number) {
   };
 }
 
-/** What can be done with a block as a whole. Every entry is also a key, or a drag of the handle. */
-export function BlockMenuItems({ editor, index }: { editor: Editor; index: number }) {
-  const { isText, isCallout, isTable } = useBlockKind(editor, index);
+/** The key that goes with a letter, as it is printed and as it is named for a screen reader. */
+const modKeys = () => ({ shown: modKey(), named: isApple() ? "Meta" : "Control" });
+
+/**
+ * What can be done with a block as a whole. Every entry is also a key, or a drag of the handle. The
+ * block is known by its id, and found again when an entry is chosen.
+ */
+export function BlockMenuItems({ editor, id }: { editor: Editor; id: string }) {
+  const { isText, isCallout, isTable } = useBlockKind(editor, id);
+  const mod = modKeys();
   return (
     <>
-      {isTable && <TableMenuItems editor={editor} index={index} />}
+      {isTable && <TableMenuItems editor={editor} id={id} />}
       {isText && (
         <MenuSub label="Turn into" icon={Repeat2}>
-          {TEXT_CHOICES.map(({ id, label, icon, make }) => (
+          {TEXT_CHOICES.map(({ id: choice, label, icon, make }) => (
             <MenuItem
-              key={id}
+              key={choice}
               icon={icon}
               onClick={() => {
-                if (make.is === "text") onBlock(editor, index, turnInto(make.target));
+                if (make.is === "text") onBlock(editor, id, turnInto(make.target), "alone");
               }}
             >
               {label}
@@ -53,9 +56,9 @@ export function BlockMenuItems({ editor, index }: { editor: Editor; index: numbe
       )}
       {isCallout && (
         <MenuSub label="Colour" icon={Palette}>
-          {tagColors.map((color) => (
-            <MenuItem key={color} onClick={() => onBlock(editor, index, paint(color))}>
-              {COLOUR_NAMES[color]}
+          {COLOURS.map((color) => (
+            <MenuItem key={color} onClick={() => onBlock(editor, id, paint(color), "alone")}>
+              {colourName(color)}
             </MenuItem>
           ))}
         </MenuSub>
@@ -63,25 +66,25 @@ export function BlockMenuItems({ editor, index }: { editor: Editor; index: numbe
       {(isText || isCallout) && <MenuSeparator />}
       <MenuItem
         icon={Copy}
-        shortcut="Ctrl D"
-        aria-keyshortcuts="Control+D"
-        onClick={() => onBlock(editor, index, duplicateBlocks)}
+        shortcut={`${mod.shown} D`}
+        aria-keyshortcuts={`${mod.named}+D`}
+        onClick={() => onBlock(editor, id, duplicateBlocks)}
       >
         Duplicate
       </MenuItem>
       <MenuItem
         icon={ArrowUp}
-        shortcut="Ctrl Shift ↑"
-        aria-keyshortcuts="Control+Shift+ArrowUp"
-        onClick={() => onBlock(editor, index, moveUp)}
+        shortcut={`${mod.shown} Shift ↑`}
+        aria-keyshortcuts={`${mod.named}+Shift+ArrowUp`}
+        onClick={() => onBlock(editor, id, moveUp)}
       >
         Move up
       </MenuItem>
       <MenuItem
         icon={ArrowDown}
-        shortcut="Ctrl Shift ↓"
-        aria-keyshortcuts="Control+Shift+ArrowDown"
-        onClick={() => onBlock(editor, index, moveDown)}
+        shortcut={`${mod.shown} Shift ↓`}
+        aria-keyshortcuts={`${mod.named}+Shift+ArrowDown`}
+        onClick={() => onBlock(editor, id, moveDown)}
       >
         Move down
       </MenuItem>
@@ -91,7 +94,7 @@ export function BlockMenuItems({ editor, index }: { editor: Editor; index: numbe
         tone="danger"
         shortcut="Del"
         aria-keyshortcuts="Delete"
-        onClick={() => onBlock(editor, index, deleteBlocks)}
+        onClick={() => onBlock(editor, id, deleteBlocks)}
       >
         Delete
       </MenuItem>

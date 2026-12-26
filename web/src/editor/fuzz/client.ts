@@ -157,3 +157,10 @@ export function type(client: Client, line: number, offset: number, text: string)
 export function stopCapturing({ editor }: Client): void {
   yUndoPluginKey.getState(editor.state)?.undoManager.stopCapturing();
 }
+
+/** The position, or the one before when it is in the middle of an emoji. No caret can be there. */
+export function wholePosition(doc: Node, pos: number): number {
+  const { parent, parentOffset } = doc.resolve(pos);
+  const isInside = /^\p{Surrogate}/u.test(parent.textBetween(parentOffset, parent.content.size));
+  return isInside && parentOffset > 0 ? pos - 1 : pos;
+}

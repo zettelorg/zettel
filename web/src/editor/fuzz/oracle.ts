@@ -12,6 +12,7 @@ import { followers, onlyPlace, readView, type View } from "./view";
 /** Operations whose purpose is to remove text. */
 const DELETING: ReadonlySet<OperationName> = new Set([
   "deleteBlock",
+  "deleteHeld",
   "deleteRange",
   "deleteRow",
   "deleteColumn",

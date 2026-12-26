@@ -1,85 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { claim, expectFits } from "./support/app.ts";
+import { blocks, lines, menu, openPage, paste, shown } from "./blocks-page.ts";
+import { expectFits } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
-/**
- * Everything a person does with the blocks of a page. It runs against the page of the app, in the
- * image. Until a page has its text it runs on the editor's own page of a development server:
- *
- *   ZETTEL_EDITOR_PAGE='http://127.0.0.1:5227/__gallery?view=editor&page=empty' playwright test blocks
- *
- * That page keeps its document in the tab, so there every test starts with an empty page; in the app
- * every test makes a page of its own.
- */
-const TEST_PAGE = process.env["ZETTEL_EDITOR_PAGE"];
-
-const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
-
-let claimed = false;
-
-/** Opens an empty page and puts the caret in it. `room` lets a second tab edit the same page. */
-async function openPage(page: Page, room?: string): Promise<Locator> {
-  if (TEST_PAGE !== undefined) {
-    await page.goto(room === undefined ? TEST_PAGE : `${TEST_PAGE}&room=${room}`);
-  } else if (!claimed) {
-    await claim(page, ana, "Family");
-    claimed = true;
-    await page.getByRole("button", { name: "New page", exact: true }).click();
-  } else {
-    await page.goto("/");
-    await page.getByRole("button", { name: "New page", exact: true }).click();
-  }
-  const text = page.getByRole("textbox", { name: "Page text" });
-  await expect(text).toBeVisible();
-  await text.click();
-  return text;
-}
-
-/** A second tab of the same browser on the page that `first` shows. */
-async function openSame(first: Page, room: string): Promise<Page> {
-  const second = await first.context().newPage();
-  await second.goto(TEST_PAGE === undefined ? first.url() : `${TEST_PAGE}&room=${room}`);
-  await expect(second.getByRole("textbox", { name: "Page text" })).toBeVisible();
-  return second;
-}
-
-const blocks = (page: Page) => page.locator(".ProseMirror > .blk");
-
-/** What the page shows, block by block: the kind, unless it is a paragraph, and the text. */
-async function shown(page: Page): Promise<string[]> {
-  const all = await blocks(page).all();
-  return Promise.all(
-    all.map(async (block) => {
-      const kind =
-        (await block.getAttribute("data-kind")) ?? (await block.getAttribute("data-block"));
-      const text = (await block.locator(".blk-text, code").allTextContents()).join("");
-      return kind === "paragraph" ? text : `${kind ?? ""}:${text}`;
-    }),
-  );
-}
-
-/**
- * Pastes as a browser does when something was copied in another program. The page runs this as text:
- * these tests are compiled without the types of a browser.
- */
-const paste = (page: Page, html: string, plain: string): Promise<unknown> =>
-  page.evaluate(`(() => {
-    const data = new DataTransfer();
-    data.setData("text/html", ${JSON.stringify(html)});
-    data.setData("text/plain", ${JSON.stringify(plain)});
-    const text = document.querySelector('[role="textbox"][aria-label="Page text"]');
-    text.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
-  })()`);
-
-const menu = (page: Page) => page.getByRole("listbox", { name: "Blocks" });
-
-async function lines(page: Page, ...texts: string[]): Promise<void> {
-  for (const [index, text] of texts.entries()) {
-    if (index > 0) await page.keyboard.press("Enter");
-    await page.keyboard.type(text);
-  }
-}
+/** Everything one person does with the blocks of a page. */
 
 test("a block is asked for with a slash, found by typing, and one undo takes it back", async ({
   page,
@@ -128,7 +53,10 @@ test("Markdown at the start of a line makes the block, and a to-do is ticked by 
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(box).not.toBeChecked();
   await page.keyboard.press("Enter");
+  // Three dashes are a divider once the line ends: "---" may be the start of something else.
   await page.keyboard.type("---");
+  expect((await shown(page)).slice(3)).toEqual(["todo:---"]);
+  await page.keyboard.press("Enter");
   expect((await shown(page)).slice(3)).toEqual(["divider:", "todo:"]);
 });
 
@@ -320,6 +248,32 @@ test("a picture is added from a file, and gets a description that is read instea
   await expectAccessible(page);
 });
 
+test("undo goes on working after a picture, and redo brings the picture back with its file", async ({
+  page,
+}) => {
+  await openPage(page);
+  await page.keyboard.type("important text");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/image");
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  const picture = page.locator('[data-block="image"]');
+  await expect(picture.getByRole("img")).toBeVisible();
+  await blocks(page).last().click();
+  await page.keyboard.type("after");
+  // Undone step by step to before the picture: its file is no step in between that undo sticks at.
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await shown(page)).toEqual(["important text", "/image"]);
+  }).toPass({ timeout: 10_000 });
+  await expect(async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    expect(await shown(page)).toEqual(["important text", "image:", "after"]);
+  }).toPass({ timeout: 10_000 });
+  await expect(picture.getByRole("img")).toBeVisible();
+});
+
 test("a link to a page is asked for with two brackets and shows the title of the page", async ({
   page,
 }) => {
@@ -345,27 +299,6 @@ test("a word composed with an input method never opens a menu", async ({ page })
   await input.send("Input.insertText", { text: "/か" });
   expect(await shown(page)).toEqual(["/か"]);
   await expect(menu(page)).toBeHidden();
-});
-
-test("a second person sees what the first does to a block, and loses nothing typed in it", async ({
-  page,
-}) => {
-  await openPage(page, "pair");
-  await lines(page, "shopping", "milk");
-  const other = await openSame(page, "pair");
-  await expect(blocks(other).nth(1)).toHaveText("milk");
-  // Bob types in the block while Ana makes it a to-do and moves it up.
-  await blocks(other).nth(1).locator(".blk-text").click();
-  await other.keyboard.press("End");
-  await other.keyboard.type(" and bread");
-  await page.bringToFront();
-  await page.keyboard.press("ControlOrMeta+/");
-  await page.getByRole("menuitem", { name: /^Turn into/ }).click();
-  await page.getByRole("menuitem", { name: /^To-do list/ }).click();
-  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
-  for (const tab of [page, other]) {
-    await expect.poll(() => shown(tab)).toEqual(["todo:milk and bread", "shopping"]);
-  }
 });
 
 test("on a phone nothing is wider than the screen, and a block reads from its own side", async ({

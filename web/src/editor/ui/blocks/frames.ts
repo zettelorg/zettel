@@ -4,6 +4,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { type FlatBlock, readBlocks } from "../../flat/model";
+import { sameOutline } from "../../flat/outlinePlugin";
 import { causedByYjs } from "../../schema/origin";
 
 /** A callout or a quote that the blocks below it stand in. */
@@ -68,18 +69,10 @@ function build(doc: Node): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-/** Typing replaces one block with one that looks the same, which changes no frame. */
-export const hasSameShape = (before: Node, after: Node): boolean =>
-  before.childCount === after.childCount &&
-  after.children.every((next, index) => {
-    const old = before.child(index);
-    return old === next || old.hasMarkup(next.type, next.attrs, next.marks);
-  });
-
 function apply(tr: Transaction, value: DecorationSet): DecorationSet {
   if (!tr.docChanged) return value;
   // What others write arrives as new blocks, which have lost what the old ones were drawn with.
-  const isKept = !causedByYjs([tr]) && hasSameShape(tr.before, tr.doc);
+  const isKept = !causedByYjs([tr]) && sameOutline(tr.before, tr.doc);
   return isKept ? value.map(tr.mapping, tr.doc) : build(tr.doc);
 }
 

@@ -52,6 +52,8 @@ function open(element: HTMLElement): () => void {
   const editor = new Editor({
     ...pageBodyOptions,
     element,
+    // `?level=view`: the page as somebody sees it who may only read it.
+    editable: galleryParam("level") !== "view",
     extensions: [...extensions, ...around()],
   });
   // Browser tests and the console reach the editor through this.

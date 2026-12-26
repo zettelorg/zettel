@@ -157,6 +157,11 @@
     color: var(--ink-muted);
   }
 
+  /* What can be done about a file that could not be asked for stands at the far side. */
+  .blk-file-again {
+    margin-inline-start: auto;
+  }
+
   .blk-file-icon {
     color: var(--ink-muted);
   }
