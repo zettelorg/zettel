@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, TableCell, TableRow, TextExchange, ThreadId, TodoState,
+    MarkdownLoss, TableRow, TextExchange, ThreadId, TodoState,
 };
 use zettel_doc::markdown::{Losses, Rewrite, RewriteError, Rewritten, render, rewrite};
 
@@ -46,7 +46,7 @@ pub(crate) fn exchange(current: &[Block], of: &[(&str, &str)]) -> Result<Rewritt
 }
 
 #[track_caller]
-fn assert_rewritten(rewritten: Rewritten, blocks: &[Block], lost: &[MarkdownLoss]) {
+pub(crate) fn assert_rewritten(rewritten: Rewritten, blocks: &[Block], lost: &[MarkdownLoss]) {
     assert_eq!(rewritten.blocks, blocks);
     assert_eq!(rewritten.lost, lost.iter().copied().collect::<Losses>());
 }
@@ -322,119 +322,6 @@ fn indents_follow_the_markdown() {
     let mut kept: Vec<_> = rewritten.blocks.into_iter().map(|block| block.id).collect();
     assert_eq!(kept.remove(1), None);
     assert_eq!(kept, ids);
-}
-
-fn grid(rows: &[&[(&str, bool)]]) -> BlockContent {
-    let row = |(index, cells): (usize, &&[(&str, bool)])| {
-        let kind = if index == 0 {
-            CellKind::Header
-        } else {
-            CellKind::Data
-        };
-        let cell = |(line, is_colored): &(&str, bool)| {
-            let marks: &[Mark] = if *is_colored { &[colored()] } else { &[] };
-            cell(kind, 1, 1, vec![marked(line, marks)])
-        };
-        TableRow {
-            cells: cells.iter().map(cell).collect(),
-        }
-    };
-    BlockContent::Table {
-        rows: rows.iter().enumerate().map(row).collect(),
-    }
-}
-
-#[test]
-fn a_table_is_changed_cell_by_cell() {
-    let current = one(grid(&[
-        &[("a", true), ("b", false)],
-        &[("c", true), ("d", true)],
-    ]));
-    let table = |rows: &[&[(&str, bool)]]| one(grid(rows));
-
-    let rewritten = exchange(&current, &[("| b |", "| bb |")]).unwrap();
-    let wanted = table(&[&[("a", true), ("bb", false)], &[("c", true), ("d", true)]]);
-    assert_rewritten(rewritten, &wanted, &[]);
-
-    // A new row, and then a new column.
-    let rewritten = whole(&current, "| a | b |\n|-|-|\n| x | y |\n| c | d |\n");
-    let wanted = table(&[
-        &[("a", true), ("b", false)],
-        &[("x", false), ("y", false)],
-        &[("c", true), ("d", true)],
-    ]);
-    assert_rewritten(rewritten, &wanted, &[]);
-    let rewritten = whole(&current, "| a | b | x |\n|-|-|-|\n| c | d | y |\n");
-    let wanted = table(&[
-        &[("a", true), ("b", false), ("x", false)],
-        &[("c", true), ("d", true), ("y", false)],
-    ]);
-    assert_rewritten(rewritten, &wanted, &[]);
-
-    // One goes and another comes.
-    let three = one(grid(&[&[("a", false)], &[("b", true)], &[("c", true)]]));
-    let rewritten = whole(&three, "| a |\n|-|\n| c |\n| x |\n");
-    let wanted = one(grid(&[&[("a", false)], &[("c", true)], &[("x", false)]]));
-    assert_rewritten(rewritten, &wanted, &[MarkdownLoss::Color]);
-
-    // Headers at the side stay there.
-    let side = |rows: &[[&str; 2]]| {
-        let row = |[a, b]: &[&str; 2]| TableRow {
-            cells: vec![
-                cell(CellKind::Header, 1, 1, vec![text(a)]),
-                cell(CellKind::Data, 1, 1, vec![text(b)]),
-            ],
-        };
-        let rows = rows.iter().map(row).collect();
-        one(BlockContent::Table { rows })
-    };
-    let markdown = "| a | b |\n|-|-|\n| c | d |\n| x | y |\n";
-    let rewritten = whole(&side(&[["a", "b"], ["c", "d"]]), markdown);
-    let BlockContent::Table { rows } = &rewritten.blocks[0].content else {
-        panic!("no table");
-    };
-    assert_eq!(rows[..2], {
-        let wanted = side(&[["a", "b"], ["c", "d"]]);
-        let BlockContent::Table { rows } = wanted[0].content.clone() else {
-            panic!("no table");
-        };
-        rows
-    });
-
-    // A row that is shorter than the others, which only we allow.
-    let rewritten = whole(&current, "| a |\n|-|\n| c | d |\n");
-    assert_eq!(rewritten.lost, Losses::new());
-    let rewritten = whole(&current, "| a | b |\n|-|-|\n| c |\n");
-    assert_eq!(rewritten.lost, [MarkdownLoss::Color].into());
-
-    // A row less.
-    let rewritten = whole(&current, "| a | b |\n|-|-|\n");
-    let wanted = table(&[&[("a", true), ("b", false)]]);
-    assert_rewritten(rewritten, &wanted, &[MarkdownLoss::Color]);
-}
-
-#[test]
-fn merged_cells_stay_merged() {
-    let data = |columns, rows, line: &str| cell(CellKind::Data, columns, rows, vec![text(line)]);
-    let merged = |last: &str| {
-        let rows: [Vec<TableCell>; 2] = [
-            vec![data(1, 2, "a"), data(2, 1, "b")],
-            vec![data(1, 1, "c"), data(1, 1, last)],
-        ];
-        one(BlockContent::Table {
-            rows: rows.map(|cells| TableRow { cells }).into(),
-        })
-    };
-    let rewritten = exchange(&merged("d"), &[("| d |", "| dd |")]).unwrap();
-    assert_rewritten(rewritten, &merged("dd"), &[]);
-    // Something new in a cell that is part of another.
-    let rewritten = exchange(&merged("d"), &[("| b | |", "| b | x |")]).unwrap();
-    assert_eq!(rewritten.lost, [MarkdownLoss::TableLayout].into());
-    let BlockContent::Table { rows } = &rewritten.blocks[0].content else {
-        panic!("no table");
-    };
-    assert!(rows.iter().all(|row| row.cells.len() == 3));
-    assert_eq!(rewritten.blocks[0].id, merged("d")[0].id);
 }
 
 #[test]

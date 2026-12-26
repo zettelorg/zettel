@@ -18,6 +18,8 @@ mod markdown_rewrite;
 #[cfg(test)]
 mod markdown_rewrite_properties;
 #[cfg(test)]
+mod markdown_rewrite_tables;
+#[cfg(test)]
 mod markdown_support;
 #[cfg(test)]
 mod media;
