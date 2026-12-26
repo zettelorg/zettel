@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -39,10 +39,25 @@ describe("where a path leads", () => {
     ["/account/security", "Security"],
     ["/admin/users", "Users"],
     ["/admin/audit", "Server audit log"],
-  ])("%s is a screen of its own", async (path, text) => {
+    ["/w/family/settings/spaces", "Spaces"],
+    ["/w/family/settings/orphans", "Pages without an owner"],
+    ["/w/family/trash", "Trash"],
+    ["/w/family/p/budget-0190000000007000800000000000000a", "Page"],
+  ])("%s is a screen of its own, in the shell", async (path, title) => {
     mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
     renderApp(path);
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/w/family/settings", "/w/family/settings/general"],
+    ["/admin", "/admin/users"],
+    ["/no-workspace", "/w/family"],
+  ])("%s leads on to %s", async (path, destination) => {
+    mockApi({ "GET /api/session": () => signedIn({ instance_role: "admin" }) });
+    const { router } = renderApp(path);
+    await waitFor(() => expect(router.state.location.pathname).toBe(destination));
   });
 
   it("/ leads to a workspace, or to the page for someone who has none", async () => {
@@ -86,7 +101,7 @@ describe("where a path leads", () => {
 
     api.mock({ "GET /api/session": () => signedIn() });
     renderApp(router.state.location.href);
-    expect(await screen.findByText("Members")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Members" })).toBeInTheDocument();
   });
 
   // A provider that is asked by itself would sign the person straight in again.
@@ -175,6 +190,8 @@ describe("when something fails", () => {
     const api = mockApi({ "GET /api/session": () => apiFailure("unavailable") });
     renderApp("/w/family");
     expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeVisible();
+    // Nothing is known of the person, so there is no shell. The screen has its landmark all the same.
+    expect(screen.getByRole("main")).toContainElement(screen.getByRole("heading", { level: 1 }));
     // Said once, by the screen, and not in a toast as well.
     expect(screen.getAllByText("Something went wrong on the server. Try again.")).toHaveLength(1);
 
@@ -187,12 +204,12 @@ describe("when something fails", () => {
     const user = userEvent.setup();
     mockApi({ "GET /api/session": () => signedIn() });
     renderApp("/w/family/settings/members");
-    await screen.findByText("Members");
+    await screen.findByRole("heading", { name: "Members" });
 
     act(() => signInPrompt.open());
 
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
-    expect(screen.getByText("Members")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Members", hidden: true })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Password")).toHaveFocus());
 
     await user.keyboard("{Escape}");

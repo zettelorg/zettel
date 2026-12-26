@@ -1,0 +1,241 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { leaveFor } from "@/lib/leave";
+import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { mockApi } from "@/test/api-mock";
+import { setMediaQuery } from "@/test/dom";
+import { testId, testSlug } from "@/test/ids";
+import { aWorkspace, signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+
+vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
+
+const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
+const inBoth = (admin = false) => ({
+  "GET /api/session": () =>
+    signedIn({ workspaces: [aWorkspace(), work], instance_role: admin ? "admin" : "user" }),
+});
+
+async function open(path = "/w/family", admin = false) {
+  const api = mockApi(inBoth(admin));
+  const app = renderApp(path);
+  await screen.findByRole("main");
+  return { ...app, api, user: userEvent.setup() };
+}
+
+const main = () => within(screen.getByRole("main"));
+const sidebar = (name = "Workspace") => within(screen.getByRole("complementary", { name }));
+
+function focused(): HTMLElement {
+  const element = document.activeElement;
+  if (!(element instanceof HTMLElement)) throw new Error("nothing has focus");
+  return element;
+}
+
+describe("the shell around a workspace", () => {
+  it("draws the screen in the main area, between the sidebar and the top bar", async () => {
+    await open();
+    expect(await main().findByRole("heading", { level: 1, name: "Family" })).toBeInTheDocument();
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    expect(sidebar().getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(sidebar().getByRole("link", { name: "Trash" })).toHaveAttribute(
+      "href",
+      "/w/family/trash",
+    );
+    expect(sidebar().getByRole("link", { name: "Settings and members" })).toHaveAttribute(
+      "href",
+      "/w/family/settings",
+    );
+    expect(screen.getByRole("link", { name: "Skip to content" })).toBeInTheDocument();
+  });
+
+  it("calls the settings what a guest finds there", async () => {
+    mockApi({
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "guest" })] }),
+    });
+    renderApp("/w/family");
+    expect(await screen.findByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings and members" })).not.toBeInTheDocument();
+  });
+
+  it("puts 'not found' in the main area for a page that is not in the workspace", async () => {
+    await open("/w/family/nope");
+    expect(await main().findByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
+    expect(sidebar().getByRole("link", { name: "Home" })).toBeInTheDocument();
+  });
+
+  it("shows 'not found' for a workspace the person is not in, and the way back", async () => {
+    await open("/w/elsewhere");
+    expect(await main().findByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
+    expect(main().getByText(/does not exist, or you may not see it/)).toBeInTheDocument();
+    const account = sidebar("Account");
+    expect(account.getByRole("link", { name: "Back to Family" })).toHaveAttribute(
+      "href",
+      "/w/family",
+    );
+    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the workspace switcher", () => {
+  it("lists the person's workspaces and no other, with the one that is open marked", async () => {
+    const { user } = await open();
+    await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
+    const menu = within(await screen.findByRole("menu"));
+    expect(menu.getAllByRole("menuitem")).toHaveLength(2);
+    expect(menu.getByRole("menuitem", { name: "Family" })).toHaveAttribute("aria-current", "page");
+    expect(menu.getByRole("menuitem", { name: "Work" })).not.toHaveAttribute("aria-current");
+    expect(menu.queryByText(/New workspace/)).not.toBeInTheDocument();
+  });
+
+  it("opens another workspace", async () => {
+    const { user, router } = await open();
+    await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Work" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/work"));
+    expect(await main().findByRole("heading", { level: 1, name: "Work" })).toBeInTheDocument();
+    expect(sidebar().getByRole("button", { name: /^Work/ })).toBeInTheDocument();
+  });
+
+  it("lets an admin of the server make a workspace, and opens it", async () => {
+    const garden = aWorkspace({
+      id: testId("WorkspaceId", 3),
+      name: "Garden",
+      slug: testSlug("garden"),
+      role: "owner",
+    });
+    const { api, user, router } = await open("/w/family", true);
+    api.mock({ "POST /api/workspaces": () => garden });
+    await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));
+
+    const dialog = within(await screen.findByRole("dialog", { name: "New workspace" }));
+    await user.type(dialog.getByLabelText("Name"), "Garden");
+    await user.click(dialog.getByRole("button", { name: "Create workspace" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/garden"));
+
+    await user.click(await sidebar().findByRole("button", { name: /^Garden/ }));
+    const menu = within(await screen.findByRole("menu"));
+    const items = menu.getAllByRole("menuitem");
+    expect(items).toHaveLength(4);
+    for (const [index, name] of ["Family", "Garden", "Work", "New workspace…"].entries()) {
+      expect(items[index]).toHaveAccessibleName(name);
+    }
+  });
+});
+
+describe("the account menu", () => {
+  const openMenu = async (admin = false) => {
+    const app = await open("/w/family", admin);
+    await app.user.click(await screen.findByRole("button", { name: "Account: Ana" }));
+    return { ...app, menu: within(await screen.findByRole("menu")) };
+  };
+
+  it("says who is signed in, and leads to profile and security", async () => {
+    const { menu, user, router } = await openMenu();
+    expect(menu.getByText("ana@example.org")).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: "Profile" })).toHaveAttribute(
+      "href",
+      "/account/profile",
+    );
+    expect(menu.getByRole("menuitem", { name: "Security" })).toHaveAttribute(
+      "href",
+      "/account/security",
+    );
+    expect(menu.queryByRole("menuitem", { name: "Server admin" })).not.toBeInTheDocument();
+
+    await user.click(menu.getByRole("menuitem", { name: "Security" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/account/security"));
+  });
+
+  it("leads an admin of the server to its users", async () => {
+    const { menu } = await openMenu(true);
+    expect(menu.getByRole("menuitem", { name: "Server admin" })).toHaveAttribute(
+      "href",
+      "/admin/users",
+    );
+  });
+
+  it("changes the theme at once, and shows which one is chosen", async () => {
+    const { menu, user } = await openMenu();
+    expect(menu.getByRole("menuitemcheckbox", { name: "System" })).toBeChecked();
+    await user.click(menu.getByRole("menuitemcheckbox", { name: "Dark" }));
+    expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+    expect(menu.getByRole("menuitemcheckbox", { name: "Dark" })).toBeChecked();
+    expect(menu.getByRole("menuitemcheckbox", { name: "System" })).not.toBeChecked();
+
+    // Choosing the chosen one again changes nothing: one of the three always holds.
+    await user.click(menu.getByRole("menuitemcheckbox", { name: "Dark" }));
+    expect(menu.getByRole("menuitemcheckbox", { name: "Dark" })).toBeChecked();
+  });
+
+  it("signs out", async () => {
+    const { api, menu, user } = await openMenu();
+    api.mock({ "POST /api/auth/logout": () => null });
+    await user.click(menu.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledWith("/login?signed_out"));
+  });
+});
+
+describe("the shell around account and server pages", () => {
+  it("lists the account pages, and the server's for its admins only", async () => {
+    await open("/account/profile");
+    expect(await main().findByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument();
+    const nav = sidebar("Account");
+    expect(nav.getByRole("link", { name: "Profile" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Security" })).not.toHaveAttribute("aria-current");
+    expect(nav.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+  });
+
+  it("lists the server's pages for an admin", async () => {
+    await open("/admin/users", true);
+    expect(await main().findByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
+    const nav = sidebar("Account");
+    expect(nav.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Audit log" })).toHaveAttribute("href", "/admin/audit");
+  });
+});
+
+describe("on a narrow screen", () => {
+  const openNarrow = async () => {
+    setMediaQuery(NARROW_QUERY, true);
+    const app = await open();
+    await main().findByRole("heading", { level: 1, name: "Family" });
+    return app;
+  };
+
+  it("keeps the sidebar in a drawer that holds focus and closes with Escape", async () => {
+    const { user } = await openNarrow();
+    expect(screen.queryByRole("link", { name: "Trash" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    const drawer = await screen.findByRole("dialog", { name: "Workspace" });
+    expect(within(drawer).getByRole("link", { name: "Trash" })).toBeInTheDocument();
+    // Everything else is out of reach while it is open.
+    await waitFor(() => expect(drawer).toContainElement(focused()));
+    for (let step = 0; step < 12; step += 1) {
+      await user.tab();
+      expect(drawer).toContainElement(focused());
+    }
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("closes the drawer when a link in it leads somewhere", async () => {
+    const { user, router } = await openNarrow();
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    const drawer = await screen.findByRole("dialog", { name: "Workspace" });
+    await user.click(within(drawer).getByRole("link", { name: "Trash" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("names the workspace in the top bar, where the sidebar would", async () => {
+    await openNarrow();
+    expect(within(screen.getByRole("banner")).getByText("Family")).toBeInTheDocument();
+  });
+});

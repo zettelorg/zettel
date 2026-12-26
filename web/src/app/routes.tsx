@@ -9,18 +9,32 @@ import {
 import type { SessionState } from "@/api/types";
 import { safeNext } from "@/lib/local-path";
 
-import { wasSignedOut } from "./erase";
+import { diskOwner, wasSignedOut } from "./erase";
 import { landing } from "./landing";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
-import { WorkspaceHome, WorkspaceLayout } from "./workspace";
+import { WorkspaceLayout } from "./workspace";
 
 // Each of these is a chunk of its own, loaded when one of its screens is first shown.
+const shell = () => import("./shell");
 const auth = () => import("@/features/auth");
 const account = () => import("@/features/account");
 const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
+const page = () => import("@/features/page");
+const trash = () => import("@/features/trash");
+const spaces = () => import("@/features/spaces");
+const orphans = () => import("@/features/orphans");
+
+/**
+ * A browser that belongs to someone is about to show the shell, so its code is asked for next to
+ * the question of who is signed in, and nobody waits for the two in turn. The sign-in page never
+ * asks for it. A load that fails is reported by the route that needs the code.
+ */
+function loadShellEarly(): void {
+  if (diskOwner() !== null) void shell().catch(() => undefined);
+}
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -40,8 +54,11 @@ function requireMe(session: SessionState, href: string) {
 }
 
 const root = createRootRoute({
-  // From the cache, or from the server once it was invalidated.
-  beforeLoad: async () => ({ session: await queryClient.query(sessionQuery) }),
+  beforeLoad: async () => {
+    loadShellEarly();
+    // From the cache, or from the server once it was invalidated.
+    return { session: await queryClient.query(sessionQuery) };
+  },
   component: RootLayout,
 });
 
@@ -101,11 +118,21 @@ const signedIn = createRoute({
 const noWorkspace = createRoute({
   getParentRoute: () => signedIn,
   path: "/no-workspace",
+  beforeLoad: ({ context }) => {
+    if (context.me.workspaces.length > 0) throw redirect(landing(context.me));
+  },
   component: lazyRouteComponent(auth, "NoWorkspacePage"),
 });
 
-const workspace = createRoute({
+/** Everything below is drawn in the shell, "not found" and a failed screen included. */
+const framed = createRoute({
   getParentRoute: () => signedIn,
+  id: "shell",
+  component: lazyRouteComponent(shell, "Shell"),
+});
+
+const workspace = createRoute({
+  getParentRoute: () => framed,
   path: "/w/$slug",
   beforeLoad: ({ context, params }) => {
     if (!context.me.workspaces.some(({ slug }) => slug === params.slug)) throw notFound();
@@ -116,13 +143,33 @@ const workspace = createRoute({
 const home = createRoute({
   getParentRoute: () => workspace,
   path: "/",
-  component: WorkspaceHome,
+  component: lazyRouteComponent(shell, "WorkspaceHome"),
+});
+
+const pageScreen = createRoute({
+  getParentRoute: () => workspace,
+  path: "/p/$pageRef",
+  component: lazyRouteComponent(page, "PageScreen"),
+});
+
+const trashed = createRoute({
+  getParentRoute: () => workspace,
+  path: "/trash",
+  component: lazyRouteComponent(trash, "TrashPage"),
 });
 
 const settingsLayout = createRoute({
   getParentRoute: () => workspace,
   path: "/settings",
   component: lazyRouteComponent(settings, "SettingsLayout"),
+});
+
+const settingsStart = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/w/$slug/settings/general", params, replace: true });
+  },
 });
 
 const general = createRoute({
@@ -161,24 +208,44 @@ const audit = createRoute({
   component: lazyRouteComponent(settings, "AuditPageView"),
 });
 
+const spaceSettings = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/spaces",
+  component: lazyRouteComponent(spaces, "SpacesPage"),
+});
+
+const orphaned = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/orphans",
+  component: lazyRouteComponent(orphans, "OrphansPage"),
+});
+
 const profile = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/account/profile",
   component: lazyRouteComponent(account, "ProfilePage"),
 });
 
 const security = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/account/security",
   component: lazyRouteComponent(account, "SecurityPage"),
 });
 
 /** For the server's admins. To anyone else these pages do not exist. */
 const instanceAdmin = createRoute({
-  getParentRoute: () => signedIn,
+  getParentRoute: () => framed,
   path: "/admin",
   beforeLoad: ({ context }) => {
     if (context.me.instance_role !== "admin") throw notFound();
+  },
+});
+
+const adminStart = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/users", replace: true });
   },
 });
 
@@ -194,6 +261,18 @@ const adminAudit = createRoute({
   component: lazyRouteComponent(admin, "AdminAuditPage"),
 });
 
+const settingsPages = [
+  settingsStart,
+  general,
+  members,
+  groups,
+  invites,
+  tokens,
+  audit,
+  spaceSettings,
+  orphaned,
+];
+
 export const routeTree = root.addChildren([
   start,
   setup,
@@ -202,12 +281,11 @@ export const routeTree = root.addChildren([
   invite,
   signedIn.addChildren([
     noWorkspace,
-    workspace.addChildren([
-      home,
-      settingsLayout.addChildren([general, members, groups, invites, tokens, audit]),
+    framed.addChildren([
+      workspace.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+      profile,
+      security,
+      instanceAdmin.addChildren([adminStart, users, adminAudit]),
     ]),
-    profile,
-    security,
-    instanceAdmin.addChildren([users, adminAudit]),
   ]),
 ]);
