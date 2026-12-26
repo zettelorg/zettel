@@ -45,7 +45,7 @@ impl<E: DocEngine> Room<E> {
     /// they get new numbers. What the sockets were sent no longer fits the log, so they join again.
     pub(super) fn renumber(&mut self, why: ReloadReason) {
         self.close_all(CloseReason::Restarting);
-        for (ticket, _) in std::mem::take(&mut self.unchanged_edits) {
+        for ticket in self.unchanged_edits.take_all() {
             self.answer(ticket, Err(EditRefused::Busy));
         }
         self.reload(why);

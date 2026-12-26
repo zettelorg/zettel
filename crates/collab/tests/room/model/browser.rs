@@ -300,7 +300,40 @@ impl Browser {
             lost.extend(own.filter(|text| text.client == client(self.client)));
         }
         lost.retain(|text| !text.text.is_empty());
-        lost
+        self.as_shown(&lost)
+    }
+
+    /// The same, but in pieces as the page shows them: a sentence with whatever was typed into it since.
+    /// Another text begins where a letter is in between that is not lost.
+    fn as_shown(&self, lost: &[UnseenText]) -> Vec<UnseenText> {
+        let mut shown: Vec<UnseenText> = Vec::new();
+        for letters in self.editor.named_letters() {
+            let mut goes_on = false;
+            for (client, clock, letter) in letters {
+                let is_in = |text: &&UnseenText| text.clocks.iter().any(|c| c.contains(&clock));
+                let from = lost.iter().find(is_in).filter(|_| client == self.client);
+                let Some(from) = from else {
+                    goes_on = false;
+                    continue;
+                };
+                if !goes_on {
+                    shown.push(UnseenText {
+                        text: String::new(),
+                        clocks: Vec::new(),
+                        ..from.clone()
+                    });
+                }
+                goes_on = true;
+                if let Some(text) = shown.last_mut() {
+                    text.text.push(letter);
+                    match text.clocks.last_mut() {
+                        Some(clocks) if clocks.end == clock => clocks.end += 1,
+                        Some(_) | None => text.clocks.push(clock..clock + 1),
+                    }
+                }
+            }
+        }
+        shown
     }
 
     /// Its text goes into the copy of the block that it was in, or into a new block that is named after
@@ -308,8 +341,9 @@ impl Browser {
     fn put_back(&mut self, lost: &UnseenText) {
         let blocks = self.editor.blocks();
         let name = format!("r{}-{}", self.client, lost.clock());
-        let is_back =
-            |shown: &Shown| shown.id.starts_with(&name) && shown.text.contains(&lost.text);
+        // Not "r100-10" for "r100-1". The server numbers a name that is taken: "r100-1.1".
+        let is_named = |id: &str| id.split('.').next() == Some(name.as_str());
+        let is_back = |shown: &Shown| is_named(&shown.id) && shown.text.contains(&lost.text);
         if blocks.iter().any(is_back) {
             return;
         }
@@ -331,7 +365,7 @@ impl Browser {
             None => editor.add_block(0, &name, &text),
         });
         if let Some(own) = self.buffer.last_mut() {
-            own.rescues.clone_from(&lost.clocks);
+            own.rescues = named_as(&lost.clocks);
         }
         self.rescued = Some(text);
     }
@@ -420,6 +454,27 @@ impl Browser {
             ..Effects::default()
         }
     }
+}
+
+/// A page can name what it puts back piece by piece, as it reads. Or it joins what was typed in one go,
+/// although something was typed into it since: then only newer letters are in between.
+fn named_as(clocks: &[Range<u64>]) -> Vec<Range<u64>> {
+    if clocks.iter().map(|range| range.end).max().unwrap_or(0) % 2 == 0 {
+        return clocks.to_vec();
+    }
+    // Each with the place of its last piece.
+    let mut joined: Vec<(Range<u64>, usize)> = Vec::new();
+    for (at, range) in clocks.iter().enumerate() {
+        let goes_on = |(before, last): &&mut (Range<u64>, usize)| {
+            let between = &clocks[*last + 1..at];
+            before.end == range.start && between.iter().all(|newer| newer.start >= range.end)
+        };
+        match joined.iter_mut().find(goes_on) {
+            Some(before) => *before = (before.0.start..range.end, at),
+            None => joined.push((range.clone(), at)),
+        }
+    }
+    joined.into_iter().map(|(range, _)| range).collect()
 }
 
 fn clocks_in(state_vector: &[u8]) -> BTreeMap<u64, u64> {

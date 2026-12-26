@@ -21,7 +21,8 @@ pub struct Policy {
     /// one account. They take up to `share_bytes` as well.
     pub most_lost_texts: usize,
     /// What the updates of one account may make the server read again and again: whole pages, or the
-    /// text of notes. So much is free, and that much more in each `work_time`.
+    /// text of notes. So much is free at once, for somebody who has worked offline on a large page, and that
+    /// much more in each `work_time`.
     pub work_bytes: usize,
     pub work_time: Duration,
     /// Bytes and entries of one save. A group is never cut, so one alone may be larger.
@@ -87,8 +88,8 @@ impl Default for Policy {
             share_rows_read: 500,
             share_bytes_read: MIB,
             most_lost_texts: 1_000,
-            work_bytes: 64 * MIB,
-            work_time: Duration::from_mins(1),
+            work_bytes: 256 * MIB,
+            work_time: Duration::from_mins(4),
             batch_bytes: MIB,
             batch_rows: 1_000,
             tail_bytes: MIB,

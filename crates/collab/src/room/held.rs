@@ -32,11 +32,12 @@ impl<E: DocEngine> Room<E> {
             + self.claims.held()
             + self.presence.held()
             + self.deferred.held()
+            + self.unchanged_edits.held()
             + self.work.held()
     }
 
-    /// What waits because of this account: its unsaved edits, what it has sent while the document was
-    /// away, and pages that its sockets wait for.
+    /// What waits because of this account: its unsaved edits, what it has sent or asked the API for while
+    /// the document was away, pages that its sockets wait for, and answers to changes of nothing.
     pub(super) fn share_of(&self, account: UserId) -> Unsaved {
         let mut share = self.log.slot().unsaved_of(account);
         share.add(
@@ -48,7 +49,7 @@ impl<E: DocEngine> Room<E> {
         );
         share.add(Unsaved {
             rows: 0,
-            bytes: self.peers.held_for(account),
+            bytes: self.peers.held_for(account) + self.unchanged_edits.held_for(account),
         });
         share
     }

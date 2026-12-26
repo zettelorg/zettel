@@ -29,3 +29,5 @@ mod support;
 mod timers;
 #[cfg(test)]
 mod unseen;
+#[cfg(test)]
+mod weights;
