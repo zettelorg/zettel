@@ -33,8 +33,9 @@ enum Command {
     /// Forward-only ratchets: the tree may get better, never worse.
     #[command(subcommand)]
     Ratchet(Ratchet),
-    /// Fail if `.github/workflows/ci.yml` and `[tasks.ci].depends` run different tasks, a gated job
-    /// is outside the `ci` job's `needs` or its result loop, or a step may fail.
+    /// Fail if `.gitea/workflows/ci.yaml` and `[tasks.ci].depends` run different gates, a gated job
+    /// is outside the `ci` job's `needs` or its result loop, a step may fail, or a workflow is where
+    /// Gitea or the linters do not look.
     CiParity,
 }
 

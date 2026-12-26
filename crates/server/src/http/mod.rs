@@ -3,6 +3,7 @@
 mod client_ip;
 mod extract;
 mod headers;
+mod origin;
 mod rate_limit;
 
 pub(crate) use client_ip::client_info;
@@ -11,10 +12,10 @@ pub(crate) use rate_limit::Limits;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::middleware::{from_fn, map_request};
+use axum::middleware::{from_fn, from_fn_with_state, map_request};
 use tower_http::trace::TraceLayer;
 
-use crate::compression;
+use crate::{AppState, compression};
 
 /// The largest request body, in bytes. A larger one is `payload_too_large`.
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -25,10 +26,11 @@ pub(crate) fn is_api(path: &str) -> bool {
 }
 
 /// Wraps the whole application.
-pub(crate) fn layers(app: Router) -> Router {
+pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // The last layer added is the outermost: `accept_identity` rewrites the
     // request before `compression::layer` reads it, and the trace covers all.
-    app.layer(compression::layer())
+    app.layer(from_fn_with_state(state, origin::same_origin_only))
+        .layer(compression::layer())
         .layer(map_request(compression::accept_identity))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(from_fn(headers::no_store))

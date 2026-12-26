@@ -116,6 +116,7 @@ async fn a_session_is_recognized_over_http_and_its_address_kept() -> Result<()> 
         .client
         .patch(server.url("/api/me"))
         .header(COOKIE, ana.cookie())
+        .header("sec-fetch-site", "same-origin")
         .body(r#"{"display_name":"x"}"#)
         .send()
         .await?;

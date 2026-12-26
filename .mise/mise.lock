@@ -85,6 +85,52 @@ checksum = "sha256:975a22143262fd27476d19ee00c7af67978426e40e1dee94eed6bbade1cf8
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/471599057"
 
+[[tools."aqua:mozilla/sccache"]]
+version = "0.18.0"
+backend = "aqua:mozilla/sccache"
+
+[tools."aqua:mozilla/sccache"."platforms.linux-arm64"]
+checksum = "sha256:2b3284d5da3b46a47dc4229e75bb7b88ac4aa99c8d754fb7d2f84997e5a4354a"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563129830"
+
+[tools."aqua:mozilla/sccache"."platforms.linux-arm64-musl"]
+checksum = "sha256:2b3284d5da3b46a47dc4229e75bb7b88ac4aa99c8d754fb7d2f84997e5a4354a"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563129830"
+
+[tools."aqua:mozilla/sccache"."platforms.linux-x64"]
+checksum = "sha256:45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563130201"
+
+[tools."aqua:mozilla/sccache"."platforms.linux-x64-musl"]
+checksum = "sha256:45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563130201"
+
+[tools."aqua:mozilla/sccache"."platforms.macos-arm64"]
+checksum = "sha256:308184519b646f5125289e8515b36f6ca65a13a041923994aebe702348674e8e"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563129740"
+
+[tools."aqua:mozilla/sccache"."platforms.macos-x64"]
+checksum = "sha256:1dade83cc49eeb42337565eccd534b05982820a8e44b851bd7937467a18c7aef"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563130112"
+
+[tools."aqua:mozilla/sccache"."platforms.windows-x64"]
+checksum = "sha256:1a63c1be2beab3f04d27e4cc145443e092e02d3dd83a51030989829d7023091b"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.18.0-x86_64-pc-windows-msvc.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563130158"
+
 [[tools."aqua:nextest-rs/nextest/cargo-nextest"]]
 version = "0.9.154"
 backend = "aqua:nextest-rs/nextest/cargo-nextest"
@@ -130,6 +176,45 @@ checksum = "sha256:f87b8ed439cdcee1a9d623a9535babf964ab02854904c8a25380d8bded267
 checksum_source = "mise-versions"
 url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/nextest-rs/nextest/releases/assets/882050556"
+
+[[tools."aqua:peak/s5cmd"]]
+version = "2.3.0"
+backend = "aqua:peak/s5cmd"
+
+[tools."aqua:peak/s5cmd"."platforms.linux-arm64"]
+checksum = "sha256:1439f0d00ecedcd2a2f1f2c6749bbb0152b2257bf5086f29646ec8ae38798e24"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717270"
+
+[tools."aqua:peak/s5cmd"."platforms.linux-arm64-musl"]
+checksum = "sha256:1439f0d00ecedcd2a2f1f2c6749bbb0152b2257bf5086f29646ec8ae38798e24"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717270"
+
+[tools."aqua:peak/s5cmd"."platforms.linux-x64"]
+checksum = "sha256:de0fdbfa3aceae55e069ba81a0fc17b2026567637603734a387b2fca06c299b4"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717269"
+
+[tools."aqua:peak/s5cmd"."platforms.linux-x64-musl"]
+checksum = "sha256:de0fdbfa3aceae55e069ba81a0fc17b2026567637603734a387b2fca06c299b4"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Linux-64bit.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717269"
+
+[tools."aqua:peak/s5cmd"."platforms.macos-arm64"]
+checksum = "sha256:ae007bc96276f498ae3c1fb017e57630cf93ef260cfe7e97b365522e240c973f"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_macOS-arm64.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717274"
+
+[tools."aqua:peak/s5cmd"."platforms.macos-x64"]
+checksum = "sha256:df6f76f6d317c4d051ad083219ed36eb8d8e5ebc55ceeeb91f5e66cdc3ac71fb"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_macOS-64bit.tar.gz"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717268"
+
+[tools."aqua:peak/s5cmd"."platforms.windows-x64"]
+checksum = "sha256:9d8a98c1d9f6284c6d54aeec3daeb5f1412fd101850ae756c1e70dd8ffe52166"
+url = "https://github.com/peak/s5cmd/releases/download/v2.3.0/s5cmd_2.3.0_Windows-64bit.zip"
+url_api = "https://api.github.com/repos/peak/s5cmd/releases/assets/213717275"
 
 [[tools."aqua:zizmorcore/zizmor"]]
 version = "1.30.1"

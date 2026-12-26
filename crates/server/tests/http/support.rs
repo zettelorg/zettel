@@ -15,6 +15,9 @@ use zettel_server::{AppState, Config, NotBuilt};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
+/// Which site the page belongs to that a request comes from. Browsers add it to every request.
+pub(crate) const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
 /// The application, served to one test.
 #[derive(Debug, Clone)]
 pub(crate) struct App {
@@ -45,8 +48,15 @@ impl App {
         self.call(Method::GET, uri).send().await
     }
 
-    /// A request to add credentials and a body to.
+    /// A request to add credentials and a body to. It comes from the UI of this server, so the
+    /// cross-site rule lets it pass: see [`App::call_from_anywhere`].
     pub(crate) fn call(&self, method: Method, uri: &str) -> Call {
+        let call = self.call_from_anywhere(method, uri);
+        call.header(SEC_FETCH_SITE, "same-origin")
+    }
+
+    /// A request that says nothing about where it comes from.
+    pub(crate) fn call_from_anywhere(&self, method: Method, uri: &str) -> Call {
         Call {
             router: self.router.clone(),
             method,
@@ -67,7 +77,11 @@ pub(crate) struct Call {
 }
 
 impl Call {
+    /// Adds a header. `Sec-Fetch-Site` takes the place of the one that [`App::call`] gave.
     pub(crate) fn header(mut self, name: HeaderName, value: impl Into<String>) -> Self {
+        if name == SEC_FETCH_SITE {
+            self.headers.retain(|(other, _)| *other != name);
+        }
         self.headers.push((name, value.into()));
         self
     }

@@ -8,7 +8,7 @@ use super::world::Caller;
 use super::{Area, Case, id_of, no_body, no_params, no_query};
 
 /// Whether requests from other sites are refused yet. Set it together with the rule itself.
-pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = false;
+pub(super) const CROSS_SITE_RULE_IN_FORCE: bool = true;
 
 /// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
 /// get shorter.
