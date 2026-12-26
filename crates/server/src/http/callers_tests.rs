@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
-use axum::body::Body;
+use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
@@ -133,6 +133,93 @@ async fn all_that_an_account_signs_in_with_has_the_same_places() -> Result<()> {
         assert_eq!(status?, StatusCode::OK, "whoever waited comes later");
     }
     assert_eq!(slow.entered.load(Ordering::SeqCst), 11);
+    db.close().await
+}
+
+/// However many of their own programs run and wait.
+#[tokio::test]
+async fn a_person_never_waits_for_their_own_programs() -> Result<()> {
+    let (db, world, state) = server().await?;
+    let member = &world.a.member;
+    let mut programs = Vec::new();
+    for _ in 0..3 {
+        let secret = world.a.api_token(&db, member, TokenScope::Read);
+        programs.push(Shown::token(&secret.await?));
+    }
+    let slow = Slow::new(&state);
+    let mut sent = JoinSet::new();
+    for program in &programs {
+        slow.send(&mut sent, program);
+    }
+    slow.has(3).await?;
+    for program in programs.iter().cycle().take(PER_PROGRAMS.waiting) {
+        slow.send(&mut sent, program);
+    }
+    slow.has(3).await?;
+    let full = slow.app.clone().oneshot(programs[0].get("/api/slow"));
+    assert_eq!(full.await?.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    let app = crate::router(state);
+    let click = app.oneshot(Shown::cookie(member).get("/api/me/sessions"));
+    let click = tokio::time::timeout(Duration::from_secs(1), click).await;
+    let click = click.context("the person waits for their programs")??;
+    assert_eq!(click.status(), StatusCode::OK);
+    slow.has(3).await?;
+    sent.shutdown().await;
+    db.close().await
+}
+
+/// What is remembered says who waits. Who somebody is, the database says, each time.
+#[tokio::test]
+async fn what_is_remembered_lets_nobody_in() -> Result<()> {
+    let (db, world, state) = server().await?;
+    let (a, member, admin) = (&world.a, &world.a.member, &world.a.admin);
+    let secret = a.api_token(&db, member, TokenScope::Read).await?;
+    let program = Shown::token(&secret);
+    let browser = Shown::cookie(member);
+    let app = crate::router(state.clone());
+    let ask = async |who: &Shown, uri: &str| {
+        let answer = app.clone().oneshot(who.get(uri)).await?;
+        let status = answer.status();
+        let body = to_bytes(answer.into_body(), usize::MAX).await?;
+        anyhow::Ok((status, String::from_utf8_lossy(&body).into_owned()))
+    };
+    let known = || {
+        let known = state.limits().callers.known.lock();
+        known.values().all(|(known, _)| known.user == member.id) && known.len() == 2
+    };
+    for (who, uri) in [(&program, "/api/token"), (&browser, "/api/session")] {
+        let (_, body) = ask(who, uri).await?;
+        assert!(body.contains(&member.id.0.to_string()), "{body}");
+    }
+    assert!(known());
+
+    // Both belong to somebody else now, and the map is wrong about them.
+    let theirs = [member.id.0.to_string(), admin.id.0.to_string()];
+    let [from, to] = [&*theirs[0], &*theirs[1]];
+    db.run(
+        "UPDATE api_tokens SET user_id = $2::uuid WHERE user_id = $1::uuid",
+        &[from, to],
+    )
+    .await?;
+    db.run(
+        "UPDATE sessions SET user_id = $2::uuid WHERE user_id = $1::uuid",
+        &[from, to],
+    )
+    .await?;
+    assert!(known());
+    for (who, uri) in [(&program, "/api/token"), (&browser, "/api/session")] {
+        let (_, body) = ask(who, uri).await?;
+        assert!(body.contains(to) && !body.contains(from), "{body}");
+    }
+
+    db.run("DELETE FROM api_tokens", &[]).await?;
+    db.run("DELETE FROM sessions", &[]).await?;
+    assert!(known());
+    for (who, uri) in [(&program, "/api/token"), (&browser, "/api/me/sessions")] {
+        let (status, body) = ask(who, uri).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    }
     db.close().await
 }
 
