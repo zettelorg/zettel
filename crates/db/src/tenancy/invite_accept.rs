@@ -4,12 +4,13 @@ use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId, WorkspaceId,
-    WorkspaceSummary,
+    InstanceRole, InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId,
+    WorkspaceId, WorkspaceSummary,
 };
 
 use super::workspaces::summary;
 use crate::codec::decode;
+use crate::identity::insert_account;
 use crate::identity::sessions::insert_session;
 use crate::scope::hold_session;
 use crate::write::{LockedTx, WorkspaceTx, retry};
@@ -129,24 +130,6 @@ impl TryFrom<PreviewRow> for InvitePreview {
     }
 }
 
-/// Makes an account that has no rights on the server.
-async fn insert_account(
-    conn: &mut PgConnection,
-    account: NewAccount<'_>,
-) -> Result<UserId, DbError> {
-    let id = UserId::generate();
-    sqlx::query(
-        "INSERT INTO users (id, email, display_name, password_hash) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(id.0)
-    .bind(account.email.as_str())
-    .bind(account.display_name.as_str())
-    .bind(account.password_hash.as_str())
-    .execute(conn)
-    .await?;
-    Ok(id)
-}
-
 impl Db {
     /// What an invite link leads to, for whoever looks at it.
     ///
@@ -228,7 +211,7 @@ impl Db {
                 invite.accept(tx, session.user_id()).await?
             }
             Invitee::New { account, session } => {
-                let user = insert_account(tx.conn(), account).await?;
+                let user = insert_account(tx.conn(), account, InstanceRole::User).await?;
                 let mut tx = invite.accept(tx, user).await?;
                 insert_session(tx.conn(), user, session).await?;
                 tx

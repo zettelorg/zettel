@@ -2,13 +2,14 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{AcceptInvite, InvitePreview, InviteTokenInput, WorkspaceSummary};
+use zettel_api::{AcceptInvite, InvitePreview, InviteTokenInput, InviteeAccount, WorkspaceSummary};
+use zettel_db::{Invitee, NewAccount, Refusal, SecretHash, SessionSecret};
 
 use crate::app_error::AppError;
-use crate::auth::{MaybeSession, SetCookie};
+use crate::auth::{MaybeSession, SetCookie, random_bytes};
 use crate::error::PublicRefusals;
 use crate::http::{Body, Client};
-use crate::stub::not_built;
+use crate::sso::policy::new_password_account_allowed;
 use crate::{ApiError, AppState};
 
 /// What an invite link leads to, before accepting it.
@@ -28,11 +29,13 @@ use crate::{ApiError, AppState};
     )
 )]
 pub(crate) async fn preview_invite(
-    State(_state): State<AppState>,
-    MaybeSession(_viewer): MaybeSession,
-    Body(_body): Body<InviteTokenInput>,
+    State(state): State<AppState>,
+    MaybeSession(viewer): MaybeSession,
+    Body(InviteTokenInput { token }): Body<InviteTokenInput>,
 ) -> Result<Json<InvitePreview>, AppError> {
-    Err(not_built())
+    let token = SecretHash::of(&token);
+    let invite = state.db().preview_invite(&token, viewer.as_ref()).await?;
+    Ok(Json(invite))
 }
 
 /// Joins a workspace, as the signed-in account or as a new one, which is then
@@ -58,14 +61,42 @@ pub(crate) async fn preview_invite(
     )
 )]
 pub(crate) async fn accept_invite(
-    State(_state): State<AppState>,
-    MaybeSession(_viewer): MaybeSession,
-    Client {
-        ip: _ip,
-        user_agent: _user_agent,
-    }: Client,
-    Body(_body): Body<AcceptInvite>,
+    State(state): State<AppState>,
+    MaybeSession(viewer): MaybeSession,
+    client: Client,
+    Body(AcceptInvite { token, account }): Body<AcceptInvite>,
 ) -> Result<(Option<SetCookie>, Json<WorkspaceSummary>), AppError> {
-    // Whatever is refused about a new account was sent under this name.
-    Err(not_built().within("account.with"))
+    let token = SecretHash::of(&token);
+    match account {
+        InviteeAccount::Current => {
+            let viewer = viewer.ok_or(Refusal::SIGN_IN_FIRST)?;
+            let invitee = Invitee::Current(&viewer);
+            let joined = state.db().accept_invite(&token, invitee).await?;
+            Ok((None, Json(joined)))
+        }
+        InviteeAccount::New {
+            email,
+            display_name,
+            password,
+        } => {
+            new_password_account_allowed(&state)?;
+            // Hashing is slow, so a made-up link must not get that far.
+            state.db().preview_invite(&token, None).await?;
+            let password_hash = state.hasher().hash(password).await?;
+            let secret = SessionSecret::from_bytes(&random_bytes()?);
+            let session = SecretHash::of(&secret);
+            let invitee = Invitee::New {
+                account: NewAccount {
+                    email: &email,
+                    display_name: &display_name,
+                    password_hash: &password_hash,
+                },
+                session: client.new_session(&session),
+            };
+            let joined = state.db().accept_invite(&token, invitee).await;
+            // The database says `email`, and this is where the client sent it.
+            let joined = joined.map_err(|error| AppError::from(error).within("account.with"))?;
+            Ok((Some(state.session_cookie().set(&secret)), Json(joined)))
+        }
+    }
 }
