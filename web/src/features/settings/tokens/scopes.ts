@@ -12,15 +12,20 @@ export const scopes: Record<TokenScope, { label: string; means: (workspace: stri
     label: "Read and write",
     means: () => "Also makes and changes what you may: pages, comments, favourites.",
   },
+  full: {
+    label: "Read, write, share and delete",
+    means: () =>
+      "Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
+  },
   admin: {
-    label: "Read, write and administer",
+    label: "Everything, and administer",
     means: () =>
       "Also does what only admins may: members, groups, the workspace's name and the audit log.",
   },
 };
 
-const forEveryone = ["read", "write"] as const satisfies TokenScope[];
-const forAdmins = ["read", "write", "admin"] as const satisfies TokenScope[];
+const forEveryone = ["read", "write", "full"] as const satisfies TokenScope[];
+const forAdmins = [...forEveryone, "admin"] as const satisfies TokenScope[];
 
 /** The scopes someone with `role` may give a token. The admin scope needs an admin's role. */
 export function scopesFor(role: WorkspaceRole): readonly TokenScope[] {

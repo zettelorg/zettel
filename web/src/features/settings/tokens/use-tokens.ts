@@ -20,11 +20,18 @@ export function useTokens() {
 }
 
 /** About the workspace, by name. */
-export const scopeRefusals = refusalsAbout<string>([
-  "forbidden",
-  (workspace) =>
-    `Your role in ${workspace} does not allow a token that may do this. Choose a narrower one.`,
-]);
+export const scopeRefusals = refusalsAbout<string>(
+  [
+    "forbidden",
+    (workspace) =>
+      `Your role in ${workspace} does not allow a token that may do this. Choose a narrower one.`,
+  ],
+  [
+    "not_found",
+    () =>
+      "The space this token was to be for is gone, or you can no longer open it. Choose another place.",
+  ],
+);
 
 /** Makes a token. Its secret is handed to `show`; the mutation itself keeps nothing of it. */
 export function useCreateToken(show: (secret: Secret) => void) {
