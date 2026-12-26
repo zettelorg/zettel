@@ -149,6 +149,7 @@ impl Route<'_> {
             body,
             status,
             answer,
+            refusals: content::refusals(self.operation),
         };
         let broken = rules::alone(&operation, is_core, self.schemas);
         self.broken.extend(broken);

@@ -1,5 +1,6 @@
 //! One route, with everything a program has to know to call it.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::effect::{Audience, Effect, Exposure, Level, TokenNeed, words};
@@ -35,6 +36,8 @@ pub struct Operation {
     /// Of the successful answer: 201, for example.
     pub status: u16,
     pub answer: Answer,
+    /// The statuses of everything that can go wrong, all with the body of an API error.
+    pub refusals: BTreeSet<u16>,
 }
 
 words! {

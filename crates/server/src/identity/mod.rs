@@ -19,7 +19,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(session::get_session))
         .routes(routes!(setup::claim_instance))
         .routes(routes!(login::start_session))
-        .routes(routes!(login::end_this_session))
+        .routes(routes!(login::end_current_session))
         .routes(routes!(reset::reset_password))
         .routes(routes!(me::change_profile))
         .routes(routes!(me::change_password))
