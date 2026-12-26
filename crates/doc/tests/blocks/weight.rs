@@ -33,7 +33,7 @@ fn blocks_weigh_what_their_document_does() {
     let bold = |it: usize| {
         text(
             "a",
-            if it % 2 == 0 {
+            if it.is_multiple_of(2) {
                 vec![]
             } else {
                 vec![Mark::Bold]

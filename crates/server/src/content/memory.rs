@@ -20,10 +20,10 @@ use crate::http::lines::{Lines, Places, Turn};
 const KIB: usize = 1 << 10;
 const MIB: usize = 1 << 20;
 
-/// What there is for work that takes at most [`SMALL`], and for all other work. Together it is a third of a
+/// What there is for work that takes at most [`SMALL`], and for all other work. Together it is a quarter of a
 /// server with one GiB. Small work never waits for large work.
 const FOR_SMALL: usize = 64 * MIB;
-const FOR_LARGE: usize = 256 * MIB;
+const FOR_LARGE: usize = 192 * MIB;
 
 /// Up to this much, work is small. That is a page of some thousand blocks.
 const SMALL: usize = 8 * MIB;
