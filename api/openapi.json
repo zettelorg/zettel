@@ -28,8 +28,54 @@
         ],
         "type": "object"
       },
+      "AccessChangeConsent": {
+        "description": "Whether the caller agrees that a move changes who can see the page. `ask` refuses such a move with\n`access_would_change`; `accept` makes it.",
+        "enum": [
+          "ask",
+          "accept"
+        ],
+        "type": "string"
+      },
+      "AccessEntry": {
+        "description": "One line of the share dialog of a page: someone who has access.",
+        "properties": {
+          "direct": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel",
+                "description": "What this page itself grants them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grantee": {
+            "$ref": "#/components/schemas/Grantee"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What applies to them here."
+          },
+          "name": {
+            "description": "What to call them; for everyone, the name of the workspace.",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AccessSource",
+            "description": "Where `level` comes from."
+          }
+        },
+        "required": [
+          "grantee",
+          "name",
+          "level",
+          "source"
+        ],
+        "type": "object"
+      },
       "AccessLevel": {
-        "description": "What someone may do with a page, from least to most. Each level includes the ones before it.",
+        "description": "What someone may do with a page, from least to most: `view`, `comment`, `edit` and `full`. Each level\nincludes the ones before it. `full` also shares, restricts and deletes for good.",
         "enum": [
           "view",
           "comment",
@@ -42,6 +88,100 @@
         "description": "An access list.",
         "format": "uuid",
         "type": "string"
+      },
+      "AccessSource": {
+        "description": "Where a line of the share dialog comes from.",
+        "oneOf": [
+          {
+            "properties": {
+              "from": {
+                "enum": [
+                  "this_page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A page above.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "page_id",
+              "title",
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A page above that the reader may not see. Neither its id nor its title is sent.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "hidden_page"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "from": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/SpaceName"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "name",
+              "from"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The space, which the reader may not open. Neither its id nor its name is sent.",
+            "properties": {
+              "from": {
+                "enum": [
+                  "hidden_space"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AccountRole": {
         "description": "What an account may do on the whole server, and who says so.",
@@ -359,6 +499,13 @@
               "string",
               "null"
             ]
+          },
+          "subject_name": {
+            "description": "What `subject` is called now, if it is an account, also one that has left the workspace, or a\ngroup. `null` for everything else, and once it is deleted.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -523,12 +670,149 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "DuplicatePage": {
+        "properties": {
+          "subpages": {
+            "$ref": "#/components/schemas/SubpageCopy"
+          }
+        },
+        "required": [
+          "subpages"
+        ],
+        "type": "object"
+      },
+      "DuplicatedPage": {
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          },
+          "skipped_restricted": {
+            "description": "How many restricted subpages were left out. Counts only those the caller can see.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "skipped_restricted"
+        ],
+        "type": "object"
+      },
       "EmailAddress": {
         "description": "An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.",
         "format": "email",
         "maxLength": 254,
         "minLength": 3,
         "type": "string"
+      },
+      "Favorite": {
+        "properties": {
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position",
+            "description": "Among the member's favourites, not in the tree."
+          }
+        },
+        "required": [
+          "page_id",
+          "position"
+        ],
+        "type": "object"
+      },
+      "GrantChange": {
+        "oneOf": [
+          {
+            "properties": {
+              "change": {
+                "enum": [
+                  "set"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "$ref": "#/components/schemas/AccessLevel"
+              }
+            },
+            "required": [
+              "level",
+              "change"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "change": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "change"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Grantee": {
+        "description": "Who a page or a space is shared with.",
+        "oneOf": [
+          {
+            "description": "Every member of the workspace who is not a guest.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "everyone"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "user"
+                ],
+                "type": "string"
+              },
+              "user_id": {
+                "$ref": "#/components/schemas/UserId"
+              }
+            },
+            "required": [
+              "user_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "group_id": {
+                "$ref": "#/components/schemas/GroupId"
+              },
+              "kind": {
+                "enum": [
+                  "group"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "group_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Group": {
         "properties": {
@@ -1093,6 +1377,17 @@
       },
       "Member": {
         "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberAccount",
+                "description": "For admins and owners. `null` for everybody else, who can do nothing about it and need not\nknow."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "$ref": "#/components/schemas/DisplayName"
           },
@@ -1115,6 +1410,33 @@
           "email",
           "role",
           "joined_at"
+        ],
+        "type": "object"
+      },
+      "MemberAccount": {
+        "description": "Whether a member can sign in at all. An admin of the server decides that, not the workspace.",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "MovePage": {
+        "properties": {
+          "access_change": {
+            "$ref": "#/components/schemas/AccessChangeConsent"
+          },
+          "order": {
+            "$ref": "#/components/schemas/PageOrder"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/ParentRef"
+          }
+        },
+        "required": [
+          "parent",
+          "order",
+          "access_change"
         ],
         "type": "object"
       },
@@ -1145,6 +1467,26 @@
         ],
         "type": "object"
       },
+      "NewGuestInvite": {
+        "description": "An invite for a guest, to one page.",
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/InviteLabel"
+          },
+          "level": {
+            "$ref": "#/components/schemas/GuestLevel"
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/InviteLifetime"
+          }
+        },
+        "required": [
+          "level",
+          "label",
+          "lifetime"
+        ],
+        "type": "object"
+      },
       "NewInvite": {
         "properties": {
           "label": {
@@ -1164,12 +1506,74 @@
         ],
         "type": "object"
       },
+      "NewPage": {
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order": {
+            "$ref": "#/components/schemas/PageOrder"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/ParentRef"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "parent",
+          "order",
+          "title"
+        ],
+        "type": "object"
+      },
       "NewPassword": {
         "description": "A password somebody chose, taken exactly as typed.",
         "format": "password",
         "maxLength": 200,
         "minLength": 10,
         "type": "string"
+      },
+      "NewSpace": {
+        "description": "A new team space. Whoever makes it has full access.",
+        "properties": {
+          "everyone": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel",
+                "description": "What everyone in the workspace but guests may do in it; `null` for invited people only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/SpaceName"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
       },
       "NewWorkspace": {
         "properties": {
@@ -1186,10 +1590,360 @@
         ],
         "type": "object"
       },
+      "OrphanPlace": {
+        "description": "What an access list belongs to.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "OrphanedAccess": {
+        "description": "Content that nobody has full access to. It is shown without a title or a name, because the admin\nwho reads this may not open it.",
+        "properties": {
+          "access_list_id": {
+            "$ref": "#/components/schemas/AccessListId"
+          },
+          "last_owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` when it is not known, or once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "place": {
+            "$ref": "#/components/schemas/OrphanPlace"
+          }
+        },
+        "required": [
+          "access_list_id",
+          "place",
+          "page_count"
+        ],
+        "type": "object"
+      },
+      "Page": {
+        "description": "A page without its content.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "$ref": "#/components/schemas/PageNode"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageState"
+          }
+        },
+        "required": [
+          "node",
+          "state",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "PageEdit": {
+        "description": "One change to a page.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_title"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
+              }
+            },
+            "required": [
+              "title",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_icon"
+                ],
+                "type": "string"
+              },
+              "icon": {
+                "$ref": "#/components/schemas/Icon"
+              }
+            },
+            "required": [
+              "icon",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "clear_icon"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PageId": {
         "description": "A page.",
         "format": "uuid",
         "type": "string"
+      },
+      "PageNode": {
+        "description": "A page as the tree shows it.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What the reader may do with the page."
+          },
+          "placement": {
+            "$ref": "#/components/schemas/Placement"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "space_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceId",
+                "description": "`null` when the reader may not open the space."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When the title or the text was last edited. Moving or sharing the page does not change it."
+          }
+        },
+        "required": [
+          "id",
+          "placement",
+          "position",
+          "title",
+          "level",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "PageOrder": {
+        "description": "Where a page goes among its siblings.",
+        "oneOf": [
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "to": {
+                "enum": [
+                  "before"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "to": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "page_id",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "PageSharing": {
+        "description": "Who can open a page.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AccessEntry"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SharingMode"
+          }
+        },
+        "required": [
+          "mode",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "PageState": {
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "live"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Person",
+                    "description": "`null` once that account is deleted."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "enum": [
+                  "trashed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "PageTitle": {
         "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
@@ -1198,12 +1952,65 @@
         "minLength": 0,
         "type": "string"
       },
+      "ParentRef": {
+        "description": "What a page is put in: the top of a space, or another page.",
+        "oneOf": [
+          {
+            "properties": {
+              "in": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "in"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "in": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "page_id",
+              "in"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PasswordInput": {
         "description": "What somebody typed as their current password. Only its length is checked, so that signing\nin does not explain the rules for passwords.",
         "format": "password",
         "maxLength": 1000,
         "minLength": 0,
         "type": "string"
+      },
+      "PasswordResetDone": {
+        "description": "The password is set. Nobody is signed in by that.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ResetAccount"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "type": "object"
       },
       "PasswordSignIn": {
         "description": "Whose password signs them in.",
@@ -1262,6 +2069,59 @@
           "display_name"
         ],
         "type": "object"
+      },
+      "Placement": {
+        "description": "Where a page is, as far as the reader may know.",
+        "oneOf": [
+          {
+            "description": "At the top of its space.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "root"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "enum": [
+                  "child"
+                ],
+                "type": "string"
+              },
+              "parent_id": {
+                "$ref": "#/components/schemas/PageId"
+              }
+            },
+            "required": [
+              "parent_id",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Below a page the reader may not see, whose id is not sent.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "detached"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Position": {
         "description": "Where something stands among its siblings: compare as text, byte by byte. The server makes\nevery position.",
@@ -1340,6 +2200,36 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "RecentPage": {
+        "properties": {
+          "page_id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "score_milli": {
+            "description": "How often the member opens the page, in thousandths of a visit. A visit counts half after 30\ndays.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "visited_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "page_id",
+          "visited_at",
+          "score_milli"
+        ],
+        "type": "object"
+      },
+      "ResetAccount": {
+        "description": "Whether an account can be signed in to once its password has been reset.",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
+      },
       "ResetPassword": {
         "properties": {
           "password": {
@@ -1361,6 +2251,77 @@
         "maxLength": 64,
         "minLength": 64,
         "type": "string"
+      },
+      "RestorePage": {
+        "description": "Where a page goes when it leaves the trash.",
+        "oneOf": [
+          {
+            "description": "Back to where it was, with the access it had.",
+            "properties": {
+              "to": {
+                "enum": [
+                  "original"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "To the end of `parent`, by the rules of a move.",
+            "properties": {
+              "access_change": {
+                "$ref": "#/components/schemas/AccessChangeConsent"
+              },
+              "parent": {
+                "$ref": "#/components/schemas/ParentRef"
+              },
+              "to": {
+                "enum": [
+                  "into"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "parent",
+              "access_change",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "RestorePlace": {
+        "description": "What it takes to get a page out of the trash. `original`: it can go back to where it was. `choose`: the\npage above it is in the trash or gone, so it needs a new place. `not_allowed`: the reader may not\nchange the page.",
+        "enum": [
+          "original",
+          "choose",
+          "not_allowed"
+        ],
+        "type": "string"
+      },
+      "RestrictKeep": {
+        "description": "Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are\neveryone who can open it now, with the level they have.",
+        "enum": [
+          "only_me",
+          "current_people"
+        ],
+        "type": "string"
+      },
+      "RestrictPage": {
+        "properties": {
+          "keep": {
+            "$ref": "#/components/schemas/RestrictKeep"
+          }
+        },
+        "required": [
+          "keep"
+        ],
+        "type": "object"
       },
       "ReturnPath": {
         "description": "Where a sign-in through a provider leads: `/`, or a path under `/w/`, `/account/` or\n`/admin/`, written the way a browser sends it. Without `//`, a backslash or a dot segment,\nso no browser can read it as an address elsewhere.",
@@ -1471,11 +2432,48 @@
           }
         ]
       },
+      "SetFavorite": {
+        "description": "Where a favourite goes among the others. `before` and `after` name another favourite.",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/PageOrder"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "type": "object"
+      },
+      "SetGrant": {
+        "description": "One change to who can open a page or a space.",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/GrantChange"
+          },
+          "grantee": {
+            "$ref": "#/components/schemas/Grantee"
+          }
+        },
+        "required": [
+          "grantee",
+          "change"
+        ],
+        "type": "object"
+      },
       "SetupToken": {
         "description": "Printed by a server that nobody has claimed yet; whoever holds it becomes its first admin.",
         "format": "secret",
         "maxLength": 64,
         "minLength": 64,
+        "type": "string"
+      },
+      "SharingMode": {
+        "description": "Which access list decides about a page. `inherited`: the nearest one above it. `extended`: its own,\nwhich adds to the one above. `restricted`: its own alone.",
+        "enum": [
+          "inherited",
+          "extended",
+          "restricted"
+        ],
         "type": "string"
       },
       "SignInMethods": {
@@ -1512,10 +2510,190 @@
         ],
         "type": "object"
       },
+      "Space": {
+        "description": "A space the reader can open.",
+        "properties": {
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/SpaceId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SpaceKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel",
+            "description": "What the reader may do with the pages that have no access list of their own."
+          },
+          "name": {
+            "$ref": "#/components/schemas/SpaceName"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position",
+            "description": "Among the team spaces. A private space is not in that order, and its position means nothing."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "position",
+          "level"
+        ],
+        "type": "object"
+      },
+      "SpaceAccessEntry": {
+        "description": "One line of the share dialog of a space: someone who has access. Nothing is above a space, so\nall of it is granted here.",
+        "properties": {
+          "grantee": {
+            "$ref": "#/components/schemas/Grantee"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "name": {
+            "description": "What to call them; for everyone, the name of the workspace.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantee",
+          "name",
+          "level"
+        ],
+        "type": "object"
+      },
+      "SpaceEdit": {
+        "description": "One change to a space.",
+        "oneOf": [
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/SpaceName"
+              }
+            },
+            "required": [
+              "name",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "set_icon"
+                ],
+                "type": "string"
+              },
+              "icon": {
+                "$ref": "#/components/schemas/Icon"
+              }
+            },
+            "required": [
+              "icon",
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "clear_icon"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "edit"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "edit": {
+                "enum": [
+                  "reorder"
+                ],
+                "type": "string"
+              },
+              "order": {
+                "$ref": "#/components/schemas/SpaceOrder"
+              }
+            },
+            "required": [
+              "order",
+              "edit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SpaceId": {
         "description": "A space.",
         "format": "uuid",
         "type": "string"
+      },
+      "SpaceKind": {
+        "description": "Who a space is for.",
+        "oneOf": [
+          {
+            "description": "Shared with whoever its access list names.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "team"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One member's own. It cannot be renamed, shared or deleted.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "private"
+                ],
+                "type": "string"
+              },
+              "owner": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UserId",
+                    "description": "`null` once that member has left the workspace."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "SpaceName": {
         "description": "What a space is called: a single line. White space around it is removed.",
@@ -1523,6 +2701,90 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "SpaceOrder": {
+        "description": "Where a team space goes among the others.",
+        "oneOf": [
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "first"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "to": {
+                "enum": [
+                  "last"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              },
+              "to": {
+                "enum": [
+                  "before"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "space_id",
+              "to"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              },
+              "to": {
+                "enum": [
+                  "after"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "space_id",
+              "to"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SpaceSharing": {
+        "description": "Who can open a space.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceAccessEntry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
       },
       "SsoFailure": {
         "description": "Why a sign-in through a provider ended without one. It is in the address the browser comes back\nto: `/login?sso=…`, or `/account/security?sso=…` when connecting an account.",
@@ -1768,6 +3030,26 @@
           }
         ]
       },
+      "SubpageCopy": {
+        "description": "What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,\nbut for those with a restricted access list of their own.",
+        "enum": [
+          "none",
+          "all"
+        ],
+        "type": "string"
+      },
+      "Takeover": {
+        "description": "Taking over orphaned content. The reason is written to the audit log.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/TakeoverReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "TakeoverReason": {
         "description": "Why an admin took over content that nobody had full access to: a single line.",
         "maxLength": 500,
@@ -1805,6 +3087,81 @@
           "admin"
         ],
         "type": "string"
+      },
+      "TrashedPage": {
+        "description": "A line of the trash. Pages that went there together with one above them are not listed, unless\nthe reader cannot see that one.",
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "`null` once that account is deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Icon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/PageId"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "restore": {
+            "$ref": "#/components/schemas/RestorePlace"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "at",
+          "level",
+          "restore"
+        ],
+        "type": "object"
+      },
+      "TreePage": {
+        "description": "Up to 5,000 pages of the tree, by id, without those in the trash.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "type": "object"
       },
       "UnlinkedAccount": {
         "description": "An account that nobody has connected to the provider.",
@@ -2265,7 +3622,7 @@
     },
     "/api/admin/users/{user_id}": {
       "patch": {
-        "description": "Disabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
+        "description": "Neither a role that ends nor a disabled account disconnects it from its\nsign-in provider: after a break-in, only a password reset does, or the person.\nDisabling signs it out everywhere and stops its API tokens. A change of the\nrole also takes back what the provider's group gave, until the next sign-in\nthere. `last_admin`: no enabled admin would be left, not counting those who are\none only through the provider. `conflict`: nobody can disable themselves or\nmake themselves an admin.",
         "operationId": "change_user",
         "parameters": [
           {
@@ -2333,7 +3690,7 @@
     },
     "/api/admin/users/{user_id}/reset-link": {
       "post": {
-        "description": "Valid for 24 hours, and replaces an older one. `conflict`: the account is\ndisabled.",
+        "description": "Valid for 24 hours, and replaces an older one. Also for a disabled account,\nwhich stays disabled when the link is used: give a hacked account its new\npassword first, and enable it after that.",
         "operationId": "create_reset_link",
         "parameters": [
           {
@@ -2366,9 +3723,6 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -2717,7 +4071,7 @@
     },
     "/api/auth/password-reset": {
       "post": {
-        "description": "Signs the account out everywhere, deletes its API tokens and disconnects it\nfrom its sign-in provider. `link_invalid`: the token is unknown, used or\nexpired, or the account is disabled.",
+        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. Signs nobody in, and a\ndisabled account stays disabled, which the answer says. `link_invalid`: the token is unknown, used or\nexpired, or whoever made it is no admin any more.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -2730,8 +4084,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "The password has changed"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetDone"
+                }
+              }
+            },
+            "description": "The password has changed, and the account's sessions, API tokens and open invites are gone"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -3050,7 +4411,7 @@
     },
     "/api/me/password": {
       "put": {
-        "description": "Signs out every other session and deletes open reset links.\n`invalid_credentials`: the current password is wrong.",
+        "description": "Signs out every other session and deletes open reset links. This session goes\non under another id and with a new cookie.\n`invalid_credentials`: the current password is wrong.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -3718,6 +5079,113 @@
         "x-token": "admin"
       }
     },
+    "/api/workspaces/{workspace_id}/events": {
+      "get": {
+        "description": "Each text frame is one `WorkspaceEvent`; load data after `ready`. The client sends nothing.\nThe server closes with 4401 when the session or token ended, 4403 when the caller is no longer\na member, 4404 when the workspace is deleted, and 1001, 1011 or 1013 when it is worth\nconnecting again.",
+        "operationId": "watch_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The socket"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Opens a WebSocket on which the server says what changed in the workspace, so far as the caller\nmay know.",
+        "tags": [
+          "events"
+        ],
+        "x-audience": "member",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/favorites": {
+      "get": {
+        "description": "A page that they cannot see any more, or that is in the trash, is left out.",
+        "operationId": "list_favorites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Favorite"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The favourites"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the caller's favourites in their order.",
+        "tags": [
+          "favorites"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
     "/api/workspaces/{workspace_id}/groups": {
       "get": {
         "operationId": "groups",
@@ -3775,7 +5243,7 @@
         "x-token": "read"
       },
       "post": {
-        "description": "`conflict`: a group with this name exists, whatever its case.",
+        "description": "`conflict`: a group with this name exists, whatever its case (`field` is\n`name`), or the workspace has 200 groups, which is the most.",
         "operationId": "create_group",
         "parameters": [
           {
@@ -4144,7 +5612,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Invites to the workspace, newest first. Accepted ones stay in the list for\n30 days.",
+        "summary": "Invites to the workspace, newest first. Those that were accepted or\nhave expired stay in the list for 30 days.",
         "tags": [
           "invites"
         ],
@@ -4216,6 +5684,7 @@
     },
     "/api/workspaces/{workspace_id}/invites/{invite_id}": {
       "delete": {
+        "description": "`conflict`: it has been accepted, and whoever used it is a member now.",
         "operationId": "revoke_invite",
         "parameters": [
           {
@@ -4249,6 +5718,9 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
             "$ref": "#/components/responses/ApiError"
           },
           "429": {
@@ -4525,6 +5997,1945 @@
         "x-token": "admin"
       }
     },
+    "/api/workspaces/{workspace_id}/orphans": {
+      "get": {
+        "description": "They have no title here, because an admin may not see what is in them.",
+        "operationId": "list_orphans",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrphanedAccess"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "What can be taken over"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the spaces and pages that nobody has full access to.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "workspace_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover": {
+      "post": {
+        "description": "It is written to the audit log, with the reason. `not_found` also when someone has full access\nto it.",
+        "operationId": "take_over_orphan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "access_list_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AccessListId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Takeover"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The caller has full access"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives the caller full access to a space or a page that nobody has full access to.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "share",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages": {
+      "get": {
+        "description": "A page that is in the trash, that the caller cannot see or that does not exist is left out.",
+        "operationId": "list_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "1 to 100 ids, with commas between them",
+            "explode": false,
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/PageId"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageNode"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The pages that were found"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets up to 100 pages by their ids, without their content.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "post": {
+        "description": "It takes `edit` on the page or the space it goes in. `page_trashed`: the parent is in the\ntrash. `bad_request`: `before` or `after` names no page in that place that the caller can see.",
+        "operationId": "create_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The new page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a page in a space or below another page.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}": {
+      "delete": {
+        "description": "Pages below it to which the caller lacks full access are kept, in the trash and at the top of\ntheir space. `conflict`: the page is not in the trash.",
+        "operationId": "delete_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes a page in the trash for good, with the pages below it.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "destroy",
+        "x-level": "full",
+        "x-token": "write"
+      },
+      "get": {
+        "operationId": "get_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets a page without its content, also when it is in the trash.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "patch": {
+        "description": "`page_trashed`: the page is in the trash.",
+        "operationId": "change_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The changed page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Changes the title or the icon of a page.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/access": {
+      "get": {
+        "description": "A page or a space above it that the caller cannot open is not named.",
+        "operationId": "get_page_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageSharing"
+                }
+              }
+            },
+            "description": "Who has access"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Tells who has access to a page, and why.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "put": {
+        "description": "It counts for the pages below as well, but for those with a restricted list of their own.\n`inherited_access_is_wider`: they would keep more than this through the page or the space\nabove; restrict the page instead. `last_full_access`: nobody would have full access.\n`conflict`: a guest cannot have full access. `page_trashed`: the page is in the trash.\n`not_found` also for a person or a group that is not in the workspace.",
+        "operationId": "set_page_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The access is changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Shares a page with someone, changes their level, or stops sharing it with them.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
+      "post": {
+        "description": "`page_trashed`: the page is in the trash.",
+        "operationId": "inherit_page_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The access is changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Removes a page's own access list, so that whoever can open what is above it can open the page.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
+      "post": {
+        "description": "`page_trashed`: the page is in the trash.",
+        "operationId": "restrict_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestrictPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The access is changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives a page an access list that stands alone, so that access to what is above it no longer\ncounts.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
+      "post": {
+        "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.\n`page_trashed`: the page is in the trash.",
+        "operationId": "duplicate_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicatePage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatedPage"
+                }
+              }
+            },
+            "description": "The copy"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Copies a page next to the original, with or without the pages below it.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "add",
+        "x-level": "view",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/favorite": {
+      "delete": {
+        "description": "Also succeeds when it is not in them.",
+        "operationId": "remove_favorite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page is no favourite"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a page out of the caller's favourites.",
+        "tags": [
+          "favorites"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "view",
+        "x-token": "none"
+      },
+      "put": {
+        "description": "`bad_request`: `before` or `after` names no other favourite.",
+        "operationId": "set_favorite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFavorite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The page is a favourite"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a page a favourite, or moves it among the caller's favourites.",
+        "tags": [
+          "favorites"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "view",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": {
+      "get": {
+        "description": "Accepted ones stay in the list for 30 days.",
+        "operationId": "list_guest_invites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Invite"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The invites"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the invites to a page, newest first.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-level": "full",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "It works for as long as the caller has full access to the page. `page_trashed`: the page is in\nthe trash.",
+        "operationId": "create_guest_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGuestInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInvite"
+                }
+              }
+            },
+            "description": "The invite, and its link, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes an invite: a link that lets one person open a page, as a guest of the workspace.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": {
+      "delete": {
+        "description": "`not_found` also for an invite to another page or to the whole workspace.",
+        "operationId": "revoke_guest_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InviteId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invite is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Withdraws an invite to a page, so that its link stops working.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": {
+      "post": {
+        "description": "The old link stops working, the end date stays, and the invite counts as the caller's from now\non. `conflict`: it has been accepted or has expired. `not_found` also for an invite to another\npage or to the whole workspace.",
+        "operationId": "renew_guest_invite_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InviteId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyableLink"
+                }
+              }
+            },
+            "description": "The link, shown only now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a new link for an invite to a page, because the old one cannot be shown again.",
+        "tags": [
+          "sharing"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
+      "post": {
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: with `ask` it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "operationId": "move_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovePage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The page in its new place"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Moves a page, and everything below it, to another place.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
+      "post": {
+        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
+        "operationId": "restore_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestorePage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "The restored page"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Takes a page out of the trash, with the pages that went there together with it.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/trash": {
+      "post": {
+        "description": "`page_trashed`: it is there already.",
+        "operationId": "trash_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page is in the trash"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts a page and everything below it in the trash.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/visit": {
+      "put": {
+        "operationId": "record_page_visit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is remembered"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Remembers that the caller opened a page just now.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "view",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/recent": {
+      "get": {
+        "description": "A page that they cannot see any more, or that is in the trash, is left out.",
+        "operationId": "list_recent_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecentPage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The pages"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the pages the caller opened last, newest first, at most 200.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces": {
+      "get": {
+        "operationId": "list_spaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Space"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The spaces"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the spaces the caller can open, team spaces first, in their order.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "post": {
+        "operationId": "create_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSpace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            },
+            "description": "The new space"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Makes a team space, to which the caller has full access.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "workspace_admin",
+        "x-effect": "share",
+        "x-token": "admin"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces/{space_id}": {
+      "delete": {
+        "description": "`conflict`: it is private, or it still has pages. Those in the trash count, also the ones the\ncaller cannot see.",
+        "operationId": "delete_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The space is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes an empty space.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "destroy",
+        "x-level": "full",
+        "x-token": "write"
+      },
+      "patch": {
+        "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
+        "operationId": "change_space",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            },
+            "description": "The changed space"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Renames a space, changes its icon, or moves it among the others.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-level": "full",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces/{space_id}/access": {
+      "get": {
+        "operationId": "get_space_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceSharing"
+                }
+              }
+            },
+            "description": "Who has access"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Tells who has access to a space, and with it to every page in it that has no access list of\nits own.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "put": {
+        "description": "`last_full_access`: nobody would have full access. `conflict`: a private space cannot be\nshared. `not_found` also for a person or a group that is not in the workspace.",
+        "operationId": "set_space_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGrant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The access is changed"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives someone access to a space, changes their level, or takes it away.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "share",
+        "x-level": "full",
+        "x-token": "write"
+      }
+    },
     "/api/workspaces/{workspace_id}/tokens": {
       "get": {
         "operationId": "api_tokens",
@@ -4698,6 +8109,129 @@
         ],
         "x-audience": "member",
         "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/trash": {
+      "get": {
+        "operationId": "list_trashed_pages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrashedPage"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The pages in the trash"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists what the caller can see of the trash, newest first, at most 500 pages.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/tree": {
+      "get": {
+        "description": "They come as a flat list. Each says what it is below, unless the caller cannot see that page.",
+        "operationId": "list_page_tree",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreePage"
+                }
+              }
+            },
+            "description": "One part of the tree"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "member",
+        "x-level": "view",
+        "x-token": "read"
       }
     }
   }

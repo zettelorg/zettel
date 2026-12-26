@@ -5,6 +5,7 @@ import { resumeWorkspaceEvents } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
+import { markSignedOut } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import {
@@ -14,7 +15,6 @@ import {
   eraseLocalData,
   eraseMemory,
   eraseSavedData,
-  rememberSignOut,
 } from "./erase";
 import { queryClient } from "./query-client";
 import { signInPrompt } from "./sign-in-prompt";
@@ -77,7 +77,9 @@ async function startAgain(at: Destination): Promise<void> {
   try {
     await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
   } finally {
-    if (at === signedOut) rememberSignOut();
+    // After the erasing, which would take the note with it. Every tab of the browser reads it,
+    // those that are opened later included, until somebody signs in.
+    if (at === signedOut) markSignedOut();
     leaveFor(at);
   }
 }
@@ -180,6 +182,20 @@ export async function completeSignIn(me: Me): Promise<void> {
   const session: SessionState = { state: "authenticated", me };
   queryClient.setQueryData(sessionQuery.queryKey, session);
   if (standing === "same") welcomeBack();
+}
+
+/**
+ * Call it with a workspace the person just made or joined, or whose answer says something new
+ * about it. It is then theirs at once, in every screen, and nobody has to ask the server who is
+ * signed in. The list stays in the server's order, by name.
+ */
+export function addWorkspace(workspace: WorkspaceSummary): void {
+  const me = currentPerson();
+  if (me === null) return;
+  const others = me.workspaces.filter(({ id }) => id !== workspace.id);
+  const workspaces = [...others, workspace].sort((a, b) => a.name.localeCompare(b.name));
+  const session: SessionState = { state: "authenticated", me: { ...me, workspaces } };
+  queryClient.setQueryData(sessionQuery.queryKey, session);
 }
 
 /**

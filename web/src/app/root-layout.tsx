@@ -41,14 +41,14 @@ function SignInNotice() {
 
 /** Around every screen. The sign-in dialog opens above whichever is shown, which stays mounted. */
 export function RootLayout() {
-  const askToSignIn = useSignInPrompt();
+  const proof = useSignInPrompt();
   return (
     <>
       <Outlet />
-      {askToSignIn && (
+      {proof !== null && (
         <CatchBoundary getResetKey={() => "sign-in"} errorComponent={SignInNotice}>
           <Suspense>
-            <SignInDialog onClose={signInPrompt.close} />
+            <SignInDialog proof={proof} onClose={signInPrompt.close} />
           </Suspense>
         </CatchBoundary>
       )}

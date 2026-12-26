@@ -1,11 +1,11 @@
 //! Changing a workspace.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceId, WorkspaceName, WorkspaceSlug};
+use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, Constraint, DbError, WorkspaceSignal};
-use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::PageWorld;
 
-use super::{announced, until_waiting};
+use super::{announced, tenant_rows, until_waiting};
 use crate::support::{refused_as, scope, session, world};
 
 #[tokio::test]
@@ -102,36 +102,23 @@ async fn every_member_sees_the_workspace_with_their_own_role() -> Result<()> {
     test_db.close().await
 }
 
-/// How many rows each table has that belong to `workspace`. The tables come from the catalog.
-async fn rows_per_table(db: &TestDb, workspace: WorkspaceId) -> Result<Vec<(String, i64)>> {
-    let counts = sqlx::query_as(
-        "SELECT c.relname::text,
-                (xpath('/row/n/text()', query_to_xml(format(
-                   'SELECT count(*) AS n FROM %I WHERE workspace_id = %L', c.relname, $1),
-                   false, true, '')))[1]::text::bigint
-           FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
-          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
-            AND a.attname = 'workspace_id'
-          ORDER BY c.relname",
-    )
-    .bind(workspace.0)
-    .fetch_all(db.pool())
-    .await?;
-    Ok(counts)
-}
-
 #[tokio::test]
 async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    PageWorld::create(&test_db, &world.a).await?;
+    PageWorld::create(&test_db, &world.b).await?;
     // A line in both logs, so that no table is empty.
     let name = WorkspaceName::try_from("Family".to_owned())?;
     db.rename_workspace(&owner, &name).await?;
     db.rename_workspace(&elsewhere, &name).await?;
-    let before = rows_per_table(&test_db, world.a.id).await?;
-    assert!(before.iter().all(|(_, rows)| *rows > 0), "{before:?}");
-    let others = rows_per_table(&test_db, world.b.id).await?;
+    let before = tenant_rows(&test_db, world.a.id).await?;
+    assert!(
+        before.iter().all(|(_, rows)| !rows.is_empty()),
+        "{before:?}"
+    );
+    let others = tenant_rows(&test_db, world.b.id).await?;
     let mut signals = db.signals();
 
     let slug = WorkspaceSlug::try_from("a".to_owned())?;
@@ -141,14 +128,14 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     let admin = scope(&db, &world.a.admin, world.a.id).await?;
     let refused = db.delete_workspace(&admin, &slug).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
-    assert_eq!(rows_per_table(&test_db, world.a.id).await?, before);
+    assert_eq!(tenant_rows(&test_db, world.a.id).await?, before);
     assert!(announced(&mut signals).is_empty());
 
     db.delete_workspace(&owner, &slug).await?;
-    let after = rows_per_table(&test_db, world.a.id).await?;
+    let after = tenant_rows(&test_db, world.a.id).await?;
     assert_eq!(after.len(), before.len());
-    assert!(after.iter().all(|(_, rows)| *rows == 0), "{after:?}");
-    assert_eq!(rows_per_table(&test_db, world.b.id).await?, others);
+    assert!(after.iter().all(|(_, rows)| rows.is_empty()), "{after:?}");
+    assert_eq!(tenant_rows(&test_db, world.b.id).await?, others);
     let deleted = Committed::Workspace {
         id: world.a.id,
         signals: vec![WorkspaceSignal::WorkspaceDeleted],

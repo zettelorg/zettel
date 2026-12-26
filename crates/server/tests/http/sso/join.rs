@@ -1,0 +1,156 @@
+//! Getting into a workspace on the way: with an invite, and because of a group.
+
+use anyhow::{Context as _, Result};
+use serde_json::{Value, json};
+use zettel_api::{ApiErrorCode, GroupRule, InviteRole, Me, PasswordSignIn, WorkspaceRole};
+use zettel_oidc_mock::{Misbehaviour, Persona};
+use zettel_server::Config;
+use zettel_test_support::fixtures::Actor;
+
+use super::rig::{Browser, Rig, START, landed, sign_in};
+
+const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
+
+fn invite(token: &str) -> Value {
+    json!({ "purpose": "invite", "token": token })
+}
+
+/// Two workspaces of Root's, and an invite into the first.
+async fn workspaces(rig: &Rig) -> Result<()> {
+    let root = rig.root.id.0.to_string();
+    for sql in [
+        "INSERT INTO workspaces (id, name, slug)
+         VALUES (gen_random_uuid(), 'Family', 'family'), (gen_random_uuid(), 'Wiki', 'wiki')",
+        "INSERT INTO memberships (workspace_id, user_id, role)
+         SELECT w.id, u.id, 'owner' FROM workspaces w, users u WHERE u.instance_role = 'admin'",
+    ] {
+        rig.db.run(sql, &[]).await?;
+    }
+    let sql = "INSERT INTO invites (workspace_id, id, token_sha256, role, created_by, expires_at)
+               SELECT id, gen_random_uuid(), sha256(convert_to($1, 'UTF8')), 'member', $2::uuid,
+                      now() + interval '1 day' FROM workspaces WHERE slug = 'family'";
+    rig.db.run(sql, &[TOKEN, &root]).await?;
+    Ok(())
+}
+
+fn roles(me: &Me) -> Vec<(&str, WorkspaceRole)> {
+    me.workspaces
+        .iter()
+        .map(|workspace| (workspace.slug.as_str(), workspace.role))
+        .collect()
+}
+
+/// Also where only admins sign in with a password: this is how everybody else gets an account then.
+#[tokio::test]
+async fn an_invite_leads_through_the_provider_into_its_workspace() -> Result<()> {
+    let strict = |config: &mut Config| config.password_sign_in = PasswordSignIn::Admins;
+    let rig = Rig::with(strict).await?;
+    workspaces(&rig).await?;
+    let cy = Persona::new("cy");
+    let mut browser = Browser::default();
+    let answer = rig.go(&mut browser, invite(TOKEN), &cy).await?;
+    assert_eq!(landed(&answer)?, "/w/family");
+    let me = rig.me(&mut browser).await?.context("signed in")?;
+    assert_eq!(roles(&me), [("family", WorkspaceRole::Member)]);
+
+    let answer = Browser::default()
+        .post(&rig.app, START, invite(TOKEN))
+        .await?;
+    assert_eq!(answer.refused_as()?, (410, ApiErrorCode::LinkInvalid));
+    let unknown = invite(&"cd".repeat(32));
+    let answer = Browser::default().post(&rig.app, START, unknown).await?;
+    assert_eq!(answer.refused_as()?, (410, ApiErrorCode::LinkInvalid));
+    // The person is known now.
+    let answer = rig.go(&mut Browser::default(), sign_in("/"), &cy).await?;
+    assert_eq!(landed(&answer)?, "/");
+    rig.db.close().await
+}
+
+#[tokio::test]
+async fn an_invite_that_ends_meanwhile_or_does_not_fit_is_told_apart() -> Result<()> {
+    let rig = Rig::new().await?;
+    workspaces(&rig).await?;
+    let mut taken = Persona::new("eve");
+    taken.email = rig.ana.email.clone();
+    let mut browser = Browser::default();
+    let answer = rig.go(&mut browser, invite(TOKEN), &taken).await?;
+    assert_eq!(landed(&answer)?, "/login?sso=email_taken");
+
+    let cy = Persona::new("cy");
+    let back = rig.at_provider(&mut browser, invite(TOKEN), &cy).await?;
+    rig.db.run("DELETE FROM invites", &[]).await?;
+    let answer = browser.follow(&rig.app, &back).await?;
+    assert_eq!(landed(&answer)?, "/login?sso=invite_invalid");
+    assert!(rig.me(&mut browser).await?.is_none());
+    assert_eq!(rig.count("SELECT email FROM users").await?, 2);
+    rig.db.close().await
+}
+
+/// A new session takes the place of the old one here too.
+#[tokio::test]
+async fn an_invite_ends_the_session_the_browser_had() -> Result<()> {
+    let rig = Rig::new().await?;
+    workspaces(&rig).await?;
+    let before = Browser::of(&rig.ana);
+    let cy = Persona::new("cy");
+    let answer = rig.go(&mut before.clone(), invite(TOKEN), &cy).await?;
+    assert_eq!(landed(&answer)?, "/w/family");
+    assert!(rig.me(&mut before.clone()).await?.is_none());
+    rig.db.close().await
+}
+
+fn rules(config: &mut Config) {
+    let rule = |group: &str, slug: &str, role| {
+        let workspace = slug.to_owned().try_into().ok()?;
+        let group = group.to_owned();
+        Some(GroupRule {
+            group,
+            workspace,
+            role,
+        })
+    };
+    if let Some(sso) = &mut config.sso {
+        sso.workspaces = [
+            rule("*", "wiki", InviteRole::Guest),
+            rule("family", "family", InviteRole::Member),
+            rule("*", "nowhere", InviteRole::Guest),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+    }
+}
+
+#[tokio::test]
+async fn groups_bring_people_into_workspaces_and_never_out() -> Result<()> {
+    let mut rig = Rig::with(rules).await?;
+    workspaces(&rig).await?;
+    rig.connect(&rig.ana, &rig.who).await?;
+    let guest = ("wiki", WorkspaceRole::Guest);
+    let member = ("family", WorkspaceRole::Member);
+    let mut browser = Browser::default();
+    for (groups, expected) in [
+        (&["Family"][..], &[guest][..]),
+        (&["family"], &[member, guest]),
+        (&[], &[member, guest]),
+    ] {
+        rig.who.groups = groups.iter().map(|&group| group.to_owned()).collect();
+        let answer = rig.go(&mut browser, sign_in("/"), &rig.who).await?;
+        assert_eq!(landed(&answer)?, "/", "an unknown workspace is no failure");
+        let me = rig.me(&mut browser).await?.context("signed in")?;
+        assert_eq!(roles(&me), expected, "{groups:?}");
+    }
+
+    // Somebody else, about whose groups nothing is said.
+    let ben = Actor::create(rig.db.pool(), "Ben", zettel_api::InstanceRole::User).await?;
+    let mut who = Persona::new("ben");
+    who.groups = vec!["family".to_owned()];
+    rig.connect(&ben, &who).await?;
+    rig.provider.misbehave(Misbehaviour::NoClaim("groups"));
+    let silent = Misbehaviour::Userinfo("groups", json!(null));
+    rig.provider.misbehave(silent);
+    rig.go(&mut browser, sign_in("/"), &who).await?;
+    let me = rig.me(&mut browser).await?.context("signed in")?;
+    assert_eq!(roles(&me), [guest]);
+    rig.db.close().await
+}

@@ -1,13 +1,15 @@
 //! Choosing a new password with a link.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, ApiTokenId, NewPassword, PasswordInput, ResetToken, TokenScope};
-use zettel_db::{AccountSignal, Committed, PasswordHash, SecretHash};
+use zettel_api::{
+    ApiErrorCode, ApiTokenId, EmailAddress, NewPassword, PasswordInput, PasswordSignIn,
+    ResetAccount, ResetToken, TokenScope,
+};
+use zettel_db::{AccountSignal, Committed, NewSession, PasswordHash, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::ISSUER;
 
+use super::still_waits;
 use crate::support::{refused_as, run, session, world};
 
 const NEW: &str = "battery staple";
@@ -40,7 +42,8 @@ async fn a_reset_shuts_out_everybody_who_was_in() -> Result<()> {
     let mut signals = db.signals();
 
     let link = link(&world.reset_token)?;
-    db.reset_password(&link, &new_hash()?).await?;
+    let done = db.reset_password(&link, &new_hash()?).await?;
+    assert_eq!(done, ResetAccount::Enabled);
 
     for actor in [ana, &second] {
         assert!(session(&db, actor).await?.is_none());
@@ -107,8 +110,7 @@ async fn a_token_made_during_a_reset_does_not_survive_it() -> Result<()> {
         let (db, link, new) = (db.clone(), link(&world.reset_token)?, new_hash()?);
         async move { db.reset_password(&link, &new).await }
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(resetting.try_join_next().is_none(), "it did not wait");
+    still_waits(&test_db, &mut resetting, 1).await?;
     sqlx::query(
         "INSERT INTO api_tokens
             (workspace_id, id, user_id, name, token_sha256, last_four, scope, expires_at)
@@ -139,26 +141,14 @@ async fn a_link_that_cannot_be_used_changes_nothing() -> Result<()> {
         refused_as(db.reset_password(&unknown, &new).await),
         Some(ApiErrorCode::LinkInvalid)
     );
-    for (spoil, repair) in [
-        (
-            "UPDATE users SET disabled_at = now() WHERE id = $1",
-            "UPDATE users SET disabled_at = NULL WHERE id = $1",
-        ),
-        (
-            "UPDATE password_resets SET expires_at = now() WHERE user_id = $1",
-            "UPDATE password_resets SET expires_at = now() + interval '1 day' WHERE user_id = $1",
-        ),
-    ] {
-        run(test_db.pool(), spoil, ana).await?;
-        let refused = db.reset_password(&good, &new).await;
-        assert_eq!(
-            refused_as(refused),
-            Some(ApiErrorCode::LinkInvalid),
-            "{spoil}"
-        );
-        run(test_db.pool(), repair, ana).await?;
-        assert!(session(&db, ana).await?.is_some(), "{spoil}");
-    }
+    let expire = "UPDATE password_resets SET expires_at = now() WHERE user_id = $1";
+    run(test_db.pool(), expire, ana).await?;
+    let refused = db.reset_password(&good, &new).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::LinkInvalid));
+    assert!(session(&db, ana).await?.is_some());
+    let extend =
+        "UPDATE password_resets SET expires_at = now() + interval '1 day' WHERE user_id = $1";
+    run(test_db.pool(), extend, ana).await?;
     db.reset_password(&good, &new).await?;
     test_db.close().await
 }
@@ -177,5 +167,38 @@ async fn a_link_works_once_also_for_two_at_a_time() -> Result<()> {
         refused.extend(refused_as(done?));
     }
     assert_eq!(refused, [ApiErrorCode::LinkInvalid]);
+    test_db.close().await
+}
+
+/// Whoever uses the link knows the new password, and still does not get in before an admin says so.
+#[tokio::test]
+async fn a_reset_does_not_enable_the_account() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ana = &world.outsider;
+    let disable = "UPDATE users SET disabled_at = now() WHERE id = $1";
+    run(test_db.pool(), disable, ana).await?;
+    let new = new_hash()?;
+    let done = db.reset_password(&link(&world.reset_token)?, &new).await?;
+    assert_eq!(done, ResetAccount::Disabled);
+
+    let email = EmailAddress::try_from(ana.email.clone())?;
+    assert!(db.password_hash(&email).await?.is_none(), "it is enabled");
+    let typed = PasswordInput::try_from(NEW.to_owned())?;
+    let typed = new.verify(&typed).context("the new password")?;
+    let secret = SecretHash::of(&SessionSecret::from_bytes(&[7; 32]));
+    let session = NewSession {
+        token: &secret,
+        ip: None,
+        user_agent: None,
+    };
+    let everyone = PasswordSignIn::Everyone;
+    let signed_in = db.start_session(ana.id, &typed, session, everyone, None);
+    let refused = refused_as(signed_in.await);
+    assert_eq!(refused, Some(ApiErrorCode::InvalidCredentials));
+
+    let enable = "UPDATE users SET disabled_at = NULL WHERE id = $1";
+    run(test_db.pool(), enable, ana).await?;
+    let (_, stored) = db.password_hash(&email).await?.context("enabled")?;
+    assert_eq!(stored, new);
     test_db.close().await
 }

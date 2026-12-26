@@ -1,19 +1,17 @@
 //! Making a link with which somebody chooses a new password.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use sqlx::types::time::OffsetDateTime;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, EmailAddress, ResetToken, Timestamp, UserId};
+use zettel_api::{
+    ApiErrorCode, EmailAddress, PasswordSignIn, ResetToken, Timestamp, UserChange, UserId,
+};
 use zettel_db::{Db, InstanceAdmin, ResetIssuer, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
-use super::own_reset;
+use super::{own_reset, still_waits};
 use crate::support::{refused_as, run, session, world};
-
-const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
 
 fn token(byte: u8) -> SecretHash<ResetToken> {
     SecretHash::of(&ResetToken::from_bytes(&[byte; 32]))
@@ -69,10 +67,9 @@ async fn a_new_link_takes_the_place_of_the_old_one_and_is_logged() -> Result<()>
 }
 
 #[tokio::test]
-async fn a_link_is_only_for_an_account_that_can_use_it() -> Result<()> {
+async fn a_link_is_for_an_account_that_exists_and_not_for_ever() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let root = admin(&db, &world.instance_admin).await?;
-    let ana = &world.a.member;
     let unknown = ResetIssuer::Admin(&root, UserId::generate());
     let unknown = db.create_reset(unknown, &token(1)).await;
     assert_eq!(refused_as(unknown), Some(ApiErrorCode::NotFound));
@@ -81,18 +78,6 @@ async fn a_link_is_only_for_an_account_that_can_use_it() -> Result<()> {
     let nobody = db.create_reset(nobody, &token(1)).await;
     assert_eq!(refused_as(nobody), Some(ApiErrorCode::NotFound));
 
-    db.create_reset(ResetIssuer::Admin(&root, ana.id), &token(1))
-        .await?;
-    run(test_db.pool(), DISABLE, ana).await?;
-    assert!(!db.reset_link_valid(&token(1)).await?);
-    let email = EmailAddress::try_from(ana.email.clone())?;
-    for by in [
-        ResetIssuer::Admin(&root, ana.id),
-        ResetIssuer::CommandLine(&email),
-    ] {
-        let disabled = db.create_reset(by, &token(2)).await;
-        assert_eq!(refused_as(disabled), Some(ApiErrorCode::Conflict));
-    }
     let expire = "UPDATE password_resets SET expires_at = now() WHERE user_id = $1";
     run(test_db.pool(), expire, &world.outsider).await?;
     let link = ResetToken::try_from(world.reset_token.clone())?;
@@ -100,30 +85,26 @@ async fn a_link_is_only_for_an_account_that_can_use_it() -> Result<()> {
     test_db.close().await
 }
 
-/// Disabling an account deletes its link. One that is being made meanwhile would be left over, and
-/// work again once the account is enabled.
+/// A hacked account gets its new password before it is enabled again. The other way round there is a
+/// moment in which the old one works.
 #[tokio::test]
-async fn a_link_waits_for_an_account_that_is_being_disabled() -> Result<()> {
+async fn a_disabled_account_can_have_a_link_too() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let root = admin(&db, &world.instance_admin).await?;
-    let user = world.a.member.id;
-    let mut disabling = test_db.pool().begin().await?;
-    sqlx::query(DISABLE)
-        .bind(user.0)
-        .execute(&mut *disabling)
+    let ana = &world.a.member;
+    let by_admin = ResetIssuer::Admin(&root, ana.id);
+    db.create_reset(by_admin, &token(1)).await?;
+    // The link from before goes with the account.
+    let policy = PasswordSignIn::Everyone;
+    db.change_user(&root, ana.id, UserChange::Disable, policy)
         .await?;
-    let mut making = JoinSet::new();
-    let handle = db.clone();
-    making.spawn(async move {
-        let by = ResetIssuer::Admin(&root, user);
-        handle.create_reset(by, &token(1)).await
-    });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(making.try_join_next().is_none(), "it did not wait");
-    disabling.commit().await?;
-    let refused = making.join_next().await.context("no task")??;
-    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
-    assert_eq!(links(&test_db, user).await?, [""; 0]);
+    assert!(!db.reset_link_valid(&token(1)).await?);
+
+    let email = EmailAddress::try_from(ana.email.clone())?;
+    for (byte, by) in [(2, by_admin), (3, ResetIssuer::CommandLine(&email))] {
+        db.create_reset(by, &token(byte)).await?;
+        assert!(db.reset_link_valid(&token(byte)).await?);
+    }
     test_db.close().await
 }
 
@@ -153,8 +134,7 @@ async fn somebody_who_is_no_admin_any_more_makes_no_link() -> Result<()> {
             let by = ResetIssuer::Admin(&root, user);
             handle.create_reset(by, &token(1)).await
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(making.try_join_next().is_none(), "it did not wait");
+        still_waits(&test_db, &mut making, 1).await?;
         removing.commit().await?;
         let refused = making.join_next().await.context("no task")??;
         assert_eq!(
@@ -181,8 +161,7 @@ async fn an_admin_whose_own_password_is_being_reset_makes_no_link() -> Result<()
         let by = ResetIssuer::Admin(&intruder, user);
         handle.create_reset(by, &token(1)).await
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(making.try_join_next().is_none(), "it did not wait");
+    still_waits(&test_db, &mut making, 1).await?;
     resetting.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));

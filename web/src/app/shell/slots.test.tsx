@@ -1,0 +1,109 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { SidebarSlot } from "@/app/sidebar-slot";
+import { TopbarSlot } from "@/app/topbar-slot";
+import { NARROW_QUERY } from "@/lib/useMediaQuery";
+import { mockApi } from "@/test/api-mock";
+import { setMediaQuery } from "@/test/dom";
+import { signedIn } from "@/test/people";
+import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
+
+/** A screen that draws in the shell, as the tree and a page will. It counts clicks to show its state. */
+function ScreenWithSlots() {
+  const [clicks, setClicks] = useState(0);
+  return (
+    <>
+      <TopbarSlot>
+        <nav aria-label="Breadcrumb">General / Budget</nav>
+      </TopbarSlot>
+      <SidebarSlot place="actions">
+        <button onClick={() => setClicks(clicks + 1)}>New page</button>
+      </SidebarSlot>
+      <SidebarSlot place="tree">
+        <p>pages made: {clicks}</p>
+      </SidebarSlot>
+      <h1>Budget</h1>
+    </>
+  );
+}
+
+function BrokenScreen(): never {
+  throw new Error("this screen is broken");
+}
+
+// Each in a module with one screen: two screens of one mocked module, loaded at the same moment,
+// do not both get the mock.
+vi.mock("@/features/page", () => ({ PageScreen: ScreenWithSlots }));
+vi.mock("@/features/trash", () => ({ TrashPage: BrokenScreen }));
+
+const openIn = async (path: string) => {
+  mockApi({ "GET /api/session": () => signedIn() });
+  const app = renderApp(`/w/family/${path}`);
+  await screen.findByRole("main");
+  return { ...app, user: userEvent.setup() };
+};
+const openPage = () => openIn("p/budget-0190000000007000800000000000000a");
+
+describe("what a screen draws in the shell", () => {
+  it("shows in the top bar and in the sidebar, and stays the screen's own", async () => {
+    const { user } = await openPage();
+    const banner = within(screen.getByRole("banner"));
+    expect(await banner.findByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent(
+      "General / Budget",
+    );
+    const sidebar = within(screen.getByRole("complementary", { name: "Workspace" }));
+    await user.click(sidebar.getByRole("button", { name: "New page" }));
+    expect(sidebar.getByText("pages made: 1")).toBeInTheDocument();
+    // The screen itself is in the main area, and what it put elsewhere is not.
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("heading", { name: "Budget" })).toBeInTheDocument();
+    expect(main.queryByText(/pages made/)).not.toBeInTheDocument();
+  });
+
+  it("keeps its state when the sidebar becomes a drawer and is opened there", async () => {
+    const { user } = await openPage();
+    const sidebar = within(screen.getByRole("complementary", { name: "Workspace" }));
+    await user.click(await sidebar.findByRole("button", { name: "New page" }));
+
+    setMediaQuery(NARROW_QUERY, true);
+    await waitFor(() => expect(screen.queryByText(/pages made/)).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Open sidebar" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Workspace" }));
+    expect(await drawer.findByText("pages made: 1")).toBeInTheDocument();
+  });
+
+  it("is gone with the screen", async () => {
+    const { router } = await openPage();
+    await screen.findByRole("navigation", { name: "Breadcrumb" });
+    await router.navigate({ to: "/w/$slug", params: { slug: "family" } });
+    await waitFor(() =>
+      expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/pages made/)).not.toBeInTheDocument();
+  });
+
+  it("is nothing outside the shell", async () => {
+    mockApi({
+      "GET /api/session": () => ({ state: "anonymous" }),
+      "GET /api/auth/methods": passwordOnly,
+    });
+    const { container } = renderApp("/login");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(container).not.toHaveTextContent("Breadcrumb");
+  });
+});
+
+it("a screen that throws is replaced in the main area, and the shell stays", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await openIn("trash");
+  const main = within(screen.getByRole("main"));
+  expect(
+    await main.findByRole("heading", { level: 1, name: "Something went wrong" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+});

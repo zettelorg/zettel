@@ -4,7 +4,7 @@ use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, HeadingLevel, Inline, TableCell, TableRow,
 };
 use zettel_doc::blocks::{SearchText, links};
-use zettel_doc::search::BlockKind;
+use zettel_text::BlockKind;
 
 use crate::support::{file_id, link, marked, page_id, paragraph, text, user_id};
 
@@ -43,7 +43,7 @@ fn of(contents: Vec<BlockContent>) -> SearchText {
 /// The lines after they were stored, headings with a `#`.
 fn lines(text: &SearchText) -> Vec<String> {
     let stored = SearchText::from_stored(text.to_stored().to_owned());
-    let line = |block: zettel_doc::search::Block<'_>| match block.kind {
+    let line = |block: zettel_text::Block<'_>| match block.kind {
         BlockKind::Heading => format!("# {}", block.text),
         BlockKind::Text => block.text.to_owned(),
     };

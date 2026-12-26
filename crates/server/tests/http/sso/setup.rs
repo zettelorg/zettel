@@ -1,40 +1,14 @@
 //! A server that is set up with a provider, before anybody uses it.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{NewAccounts, PasswordSignIn, ProviderName};
+use zettel_api::PasswordSignIn;
 use zettel_db::{Db, Refusal};
-use zettel_oidc::{Registration, Settings};
-use zettel_oidc_mock::{CLIENT_ID, Counts, MockProvider};
-use zettel_server::sso::{AutoRedirect, SsoConfig, policy};
+use zettel_oidc_mock::{Counts, MockProvider};
+use zettel_server::sso::policy;
 use zettel_server::{AppState, Config, router};
 use zettel_test_support::TestDb;
 
-fn config(provider: &MockProvider) -> Result<Config> {
-    let config = Config::for_tests();
-    let settings = Settings::new(Registration {
-        issuer: provider.issuer(),
-        client_id: CLIENT_ID,
-        client_secret: provider.client_secret(),
-        scopes: "openid profile email",
-        redirect_uri: &config.public_url.link("/api/auth/sso/oidc/callback"),
-        other_audiences: &[],
-    })?;
-    let sso = SsoConfig {
-        issuer: provider.issuer().to_owned(),
-        client_id: CLIENT_ID.to_owned(),
-        settings,
-        name: ProviderName::try_from("authentik".to_owned())?,
-        new_accounts: NewAccounts::Invited,
-        admin_group: None,
-        workspaces: Vec::new(),
-        session_days: 7,
-        auto_redirect: AutoRedirect::Off,
-    };
-    Ok(Config {
-        sso: Some(sso),
-        ..config
-    })
-}
+use super::rig::config;
 
 /// It may be down while this server starts, and people with a password must get in all the same.
 #[tokio::test]

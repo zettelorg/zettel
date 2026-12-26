@@ -1,5 +1,5 @@
-import { parseId, parseText, type WireIds } from "../api/boundary";
-import type { WorkspaceSlug } from "../api/types";
+import { parseId, parseText, timestamp, type WireIds } from "../api/boundary";
+import type { Timestamp, WorkspaceSlug } from "../api/types";
 
 /** An id for a test: `testId("PageId", 3)` is the same page every time, and no other number's. */
 export function testId<Brand extends keyof WireIds>(brand: Brand, n: number): WireIds[Brand] {
@@ -13,4 +13,16 @@ export function testSlug(text: string): WorkspaceSlug {
   const slug = parseText("WorkspaceSlug", text);
   if (slug === null) throw new Error(`"${text}" is no workspace address`);
   return slug;
+}
+
+/** A time for a test, as it comes in a response: `testTime("2026-12-25T15:00:00Z")`. */
+export function testTime(text: string): Timestamp {
+  return timestamp(new Date(text));
+}
+
+const day = 24 * 60 * 60 * 1000;
+
+/** A time so many days from now, for what a screen compares with the clock: `daysFromNow(-3)`. */
+export function daysFromNow(days: number): Timestamp {
+  return timestamp(new Date(Date.now() + days * day));
 }

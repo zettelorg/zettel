@@ -5,4 +5,3 @@ pub mod engine;
 pub mod markdown;
 pub mod media;
 pub mod schema;
-pub mod search;

@@ -1,7 +1,5 @@
 //! What admins of the server do to accounts.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
@@ -11,7 +9,7 @@ use zettel_db::{AccountSignal, Committed, Db, DbError, InstanceAdmin};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
-use super::own_reset;
+use super::{own_reset, still_waits};
 use crate::support::{handle, refused_as, session};
 
 const GROUP: Option<&str> = Some("admins");
@@ -274,20 +272,31 @@ async fn two_admins_who_remove_each_other_at_once_leave_one() -> Result<()> {
     for what in [UserChange::RemoveAdmin, UserChange::Disable] {
         let people = People::new().await?;
         let db = handle(&people.db);
-        for _ in 0..10 {
+        for _ in 0..3 {
             let again = "UPDATE users SET instance_role = 'admin', disabled_at = NULL
                           WHERE display_name <> 'Ana'";
             people.db.run(again, &[]).await?;
             let (root, ben) = (people.root.elsewhere(people.db.pool()).await?, &people.ben);
             let ben = ben.elsewhere(people.db.pool()).await?;
+            // Both requests are let in, and then both changes come to the same lock.
+            let mut lock = people.db.pool().begin().await?;
+            sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
+                .execute(&mut *lock)
+                .await?;
+            let changes = [
+                (admin(&db, &root).await?, ben.id),
+                (admin(&db, &ben).await?, root.id),
+            ];
             let mut both = JoinSet::new();
-            for (by, whom) in [(&root, ben.id), (&ben, root.id)] {
-                let (db, by) = (db.clone(), admin(&db, by).await?);
+            for (by, whom) in changes {
+                let db = db.clone();
                 both.spawn(async move {
                     let done = db.change_user(&by, whom, what, PasswordSignIn::Everyone);
                     done.await.map(drop)
                 });
             }
+            still_waits(&people.db, &mut both, 2).await?;
+            lock.commit().await?;
             let mut refused = Vec::new();
             while let Some(done) = both.join_next().await {
                 refused.extend(refused_as(done?));
@@ -350,8 +359,7 @@ async fn somebody_who_stopped_being_an_admin_changes_nothing_more() -> Result<()
                     .await
             }
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(changing.try_join_next().is_none(), "it did not wait: {end}");
+        still_waits(&people.db, &mut changing, 1).await?;
         other.commit().await?;
         let refused = changing.join_next().await.context("no task")??;
         assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden), "{end}");
@@ -413,8 +421,7 @@ async fn an_admin_whose_own_password_is_being_reset_changes_nothing() -> Result<
         let done = other.change_user(&intruder, user, what, PasswordSignIn::Everyone);
         done.await.map(drop)
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(changing.try_join_next().is_none(), "it did not wait");
+    still_waits(&people.db, &mut changing, 1).await?;
     resetting.commit().await?;
     let refused = changing.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));

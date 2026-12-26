@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{Barrier, broadcast, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -18,17 +18,17 @@ use super::*;
 use crate::{ClientInfo, SecretHash, SessionSecret};
 
 /// Long enough for a statement to reach a lock and wait for it.
-pub(super) const A_MOMENT: Duration = Duration::from_millis(150);
+pub(crate) const A_MOMENT: Duration = Duration::from_millis(150);
 pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 
-pub(super) async fn world() -> Result<(TestDb, World, Db)> {
+pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
     let test_db = TestDb::new().await?;
     let world = World::create(&test_db).await?;
     let db = Db::from_pool(test_db.pool().clone());
     Ok((test_db, world, db))
 }
 
-pub(super) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
+pub(crate) async fn scope(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Scope> {
     let secret = SessionSecret::parse(&actor.session_token).context("not a secret")?;
     let session = db
         .principal_by_session(&SecretHash::of(&secret), ClientInfo::default())
@@ -57,7 +57,7 @@ pub(super) async fn next(signals: &mut broadcast::Receiver<Arc<Committed>>) -> R
     Ok((*committed).clone())
 }
 
-fn code(error: &DbError) -> Option<ApiErrorCode> {
+pub(crate) fn code(error: &DbError) -> Option<ApiErrorCode> {
     match error {
         DbError::Refused(refusal) => Some(refusal.code),
         DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_) => None,
@@ -387,25 +387,28 @@ async fn closing_waits_for_a_running_commit() -> Result<()> {
     test_db.close().await
 }
 
-/// Locks workspace `first`, waits until the other task has locked its own, then locks `second`.
+async fn lock(tx: &mut WriteTx, id: WorkspaceId) -> Result<(), DbError> {
+    sqlx::query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(id.0)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Locks workspace `first`. The first two times it then waits until the other task has locked its own,
+/// and asks for `second`, which cannot end well for both.
 async fn cross(
     db: &Db,
     first: WorkspaceId,
     second: WorkspaceId,
     tries: &AtomicU32,
+    both_hold_one: &Barrier,
 ) -> Result<(), DbError> {
     let mut tx = db.write().await?;
-    let both = if tries.fetch_add(1, Ordering::SeqCst) < 2 {
-        [Some(first), Some(second)]
-    } else {
-        [Some(first), None]
-    };
-    for id in both.into_iter().flatten() {
-        sqlx::query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
-            .bind(id.0)
-            .execute(tx.conn())
-            .await?;
-        tokio::time::sleep(A_MOMENT).await;
+    lock(&mut tx, first).await?;
+    if tries.fetch_add(1, Ordering::SeqCst) < 2 {
+        both_hold_one.wait().await;
+        lock(&mut tx, second).await?;
     }
     tx.commit().await
 }
@@ -414,10 +417,11 @@ async fn cross(
 async fn a_deadlock_is_tried_again() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let tries = AtomicU32::new(0);
+    let both_hold_one = Barrier::new(2);
     let (a, b) = (world.a.id, world.b.id);
     let (one, two) = tokio::join!(
-        retry(|| cross(&db, a, b, &tries)),
-        retry(|| cross(&db, b, a, &tries)),
+        retry(|| cross(&db, a, b, &tries, &both_hold_one)),
+        retry(|| cross(&db, b, a, &tries, &both_hold_one)),
     );
     one?;
     two?;

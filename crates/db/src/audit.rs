@@ -276,7 +276,32 @@ impl InstanceAudit<'_> {
     }
 }
 
-/// A line of either log, with the name of whoever did it.
+/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. The only
+/// line there that does not come from `WorkspaceTx::audit`: a reset holds no lock of a workspace, for
+/// the reason that is given at `end_all_invites_of`.
+pub(crate) async fn record_invite_ended_by_reset(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    invite: InviteId,
+    user: UserId,
+) -> Result<(), DbError> {
+    let line = WorkspaceAudit::InviteRevoked { invite }.line(workspace);
+    sqlx::query(
+        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(workspace.0)
+    .bind(AuditEntryId::generate().0)
+    .bind(user.0)
+    .bind(line.action.as_str())
+    .bind(line.subject)
+    .bind(line.detail)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A line of either log, with the names of whoever did it and of what it is about.
 #[derive(sqlx::FromRow)]
 pub(crate) struct EntryRow {
     id: Uuid,
@@ -285,6 +310,7 @@ pub(crate) struct EntryRow {
     actor_name: Option<String>,
     action: String,
     subject_id: Option<Uuid>,
+    subject_name: Option<String>,
     detail: Option<String>,
 }
 
@@ -298,6 +324,7 @@ impl TryFrom<EntryRow> for AuditEntry {
             actor: person(row.actor_id, row.actor_name)?,
             action: decode(row.action.as_str())?,
             subject: row.subject_id.map(|id| id.to_string()),
+            subject_name: row.subject_name,
             detail: row.detail,
         })
     }
@@ -343,8 +370,10 @@ impl Db {
         scope.require(WorkspaceRole::Admin)?;
         let rows = sqlx::query_as(
             "SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
-                    l.detail
+                    coalesce(s.display_name, g.name) AS subject_name, l.detail
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
+               LEFT JOIN users s ON s.id = l.subject_id
+               LEFT JOIN groups g ON g.workspace_id = l.workspace_id AND g.id = l.subject_id
               WHERE l.workspace_id = $1 AND l.id < $2 ORDER BY l.id DESC LIMIT $3",
         )
         .bind(scope.workspace_id().0)

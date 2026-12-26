@@ -9,6 +9,12 @@ use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
+/// How many groups a workspace may have, because they are all sent in one answer.
+const MOST_GROUPS: i64 = 200;
+
+const TOO_MANY: Refusal =
+    Refusal::new(ApiErrorCode::Conflict, "a workspace has at most 200 groups");
+
 /// Groups of the workspace `$1`, with their members.
 macro_rules! groups {
     ($rest:literal) => {
@@ -87,8 +93,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `forbidden` below admin, `conflict` if a group has this name, whatever its case. Otherwise
-    /// fails if a query fails.
+    /// `forbidden` below admin, `conflict` if a group has this name, whatever its case, or if there
+    /// are 200 groups already. Otherwise fails if a query fails.
     pub async fn create_group(&self, scope: &Scope, name: &GroupName) -> Result<Group, DbError> {
         retry(|| self.create_group_once(scope, name)).await
     }
@@ -96,6 +102,13 @@ impl Db {
     async fn create_group_once(&self, scope: &Scope, name: &GroupName) -> Result<Group, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
+        let groups: i64 = sqlx::query_scalar("SELECT count(*) FROM groups WHERE workspace_id = $1")
+            .bind(scope.workspace_id().0)
+            .fetch_one(tx.conn())
+            .await?;
+        if groups >= MOST_GROUPS {
+            return Err(TOO_MANY.into());
+        }
         let group = GroupId::generate();
         sqlx::query("INSERT INTO groups (workspace_id, id, name) VALUES ($1, $2, $3)")
             .bind(scope.workspace_id().0)

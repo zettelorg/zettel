@@ -7,7 +7,7 @@ use zettel_api::{EmailAddress, LoginRequest, Me, PasswordInput, UserId};
 use zettel_db::{Refusal, SecretHash, SessionSecret, VerifiedPassword};
 
 use crate::app_error::AppError;
-use crate::auth::{PresentedSession, SetCookie, random_bytes};
+use crate::auth::{HashError, PresentedSession, SetCookie, random_bytes};
 use crate::error::PublicRefusals;
 use crate::http::{Body, Client};
 use crate::{ApiError, AppState};
@@ -32,6 +32,7 @@ use crate::{ApiError, AppState};
 )]
 pub(crate) async fn login(
     State(state): State<AppState>,
+    PresentedSession(replaces): PresentedSession,
     client: Client,
     Body(LoginRequest { email, password }): Body<LoginRequest>,
 ) -> Result<(SetCookie, Json<Me>), AppError> {
@@ -42,7 +43,7 @@ pub(crate) async fn login(
     let policy = state.config().password_sign_in;
     let me = state
         .db()
-        .start_session(user, &password, session, policy)
+        .start_session(user, &password, session, policy, replaces.as_ref())
         .await?;
     Ok((state.session_cookie().set(&secret), Json(me)))
 }
@@ -60,9 +61,17 @@ pub(crate) async fn check_password(
     // Counted before the check, so that many at once are not more than many in a row.
     let attempt = state.limits().login(client.ip, email)?;
     let (user, hash) = state.db().password_hash(email).await?.unzip();
-    let verified = state.hasher().verify(password, hash).await?;
+    let verified = match state.hasher().verify(password, hash).await {
+        Ok(verified) => verified,
+        Err(busy @ HashError::Busy) => {
+            // The password was not looked at, so nobody learns anything by trying again.
+            attempt.does_not_count();
+            return Err(busy.into());
+        }
+        Err(failed @ HashError::Failed(_)) => return Err(failed.into()),
+    };
     let found = user.zip(verified).ok_or(Refusal::WRONG_CREDENTIALS)?;
-    attempt.succeeded();
+    attempt.does_not_count();
     Ok(found)
 }
 

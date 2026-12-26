@@ -28,7 +28,7 @@ CREATE TABLE sso_attempts (
     -- 'link', 'password_link': the account to connect.
     user_id UUID REFERENCES users ON DELETE CASCADE,
     -- 'link': the session that asked. Signing out meanwhile ends the attempt.
-    session_id UUID REFERENCES sessions ON DELETE CASCADE,
+    session_id UUID REFERENCES sessions ON UPDATE CASCADE ON DELETE CASCADE,
     -- 'password_link': SHA-256 of the password hash that was checked. A reset in between changes it.
     password_sha256 BYTEA CONSTRAINT sso_attempts_password_check CHECK (octet_length(password_sha256) = 32),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -49,7 +49,7 @@ CREATE TABLE sso_pending_links (
     secret_sha256 BYTEA PRIMARY KEY CONSTRAINT sso_pending_links_secret_check CHECK (octet_length(secret_sha256) = 32),
     user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
     -- Exactly one of the two says who asked: a session, or a password (as in `sso_attempts`).
-    session_id UUID REFERENCES sessions ON DELETE CASCADE,
+    session_id UUID REFERENCES sessions ON UPDATE CASCADE ON DELETE CASCADE,
     password_sha256 BYTEA CONSTRAINT sso_pending_links_password_check CHECK (octet_length(password_sha256) = 32),
     issuer TEXT NOT NULL,
     subject TEXT NOT NULL,
@@ -64,8 +64,10 @@ CREATE INDEX sso_pending_links_session ON sso_pending_links (session_id) WHERE s
 CREATE INDEX sso_pending_links_expires ON sso_pending_links (expires_at);
 
 -- Sessions that began at a provider. A session without a row here began with a password.
+-- A session gets another id when the password changes (`renew_session`), so whatever points to one has
+-- to follow it.
 CREATE TABLE sso_sessions (
-    session_id UUID PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+    session_id UUID PRIMARY KEY REFERENCES sessions ON UPDATE CASCADE ON DELETE CASCADE,
     issuer TEXT NOT NULL,
     subject TEXT NOT NULL,
     sid TEXT, -- the provider's name for its own session

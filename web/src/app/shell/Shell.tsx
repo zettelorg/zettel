@@ -1,0 +1,104 @@
+import { Outlet, useParams, useRouter } from "@tanstack/react-router";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+
+import { AppShell } from "@/ui";
+
+import { homeWorkspace } from "../landing";
+import { ShellFrame } from "../landmark";
+import { useMe } from "../session";
+import { SidebarSlotTargets } from "../sidebar-slot";
+import { TopbarSlotTarget } from "../topbar-slot";
+import { AccountMenu } from "./AccountMenu";
+import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
+
+// With the other screens that come before a workspace, and loaded when somebody asks for it.
+const NewWorkspaceDialog = lazy(async () => ({
+  default: (await import("@/features/auth")).NewWorkspaceDialog,
+}));
+
+/**
+ * The drawer of a narrow screen. A move to another screen closes it. Asking again for what is
+ * behind the same screen does not, as after signing in above it.
+ */
+function useDrawer() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  useEffect(
+    () =>
+      router.subscribe("onResolved", ({ pathChanged }) => {
+        if (pathChanged) setOpen(false);
+      }),
+    [router],
+  );
+  return [open, setOpen] as const;
+}
+
+/**
+ * The frame around every screen of someone who is signed in: sidebar, top bar, and the main area
+ * that the screen is drawn in, "not found" and a failed screen included. The sidebar is that of
+ * the workspace in the address. The pages of the account and the server are in no workspace, and
+ * neither is an address that names none of the person's: around those it stays the sidebar of the
+ * workspace they used last, so the way back is where it was.
+ */
+export function Shell() {
+  const me = useMe();
+  const { slug } = useParams({ strict: false });
+  const open = me.workspaces.find((one) => one.slug === slug);
+  const workspace = open ?? homeWorkspace(me);
+  const [drawer, setDrawer] = useDrawer();
+  const [topbar, setTopbar] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const [tree, setTree] = useState<HTMLElement | null>(null);
+  const targets = useMemo(() => ({ actions, tree }), [actions, tree]);
+  // Here and not in the sidebar, which comes and goes with the drawer and the window's width: the
+  // dialog and what was typed into it stay.
+  const [creating, setCreating] = useState(false);
+  const newWorkspace = useCallback(() => setCreating(true), []);
+
+  return (
+    <ShellFrame value={true}>
+      <SidebarSlotTargets value={targets}>
+        <TopbarSlotTarget value={topbar}>
+          <AppShell
+            sidebarLabel="Workspace"
+            sidebarStorageKey="sidebar"
+            sidebarOpen={drawer}
+            onSidebarOpenChange={setDrawer}
+            sidebar={
+              workspace === undefined ? (
+                <NoWorkspaceSidebar />
+              ) : (
+                <WorkspaceSidebar
+                  workspace={workspace}
+                  actionsPlace={setActions}
+                  treePlace={setTree}
+                  onNewWorkspace={newWorkspace}
+                />
+              )
+            }
+            topBar={
+              <>
+                <div
+                  ref={setTopbar}
+                  className="peer flex min-w-0 flex-1 items-center gap-1.5 empty:hidden"
+                />
+                {/* Where the sidebar is a drawer, nothing else says which workspace this is. */}
+                <p className="hidden min-w-0 flex-1 truncate px-1 text-sm font-medium peer-empty:block shell:peer-empty:hidden">
+                  {open?.name}
+                </p>
+                <AccountMenu />
+              </>
+            }
+          >
+            <Outlet />
+          </AppShell>
+          {creating && (
+            <Suspense>
+              <NewWorkspaceDialog onClose={() => setCreating(false)} />
+            </Suspense>
+          )}
+        </TopbarSlotTarget>
+      </SidebarSlotTargets>
+    </ShellFrame>
+  );
+}

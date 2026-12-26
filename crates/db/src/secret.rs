@@ -109,6 +109,14 @@ impl<S: Secret> SecretHash<S> {
 }
 
 impl<S> SecretHash<S> {
+    /// One that was stored before, read back from its column. `None` if it is not 32 bytes.
+    pub(crate) fn stored(hash: &[u8]) -> Option<Self> {
+        Some(Self {
+            hash: hash.try_into().ok()?,
+            of: PhantomData,
+        })
+    }
+
     /// Whether `stored` is this hash, for the places that compare instead of looking up. Takes the
     /// same time wherever the two differ.
     #[must_use]

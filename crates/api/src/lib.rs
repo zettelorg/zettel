@@ -61,12 +61,16 @@ mod invite;
 mod limits;
 mod member;
 mod newtypes;
+mod page;
+mod personal;
 mod secret;
 mod sharing;
+mod space;
 mod sso;
 mod text;
 mod time;
 mod token;
+mod tree;
 mod words;
 mod workspace;
 
@@ -77,8 +81,8 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, ResetPassword, SessionDevice,
-    SessionInfo, SessionState, UpdateProfile,
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
+    ResetPassword, SessionDevice, SessionInfo, SessionState, UpdateProfile,
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
@@ -99,10 +103,20 @@ pub use invite::{
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
-pub use member::{Group, GroupInput, Member, Person, UpdateMember};
+pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
+pub use page::{
+    AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
+    PageState, RestorePage, RestorePlace, SubpageCopy, TrashedPage,
+};
+pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
-pub use sharing::AccessLevel;
+pub use sharing::{
+    AccessEntry, AccessLevel, AccessSource, GrantChange, Grantee, NewGuestInvite, OrphanPlace,
+    OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant, SharingMode,
+    SpaceAccessEntry, SpaceSharing, Takeover,
+};
+pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupRule, LinkState,
     NewAccounts, PasswordSignIn, PasswordState, PendingConnection, ProviderCheck, ProviderLink,
@@ -116,6 +130,7 @@ pub use text::{
 };
 pub use time::Timestamp;
 pub use token::{ApiToken, CreatedApiToken, NewApiToken, TokenLifetime, TokenScope};
+pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
 
@@ -175,6 +190,10 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     token::export(&config)?;
     audit::export(&config)?;
     sharing::export(&config)?;
+    space::export(&config)?;
+    tree::export(&config)?;
+    page::export(&config)?;
+    personal::export(&config)?;
     sso::export(&config)?;
     event::export(&config)
 }

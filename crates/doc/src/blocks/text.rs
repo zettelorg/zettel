@@ -3,7 +3,6 @@
 use zettel_api::{Block, BlockContent, Inline};
 
 use super::line::{clean, single_line};
-use crate::search;
 
 /// Stands in front of a line that is a heading.
 const HEADING: char = '\u{1}';
@@ -44,13 +43,13 @@ impl SearchText {
     }
 
     /// The lines, to index or to cut a snippet from.
-    pub fn lines(&self) -> impl Iterator<Item = search::Block<'_>> {
+    pub fn lines(&self) -> impl Iterator<Item = zettel_text::Block<'_>> {
         self.0.lines().map(|line| {
             let (kind, text) = match line.strip_prefix(HEADING) {
-                Some(heading) => (search::BlockKind::Heading, heading),
-                None => (search::BlockKind::Text, line),
+                Some(heading) => (zettel_text::BlockKind::Heading, heading),
+                None => (zettel_text::BlockKind::Text, line),
             };
-            search::Block { kind, text }
+            zettel_text::Block { kind, text }
         })
     }
 
