@@ -38,6 +38,16 @@ pub struct QueryTerm {
     /// A compound in one word, which means the same.
     pub joined: Option<Pattern>,
     pub quoting: Quoting,
+    pub need: Need,
+}
+
+/// Whether a page has to have a term.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Need {
+    Required,
+    /// It is a common word such as `from`, or the first letter of the next word. A page that has it
+    /// too, and in its place, is a better answer.
+    Optional,
 }
 
 /// Whether a term means more than what is written.
@@ -61,20 +71,32 @@ impl QueryTerm {
 }
 
 impl SearchQuery {
-    /// What a page has to have.
+    /// What was asked for, in the order it was typed. At least one term is required.
     #[must_use]
     pub fn terms(&self) -> Vec<QueryTerm> {
-        self.required.iter().map(term).collect()
+        let mut terms = Vec::new();
+        let mut optional = self.optional.iter().peekable();
+        for before in 0..=self.required.len() {
+            while let Some((_, phrase)) = optional.next_if(|(place, _)| *place == before) {
+                terms.push(term(phrase, Need::Optional));
+            }
+            let required = self.required.get(before);
+            terms.extend(required.map(|phrase| term(phrase, Need::Required)));
+        }
+        terms
     }
 
     /// What it must not have. An exclusion of several words excludes only that sequence.
     #[must_use]
     pub fn excluded(&self) -> Vec<QueryTerm> {
-        self.excluded.iter().map(term).collect()
+        self.excluded
+            .iter()
+            .map(|phrase| term(phrase, Need::Required))
+            .collect()
     }
 }
 
-fn term(phrase: &Phrase) -> QueryTerm {
+fn term(phrase: &Phrase, need: Need) -> QueryTerm {
     let words = phrase.steps.iter().filter_map(|step| {
         Some(PhraseWord {
             offset: step.offset,
@@ -88,6 +110,7 @@ fn term(phrase: &Phrase) -> QueryTerm {
             Spelling::AnyInflection => Quoting::Plain,
             Spelling::AsTyped => Quoting::Quoted,
         },
+        need,
     }
 }
 
@@ -112,8 +135,8 @@ mod tests {
     use crate::LastWord;
     use crate::testing::query;
 
-    /// `word`, `begin*` or `two+words`, with the compound in brackets and quotes around what is
-    /// quoted.
+    /// `word`, `begin*` or `two+words`, with the compound in square brackets, quotes around what is
+    /// quoted, and round brackets around what is optional.
     fn show(term: &QueryTerm) -> String {
         let pattern = |pattern: &Pattern| match pattern.end {
             WordEnd::Whole => pattern.text.clone(),
@@ -129,9 +152,10 @@ mod tests {
         if let Some(joined) = &term.joined {
             out.push_str(&format!("[{}]", pattern(joined)));
         }
-        match term.quoting {
-            Quoting::Plain => out,
-            Quoting::Quoted => format!("\"{out}\""),
+        match (term.quoting, term.need) {
+            (Quoting::Plain, Need::Required) => out,
+            (Quoting::Plain, Need::Optional) => format!("({out})"),
+            (Quoting::Quoted, _) => format!("\"{out}\""),
         }
     }
 
@@ -142,9 +166,20 @@ mod tests {
 
     #[test]
     fn each_word_is_a_term() {
-        assert_eq!(terms("How to Restore backu"), ["restore", "backu*"]);
-        assert_eq!(terms("Milestone 5"), ["milestone", "5"]);
+        assert_eq!(terms("Restore backu"), ["restore", "backu*"]);
+        assert_eq!(terms("Milestone 5"), ["milestone", "5*"]);
+        assert_eq!(terms("Milestone 5 "), ["milestone", "5"]);
         assert_eq!(terms("restored "), ["restored"]);
+    }
+
+    #[test]
+    fn common_words_and_first_letters_are_optional() {
+        assert_eq!(terms("How to restore"), ["(how)", "(to)", "restore*"]);
+        assert_eq!(terms("letters from dad "), ["letters", "(from)", "dad"]);
+        assert_eq!(terms("plan b"), ["plan", "(b*)"]);
+        assert_eq!(terms("to do "), ["to", "do"]);
+        assert_eq!(terms("to d"), ["to", "(d*)"]);
+        assert_eq!(terms("d"), ["d*"]);
     }
 
     #[test]

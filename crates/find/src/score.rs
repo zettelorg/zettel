@@ -4,11 +4,11 @@ use std::cmp::Ordering;
 
 use crate::constants::{
     AUTHOR, BODY, DEPTH, DEPTH_MOST, FAVOURITE, LENGTH, MISSING_POWER, PROXIMITY, RECENCY,
-    RECENCY_HALF_LIFE, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VISITS, VISITS_FULL,
-    VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED,
+    RECENCY_HALF_LIFE, SCORE_STEPS, TITLE, TITLE_COVERAGE, TITLE_ORDER, USUAL_WORDS, VISITS,
+    VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
 };
 use crate::share::Share;
-use crate::terms::Terms;
+use crate::terms::{Term, Terms};
 use crate::title::TitleMatch;
 
 /// Everything that decides where a page stands among the results of one person.
@@ -77,6 +77,8 @@ pub enum Authorship {
 /// How much of a query the page was found by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Whole {
+    /// Every word, and the title has no other. Nothing comes before that.
+    Title,
     /// Every word as typed.
     AsTyped,
     /// Every word, but some in another spelling, or read on another keyboard layout.
@@ -144,10 +146,8 @@ impl Standing {
 }
 
 impl Score {
-    const DIGITS: f64 = 1e9;
-
     fn new(value: f64) -> Self {
-        Self((value * Self::DIGITS).round() / Self::DIGITS)
+        Self((value * SCORE_STEPS).round() / SCORE_STEPS)
     }
 
     #[must_use]
@@ -174,6 +174,7 @@ impl Ord for Score {
 #[must_use]
 pub fn score(signals: &Signals, terms: &Terms) -> Score {
     let whole = match signals.whole {
+        Whole::Title => WHOLE_TITLE,
         Whole::AsTyped => WHOLE,
         Whole::Respelled => WHOLE_RESPELLED,
         Whole::WordMissing => 0.0,
@@ -219,12 +220,12 @@ pub(crate) fn estimate(answered: Share, coverage: Share, worth: f64) -> Score {
 
 /// The average over the terms, in which a rare one counts for more.
 fn by_rarity(shares: &[Share], terms: &Terms) -> f64 {
-    let rarities = terms.terms.iter().map(|term| term.rarity.get());
-    let all: f64 = rarities.clone().sum();
+    let weights = terms.terms.iter().map(Term::weight);
+    let all: f64 = weights.clone().sum();
     let sum: f64 = shares
         .iter()
-        .zip(rarities)
-        .map(|(share, rarity)| share.get() * rarity)
+        .zip(weights)
+        .map(|(share, weight)| share.get() * weight)
         .sum();
     if all > 0.0 { sum / all } else { 0.0 }
 }

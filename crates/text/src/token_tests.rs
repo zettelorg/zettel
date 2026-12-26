@@ -22,7 +22,7 @@ fn splits_words_and_compounds() {
         texts("Read example.com/user_name, v2 (3.14)!"),
         ["read", "example", "com", "user", "name", "v2", "3", "14"]
     );
-    assert!(texts(" \t\n--- … 🎉 \u{301}").is_empty());
+    assert!(texts(" \t\n--- … • → \u{301}").is_empty());
 }
 
 #[test]
@@ -122,4 +122,29 @@ fn splits_camel_case_names() {
 fn ignores_zero_width_spaces_only_in_unspaced_scripts() {
     assert_eq!(texts("東\u{200B}京"), ["東京", "京"]);
     assert_eq!(texts("one\u{200B}two"), ["one", "two"]);
+}
+
+#[test]
+fn an_emoji_is_a_word_of_its_own() {
+    assert_eq!(texts("🎄Party❤️ 🎉🎉"), ["🎄", "party", "❤", "🎉", "🎉"]);
+    assert_eq!(texts("👍🏽 👍 🇩🇪"), ["👍", "👍", "🇩🇪"]);
+    assert!(joined("🎄-party 1.🎉").is_empty());
+}
+
+#[test]
+fn a_character_keeps_its_marks() {
+    // Thai: tone and vowel signs above, below and after the letter, and the vowels before one.
+    let words = ["น\u{E49}\u{E4D}\u{E32}ใ", "ใจ", "จ"];
+    assert_eq!(texts("น้ำใจ"), words);
+    assert_eq!(texts("เที่ยว"), ["เที่", "ที่ย", "ยว", "ว"]);
+    // Korean: syllables, the same letter by letter, and with a final added to a syllable.
+    assert_eq!(texts("한글"), ["한글", "글"]);
+    assert_eq!(
+        texts("\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"),
+        ["한글", "글"]
+    );
+    assert_eq!(texts("\u{D558}\u{11AB}글"), ["한글", "글"]);
+    // Khmer and Burmese stack letters, Japanese voices them.
+    assert_eq!(texts("ខ្មែរ"), ["ខ្មែរ", "រ"]);
+    assert_eq!(texts("ｶﾞｷﾞ"), ["ガギ", "ギ"]);
 }

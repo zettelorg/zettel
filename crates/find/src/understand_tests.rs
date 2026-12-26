@@ -55,7 +55,13 @@ fn neighbours_are_joined_if_that_is_a_word() {
         ]
     );
     // The second word may go on.
-    assert_eq!(alternatives("wi f"), [["wi"]]);
+    assert_eq!(
+        alternatives("wi f"),
+        [
+            vec!["wi", "wif 95", "wif* 81"],
+            vec!["f", "f* 85", "wif 95", "wif* 81"]
+        ]
+    );
     assert_eq!(
         alternatives("rou te")[1],
         ["te", "te* 85", "route 95", "route* 81"]
@@ -79,6 +85,53 @@ fn numbers_are_found_with_and_without_separators() {
     );
     assert_eq!(alternatives("404 "), [["404"]]);
     assert_eq!(alternatives("10,0,1 "), [["10+0+1"]]);
+}
+
+#[test]
+fn joined_digits_are_a_whole_number() {
+    // 18 and 000 are 18000, and not the beginning of 180001.
+    let words = Words::new(1_000, &[("180001", 1)]);
+    let shown = show(&typing("18 000", &words)).concat();
+    assert!(
+        shown.iter().all(|spelling| !spelling.starts_with("18000")),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn versions_are_found_with_and_without_their_v() {
+    assert_eq!(alternatives("v2.4.1 "), [["v2+4+1", "v2.4.1", "2+4+1 95"]]);
+    assert_eq!(alternatives("2.4.1 "), [["2+4+1", "2.4.1", "v2.4.1 95"]]);
+    assert_eq!(alternatives("v2 ")[0], ["v2", "v+2 95"]);
+}
+
+#[test]
+fn compounds_are_taken_apart_but_not_numbers() {
+    let parts = |text| {
+        let terms = understand_in_parts(text, Typing::InProgress, &words());
+        terms.map(|terms| {
+            show(&terms)
+                .into_iter()
+                .map(|mut term| term.remove(0))
+                .collect::<Vec<_>>()
+        })
+    };
+    let some = |parts: &[&str]| Some(parts.iter().map(|part| (*part).to_owned()).collect());
+    assert_eq!(parts("restore-wifi now"), some(&["restore", "wifi", "now"]));
+    assert_eq!(parts("app-v2.4.1"), some(&["app", "v2+4+1*"]));
+    assert_eq!(
+        parts("postgres-16.2-upgrade"),
+        some(&["postgres", "16+2", "upgrade"])
+    );
+    for text in [
+        "2026-03-14",
+        "10.0.0.1",
+        "restore wifi",
+        "\"wi-fi\"",
+        "東京都",
+    ] {
+        assert_eq!(parts(text), None, "{text}");
+    }
 }
 
 #[test]
@@ -126,7 +179,7 @@ fn exclusions_get_no_alternatives() {
 
 #[test]
 fn nothing_to_look_for_is_no_query() {
-    for text in ["", " … ", "-draft", "🎉"] {
+    for text in ["", " … ", "-draft", "→"] {
         assert_eq!(
             understand(text, Typing::InProgress, &words()),
             None,

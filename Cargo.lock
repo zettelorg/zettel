@@ -4755,6 +4755,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-ops"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "utoipa",
+]
+
+[[package]]
 name = "zettel-search-eval"
 version = "0.0.0"
 dependencies = [
@@ -4762,6 +4771,7 @@ dependencies = [
  "serde",
  "toml",
  "zettel-find",
+ "zettel-text",
 ]
 
 [[package]]
@@ -4798,6 +4808,7 @@ dependencies = [
  "zettel-db",
  "zettel-oidc",
  "zettel-oidc-mock",
+ "zettel-ops",
  "zettel-test-support",
 ]
 

@@ -24,7 +24,7 @@ use crate::{ApiError, AppState};
         Refusals,
     )
 )]
-pub(crate) async fn account_sign_in(
+pub(crate) async fn get_sign_in(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
 ) -> Result<Json<AccountSignIn>, AppError> {
@@ -56,7 +56,11 @@ pub(crate) async fn account_sign_in(
     delete,
     path = "/api/me/sign-in/{provider}",
     tag = "me",
-    extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("session")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("share")),
+    ),
     params(
         ("provider" = ProviderKey, Path),
     ),
@@ -66,7 +70,7 @@ pub(crate) async fn account_sign_in(
         (status = 409, response = ApiError),
     )
 )]
-pub(crate) async fn disconnect(
+pub(crate) async fn disconnect_provider(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
     PathParams(ProviderPath { provider: key }): PathParams<ProviderPath>,

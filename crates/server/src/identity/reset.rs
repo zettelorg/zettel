@@ -20,7 +20,7 @@ use crate::{ApiError, AppState};
     post,
     path = "/api/auth/password-reset",
     tag = "session",
-    extensions(("x-audience" = json!("public"))),
+    extensions(("x-audience" = json!("public")), ("x-effect" = json!("share"))),
     request_body = ResetPassword,
     responses(
         (status = 200, description = "The password has changed, and the account's sessions, API tokens and open invites are gone", body = PasswordResetDone),

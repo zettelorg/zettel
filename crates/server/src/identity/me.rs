@@ -23,14 +23,18 @@ pub(crate) struct SessionPath {
     patch,
     path = "/api/me",
     tag = "me",
-    extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("session")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
+    ),
     request_body = UpdateProfile,
     responses(
         (status = 200, description = "The changed account", body = Me),
         Refusals,
     )
 )]
-pub(crate) async fn update_profile(
+pub(crate) async fn change_profile(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
     Body(profile): Body<UpdateProfile>,
@@ -48,7 +52,11 @@ pub(crate) async fn update_profile(
     put,
     path = "/api/me/password",
     tag = "me",
-    extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("session")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
+    ),
     request_body = ChangePassword,
     responses(
         (status = 204, description = "The password has changed"),
@@ -87,7 +95,7 @@ pub(crate) async fn change_password(
         Refusals,
     )
 )]
-pub(crate) async fn sessions(
+pub(crate) async fn list_sessions(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
 ) -> Result<Json<Vec<SessionInfo>>, AppError> {
@@ -99,7 +107,11 @@ pub(crate) async fn sessions(
     delete,
     path = "/api/me/sessions",
     tag = "me",
-    extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("session")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
+    ),
     responses(
         (status = 204, description = "The other sessions have ended"),
         Refusals,
@@ -118,7 +130,11 @@ pub(crate) async fn end_other_sessions(
     delete,
     path = "/api/me/sessions/{session_id}",
     tag = "me",
-    extensions(("x-audience" = json!("session")), ("x-token" = json!("none"))),
+    extensions(
+        ("x-audience" = json!("session")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("change")),
+    ),
     params(
         ("session_id" = SessionId, Path),
     ),

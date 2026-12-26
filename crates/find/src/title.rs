@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use zettel_text::{Pattern, WordEnd};
+use zettel_text::{Pattern, WordEnd, is_symbol};
 
 use crate::constants::ORDER_WITH_GAPS;
 use crate::quality::quality;
@@ -45,30 +45,37 @@ pub(crate) struct Place<'a> {
 }
 
 impl TitleMatch {
-    fn new(answers: &[Option<Answer<'_>>], words: usize) -> Self {
+    fn new(answers: &[Option<Answer<'_>>], title: Title<'_>) -> Self {
         let share = |answer: &Option<Answer<'_>>| answer.as_ref().map_or(Share::NONE, |a| a.share);
         let places = || answers.iter().flatten().flat_map(|answer| &answer.places);
-        let is_used = |word: &usize| places().any(|place| place.at == *word);
-        let used = (0..words).filter(is_used).count();
+        let is_used = |word: usize| places().any(|place| place.at == word);
+        let used = (0..title.words.len()).filter(|word| is_used(*word)).count();
+        // An emoji that nobody asked for only decorates the title.
+        let words = title.words.iter().enumerate();
+        let counted = words.filter(|(at, word)| is_used(*at) || !is_symbol(word));
+        let decorated = title
+            .words
+            .iter()
+            .take_while(|word| is_symbol(word))
+            .count();
         Self {
             per_term: answers.iter().map(share).collect(),
-            coverage: Share::of(used, words),
-            order: order(answers),
+            coverage: Share::of(used, counted.count()),
+            order: order(answers, decorated),
         }
     }
 }
 
-/// How well a title answers each term. What is excluded is not looked at: see [`is_excluded`].
+/// How well a title answers each term. What is excluded is not looked at.
 #[must_use]
 pub fn match_title(terms: &Terms, title: Title<'_>) -> TitleMatch {
-    TitleMatch::new(&answers(terms, title), title.words.len())
+    TitleMatch::new(&answers(terms, title), title)
 }
 
-/// Whether the title has something that the query excludes.
+/// Whether a title has what a query excludes, or any other form.
 #[must_use]
-pub fn is_excluded(terms: &Terms, title: Title<'_>) -> bool {
-    let mut excluded = terms.excluded.iter();
-    excluded.any(|form| find(form, title).is_some())
+pub fn has_form(form: &Form, title: Title<'_>) -> bool {
+    find(form, title).is_some()
 }
 
 /// The best answer to each term.
@@ -157,7 +164,11 @@ fn is_match(pattern: &Pattern, word: &str) -> bool {
 }
 
 /// All of it if the answers follow each other without a gap, some if they are only in order.
-fn order(answers: &[Option<Answer<'_>>]) -> Share {
+fn order(answers: &[Option<Answer<'_>>], decorated: usize) -> Share {
+    let is_sequence = |answer: &Answer<'_>| {
+        let is_next = |a: &Place<'_>, b: &Place<'_>| b.at == a.at + 1;
+        answer.places.len() > 1 && answer.places.is_sorted_by(is_next)
+    };
     let spans: Vec<(usize, usize)> = answers
         .iter()
         .flatten()
@@ -169,7 +180,9 @@ fn order(answers: &[Option<Answer<'_>>]) -> Share {
     let is_same = |a: &(usize, usize), b: &(usize, usize)| a == b;
     match spans.as_slice() {
         [] => Share::NONE,
-        [(0, _)] => ORDER_WITH_GAPS,
+        // Several words side by side in one answer are in order already.
+        [_] if answers.iter().flatten().any(is_sequence) => Share::ALL,
+        [(start, _)] if *start <= decorated => ORDER_WITH_GAPS,
         [_] => Share::NONE,
         spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 == a.1 + 1) => Share::ALL,
         spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => ORDER_WITH_GAPS,
