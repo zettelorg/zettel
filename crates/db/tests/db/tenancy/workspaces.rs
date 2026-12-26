@@ -125,6 +125,10 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
         "{before:?}"
     );
     let others = tenant_rows(&test_db, world.b.id).await?;
+    let counts = "SELECT (SELECT count(*) FROM pages WHERE workspace_id = $1::uuid) || ' pages, ' ||
+                         (SELECT count(*) FROM memberships WHERE workspace_id = $1::uuid) || ' members'";
+    let counts = test_db.texts(counts, &[&world.a.id.0.to_string()]).await?;
+    let counts = counts[0].clone().context("no counts")?;
     let mut signals = db.signals();
 
     let slug = WorkspaceSlug::try_from("a".to_owned())?;
@@ -157,7 +161,7 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
             &[&owner_id.to_string(), &workspace.to_string()],
         )
         .await?;
-    assert_eq!(log, [Some("workspace_deleted Family".to_owned())]);
+    assert_eq!(log, [Some(format!("workspace_deleted Family ({counts})"))]);
 
     // Whoever still holds a scope finds nothing.
     let gone = db.workspace(&owner).await;

@@ -8851,7 +8851,7 @@
     },
     "/api/workspaces/{workspace_id}": {
       "delete": {
-        "description": "`bad_request`: `confirm` is not the address of the workspace.",
+        "description": "Nobody finds it from then on, and its address is free. Its text and files are erased within minutes.\n\n`bad_request`: `confirm` is not the address of the workspace.",
         "operationId": "delete_workspace",
         "parameters": [
           {

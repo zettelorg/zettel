@@ -141,9 +141,10 @@ async fn a_workspace_with_many_files_goes_at_once_and_its_bytes_go_for_sure() ->
         .query("confirm", &a.slug);
     delete.done().await?;
     assert_eq!(refused(owner.tree().await)?, ApiErrorCode::NotFound);
-    let gone = stage
-        .db
-        .texts("SELECT id::text FROM workspaces WHERE slug = 'a'", &[]);
+    let gone = stage.db.texts(
+        "SELECT id::text FROM workspaces WHERE slug = 'a' AND deleted_at IS NULL",
+        &[],
+    );
     assert!(gone.await?.is_empty(), "its address is free");
     stage
         .server

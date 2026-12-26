@@ -162,7 +162,7 @@ async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
         .execute(&db.pool)
         .await?;
     // Also if there was none: it may have been dropped because the workspace had the same bytes.
-    db.chunks_dropped.notify_one();
+    db.dropped.notify_one();
     Ok(())
 }
 

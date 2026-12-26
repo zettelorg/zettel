@@ -63,7 +63,13 @@ impl Db {
                       FROM page_doc d
                       LEFT JOIN page_projection p
                              ON p.workspace_id = d.workspace_id AND p.page_id = d.page_id
-                     WHERE d.damage IS NULL AND ($1::uuid IS NULL OR d.page_id > $1)) AS page
+                     WHERE d.damage IS NULL
+                       AND EXISTS (SELECT 1 FROM pages g
+                                     JOIN workspaces w ON w.id = g.workspace_id AND w.deleted_at IS NULL
+                                     JOIN access_lists l ON l.workspace_id = g.workspace_id
+                                                        AND l.id = g.access_list_id AND l.deleted_at IS NULL
+                                    WHERE g.workspace_id = d.workspace_id AND g.id = d.page_id)
+                       AND ($1::uuid IS NULL OR d.page_id > $1)) AS page
                   WHERE has_notes OR NOT is_projected
                   ORDER BY page_id LIMIT $2",
             )

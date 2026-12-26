@@ -14,6 +14,7 @@ mod imports;
 mod once;
 mod personal;
 mod principal;
+mod removal;
 mod spelling;
 mod sso;
 mod stored;
