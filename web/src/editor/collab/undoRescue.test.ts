@@ -223,3 +223,33 @@ describe("undoing the deletion of a word whose block has come and gone since", (
     expect(pair.merged()).toBe("one");
   });
 });
+
+it("everybody sees a block in the same order that came back with a word that had come back before", () => {
+  const pair = new Pair([block("x", ""), block("y", "end")]);
+  type(pair.a, 0, 0, "a word");
+  stopCapturing(pair.a);
+  select(pair.a, 0, 2, 6);
+  pair.a.editor.commands.deleteSelection();
+  pair.a.editor.commands.undo();
+  pair.sync();
+  type(pair.b, 0, 3, "X");
+  pair.sync();
+  runAt(pair.a, 0, 0, deleteBlocks);
+  pair.a.editor.commands.undo();
+  expect(pair.merged()).toBe("a wXord | end");
+});
+
+it("undoing the move of text that was put back leaves it where it was", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "three")]);
+  type(pair.b, 0, 3, " more");
+  stopCapturing(pair.b);
+  runAt(pair.a, 1, 0, moveUp);
+  // It is in the middle of being put back when Bob splits it off, and Ana deletes that block.
+  pair.sync();
+  runAt(pair.b, 1, 5, splitBlock);
+  pair.sync();
+  runAt(pair.a, 1, 0, deleteBlocks);
+  pair.sync();
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toContain("ore");
+});
