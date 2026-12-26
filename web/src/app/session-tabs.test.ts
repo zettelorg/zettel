@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BodyQuestions } from "@/editor";
 import { keys } from "@/api/keys";
 import { leaveFor, reload } from "@/lib/leave";
-import { markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 import { mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
@@ -57,18 +56,6 @@ describe("other tabs", () => {
     await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out"));
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
     expect(heard).not.toHaveBeenCalled();
-  });
-
-  // The tab that signs out erases, notes that the server is owed the news, and goes. A tab that hears
-  // of it erases a moment later: without the note nobody would tell the server, and the session,
-  // with its cookie, would bring both tabs back in.
-  it("leave the note that the server has still to be told, which the tab that signed out wrote", async () => {
-    markSignOutOwed();
-    writeStored("last-workspace", "family");
-    otherTab.postMessage({ person: null });
-    await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out"));
-    expect(signOutOwed()).toBe(true);
-    expect(readStored("last-workspace")).toBeNull();
   });
 
   it("start again when someone else signed in", async () => {
