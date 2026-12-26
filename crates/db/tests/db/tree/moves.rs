@@ -4,8 +4,8 @@ use anyhow::Result;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use zettel_api::{
-    AccessChangeConsent, AccessListId, ApiErrorCode, Grantee, MovePage, PageId, PageOrder,
-    ParentRef, Placement,
+    AccessChangeConsent, AccessLevel, AccessListId, ApiErrorCode, Grantee, MovePage, PageId,
+    PageOrder, ParentRef, Placement,
 };
 use zettel_db::WorkspaceSignal;
 use zettel_test_support::fixtures::Tree;
@@ -114,12 +114,12 @@ async fn a_page_moves_within_a_place_that_needs_new_positions() -> Result<()> {
                 .id,
         );
     }
-    // `d` stands where the second page will be, and between `b` and `c` there is no room left.
+    // `d` has the position that `c` will get, and between `b` and `c` there is no room left.
     for (page, position) in [
         (made[0], "Zz".to_owned()),
         (made[1], format!("Zz{}1", "0".repeat(61))),
         (made[2], format!("Zz{}2", "0".repeat(61))),
-        (made[3], "a2".to_owned()),
+        (made[3], "a3".to_owned()),
     ] {
         sqlx::query("UPDATE pages SET position = $2 WHERE id = $1")
             .bind(page.0)
@@ -283,6 +283,37 @@ async fn both_ends_of_a_move_have_to_be_the_callers_to_change() -> Result<()> {
     }
     let before = place(&stage, pages.child).await?;
     assert_eq!(before.1, Some(pages.root.0));
+    stage.close().await
+}
+
+/// To read a place, or to comment there, is not enough, also when nobody's access would change.
+#[tokio::test]
+async fn a_page_goes_nowhere_where_the_caller_may_only_read() -> Result<()> {
+    let stage = Stage::new().await?;
+    let pages = &stage.pages;
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let library = tree.team_space("Library").await?;
+    let comment = AccessLevel::Comment;
+    tree.grant(library.list, Grantee::Everyone, comment).await?;
+    let book = tree.page(library.top(), "Book").await?;
+    for (page, to) in [
+        (pages.restricted, library.top()),
+        (pages.restricted, below(book)),
+        (book, library.top()),
+        (book, pages.private.top()),
+    ] {
+        for consent in [ASK, ACCEPT] {
+            let moved = stage
+                .db
+                .move_page(&stage.member, page, &last_in(to, consent))
+                .await;
+            assert_eq!(
+                refused_as(moved),
+                Some(ApiErrorCode::Forbidden),
+                "{page:?} to {to:?}"
+            );
+        }
+    }
     stage.close().await
 }
 
