@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { select } from "./fuzz/client";
 import { HOLD_MS } from "./session/late";
+import { ben } from "./session/testing/fake-server";
+import { openView } from "./session/testing/view";
 import { openApp, type OpenApp, pageText, saveState, settle, shownEditor } from "./testing/app";
 
 /**
@@ -73,10 +75,11 @@ describe("a document that takes the place of another while somebody types", () =
     await waitFor(() => expect(saveState()).toBe("Saved"));
     expect(app.server.text()).toEqual(["first", "second"]);
     expect(asksBeforeLeaving()).toBe(true);
-    // The caret is at the start of the block it was in, by the block's name.
+    // The caret is in the block it was in, by the block's name. The block reads otherwise now, so
+    // it is at its end: a Backspace takes letters of this line, and not of the one above.
     expect(document.activeElement).toBe(next.view.dom);
     const { $head } = next.state.selection;
-    expect([$head.index(0), $head.parentOffset]).toEqual([1, 0]);
+    expect([$head.index(0), $head.parentOffset]).toEqual([1, "second".length]);
   });
 
   it("leaves the focus nowhere when the block of the caret is not in the next document", async () => {
@@ -137,7 +140,7 @@ describe("a document that takes the place of another while somebody types", () =
     expect(linesOf(next)).toEqual(["first", "second"]);
   });
 
-  it("gives the focus back after that second to somebody who stayed, at the start of their block", async () => {
+  it("gives the focus back after that second to somebody who stayed, where the caret was", async () => {
     const { app, first } = await startedOver();
     await waitFor(() => expect(first.view.dom).toHaveAttribute("contenteditable", "false"), {
       timeout: HOLD_MS + 1000,
@@ -147,8 +150,28 @@ describe("a document that takes the place of another while somebody types", () =
     expect(document.activeElement).toBe(document.body);
     const next = await answered(app, first);
     expect(document.activeElement).toBe(next.view.dom);
+    // Nothing has changed in the block: the caret is where it was in it.
     const { $head } = next.state.selection;
-    expect([$head.index(0), $head.parentOffset]).toEqual([1, 0]);
+    expect([$head.index(0), $head.parentOffset]).toEqual([1, 3]);
+  });
+
+  it("puts the caret where it was though a line was added above meanwhile: the block is found by its id", async () => {
+    const { app, first } = await startedOver();
+    const other = openView(app.server, { who: ben });
+    app.server.answer();
+    await settle(app);
+    const next = await shownEditor();
+    expect(next).not.toBe(first);
+    act(() => {
+      other.editor.commands.insertContentAt(0, {
+        type: "textBlock",
+        attrs: { id: "new", indent: 0, kind: "paragraph" },
+      });
+    });
+    await settle(app);
+    expect(linesOf(next)).toEqual(["", "first", "second"]);
+    const { $head } = next.state.selection;
+    expect([$head.index(0), $head.parentOffset]).toEqual([2, 3]);
   });
 
   it("leaves the focus where it is when the text did not have it", async () => {

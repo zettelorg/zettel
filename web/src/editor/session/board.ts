@@ -105,6 +105,17 @@ const sameOffer = (a: Omit<CopyOffer, "id">, b: Omit<CopyOffer, "id">): boolean 
 let leaving: Leaving | null = null;
 let made = 0;
 
+/**
+ * An offer for a document that was given up, with every line of the one that it takes the place
+ * of. Those words are nowhere else, so an offer may never follow one with fewer of them: whatever
+ * the new one leaves out is kept.
+ */
+function withWordsOf(was: CopyOffer, next: Omit<CopyOffer, "id">): Omit<CopyOffer, "id"> {
+  const lines = was.text.split("\n").filter((line) => line !== "" && !next.text.includes(line));
+  if (lines.length === 0) return next;
+  return { ...next, text: [next.text, ...lines].filter((line) => line !== "").join("\n") };
+}
+
 function show(next: readonly Shown[]): void {
   shown = next;
   offers = next.flatMap((one) => (one.is === "open" ? [one.offer] : []));
@@ -147,11 +158,13 @@ export const board = {
 
   /**
    * Puts unsent text on screen. It stays until the person closes it. An offer for a document that
-   * has had one takes its place: it has all that the first one had, as it is now. The very same
+   * has had one takes its place: it has all that the first one had, as it is now. Of a document that
+   * was given up it never has fewer words than the first one: see `withWordsOf`. The very same
    * offer changes nothing: one that is open stays open, and one that was put away stays put away.
    */
-  offer: (offer: Omit<CopyOffer, "id">): void => {
-    const was = shown.find((one) => keyOf(one.offer) === keyOf(offer));
+  offer: (next: Omit<CopyOffer, "id">): void => {
+    const was = shown.find((one) => keyOf(one.offer) === keyOf(next));
+    const offer = was?.is === "open" && isKept(was.offer) ? withWordsOf(was.offer, next) : next;
     if (was && sameOffer(was.offer, offer)) return;
     made += 1;
     show([...withoutDocument(offer), { is: "open", offer: { ...offer, id: made } }]);
@@ -180,9 +193,10 @@ export const board = {
     show(closed);
   },
 
-  /** Closes every offer of a page, as the person does one by one. */
-  closeOffersOf: (page: PageId): void => {
-    for (const { id } of offers.filter((offer) => offer.page === page)) board.closeOffer(id);
+  /** Closes the offer of one document, as the person does. */
+  closeOfferOf: (page: PageId, document: number): void => {
+    const key = keyOf({ page, document });
+    for (const { id } of offers.filter((offer) => keyOf(offer) === key)) board.closeOffer(id);
   },
 
   /** The reason of the offer for this document that the person has put away, or `null`. */

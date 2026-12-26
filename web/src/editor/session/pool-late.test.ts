@@ -66,3 +66,33 @@ describe("what was typed into a document that was given up a moment ago", () => 
     asked?.decide(false);
   });
 });
+
+describe("the door for a stopped page whose words the person has dealt with", () => {
+  it("puts away the offer of the stop, and leaves an older one of the same page", async () => {
+    const { site, pool } = open();
+    site.options = { autosave: false };
+    const held = pool.hold(W, page(1));
+    await site.quiet();
+    typeInto(held.session, " older");
+    await site.quiet();
+    site.server(page(1)).startOver();
+    await site.quiet();
+    // The server stores what it had taken, and the new document comes.
+    site.server(page(1)).save();
+    await site.quiet();
+    expect(held.session.view.typing).toBe("open");
+    typeInto(held.session, " newer");
+    await site.quiet();
+    site.server(page(1)).closeAll(4400);
+    await site.quiet();
+    expect(board.offers().map(({ why, text }) => [why, text.trim()])).toEqual([
+      ["started_over", "older"],
+      ["invalid", "newer"],
+    ]);
+    pool.putAway(page(1));
+    // The older words are nowhere else, and nobody has said that they were seen.
+    expect(board.offers().map(({ text }) => text.trim())).toEqual(["older"]);
+    expect(pool.work().pages).toBe(1);
+    expect(pool.reopen(W, page(1))).toBe(true);
+  });
+});

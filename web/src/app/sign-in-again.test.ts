@@ -15,6 +15,7 @@ import { pause, whenTestEnds } from "@/test/rest";
 import { mockSockets } from "@/test/socket-mock";
 
 import { claimBrowser } from "./erase";
+import { STAYED_AFTER_MS } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { completeSignIn, sessionQuery, watchPerson } from "./session";
 
@@ -164,6 +165,10 @@ describe("somebody signs in on a page that knows nobody, while another tab has u
     tab.postMessage({ person: eve.user_id });
     await pause(50);
     expect(leaveFor).not.toHaveBeenCalled();
+    // The browser asked whether to leave, and she stayed: the page hears the news again, and goes.
+    await pause(STAYED_AFTER_MS);
+    tab.postMessage({ person: eve.user_id });
+    await waitFor(() => expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/"));
     stop();
   });
 

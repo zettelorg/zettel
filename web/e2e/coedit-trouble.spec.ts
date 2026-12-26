@@ -97,18 +97,18 @@ test("3. the page starts over in the middle of a word: every letter is on the pa
   expect(after).toHaveLength(before.length);
   // What she typed into the document that was given up is on offer: nothing was typed again for her.
   expect(onOffer).not.toBe("");
-  // She is still typing in the text, in the block she was in, and that is saved.
+  // She is still typing in the text, at the end of the line she was in, and that is saved.
   await expect(text(anas)).toBeFocused();
   await anas.keyboard.type("!");
-  expect((await settled(here()))[1]).toContain("!");
+  expect((await settled(here()))[1]).toMatch(/!$/);
   // Away for longer than the text goes on taking typing: the caret is back when the page goes on.
   await anasLine.break(4412);
   await expect(text(anas)).toHaveAttribute("contenteditable", "false");
   await anasLine.mend();
   await expect(text(anas)).toBeFocused();
-  // At the start of that block: what else stands in it by now, nobody knows.
+  // Nothing has changed in that line: the caret is where it was in it.
   await anas.keyboard.type("#");
-  expect((await settled(here()))[1]).toMatch(/^0\|#/);
+  expect((await settled(here()))[1]).toMatch(/!#$/);
   const panel = anas.getByRole("region", { name: "Text that was not saved" });
   if (await panel.isVisible()) {
     await panel.getByRole("button", { name: "Close, and drop this text" }).click();
@@ -306,7 +306,30 @@ test("10. while a new document is on its way, what is typed into the search box 
   expect(his).not.toContain(ana.password);
 });
 
-test("11. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
+test("11. words that were not saved stay on offer when their line is only moved in the second after the page started over", async () => {
+  const { anas, anasLine } = here();
+  const before = await settled(here());
+  await caretAtEndOf(anas, 0);
+  anasLine.hold();
+  await anas.keyboard.type(" moved-unsent");
+  await anasLine.break(4412);
+  const offer = anas.getByRole("region", { name: "Text that was not saved" }).getByRole("textbox");
+  await expect(offer).toHaveValue(" moved-unsent");
+  // The page still takes what she does, for a second. She only moves the line.
+  await anas.keyboard.press("Control+Shift+ArrowDown");
+  await expect.poll(async () => (await shown(anas))[1]).toMatch(/ moved-unsent$/);
+  await anasLine.mend();
+  await expectSaved(anas);
+  expect(await settled(here())).toEqual(before);
+  // The words are on no page, so they are still on offer.
+  await expect(offer).toHaveValue(/ moved-unsent/);
+  await anas
+    .getByRole("region", { name: "Text that was not saved" })
+    .getByRole("button", { name: "Close, and drop this text" })
+    .click();
+});
+
+test("12. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
   const { anas, bobs, anasLine } = here();
   await settled(here());
   const second = await anas.context().newPage();

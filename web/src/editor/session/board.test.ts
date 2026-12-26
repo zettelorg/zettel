@@ -129,6 +129,22 @@ describe("text for copying", () => {
     expect(board.offers()[0]).toBe(first);
   });
 
+  it("never has fewer words than the one it takes the place of, when those are nowhere else", () => {
+    board.offer(offer({ why: "started_over", text: "first words\nmore" }));
+    // As after a line was only moved: nothing new to show for it.
+    board.offer(offer({ why: "started_over", text: "", others: 6 }));
+    expect(board.offers()).toMatchObject([{ text: "first words\nmore", others: 6 }]);
+    // What the new one has is not said twice, and what it lacks is kept.
+    board.offer(offer({ why: "started_over", text: "the first words here\nlate", others: 1 }));
+    expect(board.offers()).toMatchObject([{ text: "the first words here\nlate\nmore", others: 1 }]);
+  });
+
+  it("has fewer words when its document is still there and some of them were stored", () => {
+    board.offer(offer({ why: "refused", text: "one\ntwo" }));
+    board.offer(offer({ why: "refused", text: "two" }));
+    expect(board.offers().map(({ text }) => text)).toEqual(["two"]);
+  });
+
   it("is dropped for good when it was the only copy and the person closes it", () => {
     board.offer(offer({ why: "started_over" }));
     board.closeOffer(board.offers()[0]?.id ?? 0);

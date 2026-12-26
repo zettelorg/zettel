@@ -21,7 +21,7 @@ export interface SessionHooks {
 
 /**
  * Whether `body` takes typing. `held`: it was given up a moment ago and is shown until the next one
- * has its text. What is typed into it is typed again into that one, or put on offer.
+ * has its text. What is typed into it is put on offer.
  */
 export type Typing = "open" | "held" | "closed";
 

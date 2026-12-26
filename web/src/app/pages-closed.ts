@@ -55,5 +55,13 @@ export const isTakingOver = (): boolean => takingOver;
 export async function undoSignIn(): Promise<never> {
   await request("POST /api/auth/logout", {}).catch(() => undefined);
   reload();
+  // The browser may have asked whether to leave, and the person stayed. Then the page is as it was
+  // before anybody signed in, and it hears again who the browser belongs to.
+  setTimeout(() => {
+    takingOver = false;
+  }, STAYED_AFTER_MS);
   return new Promise<never>(() => undefined);
 }
+
+/** A page that is still here so long after it was to be loaded anew has stayed. */
+export const STAYED_AFTER_MS = 1000;

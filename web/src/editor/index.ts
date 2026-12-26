@@ -141,7 +141,8 @@ export function reopenBody(workspace: WorkspaceId, page: PageId): boolean {
 /**
  * The person has dealt with what a stopped page holds unsaved: copied it, or said that they do not
  * need it. Its offer is put away, so that `reopenBody` opens the page anew, and the browser asks
- * no more before the tab goes. It does nothing for a page that has not stopped.
+ * no more about it before the tab goes. An older offer of the same page, of a document that was
+ * given up before it stopped, stays. It does nothing for a page that has not stopped.
  */
 export function putAwayUnsent(page: PageId): void {
   loaded?.pool.putAway(page);

@@ -1,22 +1,29 @@
+import { Editor } from "@tiptap/core";
+import type { Command } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sessionOver } from "@/lib/session-end";
 
+import { pageBodyOptions } from "../collab/body";
+import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
+import { indent, outdent } from "../flat/nesting";
+import { select } from "../fuzz/client";
 import { board } from "./board";
 import { isKept } from "./given-up";
 import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";
-import { openPool, page, typeInto, W } from "./testing/pool";
+import { openPool, page, W } from "./testing/pool";
 
 /**
- * Many ways through what can happen to an open page, taken at random: after every step, each word
- * that was typed is stored, or in a document that still sends, or in an offer that is open, and the
- * browser asks before the tab goes. A seed names a walk, so one that fails can be taken again.
+ * Many ways through what can happen to an open page, taken at random, and through what somebody
+ * can do to its lines: type, move them up, down, in and out, split, join and delete them. After
+ * every step, each word that was typed and not deleted is stored, or in a document that still
+ * sends, or in an offer that is open, and the browser asks before the tab goes. A seed names a walk, so one that fails can be taken again.
  */
 
 const P = page(1);
 const WALKS = 300;
-const STEPS = 14;
+const STEPS = 16;
 
 /** Numbers that look random and are the same for the same seed. */
 function random(seed: number): () => number {
@@ -32,9 +39,47 @@ function random(seed: number): () => number {
 interface World {
   site: FakeSite;
   pool: Pool;
-  /** Every word that was typed. */
+  /** Every word that was typed, and that the person has not deleted. */
   words: string[];
+  /** How many words were typed. */
+  typed: number;
+  /** A number below `below`, at random. */
+  pick: (below: number) => number;
 }
+
+/**
+ * Does something in the text of the page as it is on screen, if that takes typing: with an editor
+ * on its document, as a page view has one.
+ */
+function edit(world: World, act: (editor: Editor) => void): void {
+  const { typing, body } = sessionOf(world).view;
+  if (typing === "closed" || body === null) return;
+  const editor = new Editor({
+    ...pageBodyOptions,
+    element: document.createElement("div"),
+    extensions: body.extensions,
+  });
+  act(editor);
+  editor.destroy();
+}
+
+/** Puts the caret into a line, chosen at random, as far in as `offset` says of its text. */
+function caretIn(world: World, editor: Editor, offset: (text: string) => number): number {
+  const line = world.pick(editor.state.doc.childCount);
+  select({ editor }, line, offset(editor.state.doc.child(line).textContent));
+  return line;
+}
+
+const run = (editor: Editor, command: Command): boolean =>
+  command(editor.state, (tr) => editor.view.dispatch(tr));
+
+/** A change to the lines themselves, with the caret somewhere in one of them. */
+const changes = (command: Command) => (world: World) => {
+  edit(world, (editor) => {
+    caretIn(world, editor, () => 0);
+    run(editor, command);
+  });
+};
 
 const sessionOf = ({ pool }: World) => {
   const session = pool.get(P);
@@ -45,13 +90,43 @@ const sessionOf = ({ pool }: World) => {
 /** What can happen, each by a name that a failing walk is told by. */
 const STEPS_BY_NAME: Record<string, (world: World) => void | Promise<void>> = {
   type: (world) => {
-    const session = sessionOf(world);
-    const { typing, body } = session.view;
-    if (typing === "closed" || body === null) return;
-    // Three of a letter that no other word has: however the editor tells the change, they stay together.
-    const word = String.fromCharCode(65 + world.words.length).repeat(3);
-    world.words.push(word);
-    typeInto(session, word);
+    edit(world, (editor) => {
+      // Three of a letter that no other word has: however the editor tells the change, they stay together.
+      const word = String.fromCharCode(65 + world.typed).repeat(3);
+      world.typed += 1;
+      world.words.push(word);
+      caretIn(world, editor, (text) => text.length);
+      editor.view.dispatch(editor.state.tr.insertText(word));
+    });
+  },
+  "a line is moved up": changes(moveUp),
+  "a line is moved down": changes(moveDown),
+  "a line is moved in": changes(indent),
+  "a line is moved out": changes(outdent),
+  "a line is split in front of a word": (world) => {
+    edit(world, (editor) => {
+      // Never through a word: it is looked for as a whole afterwards.
+      const first = (text: string) => Math.max(text.search(/[A-Z]{3}/), 0);
+      caretIn(world, editor, first);
+      editor.commands.keyboardShortcut("Enter");
+    });
+  },
+  "a line is joined to the one above": (world) => {
+    edit(world, (editor) => {
+      caretIn(world, editor, () => 0);
+      editor.commands.keyboardShortcut("Backspace");
+    });
+  },
+  "a line is deleted": (world) => {
+    edit(world, (editor) => {
+      caretIn(world, editor, () => 0);
+      const before = editor.state.doc.textContent;
+      run(editor, deleteBlocks);
+      // Whoever deletes a line, with the lines under it, does not want their words any more.
+      const after = editor.state.doc.textContent;
+      const isGone = (word: string) => before.includes(word) && !after.includes(word);
+      world.words = world.words.filter((word) => !isGone(word));
+    });
   },
   "the connection breaks": ({ site }) => site.server(P).closeAll(1006),
   "the server restarts": ({ site }) => site.server(P).closeAll(1012),
@@ -121,15 +196,23 @@ function asks(): boolean {
   return leaving.defaultPrevented;
 }
 
-async function walk(seed: number): Promise<string | null> {
+/** The steps that only somebody at the keyboard takes: typing, and changes to the lines. */
+const AT_THE_KEYBOARD = NAMES.filter((name) => name === "type" || name.startsWith("a line "));
+
+/**
+ * One walk. It begins with `first`, and takes its other steps at random from `among`. Says what
+ * went wrong, with the way there, or `null`.
+ */
+async function walk(seed: number, first: readonly string[], among: readonly string[]) {
   const next = random(seed);
   const { site, pool } = openPool();
-  const world: World = { site, pool, words: [] };
+  const pick = (below: number) => Math.floor(next() * below);
+  const world: World = { site, pool, words: [], typed: 0, pick };
   pool.hold(W, P);
   await site.quiet(false);
   const taken: string[] = [];
   for (let step = 0; step < STEPS; step += 1) {
-    const name = NAMES[Math.floor(next() * NAMES.length)] ?? "type";
+    const name = first[step] ?? among[pick(among.length)] ?? "type";
     taken.push(name);
     await STEPS_BY_NAME[name]?.(world);
     await site.quiet(false);
@@ -151,15 +234,39 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+async function walks(
+  count: number,
+  first: readonly string[],
+  among: readonly string[],
+): Promise<string[]> {
+  vi.useFakeTimers();
+  const failed: string[] = [];
+  for (let seed = 1; seed <= count; seed += 1) {
+    const fault = await walk(seed, first, among);
+    if (fault !== null) failed.push(fault);
+    sessionOver.set(false);
+  }
+  return failed;
+}
+
 describe("whatever happens to a page, in whatever order", () => {
   it("no word that was typed is lost without a question", async () => {
-    vi.useFakeTimers();
-    const failed: string[] = [];
-    for (let seed = 1; seed <= WALKS; seed += 1) {
-      const fault = await walk(seed);
-      if (fault !== null) failed.push(fault);
-      sessionOver.set(false);
-    }
-    expect(failed).toEqual([]);
+    expect(await walks(WALKS, [], NAMES)).toEqual([]);
   });
+
+  // The rare moment, taken often: words that the server has not stored, a document that is given
+  // up, and somebody who goes on at the keyboard in the second after it.
+  it.each(["the page starts over", "the client id is taken"])(
+    "nor when %s over unsent words, and somebody types on and changes lines in that second",
+    async (end) => {
+      const first = ["the server stores no more", "type", "type", end];
+      const then = [
+        ...AT_THE_KEYBOARD,
+        ...AT_THE_KEYBOARD,
+        "a second passes",
+        "the server answers",
+      ];
+      expect(await walks(WALKS / 2, first, then)).toEqual([]);
+    },
+  );
 });

@@ -72,8 +72,7 @@ export class Late {
   get unsent(): UnsentText | null {
     const { held } = this;
     if (held === null || held.late.length === 0) return null;
-    const body = bodyOf(held.doc);
-    return unsentIn(body, held.late, movedIn(body, held.late, held.texts));
+    return unsentIn(bodyOf(held.doc), held.late, this.moved(held));
   }
 
   /** A change was made in a document that is not the current one. */
@@ -88,13 +87,21 @@ export class Late {
     const { held } = this;
     if (held === null) return;
     this.close();
-    const { doc, why, before, texts, late } = held;
+    const { doc, why, before, late } = held;
     if (late.length > 0) {
-      const body = bodyOf(doc);
-      const unsent = textToOffer(body, why, [...before, ...late], movedIn(body, late, texts));
+      const unsent = textToOffer(bodyOf(doc), why, [...before, ...late], this.moved(held));
       this.host.offer({ page: this.host.page, document: doc.clientID, why, ...unsent });
     }
     this.host.changed();
+  }
+
+  /**
+   * The blocks that were only moved since, which have nothing new in them. None when the document
+   * had unsent changes before: a block that is written anew by a move holds those words too, and
+   * they are nowhere but in the offer.
+   */
+  private moved({ doc, before, texts, late }: Held) {
+    return before.length > 0 ? undefined : movedIn(bodyOf(doc), late, texts);
   }
 
   /** Forgets everything, without a word. */

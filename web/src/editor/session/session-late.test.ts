@@ -1,8 +1,10 @@
+import type { Editor } from "@tiptap/core";
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
-import { moveUp } from "../flat/moving";
+import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
+import { indent } from "../flat/nesting";
 import { select } from "../fuzz/client";
 import { HOLD_MS } from "./late";
 import { FakeServer } from "./testing/fake-server";
@@ -11,12 +13,16 @@ import { openView } from "./testing/view";
 afterEach(() => vi.useRealTimers());
 
 /** Ana's page has started over, and the server takes its time with the new document. */
-async function givenUp(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
+async function givenUp(options: ConstructorParameters<typeof FakeServer>[0] = {}, unsent = "") {
   vi.useFakeTimers();
   const server = new FakeServer(options);
   const ana = openView(server);
   await server.quiet(false);
   const first = ana.session.document.clientID;
+  if (unsent !== "") {
+    ana.type(0, 5, unsent);
+    await server.quiet(false);
+  }
   server.isAnswering = false;
   server.startOver();
   await server.quiet(false);
@@ -144,6 +150,53 @@ describe("a document that was given up a moment ago", () => {
     expect(offered()?.text).toBe("");
     expect(offered()?.others).toBeGreaterThan(0);
   });
+
+  /** What somebody can do to the lines of a page without typing a letter. */
+  const WITHOUT_TYPING: Record<string, (editor: Editor) => void> = {
+    "moves the line down": (editor) => {
+      select({ editor }, 0, 2);
+      moveDown(editor.state, (tr) => editor.view.dispatch(tr));
+    },
+    "moves the line below it up": (editor) => {
+      select({ editor }, 1, 2);
+      moveUp(editor.state, (tr) => editor.view.dispatch(tr));
+    },
+    "moves the line down and up again": (editor) => {
+      select({ editor }, 0, 2);
+      moveDown(editor.state, (tr) => editor.view.dispatch(tr));
+      moveUp(editor.state, (tr) => editor.view.dispatch(tr));
+    },
+    "indents the line below it": (editor) => {
+      select({ editor }, 1, 2);
+      indent(editor.state, (tr) => editor.view.dispatch(tr));
+    },
+    "splits the line in front of the words": (editor) => {
+      select({ editor }, 0, 5);
+      editor.commands.keyboardShortcut("Enter");
+    },
+    "joins the line below to it": (editor) => {
+      select({ editor }, 1, 0);
+      editor.commands.keyboardShortcut("Backspace");
+    },
+    "deletes the line below it": (editor) => {
+      select({ editor }, 1, 2);
+      deleteBlocks(editor.state, (tr) => editor.view.dispatch(tr));
+    },
+  };
+
+  it.each(Object.entries(WITHOUT_TYPING))(
+    "somebody %s, with words unsent from before: the offer still has them",
+    async (_name, change) => {
+      const { server, ana, offered } = await givenUp({ autosave: false }, " UNSENT");
+      expect(offered()?.text).toBe(" UNSENT");
+      act(() => change(ana.editor));
+      // It did something: else this would say nothing.
+      expect(ana.session.late.unsent).not.toBeNull();
+      await server.quiet(false);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(offered()?.text).toContain(" UNSENT");
+    },
+  );
 
   it("names a file and a picture that were put in late: they are gone with the document", async () => {
     const { ana, answer, offered } = await givenUp();

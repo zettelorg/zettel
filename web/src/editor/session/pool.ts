@@ -134,12 +134,14 @@ export class Pool {
   }
 
   /**
-   * The person has dealt with what a stopped page holds unsaved: its offers are put away, and the
-   * page holds no work any more. Nothing is done for a page that has not stopped.
+   * The person has dealt with what a stopped page holds unsaved: the offer of its document is put
+   * away, and the page holds no work any more. An older offer of the same page, of a document that
+   * was given up before, is another matter and stays. Nothing is done for a page that has not stopped.
    */
   putAway(page: PageId): void {
-    if (this.entries.get(page)?.session.view.phase.is !== "stopped") return;
-    board.closeOffersOf(page);
+    const session = this.entries.get(page)?.session;
+    if (session?.view.phase.is !== "stopped") return;
+    board.closeOfferOf(page, session.document.clientID);
   }
 
   /** Somebody points at a link to the page. One such page at a time, and not for long. */
