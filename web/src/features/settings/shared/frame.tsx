@@ -1,5 +1,5 @@
 import { Link, useLocation, type LinkProps } from "@tanstack/react-router";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 
 import { PageHeading } from "@/lib/page-heading";
 
@@ -81,36 +81,49 @@ export interface SettingsPageProps {
 
 /**
  * Gives focus a place to go when what had it is taken off the page: a row that was removed, the
- * button of a menu in it. Without this the next Tab would start at the top of the document.
- * Spread `watch` on an element around the page; it also hears the dialogs the page opens, because
- * React passes their events up to whoever rendered them.
+ * button of a menu in it, a dialog whose opener is gone. Without this the next Tab would start at
+ * the top of the document. Spread `watch` on the element `page` points to. It also hears the
+ * dialogs the page opens, because React passes their events up to whoever rendered them.
  */
-function useFocusKept(fallback: () => HTMLElement | null | undefined) {
-  // Whether focus was last seen in the page. Leaving it for somewhere else says so; vanishing
-  // does not, and that is the case to catch.
-  const inside = useRef(false);
+function useFocusKept(
+  page: RefObject<HTMLElement | null>,
+  fallback: () => HTMLElement | null | undefined,
+) {
+  // What had focus last, in the page or in one of its dialogs.
+  const last = useRef<Element | null>(null);
+  const check = useRef<() => void>(() => undefined);
   useEffect(() => {
-    if (!inside.current) return;
-    // After the browser and the dialog have settled where focus goes.
-    const frame = requestAnimationFrame(() => {
-      if (inside.current && document.activeElement === document.body) fallback()?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
+    check.current = () => {
+      // After the browser and the dialog have settled where focus goes.
+      requestAnimationFrame(() => {
+        const lost = document.activeElement === document.body;
+        // Gone, not left: somebody who clicks on nothing keeps their place.
+        if (lost && last.current !== null && !last.current.isConnected) {
+          last.current = null;
+          fallback()?.focus();
+        }
+      });
+    };
   });
+  useEffect(() => {
+    if (page.current === null) return;
+    // A row can go without the page drawing itself again: only the list below it does.
+    const observer = new MutationObserver(() => check.current());
+    observer.observe(page.current, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [page]);
   return {
-    onFocus: () => {
-      inside.current = true;
+    onFocus: ({ target }: { target: Element }) => {
+      last.current = target;
     },
-    onBlur: ({ relatedTarget }: { relatedTarget: EventTarget | null }) => {
-      if (relatedTarget !== null) inside.current = false;
-    },
+    onBlur: () => check.current(),
   };
 }
 
 /** A settings page: its heading, a sentence about it, its main action, and its content. */
 export function SettingsPage({ title, description, action, children }: SettingsPageProps) {
   const page = useRef<HTMLDivElement>(null);
-  const watch = useFocusKept(() => page.current?.querySelector("h1"));
+  const watch = useFocusKept(page, () => page.current?.querySelector("h1"));
   return (
     <div ref={page} {...watch}>
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
