@@ -304,12 +304,13 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 export async function signOut(): Promise<void> {
   // First of all: a page may hold changes that the server has not stored, and they would be gone.
   if (!(await pagesClosed())) return;
+  // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
+  const isMine = comparePerson(idOf(currentPerson()), diskOwner()) !== "replaced";
+  // Before the other tabs hear of it: they go to the login page in their own time, maybe first.
+  if (isMine) markSignOutOwed();
   announcePerson(null);
   try {
-    // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
-    if (!(await eraseMine())) return;
-    markSignOutOwed();
-    startSettlingSignOut();
+    if (await eraseMine()) startSettlingSignOut();
   } finally {
     markSignedOut();
     leaveFor(signedOut);

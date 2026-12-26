@@ -36,6 +36,8 @@ impl OwnPostgres {
     /// Fails without Docker, or if the port is taken.
     pub async fn start(port: u16) -> anyhow::Result<Self> {
         let container = Postgres::default()
+            // The module starts it with `fsync=off` unless it is asked not to.
+            .with_fsync_enabled()
             .with_tag(POSTGRES_TAG)
             .with_mapped_port(port, 5432.tcp())
             .with_label(LABEL_KEY, "own-postgres")
@@ -50,6 +52,7 @@ impl OwnPostgres {
             .username("postgres")
             .password("postgres")
             .database("postgres");
+        cares_about_its_files(&admin).await?;
         build_template(&admin).await?;
         Ok(Self { container, admin })
     }
@@ -90,6 +93,20 @@ impl OwnPostgres {
             }
         }
     }
+}
+
+/// Fails if it may lose what it has said is stored.
+async fn cares_about_its_files(admin: &PgConnectOptions) -> anyhow::Result<()> {
+    let mut conn = PgConnection::connect_with(admin).await?;
+    let settings: Vec<String> = sqlx::query_scalar(
+        "SELECT name || '=' || setting FROM pg_settings
+          WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes') AND setting <> 'on'",
+    )
+    .fetch_all(&mut conn)
+    .await?;
+    conn.close().await?;
+    anyhow::ensure!(settings.is_empty(), "Postgres runs with {settings:?}");
+    Ok(())
 }
 
 /// Runs `docker` with these arguments.
