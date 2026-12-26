@@ -6,8 +6,10 @@
 //!
 //! - Each named range is decided for itself, in each note: either all of its letters have arrived or
 //!   none has.
-//! - They have to be there in the order in which they read, under later clocks than the ones they had.
-//!   Something else may be in between, since the author may have typed in the middle of the text.
+//! - They have to be there next to each other, in the order in which they read, under later clocks than
+//!   the ones they had. Only letters that arrived for another named range may be in between: what the
+//!   author typed in the middle of a text that had died was lost as well, so it is named too. Anything
+//!   else in between would let "banana" answer for an "a" that never came.
 //! - Letters that the update deletes again count, and so do those for a block that has gone: the first
 //!   were its author's decision, and of the others there is a note of their own.
 //! - Each added letter counts once.
@@ -107,33 +109,39 @@ impl Added {
         at + before
     }
 
-    /// The letters next to each other.
-    fn together(&mut self, wanted: &[char], from: usize) -> Option<Vec<usize>> {
-        for start in from..=self.letters.len().checked_sub(wanted.len())? {
-            let here = self.letters.get(start..)?.iter().zip(wanted);
-            let same = here.take_while(|(letter, wanted)| **letter == Some(**wanted));
-            let same = same.count();
-            self.steps = self.steps.checked_sub(same + 1)?;
-            if same == wanted.len() {
-                return Some((start..start + same).collect());
+    /// Where these letters are, next to each other but for those that have been counted already.
+    fn find(&mut self, wanted: &[char], from: usize) -> Option<Vec<usize>> {
+        let first = wanted.first()?;
+        for start in from..self.letters.len() {
+            self.steps = self.steps.checked_sub(1)?;
+            if self.letters.get(start) == Some(&Some(*first)) {
+                let found = self.follow(wanted, start)?;
+                if found.len() == wanted.len() {
+                    return Some(found);
+                }
             }
         }
         None
     }
 
-    /// The letters in their order, with others in between.
-    fn apart(&mut self, wanted: &[char], from: usize) -> Option<Vec<usize>> {
+    /// As many of them as there are from here on. `None` when that has taken too long.
+    fn follow(&mut self, wanted: &[char], start: usize) -> Option<Vec<usize>> {
         let mut found = Vec::new();
-        for (at, letter) in self.letters.iter().enumerate().skip(from) {
-            if found.len() == wanted.len() {
+        let mut wanted = wanted.iter().peekable();
+        for (at, letter) in self.letters.iter().enumerate().skip(start) {
+            self.steps = self.steps.checked_sub(1)?;
+            let Some(letter) = letter else {
+                continue;
+            };
+            if wanted.next_if_eq(&letter).is_none() {
                 break;
             }
-            self.steps = self.steps.checked_sub(1)?;
-            if letter.is_some() && *letter == wanted.get(found.len()).copied() {
-                found.push(at);
+            found.push(at);
+            if wanted.peek().is_none() {
+                break;
             }
         }
-        (found.len() == wanted.len()).then_some(found)
+        Some(found)
     }
 
     fn use_up(&mut self, found: &[usize]) {
@@ -155,22 +163,26 @@ pub(crate) fn arrived<'a>(
     let mut named = rescue.clocks().to_vec();
     named.sort_unstable_by_key(|range| range.start);
     let mut open: Vec<_> = texts.flat_map(|text| pieces(text, &named)).collect();
-    // A long text first, and what is still together before what is not: or a single letter could be
-    // found in the middle of a word that is wanted as well.
+    // Long texts first: or a single letter could be found in the middle of a word that is wanted too.
     open.sort_by_key(|piece| std::cmp::Reverse(piece.letters.len()));
     let mut added = Added::new(added);
     let mut clocks = Vec::new();
-    for look in [Added::together, Added::apart] {
+    loop {
+        let before = open.len();
         open.retain_mut(|piece| {
             let last = piece.clocks.iter().map(|range| range.end - 1).max();
             let from = added.after(last.unwrap_or(0));
-            let found = look(&mut added, &piece.letters, from);
+            let found = added.find(&piece.letters, from);
             if let Some(found) = &found {
                 added.use_up(found);
                 clocks.append(&mut piece.clocks);
             }
             found.is_none()
         });
+        // Each one that is found can bring the parts of another together.
+        if open.is_empty() || open.len() == before {
+            break;
+        }
     }
     clocks
 }

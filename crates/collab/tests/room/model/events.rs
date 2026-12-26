@@ -124,7 +124,10 @@ impl World {
             },
         };
         let is_waiting = self.room.as_ref().is_none_or(Room::is_waiting);
-        if !is_waiting && !self.browsers[who].down.iter().any(is_no) {
+        let browser = &self.browsers[who];
+        // Nothing is taken after a refusal, whether the browser has heard of that yet or not.
+        let is_refused = browser.is_refused || browser.down.iter().any(is_no);
+        if !is_waiting && !is_refused {
             self.in_room.extend(words);
         }
         Ok(())

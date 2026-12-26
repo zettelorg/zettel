@@ -251,14 +251,24 @@ fn a_text_and_its_copy_that_both_come_too_late_come_back_once() {
     assert_eq!(in_the_end(&mut rig), [" LATE", "first UNSEEN"]);
 }
 
+/// She does not know that the block has moved, and types in the middle of what she had typed.
 #[test]
 fn text_that_its_author_has_typed_in_the_middle_of_is_a_rescue() {
-    let (mut rig, ana, _) = with_note();
+    let mut rig = Rig::new();
+    let (mut ana, bob) = apart(&mut rig);
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    rig.save();
     let clocks = unseen(&rig);
-    rig.rescue(&ana, clocks);
-    let update = ana.editor.type_in(1, true, " UNbigSEEN");
-    rig.send(&ana, update);
-    assert_eq!(in_the_end(&mut rig), ["second", "first UNbigSEEN"]);
+    let start = ana.editor.clocks()[&1];
+    let typed = ana.editor.type_at(0, 8, " big");
+    rig.read(&mut ana);
+    let back = ana.editor.type_in(1, true, " UN bigSEEN");
+    // Joined or not, what she names is all of it.
+    let named = [clocks, one(start..start + 4)].concat();
+    rig.rescue(&ana, named);
+    send_merged(&mut rig, &ana, vec![typed, back]);
+    assert_eq!(in_the_end(&mut rig), ["second", "first UN bigSEEN"]);
 }
 
 #[test]

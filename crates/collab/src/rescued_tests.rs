@@ -47,13 +47,26 @@ fn each_named_range_is_decided_for_itself() {
     assert_eq!(left(&text, &[(10, 6)], &[(50, "hello world")]), ["world"]);
 }
 
+/// The author had typed in the middle of the text, which was lost with it.
 #[test]
-fn something_may_have_been_typed_in_between() {
-    let text = [unseen(&[(10, "hello world")])];
-    assert_eq!(left(&text, &[(10, 11)], &[(50, "hello big world")]), [""]);
-    // But the order has to be the same.
+fn only_what_is_named_as_well_may_be_in_between() {
+    let text = [unseen(&[(10, "hello world")]), unseen(&[(30, "big ")])];
+    let page = [(50, "hello big world")];
+    assert_eq!(left(&text, &[(10, 11), (30, 4)], &page), ["", ""]);
+    assert_eq!(left(&text, &[(10, 6), (16, 5), (30, 4)], &page), ["", ""]);
+    assert_eq!(left(&text, &[(10, 6), (16, 5)], &page), ["", "big "]);
+    assert_eq!(left(&text, &[(10, 11)], &page), ["hello world", "big "]);
+    // The order has to be the same.
     let page = [(50, "world"), (60, "hello ")];
-    assert_eq!(left(&text, &[(10, 11)], &page), ["hello world"]);
+    assert_eq!(left(&text, &[(10, 11)], &page), ["hello world", "big "]);
+}
+
+/// A browser named two words and sent one, and its author typed another that has the same letters.
+#[test]
+fn letters_from_all_over_the_place_are_no_text() {
+    let text = [unseen(&[(6, "w2;"), (2, "w1;")])];
+    let page = [(50, "w2;"), (60, "w10;")];
+    assert_eq!(left(&text, &[(6, 3), (2, 3)], &page), ["w1;"]);
 }
 
 #[test]
@@ -117,13 +130,12 @@ fn a_crafted_claim_costs_little() {
     // Every place on the page looks right for a long time.
     let wanted: Vec<_> = format!("{}b", "a".repeat(2_000)).chars().collect();
     let mut page = Added::new(&added(&[(1, &"a".repeat(100_000))]));
-    assert_eq!(page.together(&wanted, 0), None);
+    assert_eq!(page.find(&wanted, 0), None);
     let left = page.steps;
-    assert!(left < wanted.len(), "{left}");
+    assert!(left <= wanted.len(), "{left}");
     // From now on nothing is looked for any more.
     for _ in 0..1_000 {
-        assert_eq!(page.together(&wanted, 0), None);
-        assert_eq!(page.apart(&wanted, 0), None);
+        assert_eq!(page.find(&wanted, 0), None);
     }
     assert!(page.steps <= left);
 }
