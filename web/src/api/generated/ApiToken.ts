@@ -5,8 +5,16 @@ import type { TokenName } from "./TokenName";
 import type { TokenReach } from "./TokenReach";
 import type { TokenScope } from "./TokenScope";
 
-export type ApiToken = { id: ApiTokenId, name: TokenName, scope: TokenScope, reach: TokenReach, 
-/**
- * The end of the secret, to tell tokens apart.
- */
-last_four: string, created_at: Timestamp, last_used_at: Timestamp | null, expires_at: Timestamp, };
+export type ApiToken = {
+  id: ApiTokenId;
+  name: TokenName;
+  scope: TokenScope;
+  reach: TokenReach;
+  /**
+   * The end of the secret, to tell tokens apart.
+   */
+  last_four: string;
+  created_at: Timestamp;
+  last_used_at: Timestamp | null;
+  expires_at: Timestamp;
+};

@@ -6,4 +6,4 @@ import type { UserId } from "./UserId";
 /**
  * An account that nobody has connected to the provider.
  */
-export type UnlinkedAccount = { user_id: UserId, display_name: DisplayName, email: EmailAddress, };
+export type UnlinkedAccount = { user_id: UserId; display_name: DisplayName; email: EmailAddress };

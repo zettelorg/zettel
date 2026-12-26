@@ -6,16 +6,15 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
-import { parseText } from "@/api/boundary";
-import { invitePreviewQuery } from "@/api/invite-preview";
-import { signInMethodsQuery } from "@/api/sign-in-methods";
 import type { SessionState } from "@/api/types";
-import { heldLinkFragment, linkPaths, takeLinkFragment } from "@/lib/link-fragment";
+import { takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
 import { signedOutHere } from "@/lib/signed-out";
 
-import { diskOwner } from "./erase";
+import { askEarly } from "./ask-early";
 import { landing } from "./landing";
+import { loginSearch, ssoSearch } from "./login-search";
+import { askForPage } from "./page-ahead";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { sessionQuery } from "./session";
@@ -33,78 +32,7 @@ const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
-
-const entrance = ["/login", ...linkPaths];
-const withoutSignIn = ["/setup", "/reset"];
-
-/** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
-const unseen = () => undefined;
-
-/**
- * What the first screen needs is asked for next to the question of who is signed in, so that
- * nobody waits for one thing after another. Nothing here is waited for, and what fails is
- * reported by whoever needs it.
- *
- * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
- *   is about to be sent there; else the shell, and with it the tree of pages for an address in a
- *   workspace. The sign-in page loads neither.
- * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
- *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
- *   choosing a new password offer no sign-in.
- * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
- *   the browser belongs to, which is who the session will most likely name.
- */
-function askEarly(pathname: string): void {
-  const owner = diskOwner();
-  const code = owner === null || entrance.includes(pathname) ? auth : shell;
-  void code().catch(unseen);
-  if (code === shell && pathname.startsWith("/w/")) void tree().catch(unseen);
-  if (owner === null && !withoutSignIn.includes(pathname)) {
-    void queryClient.query(signInMethodsQuery).catch(unseen);
-  }
-  if (pathname !== "/invite") return;
-  const link = heldLinkFragment("/invite");
-  const token = parseText("InviteToken", link?.text);
-  if (link !== null && token !== null) {
-    void queryClient.query(invitePreviewQuery(token, link.serial, owner)).catch(unseen);
-  }
-}
-
-/**
- * Why the last attempt at a provider failed, as the server wrote it into the address. The word is
- * from outside: whoever shows it checks it, and never prints it. Present without a word it is
- * still a failure, and kept as one that nothing knows.
- */
-function ssoSearch(search: Record<string, unknown>): { sso?: string } {
-  if (!("sso" in search)) return {};
-  return { sso: typeof search["sso"] === "string" ? search["sso"] : "unknown" };
-}
-
-/**
- * All that the login page reads from its address; anything else is dropped. `next` is where to go
- * afterwards. With `signed_out` the page waits for the person and sends nobody to a provider by
- * itself, and neither with `password`, the address to remember for a day without the provider, nor
- * with `sso`, after a failure. `with` names a provider to start at once.
- */
-interface LoginSearch {
-  next?: string;
-  signed_out?: true;
-  password?: true;
-  with?: string;
-  sso?: string;
-}
-
-function loginSearch(search: Record<string, unknown>): LoginSearch {
-  const next = safeNext(search["next"]);
-  const provider = search["with"];
-  return {
-    ...(next !== null && { next: next.href }),
-    ...("signed_out" in search && { signed_out: true }),
-    ...("password" in search && { password: true }),
-    ...(typeof provider === "string" && { with: provider }),
-    ...ssoSearch(search),
-  };
-}
+const finding = () => import("./finding");
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -128,7 +56,7 @@ const root = createRootRoute({
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
     // even when the server does not answer.
     takeLinkFragment(location);
-    askEarly(location.pathname);
+    askEarly(location.pathname, { auth, shell, tree, page });
     // From the cache, or from the server once it was invalidated.
     return { session: await queryClient.query(sessionQuery) };
   },
@@ -230,26 +158,41 @@ const pages = createRoute({
   component: lazyRouteComponent(tree, "PagesLayout"),
 });
 
-const home = createRoute({
+/**
+ * Below the pages, which it reads: the quick switcher, over every screen of the workspace. It
+ * has no path of its own.
+ */
+const found = createRoute({
   getParentRoute: () => pages,
+  id: "finding",
+  component: lazyRouteComponent(finding, "WithSwitcher"),
+});
+
+const home = createRoute({
+  getParentRoute: () => found,
   path: "/",
   component: lazyRouteComponent(shell, "WorkspaceHome"),
 });
 
 const pageScreen = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/p/$pageRef",
+  // The page's own answer is asked for here, next to the code of its screen, and waited for by
+  // neither. Pointing at a link to a page runs this too, so the answer is there before the click.
+  loader: ({ context, params }) => {
+    askForPage(queryClient, context.me, params.slug, params.pageRef);
+  },
   component: lazyRouteComponent(page, "PageScreen"),
 });
 
 const trashed = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/trash",
   component: lazyRouteComponent(trash, "TrashPage"),
 });
 
 const settingsLayout = createRoute({
-  getParentRoute: () => pages,
+  getParentRoute: () => found,
   path: "/settings",
   component: lazyRouteComponent(settings, "SettingsLayout"),
 });
@@ -382,7 +325,9 @@ export const routeTree = root.addChildren([
     noWorkspace,
     framed.addChildren([
       workspace.addChildren([
-        pages.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+        pages.addChildren([
+          found.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+        ]),
       ]),
       profile,
       security,

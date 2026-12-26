@@ -12,4 +12,11 @@ import type { SpaceName } from "./SpaceName";
  * which says in turn where it comes from. In a space there is only `here`, `group` and `everyone`,
  * because nothing is above it.
  */
-export type AccessSource = { "from": "here" } | { "from": "page", page_id: PageId, title: PageTitle, } | { "from": "hidden_page" } | { "from": "space", space_id: SpaceId, name: SpaceName, } | { "from": "hidden_space" } | { "from": "group", group_id: GroupId, name: GroupName, } | { "from": "everyone" };
+export type AccessSource =
+  | { from: "here" }
+  | { from: "page"; page_id: PageId; title: PageTitle }
+  | { from: "hidden_page" }
+  | { from: "space"; space_id: SpaceId; name: SpaceName }
+  | { from: "hidden_space" }
+  | { from: "group"; group_id: GroupId; name: GroupName }
+  | { from: "everyone" };

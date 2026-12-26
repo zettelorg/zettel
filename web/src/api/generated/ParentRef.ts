@@ -5,4 +5,4 @@ import type { SpaceId } from "./SpaceId";
 /**
  * What a page is put in: the top of a space, or another page.
  */
-export type ParentRef = { "in": "space", space_id: SpaceId, } | { "in": "page", page_id: PageId, };
+export type ParentRef = { in: "space"; space_id: SpaceId } | { in: "page"; page_id: PageId };

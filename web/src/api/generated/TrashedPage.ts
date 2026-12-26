@@ -11,8 +11,15 @@ import type { Timestamp } from "./Timestamp";
  * A line of the trash. Pages that went there together with one above them are not listed, unless
  * the reader cannot see that one.
  */
-export type TrashedPage = { id: PageId, title: PageTitle, icon: Icon | null, at: Timestamp, 
-/**
- * `null` once that account is deleted.
- */
-by: Person | null, level: AccessLevel, restore: RestorePlace, };
+export type TrashedPage = {
+  id: PageId;
+  title: PageTitle;
+  icon: Icon | null;
+  at: Timestamp;
+  /**
+   * `null` once that account is deleted.
+   */
+  by: Person | null;
+  level: AccessLevel;
+  restore: RestorePlace;
+};

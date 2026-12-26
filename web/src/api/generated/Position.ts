@@ -4,4 +4,4 @@
  * Where something stands among its siblings: compare as text, byte by byte. The server makes
  * every position.
  */
-export type Position = { "__brand": "Position" } & string;
+export type Position = { __brand: "Position" } & string;

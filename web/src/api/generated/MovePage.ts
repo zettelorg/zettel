@@ -3,4 +3,4 @@ import type { AccessChangeConsent } from "./AccessChangeConsent";
 import type { PageOrder } from "./PageOrder";
 import type { ParentRef } from "./ParentRef";
 
-export type MovePage = { parent: ParentRef, order: PageOrder, access_change: AccessChangeConsent, };
+export type MovePage = { parent: ParentRef; order: PageOrder; access_change: AccessChangeConsent };

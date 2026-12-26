@@ -8,8 +8,13 @@ import type { WorkspaceSummary } from "./WorkspaceSummary";
 /**
  * The signed-in account.
  */
-export type Me = { user_id: UserId, email: EmailAddress, display_name: DisplayName, instance_role: InstanceRole, 
-/**
- * Every workspace the account is a member of, by name.
- */
-workspaces: Array<WorkspaceSummary>, };
+export type Me = {
+  user_id: UserId;
+  email: EmailAddress;
+  display_name: DisplayName;
+  instance_role: InstanceRole;
+  /**
+   * Every workspace the account is a member of, by name.
+   */
+  workspaces: Array<WorkspaceSummary>;
+};

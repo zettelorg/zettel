@@ -5,4 +5,4 @@ import type { NewInvitee } from "./NewInvitee";
  * The account that joins. What belongs to a kind is under `with`, and not next to `kind`, so that an
  * error can say which field it is about: `account.with.email`.
  */
-export type InviteeAccount = { "kind": "current" } | { "kind": "new", "with": NewInvitee };
+export type InviteeAccount = { kind: "current" } | { kind: "new"; with: NewInvitee };

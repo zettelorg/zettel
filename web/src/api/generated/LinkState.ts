@@ -5,8 +5,14 @@ import type { Timestamp } from "./Timestamp";
 /**
  * Whether an account is connected to a provider.
  */
-export type LinkState = { "state": "not_linked" } | { "state": "linked", 
-/**
- * What the provider said last, for people to recognize the connection by.
- */
-email: string | null, last_used_at: Timestamp | null, disconnect: Disconnect, };
+export type LinkState =
+  | { state: "not_linked" }
+  | {
+      state: "linked";
+      /**
+       * What the provider said last, for people to recognize the connection by.
+       */
+      email: string | null;
+      last_used_at: Timestamp | null;
+      disconnect: Disconnect;
+    };

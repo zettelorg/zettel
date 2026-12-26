@@ -3,4 +3,4 @@
 /**
  * Proves that its holder was invited to a workspace.
  */
-export type InviteToken = { "__brand": "InviteToken" } & string;
+export type InviteToken = { __brand: "InviteToken" } & string;

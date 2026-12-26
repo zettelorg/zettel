@@ -3,4 +3,4 @@
 /**
  * An invite (not its secret).
  */
-export type InviteId = { "__brand": "InviteId" } & string;
+export type InviteId = { __brand: "InviteId" } & string;

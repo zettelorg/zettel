@@ -5,22 +5,27 @@ import type { AuditVia } from "./AuditVia";
 import type { Person } from "./Person";
 import type { Timestamp } from "./Timestamp";
 
-export type AuditEntry = { id: AuditEntryId, at: Timestamp, 
-/**
- * `null` for the command line, or once the account is deleted.
- */
-actor: Person | null, via: AuditVia, action: AuditAction, 
-/**
- * The id of what was changed: an account, a group, a space and so on, which is why it has no
- * id type of its own.
- */
-subject: string | null, 
-/**
- * What `subject` is called now, if it is an account, also one that has left the workspace, or a
- * group. `null` for everything else, and once it is deleted.
- */
-subject_name: string | null, 
-/**
- * Never holds a page title.
- */
-detail: string | null, };
+export type AuditEntry = {
+  id: AuditEntryId;
+  at: Timestamp;
+  /**
+   * `null` for the command line, or once the account is deleted.
+   */
+  actor: Person | null;
+  via: AuditVia;
+  action: AuditAction;
+  /**
+   * The id of what was changed: an account, a group, a space and so on, which is why it has no
+   * id type of its own.
+   */
+  subject: string | null;
+  /**
+   * What `subject` is called now, if it is an account, also one that has left the workspace, or a
+   * group. `null` for everything else, and once it is deleted.
+   */
+  subject_name: string | null;
+  /**
+   * Never holds a page title.
+   */
+  detail: string | null;
+};

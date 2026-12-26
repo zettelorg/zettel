@@ -8,4 +8,10 @@ import type { WorkspaceName } from "./WorkspaceName";
 /**
  * Makes the first account, an admin, and its first workspace.
  */
-export type ClaimInstance = { token: SetupToken, email: EmailAddress, display_name: DisplayName, password: NewPassword, workspace_name: WorkspaceName, };
+export type ClaimInstance = {
+  token: SetupToken;
+  email: EmailAddress;
+  display_name: DisplayName;
+  password: NewPassword;
+  workspace_name: WorkspaceName;
+};

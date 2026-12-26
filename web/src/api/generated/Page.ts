@@ -7,8 +7,12 @@ import type { Timestamp } from "./Timestamp";
 /**
  * A page without its content.
  */
-export type Page = { node: PageNode, state: PageState, 
-/**
- * `null` once that account is deleted.
- */
-created_by: Person | null, created_at: Timestamp, };
+export type Page = {
+  node: PageNode;
+  state: PageState;
+  /**
+   * `null` once that account is deleted.
+   */
+  created_by: Person | null;
+  created_at: Timestamp;
+};

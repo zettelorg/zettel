@@ -2,4 +2,4 @@
 import type { CopyableLink } from "./CopyableLink";
 import type { Invite } from "./Invite";
 
-export type CreatedInvite = { invite: Invite, link: CopyableLink, };
+export type CreatedInvite = { invite: Invite; link: CopyableLink };

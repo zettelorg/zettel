@@ -5,4 +5,7 @@ import type { PageTitle } from "./PageTitle";
 /**
  * One change to a page.
  */
-export type PageEdit = { "edit": "set_title", title: PageTitle, } | { "edit": "set_icon", icon: Icon, } | { "edit": "clear_icon" };
+export type PageEdit =
+  | { edit: "set_title"; title: PageTitle }
+  | { edit: "set_icon"; icon: Icon }
+  | { edit: "clear_icon" };

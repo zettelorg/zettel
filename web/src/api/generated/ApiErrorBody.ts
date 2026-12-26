@@ -7,9 +7,12 @@ import type { ApiErrorCode } from "./ApiErrorCode";
  * Clients branch on `code`; `message` is for humans and logs and may change
  * without notice.
  */
-export type ApiErrorBody = { code: ApiErrorCode, message: string, 
-/**
- * The part of the request the error is about, when it is about one: the name of a field, or a
- * path such as `account.email`.
- */
-field: string | null, };
+export type ApiErrorBody = {
+  code: ApiErrorCode;
+  message: string;
+  /**
+   * The part of the request the error is about, when it is about one: the name of a field, or a
+   * path such as `account.email`.
+   */
+  field: string | null;
+};

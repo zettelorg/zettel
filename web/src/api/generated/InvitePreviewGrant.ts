@@ -4,4 +4,4 @@ import type { InviteRole } from "./InviteRole";
 /**
  * What an invite gives, as far as its link tells before it is accepted.
  */
-export type InvitePreviewGrant = { "kind": "workspace", role: InviteRole, } | { "kind": "page" };
+export type InvitePreviewGrant = { kind: "workspace"; role: InviteRole } | { kind: "page" };

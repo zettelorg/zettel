@@ -3,4 +3,4 @@ import type { InviteLabel } from "./InviteLabel";
 import type { InviteLifetime } from "./InviteLifetime";
 import type { InviteRole } from "./InviteRole";
 
-export type NewInvite = { role: InviteRole, label: InviteLabel, lifetime: InviteLifetime, };
+export type NewInvite = { role: InviteRole; label: InviteLabel; lifetime: InviteLifetime };

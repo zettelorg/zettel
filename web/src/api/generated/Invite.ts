@@ -8,4 +8,11 @@ import type { Timestamp } from "./Timestamp";
 /**
  * An invite as the workspace's admins see it. The link itself is shown only when it is made.
  */
-export type Invite = { id: InviteId, grant: InviteGrant, label: InviteLabel, created_at: Timestamp, expires_at: Timestamp, status: InviteStatus, };
+export type Invite = {
+  id: InviteId;
+  grant: InviteGrant;
+  label: InviteLabel;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  status: InviteStatus;
+};

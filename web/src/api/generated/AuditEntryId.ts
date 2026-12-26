@@ -3,4 +3,4 @@
 /**
  * One line of an audit log.
  */
-export type AuditEntryId = { "__brand": "AuditEntryId" } & string;
+export type AuditEntryId = { __brand: "AuditEntryId" } & string;

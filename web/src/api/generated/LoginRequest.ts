@@ -3,4 +3,4 @@ import type { EmailAddress } from "./EmailAddress";
 import type { PasswordInput } from "./PasswordInput";
 import type { SessionKind } from "./SessionKind";
 
-export type LoginRequest = { email: EmailAddress, password: PasswordInput, kind: SessionKind, };
+export type LoginRequest = { email: EmailAddress; password: PasswordInput; kind: SessionKind };

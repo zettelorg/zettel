@@ -4,4 +4,4 @@ import type { Timestamp } from "./Timestamp";
 /**
  * Whether an account can sign in.
  */
-export type AccountStatus = { "status": "enabled" } | { "status": "disabled", at: Timestamp, };
+export type AccountStatus = { status: "enabled" } | { status: "disabled"; at: Timestamp };

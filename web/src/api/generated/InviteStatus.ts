@@ -2,8 +2,14 @@
 import type { Person } from "./Person";
 import type { Timestamp } from "./Timestamp";
 
-export type InviteStatus = { "status": "pending" } | { "status": "expired" } | { "status": "accepted", at: Timestamp, 
-/**
- * `null` once that account is deleted.
- */
-by: Person | null, };
+export type InviteStatus =
+  | { status: "pending" }
+  | { status: "expired" }
+  | {
+      status: "accepted";
+      at: Timestamp;
+      /**
+       * `null` once that account is deleted.
+       */
+      by: Person | null;
+    };

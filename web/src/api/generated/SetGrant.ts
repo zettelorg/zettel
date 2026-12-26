@@ -5,4 +5,4 @@ import type { Grantee } from "./Grantee";
 /**
  * One change to who can open a page or a space.
  */
-export type SetGrant = { grantee: Grantee, change: GrantChange, };
+export type SetGrant = { grantee: Grantee; change: GrantChange };
