@@ -100,6 +100,10 @@ describe("deleting the workspace", () => {
     await user.click(await screen.findByRole("button", { name: "Delete workspace…" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Family for everyone?" });
     expect(dialog).toHaveTextContent("This cannot be undone");
+    // The rows go in the background, and a backup keeps them.
+    expect(dialog).toHaveTextContent(
+      "Nobody can open it from then on. Its text and files are erased from the server within minutes. Backups that were made before still have it.",
+    );
     const confirm = within(dialog).getByRole("button", { name: "Delete workspace" });
     expect(confirm).toBeDisabled();
 

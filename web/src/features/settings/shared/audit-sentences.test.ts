@@ -21,7 +21,11 @@ describe("what the audit log says", () => {
   it.each<[AuditAction, string | null, string]>([
     ["instance_claimed", null, "Ana set up this server."],
     ["workspace_created", "Family", "Ana created the workspace Family."],
-    ["workspace_deleted", "Family", "Ana deleted the workspace Family."],
+    [
+      "workspace_deleted",
+      "Family (120 pages, 1 member)",
+      "Ana deleted the workspace Family (120 pages, 1 member).",
+    ],
     ["user_disabled", null, "Ana disabled the account of Cy."],
     ["user_enabled", null, "Ana enabled the account of Cy again."],
     ["user_made_admin", null, "Ana made Cy a server admin."],

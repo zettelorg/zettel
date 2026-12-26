@@ -56,7 +56,7 @@ pub struct ClientRow {
 
 /// How whoever asks for an edit has named it, so that it is made once however often it is asked for. The key and the
 /// request are hashes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct EditName {
     pub key: [u8; 32],
     pub account: UserId,
@@ -72,6 +72,13 @@ pub struct Receipt {
     pub line: Option<TokenActivityId>,
     /// Whoever asks for the same once more waits until this is dropped: then the edit is stored, or never will be.
     pub turn: Option<Box<dyn Debug + Send + Sync>>,
+}
+
+impl Receipt {
+    /// Whether it says anything that has to be written down.
+    pub(crate) fn is_to_store(&self) -> bool {
+        self.name.is_some() || self.line.is_some()
+    }
 }
 
 /// What has to be saved together: an update with everything that follows from it, or all the edits
@@ -171,7 +178,7 @@ impl Batch {
         self.groups.iter().filter_map(|group| group.client)
     }
 
-    /// What else is stored with the edits of the server, only if the rows of this batch are new.
+    /// What else is stored with the edits of the server, only if the rows of this batch are new, or it has none.
     pub fn receipts(&self) -> impl Iterator<Item = &Receipt> {
         self.groups
             .iter()
@@ -278,10 +285,16 @@ impl StoredBatch {
         self.0.after.kept()
     }
 
-    /// Who waits for which entry.
+    /// Who waits for which entry. One that has none of its own is as far as the one before it.
     pub(crate) fn tickets(&self) -> impl Iterator<Item = (EditTicket, LogSeq)> {
         let groups = self.0.groups.iter();
-        groups.filter_map(|group| Some((group.ticket?, group.rows.last()?.seq)))
+        groups.filter_map(|group| {
+            let last = group.rows.last();
+            Some((
+                group.ticket?,
+                last.map_or(group.first.before(), |row| row.seq),
+            ))
+        })
     }
 }
 

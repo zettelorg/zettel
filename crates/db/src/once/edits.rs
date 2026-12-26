@@ -64,17 +64,13 @@ pub(crate) async fn store_receipts(
     conn: &mut PgConnection,
     receipts: &[(WorkspaceId, &Receipt)],
 ) -> Result<(), DbError> {
-    let mut names: Vec<EditName> = receipts.iter().filter_map(|(_, it)| it.name).collect();
-    // Always in the same order, so that two transactions never wait for each other.
-    names.sort_unstable();
+    let names: Vec<EditName> = receipts.iter().filter_map(|(_, it)| it.name).collect();
     if !names.is_empty() {
         sqlx::query(
             "INSERT INTO done_changes (user_id, key_sha256, request_sha256)
              SELECT u.id, new.key, new.request
-               FROM unnest($1::uuid[], $2::bytea[], $3::bytea[]) WITH ORDINALITY
-                    AS new (user_id, key, request, number)
+               FROM unnest($1::uuid[], $2::bytea[], $3::bytea[]) AS new (user_id, key, request)
                JOIN users u ON u.id = new.user_id
-              ORDER BY new.number
              ON CONFLICT (key_sha256, user_id) DO NOTHING",
         )
         .bind(names.iter().map(|it| it.account.0).collect::<Vec<_>>())

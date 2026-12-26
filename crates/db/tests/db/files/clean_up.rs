@@ -30,7 +30,7 @@ async fn an_upload_that_is_given_up_leaves_nothing() -> Result<()> {
     let stage = Stage::new().await?;
     drop(begun(&stage, 700_000).await?);
     // Whoever cleans up need not look every moment.
-    tokio::time::timeout(Duration::from_secs(5), stage.db.chunks_dropped()).await?;
+    tokio::time::timeout(Duration::from_secs(5), stage.db.dropped()).await?;
     assert_eq!(stage.blobs("uploading").await?, 0);
     assert_eq!(stage.chunks().await?, 3);
     stage.db.clean_up_dropped().await;
@@ -229,7 +229,7 @@ async fn a_workspace_goes_at_once_and_its_bytes_later() -> Result<()> {
     let slug = WorkspaceSlug::try_from(stage.world.a.slug.clone())?;
     let deleted = stage.db.delete_workspace(&stage.owner, &slug);
     tokio::time::timeout(Duration::from_secs(5), deleted).await??;
-    let gone = "SELECT id::text FROM workspaces WHERE slug = $1";
+    let gone = "SELECT id::text FROM workspaces WHERE slug = $1 AND deleted_at IS NULL";
     assert!(
         stage
             .test_db

@@ -917,8 +917,8 @@ cannot be read; the last version that can is at `recovery`.
 === get_page_recovery
 Gets the last content of a damaged page that can still be read.
 
-`conflict`: the page is not damaged. `not_found`: also when nothing readable is left, and the page can
-only start empty.
+`conflict`: the page is not damaged. `not_found`: also when nothing readable is left. Then the page can only
+begin again without text, by `null` as `from` in `recover`.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {

@@ -268,6 +268,7 @@ pub(super) async fn who_sees(tx: &mut WorkspaceTx, tag: TagId) -> Result<Readers
     })
 }
 
+/// Pages that were deleted and are not removed yet do not count.
 pub(super) async fn pages_with(tx: &mut WorkspaceTx, tag: TagId) -> Result<Tagged, DbError> {
     let scope = tx.scope().clone();
     let sql = concat!(
@@ -275,7 +276,9 @@ pub(super) async fn pages_with(tx: &mut WorkspaceTx, tag: TagId) -> Result<Tagge
         "SELECT count(*) FILTER (WHERE is_seen), count(*) FILTER (WHERE is_seen AND is_trashed), count(*)
            FROM (SELECT p.access_list_id IN (SELECT id FROM readable), p.trashed_at IS NOT NULL
                    FROM property_values v JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-                  WHERE v.workspace_id = $1 AND v.option_id = $5) AS page (is_seen, is_trashed)"
+                  WHERE v.workspace_id = $1 AND v.option_id = $5
+                    AND NOT EXISTS (SELECT 1 FROM access_lists l WHERE l.workspace_id = $1
+                                       AND l.id = p.access_list_id AND l.deleted_at IS NOT NULL)) AS page (is_seen, is_trashed)"
     );
     let (seen, trashed, all): (i64, i64, i64) = as_reader(sql, &scope)
         .bind(tag.0)

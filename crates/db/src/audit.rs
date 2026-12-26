@@ -133,9 +133,13 @@ pub enum InstanceAudit<'a> {
         workspace: WorkspaceId,
         name: &'a WorkspaceName,
     },
+    /// All that is left of a workspace: its own log goes with it.
     WorkspaceDeleted {
         workspace: WorkspaceId,
         name: &'a WorkspaceName,
+        /// Those in the trash as well, whoever could see them.
+        pages: u64,
+        members: u64,
     },
     UserDisabled {
         user: UserId,
@@ -267,6 +271,12 @@ impl WorkspaceAudit<'_> {
     }
 }
 
+/// Such as `1 page` and `2 pages`.
+fn counted(count: u64, one: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {one}{plural}")
+}
+
 impl InstanceAudit<'_> {
     /// Writes the entry to the server's log, in the transaction it is about.
     pub(crate) async fn record(
@@ -296,8 +306,15 @@ impl InstanceAudit<'_> {
             Self::WorkspaceCreated { workspace, name } => {
                 detailed(A::WorkspaceCreated, workspace.0, name.as_str())
             }
-            Self::WorkspaceDeleted { workspace, name } => {
-                detailed(A::WorkspaceDeleted, workspace.0, name.as_str())
+            Self::WorkspaceDeleted {
+                workspace,
+                name,
+                pages,
+                members,
+            } => {
+                let (pages, members) = (counted(pages, "page"), counted(members, "member"));
+                let what = format!("{} ({pages}, {members})", name.as_str());
+                detailed(A::WorkspaceDeleted, workspace.0, &what)
             }
             Self::UserDisabled { user } => line(A::UserDisabled, user.0),
             Self::UserEnabled { user } => line(A::UserEnabled, user.0),

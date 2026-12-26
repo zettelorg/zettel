@@ -33,6 +33,12 @@ const HAS_PAGES: Refusal = Refusal::new(
     "this space still has pages, or there are some in its trash",
 );
 
+/// The pages were very many: see `removal.rs`.
+const EMPTIED_SOON: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "the pages of this space are still being deleted: try again in a few minutes",
+);
+
 /// The spaces that somebody can open, team spaces first and in their order.
 ///
 /// They get positions of their own, from the first one on. The stored ones do not leave the database:
@@ -119,6 +125,18 @@ pub(super) async fn insert_space(
     .execute(conn)
     .await?;
     Ok((space, list))
+}
+
+/// Whether there are only pages in a space that were deleted, and will be gone soon.
+async fn is_being_emptied(tx: &mut WorkspaceTx, space: SpaceId) -> Result<bool, DbError> {
+    let sql = "SELECT NOT EXISTS (
+                 SELECT 1 FROM pages p JOIN access_lists l ON l.workspace_id = $1 AND l.id = p.access_list_id
+                  WHERE p.workspace_id = $1 AND p.space_id = $2 AND l.deleted_at IS NULL)";
+    Ok(sqlx::query_scalar(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(space.0)
+        .fetch_one(tx.conn())
+        .await?)
 }
 
 /// Whether there is any page in a space, in the trash or not.
@@ -283,7 +301,8 @@ impl Db {
         let space = tx.space(space, AccessLevel::Full).await?;
         nobodys(&space)?;
         if has_pages(&mut tx, space.space_id()).await? {
-            return Err(HAS_PAGES.into());
+            let is_soon = is_being_emptied(&mut tx, space.space_id()).await?;
+            return Err(if is_soon { EMPTIED_SOON } else { HAS_PAGES }.into());
         }
         tx.tell_space_gone(space.space_id(), space.access_list_id())
             .await?;

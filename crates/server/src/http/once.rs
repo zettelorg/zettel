@@ -6,9 +6,7 @@
 use std::convert::Infallible;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{
-    DefaultBodyLimit, FromRequest as _, FromRequestParts, MatchedPath, Request, State,
-};
+use axum::extract::{FromRequest as _, FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use axum::middleware::Next;
@@ -16,11 +14,10 @@ use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
-use zettel_api::{CHANGE_KEY, ChangeKey, WIRE_LIMITS};
-use zettel_db::NamedChange;
+use zettel_api::{CHANGE_KEY, ChangeKey};
+use zettel_db::{NameOfChange, NamedChange};
 use zettel_ops::{Audience, Body as Sent, Effect};
 
-use super::BODY_LIMIT;
 use super::extract::is_json;
 use crate::app_error::AppError;
 use crate::auth::principal;
@@ -46,34 +43,41 @@ pub(super) async fn name_change(
         return Ok(next.run(request).await);
     };
     let (mut parts, body) = request.into_parts();
-    let (body, read) = match operation.body {
-        Sent::Bytes => (body, length(&parts.headers)),
-        Sent::Json(_) | Sent::None if is_json(&parts.headers) => {
-            let limit = if content::is_whole_page(operation.id.as_str()) {
-                // Eight times as much as others send. The handler would not read it either for somebody unknown.
-                if principal(&parts, &state).await?.is_none() {
-                    return Ok(next.run(Request::from_parts(parts, body)).await);
-                }
-                WIRE_LIMITS.body_request_bytes
-            } else {
-                BODY_LIMIT
-            };
-            let mut whole = Request::from_parts(parts.clone(), body);
-            DefaultBodyLimit::max(limit).apply(&mut whole);
-            let bytes = Bytes::from_request(whole, &state).await?;
-            (Body::from(bytes.clone()), bytes)
-        }
-        Sent::Json(_) | Sent::None => (body, Bytes::new()),
-    };
     let address = parts.uri.path_and_query().map_or("", |it| it.as_str());
-    let change = NamedChange::new(key, parts.method.as_str(), address, &read);
-    parts.extensions.insert(change);
+    let mut change = NameOfChange::begin(key, parts.method.as_str(), address);
+    let body = if content::is_whole_page(operation.id.as_str()) {
+        // Whoever is not known is refused before anything of it is read.
+        let Some(caller) = principal(&parts, &state).await? else {
+            return Ok(next.run(Request::from_parts(parts, body)).await);
+        };
+        let sent = (&mut parts, body);
+        content::name_text(&state, &caller, sent, |piece| change.add(piece)).await?;
+        Body::empty()
+    } else {
+        let (body, read) = read_all(&parts, body, operation.body.clone()).await?;
+        change.add(&read);
+        body
+    };
+    parts.extensions.insert(change.end());
     let asked = parts.clone();
     let response = next.run(Request::from_parts(parts, body)).await;
     if !response.status().is_client_error() {
         return Ok(response);
     }
     Ok(done_already(&asked, &state).await.unwrap_or(response))
+}
+
+/// What of a body tells one change from another, and the body again for the handler.
+async fn read_all(parts: &Parts, body: Body, sent: Sent) -> Result<(Body, Bytes), AppError> {
+    Ok(match sent {
+        Sent::Bytes => (body, length(&parts.headers)),
+        Sent::Json(_) | Sent::None if is_json(&parts.headers) => {
+            let whole = Request::from_parts(parts.clone(), body);
+            let bytes = Bytes::from_request(whole, &()).await?;
+            (Body::from(bytes.clone()), bytes)
+        }
+        Sent::Json(_) | Sent::None => (body, Bytes::new()),
+    })
 }
 
 /// What to say to a request whose change was made before. A refusal can have any reason then: whoever left

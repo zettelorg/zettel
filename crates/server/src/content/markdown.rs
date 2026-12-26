@@ -14,6 +14,7 @@ use zettel_doc::markdown::{
     Rewritten, parse, render, rewrite, weigh_markdown,
 };
 
+use super::incoming::PageText;
 use super::memory::{Claim, check_new, claim, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, TOO_LARGE};
@@ -22,7 +23,7 @@ use super::writing::{Change, Expected, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::PathParams;
 use crate::pages::PagePath;
 use crate::{ApiError, AppState, Lane};
 
@@ -110,10 +111,14 @@ pub(crate) async fn read_page(
 )]
 pub(crate) async fn write_page(
     State(state): State<AppState>,
-    PageScoped(scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Body(write): Body<WriteMarkdown>,
+    text: PageText<WriteMarkdown>,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
+    let PageText {
+        scope,
+        page_id,
+        text: write,
+        turn: _turn,
+    } = text;
     let page = Writing::begin(&state, &scope, page_id).await?;
     match write {
         WriteMarkdown::Append { markdown } => append(&state, &page, markdown).await,

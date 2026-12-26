@@ -2,7 +2,7 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, PageId, Position};
+use zettel_api::{AccessLevel, AccessListId, PageId, Position};
 
 use super::PageInTrash;
 use super::announce::{announce_changed, announce_gone, with_lists};
@@ -25,6 +25,10 @@ const DOOMED: &str = concat!(
         WHERE NOT s.is_kept
      ) SELECT id, is_kept FROM sub"
 );
+
+/// How many pages are deleted while the caller waits. With more it would take longer than a request may, as it
+/// did with 100,000.
+const AT_ONCE: usize = 1000;
 
 #[derive(FromRow)]
 struct DoomedRow {
@@ -50,15 +54,72 @@ impl PageInTrash {
             readers: tx.look_at_readers_of(&doomed).await?,
         };
         self.detach(tx, ids(kept)).await?;
-        let deleted: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2) RETURNING id, access_list_id",
-        )
-        .bind(tx.scope().workspace_id().0)
-        .bind(doomed)
-        .fetch_all(tx.conn())
-        .await?;
+        let deleted = if doomed.len() > AT_ONCE {
+            self.hide(tx, &doomed).await?
+        } else {
+            sqlx::query_as(
+                "DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2) RETURNING id, access_list_id",
+            )
+            .bind(tx.scope().workspace_id().0)
+            .bind(doomed)
+            .fetch_all(tx.conn())
+            .await?
+        };
         announce_gone(tx, with_lists(deleted));
         Ok(below)
+    }
+
+    /// Deletes `doomed`, this page and what goes with it, for everybody. Their rows are left for later: see
+    /// `removal.rs`.
+    ///
+    /// They get an access list with nobody on it, and are no longer below any other page. Whatever finds
+    /// pages asks for a list that its reader is on. Returns them, each with the list it had.
+    async fn hide(
+        &self,
+        tx: &mut WorkspaceTx,
+        doomed: &[Uuid],
+    ) -> Result<Vec<(Uuid, Uuid)>, DbError> {
+        self.belongs_to(tx)?;
+        let workspace = tx.scope().workspace_id().0;
+        let end = self.at_the_end_of_the_space(tx, 1).await?.pop();
+        for sql in [
+            // Whoever has a link to one of the pages does not become a guest any more.
+            "DELETE FROM invites WHERE workspace_id = $1 AND page_id = ANY($2)",
+            "DELETE FROM access_lists WHERE workspace_id = $1 AND page_id = ANY($2)",
+        ] {
+            sqlx::query(sql)
+                .bind(workspace)
+                .bind(doomed)
+                .execute(tx.conn())
+                .await?;
+        }
+        let nobodys = AccessListId::generate();
+        sqlx::query(
+            "INSERT INTO access_lists (workspace_id, id, space_id, page_id, deleted_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(workspace)
+        .bind(nobodys.0)
+        .bind(self.space_id().0)
+        .bind(self.page_id().0)
+        .execute(tx.conn())
+        .await?;
+        let hidden = sqlx::query_as(
+            "UPDATE pages p
+                SET access_list_id = $3, trash_root_id = $4,
+                    parent_id = CASE WHEN p.id = $4 THEN NULL ELSE p.parent_id END,
+                    position = CASE WHEN p.id = $4 THEN $5 ELSE p.position END
+              WHERE p.workspace_id = $1 AND p.id = ANY($2)
+             RETURNING p.id, old.access_list_id",
+        )
+        .bind(workspace)
+        .bind(doomed)
+        .bind(nobodys.0)
+        .bind(self.page_id().0)
+        .bind(end.map(String::from))
+        .fetch_all(tx.conn())
+        .await?;
+        Ok(hidden)
     }
 
     /// Puts `kept`, pages below this one, at the end of the top of its space, each as something of its own
@@ -141,7 +202,10 @@ impl Db {
     /// As for `WorkspaceTx::page_in_trash`, where the caller needs `full`. Otherwise fails if a query
     /// fails.
     pub async fn delete_page(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
-        retry(|| self.delete_page_once(scope, page)).await
+        let deleted = retry(|| self.delete_page_once(scope, page)).await;
+        // Also if nobody knows whether it was stored.
+        self.dropped.notify_one();
+        deleted
     }
 
     async fn delete_page_once(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
