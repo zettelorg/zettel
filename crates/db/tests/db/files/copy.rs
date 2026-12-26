@@ -159,13 +159,22 @@ async fn whoever_lost_the_source_meanwhile_gets_nothing() -> Result<()> {
 
 /// A copy shows the file to whoever reads the other page, which is sharing.
 #[tokio::test]
-async fn a_program_that_may_not_share_copies_between_pages_with_the_same_readers() -> Result<()> {
+async fn a_program_that_may_not_share_copies_where_everybody_can_read_the_source() -> Result<()> {
     let stage = Stage::new().await?;
     let (pages, a) = (&stage.pages, &stage.world.a);
     let file = [stage.send(&stage.member, pages.root, b"x").await?.id];
     for (scope, allowed) in [(TokenScope::Write, false), (TokenScope::Full, true)] {
         let program = token_scope(&stage.test_db, &stage.db, a, &a.member, scope).await?;
         copy(&stage, &program, pages.root, &file, pages.child).await?;
+        // The guest reads the source as well, and all others read both.
+        copy(
+            &stage,
+            &program,
+            pages.extended,
+            &[stage.bodies.file],
+            pages.child,
+        )
+        .await?;
         let elsewhere = copy(&stage, &program, pages.root, &file, pages.extended).await;
         if allowed {
             elsewhere?;

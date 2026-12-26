@@ -6,8 +6,9 @@ use zettel_api::{AccessLevel, AccessListId, CopiedFile, FileId, PageId};
 use zettel_doc::media::MediaType;
 
 use super::read::stored_file;
+use crate::access::chain_cte;
 use crate::codec::decode;
-use crate::write::retry;
+use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, Refusal};
 
 /// A file to copy, and who reads the page that it is on.
@@ -20,6 +21,24 @@ struct SourceRow {
     access_list_id: Uuid,
 }
 
+/// Whether the access list `list` is `other` or adds people to it, so that whoever is on `other` is on both.
+async fn adds_to(
+    tx: &mut WorkspaceTx,
+    list: AccessListId,
+    other: AccessListId,
+) -> Result<bool, DbError> {
+    let sql = concat!(
+        "WITH RECURSIVE ",
+        chain_cte!("$2"),
+        "SELECT EXISTS (SELECT 1 FROM chain WHERE id = $3)"
+    );
+    let found = sqlx::query_scalar(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(list.0)
+        .bind(other.0);
+    Ok(found.fetch_one(tx.conn()).await?)
+}
+
 impl Db {
     /// Puts `files` of the page `from` on the page `to` as well, for whoever reads `from`. The bytes are
     /// shared, so this takes no room.
@@ -28,8 +47,8 @@ impl Db {
     ///
     /// As for `WorkspaceTx::live_page`, where the caller needs `edit` on `to`; [`Refusal::NO_PAGE`] if they
     /// cannot read `from` any more; [`Refusal::NO_FILE`] if one of the files is not on `from`, and
-    /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may not share, if the two pages have different
-    /// readers. Otherwise fails if a query fails.
+    /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may not share, unless whoever is allowed to read `to`
+    /// is allowed to read `from` too. Otherwise fails if a query fails.
     pub async fn copy_files(
         &self,
         from: &PageAccess,
@@ -66,10 +85,11 @@ impl Db {
         if sources.len() != asked.len() {
             return Err(Refusal::NO_FILE.into());
         }
-        let readers = to.list().effective();
-        let is_shared = |source: &SourceRow| AccessListId(source.access_list_id) != readers;
-        if sources.iter().any(is_shared) {
-            tx.scope().may_share()?;
+        if let Some(source) = sources.first() {
+            let from = AccessListId(source.access_list_id);
+            if !adds_to(&mut tx, from, to.list().effective()).await? {
+                tx.scope().may_share()?;
+            }
         }
         let copies: Vec<FileId> = sources.iter().map(|_| FileId::generate()).collect();
         // They stay the work of whoever sent the original: see `room` in `incoming.rs`.

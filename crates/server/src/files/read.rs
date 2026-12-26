@@ -2,17 +2,18 @@
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::{HeaderMap, Method, header};
 use axum::response::Response;
 use serde::Deserialize;
-use zettel_api::{FileDisposition, FileId, PageId, StoredFile, WorkspaceId};
+use zettel_api::{AccessLevel, FileDisposition, FileId, PageId, StoredFile, WorkspaceId};
 
+use super::serve::serve;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 
 /// `{page_id}` and `{file_id}` in the path, with the workspace left to `PageScoped`.
 #[derive(Debug, Deserialize)]
@@ -48,11 +49,12 @@ pub(crate) struct Shown {
     )
 )]
 pub(crate) async fn list_files(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<Vec<StoredFile>>, AppError> {
-    Err(not_built())
+    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
+    Ok(Json(state.db().page_files(&page.await?).await?))
 }
 
 /// Downloads a file of a page, or a part of it.
@@ -73,7 +75,7 @@ pub(crate) async fn list_files(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("file_id" = FileId, Path),
-        ("disposition" = Option<FileDisposition>, Query, description = "What the browser does with it; `attachment` if left out, and always for a document"),
+        ("disposition" = Option<FileDisposition>, Query, description = "What the browser does with it; `attachment` if left out, and always for a document and an SVG"),
     ),
     responses(
         (status = 200, description = "The file", content(("application/octet-stream"))),
@@ -84,15 +86,20 @@ pub(crate) async fn list_files(
     )
 )]
 pub(crate) async fn download_file(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(FilePath {
-        page_id: _page_id,
-        file_id: _file_id,
-    }): PathParams<FilePath>,
-    Query(Shown {
-        disposition: _disposition,
-    }): Query<Shown>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(FilePath { page_id, file_id }): PathParams<FilePath>,
+    Query(Shown { disposition }): Query<Shown>,
+    method: Method,
+    mut headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    Err(not_built())
+    // Each time, also for somebody who has the file already.
+    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
+    let file = state.db().file_on_page(&page.await?, file_id).await?;
+    let disposition = disposition.unwrap_or(FileDisposition::Attachment);
+    if method == Method::HEAD {
+        // It is about the whole file.
+        headers.remove(header::RANGE);
+    }
+    serve(&file, disposition, &headers)
 }

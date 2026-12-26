@@ -12,6 +12,7 @@ pub(crate) mod lines;
 mod origin;
 mod rate_limit;
 mod shares;
+mod stream_body;
 mod turns;
 mod upgrade;
 
@@ -21,6 +22,7 @@ pub(crate) use extract::{After, Before, Body, Client, PathParams, Query};
 pub(crate) use file_bytes::FileBytes;
 pub(crate) use rate_limit::Limits;
 pub(crate) use shares::{Share, Shares};
+pub(crate) use stream_body::{Chunks, announced};
 pub(crate) use upgrade::upgrade_required;
 
 use axum::Router;

@@ -9671,7 +9671,7 @@
             }
           },
           {
-            "description": "What the browser does with it; `attachment` if left out, and always for a document",
+            "description": "What the browser does with it; `attachment` if left out, and always for a document and an SVG",
             "in": "query",
             "name": "disposition",
             "required": false,

@@ -8,12 +8,7 @@ use super::world::Caller;
 use super::{Case, no_body, no_query};
 
 /// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/files",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/files",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy",
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}",
-];
+pub(super) const NOT_BUILT: &[&str] = &[];
 
 pub(super) fn cases() -> Vec<Case> {
     vec![

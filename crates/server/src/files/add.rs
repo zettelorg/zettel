@@ -1,19 +1,27 @@
 //! Putting files on a page.
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::body::Body as Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
-use zettel_api::{AccessLevel, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
+use tokio_util::sync::CancellationToken;
+use zettel_api::{
+    AccessLevel, ApiErrorCode, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId,
+};
+use zettel_db::PageAccess;
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, FileBytes, PathParams, Place, Query};
+use crate::http::{Body, Chunks, FileBytes, PathParams, Place, Query, announced};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 use crate::{ApiError, AppState};
+
+/// How long an upload may go on once the server is told to stop. The connection is cut off soon after that.
+const LAST_MOMENT: Duration = Duration::from_secs(4);
 
 /// `?name=`
 #[derive(Debug, Deserialize)]
@@ -54,15 +62,48 @@ pub(crate) async fn upload_file(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Named { name: _name }): Query<Named>,
+    Query(Named { name }): Query<Named>,
+    headers: HeaderMap,
     place: Place,
-    _file: Bytes,
+    file: Bytes,
 ) -> Result<(StatusCode, Json<StoredFile>), AppError> {
-    let access = state.db().page_access(&scope, page_id, AccessLevel::Edit);
-    access.await?;
-    // The file may take minutes.
+    let page = state.db().page_access(&scope, page_id, AccessLevel::Edit);
+    let page = page.await?;
+    let size = announced(&headers)?;
+    // The file may take minutes, and so may waiting for a turn.
     place.give_back();
-    Err(not_built())
+    let stored = tokio::select! {
+        stored = receive(&state, &page, name, (size, file)) => stored?,
+        () = too_late(state.shutdown()) => {
+            let message = "the server is stopping, send the file again in a moment";
+            return Err(AppError::refused(ApiErrorCode::Unavailable, message));
+        }
+    };
+    Ok((StatusCode::CREATED, Json(stored)))
+}
+
+/// Waits for a turn, and then for all of the file.
+async fn receive(
+    state: &AppState,
+    page: &PageAccess,
+    name: FileName,
+    (size, bytes): (u64, Bytes),
+) -> Result<StoredFile, AppError> {
+    let line = state.files().uploads.line(page.scope().user_id());
+    let turn = line.turn().await;
+    let _turn = turn.map_err(|closed| AppError::Internal(closed.into()))?;
+    // Whatever happens from here on, what was stored goes when `upload` does.
+    let upload = state.db().begin_upload(page, name, size).await?;
+    let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
+    let blob = upload.blob();
+    blob.store().put(blob, chunks.pieces()).await?;
+    Ok(state.db().finish_upload(upload, chunks.stored()?).await?)
+}
+
+/// Ends a while after the server was told to stop, when there is still time to clean up and to answer.
+async fn too_late(stopping: &CancellationToken) {
+    stopping.cancelled().await;
+    tokio::time::sleep(LAST_MOMENT).await;
 }
 
 /// Copies files of another page to this one.
@@ -93,10 +134,15 @@ pub(crate) async fn upload_file(
     )
 )]
 pub(crate) async fn copy_files(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_copy): Body<CopyFiles>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(copy): Body<CopyFiles>,
 ) -> Result<Json<Vec<CopiedFile>>, AppError> {
-    Err(not_built())
+    let db = state.db();
+    // The one that is written to comes first, as for every other change of a page.
+    db.page_access(&scope, page_id, AccessLevel::Edit).await?;
+    let from = db.page_access(&scope, copy.from_page_id, AccessLevel::View);
+    let copied = db.copy_files(&from.await?, &copy.file_ids, page_id).await?;
+    Ok(Json(copied))
 }
