@@ -126,6 +126,20 @@ fn an_old_update_that_is_repeated_is_no_rescue() {
 }
 
 #[test]
+fn old_text_beside_new_text_is_no_rescue_either() {
+    let mut rig = Rig::new();
+    let (ana, bob) = apart(&mut rig);
+    let old = rig.db.rows[&3].data.to_vec();
+    let update = bob.editor.move_block(0, 1);
+    rig.send(&bob, update);
+    let new = ana.editor.type_in(1, true, " new");
+    let both = y_octo::merge_updates_v1([old, new]).unwrap();
+    rig.send(&ana, both.encode_v1().unwrap());
+    rig.save();
+    assert_eq!(rig.db.notes.len(), 1);
+}
+
+#[test]
 fn the_server_takes_over_when_the_editor_cannot() {
     let ways: [fn(&mut Rig, &Tab); 4] = [
         |rig, _| rig.wait(10 * SECOND),

@@ -166,6 +166,23 @@ fn after_a_conflict_unsaved_edits_get_new_numbers() {
     assert!(rig.db.has_point(point));
 }
 
+/// The saver runs on its own. A batch that it took now would have numbers that are about to change.
+#[test]
+fn nothing_is_handed_out_while_the_numbers_are_open() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "Ana");
+    rig.send(&ana, update);
+    let batch = rig.freeze();
+    rig.answers = false;
+    rig.input(Input::Saved(batch.ended(SaveResult::Conflict)));
+    assert!(rig.has_unsaved());
+    assert!(rig.room.slot().freeze().is_none());
+    rig.answer_reload();
+    rig.save();
+    assert_eq!(rig.text(), ["Ana"]);
+}
+
 #[test]
 fn a_document_that_is_not_what_is_stored_is_loaded_again() {
     let mut rig = Rig::new();
