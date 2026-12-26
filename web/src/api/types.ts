@@ -119,6 +119,7 @@ export type { SecretUrl } from "./generated/SecretUrl";
 export type { SessionDevice } from "./generated/SessionDevice";
 export type { SessionId } from "./generated/SessionId";
 export type { SessionInfo } from "./generated/SessionInfo";
+export type { SessionKind } from "./generated/SessionKind";
 export type { SessionState } from "./generated/SessionState";
 export type { SetFavorite } from "./generated/SetFavorite";
 export type { SetGrant } from "./generated/SetGrant";

@@ -1329,13 +1329,17 @@
           "email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
           "password": {
             "$ref": "#/components/schemas/PasswordInput"
           }
         },
         "required": [
           "email",
-          "password"
+          "password",
+          "kind"
         ],
         "type": "object"
       },
@@ -2422,6 +2426,14 @@
           "last_seen_at"
         ],
         "type": "object"
+      },
+      "SessionKind": {
+        "description": "What somebody signs in with, which decides how long the session lasts: `browser` up to 180 days, and\n`command_line` 12 hours, because its secret is in a file.",
+        "enum": [
+          "browser",
+          "command_line"
+        ],
+        "type": "string"
       },
       "SessionState": {
         "description": "Who is using this browser. The UI asks for it first.",

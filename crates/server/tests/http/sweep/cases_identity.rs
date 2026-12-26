@@ -76,7 +76,7 @@ fn cases() -> Vec<Case> {
             op: "POST /api/auth/login",
             path: no_params,
             query: no_query,
-            body: |w| json!({ "email": w.a.guest.email, "password": PASSWORD }),
+            body: |w| json!({ "email": w.a.guest.email, "password": PASSWORD, "kind": "command_line" }),
             caller: Caller::Nobody,
             success: StatusCode::OK,
         },
