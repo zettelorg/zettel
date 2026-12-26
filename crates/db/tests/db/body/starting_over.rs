@@ -1,14 +1,17 @@
 //! A new document for a page, in the place of exactly the one that it was made from.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{Block, PageId};
+use zettel_api::{ApiErrorCode, Block, PageId};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
-use zettel_db::body::{NewBody, PageContent, Restart};
+use zettel_db::approval::Deed;
+use zettel_db::body::{NewBody, Opened, PageContent, Restart};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
 use zettel_test_support::fixtures::paragraph;
 
 use super::support::{FIRST, Server, batch, end};
+use crate::approver::Always;
+use crate::support::{refused_as, scope};
 
 fn new_body(lines: &[&str]) -> Result<NewBody> {
     let blocks: Vec<Block> = lines.iter().map(|line| paragraph(line)).collect();
@@ -19,10 +22,24 @@ fn new_body(lines: &[&str]) -> Result<NewBody> {
 }
 
 fn room(from: Position) -> Restart {
-    Restart::Room {
+    Restart {
         reason: StartOverReason::ManyClients,
         from,
     }
+}
+
+/// Recovers a page in the name of the member.
+async fn recover(
+    server: &Server,
+    page: PageId,
+    damaged: Generation,
+    lines: &[&str],
+) -> Result<Option<Position>> {
+    let new = new_body(lines)?;
+    let recovered = server
+        .db()
+        .recover_body(server.writer(), &server.scope, page, damaged, &new);
+    Ok(recovered.await?)
 }
 
 async fn start_over(
@@ -69,8 +86,7 @@ async fn a_page_starts_over_from_exactly_the_state_that_was_read() -> Result<()>
         );
     }
     // It is not damaged, so there is nothing to recover.
-    let recovery = Restart::Recovery { damaged: FIRST };
-    assert_eq!(start_over(&server, page, recovery, &["New"]).await?, None);
+    assert_eq!(recover(&server, page, FIRST, &["New"]).await?, None);
     assert_eq!(server.lines(page).await?.len(), 3);
 
     let mut signals = server.db().signals();
@@ -117,6 +133,33 @@ async fn a_page_starts_over_from_exactly_the_state_that_was_read() -> Result<()>
     server.close().await
 }
 
+/// A save is between its rows and its `COMMIT`. A page that started over meanwhile would have the old text,
+/// and the save would be called "Saved".
+#[tokio::test]
+async fn a_page_does_not_start_over_beside_a_save() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let from = end(&server.read(page).await?);
+    let mut saving = server.test_db.pool().begin().await?;
+    for sql in [
+        "SELECT 1 FROM page_doc WHERE page_id = $1 FOR NO KEY UPDATE",
+        "INSERT INTO page_doc_update (workspace_id, page_id, generation, seq, data, writer)
+         SELECT workspace_id, page_id, generation, 3, data, writer
+           FROM page_doc_update WHERE page_id = $1 AND seq = 2",
+    ] {
+        sqlx::query(sql).bind(page.0).execute(&mut *saving).await?;
+    }
+    let saved = async {
+        server.until_somebody_waits().await?;
+        anyhow::Ok(saving.commit().await?)
+    };
+    let (over, saved) = tokio::join!(start_over(&server, page, room(from), &["Old"]), saved);
+    saved?;
+    assert_eq!(over?, None, "an entry has come since");
+    assert_eq!(server.log(page).await?.len(), 3);
+    server.close().await
+}
+
 /// The last entry is in the snapshot, and its row is gone.
 #[tokio::test]
 async fn a_page_whose_entries_were_cleaned_away_starts_over() -> Result<()> {
@@ -160,14 +203,20 @@ async fn a_recovered_page_keeps_what_could_not_be_read() -> Result<()> {
             page,
         )
         .await?;
-    let damaged = Restart::Recovery {
-        damaged: Generation::new(2),
+    let other = Generation::new(2);
+    assert_eq!(recover(&server, page, other, &["Kept"]).await?, None);
+    let mut signals = server.db().signals();
+    let new = recover(&server, page, FIRST, &["Kept"]).await?;
+    let new = new.context("not recovered")?;
+    let told = signals.try_recv()?;
+    let Committed::Workspace { signals, .. } = &*told else {
+        anyhow::bail!("{told:?}");
     };
-    assert_eq!(start_over(&server, page, damaged, &["Kept"]).await?, None);
-    let damaged = Restart::Recovery { damaged: FIRST };
-    let new = start_over(&server, page, damaged, &["Kept"])
-        .await?
-        .context("not recovered")?;
+    assert_eq!(signals[0], WorkspaceSignal::BodyProjected(page));
+    assert!(
+        matches!(signals[1], WorkspaceSignal::Pages(_)),
+        "{signals:?}"
+    );
     assert_eq!(new.generation, Generation::new(2));
     assert_eq!(server.lines(page).await?, ["Kept"]);
     let kept = "SELECT generation || ' ' || convert_from(snapshot, 'UTF8') || ' ' || damage
@@ -192,6 +241,43 @@ async fn a_recovered_page_keeps_what_could_not_be_read() -> Result<()> {
     assert_eq!(lines, ["Absent: nobody", "Kept"]);
     assert!(server.read_for_room(page).await?.notes.is_empty());
     // Once is enough.
-    assert_eq!(start_over(&server, page, damaged, &["Twice"]).await?, None);
+    assert_eq!(recover(&server, page, FIRST, &["Twice"]).await?, None);
+    server.close().await
+}
+
+/// It takes what every other change of the page does: the right to edit, and somebody who agrees if a program
+/// asks for it.
+#[tokio::test]
+async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.bodies.damaged;
+    let (db, writer) = (server.db(), server.writer());
+    let new = new_body(&["Kept"])?;
+    let a = &server.world.a;
+    let approver = Always::new(false);
+    let guest = scope(db, &a.guest, a.id).await?;
+    let stranger = scope(db, &server.world.b.member, server.world.b.id).await?;
+    let asking = server.scope.clone().asking(approver.clone());
+    for (who, code) in [
+        (&guest, ApiErrorCode::Forbidden),
+        (&stranger, ApiErrorCode::NotFound),
+        (&asking, ApiErrorCode::Conflict),
+    ] {
+        let refused = db.recover_body(writer, who, page, FIRST, &new).await;
+        assert_eq!(refused_as(refused), Some(code));
+    }
+    let [Deed::Write { to, .. }] = &approver.asked()[..] else {
+        anyhow::bail!("{approver:?}");
+    };
+    let title = to.titles.last().context("no title")?;
+    assert_eq!(title.name.as_str(), "Broken");
+    let body = server.body(page).await?;
+    let read = db.read_body(&body).await?;
+    assert!(matches!(read, Opened::Damaged(_)), "{read:?}");
+
+    let asking = server.scope.clone().asking(Always::new(true));
+    let recovered = db.recover_body(writer, &asking, page, FIRST, &new).await?;
+    assert!(recovered.is_some());
+    assert_eq!(server.lines(page).await?, ["Kept"]);
     server.close().await
 }

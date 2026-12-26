@@ -2,8 +2,10 @@
 
 use std::time::Duration;
 
+use anyhow::anyhow;
 use bytes::Bytes;
-use sqlx::{FromRow, PgConnection};
+use sqlx::{FromRow, PgConnection, Postgres, Transaction};
+use tokio::time::Instant;
 use uuid::Uuid;
 use zettel_api::{PageId, UserId};
 use zettel_collab::{
@@ -17,7 +19,7 @@ use super::column::{entry, generation, generation_column, in_time, seq};
 use super::projection::PROJECTOR_VERSION;
 use super::{BodyRef, Damage, DamagedBody, Writer, notes};
 use crate::codec::decode;
-use crate::error::is_corrupted;
+use crate::error::{is_corrupted, is_locked};
 use crate::{Db, DbError};
 
 /// What there was when a body was read.
@@ -38,6 +40,11 @@ pub struct ReadBody {
     /// The last entry, in the log or in the snapshot.
     pub last: LogEntry,
 }
+
+/// How long whoever opens a page waits for a save of it that is running. One that has lost its server is
+/// given up by Postgres after 10 s, and until then the answer is to ask again.
+const SAVES_END: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// The generation of a page's first document.
 pub(super) const FIRST: Generation = Generation::new(1);
@@ -224,14 +231,20 @@ impl Db {
     /// Reads a page for its room, with the notes of unseen text. Makes the row if the page was never
     /// opened.
     ///
-    /// Snapshot and log are read in one `REPEATABLE READ` transaction. A snapshot with another hash, a
-    /// hole in the log and an unknown schema version are found here and stored as [`Damage`]. So are
-    /// entries that are missing at the end, if something was made from them already.
+    /// **It waits for a save of this page that is still running**, whoever has started that and whether or
+    /// not anybody still waits for its answer. A room that was opened with what was there before would find
+    /// out only from its first conflict, and what was typed until then belongs to a document that nobody
+    /// has. Whoever opens a page has to see to it that no save of it can begin meanwhile.
+    ///
+    /// The page's row is locked while all of it is read, so it is what was there at one moment. A snapshot
+    /// with another hash, a hole in the log and an unknown schema version are found here and stored as
+    /// [`Damage`]. So are entries that are missing at the end, if something was made from them already.
     /// Whether the engine can read the bytes, the caller finds out: see [`Db::mark_damaged`].
     ///
     /// # Errors
     ///
-    /// Fails if a query fails, or `writer` is not the newest.
+    /// Fails if a query fails, or `writer` is not the newest. [`DbError::Unavailable`] also means that a save
+    /// has not ended in time: ask again.
     pub async fn open_body(
         &self,
         writer: &Writer,
@@ -245,10 +258,9 @@ impl Db {
         writer: &Writer,
         body: &BodyRef,
     ) -> Result<Opened<OpenBody>, DbError> {
-        writer.check(&self.pool).await?;
         // The row is made at most once, and damage of an older document is found at most once.
         for _ in 0..3 {
-            match self.find_body(body).await? {
+            match self.find_settled(writer, body).await? {
                 Found::Nothing if self.make_row(writer, body).await? => {}
                 Found::Nothing => return Ok(Opened::Gone),
                 Found::Known(damaged) => return Ok(Opened::Damaged(damaged)),
@@ -274,7 +286,7 @@ impl Db {
                 }
             }
         }
-        let error = anyhow::anyhow!("the page got a new document while it was read");
+        let error = anyhow!("the page got a new document while it was read");
         Err(DbError::Unavailable(error))
     }
 
@@ -303,7 +315,55 @@ impl Db {
     /// All of it as it was at one moment. It may be read while others write.
     async fn find_body(&self, body: &BodyRef) -> Result<Found, DbError> {
         let begin = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
-        let mut tx = self.pool.begin_with(begin).await?;
+        let tx = self.pool.begin_with(begin).await?;
+        self.find_in(tx, body).await
+    }
+
+    /// All of it, once nobody is writing it.
+    async fn find_settled(&self, writer: &Writer, body: &BodyRef) -> Result<Found, DbError> {
+        let tx = self.lock_settled(writer, body).await?;
+        self.find_in(tx, body).await
+    }
+
+    /// Locks the row of a page against everybody who writes in it, those that nobody waits for any more
+    /// included. Whoever waits here has no connection meanwhile.
+    async fn lock_settled(
+        &self,
+        writer: &Writer,
+        body: &BodyRef,
+    ) -> Result<Transaction<'static, Postgres>, DbError> {
+        let began = Instant::now();
+        loop {
+            // Not `REPEATABLE READ`: that would show what was there before this got the lock.
+            let mut tx = self.pool.begin().await?;
+            writer.hold(&mut tx).await?;
+            let locked = sqlx::query(
+                "SELECT 1 FROM page_doc WHERE workspace_id = $1 AND page_id = $2 FOR SHARE NOWAIT",
+            )
+            .bind(body.workspace.0)
+            .bind(body.page.0)
+            .execute(&mut *tx)
+            .await;
+            match locked {
+                Ok(_) => return Ok(tx),
+                Err(error) if !is_locked(&error) => return Err(error.into()),
+                Err(error) if began.elapsed() >= SAVES_END => {
+                    let error = anyhow::Error::from(error);
+                    let what = "a page is still being saved, so it cannot be opened yet";
+                    return Err(DbError::Unavailable(error.context(what)));
+                }
+                Err(_) => {}
+            }
+            drop(tx);
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    }
+
+    async fn find_in(
+        &self,
+        mut tx: Transaction<'static, Postgres>,
+        body: &BodyRef,
+    ) -> Result<Found, DbError> {
         match body.read(&mut tx).await {
             // Of the row itself, for the log is looked after there.
             Err(error) if error.is_corruption() => {
@@ -335,11 +395,13 @@ impl Db {
     /// Gives a page its first document, which is empty. Two that do this at once make one. `false`: there is
     /// no such page.
     async fn make_row(&self, writer: &Writer, body: &BodyRef) -> Result<bool, DbError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
+        // With the lock on the page, one that is being deleted is waited for, and then not found.
         sqlx::query(
             "INSERT INTO page_doc (workspace_id, page_id, snapshot_writer, schema_version)
              SELECT workspace_id, id, $3, $4 FROM pages WHERE workspace_id = $1 AND id = $2
+                FOR KEY SHARE
              ON CONFLICT (workspace_id, page_id) DO NOTHING",
         )
         .bind(body.workspace.0)
@@ -355,7 +417,7 @@ impl Db {
     /// From now on people may type what only this version of the schema has, and an older server must not take
     /// it for something that it knows.
     async fn raise_schema(&self, writer: &Writer, body: &BodyRef, to: u32) -> Result<(), DbError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
         sqlx::query(
             "UPDATE page_doc SET schema_version = $3
@@ -401,16 +463,77 @@ mod tests {
     use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 
     use super::*;
-    use crate::body::start;
+    use crate::body::{Fenced, start};
+
+    async fn world() -> Result<(TestDb, World, PageWorld)> {
+        let test_db = TestDb::new().await?;
+        let world = World::create(&test_db).await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        BodyWorld::create(&test_db, &world.a, &pages).await?;
+        Ok((test_db, world, pages))
+    }
+
+    fn is_fenced<T>(result: &Result<T, DbError>) -> bool {
+        matches!(result, Err(error) if error.is_caused_by::<Fenced>())
+    }
+
+    /// Opening writes as well: the first row of a page, and the schema that it is edited under.
+    #[tokio::test]
+    async fn a_server_that_was_replaced_writes_nothing_when_it_opens_a_page() -> Result<()> {
+        let (test_db, world, pages) = world().await?;
+        let started = start(&test_db.url()).await?;
+        let (db, writer) = (&started.db, &started.writer);
+        test_db
+            .run("UPDATE server_writer SET epoch = uuidv7()", &[])
+            .await?;
+        let body = |page| BodyRef {
+            workspace: world.a.id,
+            page,
+        };
+        let (new, old) = (body(pages.restricted), body(pages.child));
+        assert!(is_fenced(&db.make_row(writer, &new).await));
+        assert!(is_fenced(&db.raise_schema(writer, &old, 9).await));
+        assert!(is_fenced(&db.open_body(writer, &old).await));
+        let written = "SELECT 1 FROM page_doc WHERE page_id = $1::uuid OR schema_version = 9";
+        let page = pages.restricted.0.to_string();
+        assert_eq!(test_db.run(written, &[&page]).await?, 0);
+        db.close().await;
+        test_db.close().await
+    }
+
+    /// Neither do those who open pages keep others' text from being saved, nor do saves keep them waiting.
+    #[tokio::test]
+    async fn pages_are_read_on_other_connections_than_they_are_saved_on() -> Result<()> {
+        let (test_db, world, pages) = world().await?;
+        let started = start(&test_db.url()).await?;
+        let (db, writer) = (&started.db, &started.writer);
+        let body = BodyRef {
+            workspace: world.a.id,
+            page: pages.child,
+        };
+        let size = db.body_pool.options().get_max_connections();
+        let all = (0..size).map(|_| db.body_pool.acquire());
+        let all = futures_util::future::try_join_all(all).await?;
+        assert!(matches!(db.read_body(&body).await?, Opened::Body(_)));
+        assert!(matches!(
+            db.open_body(writer, &body).await?,
+            Opened::Body(_)
+        ));
+        drop(all);
+        let size = db.pool.options().get_max_connections();
+        let all = (0..size).map(|_| db.pool.acquire());
+        let all = futures_util::future::try_join_all(all).await?;
+        assert!(db.save_bodies(writer, &[]).await?.is_empty());
+        drop(all);
+        db.close().await;
+        test_db.close().await
+    }
 
     /// An older server that comes after this one must not take what was typed under a new schema for damage
     /// of its own making, nor delete what it does not know.
     #[tokio::test]
     async fn a_page_that_is_edited_under_a_new_schema_says_so() -> Result<()> {
-        let test_db = TestDb::new().await?;
-        let world = World::create(&test_db).await?;
-        let pages = PageWorld::create(&test_db, &world.a).await?;
-        BodyWorld::create(&test_db, &world.a, &pages).await?;
+        let (test_db, world, pages) = world().await?;
         let started = start(&test_db.url()).await?;
         let (db, writer) = (&started.db, &started.writer);
         let body = BodyRef {

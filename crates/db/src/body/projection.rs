@@ -201,13 +201,16 @@ pub(super) async fn date_page(
 impl LockedPage {
     /// For browsers. Pages in the trash are in no list that they show.
     fn signal(self, body: &BodyRef) -> Option<WorkspaceSignal> {
+        (!self.is_in_trash).then(|| self.changed(body))
+    }
+
+    pub(super) fn changed(self, body: &BodyRef) -> WorkspaceSignal {
         let list = AccessListId(self.access_list_id);
-        let changed = PageSet::Changed {
+        WorkspaceSignal::Pages(PageSet::Changed {
             before: list,
             after: list,
             page_ids: vec![body.page],
-        };
-        (!self.is_in_trash).then_some(WorkspaceSignal::Pages(changed))
+        })
     }
 }
 

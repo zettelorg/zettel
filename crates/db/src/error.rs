@@ -295,6 +295,11 @@ pub(crate) fn is_corrupted(error: &sqlx::Error) -> bool {
     sql_state(error).is_some_and(|state| state == "XX001")
 }
 
+/// Whether somebody else has what this asked for: `lock_not_available`.
+pub(crate) fn is_locked(error: &sqlx::Error) -> bool {
+    sql_state(error).is_some_and(|state| state == "55P03")
+}
+
 /// What Postgres says when it has undone a transaction in its `COMMIT`, by class: a value or a constraint that
 /// was checked only then, a function of a trigger that failed, a deadlock, and no room on the disk or in the
 /// memory for the work before the end.

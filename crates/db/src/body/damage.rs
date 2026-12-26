@@ -95,7 +95,8 @@ impl Db {
     }
 
     /// The newest content of a page that can still be read: the projection or the newest revision, whichever
-    /// is of the later generation and entry. `None` if there is neither.
+    /// is of the later generation and entry. Of a page whose body is damaged also what its log gives, if that
+    /// is there from the beginning and goes further. `None` if there is none of these.
     ///
     /// # Errors
     ///
@@ -120,11 +121,17 @@ impl Db {
             let mut unreadable = None;
             for row in found {
                 match row.decode().await {
-                    Ok(good) => return Ok(Some(good)),
+                    Ok(good) => {
+                        let newer = self.salvage(body, Some(&good)).await?;
+                        return Ok(newer.or(Some(good)));
+                    }
                     Err(error) => unreadable = unreadable.or(Some(error)),
                 }
             }
-            unreadable.map_or(Ok(None), Err)
+            match unreadable {
+                Some(error) => Err(error),
+                None => self.salvage(body, None).await,
+            }
         })
         .await
     }
