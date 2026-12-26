@@ -105,10 +105,14 @@ async fn a_session_is_recognized_over_http_and_its_address_kept() -> Result<()> 
         matches!(state, SessionState::Authenticated { .. }),
         "{state:?}"
     );
-    let ips = server
-        .db
-        .texts("SELECT host(ip) FROM sessions", &[])
-        .await?;
+    // Written down after the answer.
+    let mut ips = vec![None];
+    while ips == [None] {
+        ips = server
+            .db
+            .texts("SELECT host(ip) FROM sessions", &[])
+            .await?;
+    }
     assert_eq!(ips, [Some("127.0.0.1".to_owned())], "no proxy is trusted");
 
     // A body without the JSON content type is a client error.

@@ -21,6 +21,7 @@ const auth = () => import("@/features/auth");
 const account = () => import("@/features/account");
 const settings = () => import("@/features/settings");
 const admin = () => import("@/features/admin");
+const sso = () => import("@/features/sso");
 
 /** The person who is signed in, or a redirect to the page that comes first. */
 function requireMe(session: SessionState, href: string) {
@@ -89,6 +90,13 @@ const invite = createRoute({
   getParentRoute: () => root,
   path: "/invite",
   component: lazyRouteComponent(auth, "InvitePage"),
+});
+
+/** The question before an account is connected. Whoever comes with a password is not signed in yet. */
+const connect = createRoute({
+  getParentRoute: () => root,
+  path: "/connect",
+  component: lazyRouteComponent(sso, "ConnectPage"),
 });
 
 /** Everything below needs someone signed in, and gets them as `context.me`. */
@@ -194,12 +202,19 @@ const adminAudit = createRoute({
   component: lazyRouteComponent(admin, "AdminAuditPage"),
 });
 
+const adminSso = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/sso",
+  component: lazyRouteComponent(sso, "SsoAdminPage"),
+});
+
 export const routeTree = root.addChildren([
   start,
   setup,
   login,
   reset,
   invite,
+  connect,
   signedIn.addChildren([
     noWorkspace,
     workspace.addChildren([
@@ -208,6 +223,6 @@ export const routeTree = root.addChildren([
     ]),
     profile,
     security,
-    instanceAdmin.addChildren([users, adminAudit]),
+    instanceAdmin.addChildren([users, adminAudit, adminSso]),
   ]),
 ]);

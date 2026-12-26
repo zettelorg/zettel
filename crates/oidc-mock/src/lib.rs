@@ -1,0 +1,234 @@
+//! An OpenID Connect provider for tests, on a free port of 127.0.0.1.
+//!
+//! It checks what a real one checks: the client's registration, the redirect address, PKCE, the
+//! client secret, and that a code is used once. Its tokens look like authentik's. Told to
+//! [misbehave](MockProvider::misbehave), it breaks one rule at a time.
+//!
+//! The client secret and the keys are made at start, except the RSA key, which is a published example.
+//! So nothing secret is in the repository.
+
+mod endpoints;
+mod grants;
+mod misbehaviour;
+mod persona;
+mod rsa;
+mod signer;
+mod tokens;
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use anyhow::{Context as _, Result, bail};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
+
+use crate::grants::Grants;
+use crate::signer::Signer;
+
+pub use misbehaviour::{Endpoint, Misbehaviour, Trouble};
+pub use persona::Persona;
+pub use signer::{KeyName, SignWith};
+pub use tokens::Ended;
+
+/// The id of the one registered client.
+pub const CLIENT_ID: &str = "zettel-test";
+
+/// How often each endpoint was asked, troubles included.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub discovery: u32,
+    pub keys: u32,
+    pub token: u32,
+    pub userinfo: u32,
+}
+
+struct State {
+    signer: Signer,
+    redirect_uris: Vec<String>,
+    grants: Grants,
+    misbehaviour: Vec<Misbehaviour>,
+    counts: Counts,
+    /// Everything confidential that passed through here.
+    secrets: Vec<String>,
+}
+
+struct Shared {
+    issuer: String,
+    client_secret: String,
+    state: Mutex<State>,
+}
+
+/// A running provider. Dropping it stops it.
+pub struct MockProvider {
+    shared: Arc<Shared>,
+    _server: JoinSet<std::io::Result<()>>,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn discovery(&self) -> Value {
+        let base = self.issuer.trim_end_matches('/');
+        let mut document = json!({
+            "issuer": self.issuer,
+            "authorization_endpoint": format!("{base}/authorize/"),
+            "token_endpoint": format!("{base}/token/"),
+            "userinfo_endpoint": format!("{base}/userinfo/"),
+            "jwks_uri": format!("{base}/jwks/"),
+            "end_session_endpoint": format!("{base}/end-session/"),
+            "backchannel_logout_supported": true,
+            "backchannel_logout_session_supported": true,
+            "response_types_supported": ["code"],
+            "id_token_signing_alg_values_supported": ["RS256", "EdDSA", "ES256"],
+            "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
+            "code_challenge_methods_supported": ["plain", "S256"],
+        });
+        for how in &self.state().misbehaviour {
+            if let Misbehaviour::Discovery(name, value) = how {
+                document[name] = value.clone();
+            }
+        }
+        document
+    }
+}
+
+impl MockProvider {
+    /// Starts a provider that behaves.
+    ///
+    /// # Errors
+    ///
+    /// Fails without a free port or randomness.
+    pub async fn start() -> Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .context("no free port")?;
+        let address = listener.local_addr()?;
+        // Characters that go wrong if a client does not encode them.
+        let client_secret = format!("{} +/:%&=é", signer::random_text()?);
+        let shared = Arc::new(Shared {
+            issuer: format!("http://{address}/application/o/zettel/"),
+            state: Mutex::new(State {
+                signer: Signer::new()?,
+                redirect_uris: Vec::new(),
+                grants: Grants::default(),
+                misbehaviour: Vec::new(),
+                counts: Counts::default(),
+                secrets: vec![client_secret.clone()],
+            }),
+            client_secret,
+        });
+        let app = endpoints::router(Arc::clone(&shared));
+        let mut server = JoinSet::new();
+        server.spawn(async move { axum::serve(listener, app).await });
+        Ok(Self {
+            shared,
+            _server: server,
+        })
+    }
+
+    /// The issuer, with a final `/`, as authentik writes it.
+    #[must_use]
+    pub fn issuer(&self) -> &str {
+        &self.shared.issuer
+    }
+
+    /// The secret of [`CLIENT_ID`].
+    #[must_use]
+    pub fn client_secret(&self) -> &str {
+        &self.shared.client_secret
+    }
+
+    /// Registers a redirect address of the client. Any other is refused, as is every address
+    /// before the first was registered.
+    pub fn allow_redirect(&self, uri: &str) {
+        self.shared.state().redirect_uris.push(uri.to_owned());
+    }
+
+    /// Does what a browser does with the address of a sign-in: logs in as `who`, and returns the
+    /// address the provider sends the browser back to.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a real provider would show its own error page instead.
+    pub fn authorize(&self, url: &str, who: &Persona) -> Result<String> {
+        let endpoint = self.shared.discovery()["authorization_endpoint"].clone();
+        if !endpoint
+            .as_str()
+            .is_some_and(|start| url.starts_with(start))
+        {
+            bail!("this is not the address of the authorization endpoint");
+        }
+        let mut guard = self.shared.state();
+        let state = &mut *guard;
+        let request = grants::Request::read(url, &state.redirect_uris)?;
+        let code = signer::random_text()?;
+        state.secrets.extend(request.secrets());
+        state.secrets.push(code.clone());
+        let mut back = request.callback(&code)?;
+        for how in &state.misbehaviour {
+            if let Misbehaviour::CallbackIssuer(issuer) = how {
+                back.query_pairs_mut().append_pair("iss", issuer);
+            }
+        }
+        state.secrets.push(back.to_string());
+        state.grants.add(code, request, who.clone());
+        Ok(back.to_string())
+    }
+
+    /// The token this provider sends to the client's logout address when a session ends.
+    ///
+    /// # Errors
+    ///
+    /// Fails if signing does.
+    pub fn logout_token(&self, ended: Ended<'_>) -> Result<String> {
+        let mut state = self.shared.state();
+        let claims = tokens::logout_claims(&self.shared.issuer, ended)?;
+        self.shared.sign(&mut state, "logout+jwt", claims)
+    }
+
+    /// Breaks one more rule from now on.
+    pub fn misbehave(&self, how: Misbehaviour) {
+        self.shared.state().misbehaviour.push(how);
+    }
+
+    /// Keeps all rules again.
+    pub fn behave(&self) {
+        self.shared.state().misbehaviour.clear();
+    }
+
+    /// Signs with another kind of key from now on. The key set always has one of each.
+    pub fn sign_with(&self, kind: SignWith) {
+        self.shared.state().signer.kind = kind;
+    }
+
+    /// Replaces the keys. The old ones leave the key set at once, as they do in authentik.
+    ///
+    /// # Errors
+    ///
+    /// Fails without randomness.
+    pub fn replace_keys(&self, name: KeyName) -> Result<()> {
+        self.shared.state().signer.replace(name)
+    }
+
+    #[must_use]
+    pub fn requests(&self) -> Counts {
+        self.shared.state().counts
+    }
+
+    /// Everything confidential that passed through so far: the client secret, `state`, `nonce`,
+    /// codes, verifiers, callback addresses and tokens. For tests that search logs and errors.
+    #[must_use]
+    pub fn secrets(&self) -> Vec<String> {
+        self.shared.state().secrets.clone()
+    }
+}
+
+impl std::fmt::Debug for MockProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MockProvider")
+            .field("issuer", &self.shared.issuer)
+            .finish_non_exhaustive()
+    }
+}

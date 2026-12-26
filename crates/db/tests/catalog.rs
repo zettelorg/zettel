@@ -9,13 +9,16 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 8] = [
+const GLOBAL: [&str; 11] = [
     "_sqlx_migrations",
     "identities",
     "instance_audit_log",
     "instance_settings",
     "password_resets",
     "sessions",
+    "sso_attempts",
+    "sso_pending_links",
+    "sso_sessions",
     "users",
     "workspaces",
 ];
@@ -201,13 +204,14 @@ const PLANNED: [&str; 3] = ["access_grants", "page_favorites", "page_visits"];
 /// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
 /// transaction, or a row that is replaced on purpose (`password_resets_user_key`).
-const ONLY_A_BUG: [&str; 19] = [
+const ONLY_A_BUG: [&str; 26] = [
     "api_tokens.api_tokens_member_fkey",
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
     "audit_log.audit_log_workspace_id_fkey",
     "groups.groups_workspace_id_fkey",
     "identities.identities_user_id_fkey",
+    "identities.identities_user_issuer_key",
     "instance_audit_log.instance_audit_log_actor_id_fkey",
     "invites.invites_accepted_by_fkey",
     "invites.invites_created_by_fkey",
@@ -220,6 +224,12 @@ const ONLY_A_BUG: [&str; 19] = [
     "password_resets.password_resets_user_key",
     "sessions.sessions_token_key",
     "sessions.sessions_user_id_fkey",
+    "sso_attempts.sso_attempts_session_id_fkey",
+    "sso_attempts.sso_attempts_user_id_fkey",
+    "sso_pending_links.sso_pending_links_session_id_fkey",
+    "sso_pending_links.sso_pending_links_user_id_fkey",
+    "sso_sessions.sso_sessions_identity_fkey",
+    "sso_sessions.sso_sessions_session_id_fkey",
     "workspaces.workspaces_created_by_fkey",
 ];
 

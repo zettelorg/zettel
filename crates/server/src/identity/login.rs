@@ -15,7 +15,8 @@ use crate::{ApiError, AppState};
 /// Signs in with a password.
 ///
 /// An unknown address, a wrong password and a disabled account give the same
-/// answer, `invalid_credentials`, after the same time.
+/// answer, `invalid_credentials`, after the same time. `password_sign_in_off`:
+/// the password is right, but the account has to sign in through the provider.
 #[utoipa::path(
     post,
     path = "/api/auth/login",
@@ -26,6 +27,7 @@ use crate::{ApiError, AppState};
         (status = 200, description = "The signed-in account", body = Me),
         PublicRefusals,
         (status = 401, response = ApiError),
+        (status = 403, response = ApiError),
     )
 )]
 pub(crate) async fn login(

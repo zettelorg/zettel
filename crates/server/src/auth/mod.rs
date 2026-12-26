@@ -6,7 +6,7 @@ mod principal;
 mod scoped;
 mod secret;
 
-pub use cookie::{SessionCookie, SetCookie};
+pub use cookie::{HostCookie, SessionCookie, SetCookie};
 pub use password::{HashError, HashingRoom, PasswordHasher};
 pub use secret::random_bytes;
 

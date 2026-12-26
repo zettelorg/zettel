@@ -45,6 +45,7 @@ fn names_keep_their_limits() {
     assert_limits::<TokenName>("é", 1, 100, &bad);
     assert_limits::<SpaceName>("é", 1, 100, &bad);
     assert_limits::<TakeoverReason>("é", 1, 500, &bad);
+    assert_limits::<ProviderName>("é", 1, 40, &bad);
 }
 
 #[test]
@@ -112,6 +113,68 @@ fn a_slug_made_from_a_name_is_always_valid() {
         let slug = WorkspaceSlug::from_name(name);
         assert_eq!(slug.as_str(), want, "{name}");
         assert!(read::<WorkspaceSlug>(slug.as_str()).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn a_provider_key_is_a_short_word_for_an_address() {
+    let bad = [
+        "Oidc", "1oidc", "-oidc", "o_idc", "o idc", "o/idc", "é", "o\n",
+    ];
+    assert_limits::<ProviderKey>("a", 1, 32, &bad);
+    assert_eq!(read::<ProviderKey>("a-1-").as_deref(), Ok("a-1-"));
+}
+
+/// Whoever wrote the address of a sign-in chose where it leads afterwards. `Location` is made from
+/// this, so it must stay on this server whatever a browser makes of it.
+#[test]
+fn a_return_path_stays_inside_the_app() {
+    let longest = format!("/w/{}", "a".repeat(ReturnPath::MAX_CHARS - 3));
+    assert_eq!(longest.len(), 500);
+    for good in [
+        "/",
+        "/w/family",
+        "/w/family/p/a.b..c-0190b2f07c3a7e4b9a510242ac120002?q=a%20b#h",
+        "/account/security",
+        "/admin/sso",
+        &longest,
+    ] {
+        assert_eq!(read::<ReturnPath>(good).as_deref(), Ok(good));
+    }
+    for bad in [
+        "",
+        "w/family",
+        "/w",
+        "/login",
+        "/api/x",
+        "/web/x",
+        "/W/family",
+        "/?next=/w/family",
+        "https://evil.test",
+        "https://evil.test/w/",
+        "//evil.test",
+        "//evil.test/w/",
+        "/\\evil.test",
+        "/w/\\evil.test",
+        "/w//evil.test",
+        "/w/../api",
+        "/w/x/..",
+        "/w/x/..?a",
+        "/w/x/..#a",
+        "/w/./x",
+        "/w/%2e%2e/x",
+        "/w/%2E./x",
+        "/w/.%2e",
+        "/w/%2e",
+        "/w/a\tb",
+        "\t/w/a",
+        "/w/a\r\nSet-Cookie: a=b",
+        "/w/a b",
+        "/w/a\0",
+        "/w/é",
+        &format!("{longest}a"),
+    ] {
+        assert!(read::<ReturnPath>(bad).is_err(), "{bad:?}");
     }
 }
 

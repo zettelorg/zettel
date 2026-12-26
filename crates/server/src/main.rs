@@ -11,6 +11,10 @@
 //!   (default: `http://` and the listen address). Links and the cross-site check use it.
 //! - `ZETTEL_TRUSTED_PROXIES` — comma-separated ranges, e.g. `10.0.0.0/8`, of the proxies whose
 //!   `X-Forwarded-For` is believed (default: none).
+//! - `ZETTEL_OIDC_ISSUER`, `ZETTEL_OIDC_CLIENT_ID` and `ZETTEL_OIDC_CLIENT_SECRET` (or `…_FILE`) —
+//!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
+//!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
+//! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
 //! - `RUST_LOG` — tracing filter (default `info`).
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.

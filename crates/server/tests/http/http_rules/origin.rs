@@ -10,20 +10,16 @@ use zettel_test_support::fixtures::World;
 
 use crate::support::{App, SEC_FETCH_SITE};
 
-/// The routes that no browser calls.
-const CALLED_BY_SERVERS: [&str; 1] = ["/api/auth/sso/{provider}/logout"];
-
-/// Every operation that is not a GET, with something in the place of each parameter.
-fn changing_operations() -> Result<Vec<(Method, String)>> {
+/// Every operation that is not a GET, with something in the place of each parameter. Either those
+/// that browsers call, or those that only a provider's server does.
+fn changing_operations(by_provider: bool) -> Result<Vec<(Method, String)>> {
     let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
     let mut operations = Vec::new();
     for (path, item) in document["paths"].as_object().context("no paths")? {
-        if CALLED_BY_SERVERS.contains(&path.as_str()) {
-            continue;
-        }
-        for method in item.as_object().context("not an object")?.keys() {
+        for (method, operation) in item.as_object().context("not an object")? {
             let method: Method = method.to_uppercase().parse()?;
-            if method != Method::GET {
+            let is_providers = operation["x-audience"] == "provider";
+            if method != Method::GET && is_providers == by_provider {
                 operations.push((method, path.replace(['{', '}'], "")));
             }
         }
@@ -31,11 +27,25 @@ fn changing_operations() -> Result<Vec<(Method, String)>> {
     Ok(operations)
 }
 
+/// It sends neither header, and no cookie.
+#[tokio::test]
+async fn a_provider_can_call_its_own_routes() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    let operations = changing_operations(true)?;
+    assert_eq!(operations.len(), 1, "{operations:?}");
+    for (method, uri) in operations {
+        let answer = app.call_from_anywhere(method, &uri).send().await?;
+        assert_ne!(answer.error()?.code, ApiErrorCode::CrossOrigin, "{uri}");
+    }
+    db.close().await
+}
+
 #[tokio::test]
 async fn no_route_changes_anything_for_another_site() -> Result<()> {
     let db = TestDb::new().await?;
     let app = App::new(&db);
-    let operations = changing_operations()?;
+    let operations = changing_operations(false)?;
     assert!(operations.len() > 20, "{operations:?}");
     for (method, uri) in operations {
         let silent = app.call_from_anywhere(method.clone(), &uri);

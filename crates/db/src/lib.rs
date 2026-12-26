@@ -11,12 +11,14 @@ mod codec;
 mod connect;
 mod error;
 mod identity;
+mod last_used;
 mod password;
 mod principal;
 mod queue;
 mod scope;
 mod secret;
 mod signal;
+pub mod sso;
 mod tenancy;
 mod write;
 
@@ -38,6 +40,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
+use crate::last_used::LastUsed;
 use crate::queue::Queue;
 use crate::signal::Hub;
 
@@ -50,7 +53,9 @@ pub struct Db {
     pool: PgPool,
     hub: Hub,
     queue: Queue,
-    /// Running commits. They finish even if the request that started them does not.
+    last_used: LastUsed,
+    /// Running commits, and what is written after an answer. They finish even if the request that
+    /// started them does not.
     commits: TaskTracker,
 }
 
@@ -64,6 +69,7 @@ impl Db {
             pool,
             hub: Hub::new(),
             queue: Queue::default(),
+            last_used: LastUsed::default(),
             commits: TaskTracker::new(),
         }
     }
@@ -93,7 +99,7 @@ impl Db {
             .await
             .is_err()
         {
-            tracing::warn!("closing the database while a commit is still running");
+            tracing::warn!("closing the database while something is still being written");
         }
         self.pool.close().await;
     }

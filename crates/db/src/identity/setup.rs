@@ -5,13 +5,11 @@ use zettel_api::{
     ApiErrorCode, InstanceRole, Me, SetupToken, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
-use super::accounts::{NewAccount, insert_account};
-use super::sessions::{NewSession, insert_session};
+use super::sessions::insert_session;
+use super::{NewAccount, NewSession, insert_account};
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, SecretHash};
 
-const LINK_INVALID: Refusal =
-    Refusal::new(ApiErrorCode::LinkInvalid, "this link is not valid any more");
 const CLAIMED: Refusal = Refusal::new(ApiErrorCode::Conflict, "this server is set up already");
 
 /// A server belongs to nobody until its first admin claims it.
@@ -81,7 +79,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `conflict` if the server is claimed, and `link_invalid` if the token is not the
+    /// `conflict` if the server is claimed, and [`Refusal::LINK_INVALID`] if the token is not the
     /// latest one. Otherwise fails if the query fails.
     pub async fn check_setup_link(&self, token: &SecretHash<SetupToken>) -> Result<(), DbError> {
         let settings = sqlx::query_as(settings!("")).fetch_one(&self.pool).await?;
@@ -144,6 +142,6 @@ fn may_claim(settings: &Settings, token: &SecretHash<SetupToken>) -> Result<(), 
     }
     match &settings.setup_token_sha256 {
         Some(stored) if token.matches(stored) => Ok(()),
-        Some(_) | None => Err(LINK_INVALID),
+        Some(_) | None => Err(Refusal::LINK_INVALID),
     }
 }

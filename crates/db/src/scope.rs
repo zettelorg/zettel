@@ -137,6 +137,17 @@ impl Refusal {
     pub const ALREADY_A_MEMBER: Self =
         Self::new(ApiErrorCode::Conflict, "already a member of this workspace");
 
+    /// For somebody who is signed in, and is no admin of this server.
+    pub const NOT_AN_ADMIN: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "only an admin of this server may do this",
+    );
+
+    /// For a setup, invite or reset link that cannot be used. One answer for all of them, so that it
+    /// does not tell whether there ever was such a link.
+    pub const LINK_INVALID: Self =
+        Self::new(ApiErrorCode::LinkInvalid, "this link is not valid any more");
+
     /// For someone who shows no valid credential.
     pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");
 }

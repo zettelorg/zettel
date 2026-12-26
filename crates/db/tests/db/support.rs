@@ -1,5 +1,7 @@
 //! What most tests here start with.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{ApiErrorCode, WorkspaceId};
@@ -50,6 +52,17 @@ pub(crate) fn refused_as<T>(result: Result<T, DbError>) -> Option<ApiErrorCode> 
         Ok(_)
         | Err(DbError::Constraint { .. } | DbError::Unavailable(_) | DbError::Internal(_)) => None,
     }
+}
+
+/// Waits until `done` says yes, for what is written after an answer.
+pub(crate) async fn eventually(done: impl AsyncFn() -> Result<bool>) -> Result<()> {
+    for _ in 0..200 {
+        if done().await? {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    anyhow::bail!("it did not happen within 5 seconds")
 }
 
 /// Runs a statement about one person, which has to change one row.

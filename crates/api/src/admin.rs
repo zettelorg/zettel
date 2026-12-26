@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::{DisplayName, EmailAddress, InstanceRole, Timestamp, UserId};
+use crate::words::words;
+use crate::{DisplayName, EmailAddress, Timestamp, UserId};
 
 /// Whether an account can sign in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
@@ -16,13 +17,26 @@ pub enum AccountStatus {
     Disabled { at: Timestamp },
 }
 
+/// What an account may do on the whole server, and who says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountRole {
+    User,
+    /// Another admin made it one. Also when the provider says the same.
+    Admin,
+    /// Only the provider's group makes it one, and only in sessions that began at the provider.
+    AdminByProvider,
+}
+
+words! { AccountRole { User = "user", Admin = "admin", AdminByProvider = "admin_by_provider" } }
+
 /// An account as an instance admin sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AdminUser {
     pub id: UserId,
     pub email: EmailAddress,
     pub display_name: DisplayName,
-    pub instance_role: InstanceRole,
+    pub instance_role: AccountRole,
     pub account: AccountStatus,
     pub created_at: Timestamp,
     /// The latest use of any of the account's sessions that still exist.

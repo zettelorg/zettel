@@ -65,6 +65,8 @@ disallowed_types = "deny"
 # Bump versions here, never in a member crate. Renovate keeps them current.
 zettel-api = { path = "crates/api" }
 zettel-db = { path = "crates/db" }
+zettel-oidc = { path = "crates/oidc" }
+zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-test-support = { path = "crates/test-support" }
 
 # --- runtime + http ---
@@ -92,6 +94,17 @@ serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
 anyhow = "1.0.105"
 thiserror = "2.0.21"
+
+# --- sign-in with a provider (crates/oidc) ---
+# The three TLS crates are only here to spell out a crypto provider made of ring's public parts:
+# rustls deprecated its ready-made one. See crates/oidc/src/tls.rs.
+base64 = "0.23.1"
+ring = "0.17.14"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+webpki = { package = "rustls-webpki", version = "0.103.17", default-features = false, features = [
+  "ring",
+  "std",
+] }
 
 # --- text analysis (search) ---
 # Exact on purpose: their output is stored in the search index, so a release that changes any must
@@ -141,9 +154,13 @@ testcontainers-modules = { version = "0.16.0", default-features = false, feature
   "ring",
   "watchdog",
 ] }
+# Certificates made at run time, for the TLS tests of crates/oidc. `ring` like everything else.
+rcgen = { version = "0.14.12", default-features = false, features = ["pem", "ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-# The e2e tests talk plain HTTP to 127.0.0.1, so no TLS backend at all. `brotli` and `gzip` let
-# them decode what the server compressed.
+# The e2e tests talk plain HTTP to 127.0.0.1. `brotli` and `gzip` let them decode what the server
+# compressed. crates/oidc adds TLS for itself, without a crypto provider: whatever is built together
+# with it has to call `zettel_oidc::use_ring()` before it makes a client.
 reqwest = { version = "0.13.5", default-features = false, features = ["brotli", "gzip", "json"] }
 
 # --- API contract (OpenAPI + TypeScript codegen) ---

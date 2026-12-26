@@ -51,9 +51,11 @@ utoipa-swagger-ui = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-db = { workspace = true }
+zettel-oidc = { workspace = true }
 
 [dev-dependencies]
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
+zettel-oidc-mock = { workspace = true }
 zettel-test-support = { workspace = true }
 reqwest = { workspace = true }
 # `process`: some tests run the real binary. `test-util`: waiting without waiting.

@@ -40,7 +40,12 @@ RUN pnpm build
 FROM rust:${RUST_VERSION}-slim-trixie AS chef
 ARG CARGO_CHEF_VERSION
 WORKDIR /src
-RUN cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
+# The two optional secrets, here and on the cargo steps below, are a crates.io mirror's configuration
+# and token (scripts/ci/cargo-mirror.sh). They exist only while the step runs, never in a layer.
+# Without them cargo downloads from crates.io, and Cargo.lock's checksums decide either way.
+RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
+    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
+    cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
 
 # --- planner: reduce the workspace to a dependency-only recipe, which only
 # changes when manifests or the lockfile do.
@@ -54,14 +59,18 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 # Same binary and feature selection as the real build below, so everything
 # cooked here is reused and nothing extra (e.g. xtask's deps) is compiled.
-RUN cargo chef cook --release --locked -p zettel-server --bin zettel --features embed-ui --recipe-path recipe.json
+RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
+    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
+    cargo chef cook --release --locked -p zettel-server --bin zettel --features embed-ui --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # `sqlx::migrate!` embeds the SQL migrations at compile time too.
 COPY migrations ./migrations
 # The SPA must be in place before compiling: rust-embed reads it now.
 COPY --from=web /web/dist ./web/dist
-RUN cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
+RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
+    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
+    cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
 
 # --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
 # manager, runs as uid 65532.

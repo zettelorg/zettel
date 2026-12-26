@@ -41,13 +41,15 @@ const PER_PASSWORD: Rate = Rate {
     refill: Duration::from_secs(90),
 };
 
-/// The routes that take a secret from a link. They share
-/// one limit per address.
-const LINK_ROUTES: [(Method, &str); 4] = [
+/// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
+/// at a provider. They share one limit per address. A provider's own calls are not among them: one
+/// that ends many sessions at once must not be refused.
+const LINK_ROUTES: [(Method, &str); 5] = [
     (Method::POST, "/api/setup"),
     (Method::POST, "/api/auth/password-reset"),
     (Method::POST, "/api/auth/invites/preview"),
     (Method::POST, "/api/auth/invites/accept"),
+    (Method::POST, "/api/auth/sso/{provider}/start"),
 ];
 
 /// Whoever shares an address, as far as limits go. A home gets a whole /64 of IPv6, so all of it

@@ -16,6 +16,8 @@ export const errorBehaviour = {
   unauthenticated: "sign_in",
   invalid_credentials: "inline",
   forbidden: "toast",
+  reauthenticate: "sign_in",
+  password_sign_in_off: "inline",
   cross_origin: "toast",
   not_found: "page",
   method_not_allowed: "toast",

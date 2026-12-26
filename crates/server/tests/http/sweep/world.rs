@@ -35,6 +35,8 @@ impl Caller {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Audience {
     Public,
+    /// The server of a sign-in provider: without a cookie or an API token, and from no browser.
+    Provider,
     Session,
     InstanceAdmin,
     Member,
@@ -47,6 +49,7 @@ impl Audience {
     pub(super) fn read(word: &str) -> Result<Self> {
         Ok(match word {
             "public" => Self::Public,
+            "provider" => Self::Provider,
             "session" => Self::Session,
             "instance_admin" => Self::InstanceAdmin,
             "member" => Self::Member,
@@ -55,6 +58,11 @@ impl Audience {
             "workspace_owner" => Self::WorkspaceOwner,
             _ => bail!("unknown x-audience {word:?}"),
         })
+    }
+
+    /// Whether the route asks for neither a cookie nor an API token.
+    pub(super) fn is_open(self) -> bool {
+        matches!(self, Self::Public | Self::Provider)
     }
 
     /// One person of every kind that may use the route.
@@ -67,7 +75,7 @@ impl Audience {
             ..
         } = &world.a;
         match self {
-            Self::Public => Vec::new(),
+            Self::Public | Self::Provider => Vec::new(),
             Self::Session => vec![&world.outsider, guest],
             Self::InstanceAdmin => vec![&world.instance_admin],
             Self::Member => vec![guest, member, admin, owner],
@@ -86,7 +94,7 @@ impl Audience {
             ..
         } = &world.a;
         match self {
-            Self::Public | Self::Session | Self::Member => Vec::new(),
+            Self::Public | Self::Provider | Self::Session | Self::Member => Vec::new(),
             Self::InstanceAdmin => vec![&world.outsider, &world.a.owner],
             Self::FullMember => vec![guest],
             Self::WorkspaceAdmin => vec![guest, member],

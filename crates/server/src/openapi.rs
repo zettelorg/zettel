@@ -28,6 +28,8 @@ use crate::router::documented;
             zettel_api::Position,
             zettel_api::SpaceId,
             zettel_api::SpaceName,
+            // In the address after a sign-in that failed.
+            zettel_api::SsoFailure,
             zettel_api::TakeoverReason,
             zettel_api::WorkspaceEvent,
         ),

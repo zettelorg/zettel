@@ -38,8 +38,11 @@ pub(crate) async fn users(
 
 /// Disables or enables an account, or changes whether it is an admin.
 ///
-/// Disabling signs it out everywhere and stops its API tokens. `last_admin`: no
-/// enabled admin would be left. `conflict`: nobody can disable themselves.
+/// Disabling signs it out everywhere and stops its API tokens. A change of the
+/// role also takes back what the provider's group gave, until the next sign-in
+/// there. `last_admin`: no enabled admin would be left, not counting those who are
+/// one only through the provider. `conflict`: nobody can disable themselves or
+/// make themselves an admin.
 #[utoipa::path(
     patch,
     path = "/api/admin/users/{user_id}",

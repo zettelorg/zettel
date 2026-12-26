@@ -123,6 +123,23 @@ pub enum InstanceAudit<'a> {
     PasswordReset {
         user: UserId,
     },
+    /// By signing in through the provider.
+    SsoAccountCreated {
+        user: UserId,
+    },
+    SsoConnected {
+        user: UserId,
+    },
+    SsoDisconnected {
+        user: UserId,
+    },
+    /// The provider says that the person is in the group of admins, and did not say so before.
+    SsoAdminGranted {
+        user: UserId,
+    },
+    SsoAdminRevoked {
+        user: UserId,
+    },
 }
 
 /// Who did it. Not to be mixed up with the account it was done to, which is in the entry.
@@ -247,6 +264,11 @@ impl InstanceAudit<'_> {
             Self::UserAdminRemoved { user } => line(A::UserAdminRemoved, user.0),
             Self::ResetLinkCreated { user } => line(A::ResetLinkCreated, user.0),
             Self::PasswordReset { user } => line(A::PasswordReset, user.0),
+            Self::SsoAccountCreated { user } => line(A::SsoAccountCreated, user.0),
+            Self::SsoConnected { user } => line(A::SsoConnected, user.0),
+            Self::SsoDisconnected { user } => line(A::SsoDisconnected, user.0),
+            Self::SsoAdminGranted { user } => line(A::SsoAdminGranted, user.0),
+            Self::SsoAdminRevoked { user } => line(A::SsoAdminRevoked, user.0),
         }
     }
 }

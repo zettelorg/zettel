@@ -207,6 +207,15 @@
       automerge: false,
     },
 
+    {
+      // The actions of the Claude review, loaded by full URL. They hold its tokens, and the review
+      // skips Renovate's pull requests, so no check ever runs a new version before it is merged.
+      description: "Actions of the Claude review: always reviewed by a human",
+      matchManagers: ["github-actions"],
+      matchDepNames: ["/^https:/"],
+      automerge: false,
+    },
+
     // ── 4. Manager-specific fixes ─────────────────────────────────────────────────────────────
     {
       // The Dockerfile's `FROM rust:${RUST_VERSION}` / `FROM node:${NODE_VERSION}` cannot be

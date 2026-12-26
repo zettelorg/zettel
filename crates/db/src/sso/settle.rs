@@ -1,0 +1,132 @@
+//! Bringing what is stored in line with how the server is set up now.
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+use zettel_api::{PasswordSignIn, UnlinkedAccount, UserId};
+
+use crate::codec::decode;
+use crate::write::retry;
+use crate::{Actor, Db, DbError, InstanceAudit};
+
+#[derive(sqlx::FromRow)]
+struct UnlinkedRow {
+    id: Uuid,
+    display_name: String,
+    email: String,
+}
+
+impl TryFrom<UnlinkedRow> for UnlinkedAccount {
+    type Error = DbError;
+
+    fn try_from(row: UnlinkedRow) -> Result<Self, DbError> {
+        Ok(Self {
+            user_id: UserId(row.id),
+            display_name: decode(row.display_name)?,
+            email: decode(row.email)?,
+        })
+    }
+}
+
+impl Db {
+    /// Call it at every start, before the server answers anybody. `issuer` is the provider and
+    /// `admin_group` its group whose members are admins, as they are set up now, or `None`.
+    ///
+    /// - What another provider or another group gave no longer makes anybody an admin.
+    /// - Sessions that began at another provider end: it can no longer end them itself.
+    /// - With [`PasswordSignIn::Admins`], sessions that began with a password end for everyone whose
+    ///   password no longer signs them in. Otherwise the setting would only count once they expire.
+    ///
+    /// Nobody listens yet, so nothing is announced. Run a second time, it changes nothing.
+    ///
+    /// Returns the enabled accounts that cannot sign in the usual ways: their password no longer
+    /// does, and they are not connected to the provider. Nobody with [`PasswordSignIn::Everyone`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails, and has changed nothing then.
+    pub async fn settle_sso(
+        &self,
+        issuer: Option<&str>,
+        admin_group: Option<&str>,
+        policy: PasswordSignIn,
+    ) -> Result<Vec<UnlinkedAccount>, DbError> {
+        // The server before this one may still be running, and lock the same rows.
+        retry(|| self.settle_sso_once(issuer, admin_group, policy)).await
+    }
+
+    async fn settle_sso_once(
+        &self,
+        issuer: Option<&str>,
+        admin_group: Option<&str>,
+        policy: PasswordSignIn,
+    ) -> Result<Vec<UnlinkedAccount>, DbError> {
+        let mut tx = self.write().await?;
+        revoke_old_grants(tx.conn(), issuer, admin_group).await?;
+        sqlx::query(
+            "DELETE FROM sessions s USING sso_sessions o
+              WHERE o.session_id = s.id AND o.issuer IS DISTINCT FROM $1",
+        )
+        .bind(issuer)
+        .execute(tx.conn())
+        .await?;
+        let stranded = match policy {
+            PasswordSignIn::Everyone => Vec::new(),
+            PasswordSignIn::Admins => {
+                end_sessions_of_others(tx.conn()).await?;
+                unlinked(tx.conn(), issuer).await?
+            }
+        };
+        tx.commit().await?;
+        Ok(stranded)
+    }
+}
+
+/// One line in the log for each. The setting was changed on the machine, so that is who did it.
+async fn revoke_old_grants(
+    conn: &mut PgConnection,
+    issuer: Option<&str>,
+    admin_group: Option<&str>,
+) -> Result<(), DbError> {
+    let revoked: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE identities SET admin_group = NULL
+          WHERE admin_group IS NOT NULL
+            AND (issuer IS DISTINCT FROM $1 OR admin_group IS DISTINCT FROM $2)
+         RETURNING user_id",
+    )
+    .bind(issuer)
+    .bind(admin_group)
+    .fetch_all(&mut *conn)
+    .await?;
+    for user in revoked {
+        let entry = InstanceAudit::SsoAdminRevoked { user: UserId(user) };
+        entry.record(&mut *conn, Actor::CommandLine).await?;
+    }
+    Ok(())
+}
+
+async fn end_sessions_of_others(conn: &mut PgConnection) -> Result<(), DbError> {
+    sqlx::query(
+        "DELETE FROM sessions s USING users u
+          WHERE u.id = s.user_id AND u.instance_role <> 'admin'
+            AND NOT EXISTS (SELECT 1 FROM sso_sessions o WHERE o.session_id = s.id)",
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn unlinked(
+    conn: &mut PgConnection,
+    issuer: Option<&str>,
+) -> Result<Vec<UnlinkedAccount>, DbError> {
+    let rows: Vec<UnlinkedRow> = sqlx::query_as(
+        "SELECT u.id, u.display_name, u.email FROM users u
+          WHERE u.disabled_at IS NULL AND u.instance_role <> 'admin'
+            AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.issuer = $1)
+          ORDER BY u.email",
+    )
+    .bind(issuer)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter().map(UnlinkedAccount::try_from).collect()
+}

@@ -74,7 +74,8 @@ fn every_documented_failure_is_the_shared_error_response() -> Result<()> {
     let mut failures = 0;
     for (path, (method, operation)) in operations {
         for (status, response) in operation["responses"].as_object().into_iter().flatten() {
-            if status.starts_with('2') {
+            // 303 is how a browser gets back from the sign-in provider, whatever happened.
+            if status.starts_with('2') || status == "303" {
                 continue;
             }
             failures += 1;
