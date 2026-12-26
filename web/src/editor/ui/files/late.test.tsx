@@ -11,6 +11,7 @@ import {
   filesOf,
   pasteFiles,
   png,
+  refusal,
   settle,
   stubPreviews,
 } from "./testing";
@@ -165,7 +166,7 @@ describe("an upload belongs to the document", () => {
     await arrive(files);
     expect(uploads.pending()).toBe(1);
     // One that failed is not on its way: its block says so, and waits for the person.
-    act(() => files.pending[1]?.fail(new TypeError("network error")));
+    act(() => files.pending[1]?.fail(refusal()));
     await settle();
     expect(uploads.pending()).toBe(0);
     const calls = heard.mock.calls.length;
@@ -200,7 +201,7 @@ describe("the picture the browser holds for an upload", () => {
     pasteFiles(a, [png()]);
     const page = within(a.editor.view.dom);
     expect(page.getByRole("img")).toHaveAttribute("src", "blob:preview-0");
-    act(() => files.pending[0]?.fail(new TypeError("network error")));
+    act(() => files.pending[0]?.fail(refusal()));
     await settle();
     expect(revoked).toHaveBeenCalledWith("blob:preview-0");
     expect(page.queryByRole("img")).toBeNull();

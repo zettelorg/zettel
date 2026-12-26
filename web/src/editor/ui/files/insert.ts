@@ -4,14 +4,13 @@ import type { Command } from "@tiptap/pm/state";
 
 import { showToast } from "@/ui";
 
-import { readBlocks, subtreeEnd } from "../../flat/model";
+import { readBlocks } from "../../flat/model";
 import { createRandomId } from "../../schema/ids";
 import { insertBeside } from "../slash/insert";
-import { blockWithId, canEdit, runAsStep } from "../steps";
+import { belowFamily, blockWithId, canEdit, runAsStep } from "../steps";
 import { type FilesContext, pageFilesOf } from "./context";
+import type { FileBlockKind } from "./kinds";
 import { upload } from "./uploads";
-
-export type FileBlockKind = "image" | "file";
 
 const kindOf = (file: File): FileBlockKind => (file.type.startsWith("image/") ? "image" : "file");
 
@@ -31,9 +30,9 @@ const putBelow =
   (state, dispatch) => {
     const blocks = readBlocks(state.doc);
     const block = blocks[Math.min(index, blocks.length - 1)];
-    const last = block && blocks[subtreeEnd(blocks, block.index) - 1];
     const nodes = made.map((one) => blockFor(state.schema, one, block?.indent ?? 0));
-    dispatch?.(state.tr.insert(last?.end ?? 0, nodes).scrollIntoView());
+    const below = block ? belowFamily(blocks, block) : 0;
+    dispatch?.(state.tr.insert(below, nodes).scrollIntoView());
     return true;
   };
 
@@ -73,7 +72,7 @@ export function insertFiles(
   }
   const made = files.map((file) => ({ id: createRandomId(), file }));
   const put = below === undefined ? putAtCaret(made) : putBelow(below, made);
-  if (!runAsStep(editor, put)) return;
+  if (!runAsStep(editor, "files", put)) return;
   for (const { id, file } of made) upload(page.doc, page.store, id, file);
 }
 

@@ -9,6 +9,7 @@ import {
   openPair,
   press,
   run,
+  shown,
   typeText,
   type OpenPage,
 } from "../testing";
@@ -84,6 +85,9 @@ describe("a link", () => {
     expect(pieces(page)).toEqual(["click me"]);
     await userEvent.keyboard("{Escape}");
     expect(page.editor.view.hasFocus()).toBe(true);
+    // Its words are still there and still marked, as they were when the field opened.
+    const { from, to } = page.editor.state.selection;
+    expect(page.editor.state.doc.textBetween(from, to)).toBe("click");
   });
 
   it("shows where it leads while the caret is in it, and can be opened, edited and removed", async () => {
@@ -143,15 +147,91 @@ describe("a link", () => {
     for (const page of [a, b]) expect(pieces(page, 1)).toEqual(["the ", "link:docs"]);
   });
 
-  it("closes its field, and writes nothing, when somebody took its text away", async () => {
+  it.each([
+    ["moves its block down", (b: OpenPage) => press(b, "Mod-Shift-ArrowDown"), 1],
+    ["presses Enter before its words", (b: OpenPage) => press(b, "Enter"), 1],
+  ])("is put on its words when somebody %s while the address is typed", async (_, change, at) => {
+    const { a, b, sync } = await linking(["read the docs today please", "second", "third"], 0);
+    await userEvent.keyboard("exam");
+    caretAt(b, [0, 2], [0, 2], { focus: false });
+    expect(change(b)).toBe(true);
+    sync();
+    // The field is still there, and takes the rest of the address.
+    expect(await field()).toHaveFocus();
+    await userEvent.keyboard("ple.org{Enter}");
+    sync();
+    for (const page of [a, b]) {
+      expect(page.editor.state.doc.textContent).not.toMatch(/exam|ple\.org/);
+      expect(pieces(page, at).filter((piece) => piece.startsWith("link:"))).toEqual(["link:docs"]);
+    }
+    expect(a.editor.state.doc.child(at).textContent).toMatch(/the docs today please$/);
+    expect(dialog()).toBeNull();
+    expect(a.editor.view.hasFocus()).toBe(true);
+  });
+
+  it("keeps its field open and says so when somebody took its text away, and writes nothing", async () => {
+    const { a, b, sync } = await linking(["read the docs", "second"], 0);
+    await userEvent.keyboard("exam");
+    caretAt(b, [0, 8], [0, 13], { focus: false });
+    deleteMarked(b);
+    sync();
+    const open = within(screen.getByRole("dialog", { name: "Link" }));
+    expect(open.getByRole("status")).toHaveTextContent("The text for this link is gone.");
+    expect(open.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
+    // The letters of the address go on into the field, and Enter puts them nowhere.
+    expect(await field()).toHaveFocus();
+    await userEvent.keyboard("ple.org{Enter}");
+    expect(await field()).toHaveValue("example.org");
+    await userEvent.click(open.getByRole("button", { name: "Apply" }));
+    expect(dialog()).not.toBeNull();
+    sync();
+    for (const page of [a, b]) expect(shown(page)).toEqual(["read the", "second"]);
+  });
+
+  it.each(["{Escape}", "Cancel"])(
+    "whose text is gone is closed by %s, which leaves a caret in the text and nothing marked",
+    async (how) => {
+      const { a, b, sync } = await linking(["read the docs", "second"], 0);
+      caretAt(b, [0, 8], [0, 13], { focus: false });
+      deleteMarked(b);
+      sync();
+      // Whatever is marked in the text by now, it is not what the field was opened for.
+      caretAt(a, [1, 0], [1, 6], { focus: false });
+      expect(await field()).toHaveFocus();
+      if (how === "Cancel") await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      else await userEvent.keyboard(how);
+      expect(dialog()).toBeNull();
+      expect(a.editor.view.hasFocus()).toBe(true);
+      expect(a.editor.state.selection.empty).toBe(true);
+      typeText(a, "!");
+      expect(shown(a)).toEqual(["read the", "second!"]);
+    },
+  );
+
+  it("takes its text back when that comes back, and is put on it", async () => {
     const { a, b, sync } = await linking(["read the docs", "second"], 0);
     caretAt(b, [0, 8], [0, 13], { focus: false });
     deleteMarked(b);
     sync();
+    expect(screen.getByRole("status")).toHaveTextContent("The text for this link is gone.");
+    act(() => {
+      b.editor.commands.undo();
+    });
+    sync();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await userEvent.keyboard("example.org{Enter}");
+    sync();
+    for (const page of [a, b]) expect(pieces(page)).toEqual(["read the ", "link:docs"]);
+  });
+
+  it("leaves a caret when its page may no longer be changed while the address is typed", async () => {
+    const page = marked(["read the docs"], [0, 9], [0, 13]);
+    press(page, "Mod-k");
+    await field();
+    act(() => page.editor.setEditable(false));
     expect(dialog()).toBeNull();
-    // The focus was in the field, and is not lost with it.
-    expect(a.editor.view.hasFocus()).toBe(true);
-    for (const page of [a, b]) expect(pieces(page)).toEqual(["read the"]);
+    expect(page.editor.state.selection.empty).toBe(true);
   });
 
   it("closes its field when the focus goes back into the text", async () => {

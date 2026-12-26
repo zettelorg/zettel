@@ -395,12 +395,13 @@ async fn pages_of_a_newer_server_are_damaged_only_until_one_knows_them() -> Resu
     let world = World::create(&test_db).await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     BodyWorld::create(&test_db, &world.a, &pages).await?;
-    for (page, version) in [(pages.child, "1"), (pages.extended, "2")] {
-        let page = page.0.to_string();
+    let (known, newer) = (DOC_SCHEMA_VERSION, DOC_SCHEMA_VERSION + 1);
+    for (page, version) in [(pages.child, known), (pages.extended, newer)] {
+        let (page, version) = (page.0.to_string(), version.to_string());
         let marked = test_db
             .run(
                 "UPDATE page_doc SET damage = 'schema', schema_version = $2::int WHERE page_id = $1::uuid",
-                &[&page, version],
+                &[&page, &version],
             )
             .await?;
         assert_eq!(marked, 1);

@@ -14,15 +14,23 @@ const outsideTables =
   (state, dispatch, view) =>
     state.selection.$from.depth <= 1 && command(state, dispatch, view);
 
+/**
+ * The keys that arrange blocks. A page with menus around its blocks binds them again, to make each
+ * of them a step of its own for undo, and takes them from here.
+ */
+export const ARRANGING_KEYS = {
+  Tab: outsideTables(indent),
+  "Shift-Tab": outsideTables(outdent),
+  "Mod-Shift-ArrowUp": moveUp,
+  "Mod-Shift-ArrowDown": moveDown,
+} as const satisfies Record<string, Command>;
+
 const KEYS: Record<string, Command> = {
   Enter: chainCommands(splitBlock, breakLineInCell),
   "Shift-Enter": breakLineInCell,
   Backspace: joinBackward,
   Delete: joinForward,
-  Tab: outsideTables(indent),
-  "Shift-Tab": outsideTables(outdent),
-  "Mod-Shift-ArrowUp": moveUp,
-  "Mod-Shift-ArrowDown": moveDown,
+  ...ARRANGING_KEYS,
   "Mod-Enter": chainCommands(flipToggleHere, breakLineInCell),
 };
 

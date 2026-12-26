@@ -185,7 +185,7 @@ describe("what a screen reader is told", () => {
   it.each<[string, PageNode[], string]>([
     ["bud", [budget], "1 page"],
     ["dark", [], "1 action"],
-    ["zzz", [], "Nothing found"],
+    ["zzz", [], "Nothing found for “zzz”."],
   ])("for %o: %o", (text, found, said) => {
     const { model, answer, pass } = setUp();
     model.type(text);

@@ -15,6 +15,12 @@ type Outside = Exclude<Make["is"], "text" | "divider" | "table">;
  */
 export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
 
+/**
+ * What is to begin as soon as the menu offers a block of that kind, for a maker that has to fetch
+ * something first: by the time the entry is chosen, it is there.
+ */
+export type BlockPreparers = Partial<Record<Outside, () => void>>;
+
 const OUTSIDE: readonly Outside[] = ["image", "file", "pageLink", "subpage"];
 
 /** The kind of block as one that needs something from outside, or `null` for one that does not. */
@@ -50,7 +56,7 @@ function commandFor(make: Make): Command | null {
 /** Takes the typed words away and makes the block, as one step that one undo takes back. */
 export function makeBlock(editor: Editor, make: Make, typed: Asked | null, makers: BlockMakers) {
   const command = commandFor(make);
-  asOneStep(editor, () => {
+  asOneStep(editor, "block", () => {
     const chain = editor.chain().focus();
     if (typed) chain.deleteRange(typed);
     if (command) chain.command(({ state, dispatch }) => command(state, dispatch));
@@ -61,11 +67,18 @@ export function makeBlock(editor: Editor, make: Make, typed: Asked | null, maker
 }
 
 /** The menu behind "/": every block, found by a part of its name. */
-export const slashSource = (makers: BlockMakers): Source => ({
+export const slashSource = (makers: BlockMakers, prepare: BlockPreparers = {}): Source => ({
   name: "blocks",
   sign: "/",
   label: "Blocks",
-  entries: (query, state) => find(offered(state, makers), query).map(toEntry),
+  entries: (query, state) => {
+    const found = find(offered(state, makers), query);
+    for (const { make } of found) {
+      const needed = outsideOf(make.is);
+      if (needed !== null) prepare[needed]?.();
+    }
+    return found.map(toEntry);
+  },
   pick: (id, asked, editor) => {
     const choice = choiceOf(id);
     if (choice) makeBlock(editor, choice.make, asked, makers);

@@ -1,22 +1,17 @@
 import { Extension } from "@tiptap/core";
-import type { Command } from "@tiptap/pm/state";
 
-import { moveDown, moveUp } from "../../flat/moving";
-import { indent, outdent } from "../../flat/nesting";
-import { runAsStep } from "../steps";
+import { ARRANGING_KEYS } from "../../flat/keymap";
+import { runAsStep, type StepName } from "../steps";
 
-/** Inside a table the key belongs to the table: Tab goes to the next cell. */
-const outsideTables =
-  (command: Command): Command =>
-  (state, dispatch, view) =>
-    state.selection.$from.depth <= 1 && command(state, dispatch, view);
+type Key = keyof typeof ARRANGING_KEYS;
 
-const KEYS: Record<string, Command> = {
-  Tab: outsideTables(indent),
-  "Shift-Tab": outsideTables(outdent),
-  "Mod-Shift-ArrowUp": moveUp,
-  "Mod-Shift-ArrowDown": moveDown,
-};
+/** What each of the keys is called as a step. A key without a name here does not compile. */
+const NAMES = {
+  Tab: "indent",
+  "Shift-Tab": "outdent",
+  "Mod-Shift-ArrowUp": "moveUp",
+  "Mod-Shift-ArrowDown": "moveDown",
+} as const satisfies Record<Key, StepName>;
 
 /**
  * The keys that arrange blocks, each as a step of its own for undo, and none of them on a page that
@@ -27,8 +22,13 @@ export const BlockSteps = Extension.create({
   priority: 952,
   addKeyboardShortcuts() {
     const { editor } = this;
-    return Object.fromEntries(
-      Object.entries(KEYS).map(([name, command]) => [name, () => runAsStep(editor, command)]),
-    );
+    const bind = (key: Key) => () => runAsStep(editor, NAMES[key], ARRANGING_KEYS[key]);
+    const keys: Record<Key, () => boolean> = {
+      Tab: bind("Tab"),
+      "Shift-Tab": bind("Shift-Tab"),
+      "Mod-Shift-ArrowUp": bind("Mod-Shift-ArrowUp"),
+      "Mod-Shift-ArrowDown": bind("Mod-Shift-ArrowDown"),
+    };
+    return keys;
   },
 });

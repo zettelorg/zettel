@@ -61,7 +61,8 @@ export function HitRow({ hit }: { hit: SearchHit }) {
       {snippet !== null && (
         <span
           dir="auto"
-          className="col-span-2 col-start-2 line-clamp-2 text-left text-sm text-pretty text-ink-muted"
+          // A long address has no place to break, and would push what was found out of the row.
+          className="col-span-2 col-start-2 line-clamp-2 text-left text-sm wrap-anywhere text-ink-muted"
         >
           {snippet.start === "cut" && "… "}
           <TextParts parts={snippet.parts} />

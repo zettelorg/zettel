@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { act, render } from "@testing-library/react";
 import { vi } from "vitest";
 
+import { ApiError } from "@/api/errors";
 import type { FileId, StoredFile } from "@/api/types";
 import { testId } from "@/test/ids";
 
@@ -10,6 +11,8 @@ import { BlockPortals, createPortals } from "../blocks/portals";
 import { type OpenPage, openPair, openStored, pageFrom } from "../testing";
 import { createFiles, type FilesContext } from "./context";
 import { filePlugin } from "./fileBlocks";
+import * as fileParts from "./fileParts";
+import { type FileParts, lazyFiles, type LazyFiles, sharedFiles } from "./lazy";
 import { type PageRecord, recordOf } from "./record";
 import type { FileStore } from "./store";
 
@@ -55,6 +58,10 @@ export function fakeFiles(listed: StoredFile[] = []) {
 
 export type FakeFiles = ReturnType<typeof fakeFiles>;
 
+/** A failure that would be the same next time: nothing is sent again by itself after it. */
+export const refusal = (): ApiError => new ApiError(500, "POST failed");
+export const REFUSED = "Something went wrong on the server";
+
 /** A paste as the browser sends it: files, and the HTML that came with them. jsdom has no such event. */
 export function pasteFiles({ editor }: OpenPage, files: File[], html = ""): boolean {
   const event = new Event("paste", { cancelable: true });
@@ -85,13 +92,13 @@ export interface FilesPage extends OpenPage {
 }
 
 /** Gives an open page its pictures and files. */
-function withFiles(page: OpenPage, files: FileStore | null): FilesPage {
+function withFiles(page: OpenPage, files: FileStore | null, lazy: LazyFiles): FilesPage {
   const context = createFiles(files);
   const portals = createPortals();
   act(() => {
     // In place of the one the page was opened with, so that the test can look into the uploads.
     page.editor.unregisterPlugin("fileBlocks");
-    page.editor.registerPlugin(filePlugin(page.editor, context, portals), (added, all) => [
+    page.editor.registerPlugin(filePlugin(page.editor, context, portals, lazy), (added, all) => [
       added,
       ...all,
     ]);
@@ -100,16 +107,48 @@ function withFiles(page: OpenPage, files: FileStore | null): FilesPage {
   return { ...page, context, record: recordOf(page.doc) };
 }
 
-export const openFiles = (page: Uint8Array, files: FileStore | null): FilesPage =>
-  withFiles(openStored(page), files);
+/** `lazy`: how the page fetches what draws pictures and files, when the test is about that. */
+export const openFiles = (
+  page: Uint8Array,
+  files: FileStore | null,
+  lazy = sharedFiles,
+): FilesPage => withFiles(openStored(page), files, lazy);
 
-export const openLines = (lines: readonly string[], files: FileStore | null): FilesPage =>
-  openFiles(pageFrom(lines), files);
+export const openLines = (
+  lines: readonly string[],
+  files: FileStore | null,
+  lazy = sharedFiles,
+): FilesPage => openFiles(pageFrom(lines), files, lazy);
+
+/** A way to fetch what draws pictures and files that the test ends when it wants to. */
+export function slowParts() {
+  const ends: { arrive: (parts: FileParts) => void; fail: (error: unknown) => void }[] = [];
+  const load = vi.fn(
+    () =>
+      new Promise<FileParts>((arrive, fail) => {
+        ends.push({ arrive, fail });
+      }),
+  );
+  const end = (how: (last: (typeof ends)[number]) => void) =>
+    act(async () => {
+      const last = ends.pop();
+      if (last) how(last);
+      await Promise.resolve();
+    });
+  return {
+    load,
+    lazy: lazyFiles(load),
+    /** They have come. */
+    arrive: () => end(({ arrive }) => arrive(fileParts)),
+    /** They could not be fetched, as without a connection. */
+    fail: () => end(({ fail }) => fail(new TypeError("Failed to fetch"))),
+  };
+}
 
 /** Two people on one page, with the same files behind both. */
 export function openFilesPair(lines: readonly string[], files: FileStore) {
   const { a, b, sync } = openPair(lines);
-  return { a: withFiles(a, files), b: withFiles(b, files), sync };
+  return { a: withFiles(a, files, sharedFiles), b: withFiles(b, files, sharedFiles), sync };
 }
 
 export const picture = (attrs: Record<string, unknown> = {}): JSONContent => ({

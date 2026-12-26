@@ -8,7 +8,7 @@ import { tableNodes } from "./table";
 import { TextBlock } from "./textBlock";
 
 /** Raised when a client that does not know the change could damage a page. */
-export const DOC_SCHEMA_VERSION = 1;
+export const DOC_SCHEMA_VERSION = 2;
 
 /** A flat list. See `KeepOneBlock` for why it may be empty. */
 const Page = Node.create({ name: "doc", topNode: true, content: "block*" });

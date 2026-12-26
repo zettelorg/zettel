@@ -77,7 +77,7 @@ export class TextBlockView extends BlockView {
       box.setAttribute("aria-label", "Done");
       box.append(glyph("check"));
       box.addEventListener("click", () => {
-        this.setAttribute("checked", this.node.attrs["checked"] === true ? null : true);
+        this.setAttribute("tick", "checked", this.node.attrs["checked"] === true ? null : true);
       });
       return box;
     },

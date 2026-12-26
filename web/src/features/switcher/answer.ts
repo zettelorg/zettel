@@ -22,6 +22,8 @@ export const noGroups: Groups = { recent: [], favourites: [], pages: [], actions
 
 /** How many pages found by their title are listed while the text of pages is searched too. */
 export const TITLES_SHOWN = 5;
+/** How many pages the index of titles finds at most: with so many listed, there may be more. */
+export const TITLES_FOUND = 50;
 
 /**
  * Whether a row may be selected without a key or the pointer, so that Enter alone runs it.
@@ -59,9 +61,31 @@ export function firstByItself(rows: readonly Row[], typed: Typed): Row | null {
   return candidate !== undefined && selectedByItself(candidate, typed) ? candidate : null;
 }
 
-/** Whether a row can be chosen at all, by a key, the pointer or Enter. */
+/**
+ * Whether a row can be selected at all, by a key or the pointer. A row of an earlier question
+ * cannot. The row that asks for more can while it is busy, so that the selection keeps its place
+ * until the rows it asked for are there.
+ */
+export const canBeSelected = (row: Row): boolean => !(row.kind === "text" && row.stale);
+
+/** Whether Enter or a click does something with a row that is selected. */
 export const canBeChosen = (row: Row): boolean =>
-  !(row.kind === "text" && row.stale) && !(row.kind === "more" && row.busy);
+  canBeSelected(row) && !(row.kind === "more" && row.busy);
+
+/**
+ * Where the selection is once the part that "More results" asked for is there, or did not come.
+ * From that row it goes to the first page of the part. Without one it stays on the row, to ask
+ * again, and where there is no such row any more it is nowhere. Anywhere else, it stays.
+ */
+export function selectedAfterMore(
+  rows: readonly Row[],
+  had: number,
+  selected: Row["key"] | null,
+): Row["key"] | null {
+  if (selected !== "more:text") return selected;
+  const first = rows.filter((row) => row.kind === "text")[had];
+  return first?.key ?? (rows.some((row) => row.key === "more:text") ? "more:text" : null);
+}
 
 export interface LocalInput {
   typed: Typed;
@@ -69,6 +93,8 @@ export interface LocalInput {
   titles: IndexState<PageId>;
   /** A filter is being typed: the rows are the choices for it. */
   open: OpenFilter | null;
+  /** A list that what was typed names is not there yet: nothing can be answered. */
+  waits: boolean;
   /** Filters are chosen: the server lists everything, and this browser nothing. */
   filtered: boolean;
   /**
@@ -106,7 +132,11 @@ function titleRows(rows: Row[], capped: boolean): Row[] {
     kind: "more",
     group: "pages",
     key: "more:pages",
-    label: `All ${pages.length} pages with this in their title`,
+    // The index stops looking at so many: there may be more, and nobody knows how many.
+    label:
+      pages.length < TITLES_FOUND
+        ? `All ${pages.length} pages with this in their title`
+        : "More pages with this in their title",
     busy: false,
   };
   const kept = new Set(pages.slice(0, TITLES_SHOWN));
@@ -121,6 +151,7 @@ function titleRows(rows: Row[], capped: boolean): Row[] {
 export function localAnswer(input: LocalInput): LocalAnswer | null {
   const { typed, lists, titles, open, filtered, asked, all } = input;
   const { sources, recent, favourites, actions, offers, onScreen } = lists;
+  if (input.waits) return null;
   if (typed.only === "actions") {
     const matching = matchingActions(typed, actions);
     return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
@@ -207,7 +238,8 @@ export function textNote(
   // While rows of the question before hold the place, nothing needs saying.
   if (state.status === "waiting") return shown === 0 ? { note: "searching" } : null;
   const index = state.answer?.index;
-  return index?.index === "building" ? { note: "building", percent: index.percent } : null;
+  if (index?.index === "building") return { note: "building", percent: index.percent };
+  return state.moreFailed ? { note: "more_failed" } : null;
 }
 
 export interface NoteInput {
@@ -219,17 +251,13 @@ export interface NoteInput {
   nothing: boolean;
   /** The rows are choices for a filter, or what the server lists for filters. */
   elsewhere: boolean;
+  /** The server has answered for all titles of the workspace, however many this browser holds. */
+  covered: boolean;
 }
 
 /** The line about what this browser searches by itself. */
-export function localNote({
-  typed,
-  lists,
-  titles,
-  rows,
-  nothing,
-  elsewhere,
-}: NoteInput): Note | null {
+export function localNote(input: NoteInput): Note | null {
+  const { typed, lists, titles, rows, nothing, elsewhere, covered } = input;
   const { sources, complete } = lists;
   if (nothing) return "nothing";
   if (typed.only === "actions" || elsewhere) return null;
@@ -239,5 +267,5 @@ export function localNote({
   }
   if (titles.status === "unavailable") return "unavailable";
   if (titles.status === "loading" || sources === null) return "reading";
-  return complete ? null : "incomplete";
+  return complete || covered ? null : "incomplete";
 }

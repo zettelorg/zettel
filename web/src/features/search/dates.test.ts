@@ -12,6 +12,8 @@ describe("the days somebody means", () => {
     ["month", { range: "last_days", days: 30 }],
     ["year", { range: "last_days", days: 365 }],
     ["14d", { range: "last_days", days: 14 }],
+    ["yesterday", { range: "between", from: "2026-12-25", to: "2026-12-25" }],
+    ["YESTERDAY", { range: "between", from: "2026-12-25", to: "2026-12-25" }],
     ["2026", { range: "between", from: "2026-01-01", to: "2026-12-31" }],
     ["2026-12", { range: "between", from: "2026-12-01", to: "2026-12-31" }],
     ["2024-02", { range: "between", from: "2024-02-01", to: "2024-02-29" }],
@@ -20,7 +22,16 @@ describe("the days somebody means", () => {
     ["2026-11..2026-12-24", { range: "between", from: "2026-11-01", to: "2026-12-24" }],
     ["2025..2026", { range: "between", from: "2025-01-01", to: "2026-12-31" }],
   ])("reads %o", (text, expected) => {
-    expect(readRange(text)).toEqual(expected);
+    expect(readRange(text, Date.parse("2026-12-26T00:30:00Z"))).toEqual(expected);
+  });
+
+  it("counts yesterday back over the end of a month and of a year", () => {
+    expect(readRange("yesterday", Date.parse("2027-01-01T08:00:00Z"))).toMatchObject({
+      from: "2026-12-31",
+    });
+    expect(readRange("yesterday", Date.parse("2028-03-01T08:00:00Z"))).toMatchObject({
+      from: "2028-02-29",
+    });
   });
 
   it.each([

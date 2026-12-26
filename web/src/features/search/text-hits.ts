@@ -6,6 +6,7 @@ import { limits } from "@/api/limits";
 import { request } from "@/api/request";
 import type {
   IndexState,
+  PageId,
   ReadAs,
   SearchCursor,
   SearchFilter,
@@ -92,9 +93,17 @@ export interface TextState {
   failure: TextFailure | null;
   /** The next part of the answer is on its way. */
   more: boolean;
+  /** The next part was asked for and did not come. What is listed is still the answer. */
+  moreFailed: boolean;
 }
 
-const idle: TextState = { status: "idle", answer: null, failure: null, more: false };
+const idle: TextState = {
+  status: "idle",
+  answer: null,
+  failure: null,
+  more: false,
+  moreFailed: false,
+};
 
 export class TextHits {
   readonly #client: QueryClient;
@@ -167,11 +176,13 @@ export class TextHits {
     if (this.#composing) return;
     const queryKey = this.#key(question, null);
     const known = this.#client.getQueryState<TextAnswer>(queryKey);
-    if (known?.data !== undefined && Date.now() - known.dataUpdatedAt < FRESH_MS) {
-      this.#set({ status: "answered", answer: known.data, failure: null, more: false });
+    // An answer from an index that was still being built is out of date as soon as it is given.
+    const whole = known?.data?.index.index === "ready";
+    if (known?.data !== undefined && whole && Date.now() - known.dataUpdatedAt < FRESH_MS) {
+      this.#set({ ...idle, status: "answered", answer: known.data });
       return;
     }
-    this.#set({ ...this.#state, status: "waiting", failure: null, more: false });
+    this.#set({ ...this.#state, status: "waiting", failure: null, more: false, moreFailed: false });
     const turn = this.#turn;
     this.#timer = setTimeout(() => void this.#send(question, turn), ASK_AFTER_MS);
   }
@@ -197,7 +208,8 @@ export class TextHits {
           next: found.next,
         };
       },
-      staleTime: FRESH_MS,
+      // Whether an answer that is there is good enough was decided before this was called.
+      staleTime: 0,
       retry: false,
     });
   }
@@ -206,12 +218,12 @@ export class TextHits {
     try {
       const answer = await this.#fetch(question, null);
       if (turn !== this.#turn) return;
-      this.#set({ status: "answered", answer, failure: null, more: false });
+      this.#set({ ...idle, status: "answered", answer });
     } catch (error) {
       // An answer that nobody waits for any more failed for nobody.
       if (turn !== this.#turn) return;
       const failure = error instanceof ApiError ? "refused" : "unreachable";
-      this.#set({ status: "failed", answer: null, failure, more: false });
+      this.#set({ ...idle, status: "failed", failure });
     } finally {
       if (turn === this.#turn) this.#flying = null;
     }
@@ -226,22 +238,34 @@ export class TextHits {
     const question = this.#wanted;
     if (status !== "answered" || answer?.next == null || more || question === null) return;
     const turn = this.#turn;
-    this.#set({ ...this.#state, more: true });
+    this.#set({ ...this.#state, more: true, moreFailed: false });
     try {
       const part = await this.#fetch(question, answer.next);
       if (turn !== this.#turn) return;
       const had = new Set(answer.hits.map(({ page }) => page.id));
       const hits = [...answer.hits, ...part.hits.filter(({ page }) => !had.has(page.id))];
-      this.#set({
-        status: "answered",
-        answer: { ...answer, hits, next: part.next, index: part.index },
-        failure: null,
-        more: false,
-      });
+      const whole = { ...answer, hits, next: part.next, index: part.index };
+      this.#set({ ...idle, status: "answered", answer: whole });
     } catch {
       // What is listed stays, and the row that asks for more can be chosen again.
-      if (turn === this.#turn) this.#set({ ...this.#state, more: false });
+      if (turn === this.#turn) this.#set({ ...this.#state, more: false, moreFailed: true });
     }
+  }
+
+  /**
+   * The pages of every answer that is kept, on screen or not: an answer is shown again to whoever
+   * types its question again, and a page that was taken from the reader meanwhile must not be.
+   */
+  kept(): Set<PageId> {
+    const pages = new Set<PageId>();
+    const answers = this.#client.getQueriesData<TextAnswer>({
+      queryKey: keys.search(this.#workspace),
+    });
+    for (const [, answer] of answers) {
+      for (const { page } of answer?.hits ?? []) pages.add(page.id);
+    }
+    for (const { page } of this.#state.answer?.hits ?? []) pages.add(page.id);
+    return pages;
   }
 
   /**

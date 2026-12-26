@@ -144,7 +144,7 @@ describe("what the list says about itself", () => {
       more: { [SEARCH]: () => apiFailure("unavailable") },
     });
     await user.keyboard("pack");
-    expect(await screen.findByText(/cannot be searched right now/)).toBeVisible();
+    expect(await screen.findByText("The server cannot search right now.")).toBeVisible();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(packing)));
   });
@@ -187,15 +187,15 @@ describe("the filters under the box", () => {
     expect(box).toHaveValue("leave tag:");
     expect(box).toHaveFocus();
     const offered = await screen.findByRole("group", { name: "Tags" });
-    expect(within(offered).getByRole("option")).toHaveTextContent("Recipes");
-    await waitFor(() => expect(highlighted()).toBe("Recipes"));
+    expect(within(offered).getByRole("option")).toHaveTextContent("recipes");
+    await waitFor(() => expect(highlighted()).toBe("recipes"));
 
     await user.keyboard("{Enter}");
     expect(chips()).toEqual(["Remove filter: Tag: recipes"]);
     expect(box).toHaveValue("leave ");
     await waitFor(() =>
       expect(asked.at(-1)).toMatchObject({
-        text: "leave ",
+        text: "leave",
         filters: [{ filter: "tag", tag_id: recipes.id }],
       }),
     );
@@ -231,11 +231,83 @@ describe("the filters under the box", () => {
     expect(box).toBeInTheDocument();
   });
 
+  it("are taken back one thing at a time by Escape: the one being typed, the words, the rest", async () => {
+    const { user, box } = await searching(() => found([]));
+    await user.keyboard("edited:week quarterly numbers");
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    await user.click(within(filters()).getByRole("button", { name: "Tag filter" }));
+    expect(box).toHaveValue("quarterly numbers tag:");
+    // The words are hers, and only the filter she just began goes.
+    await user.keyboard("{Escape}");
+    expect(box).toHaveValue("quarterly numbers ");
+    expect(chips()).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    expect(box).toHaveValue("");
+    expect(chips()).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    expect(within(filters()).queryByRole("button", { name: /^Remove filter/ })).toBeNull();
+    expect(box).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("combobox")).not.toBeInTheDocument());
+  });
+
+  it("leave the caret where they were written, between two words", async () => {
+    const { user, box } = await searching(() => found([]));
+    await user.keyboard("garden plan");
+    if (!(box instanceof HTMLInputElement)) throw new Error("the box is no input");
+    box.setSelectionRange(7, 7);
+    await user.keyboard("tag:recipes ");
+    await waitFor(() => expect(chips()).toEqual(["Remove filter: Tag: recipes"]));
+    expect(box).toHaveValue("garden plan");
+    expect([box.selectionStart, box.selectionEnd]).toEqual([7, 7]);
+    await user.keyboard("big ");
+    expect(box).toHaveValue("garden big plan");
+  });
+
+  it("say so when one that was written is not understood, and search it as words", async () => {
+    const { user, box, asked } = await searching(() => found([]));
+    await user.keyboard("tag:nothing soup");
+    expect(
+      await screen.findByText(/^No tag called “nothing”, so “tag:nothing” is searched as words\./),
+    ).toBeVisible();
+    expect(box).toHaveValue("tag:nothing soup");
+    await waitFor(() =>
+      expect(asked.at(-1)).toMatchObject({ text: "tag:nothing soup", filters: [] }),
+    );
+  });
+
+  it("are never searched as words while the tags are on their way, and Enter waits for them", async () => {
+    let arrive: (tags: (typeof recipes)[]) => void = () => undefined;
+    const asked: SearchRequest[] = [];
+    const { user, router } = await openSwitcher({
+      more: {
+        [SEARCH]: ({ body }) => {
+          asked.push(body);
+          return found(body.filters.length > 0 ? [aHit(leave)] : [aHit(minutes)]);
+        },
+        [`GET ${W}/tags`]: () =>
+          new Promise<(typeof recipes)[]>((resolve) => {
+            arrive = resolve;
+          }),
+      },
+    });
+    await user.keyboard("tag:recipes zebra{Enter}");
+    expect(await screen.findByText("Loading the tags…")).toBeVisible();
+    // Longer than the moment after which a question is sent.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(asked).toEqual([]);
+    expect(router.state.location.pathname).toBe("/w/family");
+    arrive([recipes]);
+    // The page that the search with the filter finds, and not the one that the words alone would.
+    await waitFor(() => expect(router.state.location.pathname).toBe(addressOf(leave)));
+    expect(asked.map(({ text, filters: sent }) => [text, sent.length])).toEqual([["zebra", 1]]);
+  });
+
   it("can be dropped where nothing is found with them", async () => {
     const { user, asked } = await searching(({ filters: sent }) =>
       found(sent.length > 0 ? [] : [aHit(leave)]),
     );
-    await user.keyboard("leave title:");
+    await user.keyboard("title:leave");
     expect(await screen.findByText("Nothing found with these filters.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Search without filters" }));
     await waitFor(() => expect(asked.at(-1)).toMatchObject({ filters: [] }));

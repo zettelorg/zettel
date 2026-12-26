@@ -72,7 +72,7 @@ function TurnInto({ editor }: { editor: Editor }) {
           key={id}
           icon={icon}
           onClick={() => {
-            if (make.is === "text") runAsStep(editor, turnInto(make.target));
+            if (make.is === "text") runAsStep(editor, "turnInto", turnInto(make.target));
             editor.view.focus();
           }}
         >
