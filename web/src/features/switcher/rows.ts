@@ -1,6 +1,6 @@
 import type { PageId, PageNode, Timestamp } from "@/api/types";
 
-import type { Action, ActionKey } from "./actions";
+import { isOffer, type Action, type ActionKey } from "./actions";
 
 /**
  * The list of the switcher: named groups, always in this order. One more kind of result is one
@@ -89,4 +89,23 @@ export function groupsOf<Each extends { group: GroupId }>(rows: readonly Each[])
 export function withoutGone(rows: readonly Row[], has: (id: PageId) => boolean): readonly Row[] {
   const left = rows.filter((row) => row.kind === "action" || has(row.key));
   return left.length === rows.length ? rows : left;
+}
+
+const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+
+/** A row that offers to make a page of what was typed. It is no find, and Enter never opens it by itself. */
+export const offered = (row: Row) => row.kind === "action" && isOffer(row.action.id);
+
+/**
+ * "4 pages, 1 action": what a screen reader is told about the rows. An entry that makes a page of
+ * the text is no find, and is not counted.
+ */
+export function described(rows: readonly Row[]): string {
+  const pages = rows.filter((row) => row.kind === "page").length;
+  const actions = rows.filter((row) => row.kind === "action" && !offered(row)).length;
+  const parts = [
+    ...(pages > 0 ? [counted(pages, "page")] : []),
+    ...(actions > 0 ? [counted(actions, "action")] : []),
+  ];
+  return parts.join(", ");
 }

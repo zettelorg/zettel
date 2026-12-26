@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aNode } from "@/test/pages";
-import { addressOf, engineering as engineeringSpace, P, W } from "@/test/workspace";
+import { addressOf, engineering as engineeringSpace, mine, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
 import {
@@ -24,22 +24,59 @@ beforeEach(() => {
 });
 
 describe("a page that is not there yet", () => {
-  it("is made from the last entry, called what was typed", async () => {
+  it("is made from the last entry, called what was typed, and never by Enter alone", async () => {
     const { user, api } = await openSwitcher({
       more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
     });
     await user.keyboard("pack");
-    const entry = await screen.findByRole("option", { name: "New page “pack”" });
+    const entry = await screen.findByRole("option", { name: "New page “pack” in Private" });
     expect(screen.getAllByRole("option").at(-1)).toBe(entry);
     // The page that was found is the one Enter opens: the entry is an offer, not the answer.
     expect(highlighted()).toContain("Packing list");
 
     await user.keyboard("ing for the sea");
     expect(await screen.findByText("Nothing found for “packing for the sea”.")).toBeVisible();
-    await waitFor(() => expect(highlighted()).toBe("New page “packing for the sea”"));
+    await screen.findByRole("option", { name: "New page “packing for the sea” in Private" });
+    // No row is selected, and Enter makes nothing, however often it is pressed.
+    expect(highlighted()).toBe("");
+    await user.keyboard("{Enter}{Enter}");
+    expect(api.calls(`POST ${P}`)).toHaveLength(0);
+
+    await user.keyboard("{ArrowDown}");
+    expect(highlighted()).toBe("New page “packing for the sea” in Private");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
-    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({ title: "packing for the sea" });
+    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
+      title: "packing for the sea",
+      parent: { in: "space", space_id: mine.id },
+    });
+  });
+
+  it("is offered inside the page that is open first, and the row says where", async () => {
+    const { user, api } = await openSwitcher({
+      at: addressOf(packing),
+      more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
+    });
+    await user.keyboard("socks");
+    const here = await screen.findByRole("option", { name: "New page “socks” in “Packing list”" });
+    const home = screen.getByRole("option", { name: "New page “socks” in Private" });
+    expect(screen.getAllByRole("option").slice(-2)).toEqual([here, home]);
+    await user.click(here);
+    await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
+    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({
+      title: "socks",
+      parent: { in: "page", page_id: packing.id },
+    });
+  });
+
+  it("is not offered inside a page that she may only read", async () => {
+    const { user } = await openSwitcher({
+      pages: [architecture, { ...packing, level: "view" }],
+      at: addressOf(packing),
+    });
+    await user.keyboard("> new");
+    await screen.findByRole("option", { name: "New page in Private" });
+    expect(screen.queryByRole("option", { name: /Packing list/ })).not.toBeInTheDocument();
   });
 
   it("is not offered to a reader who may write nowhere", async () => {

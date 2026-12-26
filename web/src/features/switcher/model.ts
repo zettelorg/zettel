@@ -2,10 +2,17 @@ import type { Favorite, PageId, RecentPage } from "@/api/types";
 import type { Sources } from "@/features/home";
 import type { IndexState } from "@/lib/title-index";
 
-import { matchingActions, newNamed, readText, type Action, type Typed } from "./actions";
+import {
+  matchingActions,
+  newNamed,
+  readText,
+  type Action,
+  type Offer,
+  type Typed,
+} from "./actions";
 import { foundByTitle, resting } from "./found";
 import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
-import { switcherRows, withoutGone, type Groups, type Row } from "./rows";
+import { described, offered, switcherRows, withoutGone, type Groups, type Row } from "./rows";
 
 /** Where a chosen row is to open: in place of this screen, or in a tab of its own. */
 export type Target = "here" | "new_tab";
@@ -37,8 +44,8 @@ export interface Lists {
   recent: readonly RecentPage[];
   favourites: readonly Favorite[];
   actions: readonly Action[];
-  /** Makes a page with this title, or `null` for a reader who may write nowhere. */
-  makeNamed: ((title: string) => void) | null;
+  /** Where a page called what was typed can be made. None for a reader who may write nowhere. */
+  offers: readonly Offer[];
   /** The page that is open behind the switcher. */
   onScreen: PageId | null;
   /** False when the workspace has more pages than the browser holds. */
@@ -84,29 +91,11 @@ const noLists: Lists = {
   recent: [],
   favourites: [],
   actions: [],
-  makeNamed: null,
+  offers: [],
   onScreen: null,
   complete: true,
 };
 const noGroups: Groups = { recent: [], favourites: [], pages: [], actions: [] };
-
-const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
-/**
- * "4 pages, 1 action": what a screen reader is told about the rows. The entry that makes a page of
- * the text is no find, and is not counted.
- */
-export function described(rows: readonly Row[]): string {
-  const pages = rows.filter((row) => row.kind === "page").length;
-  const actions = rows.filter(
-    (row) => row.kind === "action" && row.action.id !== "new_named",
-  ).length;
-  const parts = [
-    ...(pages > 0 ? [counted(pages, "page")] : []),
-    ...(actions > 0 ? [counted(actions, "action")] : []),
-  ];
-  return parts.join(", ");
-}
 
 /**
  * What the switcher shows, as a function of what is typed, what the index answers, the lists of
@@ -181,7 +170,8 @@ export class SwitcherModel {
   /**
    * Enter. It opens the selected row. Pressed before the answer to what was typed is there, it
    * waits for that answer and opens its first row: the rows on screen until then belong to another
-   * text, and are never opened by it.
+   * text, and are never opened by it. Without a selected row it does nothing, however often it
+   * is pressed: an offer to make a page takes an arrow key or a click first.
    */
   enter(target: Target): void {
     if (this.#pending) {
@@ -198,7 +188,9 @@ export class SwitcherModel {
     const rows = this.#choosable();
     if (rows.length === 0) return;
     const at = rows.findIndex(({ key }) => key === this.view().selected);
-    const to = Math.abs(by) === 1 ? (at + by + rows.length) % rows.length : at + by;
+    // From no row at all, down is the first one and up the last.
+    const from = at === -1 && by < 0 ? rows.length : at;
+    const to = Math.abs(by) === 1 ? (from + by + rows.length) % rows.length : from + by;
     this.#selected = rows[Math.min(Math.max(to, 0), rows.length - 1)]?.key ?? null;
     this.#changed();
   }
@@ -259,9 +251,17 @@ export class SwitcherModel {
   #say(): void {
     if (!this.#rested || this.#pending) return;
     const { rows, dimmed, nothing } = this.#memory;
-    if (!readText(this.#text).any) this.#announcement = "";
-    else if (dimmed || nothing || described(rows) === "") this.#announcement = "Nothing found";
+    const typed = readText(this.#text);
+    if (!typed.any) this.#announcement = "";
+    else if (dimmed || nothing || described(rows) === "")
+      this.#announcement = this.#nothingFound(typed);
     else this.#announcement = described(rows);
+  }
+
+  /** Nothing was found. What is offered in its place is said too: no row is selected to say it. */
+  #nothingFound(typed: Typed): string {
+    const [offer] = newNamed(typed, this.#lists.offers);
+    return offer === undefined ? "Nothing found" : `Nothing found. Arrow down for: ${offer.label}`;
   }
 
   /**
@@ -269,7 +269,7 @@ export class SwitcherModel {
    * index has not answered. The entry that makes a page of the text is no find: it is always there.
    */
   #rowsNow(typed: Typed): { rows: readonly Row[]; found: boolean } | null {
-    const { sources, recent, favourites, actions, makeNamed, onScreen } = this.#lists;
+    const { sources, recent, favourites, actions, offers, onScreen } = this.#lists;
     if (!typed.any && typed.only === "pages") {
       if (sources === null) return { rows: [], found: true };
       const rows = switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
@@ -280,7 +280,7 @@ export class SwitcherModel {
       return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
     }
     const { status, answer } = this.#titles.state();
-    const withNew = [...matching, ...newNamed(typed, makeNamed)];
+    const withNew = [...matching, ...newNamed(typed, offers)];
     // Without titles the actions are all there is to show, and the note says why.
     if (status === "unavailable") {
       return { rows: switcherRows({ ...noGroups, actions: withNew }), found: true };
@@ -301,7 +301,7 @@ export class SwitcherModel {
     if (now !== null) {
       const { rows, found } = now;
       this.#apply(found ? { type: "found", rows } : { type: "none", at: this.#clock.now() });
-      this.#settle(found ? rows : []);
+      this.#settle(rows);
     }
     this.#say();
     this.#changed();
@@ -310,11 +310,13 @@ export class SwitcherModel {
   /**
    * The rows are the answer to what is typed. The selection stays on its row when that is still
    * there, whoever changed the rows; it goes to the first row after a key, and when its own page
-   * is gone. An Enter that waited for this answer opens that row now.
+   * is gone. It never goes to an offer to make a page by itself: where nothing else is listed,
+   * no row is selected. An Enter that waited for this answer opens the selected row now.
    */
   #settle(rows: readonly Row[]): void {
     const kept = rows.some(({ key }) => key === this.#selected);
-    if (!kept) this.#selected = rows[0]?.key ?? null;
+    const first = rows[0];
+    if (!kept) this.#selected = first === undefined || offered(first) ? null : first.key;
     const held = this.#held;
     this.#held = null;
     const row = rows.find(({ key }) => key === this.#selected);
@@ -359,7 +361,7 @@ export class SwitcherModel {
     const tree = this.#lists.sources?.tree;
     const left = tree === undefined ? rows : withoutGone(rows, (id) => tree.byId.has(id));
     // Nothing was found, and the typing has rested: what is left to do is to make the page.
-    const toMake = switcherRows({ ...noGroups, actions: newNamed(typed, this.#lists.makeNamed) });
+    const toMake = switcherRows({ ...noGroups, actions: newNamed(typed, this.#lists.offers) });
     const shown = nothing ? toMake : left;
     const choosable = !(dimmed && !nothing) && !this.#pending;
     const kept = shown.some(({ key }) => key === this.#selected) ? this.#selected : null;
@@ -367,7 +369,7 @@ export class SwitcherModel {
       text: this.#text,
       rows: shown,
       dimmed: dimmed && !nothing,
-      selected: choosable ? (nothing ? (toMake[0]?.key ?? null) : kept) : null,
+      selected: choosable ? kept : null,
       pending: this.#pending,
       note: this.#note(typed, shown),
       announcement: this.#announcement,

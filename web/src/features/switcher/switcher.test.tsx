@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aNode } from "@/test/pages";
+import { aWorkspace } from "@/test/people";
 import { addressOf, openApp, P, W } from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
@@ -197,7 +198,7 @@ describe("actions in the switcher", () => {
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
     expect(options()).toEqual([
-      "New page",
+      "New page in Private",
       "Home",
       "Settings",
       "Trash",
@@ -207,6 +208,16 @@ describe("actions in the switcher", () => {
     ]);
     await user.keyboard("tr{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
+  });
+
+  it("leads an admin to the invites, and offers that to nobody else", async () => {
+    const { user, router } = await openSwitcher({
+      me: { workspaces: [aWorkspace({ role: "admin" })] },
+    });
+    await user.keyboard("invite");
+    await screen.findByRole("option", { name: "Invite people" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/settings/invites"));
   });
 
   it("switches the theme", async () => {

@@ -7,9 +7,9 @@ import { modKey } from "@/lib/platform";
 import { Kbd, Palette } from "@/ui";
 
 import { readText } from "./actions";
-import { described, type Note, type SwitcherModel, type Target } from "./model";
+import type { Note, SwitcherModel, Target } from "./model";
 import { RowView } from "./row-view";
-import { groupsOf, type PageRow, type Row } from "./rows";
+import { described, groupsOf, type PageRow, type Row } from "./rows";
 
 const notes = {
   nothing: (words) => `Nothing found for “${words}”.`,

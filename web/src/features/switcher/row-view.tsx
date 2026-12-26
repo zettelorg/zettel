@@ -1,6 +1,7 @@
 import {
   House,
   LogOut,
+  MailPlus,
   Moon,
   Plus,
   SlidersHorizontal,
@@ -16,14 +17,16 @@ import { PageGlyph, UNTITLED } from "@/features/tree";
 import { fromNow } from "@/lib/from-now";
 import { cx, Icon } from "@/ui";
 
-import { actionIds, type Action, type ActionId } from "./actions";
+import { actionIds, isOffer, type Action, type ActionId } from "./actions";
 import { marked } from "./marks";
 import type { PageRow, Row } from "./rows";
 
 const actionIcons = {
+  new_page_here: Plus,
   new_page: Plus,
   home: House,
   settings: SlidersHorizontal,
+  invite: MailPlus,
   trash: Trash2,
   account: UserRound,
   theme: Moon,
@@ -32,7 +35,7 @@ const actionIcons = {
 
 /** The theme's row shows where it leads: the sun while it is dark. */
 function iconOf({ id, label }: Action): LucideIcon {
-  if (id === "new_named") return Plus;
+  if (isOffer(id)) return Plus;
   if (id === "theme" && label.startsWith("Light")) return Sun;
   return actionIcons[actionIds.find((fixed) => fixed === id) ?? "home"];
 }

@@ -1,17 +1,18 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 
+import type { PageId, WorkspaceRole } from "@/api/types";
 import { signOut, useMe, useWorkspace } from "@/app/session";
-import { useNewPage } from "@/features/tree";
+import { useNewPagePlaces } from "@/features/tree";
 import { useTheme } from "@/ui";
 
-import { actionIds, otherWords, type Action, type ActionId } from "./actions";
+import { actionIds, otherWords, type Action, type ActionId, type Offer } from "./actions";
 
 /** The way to make a page is a new function at each drawing. An action calls the last one. */
 class Latest {
-  #run: ((title?: string) => void) | null = null;
+  #run: ((title?: string) => void) | undefined;
 
-  set(run: ((title?: string) => void) | null): void {
+  set(run: ((title?: string) => void) | undefined): void {
     this.#run = run;
   }
 
@@ -21,26 +22,49 @@ class Latest {
 }
 
 /**
+ * The two places a new page can go, each with a way to make it that stays the same function, and
+ * the name of the place, or `null` where the person may not write.
+ */
+function usePlaces(onScreen: PageId | null) {
+  const { here, home } = useNewPagePlaces(onScreen);
+  const [makers] = useState(() => ({ here: new Latest(), home: new Latest() }));
+  useEffect(() => {
+    makers.here.set(here?.make);
+    makers.home.set(home?.make);
+  });
+  return { makers, here: here?.name ?? null, home: home?.name ?? null };
+}
+
+/** Who sends invites: the settings show their page to the same roles, and the server decides. */
+const invites = {
+  owner: true,
+  admin: true,
+  member: false,
+  guest: false,
+} as const satisfies Record<WorkspaceRole, boolean>;
+
+const newPageIn = (place: string | null, { run }: Latest) =>
+  place === null ? null : { label: `New page in ${place}`, run: () => run() };
+
+/**
  * The actions the person can run here, in the order they are listed: the fixed ones, then one for
  * each of their other workspaces. The list is the same object until one of them is added, removed
  * or renamed.
  */
-export function useActions(): readonly Action[] {
+export function useActions(onScreen: PageId | null): readonly Action[] {
   const router = useRouter();
-  const { slug } = useWorkspace();
+  const { slug, role } = useWorkspace();
   const { workspaces } = useMe();
   const { resolved, setPreference } = useTheme();
-  const newPage = useNewPage();
-  const [makePage] = useState(() => new Latest());
-  useEffect(() => {
-    makePage.set(newPage);
-  });
-  const mayWrite = newPage !== null;
+  const { makers, here, home } = usePlaces(onScreen);
+  const mayInvite = invites[role];
 
   return useMemo(() => {
     const other = resolved === "dark" ? "light" : "dark";
     const fixed = {
-      new_page: mayWrite ? { label: "New page", run: () => makePage.run() } : null,
+      // Where one is comes first; the row says where, and so who will be able to read the page.
+      new_page_here: newPageIn(here, makers.here),
+      new_page: newPageIn(home, makers.home),
       home: {
         label: "Home",
         run: () => void router.navigate({ to: "/w/$slug", params: { slug } }),
@@ -49,6 +73,12 @@ export function useActions(): readonly Action[] {
         label: "Settings",
         run: () => void router.navigate({ to: "/w/$slug/settings", params: { slug } }),
       },
+      invite: mayInvite
+        ? {
+            label: "Invite people",
+            run: () => void router.navigate({ to: "/w/$slug/settings/invites", params: { slug } }),
+          }
+        : null,
       trash: {
         label: "Trash",
         run: () => void router.navigate({ to: "/w/$slug/trash", params: { slug } }),
@@ -79,18 +109,22 @@ export function useActions(): readonly Action[] {
         run: () => void router.navigate({ to: "/w/$slug", params: { slug: workspace.slug } }),
       }));
     return [...own, ...elsewhere];
-  }, [makePage, mayWrite, resolved, router, setPreference, slug, workspaces]);
+  }, [makers, here, home, mayInvite, resolved, router, setPreference, slug, workspaces]);
 }
 
 /**
- * Makes a page called what was typed, or `null` for a reader who may write nowhere. The same
- * function for as long as that does not change.
+ * The places a page called what was typed can be made in: inside the page on screen, for a reader
+ * who may edit it, and where the person keeps their own. None for a reader who may write nowhere.
+ * The same list until a place comes, goes or is called something else.
  */
-export function useMakeNamed(): ((title: string) => void) | null {
-  const newPage = useNewPage();
-  const [makePage] = useState(() => new Latest());
-  useEffect(() => {
-    makePage.set(newPage);
-  });
-  return newPage === null ? null : makePage.run;
+export function useOffers(onScreen: PageId | null): readonly Offer[] {
+  const { makers, here, home } = usePlaces(onScreen);
+  return useMemo(() => {
+    const offer = (id: Offer["id"], place: string | null, { run }: Latest): Offer[] =>
+      place === null ? [] : [{ id, place, make: run }];
+    return [
+      ...offer("new_named_here", here, makers.here),
+      ...offer("new_named", home, makers.home),
+    ];
+  }, [makers, here, home]);
 }

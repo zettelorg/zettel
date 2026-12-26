@@ -37,7 +37,7 @@ export function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] =
     recent: [],
     favourites: [],
     actions,
-    makeNamed: null,
+    offers: [],
     onScreen: null,
     complete: true,
     ...changes,

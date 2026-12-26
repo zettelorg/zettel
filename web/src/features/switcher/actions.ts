@@ -1,8 +1,10 @@
 /** What the switcher can do besides opening a page, in the order it lists them. */
 export const actionIds = [
+  "new_page_here",
   "new_page",
   "home",
   "settings",
+  "invite",
   "trash",
   "account",
   "theme",
@@ -11,10 +13,20 @@ export const actionIds = [
 export type ActionId = (typeof actionIds)[number];
 
 /**
- * What an action is told apart by: one of the fixed ones, a page to be made with the typed text as
- * its title, or one of the person's other workspaces to go to.
+ * The offers to make a page called what was typed: inside the page that is open, and where the
+ * person keeps their own. In the order they are listed.
  */
-export type ActionKey = ActionId | "new_named" | `workspace:${string}`;
+export const offerIds = ["new_named_here", "new_named"] as const;
+export type OfferId = (typeof offerIds)[number];
+
+/**
+ * What an action is told apart by: one of the fixed ones, an offer to make a page with the typed
+ * text as its title, or one of the person's other workspaces to go to.
+ */
+export type ActionKey = ActionId | OfferId | `workspace:${string}`;
+
+/** Whether an action is an offer to make a page of what was typed, and so no find. */
+export const isOffer = (id: ActionKey): boolean => offerIds.some((offer) => offer === id);
 
 export interface Action {
   id: ActionKey;
@@ -27,9 +39,11 @@ export interface Action {
 
 /** The words each fixed action is found by besides those of its label. */
 export const otherWords = {
+  new_page_here: "create add subpage inside",
   new_page: "create add",
   home: "start recent favourites",
   settings: "members preferences workspace",
+  invite: "invites people members add share",
   trash: "bin deleted",
   account: "profile password security devices",
   theme: "theme dark light appearance",
@@ -70,12 +84,26 @@ export function matchingActions(typed: Typed, available: readonly Action[]): Act
   return available.filter((action) => matches(words, action));
 }
 
+/** A place where a page called what was typed can be made. */
+export interface Offer {
+  id: OfferId;
+  /** As it reads after "in": the row says where, and so who will be able to read the page. */
+  place: string;
+  make: (title: string) => void;
+}
+
 /**
- * The entry that makes a page called what was typed, for a text that is meant for titles. It is
- * always the last one: whoever looked for a page and did not find it is one key from making it.
+ * The entries that make a page called what was typed, for a text that is meant for titles: one
+ * for each place. They are always the last ones, and never chosen by Enter alone: whoever looked
+ * for a page and did not find it is two keys from making it, and nobody makes one by mistake.
  */
-export function newNamed(typed: Typed, make: ((title: string) => void) | null): Action[] {
-  if (make === null || typed.only !== "pages" || !typed.any) return [];
+export function newNamed(typed: Typed, offers: readonly Offer[]): Action[] {
+  if (typed.only !== "pages" || !typed.any) return [];
   const title = typed.words;
-  return [{ id: "new_named", label: `New page “${title}”`, words: "", run: () => make(title) }];
+  return offers.map(({ id, place, make }) => ({
+    id,
+    label: `New page “${title}” in ${place}`,
+    words: "",
+    run: () => make(title),
+  }));
 }

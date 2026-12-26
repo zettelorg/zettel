@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { matchingActions, newNamed, otherWords, readText, type Action } from "./actions";
+import {
+  isOffer,
+  matchingActions,
+  newNamed,
+  otherWords,
+  readText,
+  type Action,
+  type ActionKey,
+  type Offer,
+} from "./actions";
 
 const all: Action[] = [
   { id: "new_page", label: "New page", words: otherWords.new_page, run: () => undefined },
@@ -65,22 +74,36 @@ describe("the actions that the words match", () => {
   });
 });
 
-describe("the entry that makes a page of what was typed", () => {
+describe("the entries that make a page of what was typed", () => {
+  const places = (made: string[]): Offer[] => [
+    { id: "new_named_here", place: "“Kitchen”", make: (title) => made.push(`here: ${title}`) },
+    { id: "new_named", place: "Private", make: (title) => made.push(`home: ${title}`) },
+  ];
+
   it.each([
-    ["Budget 2027", ["New page “Budget 2027”"]],
-    ["  spaces around  ", ["New page “spaces around”"]],
-    ["", []],
-    ["> new", []],
-    [">", []],
-  ])("for %o: %o", (text, labels) => {
+    ["Budget 2027", "Budget 2027"],
+    ["  spaces around  ", "spaces around"],
+  ])("for %o: one for each place, which it names", (text, title) => {
     const made: string[] = [];
-    const entries = newNamed(readText(text), (title) => made.push(title));
-    expect(entries.map(({ label }) => label)).toEqual(labels);
-    entries[0]?.run();
-    expect(made).toEqual(labels.length === 0 ? [] : [readText(text).words]);
+    const entries = newNamed(readText(text), places(made));
+    expect(entries.map(({ label }) => label)).toEqual([
+      `New page “${title}” in “Kitchen”`,
+      `New page “${title}” in Private`,
+    ]);
+    for (const entry of entries) entry.run();
+    expect(made).toEqual([`here: ${title}`, `home: ${title}`]);
   });
 
-  it("is not there for a reader who may write nowhere", () => {
-    expect(newNamed(readText("Budget"), null)).toEqual([]);
+  it.each(["", "> new", ">"])("for %o: none", (text) => {
+    expect(newNamed(readText(text), places([]))).toEqual([]);
+  });
+
+  it("are not there for a reader who may write nowhere", () => {
+    expect(newNamed(readText("Budget"), [])).toEqual([]);
+  });
+
+  it("are told from what was found", () => {
+    const keys: ActionKey[] = ["new_named_here", "new_named", "new_page", "workspace:new_named"];
+    expect(keys.map(isOffer)).toEqual([true, true, false, false]);
   });
 });
