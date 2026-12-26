@@ -193,6 +193,38 @@ async fn an_invite_that_was_withdrawn_meanwhile_opens_nothing() -> Result<()> {
     test_db.close().await
 }
 
+/// A password reset of whoever made the invite deletes it, and commits while the acceptance waits for
+/// that account. The account that was made for the newcomer must go as well.
+#[tokio::test]
+async fn an_invite_that_a_reset_ends_meanwhile_leaves_no_account() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let users = "SELECT display_name FROM users";
+    let before = names(&test_db, users).await?.len();
+    let mut reset = test_db.pool().begin().await?;
+    for sql in [
+        "SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE",
+        "DELETE FROM invites WHERE created_by = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(world.a.admin.id.0)
+            .execute(&mut *reset)
+            .await?;
+    }
+    let mut accepting = JoinSet::new();
+    accepting.spawn({
+        let (db, world, cy) = (db.clone(), world.clone(), Claims::of("Cy")?);
+        async move { accept(&db, &cy, &world, 1).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(accepting.try_join_next().is_none(), "it did not wait");
+    reset.commit().await?;
+    let refused = accepting.join_next().await.context("no task")???;
+    assert_eq!(why(refused), Some(SsoFailure::InviteInvalid));
+    assert_eq!(names(&test_db, users).await?.len(), before);
+    assert!(by_secret(&db, &secret(1)).await?.is_none());
+    test_db.close().await
+}
+
 fn wanted(all: &[(&str, InviteRole)]) -> Result<Vec<(WorkspaceSlug, InviteRole)>> {
     all.iter()
         .map(|(slug, role)| Ok(((*slug).to_owned().try_into()?, *role)))

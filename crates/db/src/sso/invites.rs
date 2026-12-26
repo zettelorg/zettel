@@ -71,7 +71,11 @@ impl Db {
             }
             opened => opened?,
         };
-        let slug = slug_of(tx.conn(), invite).await?;
+        // A password reset of whoever made the invite ends it without the lock of the workspace. It may
+        // have done so while the line above waited for that account, or do it before `accept`.
+        let Some(slug) = slug_of(tx.conn(), invite).await? else {
+            return Ok(Accepted::Refused(SsoFailure::InviteInvalid));
+        };
         // Whoever was invited may have an account, whatever the settings say about others.
         let user = match account_of(tx.conn(), person, Admit::Anyone).await? {
             Ok(user) => user,
@@ -82,6 +86,10 @@ impl Db {
             .await?;
         let mut tx = match open.accept(tx, user).await {
             Err(DbError::Refused(Refusal::ALREADY_A_MEMBER)) => return Ok(Accepted::Member(slug)),
+            // The account that was just made goes with the transaction.
+            Err(DbError::Refused(Refusal::LINK_INVALID)) => {
+                return Ok(Accepted::Refused(SsoFailure::InviteInvalid));
+            }
             joined => joined?,
         };
         begin_session(tx.conn(), person, user, rules, session).await?;
@@ -93,13 +101,13 @@ impl Db {
 async fn slug_of(
     conn: &mut PgConnection,
     invite: &SecretHash<InviteToken>,
-) -> Result<WorkspaceSlug, DbError> {
-    let slug: String = sqlx::query_scalar(
+) -> Result<Option<WorkspaceSlug>, DbError> {
+    let slug: Option<String> = sqlx::query_scalar(
         "SELECT w.slug FROM workspaces w JOIN invites i ON i.workspace_id = w.id
           WHERE i.token_sha256 = $1",
     )
     .bind(invite.as_bytes())
-    .fetch_one(conn)
+    .fetch_optional(conn)
     .await?;
-    decode(slug)
+    slug.map(decode).transpose()
 }
