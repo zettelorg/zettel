@@ -4573,6 +4573,7 @@ version = "0.0.0"
 name = "zettel-find"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "zettel-text",
 ]
 
