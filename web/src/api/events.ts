@@ -1,10 +1,12 @@
 import { backoff, onWake, wasGood } from "@/lib/backoff";
+import { elapsed } from "@/lib/elapsed";
 import { onErase } from "@/lib/erasers";
+import { countSignIn, signInCount } from "@/lib/session-end";
 
 import { socketEvent } from "./boundary";
 import { openSocket } from "./client";
-import { behaviourOf } from "./errors";
 import { request } from "./request";
+import { type Refusal, whyRefused } from "./why-refused";
 import type { WorkspaceEvent, WorkspaceId } from "./types";
 
 /** Why the events of a workspace ended for good. */
@@ -60,29 +62,27 @@ function dispatch(on: EventHandlers, event: WorkspaceEvent): void {
   }
 }
 
-/**
- * A browser does not tell why a WebSocket was refused: a session that ended overnight looks like a
- * server that is down. Asking for the workspace tells them apart. `null` means: try again.
- */
-async function whyRefused(workspace: WorkspaceId): Promise<EventsEnd | null> {
-  try {
-    await request("GET /api/workspaces/{workspace_id}", { path: { workspace_id: workspace } });
-    return null;
-  } catch (error) {
-    const behaviour = behaviourOf(error);
-    if (behaviour === "sign_in") return "signed_out";
-    return behaviour === "page" ? "removed" : null;
-  }
-}
+/** What became of a workspace whose socket was refused. `null` means: try again. */
+const ENDS = {
+  there: null,
+  unknown: null,
+  damaged: null,
+  signed_out: "signed_out",
+  missing: "removed",
+} as const satisfies Record<Refusal, EventsEnd | null>;
+
+const refusedWhy = async (workspace: WorkspaceId): Promise<EventsEnd | null> =>
+  ENDS[
+    await whyRefused(() =>
+      request("GET /api/workspaces/{workspace_id}", { path: { workspace_id: workspace } }),
+    )
+  ];
 
 /** How to open the sockets again that ended with their session. */
 const waitingForSignIn = new Set<() => void>();
-/** How often someone has signed in again under this page. */
-let signIns = 0;
-
 /** The same person has a session again, so every socket that ended for want of one goes on. */
 export function resumeWorkspaceEvents(): void {
-  signIns += 1;
+  countSignIn();
   const waiting = [...waitingForSignIn];
   waitingForSignIn.clear();
   for (const connect of waiting) connect();
@@ -93,7 +93,7 @@ export function resumeWorkspaceEvents(): void {
  * socket was opened, it ended with the session before that, and the new one is tried at once.
  */
 function waitForSignIn(connect: () => void, signInsBefore: number): boolean {
-  if (signIns === signInsBefore) {
+  if (signInCount() === signInsBefore) {
     waitingForSignIn.add(connect);
     return true;
   }
@@ -117,7 +117,7 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
 
   const ended = async (code: number, openedAt: number | null, signInsBefore: number) => {
     if (wasGood(openedAt)) failures = 0;
-    const why = endings[code] ?? (openedAt === null ? await whyRefused(workspace) : null);
+    const why = endings[code] ?? (openedAt === null ? await refusedWhy(workspace) : null);
     if (stop.signal.aborted) return;
     if (why === null) {
       timer = setTimeout(connect, backoff(failures));
@@ -136,11 +136,11 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
 
   function connect(): void {
     let openedAt: number | null = null;
-    const signInsBefore = signIns;
+    const signInsBefore = signInCount();
     timer = undefined;
     socket = openSocket(`/api/workspaces/${encodeURIComponent(workspace)}/events`);
     const { signal } = stop;
-    socket.addEventListener("open", () => (openedAt = Date.now()), { signal });
+    socket.addEventListener("open", () => (openedAt = elapsed()), { signal });
     socket.addEventListener(
       "message",
       ({ data }: MessageEvent<unknown>) => dispatch(on, socketEvent(data) ?? { type: "resync" }),

@@ -39,7 +39,13 @@ export function openView(
       told.asked += 1;
       return Promise.resolve(answer);
     },
-    offer: (offer) => offers.push(offer),
+    // As the board has it: an offer that says just what the last one of its document said is no news.
+    offer: (offer) => {
+      const last = offers.findLast((one) => one.document === offer.document);
+      const isNews =
+        last?.why !== offer.why || last.text !== offer.text || last.others !== offer.others;
+      if (isNews) offers.push(offer);
+    },
     signedOut: () => {
       told.signedOut += 1;
     },
@@ -53,7 +59,8 @@ export function openView(
   let editor: Editor | null = null;
   let mounted: Body | null = null;
   const draw = () => {
-    const { body, editable } = session.view;
+    const { body, typing } = session.view;
+    const editable = typing !== "closed";
     if (body !== mounted) {
       editor?.destroy();
       mounted = body;

@@ -10,7 +10,9 @@ const say = (changes: Partial<Saving>) =>
   saveStateOf({
     phase: live,
     shown: true,
+    signedOut: false,
     since: null,
+    apart: null,
     storage: "ok",
     now: 10_000,
     unsent: () => unsent,
@@ -22,11 +24,20 @@ describe("what a page says about its changes", () => {
     expect(say({ shown: false, phase: { is: "joining" } })).toEqual({ is: "opening" });
   });
 
-  it("is Saved only while no change waits, with or without a connection", () => {
+  it("is Saved only while no change waits", () => {
     expect(say({})).toEqual({ is: "saved" });
-    expect(say({ phase: { is: "offline", waiting: "retry" } })).toEqual({ is: "saved" });
     expect(say({ since: 9999 }).is).not.toBe("saved");
     expect(say({ since: 0 }).is).not.toBe("saved");
+  });
+
+  it("with nothing to save, says after two seconds without a connection that others may not be seen", () => {
+    const offline: Phase = { is: "offline", waiting: "retry" };
+    const lost = 10_000 - UNSAVED_AFTER;
+    expect(say({ phase: offline, apart: lost + 1 })).toEqual({ is: "saved" });
+    expect(say({ phase: offline, apart: lost })).toEqual({ is: "cut_off", why: "offline" });
+    // Its own words come first: they are what could be lost.
+    expect(say({ phase: offline, apart: lost, since: 9999 })).toEqual({ is: "saving" });
+    expect(say({ phase: offline, apart: 0, since: 0 })).toMatchObject({ why: "offline" });
   });
 
   it("is Saving for two seconds, and Not saved from then on", () => {
@@ -36,6 +47,13 @@ describe("what a page says about its changes", () => {
       since: 8000,
       why: "slow",
     });
+  });
+
+  it("says at once that the server has no room for more of this account, and that as the reason", () => {
+    const room: Phase = { is: "offline", waiting: "room" };
+    expect(say({ phase: room, apart: 10_000 })).toEqual({ is: "cut_off", why: "room" });
+    expect(say({ phase: room, apart: 0, since: 9999 })).toEqual({ is: "saving" });
+    expect(say({ phase: room, apart: 0, since: 0 })).toMatchObject({ is: "unsaved", why: "room" });
   });
 
   it("names the reason: no connection before a server that cannot store", () => {
@@ -63,5 +81,16 @@ describe("what a page says about its changes", () => {
       why: "invalid",
       unsent,
     });
+  });
+
+  it("says that the session has ended, whatever waits, and never that the connection is gone", () => {
+    expect(say({ signedOut: true })).toEqual({ is: "signed_out" });
+    expect(
+      say({ signedOut: true, since: 0, phase: { is: "offline", waiting: "sign_in" } }),
+    ).toEqual({
+      is: "signed_out",
+    });
+    // A page that has stopped says why it stopped, which is the older trouble.
+    expect(say({ signedOut: true, phase: { is: "stopped", why: "invalid" } }).is).toBe("stopped");
   });
 });

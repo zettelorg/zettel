@@ -257,3 +257,35 @@ export function decodeServerFrame(bytes: Uint8Array): ServerFrame {
     throw error;
   }
 }
+
+/** Who takes what a frame of the server says. */
+export interface Hearing {
+  catchUp: (frame: CatchUp) => void;
+  told: (message: PageServerMessage) => void;
+  presence: (update: Uint8Array) => void;
+  /** The frame cannot be read. It may have held anything. */
+  broken: () => void;
+}
+
+/**
+ * Reads a frame of the server and hands it to whoever it is for. A message of a kind this build
+ * does not know says nothing it needs, and is passed over. A broken frame is not.
+ */
+export function hear(bytes: Uint8Array, on: Hearing): void {
+  const frame = decodeServerFrame(bytes);
+  switch (frame.type) {
+    case "log":
+    case "document":
+      on.catchUp(frame);
+      break;
+    case "message":
+      on.told(frame.message);
+      break;
+    case "awareness":
+      on.presence(frame.update);
+      break;
+    case "unreadable":
+      if (frame.of === "frame") on.broken();
+      break;
+  }
+}

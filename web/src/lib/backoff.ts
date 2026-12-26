@@ -1,3 +1,5 @@
+import { elapsed } from "./elapsed";
+
 /**
  * When to try a connection again that the server or the network ended: after a wait that grows, and
  * at once when there is reason to think that it will work now.
@@ -12,9 +14,12 @@ export function backoff(failures: number): number {
   return Math.min(1000 * 2 ** failures, LONGEST_WAIT) * (0.5 + Math.random());
 }
 
-/** Whether a connection that was opened at `openedAt`, or never, has held for long enough. */
+/**
+ * Whether a connection that was opened at `openedAt`, or never, has held for long enough. `openedAt`
+ * is a moment of `elapsed()`, not of the clock of the day.
+ */
 export const wasGood = (openedAt: number | null): boolean =>
-  openedAt !== null && Date.now() - openedAt >= GOOD_CONNECTION;
+  openedAt !== null && elapsed() - openedAt >= GOOD_CONNECTION;
 
 /** Calls `wake` when the network is back, and when someone looks at the tab again. */
 export function onWake(wake: () => void, signal: AbortSignal): void {

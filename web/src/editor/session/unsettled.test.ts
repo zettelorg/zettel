@@ -117,9 +117,9 @@ describe("numbers", () => {
   it("are confirmed from the front", () => {
     const { list } = sent(3);
     list.received(2);
-    expect(list.pending).toBe(1);
+    expect(list.updates().length).toBe(1);
     list.received(2);
-    expect(list.pending).toBe(1);
+    expect(list.updates().length).toBe(1);
     list.received(3);
     expect(list.isEmpty).toBe(true);
   });
@@ -131,9 +131,9 @@ describe("numbers", () => {
     const again = list.take();
     expect(again.map(({ number }) => number)).toEqual([1, 2, 3]);
     list.received(1);
-    expect(list.pending).toBe(2);
+    expect(list.updates().length).toBe(2);
     list.received(1);
-    expect(list.pending).toBe(2);
+    expect(list.updates().length).toBe(2);
   });
 
   it("keep what was typed in the order it was typed, over any number of sockets", () => {
@@ -158,14 +158,14 @@ describe("a refusal", () => {
     const { list } = sent(4);
     list.refused(3);
     list.received(2);
-    expect(list.pending).toBe(2);
+    expect(list.updates().length).toBe(2);
   });
 
   it("keeps everything from it on, whatever is confirmed later", () => {
     const { list } = sent(4);
     list.refused(3);
     list.received(4);
-    expect(list.pending).toBe(2);
+    expect(list.updates().length).toBe(2);
     expect(list.isFrozen).toBe(true);
   });
 
@@ -179,7 +179,7 @@ describe("a refusal", () => {
     list.edit(type("b"), 1000);
     list.seal(1000);
     expect(list.take()).toEqual([]);
-    expect(list.pending).toBe(2);
+    expect(list.updates().length).toBe(2);
     list.rejoin();
     expect(list.isFrozen).toBe(false);
     const out = list.take();
@@ -279,5 +279,63 @@ describe("what is unsent", () => {
     list.clear();
     expect(list.isEmpty).toBe(true);
     expect(list.take()).toEqual([]);
+  });
+});
+
+describe("what a catch-up shows to be stored", () => {
+  it("is taken off the list: an entry of the log that is one of ours, byte for byte", () => {
+    const { list, out } = sent(3);
+    list.rejoin();
+    const [, second] = out;
+    list.dropStored([Uint8Array.of(1, 2, 3), second?.update ?? new Uint8Array()]);
+    const again = list.take();
+    expect(again).toHaveLength(2);
+    expect(again.map(({ update }) => update)).not.toContain(second?.update);
+  });
+
+  it("is taken off the list when the server has the clocks of an update that only adds", () => {
+    const { type, doc } = typist();
+    const list = new Unsettled();
+    list.edit(type("abc"), 0);
+    list.seal(0);
+    list.edit(type("de"), 1000);
+    list.seal(1000);
+    // The server has the first three letters of this client, and not the next two.
+    list.dropCovered(new Map([[doc.clientID, 3]]));
+    expect(list.updates()).toHaveLength(1);
+    expect(list.firstClock(doc.clientID)).toBe(3);
+  });
+
+  it("keeps an update that deletes, whatever the clocks say: no clock tells whether that arrived", () => {
+    const { type, doc } = typist();
+    const list = new Unsettled();
+    list.edit(type("abc"), 0);
+    list.seal(0);
+    const made: Uint8Array[] = [];
+    doc.on("update", (update: Uint8Array) => made.push(update));
+    doc.getText("t").delete(0, 1);
+    list.edit(made.at(-1) ?? new Uint8Array(), 1000);
+    list.seal(1000);
+    list.dropCovered(new Map([[doc.clientID, 99]]));
+    expect(list.updates()).toHaveLength(1);
+  });
+
+  it("keeps an update that adds and deletes at once, though the server has all that it adds", () => {
+    const { type, doc } = typist();
+    const list = new Unsettled();
+    list.edit(type("abc"), 0);
+    list.seal(0);
+    const made: Uint8Array[] = [];
+    doc.on("update", (update: Uint8Array) => made.push(update));
+    // A letter typed over another one: both in one change.
+    doc.transact(() => {
+      doc.getText("t").delete(0, 1);
+      doc.getText("t").insert(0, "x");
+    });
+    list.edit(made.at(-1) ?? new Uint8Array(), 1000);
+    list.seal(1000);
+    list.dropCovered(new Map([[doc.clientID, 99]]));
+    expect(list.updates()).toHaveLength(1);
+    expect(list.firstClock(doc.clientID)).toBe(3);
   });
 });

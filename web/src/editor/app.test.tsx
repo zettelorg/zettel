@@ -69,6 +69,32 @@ describe("a page in the app", () => {
     );
   });
 
+  it("with nothing to save, says that others may not be seen while the connection is gone, and Saved after", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    app.server.isUp = false;
+    app.server.closeAll(1006);
+    await settle(app);
+    // Not at once: a connection that is back within two seconds is nobody's business.
+    expect(saveState()).toBe("Saved");
+    const words = "No connection: you may not see what others write";
+    await waitFor(() => expect(saveState()).toBe(words), { timeout: 4000 });
+    const spoken = () => screen.getAllByRole("status").map((status) => status.textContent);
+    await waitFor(() => expect(spoken()).toContain(words));
+
+    // Somebody else has written meanwhile. The page says Saved again when it has that too.
+    app.server.isUp = true;
+    const other = openView(app.server, { who: ben });
+    await settle(app);
+    other.type(1, 6, " by Ben");
+    await settle(app);
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(saveState()).toBe("Saved"), { timeout: 4000 });
+    expect(await pageText()).toHaveTextContent("firstsecond by Ben");
+    await waitFor(() => expect(spoken()).toContain("Saved"));
+  });
+
   it("lets a reader read and not type", async () => {
     const app = await openApp({ level: "view" });
     const text = await pageText();
@@ -146,43 +172,6 @@ describe("text that was not saved", () => {
   });
 });
 
-describe("a session that ended under an open page", () => {
-  it("shows what is unsent first, and asks to sign in only when that was closed", async () => {
-    const app = await openApp();
-    await pageText();
-    await settle(app);
-    app.server.autosave = false;
-    await typeAt(0, 5, " mine");
-    await settle(app);
-    app.server.closeAll(4401);
-    await settle(app);
-    const panel = await screen.findByRole("region", { name: "Text that was not saved" });
-    expect(within(panel).getByRole("textbox")).toHaveValue(" mine");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await app.user.click(within(panel).getByRole("button", { name: "Close, and drop this text" }));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    // Nothing of the person appears after the question.
-    expect(
-      screen.queryByRole("region", { name: "Text that was not saved" }),
-    ).not.toBeInTheDocument();
-    // The page stays as it was behind the question, with what was typed.
-    const text = screen.getByRole("textbox", { name: "Page text", hidden: true });
-    expect(text).toHaveTextContent("first minesecond");
-  });
-
-  it("asks to sign in at once when nothing is unsent", async () => {
-    const app = await openApp();
-    await pageText();
-    await settle(app);
-    app.server.closeAll(4401);
-    await settle(app);
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: "Text that was not saved" }),
-    ).not.toBeInTheDocument();
-  });
-});
-
 describe("a page that stopped", () => {
   it("says so above the text, which stays to be read, and offers to reload", async () => {
     const app = await openApp();
@@ -207,6 +196,34 @@ describe("a page that stopped", () => {
       await screen.findByRole("heading", { name: /not found|does not exist|gone/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
+  });
+});
+
+describe("a page that could not be read, and can be again", () => {
+  it("is opened anew, with its text", async () => {
+    const app = await openApp();
+    await pageText();
+    await settle(app);
+    // The server said no at one moment, and the page is there when it is asked for.
+    app.server.closeAll(4403);
+    await settle(app);
+    expect(await pageText()).toHaveTextContent("firstsecond");
+    expect(app.server.sockets).toHaveLength(2);
+    expect(saveState()).toBe("Saved");
+  });
+});
+
+describe("a page that has stopped before its text was there", () => {
+  it("says what happened aloud, and nothing about text that can still be read", async () => {
+    const app = await openApp({ answering: false });
+    await screen.findByRole("status", { name: "Loading the text" });
+    await waitFor(() => expect(app.server.sockets).toHaveLength(1));
+    app.server.closeAll(4426);
+    await settle(app);
+    const said = (await screen.findByText("Zettel was updated")).closest("[role=status]");
+    expect(said).not.toBeNull();
+    expect(said).not.toHaveTextContent("can still be read");
+    expect(said).toHaveTextContent("Reload to get the new one.");
   });
 });
 

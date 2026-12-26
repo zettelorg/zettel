@@ -3,7 +3,7 @@ import { notFound, useParams } from "@tanstack/react-router";
 import { createContext, use } from "react";
 
 import { resumeWorkspaceEvents } from "@/api/events";
-import { resumeBodies, unsavedWork } from "@/editor";
+import { onUnsavedWork, resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
@@ -13,7 +13,7 @@ import { leaveFor, reload, type Destination } from "@/lib/leave";
 
 import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { settleSignOut, startSettlingSignOut } from "./owed-sign-out";
-import { pagesClosed } from "./pages-closed";
+import { isTakingOver, othersLetGo, pagesClosed, undoSignIn } from "./pages-closed";
 import { queryClient } from "./query-client";
 import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, joinTabs } from "./tabs";
@@ -112,7 +112,8 @@ async function loadSession(signal: AbortSignal): Promise<SessionState> {
 
   const before = currentPerson();
   if (comparePerson(idOf(before), idOf(person)) === "replaced") {
-    void startAgain("/");
+    // Unless the person is being asked about just that: then their answer decides.
+    if (!isTakingOver()) void startAgain("/");
     return never();
   }
   if (person !== null) {
@@ -265,6 +266,10 @@ function welcomeBack(): void {
  */
 export async function completeSignIn(me: Me): Promise<void> {
   const standing = comparePerson(idOf(currentPerson()), me.user_id);
+  // Another tab may have what the person before left unsaved. They are asked before it goes. If
+  // the browser was this person's, it is their own, and that tab saves it now that they are back.
+  const isNew = standing !== "same" && diskOwner() !== me.user_id;
+  if (isNew && !(await othersLetGo())) return undoSignIn();
   hear(me.user_id);
   if (standing === "replaced") {
     announcePerson(me.user_id);
@@ -340,7 +345,7 @@ function followOtherTab(person: string | null): void {
       void startAgain(signedOut);
       break;
     case "replaced":
-      void startAgain("/");
+      if (!isTakingOver()) void startAgain("/");
       break;
   }
 }
@@ -379,7 +384,7 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 /** Keeps this page in step with who the browser is signed in as, until the result is called. */
 export function watchPerson(): () => void {
   leaving = false;
-  const stop = joinTabs({ person: followOtherTab, work: unsavedWork });
+  const stop = joinTabs({ person: followOtherTab, work: unsavedWork, onWork: onUnsavedWork });
   // The socket of a page hears of the end of a session as the workspace's does.
   const stopHearing = onSessionEnd(sessionEnded);
   window.addEventListener("pageshow", checkRestored);

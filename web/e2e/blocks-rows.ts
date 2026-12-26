@@ -129,7 +129,12 @@ export const ROWS: Record<StepName, Row> = {
   },
   language: {
     page: ["```let a"],
-    late: "at once",
+    // Code is typed at once. What stands above it, which no key waits for, is drawn when it has come.
+    late: {
+      begin: (page) => expect(page.getByRole("combobox", { name: "Language" })).toHaveCount(0),
+      meanwhile: (page) => page.locator('[data-block="codeBlock"] code'),
+      arrived: (page) => expect(page.getByRole("combobox", { name: "Language" })).toBeVisible(),
+    },
     act: async (page) => {
       await page.getByRole("combobox", { name: "Language" }).click();
       await page.getByRole("option", { name: "Go", exact: true }).click();

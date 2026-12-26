@@ -1,10 +1,18 @@
-import { Check, CloudOff, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
+import {
+  Check,
+  CloudOff,
+  LoaderCircle,
+  LogOut,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { PageId, PresentPerson } from "@/api/types";
-import { useMe } from "@/app/session";
+import { sessionEnded, useMe } from "@/app/session";
 import { type SaveState, usePresence, useSaveState } from "@/editor";
-import { AvatarGroup, type AvatarTone, cx, Icon, VisuallyHidden } from "@/ui";
+import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
+import { AvatarGroup, type AvatarTone, Button, cx, Icon, Popover, VisuallyHidden } from "@/ui";
 
 /** The tone of an avatar for each of the eight colours the server gives the people on a page. */
 const TONES: readonly AvatarTone[] = [
@@ -20,39 +28,75 @@ const TONES: readonly AvatarTone[] = [
 
 const toneOf = ({ color }: PresentPerson): AvatarTone => TONES[color - 1] ?? "neutral";
 
-/** Who else has the page open, in the colours of their carets. Nothing while nobody has. */
+/**
+ * Who else has the page open, in the colours of their carets. Nothing while nobody has. Where the
+ * top bar is short, one of them and how many more: the name of the page and its buttons need the room.
+ */
 export function PagePresence({ page }: { page: PageId }) {
   const me = useMe().user_id;
+  const narrow = useMediaQuery(NARROW_QUERY);
   // Another tab of one's own is not somebody else.
   const others = usePresence(page).filter(({ user_id: id }) => id !== me);
   if (others.length === 0) return null;
   return (
     <AvatarGroup
       label="Also on this page"
+      max={narrow ? 1 : 3}
       people={others.map((person) => ({ name: person.name, tone: toneOf(person) }))}
       className="shrink-0"
     />
   );
 }
 
-type Tone = "quiet" | "warn" | "danger";
+/** `note`: as faint as `quiet`, and said aloud once, since it is news. */
+type Tone = "quiet" | "note" | "warn" | "danger";
 
 interface Words {
   /** All of it, for the tooltip and for a screen reader. */
   full: string;
-  /** What fits next to the name of the page on a narrow screen. */
-  short: string;
   icon: LucideIcon;
   tone: Tone;
 }
 
 const NOT_SAVED = "Not saved yet";
 
+const NO_ROOM = "too many pages open";
+
 const unsaved = {
   offline: `${NOT_SAVED}: no connection`,
+  room: `${NOT_SAVED}: ${NO_ROOM}`,
   storage: `${NOT_SAVED}: the server cannot store changes`,
   slow: NOT_SAVED,
 } as const satisfies Record<Extract<SaveState, { is: "unsaved" }>["why"], string>;
+
+/**
+ * Nothing of the person's is at risk. Without a connection they only need to know why the page
+ * stands still. Without room they have something to do, which the page says above its text.
+ */
+const cutOff = {
+  offline: {
+    full: "No connection: you may not see what others write",
+    icon: CloudOff,
+    tone: "note",
+  },
+  room: { full: "Waiting: too many pages open", icon: CloudOff, tone: "warn" },
+} as const satisfies Record<Extract<SaveState, { is: "cut_off" }>["why"], Words>;
+
+const NOT_READ = "This page cannot be read";
+
+/**
+ * A page that has stopped says why in its own place, above the text. The bar says what became of the
+ * person's changes, and nothing when all of them are stored. A page that cannot be read says so here
+ * too: what is on screen is all that this tab has of it, and "not saved" is said only of what is.
+ */
+function stoppedWords({ why, unsent }: Extract<SaveState, { is: "stopped" }>): Words | null {
+  const isRead = why !== "unreadable";
+  if (unsent === null) return isRead ? null : { full: NOT_READ, icon: TriangleAlert, tone: "warn" };
+  const full = isRead
+    ? "These edits were not saved"
+    : `${NOT_READ}, and your last edits were not saved`;
+  return { full, icon: TriangleAlert, tone: "danger" };
+}
 
 /** What the page says about its changes, or `null` when it has nothing to say. */
 export function saveWords(state: SaveState): Words | null {
@@ -60,25 +104,23 @@ export function saveWords(state: SaveState): Words | null {
     case "opening":
       return null;
     case "saved":
-      return { full: "Saved", short: "Saved", icon: Check, tone: "quiet" };
+      return { full: "Saved", icon: Check, tone: "quiet" };
     case "saving":
-      return { full: "Saving…", short: "Saving…", icon: LoaderCircle, tone: "quiet" };
+      return { full: "Saving…", icon: LoaderCircle, tone: "quiet" };
+    case "cut_off":
+      return cutOff[state.why];
+    case "signed_out":
+      return { full: "You are signed out", icon: LogOut, tone: "warn" };
     case "unsaved":
-      return { full: unsaved[state.why], short: NOT_SAVED, icon: CloudOff, tone: "warn" };
+      return { full: unsaved[state.why], icon: CloudOff, tone: "warn" };
     case "stopped":
-      // A page that has stopped with everything stored says why in its own place, above the text.
-      if (state.unsent === null) return null;
-      return {
-        full: "These edits were not saved",
-        short: "Not saved",
-        icon: TriangleAlert,
-        tone: "danger",
-      };
+      return stoppedWords(state);
   }
 }
 
 const tones: Record<Tone, string> = {
   quiet: "text-ink-faint",
+  note: "text-ink-faint",
   warn: "text-warn",
   danger: "text-danger",
 };
@@ -106,27 +148,67 @@ function useSpoken(words: Words | null): string {
  * It says "Saved" only once the server has confirmed every change.
  */
 export function SaveIndicator({ page }: { page: PageId }) {
-  const words = saveWords(useSaveState(page));
+  const state = useSaveState(page);
+  const words = saveWords(state);
   const spoken = useSpoken(words);
+  const narrow = useMediaQuery(NARROW_QUERY);
   return (
     <>
       <VisuallyHidden>
         <span role="status">{spoken}</span>
       </VisuallyHidden>
-      {words !== null && (
-        <span
-          data-save-state={words.tone}
-          title={words.full}
-          className={cx(
-            "flex shrink-0 items-center gap-1 px-1 text-xs whitespace-nowrap",
-            tones[words.tone],
-          )}
-        >
-          <Icon icon={words.icon} size="sm" />
-          <span className="shell:hidden">{words.short}</span>
-          <span className="hidden shell:inline">{words.full}</span>
-        </span>
+      {words !== null && (narrow ? <Sign words={words} /> : <Sentence words={words} />)}
+      {/* The way back in, where the page says that it is needed. */}
+      {state.is === "signed_out" && (
+        <Button size="sm" className="shrink-0" onClick={sessionEnded}>
+          Sign in
+        </Button>
       )}
     </>
+  );
+}
+
+const mark = "flex shrink-0 items-center gap-1 px-1 text-xs whitespace-nowrap";
+
+/** Where there is room: the sign and the words. */
+function Sentence({ words }: { words: Words }) {
+  return (
+    <span data-save-state={words.tone} title={words.full} className={cx(mark, tones[words.tone])}>
+      <Icon icon={words.icon} size="sm" />
+      {words.full}
+    </span>
+  );
+}
+
+/**
+ * On a phone, where the top bar has room for a sign and no more: while all is well the sign alone.
+ * When something is not saved the sign is a button, and a tap on it says what is wrong.
+ */
+function Sign({ words }: { words: Words }) {
+  if (words.tone === "quiet") {
+    return (
+      <span data-save-state={words.tone} title={words.full} className={cx(mark, tones.quiet)}>
+        <Icon icon={words.icon} size="sm" label={words.full} />
+      </span>
+    );
+  }
+  return (
+    <Popover
+      aria-label="Whether this page is saved"
+      align="end"
+      trigger={
+        <button
+          type="button"
+          data-save-state={words.tone}
+          title={words.full}
+          aria-label={words.full}
+          className={cx(mark, "size-control justify-center rounded-sm", tones[words.tone])}
+        >
+          <Icon icon={words.icon} />
+        </button>
+      }
+    >
+      <p className="max-w-64 px-3 py-2 text-sm text-pretty text-ink">{words.full}</p>
+    </Popover>
   );
 }

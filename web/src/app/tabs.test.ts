@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { pause } from "@/test/rest";
 
-import { announcePerson, ANSWER_WITHIN_MS, askTabs, joinTabs } from "./tabs";
+import { announcePerson, ANSWER_WITHIN_MS, askTabs, joinTabs, UNMARK_AFTER_MS } from "./tabs";
+import { forgetMarks, markWork, tabsWithWork } from "./work-mark";
 
 /** Another tab of the browser, played by the test: what it hears, and a way to say something. */
 function otherTab() {
@@ -25,12 +26,18 @@ let other: ReturnType<typeof otherTab>;
 let stop: () => void;
 const person = vi.fn();
 let work = { pages: 0, uploads: 0 };
+/** Tells the tabs that what this one has may have changed. */
+let changed: () => void = () => undefined;
 
 beforeEach(() => {
   other = otherTab();
   person.mockClear();
   work = { pages: 0, uploads: 0 };
-  stop = joinTabs({ person, work: () => work });
+  stop = joinTabs({
+    person,
+    work: () => work,
+    onWork: (listener) => ((changed = listener), () => undefined),
+  });
 });
 
 afterEach(() => {
@@ -63,7 +70,99 @@ describe("tabs of one browser", () => {
     }
     await delivered();
     expect(person).not.toHaveBeenCalled();
-    expect(await askTabs()).toEqual({ pages: 0, uploads: 0 });
+    expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 0 });
+  });
+});
+
+describe("a tab that has something unsaved and does not answer", () => {
+  afterEach(() => forgetMarks());
+
+  it("is known by the mark it left, and counted as silent", async () => {
+    // A tab that the browser put to sleep: it has said that it has work, and says nothing now.
+    markWork("asleep", true);
+    const before = Date.now();
+    expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 1 });
+    expect(Date.now() - before).toBeGreaterThanOrEqual(ANSWER_WITHIN_MS - 100);
+  });
+
+  it("is not silent when it answers", async () => {
+    markWork("awake", true);
+    other.say({ is: "roll", tab: "awake", says: "hello" });
+    await delivered();
+    const answer = askTabs();
+    await delivered();
+    const ask = other.heard.find((message) => message["is"] === "ask");
+    other.say({
+      is: "answer",
+      tab: "awake",
+      to: ask?.["tab"],
+      question: ask?.["question"],
+      work: { pages: 1, uploads: 0 },
+    });
+    expect(await answer).toEqual({ pages: 1, uploads: 0, silent: 0 });
+  });
+
+  it("is this tab itself for the others, for as long as it has something", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    expect([...(await tabsWithWork("somebody else"))]).toHaveLength(1);
+    // Its own mark is no other tab's.
+    expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 0 });
+    work = { pages: 0, uploads: 0 };
+    changed();
+    await pause(UNMARK_AFTER_MS + 50);
+    expect([...(await tabsWithWork("somebody else"))]).toEqual([]);
+  });
+});
+
+describe("the mark that a tab has something unsaved", () => {
+  afterEach(() => forgetMarks());
+  const marked = async () => (await tabsWithWork("somebody else")).size;
+
+  it("is set with the first unsaved letter, since the tab may be busy from the next moment on", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    expect(await marked()).toBe(1);
+  });
+
+  it("is one for somebody who types, not one for each letter, and goes half a second after the last", async () => {
+    vi.useFakeTimers();
+    const written = vi.spyOn(Storage.prototype, "setItem");
+    const removed = vi.spyOn(Storage.prototype, "removeItem");
+    for (let letter = 0; letter < 50; letter += 1) {
+      work = { pages: 1, uploads: 0 };
+      changed();
+      await vi.advanceTimersByTimeAsync(100);
+      work = { pages: 0, uploads: 0 };
+      changed();
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(written).toHaveBeenCalledTimes(1);
+    expect(removed).not.toHaveBeenCalled();
+    expect(await marked()).toBe(1);
+    await vi.advanceTimersByTimeAsync(UNMARK_AFTER_MS);
+    expect(await marked()).toBe(0);
+    expect(removed).toHaveBeenCalledTimes(1);
+    written.mockRestore();
+    removed.mockRestore();
+  });
+
+  it("goes with the page, however that goes, and is back with a page that comes back as it was", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    expect(await marked()).toBe(1);
+    // A reload that the person agreed to, with the words unsaved.
+    window.dispatchEvent(new Event("pagehide"));
+    expect(await marked()).toBe(0);
+    window.dispatchEvent(new Event("pageshow"));
+    expect(await marked()).toBe(1);
+  });
+
+  it("is taken away when the tab leaves the others", async () => {
+    work = { pages: 1, uploads: 0 };
+    changed();
+    stop();
+    expect(await marked()).toBe(0);
   });
 });
 
@@ -73,7 +172,7 @@ describe("asking the other tabs what they have unsaved", () => {
     const answered = vi.fn();
     void askTabs().then(answered);
     await vi.advanceTimersByTimeAsync(0);
-    expect(answered).toHaveBeenCalledExactlyOnceWith({ pages: 0, uploads: 0 });
+    expect(answered).toHaveBeenCalledExactlyOnceWith({ pages: 0, uploads: 0, silent: 0 });
   });
 
   it("is answered by this tab with what it has", async () => {
@@ -106,7 +205,7 @@ describe("asking the other tabs what they have unsaved", () => {
     reply("one", { pages: 1, uploads: 0 });
     reply("two", { pages: 0, uploads: 3 });
     const before = Date.now();
-    expect(await answer).toEqual({ pages: 1, uploads: 3 });
+    expect(await answer).toEqual({ pages: 1, uploads: 3, silent: 0 });
     expect(Date.now() - before).toBeLessThan(ANSWER_WITHIN_MS / 2);
   });
 
@@ -114,7 +213,7 @@ describe("asking the other tabs what they have unsaved", () => {
     const { answer, reply } = await asked();
     reply("one", { pages: 1, uploads: 0 });
     const before = Date.now();
-    expect(await answer).toEqual({ pages: 1, uploads: 0 });
+    expect(await answer).toEqual({ pages: 1, uploads: 0, silent: 0 });
     expect(Date.now() - before).toBeGreaterThanOrEqual(ANSWER_WITHIN_MS - 100);
     // And does not wait for that tab again, until it says that it is there.
     const again = askTabs();
@@ -128,7 +227,7 @@ describe("asking the other tabs what they have unsaved", () => {
       work: {},
     });
     const start = Date.now();
-    expect(await again).toEqual({ pages: 0, uploads: 0 });
+    expect(await again).toEqual({ pages: 0, uploads: 0, silent: 0 });
     expect(Date.now() - start).toBeLessThan(ANSWER_WITHIN_MS / 2);
   });
 
@@ -138,7 +237,7 @@ describe("asking the other tabs what they have unsaved", () => {
     reply("one", { pages: 1, uploads: 0 });
     reply("one", { pages: 1, uploads: 0 });
     reply("two", { pages: 0, uploads: 0 });
-    expect(await answer).toEqual({ pages: 1, uploads: 0 });
+    expect(await answer).toEqual({ pages: 1, uploads: 0, silent: 0 });
   });
 
   it("forgets a tab that says goodbye", async () => {
@@ -146,7 +245,7 @@ describe("asking the other tabs what they have unsaved", () => {
     other.say({ is: "roll", tab: "one", says: "bye" });
     await delivered();
     const before = Date.now();
-    expect(await askTabs()).toEqual({ pages: 0, uploads: 0 });
+    expect(await askTabs()).toEqual({ pages: 0, uploads: 0, silent: 0 });
     expect(Date.now() - before).toBeLessThan(ANSWER_WITHIN_MS / 2);
   });
 });

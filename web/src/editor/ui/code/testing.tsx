@@ -6,6 +6,7 @@ import * as Y from "yjs";
 import { openBody, pageBodyOptions } from "../../collab/body";
 import { BlockPortals, createPortals } from "../blocks/portals";
 import { BlockViews } from "../blocks/views";
+import { sharedFormat } from "../format/lazy";
 import { Layer } from "../layer";
 import { type OpenPage, pageFrom } from "../testing";
 import { SelectText } from "../text/selectText";
@@ -46,7 +47,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
   act(() => {
     const all = [
       ...extensions,
-      BlockViews.configure({ more: { codeBlock: codeBlockView(portals) } }),
+      BlockViews.configure({ more: { codeBlock: codeBlockView(portals, sharedFormat) } }),
       load ? CodeHighlight.configure({ load }) : CodeHighlight,
       CodeKeys,
       SelectText,
