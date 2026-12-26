@@ -34,10 +34,10 @@ wire_name! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{what} must be {min} to {max} {rule}")]
 pub struct TextError {
-    what: &'static str,
-    min: usize,
-    max: usize,
-    rule: &'static str,
+    pub(crate) what: &'static str,
+    pub(crate) min: usize,
+    pub(crate) max: usize,
+    pub(crate) rule: &'static str,
 }
 
 /// Declares text with a rule of its own. The length limits, in characters, are written once, here,
@@ -79,7 +79,7 @@ macro_rules! wire_text {
         }
 
         impl TryFrom<String> for $name {
-            type Error = TextError;
+            type Error = crate::text::TextError;
 
             fn try_from(raw: String) -> Result<Self, Self::Error> {
                 let normalize: fn(String) -> String = $normalize;
@@ -88,7 +88,7 @@ macro_rules! wire_text {
                 if ($min..=Self::MAX_CHARS).contains(&text.chars().count()) && accept(&text) {
                     Ok(Self(text))
                 } else {
-                    Err(TextError {
+                    Err(crate::text::TextError {
                         what: $what,
                         min: $min,
                         max: Self::MAX_CHARS,
@@ -105,6 +105,8 @@ macro_rules! wire_text {
         }
     };
 }
+
+pub(crate) use wire_text;
 
 wire_text! {
     /// An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.

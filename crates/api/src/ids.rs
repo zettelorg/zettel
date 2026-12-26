@@ -45,6 +45,11 @@ wire_id! {
     AccessListId
 }
 
+wire_id! {
+    /// A file on a page.
+    FileId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;

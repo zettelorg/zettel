@@ -52,10 +52,13 @@
 mod account;
 mod admin;
 mod audit;
+mod blocks;
 mod error;
 mod event;
+mod href;
 mod ids;
 mod invite;
+mod limits;
 mod member;
 mod newtypes;
 mod secret;
@@ -78,16 +81,23 @@ pub use account::{
 };
 pub use admin::{AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
+pub use blocks::{
+    Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
+    ImageWidth, Indent, Inline, Mark, NumberError, TableCell, TableRow, TextKind, ThreadId,
+    TodoState,
+};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
+pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, GroupId, InviteId, PageId, SessionId, SpaceId, UserId,
-    WorkspaceId,
+    AccessListId, ApiTokenId, AuditEntryId, FileId, GroupId, InviteId, PageId, SessionId, SpaceId,
+    UserId, WorkspaceId,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
     InviteRole, InviteStatus, InviteTokenInput, InviteViewer, InviteeAccount, NewInvite,
 };
+pub use limits::{WIRE_LIMITS, WireLimits};
 pub use member::{Group, GroupInput, Member, Person, UpdateMember};
 pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SetupToken};
