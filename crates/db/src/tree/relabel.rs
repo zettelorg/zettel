@@ -1,34 +1,119 @@
-//! Pointing a subtree at another access list.
+//! Giving a page another access list, and with it the pages below.
 
 use uuid::Uuid;
-use zettel_api::PageId;
+use zettel_api::{AccessListId, PageId, SharingMode, SpaceId};
 
 use super::LivePage;
 use crate::DbError;
-use crate::access::PageList;
+use crate::access::{PageList, stored_list};
 use crate::write::WorkspaceTx;
 
-/// Makes `to` the list of `root`, and of every page below that had the list `root` had. It stops at
-/// pages with a list of their own, and those that added to the old list add to the new one. Returns
-/// the pages whose list changed, whether or not they are in the trash.
+/// Makes the list of `root` one of the kind `to`, and does everything that goes with it:
 ///
-/// The caller has written the row of an own list before, and deletes one that is dropped after. When
-/// the list that decides stays the same (an extending list that stands alone from now on, or adds to
-/// another one) no page changes, but who can read them may.
+/// - It makes the page's own list if it needs one and has none, without anybody on it. A list that is
+///   there stays, with whoever is on it. One that is not needed any more is deleted, with its grants.
+/// - What an extending list adds to, and what a page without a list inherits, is the list of what the
+///   page is stored in now. So a move first stores the new parent and space, and then calls this with
+///   the kind the page has.
+/// - Every page below that had the old list gets the new one. It stops at pages with a list of their
+///   own, and those that added to the old list add to the new one.
+///
+/// Returns the pages whose list changed, whether or not they are in the trash. When the list that
+/// decides stays the same (an extending list that stands alone from now on, or adds to another one) no
+/// page changes, but who can read them may.
+///
+/// `root.list()` is right afterwards. Whoever is to be on a new list has to be added then.
 ///
 /// # Errors
 ///
-/// Fails if the query fails.
+/// Fails if a query fails, or if `root` was read in another transaction.
 pub async fn relabel(
     tx: &mut WorkspaceTx,
     root: &mut LivePage,
-    to: PageList,
+    to: SharingMode,
 ) -> Result<Vec<PageId>, DbError> {
-    let (old, new) = (root.list.effective(), to.effective());
-    root.list = to;
-    if old == new {
-        return Ok(Vec::new());
+    root.belongs_to(tx)?;
+    let stored = stored(tx, root.page_id).await?;
+    let above = stored_list(tx, stored.space, stored.parent).await?;
+    let own = stored.own.unwrap_or_else(AccessListId::generate);
+    let after = match to {
+        SharingMode::Inherited => PageList::Inherited(above),
+        SharingMode::Extended => PageList::Extended { own, parent: above },
+        SharingMode::Restricted => PageList::Restricted(own),
+    };
+    store_own_list(tx, root.page_id, after).await?;
+    let changed = if stored.effective == after.effective() {
+        Vec::new()
+    } else {
+        relink(tx, root.page_id, stored.effective, after.effective()).await?
+    };
+    if let (Some(dropped), SharingMode::Inherited) = (stored.own, to) {
+        sqlx::query("DELETE FROM access_lists WHERE workspace_id = $1 AND id = $2")
+            .bind(tx.scope().workspace_id().0)
+            .bind(dropped.0)
+            .execute(tx.conn())
+            .await?;
     }
+    root.list = after;
+    Ok(changed)
+}
+
+/// Where a page is and which list it uses, as it is stored now. A [`LivePage`] may be older: a page
+/// above it can have got another list since.
+struct Stored {
+    space: SpaceId,
+    parent: Option<PageId>,
+    effective: AccessListId,
+    own: Option<AccessListId>,
+}
+
+async fn stored(tx: &mut WorkspaceTx, page: PageId) -> Result<Stored, DbError> {
+    let (space, parent, effective, own): (Uuid, Option<Uuid>, Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT p.space_id, p.parent_id, p.access_list_id, own.id
+           FROM pages p
+           LEFT JOIN access_lists own ON own.workspace_id = $1 AND own.page_id = p.id
+          WHERE p.workspace_id = $1 AND p.id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(Stored {
+        space: SpaceId(space),
+        parent: parent.map(PageId),
+        effective: AccessListId(effective),
+        own: own.map(AccessListId),
+    })
+}
+
+/// Writes the row of a list that belongs to `page`, if `list` is one.
+async fn store_own_list(tx: &mut WorkspaceTx, page: PageId, list: PageList) -> Result<(), DbError> {
+    let (own, parent) = match list {
+        PageList::Inherited(_) => return Ok(()),
+        PageList::Extended { own, parent } => (own, Some(parent.0)),
+        PageList::Restricted(own) => (own, None),
+    };
+    sqlx::query(
+        "INSERT INTO access_lists (workspace_id, id, space_id, page_id, inherits_from)
+         SELECT $1, $3, p.space_id, p.id, $4 FROM pages p WHERE p.workspace_id = $1 AND p.id = $2
+         ON CONFLICT (workspace_id, id) DO UPDATE SET inherits_from = EXCLUDED.inherits_from",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .bind(own.0)
+    .bind(parent)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Points `root` and what goes with it from the list `old` to the list `new`.
+async fn relink(
+    tx: &mut WorkspaceTx,
+    root: PageId,
+    old: AccessListId,
+    new: AccessListId,
+) -> Result<Vec<PageId>, DbError> {
     let changed: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE sub AS (
            SELECT $2::uuid AS id, FALSE AS has_own_list
@@ -49,7 +134,7 @@ pub async fn relabel(
          RETURNING p.id",
     )
     .bind(tx.scope().workspace_id().0)
-    .bind(root.page_id.0)
+    .bind(root.0)
     .bind(old.0)
     .bind(new.0)
     .fetch_all(tx.conn())

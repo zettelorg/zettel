@@ -1,8 +1,10 @@
-/** Caps in bytes, gzipped, a kB being 1000. They only go down. */
+/** Caps in bytes, compressed as `check-bundle.ts` says, a kB being 1000. They only go down. */
 const INITIAL_CAP = 170_000;
 const CHUNK_CAP = 60_000;
 /** By the name of the chunk in the manifest. Only a chunk that no first page needs belongs here. */
 const LARGER_CHUNKS = new Map([["editor", 220_000]]);
+/** The title search. It is loaded after the first paint. */
+const WASM_CAP = 150_000;
 
 export interface Verdict {
   /** What was measured: the first load, then every other file, the largest first. */
@@ -59,12 +61,16 @@ function initialFiles(chunks: ReadonlyMap<string, Chunk>): Set<string> {
   return files;
 }
 
+/** What a file may weigh that is not part of the first load. `name` is that of its chunk. */
+const capOf = (file: string, name: string) =>
+  file.endsWith(".wasm") ? WASM_CAP : (LARGER_CHUNKS.get(name) ?? CHUNK_CAP);
+
 /** In kB, rounded up, so that nothing over a cap prints as the cap. */
 const shown = (bytes: number) => (Math.ceil(bytes / 100) / 10).toFixed(1);
 
 /**
- * Compares a build with the caps. `manifest` is Vite's `manifest.json`; `sizes` has the gzipped size of
- * every script and stylesheet in the build. The manifest decides only what loads first, so a file
+ * Compares a build with the caps. `manifest` is Vite's `manifest.json`; `sizes` has the compressed
+ * size of every script, stylesheet and WebAssembly file in the build. The manifest decides only what loads first, so a file
  * it does not name (a worker) is measured too. Throws when there is no build to measure.
  */
 export function checkBundle(manifest: unknown, sizes: ReadonlyMap<string, number>): Verdict {
@@ -90,7 +96,7 @@ export function checkBundle(manifest: unknown, sizes: ReadonlyMap<string, number
   const names = new Map([...chunks.values()].map(({ file, name }) => [file, name]));
   const others = [...sizes].filter(([file]) => !first.has(file)).sort(([, a], [, b]) => b - a);
   for (const [file, size] of others) {
-    const cap = LARGER_CHUNKS.get(names.get(file) ?? "") ?? CHUNK_CAP;
+    const cap = capOf(file, names.get(file) ?? "");
     summary.push(`${file}: ${shown(size)} kB of ${shownCap(cap)}`);
     if (size > cap) problems.push(`${file}: ${shown(size)} kB is over ${shownCap(cap)}`);
   }

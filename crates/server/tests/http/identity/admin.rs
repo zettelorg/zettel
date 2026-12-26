@@ -1,10 +1,11 @@
 //! `/api/admin`: accounts, reset links and the log.
 
 use anyhow::{Context as _, Result};
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use zettel_api::{
     AccountRole, AccountStatus, AdminUser, ApiErrorCode, AuditAction, AuditPage, CopyableLink,
+    PasswordResetDone, ResetAccount,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
@@ -110,7 +111,8 @@ async fn a_reset_link_gives_an_account_back_to_its_owner_once() -> Result<()> {
     let replaced = reset(&app, token_of(&old)?, "battery staple").await?;
     bodies.push(replaced);
     let done = reset(&app, token_of(&link)?, "battery staple").await?;
-    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(done.status, StatusCode::OK);
+    assert_eq!(&done.body[..], br#"{"account":"enabled"}"#);
     assert!(!is_still_signed_in(&app, ana).await?);
     assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
     let signed_in = sign_in(&app, &ana.email, "battery staple").await?;
@@ -126,9 +128,29 @@ async fn a_reset_link_gives_an_account_back_to_its_owner_once() -> Result<()> {
         assert_eq!(answer.body, bodies[0].body);
     }
 
+    db.close().await
+}
+
+/// The way to give a hacked account back: at no time does the old password work.
+#[tokio::test]
+async fn a_disabled_account_gets_its_new_password_before_it_is_enabled() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let app = App::new(&db);
+    let (root, ana) = (&world.instance_admin, &world.a.member);
     assert_eq!(change(&app, root, ana, "disable").await?.status, 200);
-    let disabled = make_link(&app, root, ana).await?;
-    assert_eq!(disabled.refused_as()?, (409, ApiErrorCode::Conflict));
+    let link: CopyableLink = make_link(&app, root, ana).await?.json()?;
+    let done = reset(&app, token_of(&link)?, "battery staple").await?;
+    let answer: PasswordResetDone = done.json()?;
+    assert_eq!(answer.account, ResetAccount::Disabled);
+    assert!(!done.headers.contains_key(header::SET_COOKIE));
+
+    let new = sign_in(&app, &ana.email, "battery staple").await?;
+    assert_eq!(new.refused_as()?, (401, ApiErrorCode::InvalidCredentials));
+    assert_eq!(change(&app, root, ana, "enable").await?.status, 200);
+    assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
+    let new = sign_in(&app, &ana.email, "battery staple").await?;
+    assert_eq!(new.status, StatusCode::OK);
     db.close().await
 }
 

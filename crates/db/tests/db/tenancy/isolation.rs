@@ -11,7 +11,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Fixture, PageWorld, World};
 
 use super::invites::{invite, link, made};
-use super::{code, tenant_rows};
+use super::{EVERYWHERE, code, tenant_rows};
 use crate::support::{scope, session, world};
 
 /// Gives the owner of both workspaces an API token, a place in a group and an open invite in this one.
@@ -20,6 +20,7 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     let new = NewApiToken {
         name: TokenName::try_from(fixture.slug.clone())?,
         scope: TokenScope::Read,
+        reach: EVERYWHERE,
         lifetime: TokenLifetime::Week,
     };
     db.create_api_token(&both, &new, &ApiTokenSecret::from_bytes(&[n; 32]))

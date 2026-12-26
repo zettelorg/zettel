@@ -26,6 +26,7 @@ pub struct Space {
     pub kind: SpaceKind,
     pub name: SpaceName,
     pub icon: Option<Icon>,
+    /// Among the team spaces. A private space is not in that order, and its position means nothing.
     pub position: Position,
     /// What the reader may do with the pages that have no access list of their own.
     pub level: AccessLevel,
@@ -40,7 +41,7 @@ pub struct NewSpace {
     pub everyone: Option<AccessLevel>,
 }
 
-/// Where a space goes among the others.
+/// Where a team space goes among the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "to", rename_all = "snake_case")]
 pub enum SpaceOrder {

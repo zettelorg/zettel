@@ -8,7 +8,7 @@ use zettel_api::{
 };
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Scoped};
+use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -28,6 +28,7 @@ use crate::{ApiError, AppState};
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
         ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -41,7 +42,7 @@ use crate::{ApiError, AppState};
 )]
 pub(crate) async fn create_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     Body(_body): Body<NewPage>,
 ) -> Result<(StatusCode, Json<Page>), AppError> {
     Err(not_built())
@@ -59,6 +60,7 @@ pub(crate) async fn create_page(
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -73,7 +75,7 @@ pub(crate) async fn create_page(
 )]
 pub(crate) async fn change_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<PageEdit>,
 ) -> Result<Json<Page>, AppError> {
@@ -95,6 +97,7 @@ pub(crate) async fn change_page(
         ("x-token" = json!("write")),
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -109,7 +112,7 @@ pub(crate) async fn change_page(
 )]
 pub(crate) async fn move_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<MovePage>,
 ) -> Result<Json<Page>, AppError> {
@@ -131,6 +134,7 @@ pub(crate) async fn move_page(
         ("x-token" = json!("write")),
         ("x-effect" = json!("add")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -145,7 +149,7 @@ pub(crate) async fn move_page(
 )]
 pub(crate) async fn duplicate_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<DuplicatePage>,
 ) -> Result<(StatusCode, Json<DuplicatedPage>), AppError> {

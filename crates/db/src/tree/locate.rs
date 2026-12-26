@@ -42,7 +42,7 @@ const PAGE: &str = concat!(
        LEFT JOIN readable space_list ON space_list.id = dl.id
        LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
        LEFT JOIN readable above_list ON above_list.id = above.access_list_id
-      WHERE p.workspace_id = $1 AND p.id = $4"
+      WHERE p.workspace_id = $1 AND p.id = $5"
 );
 
 #[derive(FromRow)]
@@ -79,10 +79,16 @@ impl PageRow {
         }
     }
 
-    pub(super) fn place(&self) -> PagePlace {
-        match self.trash_root_id {
+    /// The page that was put in the trash, and took this one along unless it is this one. `None` for a
+    /// page that is not in the trash. The reader may not be allowed to see it.
+    pub(super) fn trash_root(&self) -> Option<PageId> {
+        self.trash_root_id.map(PageId)
+    }
+
+    fn place(&self) -> PagePlace {
+        match self.trash_root() {
             None => PagePlace::Live,
-            Some(root) => PagePlace::InTrash { root: PageId(root) },
+            Some(_) => PagePlace::InTrash,
         }
     }
 
@@ -122,10 +128,7 @@ pub(super) fn at_least(need: AccessLevel, stored: i16) -> Result<AccessLevel, Db
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PagePlace {
     Live,
-    /// `root` is the page that was put in the trash, and took this one along unless it is this one.
-    InTrash {
-        root: PageId,
-    },
+    InTrash,
 }
 
 /// Proof that one reader can see a page. For reading only: it was made without the lock, so the
@@ -134,7 +137,16 @@ pub enum PagePlace {
 /// It holds the reader's [`Scope`], so what takes one takes no `Scope` beside it, which could be
 /// somebody else's. Where the page is, it tells only as far as the reader may know.
 ///
-/// Only [`Db::page_access`] makes one:
+/// Only [`Db::page_access`] makes one. The first of these two compiles, so nothing but the private
+/// fields can be what is wrong with the second.
+///
+/// ```
+/// # use zettel_api::PageId;
+/// # use zettel_db::PageAccess;
+/// fn which(mine: &PageAccess) -> PageId {
+///     mine.page_id()
+/// }
+/// ```
 ///
 /// ```compile_fail,E0451
 /// # use zettel_api::PageId;

@@ -93,6 +93,8 @@ struct Operation<'a> {
     id: &'a str,
     summary: &'a str,
     effect: Option<&'a str>,
+    token: Option<&'a str>,
+    level: Option<&'a str>,
 }
 
 fn operations(document: &Value) -> Result<Vec<Operation<'_>>> {
@@ -104,6 +106,8 @@ fn operations(document: &Value) -> Result<Vec<Operation<'_>>> {
                 id: operation["operationId"].as_str().unwrap_or_default(),
                 summary: operation["summary"].as_str().unwrap_or_default(),
                 effect: operation["x-effect"].as_str(),
+                token: operation["x-token"].as_str(),
+                level: operation["x-level"].as_str(),
             });
         }
     }
@@ -117,6 +121,8 @@ fn problems(operation: &Operation<'_>) -> Vec<&'static str> {
         id,
         summary,
         effect,
+        token,
+        level,
     } = operation;
     let is_named = id
         .split_once('_')
@@ -126,6 +132,10 @@ fn problems(operation: &Operation<'_>) -> Vec<&'static str> {
         None => op.starts_with("GET "),
         Some(effect) => !op.starts_with("GET ") && EFFECTS.contains(effect),
     };
+    // Whoever has full access shares and deletes for good, which a token that only writes must not.
+    let is_strict = *level != Some("full")
+        || op.starts_with("GET ")
+        || matches!(token, Some("full" | "admin" | "none"));
     [
         (is_named, "its name is not <verb>_<object>"),
         (
@@ -136,6 +146,7 @@ fn problems(operation: &Operation<'_>) -> Vec<&'static str> {
             has_effect,
             "it needs an x-effect, or is a GET and must not have one",
         ),
+        (is_strict, "x-level full takes x-token full"),
     ]
     .into_iter()
     .filter_map(|(is_kept, problem)| (!is_kept).then_some(problem))
@@ -177,6 +188,8 @@ fn an_operation_that_breaks_a_rule_is_found() {
         id: "change_page",
         summary: "Changes the title\nor the icon of a page.",
         effect: Some("change"),
+        token: Some("write"),
+        level: Some("edit"),
     };
     assert_eq!(problems(&good()), [""; 0]);
     let long = format!("{}.", "a".repeat(200));
@@ -218,10 +231,38 @@ fn an_operation_that_breaks_a_rule_is_found() {
             ..good()
         },
         Operation {
+            level: Some("full"),
+            ..good()
+        },
+        Operation {
             op: "GET /api/pages".to_owned(),
             ..good()
         },
     ] {
         assert_eq!(problems(&bad).len(), 1, "{} {}", bad.id, bad.summary);
     }
+}
+
+/// Whoever takes away their own access gets no answer about the page any more, though the change was
+/// made. So these say only that it was.
+#[test]
+fn a_change_of_access_answers_without_the_new_state() -> Result<()> {
+    let document: Value = serde_json::from_str(&zettel_server::openapi_json()?)?;
+    let mut found = 0;
+    for (path, item) in document["paths"].as_object().context("no paths")? {
+        if !path.ends_with("/access") && !path.contains("/access/") {
+            continue;
+        }
+        for (method, operation) in item.as_object().context("not an object")? {
+            if method == "get" {
+                continue;
+            }
+            found += 1;
+            let responses = operation["responses"].as_object().context("no responses")?;
+            let successes: Vec<_> = responses.keys().filter(|s| s.starts_with('2')).collect();
+            assert_eq!(successes, ["204"], "{method} {path}");
+        }
+    }
+    assert_eq!(found, 4);
+    Ok(())
 }

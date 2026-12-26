@@ -103,7 +103,7 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<SpaceName>("UPDATE spaces SET name = $1", wide(SpaceName::MAX_CHARS))?,
         column::<Icon>("UPDATE spaces SET icon = $1", wide(Icon::MAX_CHARS))?,
         column::<Position>(
-            "UPDATE spaces SET position = $1",
+            "UPDATE spaces SET position = $1 WHERE id = (SELECT id FROM spaces LIMIT 1)",
             "a".repeat(Position::MAX_CHARS),
         )?,
         column::<PageTitle>("UPDATE pages SET title = $1", wide(PageTitle::MAX_CHARS))?,

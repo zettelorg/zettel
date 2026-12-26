@@ -212,7 +212,13 @@ const restrictProperties = (names) => ({
  */
 export default defineConfig(
   {
-    ignores: ["dist/**", "coverage/**", "node_modules/**", "src/api/generated/**"],
+    ignores: [
+      "dist/**",
+      "coverage/**",
+      "node_modules/**",
+      "src/api/generated/**",
+      "src/lib/title-index/wasm/**",
+    ],
   },
   // Comments in the code cannot turn a rule off, or on.
   { linterOptions: { noInlineConfig: true } },

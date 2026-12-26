@@ -67,15 +67,34 @@ if ! start_postgres "$run" "$pg_tag"; then
   exit 1
 fi
 
+# settings SPEC: the docker arguments for what a spec wants its server started with, one a line.
+# They are in web/e2e/SPEC.env, and in the file of every name SPEC begins with up to a hyphen, so
+# `sso-redirect` adds to `sso`. The browser's container gets them too: a spec that brings something
+# for the server to talk to, as `sso` brings a provider, reads there who that has to be.
+settings() {
+  local name="" part
+  local -a parts
+  IFS=- read -ra parts <<<"$1"
+  for part in "${parts[@]}"; do
+    name="${name:+${name}-}${part}"
+    if [[ -f "web/e2e/${name}.env" ]]; then
+      printf '%s\n' --env-file "web/e2e/${name}.env"
+    fi
+  done
+}
+
 # Runs one spec file on a new server and database.
 run_spec() {
   local spec=$1 browser="${run}-browser-$1" setup_token
+  local -a wanted
+  mapfile -t wanted < <(settings "$spec")
   server="${run}-server-${spec}"
   containers+=("$server" "$browser")
 
   # `set -e` does nothing in here, because the caller checks what this returns.
   if ! docker exec "${run}-pg" createdb --username zettel "$spec" ||
-    ! start_server "$run" "$server" "$spec" "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080; then
+    ! start_server "$run" "$server" "$spec" "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080 \
+      "${wanted[@]}"; then
     report "the server for ${spec} did not answer /api/health"
     return 1
   fi
@@ -83,7 +102,7 @@ run_spec() {
   # The link a new server prints for its first visitor: `Set up Zettel: <url>/setup#<token>`.
   setup_token=$(docker logs "$server" 2>&1 | sed -n 's|^Set up Zettel: .*/setup#\([^[:space:]]*\).*$|\1|p' | tail -n 1)
   if docker run --init --name "$browser" --network "container:${server}" \
-    -e "SETUP_TOKEN=${setup_token}" "$browser_image" "e2e/${spec}.spec.ts"; then
+    -e "SETUP_TOKEN=${setup_token}" "${wanted[@]}" "$browser_image" "e2e/${spec}.spec.ts"; then
     return 0
   fi
   report "${spec} failed"

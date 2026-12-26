@@ -23,11 +23,14 @@
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
 mod serve;
+mod stall;
 
 use std::ffi::OsString;
 use std::io::Write as _;
+use std::pin::pin;
 
 use anyhow::{Context as _, bail, ensure};
+use tokio::net::TcpListener;
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
@@ -156,51 +159,59 @@ async fn settle_sso(db: &Db, config: &Config) -> anyhow::Result<()> {
 }
 
 async fn run_server() -> anyhow::Result<()> {
+    // Before anything else: until then the signal kills the process, whatever it is doing.
+    let mut stop = pin!(listen_for_stop()?);
+    let started = tokio::select! {
+        () = &mut stop => return Ok(()),
+        started = start() => started?,
+    };
+    let (listener, db, config) = started;
+    let state = AppState::new(db.clone(), config);
+    let app = zettel_server::router(state.clone());
+    serve::serve(listener, app, &state, Patience::DEFAULT, stop).await?;
+    db.close().await;
+    Ok(())
+}
+
+/// Everything before the first request. It can be given up at any point: what a transaction has not
+/// committed is undone, migrations included.
+async fn start() -> anyhow::Result<(TcpListener, Db, Config)> {
     let config = Config::from_env()?;
     let addr = config.bind;
     let db = connect(&config).await?;
     settle_sso(&db, &config).await?;
     print_setup_link(&db, &config.public_url).await?;
 
-    let listener = tokio::net::TcpListener::bind(addr)
+    let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!(%addr, "listening");
-
-    let state = AppState::new(db.clone(), config);
-    let app = zettel_server::router(state.clone());
-    serve::serve(listener, app, &state, Patience::DEFAULT, shutdown_signal()).await?;
-    db.close().await;
-    Ok(())
+    Ok((listener, db, config))
 }
 
-/// Resolves on Ctrl-C or, on Unix, SIGTERM (what container runtimes send).
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::error!(%error, "cannot listen for Ctrl-C");
-            std::future::pending::<()>().await;
-        }
-    };
+/// Starts to listen for Ctrl-C and SIGTERM (what container runtimes send) at once. What it returns is
+/// ready when one of them arrives, or has arrived since.
+#[cfg(unix)]
+fn listen_for_stop() -> anyhow::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
 
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(error) => {
-                tracing::error!(%error, "cannot listen for SIGTERM");
-                std::future::pending::<()>().await;
-            }
+    let mut interrupt = signal(SignalKind::interrupt()).context("listening for Ctrl-C")?;
+    let mut terminate = signal(SignalKind::terminate()).context("listening for SIGTERM")?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
         }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
+        tracing::info!("shutting down");
+    })
+}
 
-    tokio::select! {
-        () = ctrl_c => {}
-        () = terminate => {}
-    }
-    tracing::info!("shutting down");
+/// Listens for Ctrl-C.
+#[cfg(windows)]
+fn listen_for_stop() -> anyhow::Result<impl Future<Output = ()>> {
+    let mut interrupt = tokio::signal::windows::ctrl_c().context("listening for Ctrl-C")?;
+    Ok(async move {
+        interrupt.recv().await;
+        tracing::info!("shutting down");
+    })
 }

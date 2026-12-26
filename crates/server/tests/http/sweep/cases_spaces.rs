@@ -102,7 +102,7 @@ fn cases() -> Vec<Case> {
             query: no_query,
             body: |w| json!({ "grantee": { "kind": "user", "user_id": w.a.guest.id }, "change": { "change": "set", "level": "view" } }),
             caller: Caller::Owner,
-            success: StatusCode::OK,
+            success: StatusCode::NO_CONTENT,
         },
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/access",
@@ -128,7 +128,7 @@ fn cases() -> Vec<Case> {
             query: no_query,
             body: |w| json!({ "grantee": { "kind": "user", "user_id": w.a.guest.id }, "change": { "change": "set", "level": "view" } }),
             caller: Caller::Owner,
-            success: StatusCode::OK,
+            success: StatusCode::NO_CONTENT,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/restrict",
@@ -141,7 +141,7 @@ fn cases() -> Vec<Case> {
             query: no_query,
             body: |_| json!({ "keep": "only_me" }),
             caller: Caller::Owner,
-            success: StatusCode::OK,
+            success: StatusCode::NO_CONTENT,
         },
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",
@@ -154,7 +154,7 @@ fn cases() -> Vec<Case> {
             query: no_query,
             body: no_body,
             caller: Caller::Owner,
-            success: StatusCode::OK,
+            success: StatusCode::NO_CONTENT,
         },
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",

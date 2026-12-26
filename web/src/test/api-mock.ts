@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import type { RouteKey } from "../api/request";
 import type { ApiErrorBody, ApiErrorCode, ApiRoutes } from "../api/types";
 import { errorStatuses } from "./error-statuses";
+import { passwordOnly } from "./sign-in";
 
 interface FailureOptions {
   message?: string;
@@ -86,6 +87,13 @@ function toResponse(answer: unknown): Response {
 }
 
 /**
+ * What a test need not say. A browser that belongs to nobody asks for the ways to sign in next to
+ * the question of who is signed in, whatever the test is about, and a server without a provider
+ * is what most tests mean. A handler of the test's own replaces it.
+ */
+const byDefault: MockHandlers = { "GET /api/auth/methods": passwordOnly };
+
+/**
  * Plays the server for this test:
  *
  *     const api = mockApi({ "GET /api/session": () => signedIn() });
@@ -93,7 +101,7 @@ function toResponse(answer: unknown): Response {
  *     expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
  *
  * Handlers and their answers have the types of the real routes. A request without a handler is
- * refused, and fails the test. `api.mock` adds handlers or replaces them.
+ * refused, and fails the test, but for `byDefault`. `api.mock` adds handlers or replaces them.
  */
 export function mockApi(handlers: MockHandlers) {
   const routes = new Map<string, MockedRoute>();
@@ -118,7 +126,7 @@ export function mockApi(handlers: MockHandlers) {
     throw new Error(`no mock for ${asked}`);
   };
 
-  mock(handlers);
+  mock({ ...byDefault, ...handlers });
   vi.stubGlobal("fetch", vi.fn(answer));
   return { mock, calls: (route: RouteKey): MockCall[] => routes.get(route)?.calls ?? [] };
 }
