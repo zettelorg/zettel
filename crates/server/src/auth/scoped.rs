@@ -136,7 +136,12 @@ async fn enter<G: Gate>(
         return Err(Refusal::NO_WORKSPACE.into());
     };
     let scope = state.db().enter(&caller, workspace_id).await?;
-    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space) {
+    let approval = parts.extensions.get::<Approval>();
+    let standing = match approval {
+        Some(approval) if approval.is_in_vain() => Standing::InVain,
+        Some(_) | None => Standing::Open,
+    };
+    if let Err(refusal) = pass::<G>(&scope, &parts.method, one_space, standing) {
         activity::refused(&scope, parts, state, refusal.code).await;
         return Err(refusal.into());
     }
@@ -153,11 +158,25 @@ async fn enter<G: Gate>(
     })
 }
 
+/// What the endpoint for AI clients knows of a call before the gate does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Open,
+    /// The tool that was called takes more than the token of this caller, whatever the route takes: it
+    /// agrees that other people read a page afterwards, which the route asks about only where that happens.
+    InVain,
+}
+
 /// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their token
 /// may do, and by where it may go.
-fn pass<G: Gate>(scope: &Scope, method: &Method, one_space: OneSpace) -> Result<(), Refusal> {
+fn pass<G: Gate>(
+    scope: &Scope,
+    method: &Method,
+    one_space: OneSpace,
+    standing: Standing,
+) -> Result<(), Refusal> {
     scope.require(G::MIN_ROLE)?;
-    if !goes_far_enough(scope.authority(), G::TOKENS, method) {
+    if standing == Standing::InVain || !goes_far_enough(scope.authority(), G::TOKENS, method) {
         return Err(Refusal::TOKEN_TOO_WEAK);
     }
     if scope.is_confined() && one_space == OneSpace::IsNotEnough {
