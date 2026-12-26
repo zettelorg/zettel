@@ -1,6 +1,8 @@
 //! The `Change-Key`: which one is taken, what it is compared with, and what the second request is told
 //! whatever stops it. That every route does a change once is in `sweep/once.rs`.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -279,10 +281,22 @@ async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     let bad = write(add("x")).header(CHANGE_KEY, "1");
     assert_eq!(bad.send().await?.refused_as()?, BAD);
 
+    // The page is open, and nobody can save it for a while.
+    let first = write(add("Bread")).send().await?;
+    assert_eq!(first.status, StatusCode::OK);
+    let id = pages.restricted.0.to_string();
+    let args = [id.as_str()];
+    let held = "SELECT pg_sleep(1) FROM (SELECT 1 FROM page_doc WHERE page_id = $1::uuid FOR UPDATE) AS page";
+    let held = scene.db.run(held, &args);
+
     let key = ChangeKey::generate();
-    // Both at the same moment, as from a proxy that has lost patience, and once more later.
+    // The second comes while the first is on its way to the database, as from a proxy that has lost patience.
     let send = || write(add("Soup")).key(key).send();
-    let (one, two) = tokio::try_join!(send(), send())?;
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::try_join!(send(), send())
+    };
+    let (_, (one, two)) = tokio::try_join!(held, later)?;
     let mut statuses = [one.status, two.status];
     statuses.sort_unstable();
     assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
@@ -301,7 +315,7 @@ async fn text_is_added_once_however_often_it_is_sent() -> Result<()> {
     let blocks = uri_of(pages.restricted, "body");
     let read = scene.call(&a.member, Method::GET, &blocks, &Value::Null);
     let read: Value = read.send().await?.json()?;
-    assert_eq!(read["blocks"].as_array().context("no blocks")?.len(), 2);
+    assert_eq!(read["blocks"].as_array().context("no blocks")?.len(), 3);
     let nobody = scene
         .app
         .call(Method::PUT, &text)
