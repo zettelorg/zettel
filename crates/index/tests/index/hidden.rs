@@ -1,13 +1,14 @@
 //! A page that somebody cannot read changes nothing in what they find.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
+use zettel_api::PageId;
 use zettel_find::{Step, Terms, Typing};
 use zettel_index::{Candidate, Filters, Index, ReadableView};
 use zettel_search_eval::corpus::{Block, Corpus, Page, ana_can_read};
 use zettel_search_eval::data::{independent_queries, queries};
-use zettel_search_eval::texts::{Known, Row, lists_of_ana};
+use zettel_search_eval::texts::{Known, Row, lists_of_ana, page_id};
 use zettel_search_eval::titles::all;
 
 /// Pages of all workspaces.
@@ -131,6 +132,14 @@ impl Workspace {
             .view(&lists_of_ana(), self.known.people())
             .unwrap()
     }
+
+    /// What Ana sees after she has lost some pages of which the index does not know that yet.
+    fn view_without(&self, pages: &HashSet<PageId>) -> ReadableView {
+        let people = self.known.people();
+        self.index
+            .view_without(&lists_of_ana(), pages, people)
+            .unwrap()
+    }
 }
 
 fn beginnings(texts: impl IntoIterator<Item = String>) -> BTreeSet<String> {
@@ -170,6 +179,14 @@ fn compare(part: usize, parts: usize) {
         workspace("all", &pages, Split::One),
         workspace("secrets", &with_secrets, Split::Seven),
     ];
+    let mut moved = with_secrets;
+    let hidden = moved.iter_mut().filter(|page| !ana_can_read(page.list));
+    let mut lost = HashSet::new();
+    for page in hidden.step_by(3) {
+        page.list = 0;
+        lost.insert(page_id(page.number));
+    }
+    let moved = workspace("moved", &moved, Split::Seven);
     let judged = queries()
         .unwrap()
         .into_iter()
@@ -178,7 +195,11 @@ fn compare(part: usize, parts: usize) {
     let texts = beginnings(judged.chain(GUESSES.map(str::to_owned)));
     // One view for all of them: it remembers words, which makes this ten times faster.
     let expected_view = alone.view();
-    let views = others.each_ref().map(|other| (other.view(), &other.known));
+    let mut views: Vec<_> = others
+        .iter()
+        .map(|other| (other.view(), &other.known))
+        .collect();
+    views.push((moved.view_without(&lost), &moved.known));
     let mut found = 0;
     for text in texts.iter().skip(part).step_by(parts) {
         let expected = everything(&expected_view, &alone.known, text);
@@ -231,4 +252,12 @@ in_parts! {
     hidden_pages_change_nothing_22 21
     hidden_pages_change_nothing_23 22
     hidden_pages_change_nothing_24 23
+    hidden_pages_change_nothing_25 24
+    hidden_pages_change_nothing_26 25
+    hidden_pages_change_nothing_27 26
+    hidden_pages_change_nothing_28 27
+    hidden_pages_change_nothing_29 28
+    hidden_pages_change_nothing_30 29
+    hidden_pages_change_nothing_31 30
+    hidden_pages_change_nothing_32 31
 }

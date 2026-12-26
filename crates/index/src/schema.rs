@@ -230,7 +230,7 @@ fn names<'a>(page: &Page<'a>) -> impl Iterator<Item = &'a str> {
     std::iter::once(page.title).chain(page.names.iter().map(String::as_str))
 }
 
-fn number(count: usize) -> u64 {
+pub(crate) fn number(count: usize) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX)
 }
 

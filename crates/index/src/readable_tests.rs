@@ -1,6 +1,6 @@
 //! Several people ask one index.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::*;
 use time::OffsetDateTime;
@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
+use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Size, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -84,7 +84,8 @@ enum Turn {
     Put(u32, u32, usize),
     Remove(u32),
     Commit,
-    Search(usize, usize),
+    /// Somebody asks for a text, while some pages have just been taken from them.
+    Search(usize, usize, BTreeSet<u32>),
 }
 
 const TITLES: [&str; 6] = [
@@ -106,11 +107,15 @@ const TEXTS: [&str; 7] = [
 ];
 
 fn turns() -> impl Strategy<Value = Vec<Turn>> {
+    let taken = prop_oneof![
+        1 => Just(BTreeSet::new()),
+        1 => prop::collection::btree_set(0..15_u32, 0..9),
+    ];
     let turn = prop_oneof![
         3 => (0..15_u32, 0..4_u32, 0..TITLES.len()).prop_map(|(page, list, title)| Turn::Put(page, list, title)),
         1 => (0..15_u32).prop_map(Turn::Remove),
         2 => Just(Turn::Commit),
-        4 => (0..8_usize, 0..TEXTS.len()).prop_map(|(person, text)| Turn::Search(person, text)),
+        4 => (0..8_usize, 0..TEXTS.len(), taken).prop_map(|(person, text, taken)| Turn::Search(person, text, taken)),
     ];
     prop::collection::vec(turn, 1..60)
 }
@@ -146,19 +151,22 @@ proptest! {
                     writer.commit().unwrap();
                     stored.clone_from(&pages);
                 }
-                Turn::Search(person, asked) => {
+                Turn::Search(person, asked, taken) => {
                     let own = Index::in_memory().unwrap();
                     let mut other = own.writer().unwrap();
                     let is_own = |list| of_person(person).any(|own| own == list);
-                    for (number, (list, title)) in stored.iter().filter(|(_, (list, _))| is_own(*list)) {
+                    let is_left = |number, list| is_own(list) && !taken.contains(number);
+                    for (number, (list, title)) in stored.iter().filter(|(number, (list, _))| is_left(*number, *list)) {
                         other.put(&page(*number, *list, TITLES[*title], &text(TITLES[*title]))).unwrap();
                     }
                     other.commit().unwrap();
-                    let ask = |index: &Index| {
-                        let view = index.view(&lists(of_person(person)), People::default()).unwrap();
+                    let taken = taken.iter().map(|number| PageId(id(*number))).collect();
+                    let ask = |index: &Index, without| {
+                        let readable = lists(of_person(person));
+                        let view = index.view_without(&readable, without, People::default()).unwrap();
                         everything(&view, TEXTS[asked]).unwrap()
                     };
-                    let (found, alone) = (ask(&index), ask(&own));
+                    let (found, alone) = (ask(&index, &taken), ask(&own, &HashSet::new()));
                     let same = found.bytes().zip(alone.bytes()).take_while(|(a, b)| a == b).count();
                     let rest = |all: &str| all[same.saturating_sub(80)..].chars().take(300).collect::<String>();
                     prop_assert!(found == alone, "{}\n{}", rest(&found), rest(&alone));
@@ -440,4 +448,32 @@ fn a_page_in_part_says_so() {
     assert_eq!(found("log"), [(1, Coverage::InPart), (2, Coverage::Whole)]);
     assert_eq!(found("zebra"), [(2, Coverage::Whole)]);
     assert_eq!(found("n40000"), [(1, Coverage::InPart)]);
+}
+
+#[test]
+fn an_index_says_how_many_pages_are_in_part() {
+    let folder = tempfile::tempdir().unwrap();
+    let index = Index::create(folder.path()).unwrap();
+    let mut writer = index.writer().unwrap();
+    let numbers: String = (0..60_000).map(|number| format!("n{number} ")).collect();
+    let long = text(&numbers);
+    for (number, body) in [(1, &long[..]), (2, &[]), (3, &long)] {
+        writer.put(&page(number, 1, "Log", body)).unwrap();
+        writer.commit().unwrap();
+    }
+    let sizes = |index: &Index| {
+        let Size { pages, in_part, .. } = index.size().unwrap();
+        (pages, in_part)
+    };
+    assert_eq!(sizes(&index), (3, 2));
+    writer.put(&page(1, 1, "Log", &[])).unwrap();
+    writer.remove(PageId(id(2))).unwrap();
+    writer.commit().unwrap();
+    writer.close().unwrap();
+    assert_eq!(sizes(&index), (2, 1));
+    drop(index);
+    let Opened::Ready(index) = Index::open(folder.path()) else {
+        panic!("it is whole");
+    };
+    assert_eq!(sizes(&index), (2, 1));
 }

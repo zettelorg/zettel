@@ -1,11 +1,13 @@
 //! Which pages somebody can read, segment by segment.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tantivy::index::SegmentId;
 use tantivy::schema::IndexRecordOption;
 use tantivy::{Opstamp, Searcher, SegmentReader};
+
+use zettel_api::PageId;
 
 use crate::docs::Docs;
 use crate::effort::{Effort, MOST};
@@ -91,11 +93,12 @@ impl Views {
         words.now(searcher.segment_readers(), fields)
     }
 
-    /// What `searcher` has, as somebody may see it.
+    /// What `searcher` has, as somebody may see it who can read some lists without some pages. Only what is
+    /// in the lists is remembered: which pages are left out changes from one search to the next.
     pub(crate) fn get(
         &self,
         searcher: &Searcher,
-        lists: &ReadableLists,
+        (lists, without): (&ReadableLists, &HashSet<PageId>),
         fields: &Fields,
         people: People,
     ) -> tantivy::Result<ReadableView> {
@@ -118,11 +121,11 @@ impl Views {
                 }
                 .now(reader),
             };
+            let alive = left(reader, &part.alive, without, fields)?;
             // A file that has no page for this person is none.
-            if !part.alive.is_empty() {
+            if !alive.is_empty() {
                 let number = segments.len();
                 let shared = (Arc::clone(&codes), Arc::clone(&effort));
-                let alive = Arc::clone(&part.alive);
                 segments.push(Segment::open(number, reader, fields, alive, words, shared)?);
             }
             now.insert(id, part);
@@ -170,6 +173,28 @@ impl Part {
             ..self
         }
     }
+}
+
+/// Those of `pages` that are not `without`.
+fn left(
+    reader: &SegmentReader,
+    pages: &Arc<Docs>,
+    without: &HashSet<PageId>,
+    fields: &Fields,
+) -> tantivy::Result<Arc<Docs>> {
+    let mut left = Arc::clone(pages);
+    if without.is_empty() || pages.is_empty() {
+        return Ok(left);
+    }
+    let docs = Arc::make_mut(&mut left);
+    let index = reader.inverted_index(fields.page)?;
+    for page in without {
+        let term = id_term(fields.page, page.0);
+        if let Some(postings) = index.read_block_postings(&term, IndexRecordOption::Basic)? {
+            each_doc(postings, |doc| docs.remove(doc));
+        }
+    }
+    Ok(left)
 }
 
 fn in_lists(
