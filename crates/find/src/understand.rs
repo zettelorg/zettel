@@ -1,7 +1,8 @@
 //! From what somebody typed to what it may mean.
 
 use zettel_text::{
-    LastWord, Need, ParsedQuery, Pattern, QueryTerm, Quoting, WordEnd, parse_query, stem,
+    LastWord, Need, ParsedQuery, Pattern, PhraseWord, QueryTerm, Quoting, WordEnd, parse_query,
+    stem,
 };
 
 use crate::constants::{FORM, NUMBER_PREFIX, PREFIX, TERMS};
@@ -113,10 +114,7 @@ fn term(typed: &QueryTerm, words: &dyn Vocabulary) -> Term {
             };
             offer_word(&mut term, word, Share::ALL, open);
         }
-        None => term.offer(Alternative {
-            form: as_typed(typed),
-            credit: Share::ALL,
-        }),
+        None => offer_phrase(&mut term, &typed.words, Share::ALL),
     }
     if let Some(joined) = &typed.joined {
         offer_word(&mut term, joined, Share::ALL, PREFIX);
@@ -139,6 +137,27 @@ pub(crate) fn offer_word(term: &mut Term, word: &Pattern, credit: Share, open: S
             let credit = credit.times(open);
             term.offer(Alternative::word(&word.text, WordEnd::Open, credit));
         }
+    }
+}
+
+/// Offers words in sequence, and if the last may go on, for less also with longer ones there.
+pub(crate) fn offer_phrase(term: &mut Term, words: &[PhraseWord], credit: Share) {
+    let is_open = words
+        .last()
+        .is_some_and(|last| last.pattern.end == WordEnd::Open);
+    let mut whole = words.to_vec();
+    if let Some(last) = whole.last_mut() {
+        last.pattern.end = WordEnd::Whole;
+    }
+    term.offer(Alternative {
+        form: Form::Phrase(whole),
+        credit,
+    });
+    if is_open {
+        term.offer(Alternative {
+            form: Form::Phrase(words.to_vec()),
+            credit: credit.times(PREFIX),
+        });
     }
 }
 
