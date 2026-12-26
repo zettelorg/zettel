@@ -7,8 +7,8 @@
 use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, WorkspaceRole};
 use zettel_db::Scope;
 use zettel_db::approval::{
-    Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Shift,
-    Thing, Who,
+    Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
+    Shift, Thing, Who,
 };
 use zettel_mcp::{Approval, words};
 
@@ -57,10 +57,18 @@ fn line(deed: &Deed) -> String {
             place(&from.place),
             place(to)
         ),
-        Deed::Move { page, to, readers } => to_another_place("Move", page, readers, to),
-        Deed::Restore { page, to, readers } => {
-            to_another_place("Out of the trash", page, readers, to)
-        }
+        Deed::Move {
+            page,
+            to,
+            readers,
+            only_below,
+        } => to_another_place("Move", page, (readers, *only_below), to),
+        Deed::Restore {
+            page,
+            to,
+            readers,
+            only_below,
+        } => to_another_place("Out of the trash", page, (readers, *only_below), to),
         Deed::Trash { page, readers } => format!(
             "To the trash{}. Read by {}. Page: {}",
             along(page),
@@ -151,7 +159,14 @@ fn line(deed: &Deed) -> String {
             who: person,
             to,
             opens,
-        } => format!("{} will be {}{}", who(person), role(*to), pages(*opens)),
+            returned,
+        } => format!(
+            "{} will be {}{}{}",
+            who(person),
+            role(*to),
+            pages(*opens),
+            returned.map(no_longer_in).unwrap_or_default()
+        ),
     }
 }
 
@@ -214,14 +229,47 @@ fn thing(on: &Thing) -> String {
     format!("{what}{}", along(on))
 }
 
-fn to_another_place(what: &str, page: &Thing, readers: &Change, to: &Place) -> String {
+fn to_another_place(
+    what: &str,
+    page: &Thing,
+    (readers, only_below): (&Change, Readers),
+    to: &Place,
+) -> String {
     format!(
-        "{what}{}. {}. Page: {} → {}",
+        "{what}{}. {}{}. Page: {} → {}",
         along(page),
         change(readers),
+        others(only_below),
         place(&page.place),
         place(to)
     )
+}
+
+/// `. 1 person, a guest, reads only something below it`
+fn others(readers: Readers) -> String {
+    let who = and_then(readers);
+    match readers.people {
+        0 => String::new(),
+        1 => format!(". {who} reads only something below it"),
+        _ => format!(". {who} read only something below it"),
+    }
+}
+
+/// `. Their private space is theirs alone again: 2 people, and you are one of them, have no access any more`
+fn no_longer_in(returned: Returned) -> String {
+    let who = match (returned.from.people, returned.from_the_caller) {
+        (1, true) => "you have".to_owned(),
+        (_, true) => format!("{}, and you are one of them, have", count(returned.from)),
+        (1, false) => format!("{} has", and_then(returned.from)),
+        (_, false) => format!("{} have", and_then(returned.from)),
+    };
+    format!(". Their private space is theirs alone again: {who} no access to it any more")
+}
+
+/// The number of people where the sentence goes on after it.
+fn and_then(readers: Readers) -> String {
+    let comma = if readers.guests == 0 { "" } else { "," };
+    format!("{}{comma}", count(readers))
 }
 
 /// `Readers: 4 → 5, 1 a guest. 3 people can do more: 2 edit, 1 full access`: how many read it, and what becomes
@@ -253,11 +301,10 @@ fn is_about_one(readers: &Change) -> bool {
 
 /// `. 3 people can do more: 2 edit, 1 full access`
 fn shift(what: &str, shift: &Shift) -> String {
-    let who = match (shift.who.people, shift.who.guests) {
-        (0, _) => return String::new(),
-        (_, 0) => count(shift.who),
-        (_, _) => format!("{},", count(shift.who)),
-    };
+    if shift.who.people == 0 {
+        return String::new();
+    }
+    let who = and_then(shift.who);
     let to = shift.to.iter().map(|(level, people)| {
         let level = match level {
             None => "no access",

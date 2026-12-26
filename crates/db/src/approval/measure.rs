@@ -30,15 +30,20 @@ fn number(count: i64) -> Result<u32, DbError> {
 
 /// Everybody who can read what this list decides about, with what they may do.
 pub(super) async fn people_on(tx: &mut WorkspaceTx, list: AccessListId) -> Result<People, DbError> {
+    people_on_any(tx, &[list.0]).await
+}
+
+/// Everybody who can read what one of these lists decides about, with the most that they may do.
+pub(super) async fn people_on_any(tx: &mut WorkspaceTx, lists: &[Uuid]) -> Result<People, DbError> {
     let people: Vec<(Uuid, bool, i16)> = sqlx::query_as(concat!(
         "WITH RECURSIVE ",
-        chain_cte!("$2"),
+        chain_cte!("ANY($2)"),
         ", ",
         people_cte!(),
         " SELECT user_id, is_guest, level FROM people"
     ))
     .bind(tx.scope().workspace_id().0)
-    .bind(list.0)
+    .bind(lists)
     .fetch_all(tx.conn())
     .await?;
     let people = people.into_iter().map(|(id, is_guest, level)| {
@@ -237,12 +242,21 @@ pub(super) enum Along {
     Followers,
 }
 
-/// How many of them the caller can see, and whether there are others.
+/// What goes along with a page.
+#[derive(Debug)]
+pub(super) struct Below {
+    /// How many the caller can see.
+    pub(super) seen: u32,
+    pub(super) hidden: Hidden,
+    /// The lists that decide about all of them.
+    pub(super) lists: Vec<Uuid>,
+}
+
 pub(super) async fn below(
     tx: &mut WorkspaceTx,
     page: PageId,
     along: Along,
-) -> Result<(u32, Hidden), DbError> {
+) -> Result<Below, DbError> {
     let scope = tx.scope().clone();
     let (root, follows) = match along {
         Along::All { root } => (root, false),
@@ -260,10 +274,11 @@ pub(super) async fn below(
                                        WHERE l.workspace_id = $1 AND l.page_id = c.id
                                          AND l.inherits_from IS NULL))
          ) SELECT count(*) FILTER (WHERE access_list_id IN (SELECT id FROM readable)),
-                  count(*) FILTER (WHERE access_list_id NOT IN (SELECT id FROM readable)) > 0
+                  count(*) FILTER (WHERE access_list_id NOT IN (SELECT id FROM readable)) > 0,
+                  coalesce(array_agg(DISTINCT access_list_id), '{}')
              FROM sub WHERE access_list_id IS NOT NULL"
     );
-    let (seen, hides_some): (i64, bool) = as_reader(sql, &scope)
+    let (seen, hides_some, lists): (i64, bool, Vec<Uuid>) = as_reader(sql, &scope)
         .bind(page.0)
         .bind(root.map(|root| root.0))
         .bind(follows)
@@ -274,7 +289,23 @@ pub(super) async fn below(
         (true, false) => Hidden::FromThePerson,
         (true, true) => Hidden::FromTheProgram,
     };
-    Ok((number(seen)?, hidden))
+    Ok(Below {
+        seen: number(seen)?,
+        hidden,
+        lists,
+    })
+}
+
+/// The lists that decide about these pages.
+pub(super) async fn lists_of_pages(
+    tx: &mut WorkspaceTx,
+    pages: &[Uuid],
+) -> Result<Vec<Uuid>, DbError> {
+    let lists = sqlx::query_scalar(
+        "SELECT DISTINCT access_list_id FROM pages WHERE workspace_id = $1 AND id = ANY($2)",
+    );
+    let lists = lists.bind(tx.scope().workspace_id().0).bind(pages);
+    Ok(lists.fetch_all(tx.conn()).await?)
 }
 
 /// Everybody in the workspace, or those in a group.
@@ -328,30 +359,33 @@ pub(super) async fn who(tx: &mut WorkspaceTx, grantee: Grantee) -> Result<Who, D
     }
 }
 
-/// The access lists of which somebody can read what they decide about, with their level, among those of which
-/// the caller can.
+const LISTS: &str = concat!(readable_cte!(), "SELECT id, level FROM readable");
+
+/// The access lists of which somebody can read what they decide about, with their level.
 pub(super) async fn lists_of(tx: &mut WorkspaceTx, user: UserId) -> Result<Lists, DbError> {
-    const LISTS: &str = concat!(readable_cte!(), "SELECT id, level FROM readable");
+    let workspace = tx.scope().workspace_id();
+    let theirs = as_person(LISTS, workspace, user, AccessLevel::Full);
+    let theirs: Vec<(Uuid, i16)> = theirs.fetch_all(tx.conn()).await?;
+    Ok(theirs.into_iter().collect())
+}
+
+/// Those of the caller.
+pub(super) async fn seen_lists(tx: &mut WorkspaceTx) -> Result<BTreeSet<Uuid>, DbError> {
     let scope = tx.scope().clone();
-    let theirs: Vec<(Uuid, i16)> = as_person(LISTS, scope.workspace_id(), user, AccessLevel::Full)
-        .fetch_all(tx.conn())
-        .await?;
-    let callers: Vec<(Uuid, i16)> = as_reader(LISTS, &scope).fetch_all(tx.conn()).await?;
-    let callers: BTreeSet<Uuid> = callers.into_iter().map(|(list, _)| list).collect();
-    let seen = theirs
-        .into_iter()
-        .filter(|(list, _)| callers.contains(list));
-    Ok(seen.collect())
+    let lists: Vec<(Uuid, i16)> = as_reader(LISTS, &scope).fetch_all(tx.conn()).await?;
+    Ok(lists.into_iter().map(|(list, _)| list).collect())
 }
 
 /// The level that somebody has on each access list. Only which one is higher matters here.
 pub(super) type Lists = BTreeMap<Uuid, i16>;
 
-/// On how many live pages somebody can do more or less, after a change to `now` from `before`.
+/// On how many live pages somebody can do more or less, after a change to `now` from `before`, among those
+/// that `seen` decide about.
 pub(super) async fn opens(
     tx: &mut WorkspaceTx,
     before: &Lists,
     now: &Lists,
+    seen: &BTreeSet<Uuid>,
 ) -> Result<Opens, DbError> {
     // Those that are on both, and on which the level of `these` is higher.
     let higher = |these: &Lists, those: &Lists| {
@@ -359,10 +393,14 @@ pub(super) async fn opens(
             let other = those.get(*list);
             other.is_some_and(|other| other < *level)
         });
-        higher.map(|(list, _)| *list).collect::<Vec<_>>()
+        higher
+            .map(|(list, _)| *list)
+            .filter(|list| seen.contains(list))
+            .collect::<Vec<_>>()
     };
     let only = |these: &Lists, those: &Lists| {
-        let only = these.keys().filter(|list| !those.contains_key(*list));
+        let only = these.keys();
+        let only = only.filter(|list| !those.contains_key(*list) && seen.contains(*list));
         only.copied().collect::<Vec<_>>()
     };
     let (new, gone, more, less): (i64, i64, i64, i64) = sqlx::query_as(

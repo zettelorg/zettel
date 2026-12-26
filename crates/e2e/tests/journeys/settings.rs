@@ -32,6 +32,7 @@ const WRONG: &[(&str, &str, &str)] = &[
         "is not a range such as",
     ),
     ("RUST_LOG", "zettel=loud", "is not a log filter"),
+    ("ZETTEL_MCP", "maybe", "must be on or off"),
     ("ZETTEL_OIDC_ISSUER", "auth example", "contains white space"),
     ("ZETTEL_OIDC_CLIENT_ID", "", "must be set too"),
     ("ZETTEL_OIDC_CLIENT_SECRET", "", "must be set too"),

@@ -42,17 +42,19 @@ impl PageInTrash {
         let below = below.fetch_all(tx.conn()).await?;
         let (kept, doomed): (Vec<_>, Vec<_>) = below.into_iter().partition(|row| row.is_kept);
         let ids = |rows: Vec<DoomedRow>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        let doomed = ids(doomed);
         let below = Doomed {
             // The first one is the page itself.
             gone: doomed.len().saturating_sub(1),
             keeps_some: !kept.is_empty(),
+            readers: tx.look_at_readers_of(&doomed).await?,
         };
         self.detach(tx, ids(kept)).await?;
         let deleted: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "DELETE FROM pages WHERE workspace_id = $1 AND id = ANY($2) RETURNING id, access_list_id",
         )
         .bind(tx.scope().workspace_id().0)
-        .bind(ids(doomed))
+        .bind(doomed)
         .fetch_all(tx.conn())
         .await?;
         announce_gone(tx, with_lists(deleted));

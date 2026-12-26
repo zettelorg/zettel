@@ -5,6 +5,7 @@ mod activity;
 mod carry;
 mod endpoint;
 mod lines;
+mod readers;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};

@@ -64,6 +64,14 @@ async fn private_space(
     Ok(found.map(|(space, list)| (SpaceId(space), AccessListId(list))))
 }
 
+/// The list that decides about the private space of `member`.
+pub(crate) async fn private_list(
+    tx: &mut WorkspaceTx,
+    member: UserId,
+) -> Result<Option<AccessListId>, DbError> {
+    Ok(private_space(tx, member).await?.map(|(_, list)| list))
+}
+
 /// Sees to it that a member has a private space which is theirs alone: makes one, or gives back the one
 /// that somebody has who was a guest for a while. Returns its list if it is new.
 pub(crate) async fn give_private_space(

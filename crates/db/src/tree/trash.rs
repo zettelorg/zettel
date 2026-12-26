@@ -219,7 +219,7 @@ impl Db {
         only_what_it_can_see(&mut tx, page).await?;
         let before = tx.look_at_page(page, None).await?;
         live.trash(&mut tx).await?;
-        tx.tell_trash(before);
+        tx.tell_trash(before).await?;
         tx.commit().await
     }
 
