@@ -11,6 +11,7 @@ mod tokens;
 mod workspaces;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::sync::broadcast::Receiver;
@@ -59,6 +60,28 @@ fn people_changed(workspace: WorkspaceId) -> Committed {
             WorkspaceSignal::AccessChanged,
         ],
     }
+}
+
+/// Returns once `count` statements wait for a lock that another connection holds. Fails if they do not:
+/// then nothing kept them from going on.
+async fn until_waiting(db: &TestDb, count: i64) -> Result<()> {
+    let waiting = async {
+        loop {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(db.pool())
+            .await?;
+            if now >= count {
+                return anyhow::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(3), waiting)
+        .await
+        .with_context(|| format!("{count} statements should wait for a lock"))?
 }
 
 /// `actor` through an API token.
