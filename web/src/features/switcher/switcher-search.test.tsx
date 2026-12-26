@@ -44,7 +44,8 @@ async function searching(
 describe("what the server finds in the text of pages", () => {
   it("is listed under its own heading, below the pages found by title", async () => {
     const { user, asked } = await searching(() => found([aHit(minutes), aHit(packing)]));
-    await user.keyboard("pack");
+    // At once: typed slowly enough, it is searched before the last letter too.
+    await user.paste("pack");
     const group = await inText();
     // The page that was found by its title is not listed again.
     expect(within(group).getAllByRole("option")).toHaveLength(1);
@@ -291,7 +292,9 @@ describe("the filters under the box", () => {
           }),
       },
     });
-    await user.keyboard("tag:recipes zebra{Enter}");
+    // At once: typed slowly enough, "ta" is searched as a word before it is a filter.
+    await user.paste("tag:recipes zebra");
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("Loading the tags…")).toBeVisible();
     // Longer than the moment after which a question is sent.
     await new Promise((resolve) => setTimeout(resolve, 150));

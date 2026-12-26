@@ -344,9 +344,11 @@ async fn an_account_has_room_for_so_many_keys() -> Result<()> {
     )
     .await?;
     stage.page(&stage.enter(&caller).await?).await?;
-    let kept = "SELECT concat_ws(' ', count(*), max(extract(epoch FROM now() - at))::int / 10)
-                  FROM done_changes WHERE user_id = $1::uuid";
-    for (id, want) in ids.iter().zip(["5000 499", "5000 500"]) {
+    // How many there are, and the number of the oldest that was made above.
+    let kept = "SELECT concat_ws(' ', count(*), max(n)) FROM done_changes
+                  LEFT JOIN generate_series(1, 5003) n ON key_sha256 = sha256(n::text::bytea)
+                 WHERE user_id = $1::uuid";
+    for (id, want) in ids.iter().zip(["5000 4999", "5000 5000"]) {
         let found = stage.test_db.texts(kept, &[id]).await?;
         assert_eq!(found, [Some(want.to_owned())]);
     }
