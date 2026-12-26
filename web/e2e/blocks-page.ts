@@ -98,6 +98,8 @@ export async function openAsReader(browser: Browser, first: Page, room: string):
   await reader.goto(pathOf(read(invite.body, "link", "url")));
   await fillAccount(reader, bob);
   await reader.getByRole("button", { name: "Create account and join" }).click();
+  // Only somebody who has joined can be found in the dialog.
+  await expect(reader).toHaveURL(/\/w\/family$/);
   await first.getByRole("button", { name: "Share" }).click();
   const dialog = first.getByRole("dialog", { name: /^Share/ });
   await dialog.getByRole("textbox", { name: "Add people or groups" }).fill("bob");
