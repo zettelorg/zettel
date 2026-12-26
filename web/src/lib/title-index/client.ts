@@ -6,6 +6,8 @@ export interface Titled<Id> {
   readonly id: Id;
   readonly title: string;
   readonly updated_at: string;
+  /** The page it is in, or `null` at the top of a space. */
+  readonly above: Id | null;
 }
 
 /**
@@ -38,6 +40,7 @@ function columns<Id>(rows: readonly Titled<Id>[]): TitleColumns<Id> {
     ids: rows.map(({ id }) => id),
     titles: rows.map(({ title }) => title),
     edited: rows.map(({ updated_at }) => updated_at),
+    above: rows.map(({ above }) => above),
   };
 }
 
@@ -123,20 +126,27 @@ export class TitleSearch<Id extends string> {
     return !this.#closed && this.#port !== null && this.#state.status !== "unavailable";
   }
 
-  /** Puts these titles in place of all it had. They are sent in parts, between other work. */
-  load(rows: readonly Titled<Id>[]): void {
+  /**
+   * Puts the titles of these pages in place of all it had. They are sent in parts, between other
+   * work, and `read` is asked about each page only when its part is sent.
+   */
+  load<Page>(pages: readonly Page[], read: (page: Page) => Titled<Id>): void {
     this.#loads += 1;
     this.#queued = [];
-    void this.#send(rows, this.#loads);
+    void this.#send(pages, read, this.#loads);
   }
 
-  async #send(rows: readonly Titled<Id>[], load: number): Promise<void> {
+  async #send<Page>(
+    rows: readonly Page[],
+    read: (page: Page) => Titled<Id>,
+    load: number,
+  ): Promise<void> {
     this.#sending = true;
     for (let at = 0; at === 0 || at < rows.length; at += PART) {
       if (at > 0) await pause();
       if (load !== this.#loads || !this.#usable) return;
       const more = at + PART < rows.length;
-      const part = columns(rows.slice(at, at + PART));
+      const part = columns(rows.slice(at, at + PART).map(read));
       this.#port?.post({ type: "replace", first: at === 0, more, ...part });
     }
     this.#sending = false;

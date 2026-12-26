@@ -6,7 +6,7 @@ import { TitleSearch, type FromWorker, type ToWorker } from "@/lib/title-index";
 import { testTime } from "@/test/ids";
 import { aChild, aNode } from "@/test/pages";
 
-import { titleChanges, Titles } from "./titles";
+import { titleChanges, titled, Titles } from "./titles";
 
 describe("what the index of titles is told about a change of the tree", () => {
   const before = buildTree([aNode(1), aNode(2), aNode(3)]);
@@ -28,9 +28,25 @@ describe("what the index of titles is told about a change of the tree", () => {
     });
   });
 
-  it("nothing about a page that only moved, or got an icon", () => {
-    const after = buildTree([aNode(1), aChild(2, 1), aNode(3, { icon: "🌱" })]);
+  it("a page that was put into another one: what is above a page decides between equal ones", () => {
+    const moved = aChild(2, 1);
+    const after = buildTree([aNode(1), moved, aNode(3)]);
+    expect(titleChanges(before, after)).toEqual({ changed: [moved], removed: [] });
+  });
+
+  it("nothing about a page that only got an icon, or another place among its siblings", () => {
+    const after = buildTree([aNode(1), aNode(2, { icon: "🌱" }), aNode(3, { position: null })]);
     expect(titleChanges(before, after)).toEqual({ changed: [], removed: [] });
+  });
+
+  it("calls a page without a title Untitled, and names the page it is in", () => {
+    expect(titled(aChild(2, 1, { title: "" }))).toEqual({
+      id: aNode(2).id,
+      title: "Untitled",
+      updated_at: aNode(2).updated_at,
+      above: aNode(1).id,
+    });
+    expect(titled(aNode(1)).above).toBeNull();
   });
 });
 

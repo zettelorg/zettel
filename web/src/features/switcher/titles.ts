@@ -1,15 +1,31 @@
 import type { Favorite, PageId, PageNode, RecentPage } from "@/api/types";
-import type { Tree } from "@/features/tree";
-import type { IndexState, TitleSearch } from "@/lib/title-index";
+import { UNTITLED, type Tree } from "@/features/tree";
+import type { IndexState, Titled, TitleSearch } from "@/lib/title-index";
+
+/** The page a page is in, if the reader can open that one too. */
+const aboveOf = ({ placement }: PageNode) =>
+  placement.at === "child" ? placement.parent_id : null;
+
+/** What the index of titles is told about a page. One without a title is found as "Untitled". */
+export const titled = (page: PageNode): Titled<PageId> => ({
+  id: page.id,
+  title: page.title === "" ? UNTITLED : page.title,
+  updated_at: page.updated_at,
+  above: aboveOf(page),
+});
+
+/** Whether the index knows the same about two states of a page. Most changes are of neither. */
+const sameToIndex = (old: PageNode | undefined, page: PageNode) =>
+  old === page ||
+  (old?.title === page.title &&
+    old.updated_at === page.updated_at &&
+    aboveOf(old) === aboveOf(page));
 
 /** What changed between two trees that the index of titles has to know. */
 export function titleChanges(before: Tree, after: Tree) {
   const changed: PageNode[] = [];
   for (const page of after.byId.values()) {
-    const old = before.byId.get(page.id);
-    // A move changes neither, and most changes are moves.
-    const same = old === page || (old?.title === page.title && old.updated_at === page.updated_at);
-    if (!same) changed.push(page);
+    if (!sameToIndex(before.byId.get(page.id), page)) changed.push(page);
   }
   const removed: PageId[] = [];
   for (const id of before.byId.keys()) if (!after.byId.has(id)) removed.push(id);
@@ -112,13 +128,16 @@ export class Titles {
     if (search === null || tree === null || tree === sent) return;
     this.#sent = tree;
     if (sent === null) {
-      search.load([...tree.byId.values()]);
+      search.load([...tree.byId.values()], titled);
       return;
     }
     const { changed, removed } = titleChanges(sent, tree);
     // After a change of access the tree is read anew, and may be another one altogether.
-    if (changed.length + removed.length > tree.byId.size / 2) search.load([...tree.byId.values()]);
-    else search.patch(changed, removed);
+    if (changed.length + removed.length > tree.byId.size / 2) {
+      search.load([...tree.byId.values()], titled);
+    } else {
+      search.patch(changed.map(titled), removed);
+    }
   }
 
   /** What the person opened and marked: among equal matches those come first. */
