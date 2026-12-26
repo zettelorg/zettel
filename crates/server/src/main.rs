@@ -200,9 +200,7 @@ async fn start() -> anyhow::Result<(TcpListener, Db, Config)> {
     settle_sso(&db, &config).await?;
     print_setup_link(&db, &config.public_url).await?;
 
-    let listener = TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("binding {addr}"))?;
+    let listener = serve::listen(addr).with_context(|| format!("binding {addr}"))?;
     // The address with its port, which is chosen now if the setting says 0.
     tracing::info!(addr = %listener.local_addr()?, "listening");
     Ok((listener, db, config))
