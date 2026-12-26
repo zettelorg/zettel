@@ -4,7 +4,7 @@ import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { PageId, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
-import { PATIENCE } from "./load";
+import { PATIENCE } from "@/lib/patience";
 import { favoritesQuery, recentQuery } from "./queries";
 import type { TreeStore } from "./store";
 

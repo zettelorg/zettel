@@ -9,7 +9,7 @@ import { signedIn } from "@/test/people";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
 
 import { createLive, type Live } from "./live";
-import { PATIENCE } from "./load";
+import { PATIENCE } from "@/lib/patience";
 import { inSpace, aNode, aPart, aSpace, settled } from "./testing";
 
 const workspace = testId("WorkspaceId", 1);
