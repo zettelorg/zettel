@@ -260,6 +260,22 @@ it("a redo brings text back that was put back before the undo", () => {
   expect(pair.merged()).toContain(" four");
 });
 
+it("text that was put back keeps its marks when it is undone and done again", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  select(pair.b, 1, 3);
+  pair.b.editor.chain().toggleBold().insertContent(" bold").run();
+  runAt(pair.a, 1, 0, deleteBlocks);
+  pair.sync();
+  pair.b.editor.commands.undo();
+  // The others remove marks that are around nothing.
+  pair.sync();
+  pair.b.editor.commands.redo();
+  expect(pair.merged()).toBe("one |  bold");
+  for (const { editor } of [pair.a, pair.b]) {
+    expect(editor.getHTML()).toContain("<strong> bold</strong>");
+  }
+});
+
 describe("a redo of something that somebody else has moved on since", () => {
   /** Ana changes the second block, Bob moves it down, and Ana undoes and does her change again. */
   function redone(content: object, change: (ana: Client) => void): Pair {
@@ -313,6 +329,38 @@ describe("a redo of something that somebody else has moved on since", () => {
     expect(wanted.map((word) => [word, page.split(word).length - 1])).toEqual(
       wanted.map((word) => [word, 1]),
     );
+    pair.merged();
+  });
+
+  it("keeps the description of an image although another copy with another one is there", () => {
+    const image = { type: "image", attrs: { fileId: "f1", alt: "A cat", indent: 1 } };
+    const pair = new Pair([block("x", "Title"), block("y", "Milk"), block("z", "Eggs")]);
+    pair.b.editor.commands.insertContentAt(7, image);
+    pair.sync();
+    const images = ({ editor }: Client) =>
+      editor.state.doc.children.flatMap(({ attrs }, at) => (attrs["alt"] ? [{ at, attrs }] : []));
+    const moveDown = (client: Client, at: number) =>
+      runAt(client, 0, 0, moveBlock(at, { before: at + 2, indent: 1 }));
+    // Both move it, and Bob describes it as well: two images.
+    moveDown(pair.a, 1);
+    moveDown(pair.b, 1);
+    const { state, view } = pair.b.editor;
+    const pos = state.doc.children.slice(0, 2).reduce((sum, { nodeSize }) => sum + nodeSize, 0);
+    view.dispatch(state.tr.setNodeAttribute(pos, "alt", "Tom"));
+    pair.sync({ asBatch: true });
+    const alts = () => images(pair.a).map(({ attrs }): unknown => attrs["alt"]);
+    expect(alts().toSorted()).toEqual(["A cat", "Tom"]);
+    // Bob moves Ana's on.
+    const hers = images(pair.b).find(({ attrs }) => attrs["alt"] === "A cat");
+    moveDown(pair.b, hers?.at ?? -1);
+    pair.sync();
+    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    pair.a.editor.commands.undo();
+    pair.sync();
+    for (const person of [pair.a, pair.b]) person.guard.allStored();
+    pair.a.editor.commands.redo();
+    pair.sync();
+    expect(alts().toSorted()).toEqual(["A cat", "Tom"]);
     pair.merged();
   });
 });

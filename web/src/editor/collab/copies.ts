@@ -39,7 +39,7 @@ function news(copy: Y.XmlElement, keep: Y.XmlElement): Attributes {
 }
 
 /** Whether all that is in the copy is in the other block, or can be written there. */
-function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
+export function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
   const [own, others] = [lastAttributes(keep), lastAttributes(copy)];
   const isTorn = CONTENT.some(
     (name) => own[name] !== undefined && others[name] !== undefined && own[name] !== others[name],

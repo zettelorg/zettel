@@ -97,7 +97,7 @@ function connect(manager: Y.UndoManager, guard: MergeGuard, edits: Edits): () =>
   manager.on("stack-item-updated", added);
   manager.on("stack-item-popped", rescue);
   const stop = guard.onPutBack((putBack) => {
-    const copies = putBack.flatMap(({ copies: all, block }) => (block ? [...all, block] : all));
+    const copies = putBack.flatMap((one) => [...one.copies, ...one.around]);
     adopt(manager.undoStack, manager.doc.clientID, copies);
   });
   return () => {

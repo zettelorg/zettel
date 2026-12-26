@@ -1,7 +1,8 @@
 import * as Y from "yjs";
 
 import { blocksOf, elementIn, rescuedBy } from "./blocks";
-import { units } from "./inlineContent";
+import { addsNothing } from "./copies";
+import { holdsInlineContent, units } from "./inlineContent";
 import { everythingIn, nodeUnit, lastAttributes, sizeOfAll } from "./inlinePieces";
 import { contentIn, type Edit, type Lineage, nameOf, ofRoot } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
@@ -61,15 +62,21 @@ export const wasAliveBefore = ({ transaction }: Pick<Step, "transaction">, item:
 function lastBlocks(step: Step, body: Y.XmlFragment, runs: readonly LostRun[]): Y.XmlElement[] {
   const { transaction } = step;
   const meant = meantBy(step).blocks;
-  const present = new Set(blocksOf(body).map(nameOf));
+  const present = new Map<string | null, Y.XmlElement[]>();
+  const note = (id: string | null, block: Y.XmlElement) =>
+    present.set(id, [...(present.get(id) ?? []), block]);
+  for (const block of blocksOf(body)) note(nameOf(block), block);
   const lost: Y.XmlElement[] = [];
   Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
     const block = struct instanceof Y.Item && struct.parent === body ? elementIn(struct) : null;
     const id = block && nameOf(block);
-    if (!block || id === null || present.has(id) || meant.has(id)) return;
+    if (!block || id === null || meant.has(id)) return;
+    // The text is looked at on its own. The words of an image are attributes of the block.
+    const isThere = (one: Y.XmlElement) => holdsInlineContent(block) || addsNothing(block, one);
+    if (present.get(id)?.some(isThere)) return;
     // One that was made for lost text goes with the text.
     if (rescuedBy(id) && !runs.some(({ container }) => container === block)) return;
-    present.add(id);
+    note(id, block);
     lost.push(block);
   });
   return lost;
