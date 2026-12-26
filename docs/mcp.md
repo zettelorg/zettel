@@ -26,8 +26,8 @@ About the last choice, and it is meant as it is written:
 > An AI client with this token can copy anything you can read into any page you can write, also one that guests read. A
 > page it reads can talk it into that. Choose one space unless you need this.
 
-The form does not offer one space yet. Until then such a token is made with `ztl tokens create`, after
-`ztl login --password`.
+The form asks "Where may it go?", and says for each space how many people read it. `ztl tokens create` makes the same
+tokens, after `ztl login --password`.
 
 Two tokens in one assistant, one that reads everything and one that writes in a space, are the same as the last choice.
 
@@ -48,18 +48,27 @@ Use `ztl`, Zettel's command line. It keeps the token in its own file, or asks yo
 is not in the settings of the assistant, which models that work with files can read and quote.
 
 ```sh
-ztl login                                # asks for the address of the server, and the token
-claude mcp add zettel -- ztl mcp         # Claude Code
-codex mcp add zettel -- ztl mcp          # Codex
+ztl login --profile claude               # asks for the address of the server, and the token
+claude mcp add --scope user zettel-claude -- ztl mcp --profile claude    # Claude Code
+codex mcp add zettel-codex -- ztl mcp --profile codex                    # Codex, with a token and a profile of its own
 ```
 
-Claude Desktop, and everything else that reads a file with `mcpServers`:
+Claude Desktop (Settings → Developer → Edit Config, and start it again afterwards), and everything else that reads a
+file with `mcpServers`:
 
 ```json
-{ "mcpServers": { "zettel": { "command": "ztl", "args": ["mcp"] } } }
+{ "mcpServers": { "zettel-claude": { "command": "ztl", "args": ["mcp", "--profile", "claude"] } } }
 ```
 
 This also works for a server at home that nobody else can reach.
+
+**Each program gets a token and a profile of its own.** A profile keeps one token, and every program that starts
+`ztl mcp --profile claude` works with it. So `ztl login` does not put another token into a profile without asking: sign
+in under another name, or say `--replace`. The page with your tokens writes these lines for each token, under **Connect
+a program…**, with names made from the token's.
+
+`--scope user` lets Claude Code know the server in every folder. Without it, it knows it only in the folder where the
+line was run.
 
 ### A service on the internet, or a program without `ztl`
 
@@ -67,12 +76,23 @@ The address is `https://<your server>/api/mcp`, and the token goes in the header
 Claude Code:
 
 ```sh
-claude mcp add --transport http zettel https://notes.example.org/api/mcp --header "Authorization: Bearer ztl_pat_…"
+claude mcp add --transport http --scope user zettel "https://notes.example.org/api/mcp" --header "Authorization: Bearer ztl_pat_…"
 ```
 
-On claude.ai, add a custom connector with this address and choose _API key_. **claude.ai and the connectors of Claude
-Desktop connect from Anthropic's servers, not from your computer**, so your server needs a public address with HTTPS on
-port 443. Signing in with OAuth is not possible, so services that offer nothing else (ChatGPT) cannot connect.
+The token is then in the settings of Claude Code (`~/.claude.json`) and in the history of your shell, which `ztl` avoids.
+Codex reads the token from a variable that you set where it starts:
+
+```sh
+codex mcp add zettel --url "https://notes.example.org/api/mcp" --bearer-token-env-var ZETTEL_TOKEN
+```
+
+On claude.ai, open the connectors (claude.ai/customize/connectors), press _Add_ and _Add custom connector_, and give it
+this address. Its dialog has more than one form. If it offers _API key_, choose it, paste the token alone, and have it
+sent as _Authorization: Bearer_: claude.ai writes those words itself. If it does not, choose _No sign-in_ and add the
+header `authorization` under _Request headers_, with the whole value `Bearer ztl_pat_…`. A connector cannot be changed
+afterwards, only removed and added again. **claude.ai and the connectors of Claude Desktop connect from Anthropic's servers, not from your
+computer**, so your server needs a public address with HTTPS on port 443. Signing in with OAuth is not possible, so
+services that offer nothing else (ChatGPT) cannot connect.
 
 ### More tools at once
 
@@ -127,13 +147,17 @@ that. Only reading less helps: a token for one space, also for an assistant that
 ## 4. Afterwards
 
 Zettel keeps a list of every change that your tokens made or tried, over MCP and otherwise, and how many pages each read
-per day. Only you can see it, and it goes back 90 days. The screen for it is not built yet; the API has it as
+per day. Only you can see it, and it goes back 90 days. It is under your tokens, in **Settings → API tokens**, as "What
+your tokens did", with a button that moves a page back where it was. A change that a token may not make, or that your
+own role does not allow, is in the list as tried: one line an hour for each kind, with how often. What a program read,
+or was not allowed to read, is not in the list. The API has it as
 `GET /api/workspaces/{workspace_id}/token-activity` and `…/token-reads`, for a browser that is signed in and for
 `ztl login --password`. What administers the workspace is also in its log, with the name of the token.
 
 | What it did                    | How to undo it                                                          |
 | ------------------------------ | ----------------------------------------------------------------------- |
-| Made or copied a page          | put it in the trash                                                     |
+| Made a page                    | put it in the trash                                                     |
+| Copied a page                  | put the copy in the trash: the list names the copy, not the original    |
 | Put a page in the trash        | restore it, as long as nobody has deleted it for good                   |
 | Moved a page                   | the list says where it was; its position among its siblings is not kept |
 | **Changed a title or an icon** | **not at all: the old one is not kept**                                 |

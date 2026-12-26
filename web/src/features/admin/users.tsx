@@ -5,7 +5,6 @@ import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
 import {
   Confirm,
-  Failures,
   ListSection,
   RowMenu,
   RowTitle,
@@ -13,14 +12,15 @@ import {
   SettingsPage,
   When,
   type Column,
+  type Confirmable,
   type Question,
   type Secret,
 } from "@/features/settings";
-import { Badge, MenuItem } from "@/ui";
+import { Badge, Button, Callout, MenuItem } from "@/ui";
 
 import { changes, changesFor, resetQuestion, roles, statuses, type Whose } from "./changes";
 import { AdminFrame } from "./frame";
-import { useChangeUser, useResetLink, useUsers } from "./use-users";
+import { useChangeUser, useResetLink, useUsers, type AccountChange } from "./use-users";
 
 /** What the page is asking the admin to confirm. */
 type Asking =
@@ -53,11 +53,26 @@ function AllUsers() {
   const close = () => setAsking(nothing);
   const whose = (user: AdminUser): Whose => (user.id === me.user_id ? "own" : "other");
 
+  // The account that was enabled last, for the offer that goes with it, until something else is asked.
+  const [enabled, setEnabled] = useState<AdminUser | null>(null);
+  const ask = (asked: Asking) => {
+    setEnabled(null);
+    setAsking(asked);
+  };
+
   const start = (user: AdminUser, wanted: UserChange) => {
     const target = { name: user.display_name, whose: whose(user), role: user.instance_role };
-    const question = changes[wanted].ask?.(target);
-    if (question === undefined) change.mutate({ user, change: wanted });
-    else setAsking({ kind: "change", user, change: wanted, question });
+    ask({ kind: "change", user, change: wanted, question: changes[wanted].ask(target) });
+  };
+
+  /** The change as the dialog makes it, which also notes an account that it enabled. */
+  const confirming: Confirmable<AccountChange> = {
+    explain: change.explain,
+    confirmed: async (input) => {
+      const now = await change.confirmed(input);
+      if (input.change === "enable") setEnabled(now);
+      return now;
+    },
   };
 
   const columns: Column<AdminUser>[] = [
@@ -93,7 +108,20 @@ function AllUsers() {
       title="Users"
       description="Everyone with an account on this server, whatever workspaces they are in. To add someone, invite them to a workspace."
     >
-      <Failures of={change.failures} />
+      {enabled !== null && (
+        <Callout
+          tone="ok"
+          className="mb-4"
+          action={
+            <Button size="sm" onClick={() => ask({ kind: "reset", user: enabled })}>
+              Make a reset link…
+            </Button>
+          }
+        >
+          The account of {enabled.display_name} is enabled. They were signed out everywhere and have
+          to sign in again. If they do not know their password any more, make them a reset link.
+        </Callout>
+      )}
       <ListSection
         query={users}
         what="the accounts"
@@ -102,9 +130,7 @@ function AllUsers() {
         rowKey={(user) => user.id}
         actions={(user) => (
           <RowMenu subject={user.display_name} busy={change.pending(user.id)}>
-            <MenuItem onClick={() => setAsking({ kind: "reset", user })}>
-              Make a reset link…
-            </MenuItem>
+            <MenuItem onClick={() => ask({ kind: "reset", user })}>Make a reset link…</MenuItem>
             {changesFor(user, whose(user)).map((wanted) => (
               <MenuItem
                 key={wanted}
@@ -121,7 +147,7 @@ function AllUsers() {
       {asking.kind === "change" && (
         <Confirm
           {...asking.question}
-          change={change}
+          change={confirming}
           input={{ user: asking.user, change: asking.change }}
           onClose={close}
         />

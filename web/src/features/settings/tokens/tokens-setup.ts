@@ -4,6 +4,7 @@ import type { UserEvent } from "@testing-library/user-event";
 import type { ApiToken, WorkspaceRole } from "@/api/types";
 import { mockApi, type MockHandlers } from "@/test/api-mock";
 import { daysFromNow, testId } from "@/test/ids";
+import { aSpace } from "@/test/pages";
 
 import { anaAs, aToken } from "../test-data";
 
@@ -28,11 +29,30 @@ export const old = aToken({
   expires_at: daysFromNow(-3),
 });
 
+/** The team space "Recipes", which five people read, and Ana's own private space. */
+export const recipes = aSpace(1, { name: "Recipes" });
+export const mine = aSpace(2, {
+  name: "Ana",
+  kind: { kind: "private", owner: testId("UserId", 1) },
+});
+
+/** What the page asks for besides the tokens, answered with as little as there can be. */
+export const around: MockHandlers = {
+  [`GET ${W}/spaces`]: () => [recipes, mine],
+  [`GET ${W}/spaces/{space_id}/audience`]: ({ path: { space_id } }) =>
+    space_id === recipes.id
+      ? { space: "Recipes", readers: 5, guests: 1 }
+      : { space: "Ana", readers: 1, guests: 0 },
+  [`GET ${W}/token-activity`]: () => ({ entries: [], next: null }),
+  [`GET ${W}/token-reads`]: () => [],
+};
+
 export function serve(role: WorkspaceRole, more: MockHandlers = {}) {
   let tokens: ApiToken[] = [backup, unused, old];
   const api = mockApi({
     "GET /api/session": () => anaAs(role),
     [`GET ${W}/tokens`]: () => tokens,
+    ...around,
     ...more,
   });
   return {
@@ -48,6 +68,30 @@ export const row = (name: string) => screen.findByRole("row", { name: new RegExp
 export async function openForm(user: UserEvent) {
   await user.click(await screen.findByRole("button", { name: "New token" }));
   return screen.findByRole("dialog", { name: "New token" });
+}
+
+/** Chooses from the menu of a token's row. */
+export async function choose(user: UserEvent, token: string, item: string) {
+  await user.click(within(await row(token)).getByRole("button", { name: `Actions for ${token}` }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+const WHERE = { name: "Where may it go?" };
+
+/** Chooses where a new token may go: a space by its name, or "The whole workspace". */
+export async function chooseWhere(user: UserEvent, form: HTMLElement, place: string | RegExp) {
+  await user.click(within(form).getByRole("combobox", WHERE));
+  await user.click(await screen.findByRole("option", { name: place }));
+}
+
+export const EVERYWHERE = "The whole workspace";
+
+/** Says which program is to be connected, in the guide that asks for it first. */
+export async function chooseProgram(user: UserEvent, guide: HTMLElement, program: string) {
+  await user.click(
+    within(guide).getByRole("combobox", { name: "Which program do you want to connect?" }),
+  );
+  await user.click(await screen.findByRole("option", { name: program }));
 }
 
 export async function scopesOffered(user: UserEvent, form: HTMLElement) {

@@ -7,12 +7,13 @@ it("puts every key of a workspace below that workspace's own", () => {
   const w = testId("WorkspaceId", 1);
   const p = testId("PageId", 2);
   const s = testId("SpaceId", 3);
-  const { workspace, spaceAccess, page, access, pageInvites, ...rest } = keys;
+  const { workspace, spaceAccess, spaceAudience, page, access, pageInvites, ...rest } = keys;
   const { session, devices, adminUsers, adminAudit, adminSso, invitePreview, ...others } = rest;
   const { signInMethods, accountSignIn, pendingConnection, ...ofWorkspace } = others;
   const below = [
     ...Object.values(ofWorkspace).map((key) => key(w)),
     spaceAccess(w, s),
+    spaceAudience(w, s),
     page(w, p),
     access(w, p),
     pageInvites(w, p),

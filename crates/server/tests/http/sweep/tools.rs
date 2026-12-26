@@ -2,7 +2,11 @@
 //!
 //! A tool is refused exactly as its route is: the same request is made both ways, with the same token, and
 //! what comes back has the same code. A new route is covered without a new test.
+//!
+//! And whoever made a token reads afterwards what a program tried with it and may not do: every tool that
+//! changes something is called with every token that is not enough for it, and has to leave its line.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
@@ -74,29 +78,77 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
     Ok(Value::Object(arguments))
 }
 
-/// The definition that a token with every right gets of the tool.
-async fn definition(sweep: &Sweep<'_>, name: &str) -> Result<Value> {
+/// The definitions that a token with every right gets: all tools there are.
+async fn definitions(sweep: &Sweep<'_>) -> Result<Vec<Value>> {
     let (a, both) = (&sweep.world.a, &sweep.world.both);
     let token = trusted(&sweep.db, a, both, TokenScope::Admin).await?;
-    let tools = Assistant::new(&sweep.app, token).tools().await?;
-    let mut found = tools.into_iter().filter(|tool| tool["name"] == name);
-    found.next().context("it is not in the list")
+    Assistant::new(&sweep.app, token).tools().await
 }
 
-/// Everybody who must not get through, or not as far as the case goes: a token, and whose ids it sends.
-async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<(String, String, World)>> {
+fn definition(all: &[Value], name: &str) -> Result<Value> {
+    let mut found = all.iter().filter(|tool| tool["name"] == name);
+    found.next().cloned().context("it is not in the list")
+}
+
+/// Somebody who must not get through, or not as far as the case goes.
+struct Attempt {
+    who: String,
+    token: String,
+    /// Whose ids it sends.
+    about: World,
+    /// Why not.
+    why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// The token may not use the tool, whatever it is called with. Its owner reads that it was tried.
+    TheToken,
+    /// What it names is not in its reach, which looks as if it were not there.
+    ItsReach,
+}
+
+/// The tokens that are not enough for a tool that takes `needed`, in one space or not: by their scope,
+/// without the consent for AI clients, and for one space where the tool is for none.
+async fn too_weak(sweep: &Sweep<'_>, needed: TokenScope, in_space: bool) -> Result<Vec<Attempt>> {
     let (db, world, both) = (&sweep.db, &sweep.world, &sweep.world.both);
-    let needed = sweep.promise.token.context("it takes no token")?;
+    let attempt = |who: String, token| Attempt {
+        who,
+        token,
+        about: world.clone(),
+        why: Why::TheToken,
+    };
     let mut attempts = Vec::new();
     for scope in TokenScope::ALL.iter().filter(|scope| **scope < needed) {
         let token = trusted(db, &world.a, both, *scope).await?;
-        let who = format!("the scope {}", scope.as_str());
-        attempts.push((who, token, world.clone()));
+        attempts.push(attempt(format!("the scope {}", scope.as_str()), token));
     }
     if needed > TokenScope::Read {
         let token = world.a.api_token(db, both, TokenScope::Admin).await?;
-        attempts.push(("no consent".to_owned(), token, world.clone()));
+        attempts.push(attempt("no consent".to_owned(), token));
     }
+    if !in_space {
+        let space = world.pages.team.id;
+        let confined = world
+            .a
+            .space_token(db, both, TokenScope::Write, space)
+            .await?;
+        attempts.push(attempt("one space".to_owned(), confined));
+    }
+    Ok(attempts)
+}
+
+/// Everybody who must not get through, or not as far as the case goes: a token, and whose ids it sends.
+async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<Attempt>> {
+    let (db, world, both) = (&sweep.db, &sweep.world, &sweep.world.both);
+    let needed = sweep.promise.token.context("it takes no token")?;
+    let mut attempts = too_weak(sweep, needed, sweep.promise.in_space()).await?;
+    let elsewhere = |who: &str, token, about| Attempt {
+        who: who.to_owned(),
+        token,
+        about,
+        why: Why::ItsReach,
+    };
     let names_something = {
         let (here, there) = (&sweep.world, &swapped(world));
         let ids = |world: &World| {
@@ -108,21 +160,13 @@ async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<(String, String, World)>> {
     };
     if names_something {
         let of_b = trusted(db, &world.b, both, TokenScope::Admin).await?;
-        attempts.push(("a token of B".to_owned(), of_b, world.clone()));
+        attempts.push(elsewhere("a token of B", of_b, world.clone()));
         let of_a = trusted(db, &world.a, both, TokenScope::Admin).await?;
-        attempts.push(("ids of B".to_owned(), of_a, swapped(world)));
+        attempts.push(elsewhere("ids of B", of_a, swapped(world)));
         let space: SpaceId = world.pages.closed.id;
         let scope = needed.min(TokenScope::Write);
-        let elsewhere = world.a.space_token(db, both, scope, space).await?;
-        attempts.push(("another space".to_owned(), elsewhere, world.clone()));
-    }
-    if !sweep.promise.in_space() {
-        let space = world.pages.team.id;
-        let confined = world
-            .a
-            .space_token(db, both, TokenScope::Write, space)
-            .await?;
-        attempts.push(("one space".to_owned(), confined, world.clone()));
+        let other = world.a.space_token(db, both, scope, space).await?;
+        attempts.push(elsewhere("another space", other, world.clone()));
     }
     Ok(attempts)
 }
@@ -155,15 +199,68 @@ async fn workspace_of(db: &TestDb, token: &str) -> Result<String> {
     found.into_iter().flatten().next().context("no such token")
 }
 
-async fn check(case: &Case, promise: &Promise, name: &str) -> Result<()> {
+/// What was looked at for one route: the names of its tools, and of all tools there are.
+struct Checked {
+    covered: Vec<String>,
+    all: Vec<String>,
+}
+
+async fn check(case: &Case, promise: &Promise, name: &str) -> Result<Checked> {
     let sweep = Sweep::new(case, promise).await?;
-    let checked = refused_as_its_route_is(&sweep, name).await;
+    let checked = route_and_twin(&sweep, name).await;
     sweep.db.close().await?;
     checked
 }
 
-async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
-    let definition = definition(sweep, name).await?;
+/// The tool of a route, and the one beside it that agrees to new readers of the page, if there is one.
+async fn route_and_twin(sweep: &Sweep<'_>, name: &str) -> Result<Checked> {
+    let all = definitions(sweep).await?;
+    let names = |tools: &[Value]| -> Vec<String> {
+        let names = tools.iter().filter_map(|tool| tool["name"].as_str());
+        names.map(str::to_owned).collect()
+    };
+    let mut covered = vec![name.to_owned()];
+    let twin = format!("{name}{AGREEING}");
+    if names(&all).contains(&twin) {
+        in_vain_and_listed(sweep, &twin, &definition(&all, &twin)?).await?;
+        covered.push(twin);
+    }
+    refused_as_its_route_is(sweep, name, &definition(&all, name)?).await?;
+    Ok(Checked {
+        covered,
+        all: names(&all),
+    })
+}
+
+/// How a tool is called that agrees that other people read the page afterwards.
+const AGREEING: &str = "_changing_access";
+
+/// Such a tool takes a token that may share, for the whole workspace. With any other it is refused before
+/// its route is asked what the call would do, and its owner reads all the same that it was tried: nothing
+/// that a program may not do says more about it than this.
+async fn in_vain_and_listed(sweep: &Sweep<'_>, twin: &str, definition: &Value) -> Result<()> {
+    let arguments = arguments(sweep.case, &sweep.world, definition)?;
+    for attempt in too_weak(sweep, TokenScope::Full, false).await? {
+        let Attempt { who, token, .. } = &attempt;
+        let assistant = Assistant::new(&sweep.app, token);
+        // As a model calls it first, and then with a line, as one that made the line up.
+        let mut with_line = arguments.clone();
+        with_line["consequence"] = "Share it with everybody".into();
+        for arguments in [arguments.clone(), with_line] {
+            let told = assistant.call(twin, arguments).await?;
+            ensure!(
+                told.code() == "not_with_this_token",
+                "{who}: {twin} says {told:?}"
+            );
+        }
+        let listed = was_tried(&sweep.db, token, twin, "forbidden", 2).await;
+        listed.with_context(|| format!("{who}: what it tried is not listed"))?;
+    }
+    Ok(())
+}
+
+async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str, definition: &Value) -> Result<()> {
+    let definition = definition.clone();
     let (a, b) = (&sweep.world.a, &sweep.world.b);
     let rows = async || {
         let (a, b) = (
@@ -174,7 +271,14 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
     };
     let attempts = attempts(sweep).await?;
     let before = rows().await?;
-    for (who, token, about) in attempts {
+    let changes = definition["annotations"]["readOnlyHint"] != true;
+    for Attempt {
+        who,
+        token,
+        about,
+        why,
+    } in attempts
+    {
         let assistant = Assistant::new(&sweep.app, &token);
         let told = assistant
             .insist(name, arguments(sweep.case, &about, &definition)?)
@@ -192,6 +296,11 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
             }
         };
         ensure!(is_harmless, "{who}: {told:?}");
+        if changes && why == Why::TheToken {
+            // Once as a tool, and once the same request to the route.
+            let listed = was_tried(&sweep.db, &token, name, told.code(), 2).await;
+            listed.with_context(|| format!("{who}: what it tried is not listed"))?;
+        }
     }
     let after = rows().await?;
     ensure!(
@@ -212,7 +321,7 @@ async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
     let expected = if reads {
         Vec::new()
     } else {
-        vec![format!("{name} done")]
+        vec![format!("{name} done 1")]
     };
     has_activity(&sweep.db, &token, &expected).await?;
     if sweep.case.success == StatusCode::NO_CONTENT {
@@ -254,10 +363,10 @@ async fn only_says_what_it_would_do(
     Ok(())
 }
 
-/// Waits until the owner of `token` reads this about it. The line about something that was not done goes away
-/// after the answer.
+/// Waits until the owner of `token` reads this about it, each with how often: the operation, what became of
+/// it, and the number of attempts that the line counts. The line about a question goes away after the answer.
 async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<()> {
-    let lines = "SELECT operation || ' ' || coalesce(outcome, 'open') FROM token_activity
+    let lines = "SELECT operation || ' ' || coalesce(outcome, 'open') || ' ' || attempts FROM token_activity
                   WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
                   ORDER BY id";
     let mut found = Vec::new();
@@ -276,6 +385,25 @@ async fn has_activity(db: &TestDb, token: &str, expected: &[String]) -> Result<(
     anyhow::bail!("the activity is {found:?}")
 }
 
+/// Waits until the owner of `token` reads that it tried `tool` so often and was refused for this reason, and
+/// nothing else about it. Attempts that are alike are counted into one line, so the lines are added up.
+async fn was_tried(db: &TestDb, token: &str, tool: &str, code: &str, times: u32) -> Result<()> {
+    let counted = "SELECT operation || ' ' || coalesce(outcome, 'open') || ' ' || sum(attempts)
+                     FROM token_activity
+                    WHERE token_id = (SELECT id FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea))
+                    GROUP BY operation, outcome";
+    let expected = [Some(format!("{tool} {code} {times}"))];
+    let mut found = Vec::new();
+    for _ in 0..100 {
+        found = db.texts(counted, &[token]).await?;
+        if found == expected {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    anyhow::bail!("the activity is {found:?}, and not {expected:?}")
+}
+
 /// All but what is remembered of every attempt.
 fn rows_that_count(rows: Vec<Option<String>>) -> Vec<String> {
     let rows = rows.into_iter().flatten();
@@ -287,6 +415,7 @@ fn rows_that_count(rows: Vec<Option<String>>) -> Vec<String> {
 async fn every_tool_is_refused_as_its_route_is() -> Result<()> {
     let promises = promises()?;
     let (mut problems, mut tools) = (Vec::new(), 0);
+    let (mut covered, mut all) = (BTreeSet::new(), BTreeSet::new());
     for case in every_case() {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
         let Some(operation) = promise.operation.filter(|operation| is_tool(operation)) else {
@@ -294,11 +423,27 @@ async fn every_tool_is_refused_as_its_route_is() -> Result<()> {
         };
         tools += 1;
         let name = operation.id.as_str();
-        if let Err(problem) = check(&case, promise, name).await {
-            problems.push(format!("{name}: {problem:#}"));
+        match check(&case, promise, name).await {
+            Ok(checked) => {
+                covered.extend(checked.covered);
+                all.extend(checked.all);
+            }
+            Err(problem) => problems.push(format!("{name}: {problem:#}")),
         }
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
+    // A tool that is no route, and not the twin of one, was called by nobody here: it needs its own test
+    // that what a token may not do with it is listed. (The tools that find and run the others are not among
+    // the definitions: what they run is refused and listed as the tool that it is.)
+    let uncalled: Vec<&String> = all.difference(&covered).collect();
+    assert!(
+        uncalled.is_empty(),
+        "tools that this test does not call: {uncalled:?}"
+    );
+    assert!(
+        covered.iter().any(|name| name.ends_with(AGREEING)),
+        "{covered:?}"
+    );
     let documented = promises.values().filter_map(|promise| promise.operation);
     assert_eq!(
         tools,

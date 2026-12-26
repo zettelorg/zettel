@@ -246,12 +246,34 @@ describe("FormDialog", () => {
     return { onSubmit, onClose };
   }
 
-  it("sends with its button and with Enter in a field", async () => {
+  it("sends with its button", async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderForm({});
     await user.click(screen.getByRole("button", { name: "Create group" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends with Enter in a field", async () => {
+    const user = userEvent.setup();
+    const { onSubmit } = renderForm({});
     await user.type(screen.getByLabelText("Name"), "x{Enter}");
-    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  // Whatever was to be sent did not start a request, so nothing is on its way.
+  it("is not stuck after a send that started no request", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSubmit } = renderForm({});
+      const form = screen.getByRole("dialog").querySelector("form");
+      if (form === null) throw new Error("no form");
+      fireEvent.submit(form);
+      vi.advanceTimersByTime(1500);
+      fireEvent.submit(form);
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts in its first field", async () => {
@@ -268,6 +290,44 @@ describe("FormDialog", () => {
       "aria-busy",
       "true",
     );
+  });
+
+  // A slow device draws the busy button only after the second press of a double click.
+  it("sends once when it is pressed twice before it is drawn again", () => {
+    const { onSubmit } = renderForm({});
+    const form = screen.getByRole("dialog").querySelector("form");
+    if (form === null) throw new Error("no form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be sent again once its request has ended", () => {
+    const onSubmit = vi.fn();
+    const form = (pending: boolean) => (
+      <FormDialog
+        title="New group"
+        submitLabel="Create group"
+        pending={pending}
+        onSubmit={onSubmit}
+        onClose={vi.fn()}
+      >
+        <TextField label="Name" />
+      </FormDialog>
+    );
+    const { rerender } = render(form(false));
+    const send = () => {
+      const sent = screen.getByRole("dialog").querySelector("form");
+      if (sent !== null) fireEvent.submit(sent);
+    };
+    send();
+    rerender(form(true));
+    send();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // It failed, say, and the person tries again.
+    rerender(form(false));
+    send();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it("does not send a form that is not ready", async () => {

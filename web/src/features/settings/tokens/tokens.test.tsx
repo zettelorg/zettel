@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -10,6 +10,9 @@ import { formatDate } from "../shared/time";
 import { aToken, queryToast, remembered } from "../test-data";
 import {
   backup,
+  choose,
+  chooseWhere,
+  EVERYWHERE,
   old,
   openForm,
   path,
@@ -54,9 +57,9 @@ describe("the list of tokens", () => {
   it("lets a guest see and revoke their tokens, but not make one", async () => {
     serve("guest");
     renderApp(path);
-    expect(
-      within(await row("Backup script")).getByRole("button", { name: "Revoke Backup script" }),
-    ).toBeInTheDocument();
+    const user = userEvent.setup();
+    await choose(user, "Backup script", "Revoke…");
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New token" })).not.toBeInTheDocument();
     expect(screen.getByText(/Guests cannot make tokens/)).toBeInTheDocument();
   });
@@ -108,6 +111,9 @@ describe("a new token", () => {
     expect(form).toHaveTextContent(
       "Everything “Read and write” does. Also shares pages and spaces, moves pages to where other people can read them, and deletes for good.",
     );
+    expect(form).toHaveTextContent(
+      "Give it to an AI assistant only for a single task, and with a short life.",
+    );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
     expect(form).toHaveTextContent(
@@ -132,6 +138,9 @@ describe("a new token", () => {
     await user.type(within(form).getByLabelText("Name"), "Sync");
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read and write" }));
+    // A name is not enough: where it may go has to be chosen.
+    expect(create).toBeDisabled();
+    await chooseWhere(user, form, EVERYWHERE);
     await user.click(within(form).getByRole("combobox", { name: "It works for" }));
     await user.click(await screen.findByRole("option", { name: "1 year" }));
     await user.click(create);
@@ -160,6 +169,24 @@ describe("a new token", () => {
     expect(await row("Sync")).toBeInTheDocument();
   });
 
+  // A second token would be valid, and nobody would ever have seen it.
+  it("makes one token when the form is sent twice before it is drawn again", async () => {
+    const user = userEvent.setup();
+    const { api } = serve("member", { [`POST ${W}/tokens`]: () => ({ token: backup, secret }) });
+    renderApp(path);
+
+    const dialog = await openForm(user);
+    await user.type(within(dialog).getByLabelText("Name"), "Sync");
+    await chooseWhere(user, dialog, EVERYWHERE);
+    const form = dialog.querySelector("form");
+    if (form === null) throw new Error("no form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await screen.findByRole("dialog", { name: "Copy your new token" });
+    expect(api.calls(`POST ${W}/tokens`)).toHaveLength(1);
+  });
+
   it("takes the form away the moment the secret is there, not when the list is back", async () => {
     const user = userEvent.setup();
     let asked = 0;
@@ -174,6 +201,7 @@ describe("a new token", () => {
 
     const form = await openForm(user);
     await user.type(within(form).getByLabelText("Name"), "Sync");
+    await chooseWhere(user, form, EVERYWHERE);
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
     expect(await screen.findByRole("dialog", { name: "Copy your new token" })).toBeInTheDocument();
@@ -187,6 +215,7 @@ describe("a new token", () => {
 
     const form = await openForm(user);
     await user.type(within(form).getByLabelText("Name"), "Sync");
+    await chooseWhere(user, form, EVERYWHERE);
     await user.click(within(form).getByRole("button", { name: "Create token" }));
 
     expect(await within(form).findByRole("alert")).toHaveTextContent(
@@ -209,7 +238,7 @@ describe("revoking a token that is gone", () => {
     });
     renderApp(path);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke Backup script" }));
+    await choose(user, "Backup script", "Revoke…");
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "Revoke token" }));
 
@@ -232,7 +261,7 @@ describe("revoking a token", () => {
     });
     renderApp(path);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke Backup script" }));
+    await choose(user, "Backup script", "Revoke…");
     const dialog = await screen.findByRole("alertdialog", { name: "Revoke “Backup script”?" });
     expect(dialog).toHaveTextContent(
       "Programs that use it stop working at once. This cannot be undone",
