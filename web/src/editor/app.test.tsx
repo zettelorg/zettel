@@ -17,12 +17,13 @@ import {
 
 describe("a page in the app", () => {
   it("shows a skeleton until the server says ready, and then its text, saved", async () => {
-    const app = await openApp();
-    app.server.isAnswering = false;
+    const app = await openApp({ answering: false });
     expect(await screen.findByRole("status", { name: "Loading the text" })).toBeInTheDocument();
     expect(saveState()).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
-    // The server answers now: the socket is asked again by a page that woke up.
+    // The server answers from now on, and ends the socket that it left without one: the page
+    // joins again at once.
+    await waitFor(() => expect(app.server.sockets).toHaveLength(1));
     app.server.isAnswering = true;
     app.server.closeAll(1012);
     await settle(app);

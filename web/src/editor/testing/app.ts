@@ -33,6 +33,8 @@ export interface Opening {
   at?: Page;
   /** What the socket of a page says the person may do. */
   level?: AccessLevel;
+  /** Whether the server answers when the page joins. A test can let it answer later. */
+  answering?: boolean;
   more?: MockHandlers;
 }
 
@@ -40,9 +42,16 @@ export interface Opening {
  * The whole app on a page, against a server that answers for the pages and has a socket for the
  * text of each. `pages` are the ones the server knows: taking one out makes it "not found".
  */
-export async function openApp({ at = plan, level = "edit", more = {} }: Opening = {}) {
+export async function openApp({
+  at = plan,
+  level = "edit",
+  answering = true,
+  more = {},
+}: Opening = {}) {
   const site = new FakeSite();
   site.level = level;
+  // Before anything can connect: a socket that is open by then would have its answer already.
+  site.server(at.node.id).isAnswering = answering;
   const sockets = site.install();
   const known = new Map([plan, notes].map((page) => [page.node.id, page]));
   const api = mockApi({
