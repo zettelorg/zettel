@@ -41,7 +41,7 @@ export function PageIcon({ node, editable }: PageIconProps) {
   const early = { onPointerEnter: prepare, onFocus: prepare, onTouchStart: prepare };
   const trigger =
     icon === null ? (
-      <Button variant="ghost" size="sm" iconStart={<Icon icon={SmilePlus} size="sm" />} {...early}>
+      <Button variant="ghost" iconStart={<Icon icon={SmilePlus} />} {...early}>
         Add icon
       </Button>
     ) : (
@@ -55,7 +55,7 @@ export function PageIcon({ node, editable }: PageIconProps) {
       </button>
     );
   return (
-    <div className="mb-3 -ml-1.5 flex min-h-control-sm items-center">
+    <div className={icon === null ? "mb-2 -ml-2.5 flex" : "mb-3 -ml-1.5 flex"}>
       <Popover aria-label="Choose an icon" open={open} onOpenChange={setOpen} trigger={trigger}>
         <Suspense
           fallback={

@@ -15,7 +15,8 @@ import { shownName } from "./names";
 const ROOM = 3;
 
 const step = "flex min-w-0 items-center gap-0.5";
-const name = "block max-w-44 truncate rounded-sm px-1.5 py-0.5";
+/** As tall as a button, so that a finger hits it where the pointer is one. */
+const name = "flex h-control max-w-44 min-w-0 items-center rounded-sm px-1.5";
 
 function Divider() {
   return (
@@ -29,14 +30,16 @@ function Step({ crumb, slug }: { crumb: Crumb; slug: string }) {
   return (
     <li className={step}>
       {crumb.page === null ? (
-        <span className={name}>{crumb.name}</span>
+        <span className={name}>
+          <bdi className="truncate">{crumb.name}</bdi>
+        </span>
       ) : (
         <Link
           to="/w/$slug/p/$pageRef"
           params={{ slug, pageRef: pageRef(crumb.page) }}
           className={`${name} hover:bg-hover hover:text-ink`}
         >
-          <bdi>{crumb.name}</bdi>
+          <bdi className="truncate">{crumb.name}</bdi>
         </Link>
       )}
       <Divider />

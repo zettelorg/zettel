@@ -24,9 +24,7 @@ function NotSaved({ title, onRetry }: { title: TitleDraft; onRetry: () => void }
           ? "We don't know if this title was saved. It stays here until it is."
           : "This title was not saved. It stays here until it is."}
       </FormError>
-      <Button size="sm" onClick={onRetry}>
-        Try again
-      </Button>
+      <Button onClick={onRetry}>Try again</Button>
     </div>
   );
 }
