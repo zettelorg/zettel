@@ -77,6 +77,29 @@ function keepAlive(bytes: number): { keepalive: boolean; over: () => void } {
 }
 
 /**
+ * What `fetch` is given for a request, and what to call when the request is over. A read can be
+ * asked again by whoever comes back. A write cannot, so it is kept alive: see `keepAlive`.
+ */
+function outgoing(
+  method: string,
+  body: unknown,
+  signal: AbortSignal | undefined,
+): { init: RequestInit; over: () => void } {
+  const headers = new Headers({ Accept: "application/json" });
+  const init: RequestInit = { method, headers };
+  if (signal !== undefined) init.signal = signal;
+  const text = body == null ? null : JSON.stringify(body);
+  if (text !== null) {
+    headers.set("Content-Type", "application/json");
+    init.body = text;
+  }
+  if (method === "GET") return { init, over: () => undefined };
+  const kept = keepAlive(new TextEncoder().encode(text ?? "").length);
+  init.keepalive = kept.keepalive;
+  return { init, over: kept.over };
+}
+
+/**
  * The text of an answer, read piece by piece. `alive` is told of each piece, for a caller that
  * gives a request up only when nothing has come for a while, however long the whole takes.
  */
@@ -107,17 +130,7 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
   ): Promise<Routes[Route]["response"]> {
     const parts: AnyInput = input;
     const { method, path, url } = routeUrl(route, parts);
-    const headers = new Headers({ Accept: "application/json" });
-    const init: RequestInit = { method, headers };
-    if (signal !== undefined) init.signal = signal;
-    const body = parts.body == null ? null : JSON.stringify(parts.body);
-    if (body !== null) {
-      headers.set("Content-Type", "application/json");
-      init.body = body;
-    }
-    // A read can be asked again by whoever comes back. A write cannot: see `keepAlive`.
-    const kept = method === "GET" ? null : keepAlive(new TextEncoder().encode(body ?? "").length);
-    if (kept !== null) init.keepalive = kept.keepalive;
+    const { init, over } = outgoing(method, parts.body, signal);
     try {
       const res = await fetch(url, init);
       alive?.();
@@ -127,7 +140,7 @@ export function createRequest<Routes extends RouteTable<Routes>>() {
         alive === undefined ? await res.json() : JSON.parse(await heard(res, alive));
       return responseBody<Routes, Route>(route, json);
     } finally {
-      kept?.over();
+      over();
     }
   };
 }
