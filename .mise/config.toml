@@ -249,7 +249,7 @@ description = "Ratchet: per-file count of #[allow]/#[expect]/eslint-disable/@ts-
 run = "cargo xtask ratchet suppressions"
 
 [tasks."ratchet:pins"]
-description = "Ratchet: rust/node/pnpm pins and the 3-day supply-chain soak agree across files (CI gate)"
+description = "Ratchet: rust/node/pnpm/playwright pins and the 3-day supply-chain soak agree across files (CI gate)"
 run = "cargo xtask ratchet pins"
 
 [tasks."ratchet:sql"]
@@ -303,6 +303,12 @@ description = "Build the container image (docker buildx build --load, never push
 # smoke test runs the image against a throwaway Postgres on a private docker network, with no published
 # port and no mount, so it works against a remote Docker-in-Docker daemon too.
 run = "bash scripts/ci/image-build.sh"
+
+[tasks."test:e2e"]
+description = "Browser tests (web/e2e) against the container image, each spec file on an empty database (CI gate). Needs Docker"
+# `bash scripts/ci/e2e.sh smoke` runs one spec file against the image as it was last built.
+depends = ["build:image"]
+run = "bash scripts/ci/e2e.sh"
 
 [tasks."dev:db"]
 description = "Run a throwaway Postgres for dev:server on 127.0.0.1:5432 (Docker; Ctrl-C removes it)"
