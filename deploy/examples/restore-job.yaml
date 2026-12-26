@@ -31,13 +31,16 @@ spec:
               {
                 echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
                 # An error at the end if this breaks off: psql would keep the half that it got.
-                pg_restore --no-owner --file - "$backup" || echo 'SELECT 1/0;'
+                pg_restore --no-owner --file - "$backup" || printf '\nSELECT 1/0;\n'
               } | psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 > /dev/null
               echo "done"
           env:
             # The name of a file in the volume. Without it, the newest.
             - name: BACKUP
               value: ""
+            # Not a line for every table that is replaced.
+            - name: PGOPTIONS
+              value: --client-min-messages=warning
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
