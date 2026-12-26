@@ -29,7 +29,7 @@ use crate::{ApiError, AppState, Lane};
 ///
 /// Pages, files and people are links such as `[Plan](zettel:page/<id>)`, with the title that the caller
 /// can see. `loses` names what the page has and Markdown cannot say. `page_damaged`: the content cannot be
-/// read; the last version that can is at `recovery`.
+/// read; the last version that can is at `recovery`. `conflict`: the page is too large for Markdown.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",
@@ -82,7 +82,7 @@ pub(crate) async fn read_page(
 /// `body_changed`: the page, or a title in it, is not as in `expected` any more: read it again. `bad_request`
 /// also for a piece that does not occur exactly once. `page_trashed`: the page is in the trash.
 /// `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
-/// or the page would get too large.
+/// or the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/markdown",
