@@ -269,10 +269,14 @@ test("Ana connects two programs, one after the other, and sees what each did and
     "It was in “Recipes of the family” before, and is back there now.",
   );
   await expect(did.nth(4).getByRole("button")).toHaveCount(0);
-  const now = await call(page, `GET ${W}/pages/{page_id}`, {
-    path: { workspace_id, page_id: soup },
-  });
-  expect(read(now.body, "node", "placement", "parent_id")).toBe(recipes);
+  // The list says it at once, as the tree does, and the server has it a moment later.
+  const where = { workspace_id, page_id: soup };
+  await expect
+    .poll(async () => {
+      const { body } = await call(page, `GET ${W}/pages/{page_id}`, { path: where });
+      return read(body, "node", "placement", "parent_id");
+    })
+    .toBe(recipes);
 
   // The lines again, for a token that was made before: the same names, and no token.
   await page.getByRole("button", { name: `Actions for ${CLAUDE}` }).click();
