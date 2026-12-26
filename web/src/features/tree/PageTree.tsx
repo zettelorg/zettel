@@ -90,7 +90,8 @@ function useRowMenu(
     // Unless a field or a dialog has taken it by then, the row gets it.
     requestAnimationFrame(() => {
       const active = document.activeElement;
-      if (active === null || active === document.body || active.querySelector("[role=tree]")) {
+      const onRow = active?.closest("[role=treeitem], [role=dialog], [role=alertdialog]") != null;
+      if (active === null || active === document.body || !onRow) {
         take(key);
       }
     });
@@ -175,7 +176,11 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
             description: "The page was not moved.",
           });
       },
-      onEnd: () => setHeld(null),
+      onEnd: (key) => {
+        setHeld(null);
+        // A drag leaves focus on nothing. The keys go on from the page that was dragged.
+        ui.take(key);
+      },
     },
   );
   const on = useMemo<RowEvents>(

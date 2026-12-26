@@ -5,6 +5,7 @@ import { readTree, type TreeSource } from "./load";
 import { buildTree, patchTree, type Tree } from "./model";
 import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
+import { SpacesKept } from "./spaces-kept";
 import { Tickets, type Ticket } from "./sync";
 import {
   loading,
@@ -51,10 +52,7 @@ export class TreeStore {
   #base: Tree = buildTree([]);
   #ops: readonly PendingOp[] = [];
   #loaded = false;
-  #spaces: readonly Space[] = [];
-  #spacesKnown = false;
-  /** How many times the spaces were asked for. Only the answer to the last question is believed. */
-  #spacesAsked = 0;
+  readonly #spaces: SpacesKept;
   #complete = true;
   #failed = false;
   #failures = 0;
@@ -68,6 +66,7 @@ export class TreeStore {
     this.#source = source;
     this.#hooks = hooks;
     this.#retry = retry;
+    this.#spaces = new SpacesKept(source.spaces, hooks.spaces);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -85,11 +84,11 @@ export class TreeStore {
   #draw(): TreeView {
     const shown = applyPending(this.#base, this.#ops);
     const complete = this.#complete;
-    const loaded = this.#loaded && this.#spacesKnown;
+    const loaded = this.#loaded && this.#spaces.known;
     return {
       state: loaded ? { status: "ready", tree: shown.tree, complete } : loading,
       loaded,
-      spaces: this.#spaces,
+      spaces: this.#spaces.list,
       complete,
       failed: this.#failed,
       ops: this.#ops,
@@ -105,16 +104,12 @@ export class TreeStore {
   /** Shows a tree and spaces that were saved earlier, until the server has answered. */
   seed(saved: TreeSnapshot | undefined, spaces: readonly Space[] | undefined): void {
     const tree = this.#loaded ? undefined : saved;
-    const known = this.#spacesKnown ? undefined : spaces;
-    if (tree === undefined && known === undefined) return;
+    const seeded = this.#spaces.seed(spaces);
+    if (tree === undefined && !seeded) return;
     if (tree !== undefined) {
       this.#base = patchTree(buildTree(tree.pages), [...this.#base.byId.values()], []);
       this.#loaded = true;
       this.#complete = tree.complete;
-    }
-    if (known !== undefined) {
-      this.#spaces = known;
-      this.#spacesKnown = true;
     }
     this.#changed();
   }
@@ -126,7 +121,7 @@ export class TreeStore {
   halt(): void {
     this.#halted = true;
     this.#tickets.touchAll(null);
-    this.#spacesAsked += 1;
+    this.#spaces.forgetQuestions();
     this.#held.clear();
     this.#loading?.stop.abort();
     this.#loading = null;
@@ -165,10 +160,10 @@ export class TreeStore {
   /** The spaces changed, and nothing else: asks for them. */
   spacesChanged(): void {
     if (this.#halted) return;
-    this.#readSpaces().then(
+    this.#spaces.read().then(
       (spaces) => {
         if (spaces === null) return;
-        this.#showSpaces(spaces);
+        this.#spaces.show(spaces);
         this.#changed();
       },
       (error: unknown) => {
@@ -176,20 +171,6 @@ export class TreeStore {
         this.#changed();
       },
     );
-  }
-
-  /** The spaces, or `null` when they were asked for again before this answer came. */
-  async #readSpaces(): Promise<readonly Space[] | null> {
-    this.#spacesAsked += 1;
-    const asked = this.#spacesAsked;
-    const spaces = await this.#source.spaces();
-    return asked === this.#spacesAsked ? spaces : null;
-  }
-
-  #showSpaces(spaces: readonly Space[]): void {
-    this.#spaces = spaces;
-    this.#spacesKnown = true;
-    this.#hooks.spaces(spaces);
   }
 
   /** These pages changed: asks for them. */
@@ -322,7 +303,7 @@ export class TreeStore {
       // Neither waits for the other, and both are shown together.
       const [tree, spaces] = await Promise.all([
         readTree(this.#source, loading.stop.signal, { between: this.#between }),
-        this.#readSpaces(),
+        this.#spaces.read(),
         alongside,
       ]);
       read = { tree, spaces };
@@ -335,7 +316,7 @@ export class TreeStore {
     this.#loading = null;
     if (read === null) this.#recover(failure);
     else {
-      if (read.spaces !== null) this.#showSpaces(read.spaces);
+      if (read.spaces !== null) this.#spaces.show(read.spaces);
       this.#swap(loading, read.tree.pages, read.tree.complete);
     }
     this.#changed();

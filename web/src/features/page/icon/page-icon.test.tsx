@@ -36,7 +36,7 @@ describe("the icon of a page", () => {
     await waitFor(() => expect(served.sent).toEqual([{ edit: "clear_icon" }]));
   });
 
-  it("is put back when the server refuses the new one", async () => {
+  it("is put back when no answer comes about the new one, which may have been taken", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     const served = serve({ pages: [roadmap, rocket] });
     served.api.mock({
@@ -48,7 +48,10 @@ describe("the icon of a page", () => {
     await titleField();
     await user.click(screen.getByRole("button", { name: "Change icon, 🚀" }));
     await user.click(await screen.findByRole("button", { name: "Remove" }));
-    expect((await screen.findAllByText(/Could not reach the server/)).length).toBeGreaterThan(0);
+    // Nobody knows whether the server has it: that is said, and not that it failed.
+    expect(
+      (await screen.findAllByText(/We don't know if this went through/)).length,
+    ).toBeGreaterThan(0);
     expect(await screen.findByRole("button", { name: "Change icon, 🚀" })).toBeInTheDocument();
   });
 
