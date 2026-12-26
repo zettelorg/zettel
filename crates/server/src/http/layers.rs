@@ -151,13 +151,28 @@ mod tests {
             let stored = !headers.contains_key(header::CACHE_CONTROL);
             assert_eq!(stored, may_be_stored, "{uri}");
         }
+    }
+
+    /// The UI matches titles with our own code, compiled to WebAssembly. The browser may compile that,
+    /// and still runs no text as a script.
+    #[tokio::test]
+    async fn only_the_files_of_the_ui_and_webassembly_run() {
         let headers = call("/").await.headers().clone();
+        let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         assert_eq!(
-            headers[header::CONTENT_SECURITY_POLICY],
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
-             connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
-             frame-ancestors 'none'"
+            policy,
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
+             style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; \
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         );
+        let scripts = policy
+            .split("; ")
+            .find_map(|rule| rule.strip_prefix("script-src "));
+        let allowed: Vec<_> = scripts.unwrap().split(' ').collect();
+        assert!(allowed.contains(&"'wasm-unsafe-eval'"), "{allowed:?}");
+        for forbidden in ["'unsafe-eval'", "'unsafe-inline'", "*", "data:", "blob:"] {
+            assert!(!allowed.contains(&forbidden), "{allowed:?}");
+        }
     }
 
     /// The pipe's writer goes away with everything that logs, so the read ends.

@@ -74,6 +74,7 @@ impl Db {
             _ => SetupState::Unclaimed,
         })
     }
+
     /// Whether `token` claims this server now. Ask before a password is hashed, so that a made-up
     /// link costs nothing. [`Db::claim_instance`] looks again.
     ///

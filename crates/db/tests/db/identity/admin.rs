@@ -1,7 +1,5 @@
 //! What admins of the server do to accounts.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
@@ -11,7 +9,7 @@ use zettel_db::{AccountSignal, Committed, Db, DbError, InstanceAdmin};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
-use super::own_reset;
+use super::{own_reset, still_waits};
 use crate::support::{handle, refused_as, session};
 
 const GROUP: Option<&str> = Some("admins");
@@ -350,8 +348,7 @@ async fn somebody_who_stopped_being_an_admin_changes_nothing_more() -> Result<()
                     .await
             }
         });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(changing.try_join_next().is_none(), "it did not wait: {end}");
+        still_waits(&people.db, &mut changing, 1).await?;
         other.commit().await?;
         let refused = changing.join_next().await.context("no task")??;
         assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden), "{end}");
@@ -413,8 +410,7 @@ async fn an_admin_whose_own_password_is_being_reset_changes_nothing() -> Result<
         let done = other.change_user(&intruder, user, what, PasswordSignIn::Everyone);
         done.await.map(drop)
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(changing.try_join_next().is_none(), "it did not wait");
+    still_waits(&people.db, &mut changing, 1).await?;
     resetting.commit().await?;
     let refused = changing.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
