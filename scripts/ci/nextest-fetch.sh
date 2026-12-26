@@ -10,7 +10,9 @@ source scripts/ci/lib.sh
 if ! cache_ready; then
   exit 0
 fi
-object=$(cache_object "artifacts/nextest/$(bash scripts/ci/nextest-key.sh).tar.zst")
+# On a line of its own, so that a failure stops here: a wrong key would mean the wrong binaries.
+key=$(bash scripts/ci/nextest-key.sh)
+object=$(cache_object "artifacts/nextest/${key}.tar.zst")
 dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zettel-tests.XXXXXX")
 if cache_restore "$object" "$dir"; then
   export_env ZETTEL_TEST_ARCHIVES "$dir"

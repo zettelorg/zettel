@@ -1,7 +1,5 @@
 //! Changing one's own password, and what may not change once a session has ended.
 
-use std::time::Duration;
-
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, DisplayName, NewPassword, PasswordInput};
@@ -10,6 +8,7 @@ use zettel_db::{
 };
 use zettel_test_support::fixtures::{Actor, ISSUER, PASSWORD};
 
+use super::still_waits;
 use crate::support::{refused_as, session, world};
 
 fn new_hash() -> Result<PasswordHash> {
@@ -105,8 +104,7 @@ async fn a_password_is_not_changed_with_what_was_true_before() -> Result<()> {
         let mut changing = JoinSet::new();
         let (handle, new) = (db.clone(), new.clone());
         changing.spawn(async move { handle.change_password(&this, &old, &new).await });
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(changing.try_join_next().is_none(), "no wait: {sql}");
+        still_waits(&test_db, &mut changing, 1).await?;
         other.commit().await?;
         let refused = changing.join_next().await.context("no task")??;
         assert_eq!(refused_as(refused), Some(code), "{sql}");

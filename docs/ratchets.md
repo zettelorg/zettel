@@ -213,6 +213,9 @@ the same pin:
   `if [ "$result" != "success" ]; then` and runs `exit 1` in that branch, and `continue-on-error`
   may not appear anywhere in the file. Each would let a gate go red without turning the required
   check red.
+- **The form of a step:** a task is run as `run: mise run <task>` with nothing after it, because
+  `mise run x || true` or a script around it can lose the failure. A step has no `if:`, except
+  `if: always()` on a set-up task, and nothing sets `shell:`.
 - **Misplaced workflows:** any file in `.github/workflows/` fails, because Gitea ignores that
   directory once `.gitea/workflows/` exists. So does a `.yml` in `.gitea/workflows/`, which
   `lint:workflows` would not read.
