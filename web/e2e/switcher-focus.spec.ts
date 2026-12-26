@@ -18,7 +18,9 @@ function writes(page: Page): string[] {
   const sent: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/") && request.method() !== "GET") {
+    // A search is asked with a POST, and changes nothing.
+    const changes = request.method() !== "GET" && !pathname.endsWith("/search");
+    if (pathname.startsWith("/api/") && changes) {
       sent.push(`${request.method()} ${pathname}`);
     }
   });
@@ -85,9 +87,18 @@ test("the selected row is in sight wherever the arrow keys take it", async ({ pa
 
   await openSwitcher(page);
   await page.keyboard.type("shelf");
-  await expect(
-    page.getByRole("group", { name: "Pages" }).getByRole("option").nth(15),
-  ).toBeVisible();
+  // The first five, and a row that asks for the rest: down to it, and Enter.
+  const pages = page.getByRole("group", { name: "Pages" }).getByRole("option");
+  await expect(pages).toHaveCount(6);
+  for (let step = 1; step <= 6; step += 1) await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^All \d+ pages/);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => pages.count()).toBeGreaterThanOrEqual(20);
+  // The first of those that were not shown is selected, where the row that asked for them was.
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^Shel/);
+  await expect(pages.nth(5)).toHaveAttribute("aria-selected", "true");
+  expect(await page.evaluate(selectedRowIsInSight), "after asking for all").toBe("in sight");
+  for (let step = 1; step <= 5; step += 1) await page.keyboard.press("ArrowUp");
   for (let step = 1; step <= 15; step += 1) {
     await page.keyboard.press("ArrowDown");
     expect(await page.evaluate(selectedRowIsInSight), `${step} down`).toBe("in sight");
@@ -101,7 +112,7 @@ test("the selected row is in sight wherever the arrow keys take it", async ({ pa
   expect(await page.evaluate(selectedRowIsInSight), "a page up").toBe("in sight");
 });
 
-test("the focus stays in its box, and Tab finds only the box and the close button", async ({
+test("the focus stays in its box, and Tab goes around its box, its close button and its filters", async ({
   page,
 }) => {
   await signIn(page, ana);
@@ -118,10 +129,18 @@ test("the focus stays in its box, and Tab finds only the box and the close butto
 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
+  // Then the filters, one by one, and from the last of them back to the box.
+  const filters = page.getByRole("group", { name: "Filters" }).getByRole("button");
+  const count = await filters.count();
+  expect(count).toBeGreaterThan(0);
+  for (let at = 0; at < count; at += 1) {
+    await page.keyboard.press("Tab");
+    await expect(filters.nth(at)).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Esc to close" })).toBeFocused();
+  await expect(filters.nth(count - 1)).toBeFocused();
 });
 
 test("put away, it gives the focus back: to a title, a heading, and the tree", async ({ page }) => {

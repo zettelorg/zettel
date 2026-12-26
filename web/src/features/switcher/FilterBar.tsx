@@ -46,7 +46,8 @@ export function FilterBar({ chips, here, onAdd, onRemove, onStart }: FilterBarPr
     <div
       role="group"
       aria-label="Filters"
-      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2.5 py-1.5 [scrollbar-width:none]"
+      // As wide as the palette and no wider, whatever stands in it: what does not fit scrolls.
+      className="flex w-0 min-w-full shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2.5 py-1.5 [scrollbar-width:none]"
     >
       {chips.map(({ key, label }) => (
         <span
