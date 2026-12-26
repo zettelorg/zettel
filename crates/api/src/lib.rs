@@ -52,6 +52,7 @@
 mod account;
 mod admin;
 mod audit;
+mod collab;
 mod error;
 mod event;
 mod ids;
@@ -79,6 +80,9 @@ pub use account::{
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};
+pub use collab::{
+    BodyPoint, BodyPointError, EditRefusal, PageServerMessage, PresentPerson, StorageState,
+};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use ids::{
