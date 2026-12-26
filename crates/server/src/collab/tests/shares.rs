@@ -361,3 +361,40 @@ async fn too_much_open_is_said_to_whom_it_is_about() -> Result<()> {
     rig.open(0, 3).await?;
     Ok(())
 }
+
+/// Mallory pastes more into the page of a team than all of them have, and nobody else gets a page any more.
+#[tokio::test]
+async fn whoever_fills_the_page_of_a_team_does_not_put_them_out() -> Result<()> {
+    let rig = Rig::with_memory(2, SMALL).await?;
+    store(&rig, 0..2, 1).await?;
+    let mut team = Vec::new();
+    for client in 10..20 {
+        team.push(rig.open(0, client).await?);
+    }
+    let mallory = UserId::generate();
+    let _his = rig.join(1, mallory, Browser::new(2)?).await?;
+    let mut there = rig.join(0, mallory, Browser::new(3)?).await?;
+    fill(&mut there, 2).await?;
+    let _others = all_but(&rig, MIB).await;
+    let come = async || {
+        let new = payer(&rig, UserId::generate());
+        rig.rooms().claim(new, Purpose::Have, 2 * MIB).await
+    };
+    let new = come().await;
+    assert!(new.is_ok(), "his own page makes room");
+    assert_eq!(still_open(&rig, 2), [0]);
+    let _more = all_but(&rig, 0).await;
+    assert!(come().await.is_err());
+    // Also what is only for writing is used up.
+    let _writers = open(&rig).weigh(
+        payer(&rig, UserId::generate()).owners(Purpose::Write),
+        96 * MIB - open(&rig).taken(Owner::All),
+    );
+    let refused = why(fill(&mut there, 1).await.err());
+    assert_eq!(refused, "there is no room for it: TooMuchOpen");
+    assert_eq!(still_open(&rig, 2), [0]);
+    for tab in &team {
+        assert_eq!(tab.closed, None);
+    }
+    Ok(())
+}
