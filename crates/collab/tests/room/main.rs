@@ -2,6 +2,8 @@
 
 // `cfg(test)` tells clippy that all of it is test code.
 #[cfg(test)]
+mod cost;
+#[cfg(test)]
 mod edits;
 #[cfg(test)]
 mod faults;

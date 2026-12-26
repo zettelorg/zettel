@@ -99,6 +99,41 @@ impl Editor {
         self.change(|tx| tx.xml_fragment(&self.root)?.insert(index as u64, element))
     }
 
+    /// Many blocks in one update, each with an id of its own.
+    pub(crate) fn add_blocks(&self, count: usize, text: &str) -> Vec<u8> {
+        let blocks = (0..count).map(|number| {
+            self.block(&Shown {
+                id: format!("b{number}"),
+                text: text.to_owned(),
+            })
+        });
+        let blocks: Vec<_> = blocks.collect();
+        self.change(|tx| {
+            let mut root = tx.xml_fragment(&self.root)?;
+            for (index, block) in blocks.into_iter().enumerate() {
+                root.insert(index as u64, block)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// A table with one row, and one letter in each cell.
+    pub(crate) fn add_table(&self, cells: usize) -> Vec<u8> {
+        let element = |name| self.doc.create_xml_element(name).unwrap();
+        let mut row = element("tableRow");
+        for _ in 0..cells {
+            let mut text = self.doc.create_xml_text().unwrap();
+            text.insert(0, "a").unwrap();
+            let mut cell = element("tableCell");
+            cell.push(text).unwrap();
+            row.push(cell).unwrap();
+        }
+        let mut table = element("table");
+        table.set_attribute("id", "t").unwrap();
+        table.push(row).unwrap();
+        self.change(|tx| tx.xml_fragment(&self.root)?.insert(0, table))
+    }
+
     /// The bytes that delete a block and do not name what is in it, as no editor writes them.
     pub(crate) fn kill_without_naming(&self, index: usize) -> Vec<u8> {
         let id = self.elements()[index].id().unwrap();
