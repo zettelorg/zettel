@@ -67,6 +67,8 @@ test("a token whose secret got lost is taken back before there is another", asyn
   await tab.getByRole("button", { name: "New token" }).click();
   const form = tab.getByRole("dialog", { name: "New token" });
   await form.getByLabel("Name").fill("Backup");
+  await form.getByRole("combobox", { name: "Where may it go?" }).click();
+  await tab.getByRole("option", { name: "The whole workspace" }).click();
 
   line.cut("/tokens");
   await form.getByRole("button", { name: "Create token" }).click();
