@@ -53,6 +53,13 @@ impl Class {
     }
 }
 
+/// Whether a folded word is of a script without spaces between words. Such a word is only a pair of
+/// characters, and means little without the ones next to it.
+#[must_use]
+pub fn is_unspaced(word: &str) -> bool {
+    word.starts_with(|c| Class::of(c) == Class::Unspaced)
+}
+
 /// The runs of a text, in order.
 #[derive(Debug)]
 pub(super) struct Runs<'a> {
