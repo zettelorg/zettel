@@ -29,7 +29,9 @@ fn reason_for(refusal: &Refusal) -> EditRefusal {
         Refusal::UpdateTooLarge { .. } | Refusal::TooManyStructs { .. } => {
             EditRefusal::UpdateTooLarge
         }
-        Refusal::DocumentTooLarge { .. } => EditRefusal::DocumentFull,
+        Refusal::DocumentTooLarge { .. } | Refusal::TooManyBlocks { .. } => {
+            EditRefusal::DocumentFull
+        }
         // The page takes nobody new until it has started over.
         Refusal::TooManyClients { .. } => EditRefusal::NotAllowed,
         Refusal::WouldWait
@@ -69,13 +71,14 @@ impl<E: DocEngine> Room<E> {
             return Some(EditRefusal::NotAllowed);
         }
         let allowance = self.allowances.get(&peer.account());
-        let may_write = match allowance.copied().unwrap_or(Allowance::Everything) {
-            Allowance::Everything => true,
-            Allowance::KnownClients => !self.claims.is_unused(peer.client),
-            Allowance::Reading => false,
+        let is_paused = match allowance.copied().unwrap_or(Allowance::Everything) {
+            Allowance::Everything => false,
+            Allowance::KnownClients => self.claims.is_unused(peer.client),
+            Allowance::Full => return Some(EditRefusal::DocumentFull),
+            Allowance::Reading => true,
         };
         let has_numbers = self.log.head() < LogSeq::LAST_FOR_EDITS;
-        (!may_write || !has_numbers).then_some(EditRefusal::Paused)
+        (is_paused || !has_numbers).then_some(EditRefusal::Paused)
     }
 
     pub(super) fn update(&mut self, id: PeerId, update: OriginalUpdate) {

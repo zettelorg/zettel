@@ -163,3 +163,35 @@ fn a_very_long_page_is_found_by_its_last_words() {
     assert_eq!(found(&index, "narrow"), [2]);
     assert_eq!(found(&index, &format!("{word} narrow")), [2]);
 }
+
+/// A new index is put in the place of an old one, which is still searched. Writing in the old one would remove the
+/// files of the new one.
+#[test]
+fn an_index_whose_place_another_one_has_is_not_written() {
+    let home = tempfile::TempDir::new().unwrap();
+    let [place, next, old] = ["index", "next", "old"].map(|name| home.path().join(name));
+    let make = |folder: &std::path::Path, title| {
+        let index = Index::create(folder).unwrap();
+        let mut writer = index.writer().unwrap();
+        Sheet::new(1, title).put(&mut writer);
+        writer.commit().unwrap();
+        writer.close().unwrap();
+        index
+    };
+    let before = make(&place, "Winter");
+    drop(make(&next, "Summer"));
+    assert!(before.writer().is_ok());
+    std::fs::rename(&place, &old).unwrap();
+    assert!(
+        matches!(before.writer(), Err(Broken::Elsewhere)),
+        "nothing is there"
+    );
+    std::fs::rename(&next, &place).unwrap();
+    assert!(matches!(before.writer(), Err(Broken::Elsewhere)));
+    assert_eq!(found(&before, "winter"), [1]);
+    let Opened::Ready(now) = Index::open(&place) else {
+        panic!("the new one is damaged");
+    };
+    assert_eq!(found(&now, "summer"), [1]);
+    assert!(now.writer().is_ok());
+}

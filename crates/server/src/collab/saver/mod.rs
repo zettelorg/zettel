@@ -1,7 +1,7 @@
 //! Saves what waits in all rooms, many pages in one transaction.
 //!
-//! There is no timer. A save starts when somebody has typed, 20 ms after the last one started at the
-//! earliest, and does not wait for those before it. With nothing to do this sleeps.
+//! There is no timer. A save starts when somebody has typed, at once if none is on its way. Otherwise it starts 20 ms
+//! after the last one started at the earliest, and does not wait for that to end. With nothing to do this sleeps.
 
 mod out;
 mod pace;

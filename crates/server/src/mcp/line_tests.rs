@@ -308,6 +308,7 @@ fn a_change_of_the_text_says_how_much_of_it_goes() {
         gone,
         new,
         letters_gone,
+        ..Extent::default()
     };
     for (extent, says) in [
         (
@@ -333,6 +334,22 @@ fn a_change_of_the_text_says_how_much_of_it_goes() {
                 ..extent(0, 0, 1, 0, 5)
             },
             "Change the text of a page of 1 block: 1 removed, and 5 characters are gone",
+        ),
+        // The words are the same in both, and somebody has to know all the same.
+        (
+            Extent {
+                comments_gone: 2,
+                ..extent(1, 0, 0, 0, 0)
+            },
+            "Change the text of a page of 120 blocks: 1 changed, and 2 comments are gone",
+        ),
+        (
+            Extent {
+                led_elsewhere: 1,
+                ..extent(1, 0, 0, 0, 1)
+            },
+            "Change the text of a page of 120 blocks: 1 changed, and 1 character is gone, \
+             and 1 block has a link that leads elsewhere",
         ),
     ] {
         let page = at("Family", &["Recipes", "Soup"]);

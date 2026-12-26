@@ -1,6 +1,5 @@
 //! What goes over one socket: reading, writing, and the last word.
 
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -12,28 +11,23 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
 use tokio_tungstenite::tungstenite::{Error, Message};
+use tokio_util::sync::CancellationToken;
 use zettel_collab::CloseReason;
-use zettel_collab::frames::{ClientFrame, Join, ServerFrame};
-use zettel_doc::engine::MessageLimits;
+use zettel_collab::frames::{ClientFrame, Join, ServerFrame, is_cursor};
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
+use super::guest::Part;
+use super::pace::CURSORS;
 use super::upgrade::PageSocket;
 use super::{End, Table};
 use crate::collab::outbox::{Mail, Outgoing, Signs};
 use crate::collab::room::ToRoom;
+use crate::collab::{Rooms, now};
+use crate::http::buckets::Buckets;
 use crate::http::last_word;
 
-/// How long a browser has for its first frame.
-const FIRST_FRAME: Duration = Duration::from_secs(10);
-/// Between two pings.
-const PING: Duration = Duration::from_secs(20);
-/// A client that has not said anything for this long, not even answered a ping, is gone.
-const SILENCE: Duration = Duration::from_secs(60);
 /// A large message goes in parts of this size.
 const PART: usize = 64 << 10;
-/// How long a message may take to go out, and the bytes per second that a client has to read of a large one.
-const STALLED: Duration = Duration::from_secs(30);
-const SLOWEST: usize = 16 << 10;
 /// How long a client has to read what was sent before, and to answer the last word.
 const GOODBYE: Duration = Duration::from_secs(5);
 
@@ -41,13 +35,12 @@ type Sink<'a> = SplitSink<&'a mut PageSocket, Message>;
 type Stream<'a> = SplitStream<&'a mut PageSocket>;
 
 /// The frame that says who joins with what.
-pub(super) async fn first_frame(
-    stream: &mut Stream<'_>,
-    limits: &MessageLimits,
-) -> Result<Join, End> {
-    let first = timeout(FIRST_FRAME, next_frame(stream)).await;
+pub(super) async fn first_frame(stream: &mut Stream<'_>, rooms: &Rooms) -> Result<Join, End> {
+    // However many pings come before it.
+    let first = next_frame(stream, rooms.pace.open.silence);
+    let first = timeout(rooms.pace.first_frame, first).await;
     let frame = first.unwrap_or(Err(End::Closed(CloseReason::Busy)))?;
-    match ClientFrame::decode(&frame, limits) {
+    match ClientFrame::decode(&frame, &rooms.settings.messages) {
         Ok(ClientFrame::Join(join)) if join.schema_version == DOC_SCHEMA_VERSION => Ok(join),
         Ok(ClientFrame::Join(_)) => Err(End::Closed(CloseReason::OtherSchema)),
         Ok(ClientFrame::Update(_) | ClientFrame::Rescue(_) | ClientFrame::Awareness(_)) => {
@@ -57,10 +50,14 @@ pub(super) async fn first_frame(
     }
 }
 
-/// The next frame of the page. Each is one binary message.
-async fn next_frame(stream: &mut Stream<'_>) -> Result<Bytes, End> {
+/// The next frame of the page. Each is one binary message, and any message shows that the client is there, a pong
+/// as well. After `silence` it is gone.
+async fn next_frame(stream: &mut Stream<'_>, silence: Duration) -> Result<Bytes, End> {
     loop {
-        match stream.next().await {
+        let Ok(message) = timeout(silence, stream.next()).await else {
+            return Err(End::Left);
+        };
+        match message {
             Some(Ok(Message::Binary(frame))) => return Ok(frame),
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
             Some(Ok(Message::Text(_) | Message::Frame(_))) => {
@@ -86,6 +83,7 @@ pub(super) struct Reader<'t, 's> {
     table: &'t Table<'t>,
     stream: Stream<'s>,
     signs: Signs,
+    cursors: Buckets<()>,
 }
 
 impl<'t, 's> Reader<'t, 's> {
@@ -94,6 +92,7 @@ impl<'t, 's> Reader<'t, 's> {
             table,
             stream,
             signs,
+            cursors: Buckets::new(CURSORS),
         }
     }
 
@@ -106,41 +105,31 @@ impl<'t, 's> Reader<'t, 's> {
     }
 
     async fn pass_one(&mut self) -> Result<(), End> {
+        let visit = self.table.visit;
         // An account that is far ahead of the saves is slowed down here. It answers no pings meanwhile,
         // and that is not held against it.
         self.signs.may_read().await;
-        let frame = self.next().await?;
-        if !self.table.has_reserved.load(Ordering::Relaxed) {
+        let frame = next_frame(&mut self.stream, visit.rooms.pace.open.silence).await?;
+        if self.table.told().is_none() {
             // Nobody sends anything before `ready`.
             return Err(End::Closed(CloseReason::Invalid));
         }
-        let visit = self.table.visit;
-        let account = visit.person.user_id;
-        let budgets = &visit.rooms.budgets;
-        let load = budgets.frame(visit.body.workspace_id(), account, frame.len());
-        let load = load.ok_or(CloseReason::Busy)?;
-        let peer = visit.peer;
-        let letter = ToRoom::Frame { peer, frame, load };
-        // This waits while the room has too much to do.
-        Ok(self.table.seat.send(letter).await?)
-    }
-
-    /// Any message shows that the client is there, a pong as well.
-    async fn next(&mut self) -> Result<Bytes, End> {
-        loop {
-            let Ok(message) = timeout(SILENCE, self.stream.next()).await else {
-                return Err(End::Left);
-            };
-            match message {
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                Some(Ok(Message::Binary(frame))) => return Ok(frame),
-                Some(Ok(Message::Text(_) | Message::Frame(_))) => {
-                    return Err(End::Closed(CloseReason::Invalid));
-                }
-                Some(Ok(Message::Close(_))) | None => return Err(End::Left),
-                Some(Err(error)) => return Err(end_of(&error)),
+        if is_cursor(&frame) {
+            while let Err(wait) = self.cursors.take(&(), now()) {
+                tokio::time::sleep(wait).await;
             }
         }
+        let taken = visit.rooms.take_in(visit.payer(), frame).await?;
+        // Whatever comes in after a right was taken away is not taken, not even while nobody has looked yet what
+        // became of this person. So it waits here, and tells the room what they may do now.
+        visit.watch.certain().await;
+        let letter = ToRoom::Frame {
+            peer: visit.peer,
+            level: visit.watch.level(),
+            taken,
+        };
+        // This waits while the room has too much to do.
+        Ok(self.table.seat.send(letter).await?)
     }
 }
 
@@ -170,8 +159,10 @@ pub(super) struct Writer<'t, 's> {
     table: &'t Table<'t>,
     sink: Sink<'s>,
     mail: Mail,
-    /// Parts of the log. They are here before the room has anything to say, so they go first.
-    pages: mpsc::Receiver<Bytes>,
+    /// They are here before the room has anything to say, so they go first.
+    parts: mpsc::Receiver<Part>,
+    /// If others need the memory of what this client has not read, it is cut off.
+    cut: &'t CancellationToken,
 }
 
 impl<'t, 's> Writer<'t, 's> {
@@ -179,13 +170,15 @@ impl<'t, 's> Writer<'t, 's> {
         table: &'t Table<'t>,
         sink: Sink<'s>,
         mail: Mail,
-        pages: mpsc::Receiver<Bytes>,
+        parts: mpsc::Receiver<Part>,
+        cut: &'t CancellationToken,
     ) -> Self {
         Self {
             table,
             sink,
             mail,
-            pages,
+            parts,
+            cut,
         }
     }
 
@@ -197,19 +190,20 @@ impl<'t, 's> Writer<'t, 's> {
     }
 
     async fn write_all(&mut self) -> Result<CloseReason, End> {
-        let mut pings = interval(PING);
+        let mut pings = interval(self.table.visit.rooms.pace.open.ping);
         pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 biased;
                 _ = pings.tick() => self.send(Message::Ping(Bytes::new())).await?,
-                Some(page) = self.pages.recv() => self.pass(page).await?,
+                Some((part, load)) = self.parts.recv() => {
+                    self.pass(part).await?;
+                    drop(load);
+                }
                 outgoing = self.mail.next() => match outgoing {
-                    Some(Outgoing::Frame(frame, load)) => {
-                        let bytes = frame.len();
+                    Some(Outgoing::Frame(frame, waits)) => {
                         self.pass(frame).await?;
-                        self.mail.written(bytes);
-                        drop(load);
+                        drop(waits);
                     }
                     Some(Outgoing::JoinGap) => self.table.gap.notify_one(),
                     Some(Outgoing::Close(why)) => return Ok(why),
@@ -230,13 +224,12 @@ impl<'t, 's> Writer<'t, 's> {
                 Content::Text => watch.certain().await,
             }
         }
-        let limit = STALLED + Duration::from_secs((frame.len() / SLOWEST) as u64);
-        match timeout(limit, self.write(frame)).await {
-            Ok(written) => written?,
-            Err(_elapsed) => return Err(End::Closed(CloseReason::Busy)),
-        }
-        self.table.written.notify_one();
-        Ok(())
+        let (visit, bytes) = (self.table.visit, frame.len());
+        let slow = &visit.rooms.pools.slow;
+        let _reading = slow.reads(visit.peer.0, visit.payer(), bytes, self.cut);
+        let limit = visit.rooms.pace.for_reading(bytes);
+        let written = timeout(limit, self.write(frame)).await;
+        written.unwrap_or(Err(End::Closed(CloseReason::Busy)))
     }
 
     async fn write(&mut self, mut frame: Bytes) -> Result<(), End> {
@@ -285,6 +278,7 @@ fn reason(why: CloseReason) -> &'static str {
         CloseReason::Stopping => "the server stops",
         CloseReason::Restarting => "connect again",
         CloseReason::Busy => "too much at once",
+        CloseReason::TooMuchOpen => "too much is open",
         CloseReason::Invalid => "this was not expected",
         CloseReason::SignedOut => "signed out",
         CloseReason::Forbidden => "the page cannot be opened any more",

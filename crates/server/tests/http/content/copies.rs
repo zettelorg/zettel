@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, DuplicatedPage, PageId};
+use zettel_api::{ApiErrorCode, DuplicatedPage, LastGoodBody, PageId};
 use zettel_test_support::fixtures::Bodies;
 
 use super::support::{Stage, append, refused};
@@ -57,11 +57,39 @@ async fn a_page_that_cannot_be_read_is_not_copied_as_an_empty_one() -> Result<()
     let bodies = Bodies::new(&stage.db, &stage.world.a).await?;
     bodies.log(page, &["one", "two"]).await?;
     let at = page.0.to_string();
-    let break_it =
-        "UPDATE page_doc_update SET data = 'no update' WHERE page_id = $1::uuid AND seq = 2";
+    // The server may have made a snapshot of them by now.
+    let break_it = "WITH log AS (UPDATE page_doc_update SET data = 'no update' WHERE page_id = $1::uuid AND seq = 2)
+                    UPDATE page_doc SET snapshot = CASE WHEN snapshot_seq > 0 THEN 'no document' ELSE snapshot END
+                     WHERE page_id = $1::uuid";
     stage.db.run(break_it, &[&at]).await?;
     let refusal = copy(&stage, page, "none").await?;
     refused(&refusal, ApiErrorCode::PageDamaged, "recovered")?;
+    stage.close().await
+}
+
+/// The blocks are stored as well, so whoever reads the page notices nothing. Who has to recover it must be able
+/// to.
+#[tokio::test]
+async fn damage_that_a_copy_finds_can_be_recovered() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.extended;
+    let read = stage.blocks(page).await?;
+    let broken = "UPDATE page_doc SET snapshot = 'nonsense' WHERE page_id = $1::uuid";
+    stage.db.run(broken, &[&page.0.to_string()]).await?;
+    let refusal = copy(&stage, page, "none").await?;
+    refused(&refusal, ApiErrorCode::PageDamaged, "recovered")?;
+    let offered = stage.ask(
+        stage.member(),
+        Method::GET,
+        (page, "/recovery"),
+        Value::Null,
+    );
+    let good: LastGoodBody = offered.await?.json()?;
+    assert_eq!(good.blocks, read.blocks);
+    let from = json!({ "from": good.version });
+    let begun = stage.ask(stage.member(), Method::POST, (page, "/body/recover"), from);
+    begun.await?.json::<Value>()?;
+    copy(&stage, page, "none").await?.json::<DuplicatedPage>()?;
     stage.close().await
 }
 

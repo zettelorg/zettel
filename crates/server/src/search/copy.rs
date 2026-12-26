@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::runtime::Handle;
 use tokio::sync::AcquireError;
 use tokio::task::spawn_blocking;
-use zettel_api::{PageId, WorkspaceId};
+use tokio_util::task::task_tracker::TaskTrackerToken;
+use zettel_api::{AccessListId, PageId, WorkspaceId};
 use zettel_db::DbError;
 use zettel_db::search::{Mark, PageToIndex, PagesToIndex, SearchVersion};
 use zettel_index::{Broken, Index, Tag, Version, Writer};
@@ -14,7 +15,7 @@ use zettel_index::{Broken, Index, Tag, Version, Writer};
 use super::desk::BATCH;
 use super::shared::Shared;
 use super::writers::Place;
-use crate::{CpuPanic, Lane};
+use crate::CpuPanic;
 
 /// Why nothing came of it this time.
 #[derive(Debug, thiserror::Error)]
@@ -54,11 +55,14 @@ pub(super) enum Role {
     Nobody,
 }
 
-/// A writer in its place. Dropping one can take a while: do it where that is allowed.
+/// A writer in its place. Dropping one waits until it has ended, which can take seconds: it is only done on
+/// threads that may wait, and before anybody else writes where it did.
 #[derive(Debug)]
 struct Held {
     writer: Writer,
     place: Place,
+    /// Whoever stops the search waits for this one as well.
+    counted: TaskTrackerToken,
 }
 
 /// In what an index differs from the database.
@@ -66,8 +70,8 @@ struct Held {
 pub(super) struct Difference {
     /// Whatever was announced after this may be missing.
     pub(super) since: Mark,
-    /// Pages that the index has in another state, or that are gone.
-    pub(super) other: Vec<PageId>,
+    /// Pages that the index has in another state, each with the list that it is on now. `None`: it is gone.
+    pub(super) other: Vec<(PageId, Option<AccessListId>)>,
     /// Pages that it does not have.
     pub(super) new: Vec<PageId>,
 }
@@ -96,7 +100,7 @@ impl Copy {
     pub(super) async fn compare(&self, shared: &Shared) -> Result<Difference, Trouble> {
         let since = shared.db.mark();
         let index = Arc::clone(&self.index);
-        let known = shared.cpu.run(Lane::Index, move || {
+        let known = shared.index_work(move || {
             let versions = index.versions()?;
             let versions = versions.into_iter().map(|(page, Version(v))| (page, v));
             Ok::<HashMap<_, _>, Broken>(versions.collect())
@@ -107,19 +111,19 @@ impl Copy {
         loop {
             // In parts, so that no connection is taken for long.
             let part = shared.db.search_versions(self.workspace, after).await?;
-            let Some((last, _)) = part.last() else {
+            let Some((last, ..)) = part.last() else {
                 break;
             };
             after = Some(*last);
-            for (page, SearchVersion(version)) in part {
+            for (page, SearchVersion(version), list) in part {
                 match known.remove(&page) {
                     Some(known) if known == version => {}
-                    Some(_) => other.push(page),
+                    Some(_) => other.push((page, Some(list))),
                     None => new.push(page),
                 }
             }
         }
-        other.extend(known.into_keys());
+        other.extend(known.into_keys().map(|page| (page, None)));
         Ok(Difference { since, other, new })
     }
 
@@ -147,7 +151,7 @@ impl Copy {
             }
             self.backlog.extend(left);
         }
-        let written = shared.cpu.run(Lane::Index, move || {
+        let written = shared.index_work(move || {
             let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
             write(&mut held.writer, &pages, &gone)?;
             match store {
@@ -168,11 +172,12 @@ impl Copy {
             return Ok(Arc::clone(held));
         }
         let place = shared.writers.place().await?;
-        let index = Arc::clone(&self.index);
-        let held = shared.cpu.run(Lane::Index, move || {
+        let (index, counted) = (Arc::clone(&self.index), shared.tasks.token());
+        let held = shared.index_work(move || {
             Ok::<Held, Broken>(Held {
                 writer: index.writer()?,
                 place,
+                counted,
             })
         });
         let held = Arc::new(Mutex::new(held.await??));
@@ -192,19 +197,18 @@ impl Copy {
     }
 
     /// After a failure: gives up the writer, and returns what was read and may not be stored.
-    pub(super) fn give_back(&mut self) -> Vec<PageId> {
-        self.drop_writer();
+    pub(super) async fn give_back(&mut self) -> Vec<PageId> {
+        self.end_writer().await;
         let unstored = std::mem::take(&mut self.unstored).into_iter();
         unstored.flat_map(|(pages, _)| pages).collect()
     }
 
-    /// Not on a thread that serves requests: a writer waits for its own threads. If there is no other, the
-    /// server is ending.
-    fn drop_writer(&mut self) {
-        if let Some(held) = self.writer.take()
-            && let Ok(runtime) = Handle::try_current()
-        {
-            runtime.spawn_blocking(move || drop(held));
+    /// Drops the writer and waits until it has ended. Before that nobody may touch the folder: a writer that ends
+    /// writes its lists once more, over those of whatever index is there by then.
+    pub(super) async fn end_writer(&mut self) {
+        if let Some(held) = self.writer.take() {
+            // An error would only mean that it panicked.
+            let _ = spawn_blocking(move || drop(held)).await;
         }
     }
 
@@ -232,11 +236,16 @@ impl Copy {
         let Some(held) = held else {
             return Ok(());
         };
-        let Held { writer, place } = held.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
         // Not in a lane: it only waits for the threads of the index, and there are no more of these than places.
         let closed = spawn_blocking(move || {
+            let Held {
+                writer,
+                place,
+                counted,
+            } = held;
             let closed = writer.close();
-            drop(place);
+            drop((place, counted));
             closed
         });
         Ok(closed.await.map_err(CpuPanic::from)??)
@@ -244,8 +253,13 @@ impl Copy {
 }
 
 impl Drop for Copy {
+    /// When the server stops, or a keeper is given up. Otherwise [`Copy::end_writer`] comes first.
     fn drop(&mut self) {
-        self.drop_writer();
+        if let Some(held) = self.writer.take()
+            && let Ok(runtime) = Handle::try_current()
+        {
+            runtime.spawn_blocking(move || drop(held));
+        }
     }
 }
 

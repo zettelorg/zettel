@@ -3,7 +3,10 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode};
 use serde_json::Value;
-use zettel_api::{ApiErrorCode, IndexState, SearchIndexInfo};
+use zettel_api::{ApiErrorCode, IndexState, SearchCoverage, SearchIndexInfo, SearchResponse};
+use zettel_doc::blocks::SearchText;
+use zettel_test_support::fixtures::paragraph;
+use zettel_text::SEARCHED_TEXT;
 
 use super::{Library, query, titles};
 use crate::tenancy::{send, uri};
@@ -47,5 +50,61 @@ async fn an_admin_sees_the_index_and_has_it_made_anew_while_everybody_searches()
     )
     .await?;
     assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
+    library.close().await
+}
+
+/// A page with a little less text than is searched, with just as much, and with more. The last one says that some of it
+/// cannot be found, wherever the text was cut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_that_is_too_long_says_so() -> Result<()> {
+    let library = Library::new().await?;
+    let line = "nothing here ".repeat(80);
+    let line = line.trim();
+    let bodies = zettel_test_support::fixtures::Bodies::new(&library.db, &library.world.a);
+    bodies.await?;
+    for (title, length) in [
+        ("Shorter", SEARCHED_TEXT - 1),
+        ("Even", SEARCHED_TEXT),
+        ("Longer", SEARCHED_TEXT + 1),
+        ("Endless", 2 * SEARCHED_TEXT),
+    ] {
+        let mut blocks = vec![paragraph("beginning")];
+        let left = length - "beginning".len();
+        blocks.extend(std::iter::repeat_n(paragraph(line), left / line.len()));
+        blocks.push(paragraph(&"x".repeat(left % line.len())));
+        let text = SearchText::of(&blocks);
+        let page = library
+            .page(library.pages.team.top(), title, &["later"])
+            .await?;
+        let store = "UPDATE page_projection SET search_text = $2 WHERE page_id = $1::uuid";
+        library
+            .db
+            .run(store, &[&page.0.to_string(), text.to_stored()])
+            .await?;
+    }
+    // They are too much to be read in one go.
+    let is_whole = |answer: &SearchResponse| answer.index == IndexState::Ready;
+    let answer = library
+        .until(library.member(), &query("beginning"), is_whole)
+        .await?;
+    let mut found: Vec<_> = answer
+        .hits
+        .iter()
+        .map(|hit| (hit.page.title.as_str(), hit.coverage))
+        .collect();
+    found.sort_by_key(|(title, _)| *title);
+    let (whole, in_part) = (SearchCoverage::Whole, SearchCoverage::InPart);
+    let expected = [
+        ("Endless", in_part),
+        ("Even", whole),
+        ("Longer", in_part),
+        ("Shorter", whole),
+    ];
+    assert_eq!(found, expected);
+    let state = library
+        .act(&library.world.a.admin, Method::GET, STATE, Value::Null)
+        .await?;
+    let state = state.json::<SearchIndexInfo>()?;
+    assert_eq!((state.pages, state.pages_in_part), (7 + 4, 2));
     library.close().await
 }

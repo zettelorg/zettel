@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use futures_util::{StreamExt as _, stream};
 use zettel_api::WorkspaceId;
-use zettel_db::Db;
+use zettel_db::{Db, ReadableLists};
 
 use super::desk::{Desk, Open, Report};
 use super::listen::listen;
@@ -97,11 +97,15 @@ impl Search {
     }
 
     /// The index of a workspace, to search in. See [`Desk::open`].
-    pub(super) async fn open(&self, workspace: WorkspaceId) -> Result<(Arc<Desk>, Open), AppError> {
+    pub(super) async fn open(
+        &self,
+        workspace: WorkspaceId,
+        lists: &ReadableLists,
+    ) -> Result<(Arc<Desk>, Open), AppError> {
         while !self.shared.stop.is_cancelled() {
             let desk = self.desk(workspace);
             // It may be closed at this very moment. Then there is another one.
-            if let Ok(open) = desk.open(&self.shared.db).await {
+            if let Ok(open) = desk.open(&self.shared.db, lists).await {
                 return Ok((desk, open));
             }
         }

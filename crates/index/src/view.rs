@@ -258,6 +258,13 @@ impl ReadableView {
         self.effort.spent()
     }
 
+    /// How many files of the index are looked into. Words are looked for in each of them once for every list, so this
+    /// times the lists is what a slow search is slow by. Hidden pages change it, so never show it to anybody.
+    #[must_use]
+    pub fn files(&self) -> usize {
+        self.segments.len()
+    }
+
     #[cfg(test)]
     pub(crate) fn answers_remembered(&self) -> usize {
         self.memory().size

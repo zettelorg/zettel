@@ -181,6 +181,7 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 
 # --- secrets ---
 sha2 = "0.11.3"
+socket2 = "0.6.7"
 hex = "0.4.3"
 getrandom = "0.4.4"
 # argon2id with the crate's default parameters.

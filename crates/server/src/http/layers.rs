@@ -19,7 +19,7 @@ use crate::openapi::{operation, takes_a_file};
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
 /// a download. An upload is not limited here: whoever reads the file looks after how fast it comes.
-pub(super) const TIME_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const TIME_LIMIT: Duration = Duration::from_secs(30);
 // So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 

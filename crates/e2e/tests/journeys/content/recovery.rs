@@ -2,7 +2,7 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, LastGoodBody, MarkdownBody, RecoverBody, WriteMarkdown, WrittenBody,
+    ApiErrorCode, Block, LastGoodBody, MarkdownBody, RecoverBody, WriteMarkdown, WrittenBody,
     WrittenMarkdown,
 };
 use zettel_e2e::{Stage, refused, until};
@@ -86,5 +86,41 @@ async fn a_damaged_page_is_recovered_and_goes_on() -> Result<()> {
     let kept = stage.db.texts(kept, &[&id]).await?;
     let kept = kept.into_iter().flatten().next().context("not kept")?;
     assert_eq!(kept, "something else");
+    stage.end().await
+}
+
+/// Whoever decides that a page begins again without text may not know what could still be read of it. The last words are
+/// only in its log here, and nothing was ever made of them.
+#[tokio::test]
+async fn a_page_that_begins_again_empty_keeps_the_last_words_as_a_version() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let (a, page) = (stage.world.a.clone(), stage.pages.child);
+    let mut mia = PageClient::open(at(&stage, page), &a.member, Browser::new(1)?).await?;
+    mia.write("The last words").await?;
+    mia.saved().await?;
+    stage.server.kill().await?;
+    let id = page.0.to_string();
+    let broken = "UPDATE page_doc SET snapshot = 'something else' WHERE page_id = $1::uuid";
+    ensure!(stage.db.run(broken, &[&id]).await? == 1);
+    stage.server = stage.server.settings().clone().start().await?;
+
+    let member = stage.member(&a.member)?;
+    let left = member.call("get_page_recovery", &[&page]);
+    let left: LastGoodBody = left.get().await?;
+    let had = serde_json::to_string(&left.blocks)?;
+    ensure!(had.contains("The last words"), "{had}");
+    let recover = member.call("recover_page", &[&page]);
+    let recover = recover.body(&RecoverBody { from: None });
+    recover.get::<WrittenBody>().await?;
+    let read = member.call("read_page", &[&page]).get::<MarkdownBody>();
+    assert_eq!(read.await?.markdown, "");
+    let versions = "SELECT blocks::text FROM page_revision WHERE page_id = $1::uuid";
+    let versions = stage.db.texts(versions, &[&id]).await?;
+    let is_kept = |version: &Option<String>| -> Result<bool> {
+        let version = version.as_deref().context("no blocks")?;
+        Ok(serde_json::from_str::<Vec<Block>>(version)? == left.blocks)
+    };
+    let kept: Vec<bool> = versions.iter().map(is_kept).collect::<Result<_>>()?;
+    ensure!(kept.contains(&true), "{versions:?}");
     stage.end().await
 }

@@ -11,8 +11,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use zettel_api::{PageId, Timestamp, WorkspaceId};
-use zettel_db::Db;
 use zettel_db::search::Moved;
+use zettel_db::{Db, ReadableLists};
 use zettel_index::Index;
 
 /// How long pages wait for others that change at about the same time.
@@ -86,7 +86,7 @@ struct Changes {
 #[derive(Debug, Clone)]
 pub(super) struct Open {
     pub(super) index: Arc<Index>,
-    /// These are on another list by now, or gone.
+    /// These are where whoever searches cannot read them any more.
     pub(super) moved: HashSet<PageId>,
     pub(super) standing: Standing,
 }
@@ -159,12 +159,12 @@ impl Desk {
         }
     }
 
-    /// Waits for an index that somebody can search in. Read the lists of whoever searches before: then no page
-    /// counts for them that they could never read.
-    pub(super) async fn open(&self, db: &Db) -> Result<Open, Closed> {
+    /// Waits for an index that somebody can search in who can read `lists`. Read these before: then no page counts
+    /// for them that they could never read.
+    pub(super) async fn open(&self, db: &Db, lists: &ReadableLists) -> Result<Open, Closed> {
         self.wait_for(|state| {
             let index = Arc::clone(state.index.as_ref()?);
-            match db.moved(self.workspace) {
+            match db.moved(self.workspace, lists) {
                 Moved::Pages(moved) => Some(Open {
                     index,
                     moved,

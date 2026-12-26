@@ -17,7 +17,7 @@ async fn offered(server: &Server, page: PageId) -> Result<Option<(Vec<String>, B
     Ok(good.map(|good| {
         let text = SearchText::of(&good.blocks);
         let lines = text.to_stored().lines().map(str::to_owned).collect();
-        (lines, good.version)
+        (lines, good.version.on(page))
     }))
 }
 

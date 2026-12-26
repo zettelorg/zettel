@@ -469,6 +469,11 @@
       "after": "reconnect"
     },
     {
+      "name": "too_much_open",
+      "code": 4429,
+      "after": "reconnect"
+    },
+    {
       "name": "invalid",
       "code": 4400,
       "after": "stop"

@@ -18,7 +18,7 @@ use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu, Search};
+use zettel_server::{AppState, Collab, Config, Cpu, Memory, Search};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -76,7 +76,11 @@ impl App {
         let started = spawn_blocking(move || runtime.block_on(zettel_db::body::start(&url)));
         let Started { db, lock, writer } = started.await??;
         let cpu = Cpu::default();
-        let collab = Collab::new(WriterDb::new(db.clone(), writer), cpu.clone());
+        let collab = Collab::new(
+            WriterDb::new(db.clone(), writer),
+            cpu.clone(),
+            Memory::from_mib(1024),
+        );
         let search = Search::in_memory(db.clone(), cpu);
         let state = AppState::new(db, Config::for_tests());
         let state = state.with_collab(collab).with_search(search);

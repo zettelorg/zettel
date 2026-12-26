@@ -17,6 +17,8 @@
 //! - `ZETTEL_OIDC_ISSUER`, `ZETTEL_OIDC_CLIENT_ID` and `ZETTEL_OIDC_CLIENT_SECRET` (or `…_FILE`) —
 //!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
 //!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
+//! - `ZETTEL_MEMORY` — how much memory the server may use, e.g. `2GiB` (default: the limit of its container, or
+//!   what the machine has). Open pages take their part of it.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
 //! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
 //! - `ZETTEL_CACHE_DIR` — where the search indexes are (default: `zettel` in the system's folder for temporary
@@ -56,6 +58,9 @@ const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <e
 /// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
 /// that is less than the 10 seconds that Docker waits.
 const CLOSE_LIMIT: Duration = Duration::from_millis(1500);
+
+/// How long the search index has to finish what it is doing.
+const SEARCH_LIMIT: Duration = Duration::from_millis(700);
 
 /// How long work that nobody waits for may go on after that. It is work on search indexes, which joins files or
 /// writes what the next server finds missing.
@@ -195,9 +200,11 @@ async fn run_server() -> anyhow::Result<()> {
         config,
         started: Started { db, lock, writer },
     } = started;
+    let mib = config.memory.bytes() >> 20;
+    tracing::info!(mib, "memory that this server may use");
     let store = WriterDb::new(db.clone(), writer.clone());
     let cpu = Cpu::default();
-    let collab = Collab::new(store, cpu.clone());
+    let collab = Collab::new(store, cpu.clone(), config.memory);
     open_files::allow_many();
     let search = Search::new(db.clone(), cpu, config.cache_dir.clone());
     search.begin();
@@ -229,7 +236,13 @@ async fn run_server() -> anyhow::Result<()> {
         has_saved.cancel();
         // It goes last: the next server begins when it is free.
         let lock = keeping.join_next().await;
-        search.stop().await;
+        // What it still does with its files can be left at any point, and may take several seconds.
+        if tokio::time::timeout(SEARCH_LIMIT, search.stop())
+            .await
+            .is_err()
+        {
+            tracing::debug!("the search index is left as it was stored last");
+        }
         while jobs.join_next().await.is_some() {}
         state.store_token_reads().await;
         db.close().await;
@@ -259,9 +272,7 @@ async fn start() -> anyhow::Result<Ready> {
     settle_sso(&started.db, &config).await?;
     print_setup_link(&started.db, &config.public_url).await?;
 
-    let listener = TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("binding {addr}"))?;
+    let listener = serve::listen(addr).with_context(|| format!("binding {addr}"))?;
     // The address with its port, which is chosen now if the setting says 0.
     tracing::info!(addr = %listener.local_addr()?, "listening");
     Ok(Ready {

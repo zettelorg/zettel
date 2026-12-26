@@ -32,8 +32,8 @@ export type OfferReason =
 /** Whether the socket that is open takes this page view's changes. */
 export type Writing = { is: "open" } | { is: "refused"; reason: EditRefusal };
 
-/** What an offline page view waits for. */
-export type Waiting = "retry" | "sign_in" | "answer";
+/** What an offline page view waits for. `room`: that something else of this account is closed. */
+export type Waiting = "retry" | "room" | "sign_in" | "answer";
 
 export type Phase =
   /** A socket is being opened. */
@@ -123,6 +123,9 @@ const RESTARTING = 1012;
 /** After a used-up budget the server wants to be left alone for this long. */
 export const BUDGET_WAIT = 30_000;
 
+/** The code for an account that has too much open already. */
+const NO_ROOM = 4429;
+
 const again = (atOnce = false): AfterClose => ({ then: "again", atOnce, atLeast: 0 });
 const stop = (why: StopReason, hide = false): AfterClose => ({ then: "stop", why, hide });
 
@@ -140,6 +143,8 @@ export const CLOSES: Readonly<Partial<Record<number, AfterClose>>> = {
   4412: { then: "fresh", offer: "started_over" },
   4413: stop("too_large"),
   4426: stop("other_schema"),
+  // The account has so much open that the server has no room for more.
+  [NO_ROOM]: { then: "again", atOnce: false, atLeast: BUDGET_WAIT },
 };
 
 export const initial: State = {
@@ -258,9 +263,16 @@ function closed(
   const after = CLOSES[code];
   if (after === undefined) return unexplained(known);
   // A used-up budget is said before the socket is closed for it.
-  const atLeast = code === 1013 && refusal(state) === "paused" ? BUDGET_WAIT : 0;
-  return follow(known, after.then === "again" ? { ...after, atLeast } : after, having);
+  const isPaused = code === 1013 && refusal(state) === "paused";
+  const next = isPaused ? { ...again(), atLeast: BUDGET_WAIT } : after;
+  const step = follow(known, next, having);
+  return code === NO_ROOM ? withPhase(step, { is: "offline", waiting: "room" }) : step;
 }
+
+const withPhase = ({ state, effects }: Step, phase: Phase): Step => ({
+  state: { ...state, phase },
+  effects,
+});
 
 const ANSWERS = {
   there: null,
@@ -341,7 +353,7 @@ export function step(state: State, event: Event, having: Having): Step {
       return startFresh({ ...state, failures: 0 }, "started_over", having, true);
     case "retry":
     case "wake":
-      return connect(state, waitsFor(state, "retry"));
+      return connect(state, waitsFor(state, "retry") || waitsFor(state, "room"));
     case "signed_in":
       return connect(state, waitsFor(state, "sign_in"));
     case "answered":

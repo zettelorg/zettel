@@ -3,8 +3,9 @@
 //! Everything goes through the page's room, which makes the change in its own document like something that
 //! somebody typed: so it is saved in order with what others write, they see it when it is stored, and what
 //! they type meanwhile stays. A change is planned for one version of the page, and the room refuses it if
-//! the page has another one by then, also one that is not saved yet. So nothing is ever replaced that whoever
-//! replaces it has not read.
+//! the page has another one by then, also one that is not saved yet. A version is one of a single page: see
+//! [`PageVersion`]. So whoever names the version that they have read replaces nothing else. Whoever names none
+//! replaces what is there, and that is kept.
 //!
 //! The steps of a change, each of which can refuse it, and none that a later one could regret:
 //!
@@ -12,19 +13,21 @@
 //! 2. the page is read, and the change made of it;
 //! 3. they still may, and whoever has to approve what a program does agrees to this very change;
 //! 4. the version before it is kept, unless something is only added;
-//! 5. the room takes the change, if the page is still what was read, and stores it.
+//! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
+//!    for which program, is stored in the same transaction. So it does not matter whether anybody still waits.
 
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
-use zettel_api::{Block, BodyPoint, PageId};
-use zettel_collab::{EditRefused, Plan, Planned};
+use zettel_api::{Block, BodyPoint, PageId, PageVersion};
+use zettel_collab::{EditRefused, Plan, Planned, Receipt};
 use zettel_db::body::{NewRevision, PageContent, RevisionCause, TextChange};
 use zettel_db::{PageAccess, Scope};
-use zettel_doc::blocks::{Extent, held};
+use zettel_doc::blocks::{Extent, held, weigh};
 
+use super::memory::{Claim, Size, Work, check_page, claim, most_of_page, turn_of, whose};
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
-use super::stored::{self, Content, Turn};
+use super::stored::{self, Content};
 use crate::app_error::AppError;
 use crate::collab::{BodyStore, OpenPage};
 use crate::{AppState, Lane};
@@ -53,10 +56,15 @@ pub(super) trait Change: Sync {
     /// What there is to say about it afterwards.
     type Note: Send;
 
-    /// Makes it of what is on the page. It is asked again if that has changed, and any version will do.
+    /// The memory that this and what is made of it take, beside the page as it is.
+    fn takes(&self) -> usize;
+
+    /// Makes it of what is on the page. It is asked again if that has changed, and any version will do. `claim`
+    /// goes along with work on the processor.
     fn make(
         &self,
         current: &Arc<Content>,
+        claim: &Claim,
     ) -> impl Future<Output = Result<(Wanted, Self::Note), AppError>> + Send;
 }
 
@@ -67,6 +75,7 @@ pub(super) struct Writing<'a> {
     page: PageAccess,
     room: OpenPage,
     store: &'a Arc<dyn BodyStore>,
+    receipt: Arc<Receipt>,
 }
 
 impl<'a> Writing<'a> {
@@ -77,12 +86,20 @@ impl<'a> Writing<'a> {
     ) -> Result<Self, AppError> {
         let page = state.db().text_to_change(scope, page).await?;
         let store = state.collab().store().ok_or_else(cannot_write)?;
+        let mut receipt = scope.receipt();
+        if let Some(name) = receipt.name {
+            receipt.turn = Some(Box::new(turn_of(state, name).await?));
+        }
         let room = state.collab().open(page.body(), scope.user_id()).await;
+        let room = room.map_err(|why| refused(why, Reached::Nothing))?;
+        // Not before the page is open: that waits for a save which an earlier room, or server, has begun.
+        state.db().is_new_edit(scope).await?;
         Ok(Self {
             state,
             page,
-            room: room.map_err(|why| refused(why, Reached::Nothing))?,
+            room,
             store,
+            receipt: Arc::new(receipt),
         })
     }
 
@@ -90,9 +107,22 @@ impl<'a> Writing<'a> {
         self.page.scope()
     }
 
+    pub(super) fn id(&self) -> PageId {
+        self.page.page_id()
+    }
+
+    /// How a point of this page is called outside.
+    pub(super) fn version(&self, at: BodyPoint) -> PageVersion {
+        PageVersion::of(self.id(), at)
+    }
+
     /// Adds blocks at the end. The answer is the version with them, which may have more in it that nobody has
     /// told the author.
     pub(super) async fn append(&self, blocks: Vec<Block>) -> Result<BodyPoint, AppError> {
+        // What is there already, the room adds to it.
+        check_page(most_of_page(self.state), &blocks, 0)?;
+        let takes = Work::Blocks.takes(Size::of_blocks(&blocks));
+        let _claim = claim(self.state, whose(self.scope()), takes).await?;
         self.agree(TextChange::Append).await?;
         self.spend(held(&blocks))?;
         let edited = self.edit(|tell| Plan::append(blocks, tell));
@@ -107,13 +137,14 @@ impl<'a> Writing<'a> {
         change: &C,
     ) -> Result<(BodyPoint, C::Note), AppError> {
         for _ in 0..TRIES {
-            let (current, turn) = stored::read(self.state, &self.page).await?;
+            let read = stored::read_to_change(self.state, &self.page, change.takes());
+            let (current, claim) = read.await?;
             let current = Arc::new(current);
             if expected != Expected::Any && expected != Expected::Version(current.at) {
                 return Err(BODY_CHANGED.into());
             }
-            let (wanted, note) = change.make(&current).await?;
-            match (self.put(current, wanted, turn).await?, expected) {
+            let (wanted, note) = change.make(&current, &claim).await?;
+            match (self.put(current, wanted, claim).await?, expected) {
                 (Some(at), _) => return Ok((at, note)),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
                 (None, Expected::Any) => {}
@@ -128,15 +159,18 @@ impl<'a> Writing<'a> {
         &self,
         current: Arc<Content>,
         wanted: Wanted,
-        turn: Turn,
+        claim: Claim,
     ) -> Result<Option<BodyPoint>, AppError> {
         let have = Arc::clone(&current);
+        let held_there = claim.clone();
+        let most = most_of_page(self.state);
         let measured = self.state.cpu().run(Lane::Interactive, move || {
+            let _claim = held_there;
+            check_page(most, &wanted.blocks, weigh(&have.blocks))?;
             let extent = Extent::between(&have.blocks, &wanted.blocks);
-            (extent, wanted)
+            Ok::<_, AppError>((extent, wanted))
         });
-        let (extent, Wanted { blocks, new_bytes }) = measured.await?;
-        drop(turn);
+        let (extent, Wanted { blocks, new_bytes }) = measured.await??;
         self.agree(TextChange::Rewrite(extent)).await?;
         let at = current.at;
         let is_changed = current.blocks != blocks;
@@ -145,7 +179,9 @@ impl<'a> Writing<'a> {
         if is_changed {
             self.keep(current).await?;
         }
-        self.edit(|tell| Plan::replace(at, blocks, tell)).await
+        let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
+        drop(claim);
+        edited
     }
 
     /// Everything that is stored counts, the version that is kept as well.
@@ -181,6 +217,7 @@ impl<'a> Writing<'a> {
             // Whoever asked may have stopped waiting.
             let _ = tell.send(planned);
         }));
+        let plan = plan.with(Arc::clone(&self.receipt));
         let refusal = match self.room.edit(plan).await {
             Ok(at) => return Ok(Some(at)),
             Err(refusal) => refusal,

@@ -5,15 +5,16 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MarkdownBody, MarkdownVersion, PageId, TextExchange, WorkspaceId,
-    WriteMarkdown, WrittenMarkdown,
+    AccessLevel, ApiErrorCode, MarkdownBody, MarkdownVersion, PageId, PageVersion, TextExchange,
+    WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
 use zettel_doc::markdown::{
     Losses, NamesFingerprint, ParseError, Parsed, RenderError, Rendered, Rewrite, RewriteError,
-    Rewritten, parse, render, rewrite,
+    Rewritten, parse, render, rewrite, weigh_markdown,
 };
 
+use super::memory::{Claim, check_new, claim, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, TOO_LARGE};
 use super::stored::{self, Content};
@@ -56,13 +57,13 @@ pub(crate) async fn read_page(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<MarkdownBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
-    let (Content { at, blocks }, turn) = stored::read(&state, &page.await?).await?;
+    let (Content { at, blocks }, claim) = stored::read(&state, &page.await?).await?;
     let mut book = NameBook::new(state.db(), &scope);
     book.learn(&blocks).await?;
     let names = book.names().clone();
     let rendered = state.cpu().run(Lane::Interactive, move || {
         let rendered = render(&blocks, &names);
-        drop((blocks, turn));
+        drop((blocks, claim));
         rendered
     });
     let Rendered {
@@ -71,7 +72,7 @@ pub(crate) async fn read_page(
         names,
     } = rendered.await?.map_err(no_markdown)?;
     Ok(Json(MarkdownBody {
-        version: MarkdownVersion::new(at, names.to_bytes()),
+        version: MarkdownVersion::new(PageVersion::of(page_id, at), names.to_bytes()),
         markdown,
         loses: lost.into_iter().collect(),
     }))
@@ -130,21 +131,29 @@ async fn append(
     page: &Writing<'_>,
     markdown: String,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
+    let takes = weigh_markdown(&markdown);
+    check_new(state, takes)?;
+    let claim: Claim = claim(state, whose(page.scope()), takes).await?;
     let markdown: Arc<str> = markdown.into();
     let mut book = NameBook::new(state.db(), page.scope());
     let Parsed { blocks, lost } = loop {
         let (text, names) = (Arc::clone(&markdown), book.names().clone());
-        let parsed = state
-            .cpu()
-            .run(Lane::Interactive, move || parse(&text, &names));
+        let claim = claim.clone();
+        let parsed = state.cpu().run(Lane::Interactive, move || {
+            let _claim = claim;
+            parse(&text, &names)
+        });
         let parsed = parsed.await?.map_err(|error| unreadable(&error))?;
         // Until all that it names is known.
         if !book.learn(&parsed.blocks).await? {
             break parsed;
         }
     };
+    // It is asked for again, by what the text has become.
+    drop(claim);
+    let version = page.version(page.append(blocks).await?);
     Ok(Json(WrittenMarkdown {
-        version: MarkdownVersion::unread(page.append(blocks).await?),
+        version: MarkdownVersion::unread(version),
         lost: lost.into_iter().collect(),
     }))
 }
@@ -195,7 +204,9 @@ async fn rewrite_page(
     text: Text,
     read: Option<MarkdownVersion>,
 ) -> Result<Json<WrittenMarkdown>, AppError> {
-    let expected = read.map_or(Expected::Any, |read| Expected::Version(read.body()));
+    let expected = read.map_or(Expected::Any, |read| {
+        Expected::Version(read.body().on(page.id()))
+    });
     let change = Rewriting {
         state,
         scope: page.scope(),
@@ -203,10 +214,11 @@ async fn rewrite_page(
         read,
     };
     let (at, Note { names, lost }) = page.replace(expected, &change).await?;
+    let version = page.version(at);
     Ok(Json(WrittenMarkdown {
         version: match names {
-            Some(names) => MarkdownVersion::new(at, names.to_bytes()),
-            None => MarkdownVersion::unread(at),
+            Some(names) => MarkdownVersion::new(version, names.to_bytes()),
+            None => MarkdownVersion::unread(version),
         },
         lost: lost.into_iter().collect(),
     }))
@@ -215,7 +227,18 @@ async fn rewrite_page(
 impl Change for Rewriting<'_> {
     type Note = Note;
 
-    async fn make(&self, current: &Arc<Content>) -> Result<(Wanted, Note), AppError> {
+    fn takes(&self) -> usize {
+        match &*self.text {
+            Text::Whole(markdown) => weigh_markdown(markdown),
+            Text::Pieces(pieces) => pieces.iter().map(|it| weigh_markdown(&it.new)).sum(),
+        }
+    }
+
+    async fn make(
+        &self,
+        current: &Arc<Content>,
+        claim: &Claim,
+    ) -> Result<(Wanted, Note), AppError> {
         let mut book = NameBook::new(self.state.db(), self.scope);
         book.learn(&current.blocks).await?;
         let today = book.names().fingerprint(&current.blocks);
@@ -225,7 +248,7 @@ impl Change for Rewriting<'_> {
             // Pieces are looked for in the text with the names of today.
             Text::Whole(_) | Text::Pieces(_) => {}
         }
-        let Rewritten { blocks, lost } = self.rewritten(current, &mut book).await?;
+        let Rewritten { blocks, lost } = self.rewritten(current, &mut book, claim).await?;
         let names = book.names().fingerprint(&blocks);
         let note = Note {
             names: knows_names.then_some(names),
@@ -241,11 +264,14 @@ impl Rewriting<'_> {
         &self,
         current: &Arc<Content>,
         book: &mut NameBook<'_>,
+        claim: &Claim,
     ) -> Result<Rewritten, AppError> {
         loop {
             let (have, text) = (Arc::clone(current), Arc::clone(&self.text));
             let names = book.names().clone();
+            let claim = claim.clone();
             let rewritten = self.state.cpu().run(Lane::Interactive, move || {
+                let _claim = claim;
                 rewrite(&have.blocks, &names, text.as_rewrite())
             });
             let rewritten = rewritten.await?.map_err(not_rewritten)?;

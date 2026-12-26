@@ -41,10 +41,10 @@ async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() 
     assert_eq!(lines, ["First line", "second"]);
 
     let versions = db.search_versions(workspace, None).await?;
-    assert!(versions.contains(&(p.child, version)));
+    assert!(versions.contains(&(p.child, version, p.team.list)));
     let live = library.all().into_iter();
     let live = live.filter(|page| ![p.trashed, p.trashed_child].contains(page));
-    let ids: Vec<PageId> = versions.iter().map(|(page, _)| *page).collect();
+    let ids: Vec<PageId> = versions.iter().map(|(page, ..)| *page).collect();
     assert_eq!(ids, sorted(live), "in the order of their ids");
     let last = ids.last().copied();
     assert_eq!(db.search_versions(workspace, last).await?, []);

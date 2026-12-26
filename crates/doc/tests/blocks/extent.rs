@@ -1,8 +1,8 @@
 //! How much a change is about.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, Inline};
-use zettel_doc::blocks::{Extent, SearchText};
+use zettel_api::{Block, BlockContent, Inline, LinkHref, Mark, ThreadId};
+use zettel_doc::blocks::Extent;
 
 use crate::generate::any_blocks;
 use crate::support::{block, page_id, paragraph};
@@ -75,17 +75,79 @@ fn an_indent_and_a_link_are_changes_without_letters() {
     assert_eq!(Extent::between(&have, &deeper), changed);
 }
 
+/// The words stay in all of these, and somebody has to be told all the same.
+#[test]
+fn a_comment_that_goes_and_a_link_that_leads_elsewhere_are_said() {
+    let marked = |marks: Vec<Mark>| {
+        let text = "Pay here".to_owned();
+        vec![block(
+            "a",
+            0,
+            BlockContent::Paragraph {
+                text: vec![Inline::Text { text, marks }],
+            },
+        )]
+    };
+    let link = |href: &str| Mark::Link {
+        href: LinkHref::try_from(href.to_owned()).unwrap(),
+    };
+    let comment = Mark::Comment {
+        thread_id: ThreadId::try_from("t1".to_owned()).unwrap(),
+    };
+    let changed = Extent {
+        blocks: 1,
+        changed: 1,
+        ..Extent::default()
+    };
+
+    let have = marked(vec![link("https://bank.example"), comment.clone()]);
+    let evil = marked(vec![link("https://bank.evil"), comment]);
+    let elsewhere = Extent {
+        led_elsewhere: 1,
+        ..changed
+    };
+    assert_eq!(Extent::between(&have, &evil), elsewhere);
+    let bold = marked(vec![Mark::Bold, link("https://bank.example")]);
+    let uncommented = Extent {
+        comments_gone: 1,
+        ..changed
+    };
+    assert_eq!(Extent::between(&have, &bold), uncommented);
+    // A link that only comes or goes leads nobody astray.
+    let plain = marked(vec![]);
+    assert_eq!(Extent::between(&have, &plain), uncommented);
+    assert_eq!(Extent::between(&plain, &evil).led_elsewhere, 0);
+    let page = |id| vec![block("a", 0, BlockContent::PageLink { page_id: id })];
+    let other = zettel_api::PageId(uuid::Uuid::now_v7());
+    assert_eq!(Extent::between(&page(page_id()), &page(other)), elsewhere);
+}
+
+/// A search leaves out lines that are this long. Whoever takes one away has to say so.
+#[test]
+fn all_letters_count_however_long_the_text() {
+    let code = |text: String| BlockContent::Code {
+        language: None,
+        text,
+    };
+    let long = "x".repeat(3 << 20);
+    let have = vec![
+        block("a", 0, code(long.clone())),
+        block("b", 0, paragraph("two")),
+    ];
+    let extent = Extent::between(&have, &have[1..]);
+    assert_eq!((extent.gone, extent.letters_gone), (1, long.len()));
+    let image = BlockContent::Image {
+        file_id: None,
+        alt: "A cat".to_owned(),
+        width: None,
+    };
+    let have = vec![block("a", 0, image)];
+    assert_eq!(Extent::between(&have, &[]).letters_gone, 5);
+}
+
 fn letters(blocks: &[Block]) -> usize {
-    let texts = blocks
-        .iter()
-        .map(|block| SearchText::of(std::slice::from_ref(block)));
-    texts
-        .map(|text| {
-            text.lines()
-                .map(|line| line.text.chars().count())
-                .sum::<usize>()
-        })
-        .sum()
+    let all = Extent::between(blocks, &[]);
+    all.letters_gone
 }
 
 proptest! {

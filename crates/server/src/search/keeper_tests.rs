@@ -220,7 +220,7 @@ async fn what_fails_is_done_again() -> Result<()> {
         matches!(failed, Failed::Live(Trouble::Database(_))),
         "{failed:?}"
     );
-    keeper.recover(failed, 0);
+    keeper.recover(failed, 0).await;
     let back = "ALTER TABLE away RENAME TO page_projection";
     stage.test_db.run(back, &[]).await?;
     assert_eq!(keeper.lacks().await, 1);
@@ -234,13 +234,15 @@ async fn what_fails_is_done_again() -> Result<()> {
         )))
     };
     let index = Arc::clone(keeper.index());
-    keeper.recover(full(), 0);
+    keeper.recover(full(), 0).await;
     keeper.finish().await;
     assert!(Arc::ptr_eq(&index, keeper.index()));
-    keeper.recover(full(), HOPELESS);
+    keeper.recover(full(), HOPELESS).await;
     keeper.finish().await;
     assert!(!Arc::ptr_eq(&index, keeper.index()));
     assert_eq!(keeper.lacks().await, 0);
+    // Whoever stops waits for everybody who can still write.
+    drop(keeper);
     stage.close().await
 }
 
@@ -288,6 +290,7 @@ async fn a_new_index_has_what_changed_while_it_was_made() -> Result<()> {
     keeper.hears_of(stage.pages.diary).await;
     keeper.finish().await;
     assert_eq!(keeper.lacks().await, 0);
+    drop(keeper);
     stage.close().await
 }
 
@@ -327,14 +330,14 @@ async fn a_damaged_index_is_made_anew() -> Result<()> {
 
     // While it is open: whoever searches says so, and it is as if nothing had happened.
     let member = stage.scope(&stage.world.a.member).await?;
-    let (desk, open) = stage.search().open(stage.workspace()).await?;
+    let (desk, open) = stage.open().await?;
     desk.is_damaged(&open.index);
     assert_eq!(stage.titles(&member, "lighthouse").await?, ["Harbour"]);
-    let (_, now) = stage.search().open(stage.workspace()).await?;
+    let (_, now) = stage.open().await?;
     assert!(!Arc::ptr_eq(&open.index, &now.index));
     // Somebody who was slower finds the same about the old one. Nobody throws the new one away.
     desk.is_damaged(&open.index);
-    let (_, still) = stage.search().open(stage.workspace()).await?;
+    let (_, still) = stage.open().await?;
     assert!(Arc::ptr_eq(&still.index, &now.index));
     stage.close().await
 }
@@ -388,7 +391,7 @@ async fn a_large_workspace_keeps_no_other_waiting() -> Result<()> {
     stage.many(6_000, "Filling", "of no interest").await?;
     let large = stage.search().desk(stage.workspace());
     // It has begun, and has eleven parts before it.
-    let (_, open) = stage.search().open(stage.workspace()).await?;
+    let (_, open) = stage.open().await?;
     assert!(matches!(open.standing, Standing::Behind(_)));
     let small = stage.search().desk(stage.world.b.id);
     small.whole().await.ok().context("closed")?;

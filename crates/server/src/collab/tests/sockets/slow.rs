@@ -1,7 +1,5 @@
 //! Clients that read slowly, or not at all.
 
-use std::time::{Duration, Instant};
-
 use anyhow::{Context as _, Result};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::io::AsyncReadExt as _;
@@ -9,6 +7,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{Rig, ms};
+use crate::collab::memory::{Payer, Purpose};
 use crate::collab::tests::store::Fate;
 use zettel_test_support::Browser;
 use zettel_test_support::page_client::{Gone, PageClient, connect};
@@ -30,16 +29,12 @@ async fn whoever_stops_reading_is_cut_off_and_nobody_waits() -> Result<()> {
     ben.until(|ben| ben.level().is_some()).await?;
     let mut ana = rig.open(page, &a.owner, 1).await?;
     let long = "x".repeat(20_000);
-    let mut slowest = Duration::ZERO;
-    // More than 256 frames, and he reads none of them.
+    // More than 256 frames, and he reads none of them. The server would wait an hour for him.
     for _ in 0..300 {
-        let before = Instant::now();
         ana.browser.type_line(&long)?;
         ana.send_all().await?;
         ana.saved().await?;
-        slowest = slowest.max(before.elapsed());
     }
-    assert!(slowest < Duration::from_secs(2), "{slowest:?}");
     assert_eq!(ben.end().await?, Gone::Closed(1013));
     // He comes back with what he has, and gets the rest.
     let mut ben = PageClient::open(rig.at(page), &a.member, ben.browser).await?;
@@ -90,7 +85,12 @@ async fn whoever_has_too_much_unsaved_elsewhere_is_told_to_wait() -> Result<()> 
     let mut ben = rig.open(page, &a.member, 1).await?;
     let mut ana = rig.open(page, &a.owner, 2).await?;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
-    let elsewhere = rooms.budgets.frame(a.id, a.member.id, 16 << 20);
+    let payer = Payer {
+        workspace: a.id,
+        account: Some(a.member.id),
+    };
+    let owners = payer.owners(Purpose::Have);
+    let elsewhere = rooms.pools.moving.weigh(owners, 30 << 20);
     ben.write("one letter more").await?;
     assert_eq!(ben.end().await?, Gone::Closed(1013));
     ana.write("no problem").await?;

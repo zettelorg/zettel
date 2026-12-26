@@ -129,7 +129,8 @@ export function OtherNames({ page }: OtherNamesProps) {
             error={refusal}
             className="min-w-0 flex-1"
           />
-          <Button type="submit" variant="soft" loading={change.isPending}>
+          {/* Not held while a name is on its way: Enter would then do nothing with the next one. */}
+          <Button type="submit" variant="soft">
             Add name
           </Button>
         </form>

@@ -1,6 +1,7 @@
 //! Whether Ana finds what she looks for.
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
@@ -33,11 +34,12 @@ async fn gate(corpus: &Corpus, sets: Vec<(&str, Vec<Query>, [f64; 3])>) -> Resul
     while library.ana.search("plan").await?.0.index != zettel_api::IndexState::Ready {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    println!(
+    writeln!(
+        std::io::stdout(),
         "{} pages are read after {:.1?}",
         corpus.size(),
         began.elapsed()
-    );
+    )?;
     for (name, queries, wanted) in sets {
         // As many as one person may ask at the same time. Measuring by hand, one after the other.
         let at_once = if corpus.size() > PAGES * 2 { 1 } else { 4 };
@@ -66,7 +68,11 @@ async fn gate(corpus: &Corpus, sets: Vec<(&str, Vec<Query>, [f64; 3])>) -> Resul
         });
         ensure!(outcome.leaks.is_empty(), "{:?}", outcome.leaks);
         let rates = percent(&outcome);
-        println!("{name}: {rates:.1?} of 100, {}", spread(times));
+        writeln!(
+            std::io::stdout(),
+            "{name}: {rates:.1?} of 100, {}",
+            spread(times)
+        )?;
         ensure!(
             corpus.size() > PAGES * 2
                 || rates

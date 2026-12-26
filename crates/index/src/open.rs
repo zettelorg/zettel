@@ -87,7 +87,9 @@ fn opened(folder: &Path) -> Result<Index, Opened> {
 fn because(reason: RebuildReason) -> impl Fn(Broken) -> Opened {
     move |broken| match broken {
         Broken::Unavailable(cause) => Opened::Unavailable(cause),
-        Broken::Damaged(_) | Broken::NotWritten(_) | Broken::TooMuch => Opened::Rebuild(reason),
+        Broken::Damaged(_) | Broken::NotWritten(_) | Broken::Elsewhere | Broken::TooMuch => {
+            Opened::Rebuild(reason)
+        }
     }
 }
 

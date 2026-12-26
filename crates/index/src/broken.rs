@@ -20,6 +20,9 @@ pub enum Broken {
     /// can be tried again.
     #[error("the search index was not written")]
     NotWritten(#[source] Cause),
+    /// There is another index where this one was, or none. It can still be searched, and never written again.
+    #[error("the folder of the search index is gone")]
+    Elsewhere,
     /// The system did not let it be read just now, for example because the program has too many open files.
     /// That says nothing about the index, so keep it and try again later. Only for reading: a change that
     /// fails like that is [`Broken::NotWritten`].

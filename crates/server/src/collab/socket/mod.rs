@@ -1,12 +1,14 @@
 //! The WebSocket of one page: who gets one, and its task from the upgrade to the last word.
 
+mod admission;
 mod guest;
+mod incoming;
+mod pace;
 mod upgrade;
 mod wire;
 
 use std::convert::Infallible;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::extract::ws::WebSocketUpgrade;
@@ -19,13 +21,14 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use zettel_api::{AccessLevel, PageId, PresentPerson, WorkspaceId};
 use zettel_collab::{CloseReason, PeerId};
-use zettel_db::Db;
 use zettel_db::body::BodyRef;
 
 use super::Rooms;
-use super::budgets::Admission;
+use super::budgets::Place;
+use super::memory::Payer;
 use super::outbox::outbox;
 use super::registry::Seat;
+use super::room::ToRoom;
 use super::watch::{Commits, Visitor, Watch};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, Caller, PageScoped};
@@ -33,7 +36,9 @@ use crate::error::Refusals;
 use crate::http::{PathParams, upgrade_required};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
+use admission::Admission;
 use guest::Guest;
+pub(super) use pace::PagePace;
 use upgrade::{Handshake, PageSocket};
 use wire::{Reader, Writer};
 
@@ -58,7 +63,8 @@ impl FromRequestParts<AppState> for Since {
 /// edited. The server closes with 4401 when the session or token ended, 4403 when the page cannot be
 /// read any more, 4404 when it is gone, 4400 and 4413 for a frame that it does not take, 4409 for a
 /// client id that is somebody else's, 4410 when the page cannot be read, 4412 when it has a new document,
-/// 4426 for another version of the schema, and 1001, 1012 or 1013 when it is worth connecting again.
+/// 4426 for another version of the schema, 4429 when the account has so much open that there is no memory
+/// for more, and 1001, 1012 or 1013 when it is worth connecting again.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/socket",
@@ -101,10 +107,18 @@ pub(crate) async fn open_page_socket(
             wire::close(socket, CloseReason::Restarting, stopping.cancelled_owned())
         }));
     };
-    let user = scope.user_id();
-    let (place, is_full) = match rooms.budgets.admit(scope.workspace_id(), page_id, user) {
-        Admission::Place(place) => (place, false),
-        Admission::Full(place) => (place, true),
+    let payer = Payer {
+        workspace: scope.workspace_id(),
+        account: Some(scope.user_id()),
+    };
+    let place = match rooms.admit(payer, page_id).await {
+        Admission::Place(place) => place,
+        Admission::Full(why, place) => {
+            return Ok(handshake.answer(state.sockets(), async move |socket| {
+                wire::close(socket, why, stopping.cancelled_owned()).await;
+                drop(place);
+            }));
+        }
         Admission::Crowded => {
             return Err(AppError::RateLimited {
                 // Nobody knows when a tab is closed.
@@ -112,35 +126,27 @@ pub(crate) async fn open_page_socket(
             });
         }
     };
-    if is_full {
-        return Ok(handshake.answer(state.sockets(), async move |socket| {
-            wire::close(socket, CloseReason::Busy, stopping.cancelled_owned()).await;
-            drop(place);
-        }));
-    }
     let person = db.caller(&scope).await?;
     let person = PresentPerson::new(person.user_id, person.display_name);
     // The page is loaded while the browser gets its answer.
-    let seat = rooms.seat(access.body(), Some(user));
+    let seat = rooms.seat(access.body(), payer.account);
     let visitor = Visitor {
         caller,
         workspace: scope.workspace_id(),
         page: page_id,
     };
-    let db = db.clone();
     Ok(handshake.answer(state.sockets(), async move |socket| {
         let peer = PeerId(rooms.registry.next_id());
         let watch = rooms.watchers.add(peer.0, visitor, commits);
         let visit = Visit {
             rooms,
-            db,
+            _place: place,
             peer,
             person,
             body: access.body(),
             watch,
         };
         visit.serve(socket, seat, stopping).await;
-        drop(place);
     }))
 }
 
@@ -162,7 +168,7 @@ impl From<CloseReason> for End {
 #[derive(Debug)]
 struct Visit {
     rooms: Arc<Rooms>,
-    db: Db,
+    _place: Place,
     peer: PeerId,
     person: PresentPerson,
     body: BodyRef,
@@ -174,15 +180,46 @@ struct Visit {
 struct Table<'a> {
     visit: &'a Visit,
     seat: &'a Seat,
-    /// Whether the room knows this peer. Before that, nothing is passed to it.
-    has_reserved: AtomicBool,
+    /// What the room was told that this person may do. `None` before they enter.
+    told: Mutex<Option<AccessLevel>>,
     /// The room has not all that this socket lacks.
     gap: Notify,
-    /// A frame has gone out.
-    written: Notify,
+}
+
+impl Table<'_> {
+    fn told(&self) -> MutexGuard<'_, Option<AccessLevel>> {
+        self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn has_told(&self, level: AccessLevel) -> bool {
+        *self.told() == Some(level)
+    }
+
+    /// The next [`Table::tell_level`] says it in any case.
+    fn forget_level(&self) {
+        *self.told() = None;
+    }
+
+    /// Tells the room what this person may do, if that is something new. What is sent to the room after this comes
+    /// after it there too.
+    async fn tell_level(&self) -> Result<(), CloseReason> {
+        let level = self.visit.watch.level();
+        if self.told().replace(level) == Some(level) {
+            return Ok(());
+        }
+        let peer = self.visit.peer;
+        self.seat.send(ToRoom::Level { peer, level }).await
+    }
 }
 
 impl Visit {
+    fn payer(&self) -> Payer {
+        Payer {
+            workspace: self.body.workspace_id(),
+            account: Some(self.person.user_id),
+        }
+    }
+
     async fn serve(
         self,
         mut socket: PageSocket,
@@ -194,7 +231,7 @@ impl Visit {
             Err(why) => End::Closed(why),
         };
         tracing::debug!(?end, "the socket of a page ends");
-        // It is on no list any more while it says goodbye.
+        // It is on no list any more while it says goodbye, and somebody else can have its place.
         drop(self);
         match end {
             End::Closed(why) => wire::close(socket, why, stopping.cancelled_owned()).await,
@@ -206,7 +243,7 @@ impl Visit {
     async fn talk(&self, socket: &mut PageSocket, mut seat: Seat) -> End {
         let (sink, mut stream) = socket.split();
         let come_in = async {
-            let join = wire::first_frame(&mut stream, &self.rooms.settings.messages).await?;
+            let join = wire::first_frame(&mut stream, &self.rooms).await?;
             seat.leave_as(self.peer).await?;
             Ok(join)
         };
@@ -223,21 +260,20 @@ impl Visit {
         let table = Table {
             visit: self,
             seat: &seat,
-            has_reserved: AtomicBool::new(false),
+            told: Mutex::new(None),
             gap: Notify::new(),
-            written: Notify::new(),
         };
-        let unread = self.rooms.budgets.unread(self.person.user_id);
-        let (outbox, mail, signs) = outbox(unread);
-        let (pages, own_pages) = mpsc::channel(1);
+        let ledger = self.rooms.pools.moving.clone();
+        let (outbox, mail, signs) = outbox(ledger, self.payer());
+        let (parts, own_parts) = mpsc::channel(1);
         // Side by side: a client that does not read keeps neither itself from being signed out, nor its
         // room from anything.
         tokio::select! {
             biased;
             why = self.watch.ended() => End::Closed(why),
             () = signs.cut() => End::Closed(CloseReason::Busy),
-            end = Guest::new(&table, join, pages, signs.clone()).run(outbox) => end,
-            end = Writer::new(&table, sink, mail, own_pages).run() => end,
+            end = Guest::new(&table, join, parts).run(outbox) => end,
+            end = Writer::new(&table, sink, mail, own_parts, signs.cut_token()).run() => end,
             end = Reader::new(&table, stream, signs.clone()).run() => end,
         }
     }

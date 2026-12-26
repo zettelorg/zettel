@@ -2095,13 +2095,13 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
   "additionalProperties": false,
   "properties": {
     "after": {
-      "description": "The `next` of the part before this one; `null` for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
+      "description": "The `next` of the part before this one; `null`, or left out, for the first part.\nA place in the results of a search. Send back what `next` says, with the same search.",
       "maxLength": 66,
       "minLength": 66,
       "type": "string"
     },
     "filters": {
-      "description": "At most 20. Filters of one kind widen each other, and different kinds narrow.",
+      "description": "At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.",
       "items": {
         "description": "Which pages to look at. One that names something the reader cannot see leaves nothing.",
         "oneOf": [
@@ -2217,7 +2217,7 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
       "type": "array"
     },
     "sort": {
-      "description": "What comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
+      "description": "Left out, it is `best`.\nWhat comes first. `best` goes by how well a page fits; the others by when it was edited or made.",
       "enum": [
         "best",
         "edited_newest",
@@ -2235,7 +2235,7 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
       "type": "string"
     },
     "typing": {
-      "description": "Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
+      "description": "Left out, it is `complete`.\nWhether somebody is still typing. With `in_progress` the last word may be only the beginning of one.",
       "enum": [
         "in_progress",
         "complete"
@@ -2244,10 +2244,7 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
     }
   },
   "required": [
-    "filters",
-    "sort",
-    "text",
-    "typing"
+    "text"
   ],
   "type": "object"
 }
@@ -2600,7 +2597,7 @@ also for a piece that does not occur exactly once. `page_trashed`: the page is i
 `page_damaged`: its content has to be recovered first. `payload_too_large`: the request has over 8 MiB,
 or the page would get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
@@ -2729,7 +2726,7 @@ also for a block that can only be read. `page_trashed`: the page is in the trash
 content has to be recovered first. `payload_too_large`: the request has over 8 MiB, or the page would
 get too large. `page_busy`: nothing was changed, and the same can be sent again.
 
-{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "$defs": {
     "Block": {
@@ -3345,7 +3342,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
             "expected": {
               "oneOf": [
                 {
-                  "description": "One **stored** state of the body of a page: its generation, the number of its last log entry,\nand which start of the server wrote that entry. 48 hex digits in JSON, and the same 24 bytes in\nthe frames of the page's socket.\n\nThe start of the server is part of it because an entry number can come up twice after a backup\nwas restored. So two points are equal or they are not: there is no order, and comparing the\nnumbers alone says nothing.",
+                  "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
                   "maxLength": 48,
                   "minLength": 48,
                   "type": "string"

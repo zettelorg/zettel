@@ -11,6 +11,7 @@
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | how much a change is about, for a person   | [`Extent`]                            |
 //! | how much memory blocks take                | [`held()`]                            |
+//! | how much a page takes that has them        | [`weigh()`], [`weigh_json()`]         |
 //!
 //! ```
 //! use zettel_api::{Block, BlockContent, Inline};
@@ -63,6 +64,7 @@ mod sequence;
 mod size;
 mod text;
 mod text_parts;
+mod weight;
 mod write;
 
 pub(crate) use difference::{Gap, Unit, difference};
@@ -80,4 +82,5 @@ pub use replace::replace;
 pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
+pub use weight::{weigh, weigh_json};
 pub use write::{WriteError, write};

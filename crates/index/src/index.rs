@@ -92,8 +92,11 @@ impl Index {
         Self { views, ..self }
     }
 
-    /// Fails with [`Broken::NotWritten`] while there is another one.
+    /// Fails with [`Broken::NotWritten`] while there is another one, and with [`Broken::Elsewhere`] once the folder
+    /// has another place. A writer from before that goes on, and spoils whatever is in the folder's place: so end it
+    /// first.
     pub fn writer(&self) -> Result<Writer, Broken> {
+        self.files.at_home()?;
         let writer = writing(|| {
             let options = IndexWriterOptions::builder()
                 .memory_budget_per_thread(WRITER_MEMORY)

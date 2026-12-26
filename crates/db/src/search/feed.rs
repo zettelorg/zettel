@@ -93,8 +93,8 @@ impl Db {
         Ok(ids.into_iter().map(WorkspaceId).collect())
     }
 
-    /// The version of every live page of a workspace, by id: a part of them, after `after`. Empty after the
-    /// last one.
+    /// The version of every live page of a workspace and the list it is on, by id: a part of them, after `after`.
+    /// Empty after the last one.
     ///
     /// # Errors
     ///
@@ -103,9 +103,9 @@ impl Db {
         &self,
         workspace: WorkspaceId,
         after: Option<PageId>,
-    ) -> Result<Vec<(PageId, SearchVersion)>, DbError> {
-        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT id, search_version FROM pages
+    ) -> Result<Vec<(PageId, SearchVersion, AccessListId)>, DbError> {
+        let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, search_version, access_list_id FROM pages
               WHERE workspace_id = $1 AND id > $2 AND trashed_at IS NULL ORDER BY id LIMIT $3",
         )
         .bind(workspace.0)
@@ -115,7 +115,7 @@ impl Db {
         .await?;
         let rows = rows.into_iter();
         Ok(rows
-            .map(|(id, version)| (PageId(id), SearchVersion(version)))
+            .map(|(id, version, list)| (PageId(id), SearchVersion(version), AccessListId(list)))
             .collect())
     }
 

@@ -42,6 +42,7 @@ async fn a_page_that_goes_before_it_is_shown_is_in_no_part_of_the_answer() -> Re
             has_more,
             readable: 3,
             effort: 0,
+            files: 1,
         };
         let shown = show(&stage.state, &member, &wanted, results).await;
         anyhow::Ok(shown.map_err(|it| anyhow!("{it:?}"))?)

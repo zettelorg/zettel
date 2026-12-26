@@ -190,8 +190,10 @@ impl Queue {
         }
     }
 
-    /// The next save, or when to ask again. Saves of many pages start at `together_from` at the earliest.
+    /// The next save, or when to ask again. While one of many pages is on its way, the next one of those starts at
+    /// `together_from` at the earliest. With none on its way, there is nothing to wait for.
     pub(super) fn next(&mut self, now: Instant, together_from: Option<Instant>) -> Next {
+        let together_from = together_from.filter(|_| self.running.together > 0);
         let is_time = together_from.is_none_or(|at| at <= now);
         for lane in [Lane::Together, Lane::Alone, Lane::Retry] {
             let may_start = self.running.has_room(lane) && (is_time || lane != Lane::Together);

@@ -10,9 +10,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use zettel_api::{PageId, WorkspaceId};
+use zettel_api::{AccessListId, PageId, WorkspaceId};
 
-use crate::{Committed, Db, PageSet, WorkspaceSignal};
+use crate::{Committed, Db, PageSet, ReadableLists, WorkspaceSignal};
 
 /// How many moves are noted for one workspace since its index was compared: several of the largest changes that
 /// there can be. With more than that it is only known that there are some.
@@ -22,7 +22,7 @@ const MOST: usize = if cfg!(test) { 5 } else { 200_000 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Mark(u64);
 
-/// Which pages an index may have on another list than the database.
+/// Which pages an index may have on a list that somebody can read, while the database has them where they cannot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moved {
     /// These and no others.
@@ -41,9 +41,17 @@ struct Noted {
     workspaces: HashMap<WorkspaceId, InWorkspace>,
 }
 
+/// Where a page is now, and since when that is known.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    /// `None` if it is in the trash, or gone.
+    list: Option<AccessListId>,
+    since: Mark,
+}
+
 #[derive(Debug, Default)]
 struct InWorkspace {
-    pages: HashMap<PageId, Mark>,
+    pages: HashMap<PageId, Place>,
     /// How many were noted since the pages were all known.
     count: usize,
     /// Since when nobody knows which pages there are besides.
@@ -59,15 +67,17 @@ impl InWorkspace {
     }
 
     fn note(&mut self, signal: &WorkspaceSignal, at: Mark) {
-        let page_ids = match signal {
-            WorkspaceSignal::Pages(PageSet::Disappeared { page_ids, .. }) => page_ids,
+        let (list, page_ids) = match signal {
+            WorkspaceSignal::Pages(PageSet::Disappeared { page_ids, .. }) => (None, page_ids),
+            WorkspaceSignal::Pages(PageSet::Appeared { after, page_ids }) => {
+                return self.is_back(*after, page_ids, at);
+            }
             WorkspaceSignal::Pages(PageSet::Changed {
                 before,
                 after,
                 page_ids,
-            }) if before != after => page_ids,
-            // A page that appears was in no index, or is noted already since it disappeared.
-            WorkspaceSignal::Pages(PageSet::Changed { .. } | PageSet::Appeared { .. })
+            }) if before != after => (Some(*after), page_ids),
+            WorkspaceSignal::Pages(PageSet::Changed { .. })
             | WorkspaceSignal::WorkspaceChanged
             | WorkspaceSignal::WorkspaceDeleted
             | WorkspaceSignal::MembersChanged
@@ -82,7 +92,22 @@ impl InWorkspace {
         if self.count > MOST {
             return self.forget_which(at);
         }
-        self.pages.extend(page_ids.iter().map(|page| (*page, at)));
+        let place = Place { list, since: at };
+        self.pages
+            .extend(page_ids.iter().map(|page| (*page, place)));
+    }
+
+    /// Pages that come out of the trash. The index still has those that are noted since they went there, and no
+    /// others: nor any that is new.
+    fn is_back(&mut self, list: AccessListId, pages: &[PageId], at: Mark) {
+        for page in pages {
+            if let Some(place) = self.pages.get_mut(page) {
+                *place = Place {
+                    list: Some(list),
+                    since: at,
+                };
+            }
+        }
     }
 }
 
@@ -128,15 +153,20 @@ impl Db {
         self.hub.moves.noted().workspaces.remove(&workspace);
     }
 
-    /// The pages of a workspace to leave out of a search. Ask after [`Db::readable_lists`] and before you look
-    /// into the index: then no page counts for somebody who could never read it.
+    /// The pages of a workspace to leave out when somebody searches who can read `lists`. Ask after
+    /// [`Db::readable_lists`] and before you look into the index: then no page counts for somebody who could never
+    /// read it.
+    ///
+    /// A page that was moved to another of these lists is not among them. They can read it, and would miss it.
     #[must_use]
-    pub fn moved(&self, workspace: WorkspaceId) -> Moved {
+    pub fn moved(&self, workspace: WorkspaceId, lists: &ReadableLists) -> Moved {
         let noted = self.hub.moves.noted();
         let known = noted.workspaces.get(&workspace);
         let known = known.filter(|it| it.unknown.is_none());
         known.map_or(Moved::Unknown, |it| {
-            Moved::Pages(it.pages.keys().copied().collect())
+            let is_out = |place: &Place| place.list.is_none_or(|list| lists.level(list).is_none());
+            let out = it.pages.iter().filter(|(_, place)| is_out(place));
+            Moved::Pages(out.map(|(page, _)| *page).collect())
         })
     }
 
@@ -161,7 +191,7 @@ impl Db {
             return;
         };
         for page in pages {
-            if workspace.pages.get(page).is_some_and(|at| *at <= read) {
+            if workspace.pages.get(page).is_some_and(|it| it.since <= read) {
                 workspace.pages.remove(page);
             }
         }
@@ -172,8 +202,14 @@ impl Db {
         }
     }
 
-    /// The index was compared with the database after `read`, and differs in these pages and in no others.
-    pub fn have_compared(&self, workspace: WorkspaceId, differ: &[PageId], read: Mark) {
+    /// The index was compared with the database after `read`, and differs in these pages and in no others. Each has
+    /// the list that it is on now, or none if it is in the trash or gone.
+    pub fn have_compared(
+        &self,
+        workspace: WorkspaceId,
+        differ: impl IntoIterator<Item = (PageId, Option<AccessListId>)>,
+        read: Mark,
+    ) {
         let mut noted = self.hub.moves.noted();
         let Some(workspace) = noted.workspaces.get_mut(&workspace) else {
             return;
@@ -182,9 +218,10 @@ impl Db {
             return;
         }
         workspace.unknown = None;
-        workspace.pages.retain(|_, at| *at > read);
-        for page in differ {
-            workspace.pages.entry(*page).or_insert(read);
+        workspace.pages.retain(|_, it| it.since > read);
+        for (page, list) in differ {
+            let place = Place { list, since: read };
+            workspace.pages.entry(page).or_insert(place);
         }
     }
 }

@@ -221,7 +221,8 @@ impl Tool {
     }
 
     fn define(&mut self, name: String, text: String) {
-        let is_repeatable = matches!(self.route.method, Method::Put | Method::Delete);
+        let is_repeatable = matches!(self.route.method, Method::Put | Method::Delete)
+            && !ADDS_EACH_TIME.contains(&self.route.id.as_str());
         let hints = hints(self.effect, is_repeatable);
         let schema = Arc::new(self.input.schema.clone());
         let definition = Definition::new(name, text, schema).with_annotations(hints);
@@ -328,6 +329,9 @@ fn not_approved(argument: &str, line: String) -> Failure {
     let failure = Failure::new(ToolProblem::DestinationChanged, message);
     failure.and("field", argument).and(argument, line)
 }
+
+/// These replace what is there, or add something to it, by what they are told. What is added twice is there twice.
+const ADDS_EACH_TIME: [&str; 2] = ["write_page", "write_page_blocks"];
 
 fn agreeing_name(id: &OperationId) -> String {
     format!("{id}_changing_access")

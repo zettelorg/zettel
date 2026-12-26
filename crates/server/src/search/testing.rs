@@ -1,6 +1,7 @@
 //! What the tests of this folder have in common.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
@@ -11,6 +12,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Bodies, PageWorld, Tree, World, paragraph};
 
 use super::copy::{Copy, Role};
+use super::desk::{Desk, Open};
 use super::flow;
 use super::service::Search;
 use super::shared::{PATIENCE, Patience};
@@ -97,7 +99,7 @@ impl Stage {
                RETURNING workspace_id, id
              ) INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer,
                                             projector_version, blocks, search_text)
-               SELECT workspace_id, id, 1, 1, w.epoch, 1, '[]', $4 FROM made, server_writer w",
+               SELECT workspace_id, id, 1, 1, w.epoch, 2, '[]', $4 FROM made, server_writer w",
             &values,
         );
         ensure!(made.await?.to_string() == count, "not all were made");
@@ -128,9 +130,16 @@ impl Stage {
         anyhow::bail!("the index still lacks {}", self.lacks().await?)
     }
 
+    /// The index as the member gets it.
+    pub(super) async fn open(&self) -> Result<(Arc<Desk>, Open)> {
+        let member = self.scope(&self.world.a.member).await?;
+        let lists = self.db().readable_lists(&member).await?;
+        Ok(self.search().open(self.workspace(), &lists).await?)
+    }
+
     /// In how many pages the index differs from the database.
     pub(super) async fn lacks(&self) -> Result<usize> {
-        let (_, open) = self.search().open(self.workspace()).await?;
+        let (_, open) = self.open().await?;
         let copy = Copy::new(open.index, self.workspace(), Role::Nobody);
         let difference = copy.compare(&self.search().shared).await?;
         Ok(difference.other.len() + difference.new.len())

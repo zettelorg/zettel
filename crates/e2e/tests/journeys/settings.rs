@@ -34,6 +34,7 @@ const WRONG: &[(&str, &str, &str)] = &[
     ("RUST_LOG", "zettel=loud", "is not a log filter"),
     ("ZETTEL_MCP", "maybe", "must be on or off"),
     ("ZETTEL_CACHE_DIR", "cache", "must begin with a slash"),
+    ("ZETTEL_MEMORY", "a lot", "must be a number with MiB or GiB"),
     ("ZETTEL_OIDC_ISSUER", "auth example", "contains white space"),
     ("ZETTEL_OIDC_CLIENT_ID", "", "must be set too"),
     ("ZETTEL_OIDC_CLIENT_SECRET", "", "must be set too"),

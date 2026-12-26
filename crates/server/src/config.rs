@@ -10,6 +10,7 @@ use tracing_subscriber::EnvFilter;
 use url::Url;
 use zettel_api::PasswordSignIn;
 
+use crate::memory::Memory;
 use crate::redacted::Redacted;
 use crate::sso::{SsoConfig, read_config};
 
@@ -36,6 +37,8 @@ pub struct Config {
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
+    /// What the process may use (`ZETTEL_MEMORY`). By default, what its container or the machine has.
+    pub memory: Memory,
 }
 
 /// The endpoint for AI clients, `/api/mcp`.
@@ -114,6 +117,10 @@ impl Config {
                 Some(folder) if folder.is_absolute() => folder,
                 Some(folder) => bail!("ZETTEL_CACHE_DIR={folder:?} must begin with a slash"),
             },
+            memory: match var("ZETTEL_MEMORY")? {
+                Some(memory) => Memory::parse(&memory)?,
+                None => Memory::of_this_process(),
+            },
         })
     }
 
@@ -132,6 +139,7 @@ impl Config {
             password_sign_in: PasswordSignIn::Everyone,
             mcp: Mcp::On,
             cache_dir: default_cache(),
+            memory: Memory::from_mib(1024),
         }
     }
 }

@@ -34,7 +34,7 @@ const TRIES: usize = 3;
 /// How long somebody waits in the line. Longer than any request may take, so it is not this that ends one.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// A search that takes longer than this is written down.
-const SLOW: Duration = Duration::from_millis(500);
+const SLOW: Duration = Duration::from_millis(250);
 
 /// Why a try has come to nothing, if it can be tried again.
 enum Again {
@@ -87,7 +87,7 @@ async fn once(
         }
     })?;
     let search = state.search();
-    let (desk, open) = search.open(scope.workspace_id()).await?;
+    let (desk, open) = search.open(scope.workspace_id(), &searcher.lists).await?;
     let Open {
         index,
         moved,
@@ -128,15 +128,9 @@ async fn once(
     let took = began.elapsed();
     if took > SLOW {
         // Without the text: what somebody looks for is nobody's business.
-        let (words, effort) = (wanted.text.split_whitespace().count(), results.effort);
-        tracing::info!(
-            ?took,
-            lists,
-            readable = results.readable,
-            words,
-            effort,
-            "a slow search"
-        );
+        let words = wanted.text.split_whitespace().count();
+        let (files, effort) = (results.files, results.effort);
+        tracing::info!(?took, lists, files, words, effort, "a slow search");
     }
     let readable = results.readable;
     let answer = show(state, scope, wanted, results).await?;
@@ -183,7 +177,12 @@ fn failed(
             is_damaged();
             Ok(Err(Again::Index(broken)))
         }
-        Broken::NotWritten(_) => Err(AppError::SearchUnavailable(broken.into())),
+        // It is about to be exchanged.
+        Broken::Elsewhere => Ok(Err(Again::Index(broken))),
+        // No open files, or no memory: nothing is wrong with the index.
+        Broken::Unavailable(_) | Broken::NotWritten(_) => {
+            Err(AppError::SearchUnavailable(broken.into()))
+        }
     }
 }
 

@@ -15,6 +15,9 @@ pub struct Limits {
     /// Bytes of the whole document as Yjs encodes it. Nothing is added to a
     /// document of this size. Deleting stays possible, though it can add some bytes at first.
     pub document_bytes: usize,
+    /// Elements and texts right in the document, which are the blocks of a page. A document can have more, from
+    /// when there was no such limit, or because the server puts text back: then nobody adds to them.
+    pub document_children: usize,
     /// Clients that have ever written in the document. Every time somebody opens a page and edits
     /// it, there is one more, and none ever goes. The state vector has an entry of at most 16 bytes
     /// for each and has to stay under 1 MiB, or nobody can join any more. Loading a document with
@@ -36,6 +39,7 @@ impl Default for Limits {
             update_bytes: 8 * MIB,
             update_structs: 1_000_000,
             document_bytes: 16 * MIB,
+            document_children: 20_000,
             clients: 65_000,
             nesting: 32,
             stored_bytes: 64 * MIB,

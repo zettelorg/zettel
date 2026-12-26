@@ -1,6 +1,7 @@
 //! What a committed write tells the rest of the server, so that open sockets can react.
 
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
@@ -131,6 +132,16 @@ const CAPACITY: usize = 1024;
 pub(crate) struct Hub {
     sender: broadcast::Sender<Arc<Committed>>,
     pub(crate) moves: Moves,
+    listeners: Arc<RwLock<Vec<Listener>>>,
+}
+
+/// Somebody who hears of a commit before anybody else does.
+struct Listener(Box<dyn Fn(&Committed) + Send + Sync>);
+
+impl fmt::Debug for Listener {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Listener(..)")
+    }
 }
 
 impl Hub {
@@ -138,6 +149,7 @@ impl Hub {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
             moves: Moves::default(),
+            listeners: Arc::default(),
         }
     }
 
@@ -145,11 +157,31 @@ impl Hub {
         self.sender.subscribe()
     }
 
+    pub(crate) fn listen(&self, listen: impl Fn(&Committed) + Send + Sync + 'static) {
+        let mut listeners = self
+            .listeners
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        listeners.push(Listener(Box::new(listen)));
+    }
+
+    /// To be called before whoever made the change hears that it is done.
     pub(crate) fn announce(&self, committed: Committed) {
-        if !committed.is_silent() {
-            self.moves.note(&committed);
-            // An error only means that nobody listens.
-            let _ = self.sender.send(Arc::new(committed));
+        if committed.is_silent() {
+            return;
         }
+        // First of all: whoever reads a page again because of this must find it noted.
+        self.moves.note(&committed);
+        let committed = Arc::new(committed);
+        // In this order: whoever begins to listen in between has it from the one or from the other. An error
+        // only means that nobody has subscribed.
+        let _ = self.sender.send(Arc::clone(&committed));
+        let listeners = self
+            .listeners
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        listeners
+            .iter()
+            .for_each(|Listener(listen)| listen(&committed));
     }
 }

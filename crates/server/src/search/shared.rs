@@ -16,9 +16,9 @@ use super::desk::Desk;
 use super::keeper;
 use super::place::Folder;
 use super::writers::Writers;
-use crate::Cpu;
 use crate::http::fair::{FairLine, Size};
 use crate::http::turns::Room;
+use crate::{Cpu, CpuPanic, Lane};
 
 /// How many workspaces are read at the same time, one batch each.
 const TURNS: usize = 2;
@@ -90,6 +90,21 @@ impl Shared {
             tasks: TaskTracker::new(),
             stop: CancellationToken::new(),
         }
+    }
+
+    /// Does something with the files of an index, when it is its turn. Whoever stops the search waits for it, even if
+    /// nobody else does any more: until then another server must not have the folder.
+    pub(super) async fn index_work<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, CpuPanic> {
+        let counted = self.tasks.token();
+        let work = move || {
+            let done = work();
+            drop(counted);
+            done
+        };
+        self.cpu.run(Lane::Index, work).await
     }
 
     /// The folder of the indexes. `None` if they live in memory. Waits for a server that still has it.

@@ -18,7 +18,6 @@ use super::copy::{Copy, Difference, Role, Store, Trouble};
 use super::desk::{BATCH, Desk, Job, Progress, Rebuild, Standing};
 use super::place::IndexFolder;
 use super::shared::Shared;
-use crate::Lane;
 
 /// How long to wait after something failed for the first time, the second time, and from then on.
 const AGAIN: [Duration; 3] = [
@@ -106,7 +105,7 @@ impl Keeper {
                     }
                 }
                 Err(failed) => {
-                    self.recover(failed, failures);
+                    self.recover(failed, failures).await;
                     let wait = AGAIN.get(failures).or(AGAIN.last());
                     tokio::time::sleep(wait.copied().unwrap_or_default()).await;
                     failures += 1;
@@ -125,10 +124,7 @@ impl Keeper {
                 self.remove().await;
                 return Ok(After::End);
             }
-            Some(Job::Replace) => {
-                self.live = None;
-                self.begins_anew = true;
-            }
+            Some(Job::Replace) => self.give_up().await,
             Some(Job::Compare) => self.compare().await.map_err(Failed::Live)?,
             Some(Job::Rebuild) => self.begin_next().await.map_err(Failed::Next)?,
             Some(Job::Read(pages)) => self.read(pages).await.map_err(Failed::Live)?,
@@ -158,8 +154,7 @@ impl Keeper {
         let (folder, anew) = (self.folder.clone(), self.begins_anew);
         let opened = self
             .shared
-            .cpu
-            .run(Lane::Index, move || open_or_make(folder.as_ref(), anew));
+            .index_work(move || open_or_make(folder.as_ref(), anew));
         let (index, reason, lives) = opened.await??;
         if let Some(reason) = reason {
             let workspace = self.desk.workspace.0;
@@ -203,7 +198,8 @@ impl Keeper {
         let Difference { since, other, new } = difference;
         live.compared = Instant::now();
         // The last ones are read first: those that somebody may miss, and of the others the newest.
-        live.copy.backlog = [new, other.clone()].concat();
+        let gone_or_other = other.iter().map(|(page, _)| *page);
+        live.copy.backlog = new.into_iter().chain(gone_or_other).collect();
         live.all = live.copy.backlog.len();
         let mut unread = other;
         let mut read = Ok(());
@@ -212,11 +208,11 @@ impl Keeper {
             read = live.copy.read(&self.shared, batch, Store::Now).await;
             if read.is_ok() {
                 self.desk.is_written(OffsetDateTime::now_utc().into());
-                unread.retain(|page| live.copy.backlog.contains(page));
+                unread.retain(|(page, _)| live.copy.backlog.contains(page));
             }
         }
         let workspace = self.desk.workspace;
-        self.shared.db.have_compared(workspace, &unread, since);
+        self.shared.db.have_compared(workspace, unread, since);
         self.tell_standing();
         self.desk.tell();
         read
@@ -280,7 +276,7 @@ impl Keeper {
         self.desk
             .rebuilds(Rebuild::Running(Progress { done: 0, all: 1 }));
         let folder = self.folder.clone();
-        let made = self.shared.cpu.run(Lane::Index, move || match folder {
+        let made = self.shared.index_work(move || match folder {
             Some(folder) => make(&folder.next),
             None => Ok(Index::in_memory()?),
         });
@@ -310,7 +306,8 @@ impl Keeper {
         // Whatever changed meanwhile was read as well, so nothing should be left.
         let Difference { other, new, .. } = next.copy.compare(&self.shared).await?;
         if other.len() + new.len() > BATCH {
-            next.copy.backlog = [new, other].concat();
+            let other = other.into_iter().map(|(page, _)| page);
+            next.copy.backlog = new.into_iter().chain(other).collect();
             return Ok(());
         }
         self.change_over().await
@@ -327,12 +324,13 @@ impl Keeper {
             self.desk.rebuilds(Rebuild::No);
             return self.serve(index).await;
         };
-        // Whoever has it open while it gets its name could not write in it.
+        // Whoever has it open while it gets its name could not write in it. And the writer of the old one has to
+        // have ended: it would write its lists over those of the new one.
         drop(next);
         if let Some(live) = &mut self.live {
-            live.copy.close_writer().await?;
+            live.copy.end_writer().await;
         }
-        let swapped = self.shared.cpu.run(Lane::Index, move || folder.swap());
+        let swapped = self.shared.index_work(move || folder.swap());
         let swapped = swapped.await;
         // Whichever is there now is opened as at the start. Until then everybody searches in the old one.
         self.live = None;
@@ -342,24 +340,36 @@ impl Keeper {
 
     // ── Trouble, rest and the end ──────────────────────────────────────────────────────────────────
 
-    fn recover(&mut self, failed: Failed, failures: usize) {
+    /// Lets go of the index as it is, to begin with an empty one.
+    async fn give_up(&mut self) {
+        self.desk.put(None);
+        if let Some(live) = &mut self.live {
+            live.copy.end_writer().await;
+        }
+        self.live = None;
+        self.begins_anew = true;
+    }
+
+    async fn recover(&mut self, failed: Failed, failures: usize) {
         let workspace = self.desk.workspace.0;
         match failed {
             Failed::Next(trouble) => {
                 // The old one goes on, and whoever wanted another can ask again.
                 let error = anyhow::Error::from(trouble);
                 tracing::error!(%workspace, ?error, "a search index cannot be made anew");
+                if let Some(next) = &mut self.next {
+                    next.copy.end_writer().await;
+                }
                 self.next = None;
                 self.desk.rebuilds(Rebuild::No);
             }
             Failed::Live(Trouble::Index(broken))
-                if matches!(broken, Broken::Damaged(_)) || self.is_deleted() =>
+                if matches!(broken, Broken::Damaged(_) | Broken::Elsewhere)
+                    || self.is_deleted() =>
             {
                 let error = anyhow::Error::from(broken);
                 tracing::error!(%workspace, ?error, "a search index is damaged, and is made anew");
-                self.desk.put(None);
-                self.live = None;
-                self.begins_anew = true;
+                self.give_up().await;
             }
             Failed::Live(trouble) => {
                 let is_hopeless = matches!(trouble, Trouble::Index(Broken::NotWritten(_)))
@@ -367,7 +377,7 @@ impl Keeper {
                 let error = anyhow::Error::from(trouble);
                 tracing::error!(%workspace, ?error, "a search index is behind, and is written again later");
                 if let Some(live) = &mut self.live {
-                    let pages = live.copy.give_back();
+                    let pages = live.copy.give_back().await;
                     live.copy.backlog.extend(pages);
                 }
                 if is_hopeless {
@@ -399,7 +409,7 @@ impl Keeper {
         };
         if is_unused && let Some(live) = &mut self.live {
             if let Err(trouble) = live.copy.close_writer().await {
-                self.recover(Failed::Live(trouble), 0);
+                self.recover(Failed::Live(trouble), 0).await;
             }
             return After::GoOn;
         }
@@ -424,7 +434,7 @@ impl Keeper {
         if let Some(live) = &mut self.live
             && let Err(trouble) = live.copy.close_writer().await
         {
-            self.recover(Failed::Live(trouble), 0);
+            self.recover(Failed::Live(trouble), 0).await;
             return After::GoOn;
         }
         let (db, workspace) = (&self.shared.db, self.desk.workspace);
@@ -440,17 +450,18 @@ impl Keeper {
 
     /// The workspace is gone.
     async fn remove(&mut self) {
-        self.next = None;
-        if let Some(live) = &mut self.live {
-            // Whatever is wrong with it, it goes.
-            let _ = live.copy.close_writer().await;
+        if let Some(next) = &mut self.next {
+            next.copy.end_writer().await;
         }
-        self.live = None;
+        if let Some(live) = &mut self.live {
+            live.copy.end_writer().await;
+        }
+        (self.next, self.live) = (None, None);
         self.shared.db.unfollow_moves(self.desk.workspace);
         self.desk.abandon();
         if let Some(folder) = self.shared.folder().await {
             let folder = folder.index(self.desk.workspace);
-            let removed = self.shared.cpu.run(Lane::Index, move || folder.clear());
+            let removed = self.shared.index_work(move || folder.clear());
             if let Ok(Err(error)) = removed.await {
                 tracing::warn!(%error, "the search index of a deleted workspace goes at the next start");
             }
@@ -480,6 +491,8 @@ fn open_or_make(
         match Index::open(&folder.current) {
             Opened::Ready(index) => return Ok((*index, None, Lives::OnDisk)),
             Opened::Rebuild(reason) => reason,
+            // It is tried again: nobody knows whether anything is wrong with it.
+            Opened::Unavailable(cause) => return Err(Broken::Unavailable(cause).into()),
         }
     };
     match make(&folder.current) {

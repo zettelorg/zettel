@@ -75,6 +75,8 @@ pub(super) struct Results {
     pub(super) readable: u32,
     /// How much work it was.
     pub(super) effort: u64,
+    /// In how many files it was looked. Like the effort for the log and for nobody else.
+    pub(super) files: usize,
 }
 
 /// A page that is a result.
@@ -125,6 +127,7 @@ pub(super) fn look(index: &Index, look: &Look, database: &mut Database) -> Resul
         has_more,
         readable: view.pages(),
         effort: view.effort(),
+        files: view.files(),
     })
 }
 

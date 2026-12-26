@@ -9,6 +9,7 @@ export const limits = {
   max_indent: 32,
   update_bytes: 8_388_608,
   document_bytes: 16_777_216,
+  page_blocks: 20_000,
   body_request_bytes: 8_388_608,
   file_name_chars: 255,
   link_chars: 2048,

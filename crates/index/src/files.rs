@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io;
 use std::ops::Range;
-use std::os::unix::fs::FileExt as _;
+use std::os::unix::fs::{FileExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -56,6 +56,17 @@ impl Folder {
     fn file(&self, name: &Path) -> io::Result<File> {
         let how = OFlags::RDONLY | OFlags::CLOEXEC;
         Ok(openat(&self.open, name, how, Mode::empty())?.into())
+    }
+
+    /// Whether it is still where it was. Reading goes by the open folder, and writing by its path.
+    fn is_at_its_path(&self) -> io::Result<bool> {
+        let here = match std::fs::metadata(&self.path) {
+            Ok(here) => here,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let open = self.open.metadata()?;
+        Ok((here.dev(), here.ino()) == (open.dev(), open.ino()))
     }
 }
 
@@ -108,6 +119,17 @@ impl Files {
             Err(Broken::Damaged(Cause::File))
         } else {
             Ok(())
+        }
+    }
+
+    /// Fails if the folder was given another place, or there is another one in its place. Whoever wrote then would
+    /// remove the files of the index that is there now.
+    pub(crate) fn at_home(&self) -> Result<(), Broken> {
+        let is_at_home = self.folder.as_ref().map(|folder| folder.is_at_its_path());
+        match is_at_home.transpose() {
+            Ok(None | Some(true)) => Ok(()),
+            Ok(Some(false)) => Err(Broken::Elsewhere),
+            Err(error) => Err(Broken::NotWritten(Cause::Error(Box::new(error)))),
         }
     }
 

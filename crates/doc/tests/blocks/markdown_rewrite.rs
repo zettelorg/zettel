@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, PageTitle, TableRow, TextExchange, ThreadId, TodoState,
+    MarkdownLoss, PageTitle, TableRow, TextExchange, ThreadId, TodoState, WIRE_LIMITS,
 };
 use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
 
@@ -492,7 +492,7 @@ fn pieces_do_not_freeze_a_title_that_has_changed() {
 /// The limits are for what is new. What is there already can be more.
 #[test]
 fn a_large_page_can_be_changed() {
-    let max = 100_000;
+    let max = WIRE_LIMITS.page_blocks;
     let row = |line: &str| TableRow {
         cells: vec![cell(CellKind::Header, 1, 1, vec![text(line)]); 1_001],
     };

@@ -10,6 +10,7 @@ use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
 use crate::config::Config;
+use crate::content::ContentTurns;
 use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
@@ -28,6 +29,7 @@ pub struct AppState {
     cpu: Cpu,
     collab: Collab,
     files: Files,
+    content_turns: ContentTurns,
     read_counts: Arc<ReadCounts>,
     search: Search,
     sso: Option<Arc<SsoProviderState>>,
@@ -62,6 +64,7 @@ impl AppState {
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             files: Files::default(),
+            content_turns: ContentTurns::default(),
             db,
             sso: sso.map(Arc::new),
             config: Arc::new(config),
@@ -154,6 +157,11 @@ impl AppState {
     #[must_use]
     pub fn search(&self) -> &Search {
         &self.search
+    }
+
+    /// Whose turn it is to read, change or copy large pages for the API.
+    pub(crate) fn content_turns(&self) -> &ContentTurns {
+        &self.content_turns
     }
 
     /// What programs have read, until it is stored.

@@ -8,7 +8,7 @@ use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId};
 use zettel_collab::{LogSeq, Position};
-use zettel_db::body::{PageContent, Projection};
+use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
 use zettel_doc::engine::{DocEngine as _, Element, Node, TextRun};
 use zettel_test_support::fixtures::{Tree, paragraph};
@@ -323,24 +323,27 @@ async fn a_plain_read_gets_the_newest_content_or_none() -> Result<()> {
     let pages = &server.pages;
     let read = async |page| {
         let body = server.body(page).await?;
-        anyhow::Ok(server.db().projected_body(&body).await?)
+        let Some(projected) = server.db().projected_body(&body).await? else {
+            return anyhow::Ok(None);
+        };
+        Ok(Some((projected.at, projected.blocks().await?)))
     };
-    let written = read(pages.extended).await?.context("it is projected")?;
-    assert_eq!(written.blocks, server.bodies.written);
-    assert_eq!(written.version, server.bodies.written_at);
+    let (at, blocks) = read(pages.extended).await?.context("it is projected")?;
+    assert_eq!(blocks, server.bodies.written);
+    assert_eq!(at, server.bodies.written_at);
 
     // Never opened, and then opened and not edited.
-    let empty = read(pages.restricted).await?.context("it is empty")?;
-    assert!(empty.blocks.is_empty());
+    let (at, blocks) = read(pages.restricted).await?.context("it is empty")?;
+    assert!(blocks.is_empty());
     drop(server.open(pages.restricted).await?);
-    assert_eq!(empty.version, point(&server.read(pages.restricted).await?));
+    assert_eq!(at, point(&server.read(pages.restricted).await?));
 
     // Entries without a projection, a new entry, another version of the code, and damage.
     assert_eq!(read(pages.child).await?, None);
     let last = end(&server.read(pages.child).await?);
     project(&server, pages.child, last, text(&["a"])).await?;
     assert_eq!(
-        read(pages.child).await?.context("projected")?.version,
+        read(pages.child).await?.context("projected")?.0,
         last.into()
     );
     server.write(pages.child, &["Three"]).await?;
@@ -362,12 +365,13 @@ async fn the_version_of_the_code_that_runs_makes_its_own_projection() -> Result<
     let server = Server::start().await?;
     let page = server.pages.extended;
     let last = end(&server.read(page).await?);
-    for version in ["0", "2"] {
+    for version in [PROJECTOR_VERSION - 1, PROJECTOR_VERSION + 1] {
+        let version = version.to_string();
         let set =
             "UPDATE page_projection SET projector_version = $2::smallint WHERE page_id = $1::uuid";
         server
             .test_db
-            .run(set, &[&page.0.to_string(), version])
+            .run(set, &[&page.0.to_string(), &version])
             .await?;
         assert!(
             project(&server, page, last, text(&["a"])).await?,

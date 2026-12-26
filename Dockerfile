@@ -98,6 +98,9 @@ ENV ZETTEL_BIND=0.0.0.0:8080
 # glibc gives large blocks back to the system at once only as long as this does not grow by itself, which it
 # does with the first large one. Without it, a few uploads leave the server with memory it does not use.
 ENV MALLOC_MMAP_THRESHOLD_=131072
+# It also keeps eight heaps for each core, and what is free in one is of no use for the others. A server with many
+# cores and little memory would be killed for memory that it does not use.
+ENV MALLOC_ARENA_MAX=2
 # Numeric so Kubernetes' runAsNonRoot check can verify it without /etc/passwd.
 USER 65532:65532
 EXPOSE 8080

@@ -264,3 +264,29 @@ async fn nobody_is_told_that_others_have_pages_that_are_not_read_yet() -> Result
     assert_eq!(state(&member).await?, zettel_api::IndexState::Ready);
     stage.close().await
 }
+
+/// Whoever could read a page and still can does not miss it while the index has it where it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_that_is_moved_to_where_its_readers_are_stays_in_what_they_find() -> Result<()> {
+    let stage = Stage::new().await?;
+    let owner = stage.scope(&stage.world.a.owner).await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let page = stage.page("Harbour", &["marigold"]).await?;
+    stage.settle().await?;
+    let stopped = stage.stopped().await?;
+    // With the same people on a list of its own.
+    let keep = RestrictKeep::CurrentPeople;
+    stage.db().restrict_page(&owner, page, keep).await?;
+    assert_eq!(stage.titles(&member, "marigold").await?, ["Harbour"]);
+    stage
+        .db()
+        .restrict_page(&owner, page, RestrictKeep::OnlyMe)
+        .await?;
+    assert_eq!(stage.titles(&member, "marigold").await?, [""; 0]);
+    assert_eq!(stage.titles(&owner, "marigold").await?, ["Harbour"]);
+    drop(stopped);
+    stage.settle().await?;
+    assert_eq!(stage.titles(&member, "marigold").await?, [""; 0]);
+    assert_eq!(stage.titles(&owner, "marigold").await?, ["Harbour"]);
+    stage.close().await
+}

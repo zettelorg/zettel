@@ -10,11 +10,11 @@ use proptest::test_runner::TestRunner;
 use zettel_api::{
     AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
 };
-use zettel_db::{Db, Reach, Scope};
+use zettel_db::{Db, PagePlace, Principal, Reach, Standing, Visit};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
-use crate::support::{program, scope, world};
+use crate::support::{principal, token_holder, world};
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]
@@ -214,11 +214,13 @@ impl Forest {
 /// `person` in `here`, against what they should see there and that they see nothing of `elsewhere`.
 async fn compare(
     db: &Db,
-    scope: &Scope,
+    caller: &Principal,
+    workspace: &Fixture,
     here: &Forest,
     elsewhere: &Forest,
     ceiling: AccessLevel,
 ) -> Result<usize> {
+    let scope = &db.enter(caller, workspace.id).await?;
     let person = scope.user_id();
     let lists = db.readable_lists(scope).await?;
     let mut seen = 0;
@@ -235,6 +237,22 @@ async fn compare(
         let found = db.page_access(scope, *page, AccessLevel::View).await;
         assert_eq!(found.ok().map(|page| page.level()), lists.level(*list));
     }
+    let both = here.pages.iter().chain(&elsewhere.pages);
+    let visits = both.map(|(page, _)| Visit {
+        caller,
+        page: *page,
+    });
+    let visits: Vec<_> = visits.collect();
+    let standings = db.standings(scope.workspace_id(), &visits).await?;
+    for ((page, list), standing) in here.pages.iter().zip(&standings) {
+        let expected = lists.level(*list).map_or(Standing::NoPage, |level| {
+            let place = PagePlace::Live;
+            Standing::May { level, place }
+        });
+        assert_eq!(*standing, expected, "{person:?} on {page:?}");
+    }
+    let foreign = &standings[here.pages.len()..];
+    assert!(foreign.iter().all(|standing| *standing == Standing::NoPage));
     for (page, _) in &elsewhere.pages {
         assert!(
             db.page_access(scope, *page, AccessLevel::View)
@@ -259,8 +277,9 @@ async fn long_chains_give_what_a_walk_gives_and_nothing_of_another_workspace() -
             ..
         } = workspace;
         for actor in [owner, admin, member, guest, &world.both] {
-            let scope = scope(&db, actor, workspace.id).await?;
-            let seen = compare(&db, &scope, here, elsewhere, AccessLevel::Full).await?;
+            let caller = principal(&db, actor).await?;
+            let full = AccessLevel::Full;
+            let seen = compare(&db, &caller, workspace, here, elsewhere, full).await?;
             assert!(
                 (10..here.lists.len()).contains(&seen),
                 "{seen} proves little"
@@ -281,8 +300,8 @@ async fn a_token_never_gets_more_than_its_scope_allows() -> Result<()> {
         (TokenScope::Full, AccessLevel::Full),
     ] {
         let secret = world.a.api_token(&test_db, &world.a.member, word).await?;
-        let scope = program(&db, &world.a, secret).await?;
-        compare(&db, &scope, &a, &b, ceiling).await?;
+        let caller = token_holder(&db, secret).await?;
+        compare(&db, &caller, &world.a, &a, &b, ceiling).await?;
     }
     test_db.close().await
 }
@@ -308,8 +327,9 @@ async fn whoever_reads_what_a_confined_token_writes_can_read_all_that_it_reads()
                 .a
                 .space_token(&test_db, actor, TokenScope::Write, space.id)
                 .await?;
-            let scope = program(&db, &world.a, secret).await?;
-            compare(&db, &scope, &a, &b, AccessLevel::Edit).await?;
+            let caller = token_holder(&db, secret).await?;
+            compare(&db, &caller, &world.a, &a, &b, AccessLevel::Edit).await?;
+            let scope = db.enter(&caller, world.a.id).await?;
             let lists = db.readable_lists(&scope).await?;
             let read = a.lists.keys().copied();
             let read: Vec<_> = read.filter(|list| lists.level(*list).is_some()).collect();

@@ -160,6 +160,13 @@ where
 pub struct ReadableLists(HashMap<AccessListId, AccessLevel>);
 
 impl ReadableLists {
+    /// Lists that somebody can view.
+    #[cfg(test)]
+    pub(crate) fn of(lists: impl IntoIterator<Item = AccessListId>) -> Self {
+        let lists = lists.into_iter().map(|list| (list, AccessLevel::View));
+        Self(lists.collect())
+    }
+
     /// What the member may do with the pages of `list`; `None` if they cannot see them.
     #[must_use]
     pub fn level(&self, list: AccessListId) -> Option<AccessLevel> {
