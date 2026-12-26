@@ -41,10 +41,27 @@ describe("Markdown at the start of a line", () => {
     expect(idOf(page.editor.state.doc.child(0))).toBe("b0");
   });
 
-  it("makes a divider above the line, and the caret stays in it", () => {
-    const page = typed("---", ["a", ""], [1, 0]);
+  it.each(["--- ", "*** ", "—- "])("%s makes a divider above the line with its space", (signs) => {
+    const page = typed(signs, ["a", ""], [1, 0]);
     expect(shown(page)).toEqual(["a", "divider:", ""]);
     expect(caret(page)).toEqual([2, 0]);
+  });
+
+  it.each(["---", "***", "—-"])("%s makes a divider with Enter, which adds no line", (signs) => {
+    const page = typed(signs, ["a", ""], [1, 0]);
+    expect(shown(page)).toEqual(["a", signs]);
+    press(page, "Enter");
+    expect(shown(page)).toEqual(["a", "divider:", ""]);
+    expect(caret(page)).toEqual([2, 0]);
+    act(() => {
+      page.editor.commands.undo();
+    });
+    expect(shown(page)).toEqual(["a", signs]);
+  });
+
+  it("lets three stars begin words that are bold and italic", () => {
+    expect(shown(typed("***bold italic***"))).toEqual(["***bold italic***"]);
+    expect(shown(typed("---x"))).toEqual(["---x"]);
   });
 
   it("is plain text in the middle of a line, and in code", () => {

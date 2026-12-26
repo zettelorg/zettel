@@ -6,6 +6,7 @@
 
 #![cfg(unix)]
 
+mod assistant;
 mod member;
 mod output;
 mod person;
@@ -18,6 +19,7 @@ mod until;
 mod wire;
 mod words;
 
+pub use assistant::{Assistant, Speaks, Told};
 pub use member::Member;
 pub use person::{Call, CallError, Person, refused};
 pub use programs::shell;

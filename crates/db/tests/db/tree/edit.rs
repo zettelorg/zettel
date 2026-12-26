@@ -15,7 +15,10 @@ use crate::support::refused_as;
 
 fn title(text: &str) -> Result<PageEdit> {
     let title = PageTitle::try_from(text.to_owned())?;
-    Ok(PageEdit::SetTitle { title })
+    Ok(PageEdit::SetTitle {
+        title,
+        expected: None,
+    })
 }
 
 fn icon(text: &str) -> Result<PageEdit> {

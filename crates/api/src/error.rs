@@ -65,6 +65,8 @@ pub enum ApiErrorCode {
     AccessWouldChange,
     /// 409: the page or its destination is in the trash.
     PageTrashed,
+    /// 409: the page has a title by now that the change did not expect. Read it, then decide.
+    TitleChanged,
     /// 409: the page's old place is gone, so restoring it needs a new one.
     ParentTrashed,
     /// 409: the content of the page cannot be read any more. The last version that can is offered.
@@ -113,6 +115,7 @@ words! {
         InheritedAccessIsWider = "inherited_access_is_wider",
         AccessWouldChange = "access_would_change",
         PageTrashed = "page_trashed",
+        TitleChanged = "title_changed",
         ParentTrashed = "parent_trashed",
         PageDamaged = "page_damaged",
         BodyChanged = "body_changed",

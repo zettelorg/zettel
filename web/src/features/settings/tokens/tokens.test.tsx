@@ -100,7 +100,7 @@ describe("a new token", () => {
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read and write" }));
     expect(form).toHaveTextContent(
-      "Reads what you can read in Family. Also makes and changes pages with their files, moves them and puts them in the trash.",
+      "Reads what you can read in Family. Also makes and changes pages with their files and tags, moves them and puts them in the trash.",
     );
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Read, write, share and delete" }));
@@ -111,7 +111,7 @@ describe("a new token", () => {
     await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
     await user.click(await screen.findByRole("option", { name: "Everything, and administer" }));
     expect(form).toHaveTextContent(
-      "Everything “Read, write, share and delete” does. Also changes people's roles and who is in which group, makes spaces, renames the workspace, and reads the invites and the audit log.",
+      "Everything “Read, write, share and delete” does. Also changes people's roles and who is in which group, makes spaces, renames the workspace, deletes tags, makes the search index anew, and reads the invites and the audit log.",
     );
   });
 

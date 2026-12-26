@@ -20,6 +20,7 @@ function handlers() {
     members_changed: vi.fn(),
     workspace_changed: vi.fn(),
     favorites_changed: vi.fn(),
+    tags_changed: vi.fn(),
     closed: vi.fn(),
   } satisfies EventHandlers;
 }

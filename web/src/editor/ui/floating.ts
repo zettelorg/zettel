@@ -1,4 +1,8 @@
 import type { Editor } from "@tiptap/core";
+import type { EditorState } from "@tiptap/pm/state";
+import { useCallback } from "react";
+
+import type { Range } from "./kept";
 
 /** A place on the screen, as `coordsAtPos` gives it. */
 export interface Box {
@@ -49,8 +53,96 @@ export function boxOf(editor: Editor, from: number, to = from): Box {
   };
 }
 
-/** What every floating part of the editor shares: its layer, and a place the code above sets. */
+/** What every floating part of the editor shares: its layer, and a place the code below sets. */
 export const floating = "fixed z-(--layer-overlay)";
+
+/** The text a floating element is about, as the page is now. `null` when it is about none. */
+export type Where = (state: EditorState) => Range | null;
+
+const CUTS_OFF = /auto|scroll|hidden|clip/;
+
+/** The elements around the text that cut off what scrolls out of them. */
+function framesOf(editor: Editor): Element[] {
+  const frames: Element[] = [];
+  for (let at: Element | null = editor.view.dom; at; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at);
+    if (CUTS_OFF.test(overflowX + overflowY)) frames.push(at);
+  }
+  return frames;
+}
+
+/** Whether a part of the place can be seen: in the window, and in whatever scrolls around it. */
+function isInView(place: Box, frames: readonly Element[]): boolean {
+  const all: Box[] = [
+    { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth },
+    ...frames.map((frame) => frame.getBoundingClientRect()),
+  ];
+  return all.every(
+    (frame) =>
+      place.bottom >= frame.top &&
+      place.top <= frame.bottom &&
+      place.right >= frame.left &&
+      place.left <= frame.right,
+  );
+}
+
+/** Does it at most once a frame, however often it is asked for. */
+function oncePerFrame(act: () => void) {
+  let frame: number | null = null;
+  return {
+    ask: () => {
+      frame ??= requestAnimationFrame(() => {
+        frame = null;
+        act();
+      });
+    },
+    stop: () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+    },
+  };
+}
+
+/**
+ * Keeps a floating element at its text for as long as it is drawn. It is put there at once, and
+ * again whenever the text may be elsewhere on the screen: after a change of the page, when anything
+ * around the text scrolls, and when the window changes its size. While the text cannot be seen, the
+ * element is hidden. Gives back what ends this.
+ */
+function follow(editor: Editor, element: HTMLElement, where: Where, side: Side): () => void {
+  const frames = framesOf(editor);
+  const put = () => {
+    const range = editor.isDestroyed ? null : where(editor.state);
+    const place = range && boxOf(editor, range.from, range.to);
+    const isSeen = place !== null && isInView(place, frames);
+    element.style.visibility = isSeen ? "" : "hidden";
+    if (isSeen) floatAt(element, place, side);
+  };
+  const moved = oncePerFrame(put);
+  put();
+  editor.on("transaction", moved.ask);
+  // A scroll does not bubble: only on its way down is it seen here, whatever scrolls.
+  document.addEventListener("scroll", moved.ask, { capture: true, passive: true });
+  window.addEventListener("resize", moved.ask);
+  return () => {
+    moved.stop();
+    editor.off("transaction", moved.ask);
+    document.removeEventListener("scroll", moved.ask, { capture: true });
+    window.removeEventListener("resize", moved.ask);
+  };
+}
+
+/**
+ * The `ref` of an element that floats at a stretch of text: a bar, a field, a menu. `where` has to
+ * be the same function from one drawing to the next, or the element is taken up anew each time.
+ */
+export function useFloating(editor: Editor, where: Where, side: Side = "below") {
+  return useCallback(
+    // React calls it with the element that was drawn, and what it gives back when that goes.
+    (element: HTMLElement | null) => (element ? follow(editor, element, where, side) : undefined),
+    [editor, where, side],
+  );
+}
 
 /** A finger holds the text it has marked, and the system draws its own menu above it. */
 export const isTouch = (): boolean => window.matchMedia("(pointer: coarse)").matches;

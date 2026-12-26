@@ -6,7 +6,7 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc;
-use tokio::time::{MissedTickBehavior, interval, timeout};
+use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use zettel_api::WorkspaceEvent;
 
@@ -57,7 +57,15 @@ pub(super) async fn serve(
     };
     tracing::debug!(?goodbye, "an event socket ends");
     // It ends either way.
-    let _ = timeout(goodbye.patience(), close(sink, stream, goodbye)).await;
+    tokio::select! {
+        () = close(sink, stream, goodbye) => {}
+        () = sleep(goodbye.patience()) => {}
+        // One that was told something else before gets no more time than all the others.
+        () = async {
+            shutdown.cancelled().await;
+            sleep(Goodbye::ShuttingDown.patience()).await;
+        } => {}
+    }
 }
 
 async fn write(

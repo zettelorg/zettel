@@ -13,8 +13,9 @@ use anyhow::{Context as _, Result};
 use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 
-/// How long a program may take.
-const PATIENCE: Duration = Duration::from_secs(20);
+/// How long to wait for a program. It takes far less than a second, but the first start after a build reads
+/// some 100 MB from a disk that others may be writing to.
+pub const PATIENCE: Duration = Duration::from_secs(30);
 
 /// What a run left behind.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,8 +150,19 @@ impl Shell {
     ///
     /// Fails as [`Shell::finish`] does.
     pub async fn run_words(&self, words: &[&str], input: &str) -> Result<Ran> {
+        self.finish(&mut self.command(words), input).await
+    }
+
+    /// `ztl` with these arguments, in this shell, for whoever goes on talking to it.
+    #[must_use]
+    pub fn command(&self, words: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
-        self.finish(command.args(words), input).await
+        command
+            .args(words)
+            .env_clear()
+            .envs(self.environment())
+            .kill_on_drop(true);
+        command
     }
 
     /// Runs `command` in this shell, with `input` in a pipe, until it ends by itself.

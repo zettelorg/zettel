@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 
 import type { BlockColor } from "@/api/types";
-import { tagColors } from "@/ui";
 
 import type { Target } from "../../flat/turnInto";
+import { colourName, COLOURS as PALETTE } from "../format/colours";
 
 /** What choosing a block from a menu does. */
 export type Make =
@@ -179,11 +179,9 @@ const MEDIA: Row[] = [
   ],
 ];
 
-const named = (color: BlockColor): string => color.charAt(0).toUpperCase() + color.slice(1);
-
-const COLOURS: Row[] = tagColors.map((color) => [
+const COLOURS: Row[] = PALETTE.map((color) => [
   `callout-${color}`,
-  `${named(color)} callout`,
+  `${colourName(color)} callout`,
   "A callout in this colour",
   Info,
   null,

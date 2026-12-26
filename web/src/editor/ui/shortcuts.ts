@@ -40,7 +40,8 @@ const RULES: readonly (readonly [RegExp, Read])[] = [
   [/^> $/, kind({ kind: "toggle" })],
   [/^["“”|] $/, kind({ kind: "quote" })],
   [/^```$/, kind({ kind: "code" })],
-  [/^(?:---|—-|\*\*\*)$/, () => null],
+  // Only with the space or the Enter behind them: "***" also begins words that are bold and italic.
+  [/^(?:---|—-|\*\*\*)[ \n]$/, () => null],
 ];
 
 /** A line of text of the page reads Markdown, whatever kind it is: code and table cells do not. */
@@ -75,10 +76,13 @@ function rule(editor: Editor, find: RegExp, read: Read): InputRule {
 
 /**
  * Markdown at the start of a line makes the block, as in a plain text file: "# ", "- ", "1. ", "[] ",
- * "> ", "```" and "---". The signs go, and the block changes its kind without its text being written again.
+ * "> ", "```", and "---" or "***" with a space or Enter. The signs go, and the block changes its kind
+ * without its text being written again.
  */
 export const MarkdownShortcuts = Extension.create({
   name: "markdownShortcuts",
+  // Before the keys that split a line: Enter behind "---" makes the divider, and no new line.
+  priority: 958,
   addInputRules() {
     return RULES.map(([find, read]) => rule(this.editor, find, read));
   },

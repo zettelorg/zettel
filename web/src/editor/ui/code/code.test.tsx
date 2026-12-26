@@ -193,6 +193,24 @@ describe("the head of a code block", () => {
     expect(a.editor.state.doc.firstChild?.attrs["language"]).toBeNull();
   });
 
+  it("changes the language as a step of its own, and not for somebody who may only read", async () => {
+    const page = openCodePage(["codeBlock:let x"]);
+    caretAt(page, [0, 5]);
+    typeText(page, " = 1;");
+    const language = () => within(code(page)).getByRole("combobox", { name: "Language" });
+    await userEvent.click(language());
+    await userEvent.click(await screen.findByRole("option", { name: "Rust" }));
+    act(() => {
+      page.editor.commands.undo();
+    });
+    // The language goes back, the code that was typed just before stays.
+    expect(shown(page)).toEqual(["codeBlock:let x = 1;"]);
+    expect(page.editor.state.doc.firstChild?.attrs["language"]).toBeNull();
+    act(() => page.editor.setEditable(false));
+    expect(language()).toBeDisabled();
+    expect(within(code(page)).getByRole("button", { name: "Copy code" })).toBeEnabled();
+  });
+
   it("copies the code and says so", async () => {
     const user = userEvent.setup();
     const page = openCodePage(["codeBlock:let x = 1;"]);

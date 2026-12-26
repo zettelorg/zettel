@@ -83,6 +83,14 @@ pub enum Constraint {
     PageUnknown,
     /// Only members of the workspace have favourites and recent pages in it.
     MemberUnknown,
+    /// Two tags of a workspace may not differ in case only.
+    TagNameTaken,
+    /// The tag was deleted, or belongs to another workspace.
+    TagUnknown,
+    /// One import runs at a time in a workspace.
+    ImportRunning,
+    /// Everybody has one import at most that is not started yet.
+    ImportPrepared,
 }
 
 impl Constraint {
@@ -92,7 +100,7 @@ impl Constraint {
     ///
     /// `tests/catalog.rs` looks each of them up, so renaming one in a migration fails a test
     /// instead of turning a clear refusal into a 500.
-    pub const KNOWN: [(&str, &str, Self); 11] = [
+    pub const KNOWN: [(&str, &str, Self); 15] = [
         ("users", "users_email_key", Self::EmailTaken),
         ("workspaces", "workspaces_slug_key", Self::SlugTaken),
         ("groups", "groups_name_key", Self::GroupNameTaken),
@@ -132,6 +140,18 @@ impl Constraint {
             "page_visits_member_fkey",
             Self::MemberUnknown,
         ),
+        (
+            "property_options",
+            "property_options_name_key",
+            Self::TagNameTaken,
+        ),
+        (
+            "property_values",
+            "property_values_option_fkey",
+            Self::TagUnknown,
+        ),
+        ("imports", "imports_one_running", Self::ImportRunning),
+        ("imports", "imports_one_prepared", Self::ImportPrepared),
     ];
 
     fn from_catalog(table: &str, name: &str) -> Option<Self> {
@@ -147,13 +167,16 @@ impl Constraint {
         match self {
             Self::EmailTaken => Some("email"),
             Self::SlugTaken => Some("slug"),
-            Self::GroupNameTaken => Some("name"),
+            Self::GroupNameTaken | Self::TagNameTaken => Some("name"),
             Self::GroupMemberUnknown
             | Self::GroupUnknown
             | Self::GranteeUnknown
             | Self::GranteeGroupUnknown
             | Self::PageUnknown
-            | Self::MemberUnknown => None,
+            | Self::MemberUnknown
+            | Self::TagUnknown
+            | Self::ImportRunning
+            | Self::ImportPrepared => None,
         }
     }
 
@@ -163,13 +186,15 @@ impl Constraint {
         match self {
             Self::EmailTaken => ApiErrorCode::EmailTaken,
             Self::SlugTaken => ApiErrorCode::SlugTaken,
-            Self::GroupNameTaken => ApiErrorCode::Conflict,
+            Self::GroupNameTaken | Self::TagNameTaken => ApiErrorCode::Conflict,
+            Self::ImportRunning | Self::ImportPrepared => ApiErrorCode::ImportRunning,
             Self::GroupMemberUnknown
             | Self::GroupUnknown
             | Self::GranteeUnknown
             | Self::GranteeGroupUnknown
             | Self::PageUnknown
-            | Self::MemberUnknown => ApiErrorCode::NotFound,
+            | Self::MemberUnknown
+            | Self::TagUnknown => ApiErrorCode::NotFound,
         }
     }
 
@@ -185,6 +210,10 @@ impl Constraint {
             }
             Self::PageUnknown => "no such page",
             Self::GroupUnknown | Self::GranteeGroupUnknown => "no such group",
+            Self::TagNameTaken => "a tag with this name already exists",
+            Self::TagUnknown => "no such tag",
+            Self::ImportRunning => "another import is running in this workspace",
+            Self::ImportPrepared => "you already have an import that waits for you",
         }
     }
 }

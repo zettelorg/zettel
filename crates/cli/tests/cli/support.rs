@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -21,7 +22,7 @@ use tokio::net::TcpListener;
 use tokio::process::{ChildStdin, ChildStdout, Command};
 use tokio::task::JoinSet;
 pub(crate) use zettel_test_support::shell::Ran;
-use zettel_test_support::shell::Shell;
+use zettel_test_support::shell::{PATIENCE, Shell};
 
 pub(crate) const ID: &str = "0192f3a4-5b6c-7d8e-9f00-112233445566";
 /// Well-formed, and good for nothing.
@@ -149,7 +150,7 @@ pub(crate) fn current_token(scope: &str, reach: &str) -> String {
 pub(crate) fn page(title: &str) -> String {
     let title = serde_json::to_string(title).unwrap();
     format!(
-        r#"{{"node":{{"id":"{ID}","title":{title},"icon":null,"level":"full","placement":{{"at":"root"}},
+        r#"{{"node":{{"id":"{ID}","title":{title},"other_names":[],"icon":null,"level":"full","placement":{{"at":"root"}},
         "position":"a0","space_id":"{ID}","updated_at":"2026-12-01T10:00:00Z"}},
         "state":{{"state":"live"}},"created_by":null,"created_at":"2026-12-01T10:00:00Z"}}"#
     )
@@ -255,14 +256,12 @@ impl Home {
 
     /// Starts `ztl` and goes on talking to it.
     pub(crate) fn talk(&self, line: &str) -> Talk {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ztl"))
-            .args(line.split_whitespace())
-            .env_clear()
-            .envs(self.environment())
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let mut child = self
+            .command(&words)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
             .spawn()
             .unwrap();
         Talk {
@@ -273,7 +272,7 @@ impl Home {
     }
 
     /// Runs `ztl` at a terminal.
-    pub(crate) fn at_terminal(&self, line: &str) -> Terminal {
+    pub(crate) fn at_terminal(&self, line: &str) -> Terminal<'_> {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&master).unwrap();
         unlockpt(&master).unwrap();
@@ -296,7 +295,7 @@ impl Home {
         let screen = Arc::clone(&shown);
         let mut reading = fs::File::from(master.try_clone().unwrap());
         // It ends when the program has ended and nobody writes to the terminal any more.
-        std::thread::spawn(move || {
+        let reading = std::thread::spawn(move || {
             let mut piece = [0; 4096];
             while let Ok(count @ 1..) = reading.read(&mut piece) {
                 screen.lock().unwrap().extend_from_slice(&piece[..count]);
@@ -306,6 +305,8 @@ impl Home {
             child,
             keys: master,
             shown,
+            reading: Some(reading),
+            _home: self,
         }
     }
 }
@@ -326,7 +327,7 @@ impl Talk {
 
     /// The next line. `None` at the end.
     pub(crate) async fn hear(&mut self) -> Option<String> {
-        let line = tokio::time::timeout(Duration::from_secs(10), self.output.next_line());
+        let line = tokio::time::timeout(PATIENCE, self.output.next_line());
         line.await.unwrap().unwrap()
     }
 
@@ -338,7 +339,7 @@ impl Talk {
             out.push_str(&line);
             out.push('\n');
         }
-        let ended = tokio::time::timeout(Duration::from_secs(10), self.child.wait_with_output());
+        let ended = tokio::time::timeout(PATIENCE, self.child.wait_with_output());
         let output = ended.await.unwrap().unwrap();
         Ran {
             code: output.status.code().unwrap(),
@@ -349,13 +350,17 @@ impl Talk {
 }
 
 /// `ztl` at a terminal, with somebody who reads and types.
-pub(crate) struct Terminal {
+pub(crate) struct Terminal<'a> {
     child: Child,
     keys: OwnedFd,
     shown: Arc<Mutex<Vec<u8>>>,
+    /// Ends when everything that was written is in `shown`, and nobody can write any more.
+    reading: Option<JoinHandle<()>>,
+    /// It goes with its folder, which must not happen while the program is starting.
+    _home: &'a Home,
 }
 
-impl Terminal {
+impl Terminal<'_> {
     /// What is on the screen, with line breaks as they are everywhere else.
     pub(crate) fn screen(&self) -> String {
         let shown = self.shown.lock().unwrap();
@@ -365,11 +370,18 @@ impl Terminal {
     /// Waits until this is on the screen.
     #[track_caller]
     pub(crate) fn wait_for(&self, text: &str) {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + PATIENCE;
         while !self.screen().contains(text) {
             assert!(Instant::now() < until, "no {text:?} in {:?}", self.screen());
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// What the program is doing, for whoever reads why it did not end: what is on the screen, whether it runs,
+    /// waits or waits for the disk, and for how long it had a processor.
+    fn state(&self) -> String {
+        let status = fs::read_to_string(format!("/proc/{}/stat", self.child.id()));
+        format!("{:?}, {status:?}", self.screen())
     }
 
     pub(crate) fn types(&self, keys: &str) {
@@ -392,20 +404,22 @@ impl Terminal {
     /// Waits for the end of the program.
     #[track_caller]
     pub(crate) fn ends(&mut self) -> i32 {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + PATIENCE;
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 // The last words may still be on their way to the screen.
-                std::thread::sleep(Duration::from_millis(50));
+                if let Some(reading) = self.reading.take() {
+                    reading.join().unwrap();
+                }
                 return status.code().unwrap();
             }
-            assert!(Instant::now() < until, "still running: {:?}", self.screen());
+            assert!(Instant::now() < until, "still running: {}", self.state());
             std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
 
-impl Drop for Terminal {
+impl Drop for Terminal<'_> {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();

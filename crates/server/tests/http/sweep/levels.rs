@@ -8,7 +8,7 @@
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::Value;
-use zettel_api::{AccessLevel, ApiErrorCode, PageId, TreePage};
+use zettel_api::{AccessLevel, ApiErrorCode, PageId, SearchResponse, TreePage};
 use zettel_test_support::fixtures::Actor;
 
 use super::world::Credential;
@@ -65,10 +65,13 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
     Ok(())
 }
 
-/// Whether the body of an answer is a list without anything in it: `[]`, or a part of the tree.
+/// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, or a search that
+/// found nothing.
 pub(super) fn is_empty_list(body: &[u8]) -> bool {
     match serde_json::from_slice(body) {
         Ok(Value::Array(list)) => list.is_empty(),
+        Ok(found) if found["hits"].is_array() => serde_json::from_value::<SearchResponse>(found)
+            .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
         Ok(part) => serde_json::from_value::<TreePage>(part)
             .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
         Err(_) => false,
@@ -115,6 +118,9 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_live::cases(),
         super::cases_bodies::cases(),
         super::cases_files::cases(),
+        super::cases_tags::cases(),
+        super::cases_imports::cases(),
+        super::cases_search::cases(),
     ];
     let promises = super::promises()?;
     let without: Vec<&str> = areas
@@ -130,6 +136,20 @@ fn what_depends_on_access_says_so() -> Result<()> {
         "POST /api/workspaces/{workspace_id}/orphans/{access_list_id}/takeover",
         // What the socket sends has tests of its own.
         "GET /api/workspaces/{workspace_id}/events",
+        // Members see every tag, also without a page. What a guest sees is compared in `leaks`.
+        "GET /api/workspaces/{workspace_id}/tags",
+        "POST /api/workspaces/{workspace_id}/tags",
+        "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
+        "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}",
+        // An import belongs to whoever made it, and admins see all.
+        "GET /api/workspaces/{workspace_id}/imports",
+        "POST /api/workspaces/{workspace_id}/imports",
+        "GET /api/workspaces/{workspace_id}/imports/{import_id}",
+        "DELETE /api/workspaces/{workspace_id}/imports/{import_id}",
+        "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
+        // For admins, and about no page.
+        "GET /api/workspaces/{workspace_id}/search/state",
+        "POST /api/workspaces/{workspace_id}/search/rebuild",
     ];
     assert_eq!(without, expected);
     Ok(())
@@ -144,6 +164,15 @@ fn an_empty_list_is_recognised() {
         (r#"{"pages":[{"id":"x"}],"next":null}"#, false),
         // It says that there is more.
         (r#"{"pages":[],"next":"x"}"#, false),
+        (
+            r#"{"hits":[],"read_as":[],"index":{"index":"ready"},"next":null}"#,
+            true,
+        ),
+        // It tells that some page has the word.
+        (
+            r#"{"hits":[],"read_as":[{"typed":"x","words":["y"]}],"index":{"index":"ready"},"next":null}"#,
+            false,
+        ),
         (r#"{"id":"x"}"#, false),
         ("", false),
     ] {

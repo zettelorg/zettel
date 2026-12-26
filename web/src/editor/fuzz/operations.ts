@@ -1,5 +1,4 @@
 import { getMarkType } from "@tiptap/core";
-import type { Node } from "@tiptap/pm/model";
 import { type Command, TextSelection } from "@tiptap/pm/state";
 
 import { addFirstBlock } from "../flat/keepOneBlock";
@@ -8,7 +7,8 @@ import { deleteBlocks, moveBlock, moveDown, moveUp } from "../flat/moving";
 import { indent, outdent } from "../flat/nesting";
 import { joinWithAbove, splitBlock } from "../flat/text";
 import { type Target, turnInto } from "../flat/turnInto";
-import { type Client, linesOf, pasteText, run, stopCapturing } from "./client";
+import { type Client, linesOf, pasteText, run, stopCapturing, wholePosition } from "./client";
+import { applyLinkField, chooseFromMenu, openLinkField, openMenu } from "./held";
 
 const EVERYTHING = [
   ["type", 30],
@@ -35,6 +35,12 @@ const EVERYTHING = [
   ["addColumn", 0],
   ["deleteRow", 0],
   ["deleteColumn", 0],
+  ["openMenu", 0],
+  ["deleteHeld", 0],
+  ["turnHeld", 0],
+  ["moveHeld", 0],
+  ["openLinkField", 0],
+  ["applyLinkField", 0],
 ] as const;
 
 export type OperationName = (typeof EVERYTHING)[number][0];
@@ -101,6 +107,25 @@ export const OPERATION_MIXES = {
     ["paste", 2],
     ["indent", 1],
   ],
+  /**
+   * A menu or a field is opened, the others go on, and only then the command comes. It may touch
+   * nothing but what it was opened for.
+   */
+  holding: [
+    ["type", 30],
+    ["openMenu", 12],
+    ["deleteHeld", 5],
+    ["turnHeld", 6],
+    ["moveHeld", 5],
+    ["openLinkField", 8],
+    ["applyLinkField", 8],
+    ["split", 6],
+    ["join", 4],
+    ["moveUp", 4],
+    ["moveDown", 4],
+    ["deleteBlock", 3],
+    ["undo", 4],
+  ],
 } as const satisfies Record<string, OperationMix>;
 
 export type MixName = keyof typeof OPERATION_MIXES;
@@ -121,13 +146,6 @@ interface Context {
   extra: number;
   /** Characters nobody used yet. */
   newText: (length: number) => string;
-}
-
-/** The position, or the one before when it is in the middle of an emoji. No caret can be there. */
-function wholePosition(doc: Node, pos: number): number {
-  const { parent, parentOffset } = doc.resolve(pos);
-  const isInside = /^\p{Surrogate}/u.test(parent.textBetween(parentOffset, parent.content.size));
-  return isInside && parentOffset > 0 ? pos - 1 : pos;
 }
 
 function placeCaret({ editor }: Client, { line, offset }: Operation): boolean {
@@ -245,6 +263,13 @@ const RUNNERS: Record<OperationName, Runner> = {
   addColumn: ({ client }) => client.editor.commands.addColumnAfter(),
   deleteRow: ({ client }) => client.editor.commands.deleteRow(),
   deleteColumn: ({ client }) => client.editor.commands.deleteColumn(),
+  openMenu: ({ client }) => openMenu(client),
+  deleteHeld: ({ client }) => chooseFromMenu(client, "Delete", deleteBlocks),
+  turnHeld: ({ client, extra }) =>
+    chooseFromMenu(client, "Turn into", turnInto(pick(TARGETS, extra)), "alone"),
+  moveHeld: ({ client }) => chooseFromMenu(client, "Move up", moveUp),
+  openLinkField: ({ client, extra }) => openLinkField(client, extra),
+  applyLinkField: ({ client }) => applyLinkField(client),
   undo: ({ client }) => client.editor.commands.undo(),
   redo: ({ client }) => client.editor.commands.redo(),
 };

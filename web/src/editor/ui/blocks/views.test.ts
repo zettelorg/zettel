@@ -92,6 +92,35 @@ describe("a to-do", () => {
     expect(ticked()).toEqual([null, null, null]);
   });
 
+  it("is ticked as a step of its own, and not at all on a page that may only be read", () => {
+    const page = openPage(["todo:milk"]);
+    caretAt(page, [0, 4]);
+    typeText(page, " and bread");
+    const box = blockAt(page, 0).querySelector<HTMLElement>("[role=checkbox]");
+    act(() => box?.click());
+    act(() => {
+      page.editor.commands.undo();
+    });
+    // The tick goes, the words stay.
+    expect(shown(page)).toEqual(["todo:milk and bread"]);
+    expect(page.editor.state.doc.firstChild?.attrs["checked"]).toBeNull();
+    act(() => page.editor.setEditable(false));
+    act(() => box?.click());
+    press(page, "Mod-Enter");
+    expect(page.editor.state.doc.firstChild?.attrs["checked"]).toBeNull();
+  });
+
+  it("is indented by Tab as a step of its own", () => {
+    const page = openPage(["a", "todo:b"]);
+    caretAt(page, [1, 1]);
+    typeText(page, "!");
+    press(page, "Tab");
+    act(() => {
+      page.editor.commands.undo();
+    });
+    expect(shown(page)).toEqual(["a", "todo:b!"]);
+  });
+
   it("is no tab stop and keeps the caret where it is", () => {
     const page = openPage(["todo:milk"]);
     const box = blockAt(page, 0).querySelector<HTMLElement>("[role=checkbox]");

@@ -1,0 +1,152 @@
+//! Which pages have which tags.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
+use zettel_api::{AccessLevel, PageId, PageList, TagId, WorkspaceId};
+
+use super::TagPath;
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, PageScoped};
+use crate::error::Refusals;
+use crate::http::{After, PathParams, Query};
+use crate::pages::PagePath;
+use crate::{ApiError, AppState};
+
+/// `{page_id}` and `{tag_id}` in the path, with the workspace left to `PageScoped`.
+#[derive(Debug, Deserialize)]
+pub(crate) struct TagOnPage {
+    page_id: PageId,
+    tag_id: TagId,
+}
+
+/// Lists the pages that have a tag, by id and 100 at a time.
+///
+/// Only those that the caller can see, and none that is in the trash. A tag that `list_tags` does not show the
+/// caller is `not_found`.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/tags/{tag_id}/pages",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("tag_id" = TagId, Path),
+        ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
+    ),
+    responses(
+        (status = 200, description = "One part of the pages", body = PageList),
+        Refusals,
+    )
+)]
+pub(crate) async fn list_tagged_pages(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(TagPath { tag_id }): PathParams<TagPath>,
+    Query(After { after }): Query<After>,
+) -> Result<Json<PageList>, AppError> {
+    Ok(Json(state.db().tagged_pages(&scope, tag_id, after).await?))
+}
+
+/// Lists the ids of the tags on a page, by the names of the tags.
+#[utoipa::path(
+    get,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+    ),
+    responses(
+        (status = 200, description = "The tags of the page", body = [TagId]),
+        Refusals,
+    )
+)]
+pub(crate) async fn list_tags_on_page(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+) -> Result<Json<Vec<TagId>>, AppError> {
+    let access = state.db().page_access(&scope, page_id, AccessLevel::View);
+    Ok(Json(state.db().tags_on_page(&access.await?).await?))
+}
+
+/// Puts a tag on a page.
+///
+/// A page that has it already stays as it is. `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    put,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("tag_id" = TagId, Path),
+    ),
+    responses(
+        (status = 204, description = "The page has the tag"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn tag_page(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
+) -> Result<StatusCode, AppError> {
+    state.db().tag_page(&scope, page_id, tag_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes a tag off a page.
+///
+/// A page that does not have it stays as it is. `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}",
+    tag = "tags",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("edit")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("tag_id" = TagId, Path),
+    ),
+    responses(
+        (status = 204, description = "The page does not have the tag"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn untag_page(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(TagOnPage { page_id, tag_id }): PathParams<TagOnPage>,
+) -> Result<StatusCode, AppError> {
+    state.db().untag_page(&scope, page_id, tag_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

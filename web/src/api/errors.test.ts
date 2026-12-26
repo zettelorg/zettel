@@ -27,6 +27,7 @@ describe("errorBehaviour", () => {
       inherited_access_is_wider: "inline",
       access_would_change: "inline",
       page_trashed: "toast",
+      title_changed: "inline",
       parent_trashed: "inline",
       page_damaged: "page",
       body_changed: "inline",

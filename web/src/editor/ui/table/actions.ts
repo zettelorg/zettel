@@ -10,8 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { readBlocks } from "../../flat/model";
-import { asOneStep } from "../steps";
+import { asOneStep, blockWithId, canEdit } from "../steps";
 
 /** What can be done to the table with the caret. The table pads itself before each of them. */
 export interface TableAction {
@@ -48,13 +47,17 @@ export const TABLE_ACTIONS: readonly TableAction[] = ROWS.map(([id, label, icon,
   run,
 }));
 
-/** Does it to the table at `index`, as one step of the undo history, and leaves the caret in it. */
-export function runTableAction(editor: Editor, action: TableAction, index: number): void {
+/**
+ * Does it to the table with that id, as one step of the undo history, and leaves the caret in it.
+ * The table is looked up now: others may have moved it since the menu opened, or deleted it, and
+ * then nothing is done.
+ */
+export function runTableAction(editor: Editor, action: TableAction, id: string): void {
+  const table = blockWithId(editor, id);
+  if (table?.node.type.name !== "table" || !canEdit(editor)) return;
   const { state, view } = editor;
-  const table = readBlocks(state.doc)[index];
-  if (!table) return;
   // The menu of a table can be opened while the caret is elsewhere.
-  const isThere = isInTable(state) && state.selection.$from.index(0) === index;
+  const isThere = isInTable(state) && state.selection.$from.index(0) === table.index;
   if (!isThere)
     view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(table.pos + 1))));
   asOneStep(editor, () => action.run(editor));

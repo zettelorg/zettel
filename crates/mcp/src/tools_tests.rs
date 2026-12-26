@@ -343,8 +343,12 @@ fn whatever_is_in_a_list_has_an_id() {
             }
         };
         count += 1;
-        let required = item["required"].as_array().unwrap();
-        let has_one = excerpt::IDS.iter().any(|id| required.contains(&json!(id)));
+        let named = |id| {
+            item["required"]
+                .as_array()
+                .is_some_and(|all| all.contains(&json!(id)))
+        };
+        let has_one = item["format"] == "uuid" || excerpt::IDS.into_iter().any(named);
         assert!(has_one, "{}: {item}", tool.name());
     }
     assert!(count > 8, "{count}");
