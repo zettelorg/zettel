@@ -182,7 +182,7 @@ async fn whoever_changes_access_all_the_time_slows_nobody_down() -> Result<()> {
     let path = format!("/spaces/{}/access", rig.pages.team.id.0);
     let sharing = async {
         let (mut changes, mut refused) = (0, 0);
-        for number in 0..260 {
+        for number in 0..150 {
             let level = ["view", "edit"][number % 2];
             let body = json!({
                 "grantee": { "kind": "user", "user_id": a.guest.id },
@@ -216,7 +216,7 @@ async fn whoever_changes_access_all_the_time_slows_nobody_down() -> Result<()> {
         took[50], took[95]
     );
     assert!(
-        (200..240).contains(&changes) && refused > 20,
+        (60..90).contains(&changes) && refused > 50,
         "{changes}, {refused}"
     );
     assert!(took[95] < ms(400), "{took:?}");

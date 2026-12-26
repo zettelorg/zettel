@@ -134,6 +134,29 @@ async fn whoever_pastes_too_much_is_stopped_and_others_open_and_write_as_always(
     rig.join(13, mallory, Browser::new(2)?).await.map(drop)
 }
 
+/// The same with pages that were all opened while they were empty. It is the pasting that is stopped, and not only
+/// what comes after it.
+#[tokio::test]
+async fn pages_that_are_open_grow_no_further_than_there_is_memory() -> Result<()> {
+    let rig = Rig::with_memory(12, SMALL).await?;
+    let mallory = UserId::generate();
+    let mut tabs = Vec::new();
+    for page in 0..12 {
+        tabs.push(rig.join(page, mallory, Browser::new(1)?).await?);
+    }
+    let mut refused = None;
+    for tab in &mut tabs {
+        if let Err(error) = fill(tab, 2).await {
+            refused = Some(error);
+            break;
+        }
+    }
+    assert_eq!(why(refused), "there is no room for it: TooMuchOpen");
+    let his = open(&rig).taken(Owner::Account(mallory));
+    assert!((30 * MIB..60 * MIB).contains(&his), "{his}");
+    Ok(())
+}
+
 /// Ana's own pages are empty, and somebody else fills them.
 #[tokio::test]
 async fn what_somebody_writes_counts_for_them_and_not_for_who_opened_the_page() -> Result<()> {

@@ -47,9 +47,8 @@ const PER_TOKEN_CHANGES: Rate = Rate {
 /// For changes of who may do what, by one account. Each has everybody in the workspace looked up who has a page
 /// open, and what they type waits for that.
 const PER_SHARER: Rate = Rate {
-    // Somebody who sets up a workspace with a script.
-    size: 200,
-    refill: Duration::from_secs(1),
+    size: 60,
+    refill: Duration::from_millis(500),
 };
 
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
