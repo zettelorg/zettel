@@ -4,20 +4,9 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::world::Caller;
-use super::{Area, Case, after_the_start, in_workspace, no_body, no_query};
+use super::{Case, after_the_start, in_workspace, no_body, no_query};
 
-/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
-/// get shorter.
-const NOT_BUILT: &[&str] = &[];
-
-pub(super) fn area() -> Area {
-    Area {
-        cases: cases(),
-        not_built: NOT_BUILT,
-    }
-}
-
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
             op: "GET /api/workspaces/{workspace_id}/tree",
@@ -147,8 +136,8 @@ fn cases() -> Vec<Case> {
 
 /// Moves and restores that let other people read the page, and agree to it. Beside the cases above,
 /// which change nobody's access.
-pub(super) fn consenting() -> Area {
-    let cases = vec![
+pub(super) fn consenting() -> Vec<Case> {
+    vec![
         Case {
             op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/move",
             path: |w| {
@@ -175,9 +164,5 @@ pub(super) fn consenting() -> Area {
             caller: Caller::Owner,
             success: StatusCode::OK,
         },
-    ];
-    Area {
-        cases,
-        not_built: NOT_BUILT,
-    }
+    ]
 }

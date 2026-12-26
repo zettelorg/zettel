@@ -72,6 +72,17 @@ describe("parseText", () => {
   );
 });
 
+// The same rule as `Position` in `crates/api`.
+describe("a position", () => {
+  it.each(["a0", "Zz", "0".repeat(200)])("is read from %j", (raw) => {
+    expect(parseText("Position", raw)).toBe(raw);
+  });
+
+  it.each([undefined, "", "a", "a ", "a-", "aé", "0".repeat(201)])("is not read from %j", (raw) => {
+    expect(parseText("Position", raw)).toBeNull();
+  });
+});
+
 describe("timestamp", () => {
   it("writes a moment as the server does, so that the two compare as text", () => {
     const at = timestamp(new Date("2026-12-25T15:00:00.500Z"));
