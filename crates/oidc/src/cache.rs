@@ -1,9 +1,10 @@
 //! Keeps what was read from the provider, and decides when to read it again.
 
+use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -63,6 +64,8 @@ pub(crate) struct Cache<T> {
     /// everybody who waits for it hangs up. Whoever holds the lock waits for it, the others wait
     /// for the lock. Dropping the cache aborts it.
     reading: AsyncMutex<JoinSet<Outcome<T>>>,
+    /// Told whenever something was recorded.
+    recorded: Notify,
 }
 
 impl<T> Known<T> {
@@ -104,6 +107,7 @@ impl<T: Send + Sync + 'static> Cache<T> {
                 failure: None,
             }),
             reading: AsyncMutex::new(JoinSet::new()),
+            recorded: Notify::new(),
         }
     }
 
@@ -123,12 +127,18 @@ impl<T: Send + Sync + 'static> Cache<T> {
         F: Future<Output = Result<T, Error>> + Send + 'static,
     {
         loop {
+            // Before the look at what is known, so that nothing recorded after it is missed.
+            let mut recorded = pin!(self.recorded.notified());
+            recorded.as_mut().enable();
             if let Some(answer) = self.with_known(|known| known.answer(need)) {
                 return answer;
             }
-            // Given back after each reading, so that nobody waits for a second one that only
-            // somebody else needs.
-            let mut reading = self.reading.lock().await;
+            // The lock is a queue, and those ahead may need another reading. What they get in the
+            // meantime may be enough here.
+            let mut reading = tokio::select! {
+                reading = self.reading.lock() => reading,
+                () = recorded => continue,
+            };
             if let Some(answer) = self.with_known(|known| known.answer(need)) {
                 return answer;
             }
@@ -140,6 +150,7 @@ impl<T: Send + Sync + 'static> Cache<T> {
                 let interrupted = |_| Error::unavailable("reading its documents was interrupted");
                 let outcome = done.map_err(interrupted)?;
                 self.with_known(|known| known.record(outcome));
+                self.recorded.notify_waiters();
             }
         }
     }
@@ -294,6 +305,29 @@ mod tests {
             began.elapsed()
         );
         assert_eq!(demanding.join_all().await, [Ok(2)]);
+    }
+
+    /// The lock is a queue. Those ahead in it who need another reading must not matter either.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_waits_for_those_ahead_of_them() {
+        let (cache, source) = (Arc::new(Cache::new()), Source::new());
+        let half = Duration::from_millis(500);
+        let _ = timeout(half, source.get(&cache, Need::Fresh)).await;
+        let began = Instant::now();
+        let mut demanding = JoinSet::new();
+        for _ in 0..2 {
+            let (shared, other) = (Arc::clone(&cache), source.clone());
+            demanding.spawn(async move { other.get(&shared, Need::Since(began)).await });
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(source.get(&cache, Need::Fresh).await, Ok(1));
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(demanding.join_all().await, [Ok(2), Ok(2)]);
+        assert_eq!(source.count(), 2);
     }
 
     #[tokio::test(start_paused = true)]

@@ -8,6 +8,7 @@ use tokio::time::{Instant, timeout};
 use url::Url;
 
 use crate::Error;
+use crate::address::Reach;
 use crate::attempt::{AttemptSecret, Returned};
 use crate::cache::{Cache, Need, Seen};
 use crate::http::{Http, fetch, send};
@@ -39,7 +40,7 @@ struct Provider {
 /// starting. Share one client: it holds the provider's keys and limits how often they are read.
 pub struct Client {
     settings: Arc<Settings>,
-    http: OnceCell<Http>,
+    http: Arc<OnceCell<Http>>,
     cache: Cache<Provider>,
 }
 
@@ -79,7 +80,7 @@ impl Client {
     pub fn new(settings: Settings) -> Self {
         Self {
             settings: Arc::new(settings),
-            http: OnceCell::new(),
+            http: Arc::default(),
             cache: Cache::new(),
         }
     }
@@ -236,25 +237,36 @@ impl Client {
     /// What the provider says about itself. Whatever goes wrong here, it could not be read: that is
     /// a reason to try again, and never the fault of a token that waits to be judged.
     async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
-        let http = self.http().await.map_err(Error::for_now)?;
-        let read = || read_provider(http.clone(), Arc::clone(&self.settings));
+        let read = || read_provider(Arc::clone(&self.http), Arc::clone(&self.settings));
         self.cache.get(need, read).await.map_err(Error::for_now)
     }
 
-    /// Made at first use: it reads the system's certificates, and a server without any should still
-    /// start.
     async fn http(&self) -> Result<&Http, Error> {
-        let reach = self.settings.reach;
-        let make = || async move {
-            let made = spawn_blocking(move || Http::new(reach)).await;
-            let interrupted = |_| Error::unavailable("reading the certificates was interrupted");
-            made.map_err(interrupted)?
-        };
-        self.http.get_or_try_init(make).await
+        http(&self.http, self.settings.reach).await
     }
 }
 
-async fn read_provider(http: Http, settings: Arc<Settings>) -> Result<Provider, Error> {
+/// The HTTP client, made at first use: it needs the system's certificates, and a server without any
+/// should still start. Only one that works is kept.
+async fn http(made: &OnceCell<Http>, reach: Reach) -> Result<&Http, Error> {
+    let make = || async move {
+        let http = spawn_blocking(move || Http::new(reach)).await;
+        let interrupted = |_| Error::unavailable("reading the certificates was interrupted");
+        http.map_err(interrupted)?.map_err(|error| {
+            let why = "no HTTPS connection is possible: check the CA certificates of this system, or \
+                       the file that SSL_CERT_FILE names";
+            tracing::error!(%error, "{why}");
+            Error::Unavailable(format!("{why} ({error})"))
+        })
+    };
+    made.get_or_try_init(make).await
+}
+
+async fn read_provider(
+    made: Arc<OnceCell<Http>>,
+    settings: Arc<Settings>,
+) -> Result<Provider, Error> {
+    let http = http(&made, settings.reach).await?;
     let document = fetch(http.get(&settings.discovery)).await?;
     let metadata = Metadata::read(&document, &settings.issuer, settings.reach)?;
     let keys = read_keys(&fetch(http.get(&metadata.jwks_uri)).await?)?;
