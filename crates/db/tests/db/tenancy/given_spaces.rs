@@ -2,8 +2,9 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, InstanceRole, InviteRole, NewWorkspace, RestrictKeep, SpaceKind, TakeoverReason,
-    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessChangeConsent, AccessLevel, Grantee, InstanceRole, InviteRole, MovePage, NewWorkspace,
+    PageOrder, ParentRef, RestrictKeep, SpaceKind, TakeoverReason, TokenScope, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Committed, Db, Invitee, Readers, WorkspaceSignal};
 use zettel_test_support::TestDb;
@@ -11,7 +12,7 @@ use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 
 use super::invites::{invite, link};
 use super::{announced, log, people_changed};
-use crate::access::{person, remove, sees, touches};
+use crate::access::{person, sees, set, touches};
 use crate::support::{scope, session, world};
 
 const PRIVATE: &str = "space Private full";
@@ -232,8 +233,18 @@ const NOT_ALONE: &str = "SELECT s.id::text FROM spaces s
       JOIN access_grants g ON g.access_list_id = l.id
      WHERE s.kind = 'private' AND m.role <> 'guest' AND g.user_id IS DISTINCT FROM s.owner_id";
 
+/// Who is on which list, but for the default list of the member's private space.
+async fn other_lists(test_db: &TestDb, pages: &PageWorld) -> Result<Vec<Option<String>>> {
+    let sql = "SELECT concat_ws(' ', access_list_id, user_id, group_id, level) FROM access_grants
+                WHERE access_list_id <> $1::uuid ORDER BY 1";
+    test_db
+        .texts(sql, &[&pages.private.list.0.to_string()])
+        .await
+}
+
 /// An admin made them a guest, took over what was nobody's then, and makes them a member again: whatever
-/// role they come back with, the admin is out, and the pages that were shared one by one stay shared.
+/// role they come back with, the admin is out of the space. No other list changes: pages that were shared one
+/// by one stay shared, and one that the admin restricted stays with the admin.
 #[tokio::test]
 async fn whoever_is_a_member_again_is_alone_in_their_private_space() -> Result<()> {
     for role in [
@@ -268,18 +279,19 @@ async fn whoever_is_a_member_again_is_alone_in_their_private_space() -> Result<(
         );
 
         let mut signals = db.signals();
+        let lists = other_lists(&test_db, &pages).await?;
         db.change_role(&owner, a.member.id, role).await?;
         assert_eq!(test_db.texts(NOT_ALONE, &[]).await?, [], "{role:?}");
-        assert_eq!(sees(&test_db, &db, &member).await?, before, "{role:?}");
+        assert_eq!(other_lists(&test_db, &pages).await?, lists, "{role:?}");
+        let mut expected = before;
+        expected.retain(|line| line != "Diary full");
+        assert_eq!(sees(&test_db, &db, &member).await?, expected, "{role:?}");
         let seen = sees(&test_db, &db, &owner).await?;
         assert!(
             !seen.iter().any(|line| line.contains("Private")),
             "{seen:?}"
         );
         assert!(seen.contains(&"Shared view".to_owned()), "{seen:?}");
-        // They have full access to that page too, and can take the admin off it.
-        let off = remove(person(&a.owner));
-        db.set_page_grant(&member, pages.diary, off).await?;
         let told = announced(&mut signals);
         let Some(Committed::Workspace { signals: told, .. }) = told.first() else {
             anyhow::bail!("nothing was announced");
@@ -309,4 +321,111 @@ async fn a_private_space_that_nobody_took_over_is_not_given_back() -> Result<()>
     let log = log(&test_db, world.a.id).await?;
     assert_eq!(log.len(), 2, "{log:?}");
     test_db.close().await
+}
+
+/// Why the admin who took over Bob's space has full access to Carol's page in it, or has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    NobodyTookItOver,
+    None,
+    ViewOnly,
+    GiftFromCarol,
+    GroupWithoutBob,
+    /// Carol has let Bob in as well.
+    GroupWithBob,
+    Everyone,
+    /// The admin took her page over too.
+    CarolHasLeft,
+}
+
+/// What Bob can do with Carol's page before and after an admin makes him a guest and a member again. She
+/// restricted it to herself below a page of his, which he moves into his private space then.
+async fn detour(way: Way) -> Result<[Option<AccessLevel>; 2]> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let (a, tree) = (&world.a, Tree::new(&test_db, &world.a));
+    let bob = &a.member;
+    let carol = a.person(&test_db, "Carol", WorkspaceRole::Member).await?;
+    let plan = tree.page(pages.team.top(), "Bob's plan").await?;
+    let plan_list = tree.extend(plan).await?;
+    tree.grant(plan_list, person(bob), AccessLevel::Full)
+        .await?;
+    let below = ParentRef::Page { page_id: plan };
+    let hers = tree.by(&carol).page(below, "Carol's").await?;
+    let hers_list = tree.restrict(hers).await?;
+    tree.grant(hers_list, person(&carol), AccessLevel::Full)
+        .await?;
+    let without_bob = a.group_of(&test_db, "Without", &[&a.admin]).await?;
+    let with_bob = a.group_of(&test_db, "With", &[&a.admin, bob]).await?;
+    let given = match way {
+        Way::NobodyTookItOver | Way::None | Way::CarolHasLeft => None,
+        Way::ViewOnly => Some((person(&a.admin), AccessLevel::View)),
+        Way::GiftFromCarol => Some((person(&a.admin), AccessLevel::Full)),
+        Way::GroupWithoutBob => {
+            let group_id = without_bob;
+            Some((Grantee::Group { group_id }, AccessLevel::Full))
+        }
+        Way::GroupWithBob => {
+            let group_id = with_bob;
+            Some((Grantee::Group { group_id }, AccessLevel::Full))
+        }
+        Way::Everyone => Some((Grantee::Everyone, AccessLevel::Full)),
+    };
+    if let Some((to, level)) = given {
+        let by_carol = scope(&db, &carol, a.id).await?;
+        db.set_page_grant(&by_carol, hers, set(to, level)).await?;
+    }
+    let by_bob = scope(&db, bob, a.id).await?;
+    let to = MovePage {
+        parent: pages.private.top(),
+        order: PageOrder::Last,
+        access_change: AccessChangeConsent::Accept,
+    };
+    db.move_page(&by_bob, plan, &to).await?;
+    let find = async || {
+        let found = db.page_access(&by_bob, hers, AccessLevel::View).await;
+        found.ok().map(|access| access.level())
+    };
+    let before = find().await;
+
+    let (owner, admin) = (
+        scope(&db, &a.owner, a.id).await?,
+        scope(&db, &a.admin, a.id).await?,
+    );
+    let why = TakeoverReason::try_from("Bob is a guest now".to_owned())?;
+    if way == Way::CarolHasLeft {
+        db.remove_member(&owner, carol.id).await?;
+        db.take_over(&admin, hers_list, &why).await?;
+    }
+    db.change_role(&owner, bob.id, WorkspaceRole::Guest).await?;
+    if way != Way::NobodyTookItOver {
+        db.take_over(&admin, pages.private.list, &why).await?;
+    }
+    let lists = other_lists(&test_db, &pages).await?;
+    db.change_role(&owner, bob.id, WorkspaceRole::Member)
+        .await?;
+    assert_eq!(test_db.texts(NOT_ALONE, &[]).await?, [], "{way:?}");
+    assert_eq!(other_lists(&test_db, &pages).await?, lists, "{way:?}");
+    let after = find().await;
+    test_db.close().await?;
+    Ok([before, after])
+}
+
+/// Whatever the admin has who took his space over: that is no word from Carol that Bob may come in.
+#[tokio::test]
+async fn coming_back_opens_no_page_that_somebody_else_has_restricted() -> Result<()> {
+    for (way, bob_has) in [
+        (Way::NobodyTookItOver, None),
+        (Way::None, None),
+        (Way::ViewOnly, None),
+        (Way::GiftFromCarol, None),
+        (Way::GroupWithoutBob, None),
+        (Way::CarolHasLeft, None),
+        // She let him in herself, and he has what he had.
+        (Way::GroupWithBob, Some(AccessLevel::Full)),
+        (Way::Everyone, Some(AccessLevel::Full)),
+    ] {
+        assert_eq!(detour(way).await?, [bob_has; 2], "{way:?}");
+    }
+    Ok(())
 }

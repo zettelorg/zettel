@@ -70,8 +70,8 @@ pub(crate) async fn give_private_space(
     tx: &mut WorkspaceTx,
     member: UserId,
 ) -> Result<Option<AccessListId>, DbError> {
-    if let Some((space, list)) = private_space(tx, member).await? {
-        give_back(tx, member, space, list).await?;
+    if let Some((_, list)) = private_space(tx, member).await? {
+        give_back(tx, member, list).await?;
         return Ok(None);
     }
     let seed = SpaceSeed {
@@ -92,41 +92,26 @@ pub(crate) async fn give_private_space(
 /// had full access to it, so an admin may have taken it over; and nobody could take that back, because a
 /// private space cannot be shared.
 ///
-/// Pages in it that have lists of their own keep them, and the owner has full access to those too, which
-/// the admin may have shut them out of.
-async fn give_back(
-    tx: &mut WorkspaceTx,
-    owner: UserId,
-    space: SpaceId,
-    list: AccessListId,
-) -> Result<(), DbError> {
+/// It touches no other list, and must not. Not even to let the owner back into a page in the space from
+/// which an admin has shut them out: a restricted page there may be somebody else's, which came along when
+/// the owner moved a page above it, and whoever had full access to it did not decide to let the owner in.
+/// Two admins could open any restricted page below one of theirs that way. And there is nothing to repair:
+/// an admin with full access to a page could also delete it for good, the takeover is in the log, and a page
+/// that nobody can manage any more is listed among the orphans.
+async fn give_back(tx: &mut WorkspaceTx, owner: UserId, list: AccessListId) -> Result<(), DbError> {
     let owner_line = Grantee::User { user_id: owner };
-    let mut is_returned = false;
-    for grantee in grantees_on(tx, list).await? {
-        if grantee == owner_line {
-            continue;
-        }
-        let readers = readers_of(tx, grantee).await?;
-        ungrant(tx, list, grantee).await?;
+    let mut others = grantees_on(tx, list).await?;
+    others.retain(|grantee| *grantee != owner_line);
+    if others.is_empty() {
+        return Ok(());
+    }
+    for other in others {
+        let readers = readers_of(tx, other).await?;
+        ungrant(tx, list, other).await?;
         tx.access_changed(readers);
-        is_returned = true;
     }
-    let standing_alone: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM access_lists
-          WHERE workspace_id = $1 AND space_id = $2 AND inherits_from IS NULL",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(space.0)
-    .fetch_all(tx.conn())
-    .await?;
-    for list in standing_alone {
-        grant(tx, AccessListId(list), owner_line, AccessLevel::Full).await?;
-    }
-    if is_returned {
-        tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
-            .await?;
-    }
-    Ok(())
+    tx.audit(&WorkspaceAudit::PrivateSpaceReturned { owner })
+        .await
 }
 
 /// Deletes the private space of somebody who is about to leave, if nothing was ever put in it or all of
