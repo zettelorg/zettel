@@ -18,8 +18,19 @@ use crate::app_error::AppError;
 /// Refuses in this order: 401 without a valid credential; 404 for a workspace that does not exist
 /// or that the caller is not in, always with the same body; 403 for a role or a token that is not
 /// enough. List it before anything else that can fail, so that nobody learns more than that.
+///
+/// It also refuses an API token for one space. A route for those takes [`PageScoped`].
 #[derive(Debug)]
 pub(crate) struct Scoped<G>(pub(crate) Scope, pub(crate) PhantomData<G>);
+
+/// The same for a route that an API token for one space may use, which the document says with
+/// `x-in-space`.
+///
+/// Whatever its handler knows about pages and spaces has to come through `readable_cte!`, which leaves
+/// out what is outside of the space, and it says nothing about the rest of the workspace. If you are
+/// not sure, take [`Scoped`].
+#[derive(Debug)]
+pub(crate) struct PageScoped<G>(pub(crate) Scope, pub(crate) PhantomData<G>);
 
 /// What a route asks of a member.
 pub(crate) trait Gate {
@@ -85,21 +96,39 @@ impl<G: Gate> FromRequestParts<AppState> for Scoped<G> {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let caller = principal(parts, state)
-            .await?
-            .ok_or(Refusal::SIGN_IN_FIRST)?;
-        // Something that is no id names no workspace.
-        let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
-        else {
-            return Err(Refusal::NO_WORKSPACE.into());
-        };
-        let scope = state.db().enter(&caller, workspace_id).await?;
-        scope.require(G::MIN_ROLE)?;
-        if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
-            return Err(Refusal::TOKEN_TOO_WEAK.into());
+        let scope = enter::<G>(parts, state).await?;
+        if scope.is_confined() {
+            return Err(Refusal::CONFINED.into());
         }
         Ok(Self(scope, PhantomData))
     }
+}
+
+impl<G: Gate> FromRequestParts<AppState> for PageScoped<G> {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let scope = enter::<G>(parts, state).await?;
+        Ok(Self(scope, PhantomData))
+    }
+}
+
+/// Into the workspace in the path, and through the gate `G`.
+async fn enter<G: Gate>(parts: &mut Parts, state: &AppState) -> Result<Scope, AppError> {
+    let caller = principal(parts, state)
+        .await?
+        .ok_or(Refusal::SIGN_IN_FIRST)?;
+    // Something that is no id names no workspace.
+    let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
+    else {
+        return Err(Refusal::NO_WORKSPACE.into());
+    };
+    let scope = state.db().enter(&caller, workspace_id).await?;
+    scope.require(G::MIN_ROLE)?;
+    if !goes_far_enough(scope.authority(), G::TOKENS, &parts.method) {
+        return Err(Refusal::TOKEN_TOO_WEAK.into());
+    }
+    Ok(scope)
 }
 
 /// Whether a credential passes `rule`. A session always does.

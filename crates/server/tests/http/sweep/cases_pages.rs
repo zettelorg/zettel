@@ -156,3 +156,40 @@ fn cases() -> Vec<Case> {
         },
     ]
 }
+
+/// Moves and restores that let other people read the page, and agree to it. Beside the cases above,
+/// which change nobody's access.
+pub(super) fn consenting() -> Area {
+    let cases = vec![
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/move",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.child.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.closed.id }, "order": { "to": "last" }, "access_change": "accept" }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.trashed.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |w| json!({ "to": "into", "parent": { "in": "space", "space_id": w.pages.closed.id }, "access_change": "accept" }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+    ];
+    Area {
+        cases,
+        not_built: NOT_BUILT,
+    }
+}

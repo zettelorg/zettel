@@ -13,5 +13,6 @@ pub use secret::random_bytes;
 pub(crate) use principal::{AsInstanceAdmin, CurrentSession, MaybeSession, PresentedSession};
 pub(crate) use scoped::{
     AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,
-    FullMemberWithFull, Scoped, WorkspaceAdmin, WorkspaceAdminSession, WorkspaceOwnerSession,
+    FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin, WorkspaceAdminSession,
+    WorkspaceOwnerSession,
 };

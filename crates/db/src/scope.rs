@@ -260,6 +260,10 @@ impl Refusal {
         "this API token does not allow this",
     );
 
+    /// For a program that may only go into one space, and asks for something else.
+    pub const CONFINED: Self =
+        Self::new(ApiErrorCode::Forbidden, "this API token is for one space");
+
     /// For someone who would join a workspace twice.
     pub const ALREADY_A_MEMBER: Self =
         Self::new(ApiErrorCode::Conflict, "already a member of this workspace");

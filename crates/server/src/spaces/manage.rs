@@ -7,7 +7,7 @@ use serde::Deserialize;
 use zettel_api::{NewSpace, Space, SpaceEdit, SpaceId, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, FullMemberWithFull, Scoped, WorkspaceAdmin};
+use crate::auth::{AnyMember, FullMemberWithFull, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::stub::not_built;
@@ -23,7 +23,9 @@ pub(crate) struct SpacePath {
     get,
     path = "/api/workspaces/{workspace_id}/spaces",
     tag = "spaces",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read"))),
+    extensions(("x-audience" = json!("member")), ("x-token" = json!("read")),
+        ("x-in-space" = json!(true)),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
     ),
@@ -34,7 +36,7 @@ pub(crate) struct SpacePath {
 )]
 pub(crate) async fn list_spaces(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
 ) -> Result<Json<Vec<Space>>, AppError> {
     Err(not_built())
 }

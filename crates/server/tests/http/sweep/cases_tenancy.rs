@@ -133,7 +133,7 @@ fn cases() -> Vec<Case> {
                 vec![
                     ("workspace_id", w.a.id.0.to_string()),
                     ("group_id", w.a.group.0.to_string()),
-                    ("user_id", id_of(&w.a.member)),
+                    ("user_id", id_of(&w.a.guest)),
                 ]
             },
             query: no_query,

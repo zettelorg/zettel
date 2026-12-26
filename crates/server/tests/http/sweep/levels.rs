@@ -7,27 +7,18 @@
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use zettel_api::{AccessLevel, ApiErrorCode, PageId};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
-use super::world::{Credential, World};
+use super::world::Credential;
 use super::{Case, Promise, Sweep};
-use crate::support::{Answer, App};
+use crate::support::Answer;
 
 /// Only for a route that is written, and says a level.
 pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
     let Some(needed) = promise.level else {
         return Ok(());
     };
-    let db = TestDb::new().await?;
-    let sweep = Sweep {
-        case,
-        promise,
-        is_built: true,
-        world: World::create(&db).await?,
-        app: App::new(&db),
-        db,
-    };
+    let sweep = Sweep::new(case, promise, true).await?;
     let checked = compare(&sweep, needed).await;
     sweep.db.close().await?;
     checked

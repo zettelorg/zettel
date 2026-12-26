@@ -9,7 +9,7 @@ use zettel_db::PageIds;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Scoped};
+use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
@@ -43,7 +43,9 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     get,
     path = "/api/workspaces/{workspace_id}/tree",
     tag = "pages",
-    extensions(("x-audience" = json!("member")), ("x-token" = json!("read"))),
+    extensions(("x-audience" = json!("member")), ("x-token" = json!("read")),
+        ("x-in-space" = json!(true)),
+    ),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("after" = Option<PageId>, Query, description = "The `next` of the part before this one; left out for the first part"),
@@ -55,7 +57,7 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
 )]
 pub(crate) async fn list_page_tree(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     Query(After { after: _after }): Query<After>,
 ) -> Result<Json<TreePage>, AppError> {
     Err(not_built())
@@ -72,6 +74,7 @@ pub(crate) async fn list_page_tree(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -84,7 +87,7 @@ pub(crate) async fn list_page_tree(
 )]
 pub(crate) async fn list_pages(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     Query(Wanted { ids: _ids }): Query<Wanted>,
 ) -> Result<Json<Vec<PageNode>>, AppError> {
     Err(not_built())
@@ -99,6 +102,7 @@ pub(crate) async fn list_pages(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
+        ("x-in-space" = json!(true)),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -111,7 +115,7 @@ pub(crate) async fn list_pages(
 )]
 pub(crate) async fn get_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    PageScoped(_scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
 ) -> Result<Json<Page>, AppError> {
     Err(not_built())
