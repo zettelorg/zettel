@@ -157,6 +157,9 @@ fn hints_follow_the_effect() {
         ("delete_page", true),
         ("create_page", false),
         ("change_page", false),
+        // An `append` that a client sends again is there two times.
+        ("write_page", false),
+        ("write_page_blocks", false),
     ] {
         assert_eq!(is_repeatable(name), expected, "{name}");
     }
