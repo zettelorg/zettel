@@ -21,6 +21,10 @@ mise.local.toml
 .mise/config.local.toml
 .mise/mise.local.lock
 
+# What somebody has who runs Zettel from this folder: `git clean` must not take it
+/backups/
+/compose.override.yaml
+
 # Editors and OS cruft
 .idea/
 .vscode/*

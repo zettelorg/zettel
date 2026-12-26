@@ -8,15 +8,14 @@ same time, and you decide for every page who may see it.
 You need a machine with Docker. In the folder of this repository:
 
 ```sh
-cat > .env <<END
-POSTGRES_PASSWORD=$(openssl rand -hex 24)
-ZETTEL_PUBLIC_URL=http://localhost:8080
-END
+test -e .env || printf 'POSTGRES_PASSWORD=%s\nZETTEL_PUBLIC_URL=%s\n' "$(openssl rand -hex 24)" http://localhost:8080 > .env
+chmod 600 .env
 docker compose up --detach --wait
 docker compose logs zettel | grep "Set up Zettel" | tail -n 1
 ```
 
-The last command prints a link. Open it on the same machine, and make the first account.
+The last command prints a link. Open it on the same machine, and make the first account. If you sit at another machine, read "Who can reach it"
+in [docs/install.md](docs/install.md) first.
 
 - [docs/install.md](docs/install.md): let others in, with HTTPS or in the home network; update, and go back.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
@@ -141,7 +140,7 @@ If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and r
 ## Command line
 
 The server's own program has a few commands for whoever runs it. `zettel verify` opens every page and reads every file, and
-says what is damaged: [docs/backup.md](docs/backup.md#what-zettel-verify-does). `zettel reset-link <email>` prints a link to
+says what is damaged: [docs/backup.md](docs/backup.md#is-everything-whole). `zettel reset-link <email>` prints a link to
 choose a new password with, for an admin who is locked out.
 
 `ztl` has a command for every route of the API, for people, scripts and AI clients: [docs/ztl.md](docs/ztl.md).

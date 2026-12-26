@@ -14,23 +14,24 @@ The server takes up to 1 GiB of memory and the database up to 1 GiB more. Both u
 
 ## Start it
 
-Get this repository onto the machine and go into its folder. All commands here are meant for that folder.
+Get this repository onto the machine and go into its folder. All commands here are meant for that folder, and work in `bash` and in
+`fish`.
+
+If you sit at another machine than the one that Zettel runs on, such as with a NAS, read [Who can reach it](#who-can-reach-it) first, and use that
+address in step 1.
 
 **1. Write the two settings that have to be there into a file `.env`:**
 
 ```sh
-cat > .env <<END
-POSTGRES_PASSWORD=$(openssl rand -hex 24)
-ZETTEL_PUBLIC_URL=http://localhost:8080
-END
+test -e .env || printf 'POSTGRES_PASSWORD=%s\nZETTEL_PUBLIC_URL=%s\n' "$(openssl rand -hex 24)" http://localhost:8080 > .env
 chmod 600 .env
 ```
 
 `ZETTEL_PUBLIC_URL` is the address that people type into their browser. `http://localhost:8080` works only on the machine
 itself, and is good for a first look. [Below](#who-can-reach-it) is what to write so that others can reach it.
 
-You never have to type the password yourself. It is stored in the database when that is made for the first time. If you
-change it in the file later, Zettel cannot get in any more.
+You never have to type the password yourself. It is stored in the database when that is made for the first time, so it cannot
+[be changed](#other-settings) in the file alone.
 
 **2. Start it:**
 
@@ -49,7 +50,7 @@ docker compose logs zettel | grep "Set up Zettel" | tail -n 1
 
 It prints a line that ends with an address such as `http://localhost:8080/setup#93d1a6…`. Open that address. Whoever opens it first makes the
 first account and the first workspace, and is the admin of the server. After that the link is of no use, and there is no new
-one. Until then every start prints a new link, and only the last one works.
+one. Until then every start prints a new link, also after you have changed the address, and only the last one works.
 
 You invite everybody else from inside Zettel, under **Settings → Members**.
 
@@ -71,10 +72,8 @@ people look like one to it, and somebody who guesses passwords locks everybody o
 
 ```sh
 sed -i '/^ZETTEL_PUBLIC_URL=/d' .env
-cat >> .env <<END
-ZETTEL_PUBLIC_URL=https://notes.example.org
-ZETTEL_TRUSTED_PROXIES=172.16.0.0/12
-END
+echo ZETTEL_PUBLIC_URL=https://notes.example.org >> .env
+echo ZETTEL_TRUSTED_PROXIES=172.16.0.0/12 >> .env
 ```
 
 `172.16.0.0/12` has the addresses that Docker gives to containers. Leave `ZETTEL_LISTEN` alone, so that nobody can go
@@ -144,10 +143,8 @@ This needs no name and no certificate. Say your machine has the address `192.168
 
 ```sh
 sed -i '/^ZETTEL_PUBLIC_URL=/d' .env
-cat >> .env <<END
-ZETTEL_PUBLIC_URL=http://192.168.1.5:8080
-ZETTEL_LISTEN=0.0.0.0:8080
-END
+echo ZETTEL_PUBLIC_URL=http://192.168.1.5:8080 >> .env
+echo ZETTEL_LISTEN=0.0.0.0:8080 >> .env
 docker compose up --detach --wait
 ```
 
@@ -184,8 +181,11 @@ files for good.**
 
 ## Update
 
-**1. Make a backup**, as [backup.md](backup.md) says. An update can change the database, and then this backup is the only way
-back.
+**1. Make a backup.** An update can change the database, and then this backup is the only way back.
+
+```sh
+sh scripts/backup.sh backups
+```
 
 **2. Keep the program that you have**, under a second name:
 
@@ -235,7 +235,28 @@ echo ZETTEL_MEMORY_LIMIT=2g >> .env
 docker compose up --detach --wait
 ```
 
+**Another database password.** Put it into `.env`, then tell the database, with the same one in the place of `new`, and start Zettel again:
+
+```sh
+docker compose exec db psql --username zettel --command "ALTER USER zettel PASSWORD 'new'"
+docker compose up --detach --wait
+```
+
+This also helps if the password in the file is lost.
+
 The largest file and the room for files are in [limits.md](limits.md).
+
+## When the disk is full
+
+Uploads fail with "Something went wrong", and nothing that people type is saved: the page says so, and their browsers keep it. `docker compose ps` still calls
+everything healthy, and `backup.sh` says that it cannot make a backup. What was saved before is not harmed.
+
+Make room, and it goes on by itself. This shows what Docker uses, and the second command deletes what was left over from making images, none of which is notes:
+
+```sh
+docker system df
+docker builder prune --force
+```
 
 ## What the containers may do
 
