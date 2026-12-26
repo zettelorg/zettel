@@ -7,7 +7,7 @@ use zettel_api::UserId;
 use zettel_doc::engine::DocEngine;
 
 use super::Room;
-use super::io::{Entering, Have, Input};
+use super::io::{EditRefused, Entering, Have, Input};
 use super::peers::Peer;
 use crate::batch::Unsaved;
 use crate::close::CloseReason;
@@ -89,12 +89,24 @@ impl<E: DocEngine> Room<E> {
             // Nothing of it was confirmed, so it comes again.
             return self.close(*peer, CloseReason::Busy);
         }
+        if let Input::Edit {
+            plan,
+            author,
+            ticket,
+        } = &input
+            && !self.has_room_for(*author, plan.bytes)
+        {
+            return self.answer(*ticket, Err(EditRefused::Busy));
+        }
         self.deferred.push(input, account);
     }
 
     fn sender_of(&self, input: &Input) -> Option<UserId> {
         if let Input::Reserve(reserve) = input {
             return Some(reserve.person.user_id);
+        }
+        if let Input::Edit { author, .. } = input {
+            return Some(*author);
         }
         let (Input::Frame { peer, .. } | Input::Enter(Entering { peer, .. })) = input else {
             return None;
@@ -125,10 +137,10 @@ fn bytes_of(input: &Input) -> usize {
         // It keeps the batch. Mostly the save slot has it as well, but not when it has counted as lost and
         // another outcome of it came first.
         Input::Saved(outcome) => outcome.batch.held(),
+        Input::Edit { plan, .. } => plan.bytes,
         Input::Level { .. }
         | Input::Leave(_)
         | Input::Allow { .. }
-        | Input::Edit { .. }
         | Input::Reloaded { .. }
         | Input::Settled(..)
         | Input::StartedOver(_)

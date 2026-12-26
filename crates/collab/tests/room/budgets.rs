@@ -7,15 +7,14 @@ use zettel_collab::{Allowance, CloseReason, Input, OriginalUpdate, Output, Polic
 
 use crate::support::account;
 use crate::support::db::Db;
-use crate::support::fragile::{BOOM, Fragile};
 use crate::support::rig::{Rig, Tab, messages};
 use crate::unseen::{SECOND, in_the_end, texts};
 
-const MIB: usize = 1 << 20;
-const MALLORY: u128 = 66;
+pub(crate) const MIB: usize = 1 << 20;
+pub(crate) const MALLORY: u128 = 66;
 
 /// The bytes that delete one letter by its name, whether it is there or not.
-fn delete_letter(client: u64, clock: u64) -> Vec<u8> {
+pub(crate) fn delete_letter(client: u64, clock: u64) -> Vec<u8> {
     let mut update = vec![0, 1];
     for number in [client, 1, clock, 1] {
         zettel_doc::engine::lib0::write_uint(&mut update, number);
@@ -417,133 +416,59 @@ fn refused_deletions_are_work_as_well() {
     assert_eq!(rig.why_closed(&ana), None);
 }
 
-/// What the allocator gets back when the room goes, and what the room has said.
-fn weigh(rig: Rig<Fragile>) -> (usize, usize) {
-    let Rig { room, .. } = rig;
-    let said = room.held();
-    let gone = allocation_counter::measure(|| drop(room)).bytes_current;
-    (usize::try_from(-gone).unwrap(), said)
+/// Mallory says that she puts back a text, and sends what looks like it for as long as possible.
+#[test]
+fn looking_for_what_is_not_there_is_work() {
+    let policy = Policy {
+        work_bytes: 20 * MIB,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let mallory = rig.join(1, MALLORY);
+    let update = mallory.editor.add_block(0, "m", &("a".repeat(2_000) + "b"));
+    rig.send(&mallory, update);
+    rig.save_all();
+    let update = mallory.editor.kill_without_naming(0);
+    rig.send(&mallory, update);
+    rig.save_all();
+    let clocks = rig.db.notes.values().next().unwrap().text.clocks.clone();
+    for number in 0..3 {
+        assert_eq!(rig.why_closed(&mallory), None);
+        rig.rescue(&mallory, clocks.clone());
+        let id = format!("n{number}");
+        let update = mallory.editor.add_block(0, &id, &"a".repeat(20_000));
+        rig.send(&mallory, update);
+    }
+    assert_eq!(rig.why_closed(&mallory), Some(CloseReason::Busy));
 }
 
-/// Servers read many frames into one large buffer. An update of a few bytes is a part of it, and would
-/// keep all of it.
+/// Bob has worked offline on a large page. He has deleted twenty blocks in which people had typed who
+/// have left since, and sends that one by one.
 #[test]
-fn a_small_frame_does_not_keep_its_large_buffer() {
-    for is_waiting in [false, true] {
-        let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
-        let ana = rig.join(1, 1);
-        let update = ana.editor.add_block(0, "a", "a");
+fn an_honest_evening_is_not_too_much_work() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "large", &"x".repeat(7 * MIB));
+    rig.send(&ana, update);
+    rig.save_all();
+    let update = ana.editor.add_block(1, "larger", &"y".repeat(5 * MIB));
+    rig.send(&ana, update);
+    let update = ana.editor.add_blocks(20, "seen");
+    rig.send(&ana, update);
+    rig.save_all();
+    let mut bob = rig.join(2, 2);
+    rig.read(&mut bob);
+    for block in 0..20 {
+        let update = ana.editor.type_in(block, true, " unseen");
         rig.send(&ana, update);
-        rig.save_all();
-        if is_waiting {
-            rig.wait(2 * SECOND);
-            rig.answers = false;
-            rig.settled(SettleNews::Diverged);
-        }
-        for _ in 0..10 {
-            let update = ana.editor.type_in(0, true, "x");
-            let frame = ClientFrame::Update(OriginalUpdate::new(update.into())).encode();
-            let buffer = Bytes::from([&frame[..], &vec![0; MIB]].concat());
-            rig.frame(&ana, buffer.slice(..frame.len()));
-        }
-        assert_eq!(rig.room.is_waiting(), is_waiting);
-        let (really, _) = weigh(rig);
-        assert!(really < 100_000, "{really}");
     }
-}
-
-#[test]
-fn what_the_server_puts_back_takes_no_more_than_it_says() {
-    let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
-    let ana = rig.join(1, 1);
-    let update = ana.editor.add_block(0, "a", &"x".repeat(133_000));
-    rig.send(&ana, update);
     rig.save_all();
-    let bob = rig.join(2, 2);
     rig.input(Input::Leave(ana.peer));
-    let update = bob.editor.kill_without_naming(0);
-    rig.send(&bob, update);
-    rig.save_all();
-    let (really, said) = weigh(rig);
-    assert!(really <= said, "{really} and not {said}");
-}
-
-/// The engine leaves room at the end of a page that it writes, as much again if the page is of an
-/// unlucky length.
-#[test]
-fn pages_for_those_who_wait_take_no_more_than_the_room_says() {
-    let mut rig: Rig<Fragile> = Rig::open(Db::new(), Policy::default());
-    let ana = rig.join(1, 1);
-    let update = ana.editor.add_block(0, "a", &"x".repeat(MIB));
-    rig.send(&ana, update);
-    rig.save_all();
-    let update = ana.editor.type_in(0, true, "not saved yet");
-    rig.send(&ana, update);
-    for number in 2..6 {
-        rig.join(number, 2);
+    for _ in 0..20 {
+        let update = bob.editor.delete_block(0);
+        rig.send(&bob, update);
     }
-    let (really, said) = weigh(rig);
-    assert!(really > 4 * MIB);
-    assert!(really <= said, "{really} and not {said}");
-}
-
-/// What is gone from a note is noted twice: as it is now, and as the database has it.
-#[test]
-fn what_is_gone_from_a_note_takes_no_more_than_the_room_says() {
-    let policy = Policy {
-        tail_rows: 1,
-        ..Policy::default()
-    };
-    let mut rig: Rig<Fragile> = Rig::open(Db::new(), policy);
-    let ana = rig.join(1, 1);
-    let bob = rig.join(2, 2);
-    let update = ana.editor.add_block(0, "a", &"a".repeat(6_000));
-    rig.send(&ana, update);
-    let update = ana.editor.kill_without_naming(0);
-    rig.send(&bob, update);
+    assert_eq!(rig.why_closed(&bob), None);
     rig.save_all();
-    let first = rig.db.notes.values().next().unwrap().text.clock();
-    for letter in 0..2_900 {
-        rig.send(&bob, delete_letter(1, first + 2 * letter));
-    }
-    rig.save_all();
-    assert_eq!(rig.db.notes.len(), 1);
-    let (really, said) = weigh(rig);
-    assert!(really > 90_000 && really <= said, "{really} and not {said}");
-}
-
-/// A batch counted as lost, and went again. Both tries end while the page is being loaded. After the
-/// first outcome the page is loaded once more, and the second is all that still has the batch.
-#[test]
-fn an_outcome_that_waits_counts_with_its_batch() {
-    let policy = Policy {
-        tail_rows: 1,
-        ..Policy::default()
-    };
-    let mut rig: Rig<Fragile> = Rig::open(Db::new(), policy);
-    let ana = rig.join(1, 1);
-    let mallory = rig.join(2, MALLORY);
-    let other = rig.join(3, MALLORY);
-    let update = ana.editor.add_block(0, "a", &"a".repeat(MIB / 2));
-    rig.send(&ana, update);
-    let update = ana.editor.add_block(0, "b", "b");
-    rig.send(&ana, update);
-    let batch = rig.freeze();
-    rig.wait(60 * SECOND);
-    let again = rig.freeze();
-    rig.answers = false;
-    let result = rig.db.save(&batch, rig.db.epoch);
-    let boom = |tab: &Tab| tab.editor.add_block(0, "x", BOOM);
-    rig.send(&mallory, boom(&mallory));
-    rig.input(Input::Saved(batch.ended(result)));
-    rig.send(&other, boom(&other));
-    rig.input(Input::Saved(again.ended(result)));
-    drop((batch, again));
-    rig.answer_reload();
-    assert!(rig.room.is_waiting() && !rig.has_unsaved());
-    let (really, said) = weigh(rig);
-    assert!(
-        really > MIB / 2 && really <= said,
-        "{really} and not {said}"
-    );
+    assert_eq!(texts(&rig).len(), 22);
 }
