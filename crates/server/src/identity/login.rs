@@ -39,12 +39,16 @@ pub(crate) async fn login(
     let secret = SessionSecret::from_bytes(&random_bytes()?);
     let token = SecretHash::of(&secret);
     let session = client.new_session(&token);
-    let me = state.db().start_session(user, &password, session).await?;
+    let policy = state.config().password_sign_in;
+    let me = state
+        .db()
+        .start_session(user, &password, session, policy)
+        .await?;
     Ok((state.session_cookie().set(&secret), Json(me)))
 }
 
-/// Finds out whose password this is, and counts the attempt. Whoever calls it still has to ask
-/// whether the account may use its password, and to look at it again under its lock.
+/// Finds out whose password this is, and counts the attempt. It does not ask whether the account may
+/// sign in with one: whoever acts on the answer does, once the account is locked.
 ///
 /// Every failure is the same [`Refusal::WRONG_CREDENTIALS`] after the same work.
 pub(crate) async fn check_password(

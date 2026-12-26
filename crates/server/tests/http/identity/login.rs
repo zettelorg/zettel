@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
-use zettel_api::{ApiErrorCode, Me};
+use zettel_api::{ApiErrorCode, Me, PasswordSignIn};
 use zettel_server::{Config, PublicUrl};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PASSWORD, World};
@@ -75,6 +75,29 @@ async fn every_failure_looks_the_same() -> Result<()> {
     bodies.dedup();
     assert_eq!(bodies.len(), 1, "{bodies:?}");
     assert_eq!(db.texts(sessions, &[]).await?, before);
+    db.close().await
+}
+
+/// A wrong password still gets the answer that tells nothing.
+#[tokio::test]
+async fn under_the_policy_for_admins_only_they_sign_in_with_a_password() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let config = Config {
+        password_sign_in: PasswordSignIn::Admins,
+        ..Config::for_tests()
+    };
+    let app = App::with_config(&db, config);
+    let (root, ana) = (&world.instance_admin.email, &world.both.email);
+    assert_eq!(sign_in(&app, root, PASSWORD).await?.status, StatusCode::OK);
+    let off = sign_in(&app, ana, PASSWORD).await?;
+    assert_eq!(off.refused_as()?, (403, ApiErrorCode::PasswordSignInOff));
+    assert!(!off.headers.contains_key(header::SET_COOKIE));
+    for email in [root, ana, "nobody@example.org"] {
+        let wrong = sign_in(&app, email, "wrong horse").await?;
+        let refused = wrong.refused_as()?;
+        assert_eq!(refused, (401, ApiErrorCode::InvalidCredentials), "{email}");
+    }
     db.close().await
 }
 
