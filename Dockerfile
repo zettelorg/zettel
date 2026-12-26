@@ -4,9 +4,9 @@
 # reads web/dist at *Rust compile time*, so the web stage must finish (and be
 # copied in) before `cargo build`:
 #
-#     web (pnpm build) ─────────┐
-#                               ├──> builder (cargo build --features embed-ui) ──> runtime
-#     planner (cargo chef) ─────┘
+#     find (WebAssembly) ──> web (pnpm build) ─────────┐
+#                                                      ├──> builder (cargo build --features embed-ui) ──> runtime
+#     planner (cargo chef) ────────────────────────────┘
 #
 #   docker build -t zettel .
 
@@ -19,6 +19,29 @@ ARG NODE_VERSION=24.21.0
 ARG PNPM_VERSION=12.14.0
 # renovate: datasource=crate depName=cargo-chef
 ARG CARGO_CHEF_VERSION=0.1.78
+
+# --- chef: shared Rust base with cargo-chef installed once.
+FROM rust:${RUST_VERSION}-slim-trixie AS chef
+ARG CARGO_CHEF_VERSION
+WORKDIR /src
+# The two optional secrets, here and on the cargo steps below, are a crates.io mirror's configuration
+# and token (scripts/ci/cargo-mirror.sh). They exist only while the step runs, never in a layer.
+# Without them cargo downloads from crates.io, and Cargo.lock's checksums decide either way.
+RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
+    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
+    cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
+
+# --- find: the title search for the browser. All of crates/, because `--locked`
+# needs every member of the workspace. A change elsewhere in there compiles it
+# again to the same bytes, and the stages after this one stay cached.
+FROM chef AS find
+RUN rustup target add wasm32-unknown-unknown
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY scripts/find ./scripts/find
+RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
+    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
+    bash scripts/find/build.sh
 
 # --- web: build the SPA with the exact pinned pnpm. Installed from the npm
 # registry (sha512-verified by npm), not via corepack: Node stopped bundling
@@ -34,18 +57,8 @@ RUN --mount=type=cache,target=/pnpm-store,sharing=locked \
     pnpm config set store-dir /pnpm-store && \
     pnpm install --frozen-lockfile
 COPY web/ ./
+COPY --from=find /src/web/src/lib/title-index/wasm ./src/lib/title-index/wasm
 RUN pnpm build
-
-# --- chef: shared Rust base with cargo-chef installed once.
-FROM rust:${RUST_VERSION}-slim-trixie AS chef
-ARG CARGO_CHEF_VERSION
-WORKDIR /src
-# The two optional secrets, here and on the cargo steps below, are a crates.io mirror's configuration
-# and token (scripts/ci/cargo-mirror.sh). They exist only while the step runs, never in a layer.
-# Without them cargo downloads from crates.io, and Cargo.lock's checksums decide either way.
-RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
-    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
-    cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
 
 # --- planner: reduce the workspace to a dependency-only recipe, which only
 # changes when manifests or the lockfile do.

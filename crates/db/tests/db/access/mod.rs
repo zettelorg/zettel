@@ -3,5 +3,6 @@
 mod backfill;
 mod forest;
 mod matrix;
+mod nearest;
 mod page;
 mod spaces;

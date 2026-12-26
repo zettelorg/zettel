@@ -78,8 +78,8 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, ResetPassword, SessionDevice,
-    SessionInfo, SessionState, UpdateProfile,
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
+    ResetPassword, SessionDevice, SessionInfo, SessionState, UpdateProfile,
 };
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
 pub use audit::{AuditAction, AuditEntry, AuditPage};

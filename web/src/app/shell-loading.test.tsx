@@ -70,6 +70,36 @@ describe("what the entrance asks the server", () => {
     expect(asked()).toEqual(["GET /api/session: 1", "GET /api/auth/methods: 1"]);
   });
 
+  it("is asked in one round at the start page too, which nearly always leads to the sign-in page", async () => {
+    const both = ["GET /api/session: 1", "GET /api/auth/methods: 1"];
+    const { asked, answerAll } = slowServer(
+      () => ({ state: "anonymous" }),
+      () => invite({ viewer: "anonymous" }),
+    );
+    const { router } = renderApp("/");
+    await waitFor(() => expect(asked()).toEqual(both));
+
+    answerAll();
+    await screen.findByLabelText("Email address");
+    expect(router.state.location.pathname).toBe("/login");
+    expect(asked()).toEqual(both);
+  });
+
+  it.each(["/setup", "/reset"])(
+    "does not ask for the ways in at %s, which offers none",
+    async (path) => {
+      const { asked, answerAll } = slowServer(
+        () => ({ state: "anonymous" }),
+        () => invite({ viewer: "anonymous" }),
+      );
+      renderApp(path);
+      await waitFor(() => expect(asked()).toEqual(["GET /api/session: 1"]));
+      answerAll();
+      await screen.findByRole("heading", { level: 1 });
+      expect(asked()).toEqual(["GET /api/session: 1"]);
+    },
+  );
+
   it("is asked in one round for an invite: the invite itself as well", async () => {
     const all = [
       "GET /api/session: 1",

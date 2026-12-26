@@ -34,7 +34,7 @@ const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 
 const entrance = ["/login", ...linkPaths];
-const signInPages = ["/login", "/invite"];
+const withoutSignIn = ["/setup", "/reset"];
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
@@ -46,8 +46,9 @@ const unseen = () => undefined;
  *
  * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
  *   is about to be sent there; else the shell. The sign-in page never loads the shell.
- * - The ways to sign in, on the two pages that offer them to a browser that belongs to nobody.
- *   Somebody who is sent to the sign-in page from elsewhere asks for them once they are there.
+ * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
+ *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
+ *   choosing a new password offer no sign-in.
  * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
  *   the browser belongs to, which is who the session will most likely name.
  */
@@ -55,7 +56,7 @@ function askEarly(pathname: string): void {
   const owner = diskOwner();
   const code = owner === null || entrance.includes(pathname) ? auth : shell;
   void code().catch(unseen);
-  if (owner === null && signInPages.includes(pathname)) {
+  if (owner === null && !withoutSignIn.includes(pathname)) {
     void queryClient.query(signInMethodsQuery).catch(unseen);
   }
   if (pathname !== "/invite") return;

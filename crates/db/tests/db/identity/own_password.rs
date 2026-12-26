@@ -68,7 +68,13 @@ async fn a_new_password_shuts_out_whoever_knew_the_old_one() -> Result<()> {
         user_id: ana.id,
         except: Some(ana.session),
     };
-    assert_eq!(*signals.try_recv()?, Committed::Account(vec![ended]));
+    // The other sessions are over. This one is not, but goes by another id.
+    let other_id = AccountSignal::SessionRenewed {
+        old: ana.session,
+        new: this.session_id(),
+    };
+    let told = Committed::Account(vec![ended, other_id]);
+    assert_eq!(*signals.try_recv()?, told);
     assert_eq!(db.own_password_hash(&this).await?, Some(new.clone()));
     let left = "SELECT 'link' FROM password_resets WHERE user_id = $1::uuid
                 UNION ALL SELECT 'attempt' FROM sso_attempts WHERE user_id = $1::uuid

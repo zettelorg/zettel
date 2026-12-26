@@ -1,11 +1,11 @@
 //! Giving a page another access list, and with it the pages below.
 
 use uuid::Uuid;
-use zettel_api::{AccessListId, PageId, SharingMode};
+use zettel_api::{AccessListId, PageId, SharingMode, SpaceId};
 
 use super::LivePage;
 use crate::DbError;
-use crate::access::PageList;
+use crate::access::{PageList, stored_list};
 use crate::write::WorkspaceTx;
 
 /// Makes the list of `root` one of the kind `to`, and does everything that goes with it:
@@ -33,21 +33,21 @@ pub async fn relabel(
     to: SharingMode,
 ) -> Result<Vec<PageId>, DbError> {
     root.belongs_to(tx)?;
-    let (before, kept) = (root.list, own_list(root.list));
-    let above = list_above(tx, root.page_id).await?;
-    let own = kept.unwrap_or_else(AccessListId::generate);
+    let stored = stored(tx, root.page_id).await?;
+    let above = stored_list(tx, stored.space, stored.parent).await?;
+    let own = stored.own.unwrap_or_else(AccessListId::generate);
     let after = match to {
         SharingMode::Inherited => PageList::Inherited(above),
         SharingMode::Extended => PageList::Extended { own, parent: above },
         SharingMode::Restricted => PageList::Restricted(own),
     };
     store_own_list(tx, root.page_id, after).await?;
-    let changed = if before.effective() == after.effective() {
+    let changed = if stored.effective == after.effective() {
         Vec::new()
     } else {
-        relink(tx, root.page_id, before.effective(), after.effective()).await?
+        relink(tx, root.page_id, stored.effective, after.effective()).await?
     };
-    if let (Some(dropped), None) = (kept, own_list(after)) {
+    if let (Some(dropped), SharingMode::Inherited) = (stored.own, to) {
         sqlx::query("DELETE FROM access_lists WHERE workspace_id = $1 AND id = $2")
             .bind(tx.scope().workspace_id().0)
             .bind(dropped.0)
@@ -58,28 +58,32 @@ pub async fn relabel(
     Ok(changed)
 }
 
-fn own_list(list: PageList) -> Option<AccessListId> {
-    match list {
-        PageList::Inherited(_) => None,
-        PageList::Extended { own, .. } | PageList::Restricted(own) => Some(own),
-    }
+/// Where a page is and which list it uses, as it is stored now. A [`LivePage`] may be older: a page
+/// above it can have got another list since.
+struct Stored {
+    space: SpaceId,
+    parent: Option<PageId>,
+    effective: AccessListId,
+    own: Option<AccessListId>,
 }
 
-/// The list of the page above, or the default list of the space.
-async fn list_above(tx: &mut WorkspaceTx, page: PageId) -> Result<AccessListId, DbError> {
-    let list: Uuid = sqlx::query_scalar(
-        "SELECT coalesce(above.access_list_id, dl.id)
+async fn stored(tx: &mut WorkspaceTx, page: PageId) -> Result<Stored, DbError> {
+    let (space, parent, effective, own): (Uuid, Option<Uuid>, Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT p.space_id, p.parent_id, p.access_list_id, own.id
            FROM pages p
-           JOIN access_lists dl
-             ON dl.workspace_id = $1 AND dl.space_id = p.space_id AND dl.page_id IS NULL
-           LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
+           LEFT JOIN access_lists own ON own.workspace_id = $1 AND own.page_id = p.id
           WHERE p.workspace_id = $1 AND p.id = $2",
     )
     .bind(tx.scope().workspace_id().0)
     .bind(page.0)
     .fetch_one(tx.conn())
     .await?;
-    Ok(AccessListId(list))
+    Ok(Stored {
+        space: SpaceId(space),
+        parent: parent.map(PageId),
+        effective: AccessListId(effective),
+        own: own.map(AccessListId),
+    })
 }
 
 /// Writes the row of a list that belongs to `page`, if `list` is one.

@@ -3,26 +3,24 @@
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, ResetToken, Timestamp, UserId};
+use zettel_api::{ResetToken, Timestamp, UserId};
 
 use super::ResetIssuer;
 use crate::principal::still_admin;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, SecretHash};
 
-const DISABLED: Refusal = Refusal::new(
-    ApiErrorCode::Conflict,
-    "this account is disabled: enable it first",
-);
-
 impl Db {
     /// Makes `token` the reset link of an account, instead of an older one, and says when it stops
     /// working: after 24 hours.
     ///
+    /// The account may be disabled, and stays so when the link is used. That is how a hacked one is given
+    /// back: with a new password first, and enabled after that. The other way round there is a moment in
+    /// which the old password works.
+    ///
     /// # Errors
     ///
-    /// `forbidden` if the admin is none any more, `not_found` for an unknown account, and `conflict`
-    /// for one that is disabled. Otherwise fails if a query fails.
+    /// `forbidden` if the admin is none any more, and `not_found` for an unknown account. Otherwise fails if a query fails.
     pub async fn create_reset(
         &self,
         by: ResetIssuer<'_>,
@@ -72,33 +70,26 @@ async fn lock_account(
     conn: &mut PgConnection,
     by: ResetIssuer<'_>,
 ) -> Result<(UserId, Actor), DbError> {
-    let (row, actor): (Option<(Uuid, bool)>, _) = match by {
+    let (id, actor): (Option<Uuid>, _) = match by {
         ResetIssuer::Admin(admin, user) => {
             // Waits for whoever changes admins, and not for others who make a link.
             sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
                 .execute(&mut *conn)
                 .await?;
-            let row = sqlx::query_as(
-                "SELECT id, disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE",
-            )
-            .bind(user.0)
-            .fetch_optional(&mut *conn)
-            .await?;
+            let id = sqlx::query_scalar("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE")
+                .bind(user.0)
+                .fetch_optional(&mut *conn)
+                .await?;
             still_admin(conn, admin).await?;
-            (row, Actor::Account(admin.user_id()))
+            (id, Actor::Account(admin.user_id()))
         }
         ResetIssuer::CommandLine(email) => {
-            let row = sqlx::query_as(
-                "SELECT id, disabled_at IS NULL FROM users WHERE email = $1 FOR NO KEY UPDATE",
-            )
-            .bind(email.as_str())
-            .fetch_optional(conn)
-            .await?;
-            (row, Actor::CommandLine)
+            let id = sqlx::query_scalar("SELECT id FROM users WHERE email = $1 FOR NO KEY UPDATE")
+                .bind(email.as_str())
+                .fetch_optional(conn)
+                .await?;
+            (id, Actor::CommandLine)
         }
     };
-    match row.ok_or(Refusal::NO_ACCOUNT)? {
-        (id, true) => Ok((UserId(id), actor)),
-        (_, false) => Err(DISABLED.into()),
-    }
+    Ok((UserId(id.ok_or(Refusal::NO_ACCOUNT)?), actor))
 }

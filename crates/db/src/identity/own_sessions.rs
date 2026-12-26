@@ -152,7 +152,7 @@ impl Db {
         }
         set_password(tx.conn(), user, new).await?;
         end_all_but(&mut tx, principal).await?;
-        renew_session(tx.conn(), principal.session_id(), secret).await?;
+        renew_session(&mut tx, principal.session_id(), secret).await?;
         forget_own_link(tx.conn(), user).await?;
         forget_links_made_by(tx.conn(), user).await?;
         forget_attempts(tx.conn(), user).await?;
@@ -198,7 +198,7 @@ pub(super) async fn lock_own_account(
     }
 }
 
-/// Gives a session another secret, and with it another id.
+/// Gives a session another secret, and with it another id, and announces both ids.
 ///
 /// The secret alone would not be enough. A request that came in with the old one may still be waiting for
 /// its body or for a lock, and every check that follows looks its session up by the id. So the id has to go
@@ -207,24 +207,22 @@ pub(super) async fn lock_own_account(
 ///
 /// What belongs to the session follows it (`ON UPDATE CASCADE`), like its connection to the provider.
 async fn renew_session(
-    conn: &mut PgConnection,
+    tx: &mut WriteTx,
     old: SessionId,
     secret: &SecretHash<SessionSecret>,
 ) -> Result<(), DbError> {
+    let new = SessionId::generate();
     sqlx::query("UPDATE sessions SET id = $2, token_sha256 = $3 WHERE id = $1")
         .bind(old.0)
-        .bind(SessionId::generate().0)
+        .bind(new.0)
         .bind(secret.as_bytes())
-        .execute(conn)
+        .execute(tx.conn())
         .await?;
+    tx.signal(AccountSignal::SessionRenewed { old, new });
     Ok(())
 }
 
 /// Ends every session of the account but the one that asks, and announces it.
-///
-/// After a change of the password that session has another id, but it is announced under the old one: the
-/// person's open sockets know no other. They end at their next check, when the browser has its new cookie.
-/// If they ended now, it would ask who is signed in with the old one, and hear that nobody is.
 async fn end_all_but(tx: &mut WriteTx, this: &SessionPrincipal) -> Result<(), DbError> {
     let (user_id, session_id) = (this.user_id(), this.session_id());
     sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
