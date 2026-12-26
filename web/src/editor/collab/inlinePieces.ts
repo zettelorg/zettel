@@ -91,3 +91,22 @@ export function inlineNodeIn(item: Y.Item): Y.XmlElement | null {
   const element = elementIn(item);
   return element && isInlineNode(element.nodeName) ? element : null;
 }
+
+/** Text or an inline node of a block, dead or alive. */
+type Written = { item: Y.Item; node: Y.XmlElement } | { item: Y.Item; node: null; text: string };
+
+/** What was ever written in a block and is still known, in its order. */
+export function* everythingIn(block: Y.XmlElement): Generator<Written> {
+  for (const child of itemsOf(block)) {
+    const node = inlineNodeIn(child);
+    if (node) yield { item: child, node };
+    const type = child.content instanceof Y.ContentType ? child.content.type : null;
+    if (type instanceof Y.XmlText) yield* stringsIn(type);
+  }
+}
+
+function* stringsIn(text: Y.XmlText): Generator<Written> {
+  for (const item of itemsOf(text)) {
+    if (item.content instanceof Y.ContentString) yield { item, node: null, text: item.content.str };
+  }
+}

@@ -228,7 +228,8 @@ export class Room {
   helpTheAbsent(): void {
     const open = new Set([...this.peers].map(({ clientId }) => clientId));
     this.takeOver(
-      ({ client, units }) =>
+      ({ client, units, isTorn }) =>
+        isTorn ||
         !open.has(client) ||
         this.uninformed.has(client) ||
         units.every(({ unit }) => this.plain.includes(unit)),

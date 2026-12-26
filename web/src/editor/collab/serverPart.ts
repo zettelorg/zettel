@@ -2,7 +2,7 @@ import * as Y from "yjs";
 
 import { blockId, elementIn, rescuedBy } from "./blocks";
 import { units } from "./inlineContent";
-import { type InlinePiece, itemsOf, lastAttribute, sizeOfAll } from "./inlinePieces";
+import { everythingIn, type InlinePiece, itemsOf, lastAttribute, sizeOfAll } from "./inlinePieces";
 import type { LostPiece, LostText } from "./lostContent";
 
 /** A character of a run, or an inline node. An emoji is one character of two units. */
@@ -48,23 +48,19 @@ function charactersOf(units: readonly string[]): Placed[] {
 /** What whoever made the block wrote in it, also what is deleted since. */
 function writtenByMaker(block: Y.XmlElement): Placed[] {
   const maker = block._item?.id.client;
-  const written: Placed[] = [];
   let live = 0;
-  for (const child of itemsOf(block)) {
-    const type = child.content instanceof Y.ContentType ? child.content.type : null;
-    if (!(type instanceof Y.XmlText)) {
-      if (!child.deleted) live += 1;
-      continue;
-    }
-    for (const { id, content, deleted } of itemsOf(type)) {
-      if (!(content instanceof Y.ContentString)) continue;
-      for (const char of content.str) {
-        if (!deleted) live += char.length;
-        if (id.client === maker) written.push({ char, end: live });
-      }
-    }
-  }
-  return written;
+  return [...everythingIn(block)].flatMap((written) => {
+    const { id, deleted } = written.item;
+    const characters = written.node ? [] : Array.from(written.text);
+    const from = live;
+    if (!deleted) live += written.node ? 1 : written.text.length;
+    if (id.client !== maker) return [];
+    let end = from;
+    return characters.map((char) => {
+      if (!deleted) end += char.length;
+      return { char, end };
+    });
+  });
 }
 
 /**

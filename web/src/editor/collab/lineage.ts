@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 
-import { inlineNodeIn, itemsOf, lastAttributes } from "./inlinePieces";
+import { everythingIn, inlineNodeIn, lastAttributes } from "./inlinePieces";
 import { containerOf, type DeleteSet } from "./lostContent";
 
 /** Characters that were written one after the other, by the clocks of the client who did. */
@@ -58,26 +58,23 @@ const FIRST_NODE = 0xe000;
 /** The items of a block that `counts`, as text. */
 function runIn(container: Y.XmlElement, nodes: string[], counts: (item: Y.Item) => boolean): Run {
   const run: Run = { text: "", ids: [] };
-  const add = ({ id }: Y.Item, text: string) => {
+  for (const written of everythingIn(container)) {
+    if (!counts(written.item)) continue;
+    const { client, clock } = written.item.id;
+    const text = written.node ? letterFor(written.node, nodes) : written.text;
     run.text += text;
-    for (let at = 0; at < text.length; at++) {
-      run.ids.push({ client: id.client, clock: id.clock + at });
-    }
-  };
-  for (const child of itemsOf(container)) {
-    const node = inlineNodeIn(child);
-    if (node && counts(child)) {
-      const name = JSON.stringify([node.nodeName, lastAttributes(node)]);
-      if (!nodes.includes(name)) nodes.push(name);
-      add(child, String.fromCharCode(FIRST_NODE + nodes.indexOf(name)));
-    }
-    const type = child.content instanceof Y.ContentType ? child.content.type : null;
-    if (!(type instanceof Y.XmlText)) continue;
-    for (const item of itemsOf(type)) {
-      if (item.content instanceof Y.ContentString && counts(item)) add(item, item.content.str);
-    }
+    run.ids.push(
+      ...Array.from({ length: text.length }, (_, at) => ({ client, clock: clock + at })),
+    );
   }
   return run;
+}
+
+/** The same letter for nodes that say the same. */
+function letterFor(node: Y.XmlElement, nodes: string[]): string {
+  const name = JSON.stringify([node.nodeName, lastAttributes(node)]);
+  if (!nodes.includes(name)) nodes.push(name);
+  return String.fromCharCode(FIRST_NODE + nodes.indexOf(name));
 }
 
 /** The length of what both texts end with. */
