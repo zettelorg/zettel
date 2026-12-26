@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import type { PasswordSignIn, ProviderName, SignInMethods, StartSso } from "@/api/types";
+import { signedOutHere } from "@/lib/signed-out";
 import { Button, cx, FormError, Icon, Skeleton, Spinner, VisuallyHidden } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
@@ -9,7 +10,6 @@ import { useAutomaticStart } from "./automatic";
 import { FailureNotice } from "./failures";
 import { Or, ProviderButtons, textLink } from "./parts";
 import { returnPath } from "./return-path";
-import { signedOutHere } from "./signed-out";
 import { useReveal, useSlow } from "./use-reveal";
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
 

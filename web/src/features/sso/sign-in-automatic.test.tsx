@@ -4,11 +4,11 @@ import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
+import { markSignedOut } from "@/lib/signed-out";
 import { apiFailure, mockApi } from "@/test/api-mock";
 
 import { leaveForProvider, stopLeaving } from "./leave";
 import { METHODS, options, passwordForm, providerButton, START } from "./sign-in-options.fixtures";
-import { markSignedOut } from "./signed-out";
 import { authorize, methods, renderAt } from "./testing";
 
 vi.mock("./leave");

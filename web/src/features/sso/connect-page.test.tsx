@@ -9,6 +9,7 @@ import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
@@ -204,6 +205,8 @@ describe("answering no", () => {
   it("goes back to the sign-in page for somebody who came with a password", async () => {
     const { api, user, router } = open({
       "GET /api/session": anonymous,
+      // The sign-in page asks which ways in the server has.
+      "GET /api/auth/methods": passwordOnly,
       [`GET ${CONNECT}`]: () => waiting({ kind: "sign_in" }),
       [`DELETE ${CONNECT}`]: () => null,
     });

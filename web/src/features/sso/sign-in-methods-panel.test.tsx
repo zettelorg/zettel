@@ -6,6 +6,7 @@ import type { AccountSignIn } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
+import { passwordOnly } from "@/test/sign-in";
 
 import { leaveForProvider } from "./leave";
 import { SignInMethodsPanel } from "./sign-in-methods-panel";
@@ -138,6 +139,8 @@ describe("connecting", () => {
     const user = userEvent.setup();
     const api = mockApi({
       "GET /api/session": () => signedIn(),
+      // The dialog asks which ways in the server has.
+      "GET /api/auth/methods": passwordOnly,
       [LIST]: () => accountSignIn(notLinked),
       [START]: () => apiFailure("reauthenticate"),
     });
@@ -220,6 +223,7 @@ describe("disconnecting", () => {
     const user = userEvent.setup();
     const api = mockApi({
       "GET /api/session": () => signedIn(),
+      "GET /api/auth/methods": passwordOnly,
       [LIST]: () => accountSignIn(linked()),
       [UNLINK]: () => apiFailure("reauthenticate"),
     });
