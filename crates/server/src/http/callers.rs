@@ -161,8 +161,9 @@ impl Callers {
 pub(crate) struct Place(Arc<Mutex<Option<Turn<Lane>>>>);
 
 impl Place {
-    fn new(turn: Turn<Lane>) -> Self {
-        Self(Arc::new(Mutex::new(Some(turn))))
+    /// `None` for a request that keeps no turn, as one with a secret that nobody has.
+    fn new(turn: Option<Turn<Lane>>) -> Self {
+        Self(Arc::new(Mutex::new(turn)))
     }
 
     /// Lets the next request of the account in. What this one does from now on counts for nobody.
