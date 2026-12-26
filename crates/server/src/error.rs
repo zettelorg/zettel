@@ -51,6 +51,17 @@ impl ApiError {
         }
     }
 
+    /// 429: a page takes no change at this moment, and nothing was changed.
+    pub(crate) fn page_busy() -> Self {
+        Self {
+            retry_after: Some(1),
+            ..Self::new(
+                ApiErrorCode::PageBusy,
+                "this page is busy with other changes, try again in a moment",
+            )
+        }
+    }
+
     /// 400: the request was malformed or failed validation.
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::new(ApiErrorCode::BadRequest, message)
@@ -136,7 +147,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::PayloadTooLarge | ApiErrorCode::QuotaExceeded => {
             StatusCode::PAYLOAD_TOO_LARGE
         }
-        ApiErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => StatusCode::TOO_MANY_REQUESTS,
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,
         ApiErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,

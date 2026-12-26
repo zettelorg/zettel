@@ -162,6 +162,30 @@ async fn the_log_of_an_account_has_an_end_for_the_day() -> Result<()> {
 }
 
 /// Nothing new, over and over. A socket may do that 1,000 times, and an account has many sockets.
+/// A program writes as much as a person could type in years, and it is the same log.
+#[tokio::test]
+async fn what_programs_add_counts_as_what_their_owner_types() -> Result<()> {
+    let rig = Rig::new(2).await?;
+    let mallory = UserId::generate();
+    let page = rig.collab.open(rig.bodies[0], mallory).await.unwrap();
+    for mib in [100, 100, 56] {
+        page.spend(mib * MIB).unwrap();
+    }
+    let wait = page.spend(MIB).unwrap_err();
+    assert!((ms(56_000)..ms(57_000)).contains(&wait), "{wait:?}");
+    // On every page, for programs and for people, and for nobody else.
+    let other = rig.collab.open(rig.bodies[1], mallory).await.unwrap();
+    assert_eq!(other.spend(MIB), Err(wait));
+    let mut tab = rig.join(0, mallory, Browser::new(1)?).await?;
+    tab.write("typed").await?;
+    assert_eq!(tab.end().await?, CloseReason::Busy);
+    let ana = rig.collab.open(rig.bodies[0], UserId::generate()).await;
+    ana.unwrap().spend(MIB).unwrap();
+    tokio::time::sleep(wait).await;
+    page.spend(MIB).unwrap();
+    Ok(())
+}
+
 #[tokio::test]
 async fn whoever_repeats_too_much_is_closed_on_that_page() -> Result<()> {
     let rig = Rig::new(1).await?;

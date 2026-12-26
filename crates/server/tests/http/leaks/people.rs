@@ -55,6 +55,14 @@ impl Caller {
         }
     }
 
+    /// What a program signs in with.
+    pub(super) fn secret(&self) -> Result<&str> {
+        match &self.credential {
+            Credential::Cookie(_) => anyhow::bail!("{} is no program", self.name),
+            Credential::Token(_, secret) => Ok(secret),
+        }
+    }
+
     fn sign(&self, call: Call) -> Call {
         match &self.credential {
             Credential::Cookie(cookie) => call.header(header::COOKIE, cookie),
@@ -95,6 +103,13 @@ pub(super) struct Stage {
 }
 
 impl Stage {
+    /// From now on the text of pages can be changed. Not before the pages are marked, which goes past the
+    /// server.
+    pub(super) async fn open_rooms(&mut self) -> Result<()> {
+        self.app = App::with_rooms(&self.db).await?;
+        Ok(())
+    }
+
     /// Everybody at a browser. Programs follow with [`Stage::add_programs`], once there are spaces.
     pub(super) async fn new() -> Result<Self> {
         let db = TestDb::new().await?;

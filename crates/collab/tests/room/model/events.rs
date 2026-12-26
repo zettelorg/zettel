@@ -13,6 +13,7 @@ use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, Text
 
 use super::attacks;
 use super::browser::{Browser, Down, Link};
+use super::programs::Asked;
 use super::steps::Commit;
 use super::world::{Checked, MALLORY, World};
 use crate::support::editor::Editor;
@@ -24,11 +25,7 @@ impl World {
             return Ok(());
         }
         let word = self.oracle.word();
-        // Until it is answered, nothing is promised.
-        self.oracle.given_up.insert(word.clone());
-        let ticket = EditTicket(self.next_peer * 1_000 + self.api.len() as u64);
-        self.next_peer += 1;
-        self.api.insert(ticket, word.clone());
+        let ticket = self.ticket(Asked::writes(word.clone()));
         let plan = Plan::new(0, move |tree, _| {
             let insert = |index, text: &str| Edit::Insert {
                 parent: NodePath::ROOT,
@@ -59,18 +56,24 @@ impl World {
         if ticket.0 > attacks::FIRST_TICKET {
             return Ok(());
         }
-        let Some(word) = self.api.remove(&ticket) else {
+        let Some(asked) = self.api.remove(&ticket) else {
             return Err("an edit was answered twice".to_owned());
         };
-        if let Ok(point) = result {
-            if !self.db.has_point(point) {
-                return Err("an edit was answered before it was stored".to_owned());
+        match result {
+            Ok(point) if !self.db.has_point(point) => {
+                Err("an edit was answered before it was stored".to_owned())
             }
-            self.oracle.given_up.remove(&word);
-            self.oracle.saved.insert(word);
-            return self.oracle.check_saved(&self.stored_text());
+            Ok(_) => {
+                self.oracle.given_up.remove(&asked.word);
+                self.oracle.taken(asked.removes, true);
+                self.oracle.saved.insert(asked.word);
+                self.oracle.check_saved(&self.stored_text())
+            }
+            Err(_) => {
+                self.oracle.taken(asked.removes, false);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     pub(crate) fn set_level(&mut self, who: usize, level: AccessLevel) -> Checked {
@@ -179,7 +182,7 @@ impl World {
         let forgotten = settled.find(|word| {
             shown.contains(word.as_str())
                 && !stored.contains(word.as_str())
-                && !self.oracle.deleted.contains(*word)
+                && !self.oracle.is_taken_away(word)
         });
         forgotten.map_or(Ok(()), |word| {
             Err(format!("{word} is gone and nobody was told"))

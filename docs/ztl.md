@@ -150,7 +150,7 @@ The exit code says how it went. These numbers stay as they are:
 | 4    | you, or this token, may not do that                                                                         |
 | 5    | not there, or you cannot see it                                                                             |
 | 6    | it clashes with how things are, for example a name that is taken                                            |
-| 7    | too many requests, and waiting did not help                                                                 |
+| 7    | too many requests, or a page that is busy, and waiting did not help                                         |
 | 8    | no answer. After a change, **look first before you repeat it:** it may have been done. The message says how |
 | 9    | the server is older than this command                                                                       |
 

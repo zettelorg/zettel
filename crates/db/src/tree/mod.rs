@@ -4,6 +4,7 @@
 //! yet is not dead code.
 
 mod announce;
+mod copies;
 mod create;
 mod duplicate;
 mod edit;
@@ -20,11 +21,12 @@ mod relabel;
 mod trash;
 
 pub(crate) use announce::announce_changed;
+pub use copies::{CopiedFile, CopiedText, CopyPlan, CopySource};
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
-pub(crate) use read::tagged_part;
+pub(crate) use read::{linking_part, tagged_part};
 pub(crate) use relabel::relabel;
 
 #[cfg(test)]

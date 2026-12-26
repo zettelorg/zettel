@@ -10,7 +10,7 @@ use zettel_db::{PageSet, Readers, Scope, WorkspaceSignal};
 use zettel_test_support::fixtures::Tree;
 
 use super::support::{EDIT, FULL, Stage, VIEW, announced, below};
-use crate::support::{refused_as, run};
+use crate::support::{copy_pages, refused_as, run};
 
 /// Every page with a title, whoever can see it.
 async fn with_title(stage: &Stage, title: &str) -> Result<Vec<PageId>> {
@@ -63,7 +63,7 @@ async fn a_copy_stands_next_to_the_original_and_starts_anew() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages) = (&stage.db, &stage.pages);
     let mut signals = db.signals();
-    let copied = db.duplicate_page(&stage.member, pages.root, SubpageCopy::None);
+    let copied = copy_pages(db, &stage.member, pages.root, SubpageCopy::None);
     let DuplicatedPage {
         page,
         skipped_restricted,
@@ -118,9 +118,7 @@ async fn subpages_come_along_but_for_restricted_ones() -> Result<()> {
     db.trash_page(member, old.await?.node.id).await?;
 
     let mut signals = db.signals();
-    let by_member = db
-        .duplicate_page(member, pages.root, SubpageCopy::All)
-        .await?;
+    let by_member = copy_pages(db, member, pages.root, SubpageCopy::All).await?;
     let copy = by_member.page.node.id;
     // Both are left out, and the member can see both.
     assert_eq!(by_member.skipped_restricted, 2);
@@ -151,9 +149,7 @@ async fn subpages_come_along_but_for_restricted_ones() -> Result<()> {
     assert_eq!(readers(&stage, notes).await, [true, true, true, false]);
 
     // The owner sees neither, and is not told that there is anything.
-    let by_owner = db
-        .duplicate_page(owner, pages.root, SubpageCopy::All)
-        .await?;
+    let by_owner = copy_pages(db, owner, pages.root, SubpageCopy::All).await?;
     assert_eq!(by_owner.skipped_restricted, 0);
     stage.close().await
 }
@@ -173,7 +169,7 @@ async fn the_copy_of_a_restricted_page_is_for_the_caller_alone() -> Result<()> {
     tree.grant(pages.restricted_list, admin, VIEW).await?;
     let mut signals = db.signals();
     // Reading is enough to copy, and the copy is theirs altogether.
-    let copied = db.duplicate_page(&stage.admin, pages.restricted, SubpageCopy::All);
+    let copied = copy_pages(db, &stage.admin, pages.restricted, SubpageCopy::All);
     let copied = copied.await?.page.node;
     assert_eq!(copied.level, FULL);
     let mine = with_title(&stage, "Below").await?;
@@ -211,17 +207,15 @@ async fn a_guest_does_not_copy_a_restricted_page() -> Result<()> {
     let user_id = guest.user_id();
     tree.grant(list, Grantee::User { user_id }, EDIT).await?;
     for subpages in [SubpageCopy::None, SubpageCopy::All] {
-        let copied = db.duplicate_page(guest, secret, subpages).await;
+        let copied = copy_pages(db, guest, secret, subpages).await;
         assert_eq!(refused_as(copied), Some(ApiErrorCode::Forbidden));
     }
     // A page like any other is fine.
     let open = stage.create(guest, below(pages.extended), PageOrder::Last, "Open");
     let open = open.await?.node.id;
-    db.duplicate_page(guest, open, SubpageCopy::All).await?;
+    copy_pages(db, guest, open, SubpageCopy::All).await?;
     // They may edit this one, and not see what it is in: that they are told.
-    let copied = db
-        .duplicate_page(guest, pages.extended, SubpageCopy::None)
-        .await;
+    let copied = copy_pages(db, guest, pages.extended, SubpageCopy::None).await;
     assert_eq!(refused_as(copied), Some(ApiErrorCode::Forbidden));
     stage.close().await
 }
@@ -243,7 +237,7 @@ async fn it_takes_a_page_to_read_and_a_place_to_edit() -> Result<()> {
         // They may edit it, and not the space.
         (&stage.member, pages.shared, ApiErrorCode::Forbidden),
     ] {
-        let copied = db.duplicate_page(who, page, SubpageCopy::All).await;
+        let copied = copy_pages(db, who, page, SubpageCopy::All).await;
         assert_eq!(refused_as(copied), Some(code), "{page:?}");
     }
     stage.close().await
@@ -270,15 +264,15 @@ async fn a_thousand_pages_are_copied_and_no_more() -> Result<()> {
     let page = stage.create(member, stage.pages.private.top(), PageOrder::Last, "Big");
     let page = page.await?.node.id;
     many_below(&stage, page, 999).await?;
-    let copied = db.duplicate_page(member, page, SubpageCopy::All).await?;
+    let copied = copy_pages(db, member, page, SubpageCopy::All).await?;
     let copies = stage.titles(below(copied.page.node.id)).await?;
     assert_eq!(copies.len(), 999);
     let one_more = stage.create(member, below(page), PageOrder::Last, "Last");
     one_more.await?;
-    let copied = db.duplicate_page(member, page, SubpageCopy::All).await;
+    let copied = copy_pages(db, member, page, SubpageCopy::All).await;
     assert_eq!(refused_as(copied), Some(ApiErrorCode::Conflict));
     // Alone it is one page.
-    db.duplicate_page(member, page, SubpageCopy::None).await?;
+    copy_pages(db, member, page, SubpageCopy::None).await?;
     stage.close().await
 }
 
@@ -288,14 +282,12 @@ async fn a_program_for_one_space_copies_what_it_sees() -> Result<()> {
     let stage = Stage::new().await?;
     let (db, pages) = (&stage.db, &stage.pages);
     let program: Scope = stage.program_for(pages.team.id).await?;
-    let copied = db
-        .duplicate_page(&program, pages.root, SubpageCopy::All)
-        .await?;
+    let copied = copy_pages(db, &program, pages.root, SubpageCopy::All).await?;
     // The member behind it could see the restricted page, and it cannot.
     assert_eq!(copied.skipped_restricted, 0);
     assert_no_new_readers(&stage, copied.page.node.id, pages.root).await?;
     for page in [pages.restricted, pages.diary] {
-        let copied = db.duplicate_page(&program, page, SubpageCopy::None).await;
+        let copied = copy_pages(db, &program, page, SubpageCopy::None).await;
         assert_eq!(refused_as(copied), Some(ApiErrorCode::NotFound));
     }
     stage.close().await
@@ -309,8 +301,7 @@ async fn a_copied_subpage_has_its_icon_and_belongs_to_whoever_copied_it() -> Res
     let icon = Icon::try_from("\u{1f41f}".to_owned())?;
     let edit = PageEdit::SetIcon { icon: icon.clone() };
     db.edit_page(&stage.owner, pages.child, &edit).await?;
-    db.duplicate_page(member, pages.root, SubpageCopy::All)
-        .await?;
+    copy_pages(db, member, pages.root, SubpageCopy::All).await?;
     let copies = with_title(&stage, "Budget").await?;
     let copy = copies.into_iter().find(|page| *page != pages.child);
     let copy = stage.read(member, copy.context("it is copied")?).await;
