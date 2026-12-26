@@ -22,6 +22,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
 testcontainers-modules = { workspace = true }
-tokio = { workspace = true, features = ["time", "io-util", "process"] }
+tokio = { workspace = true, features = ["time", "io-util", "net", "process"] }
 zettel-api = { workspace = true }
+zettel-collab = { workspace = true }
 zettel-doc = { workspace = true }

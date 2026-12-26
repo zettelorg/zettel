@@ -5140,6 +5140,7 @@ dependencies = [
  "testcontainers-modules",
  "tokio",
  "zettel-api",
+ "zettel-collab",
  "zettel-doc",
 ]
 

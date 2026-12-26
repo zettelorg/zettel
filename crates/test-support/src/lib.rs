@@ -21,10 +21,13 @@
 pub mod container;
 mod db_name;
 pub mod fixtures;
+pub mod open_page;
+mod proxy;
 mod template;
 mod test_db;
 
 pub use db_name::DbName;
+pub use proxy::Proxy;
 pub use template::{MIGRATOR, TEMPLATE_DB, build_template};
 pub use test_db::{TestDb, unreachable_pool};
 

@@ -1,18 +1,13 @@
 //! Commits whose outcome is not known: one that takes too long, one whose connection breaks, and one
 //! whose connection goes silent.
 
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-
 use anyhow::{Context as _, Result};
-use sqlx::postgres::PgConnectOptions;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
-use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::PageWorld;
+use zettel_test_support::{Proxy, TestDb};
 
+use super::commit::LIMIT_BEFORE_COMMIT;
 use super::tests::{
     A_MOMENT, PATIENCE, Trigger, mark, marked, next, on_commit, rename, scope, workspace_name,
     world,
@@ -135,79 +130,70 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
     test_db.close().await
 }
 
-/// Forwards connections to Postgres, and can stop passing on what Postgres says: like a network
-/// that fails without closing anything.
-struct Proxy {
-    address: SocketAddr,
-    /// One per connection made so far.
-    silent: Arc<Mutex<Vec<Arc<AtomicBool>>>>,
-    _tasks: JoinSet<()>,
+/// It does not hold the workspace's lock, so that this is free does not mean that the commit is over.
+#[tokio::test]
+async fn a_stalled_commit_without_the_lock_resyncs_again_only_when_it_lands() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    on_commit(&test_db, Trigger::Stall).await?;
+    sqlx::query(
+        "CREATE CONSTRAINT TRIGGER slow_insert AFTER INSERT ON page_doc
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION on_commit()",
+    )
+    .execute(test_db.pool())
+    .await?;
+    let page = PageWorld::create(&test_db, &world.a).await?.root;
+    let mut tx = db.write_apart(world.a.id).await?;
+    sqlx::query("INSERT INTO page_doc (workspace_id, page_id, schema_version) VALUES ($1, $2, 1)")
+        .bind(world.a.id.0)
+        .bind(page.0)
+        .execute(tx.conn())
+        .await?;
+    tx.signal(mark(1));
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let mut signals = db.signals();
+
+    let answer = tx.commit().await;
+    assert!(
+        matches!(answer, Err(DbError::OutcomeUnknown(_))),
+        "{answer:?}"
+    );
+    assert_eq!(*signals.try_recv()?, Committed::Resync);
+    // The others in this workspace go on.
+    db.write_in(&owner).await?.commit().await?;
+    let is_stored = async || {
+        let found = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM page_doc)");
+        found.fetch_one(&db.pool).await
+    };
+    assert!(!is_stored().await?, "it landed already");
+    assert_eq!(next(&mut signals).await?, Committed::Resync);
+    assert!(is_stored().await?);
+    test_db.close().await
 }
 
-impl Proxy {
-    async fn start(server: SocketAddr) -> Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let address = listener.local_addr()?;
-        let silent = Arc::<Mutex<Vec<Arc<AtomicBool>>>>::default();
-        let mut tasks = JoinSet::new();
-        tasks.spawn({
-            let silent = Arc::clone(&silent);
-            async move {
-                let mut connections = JoinSet::new();
-                while let Ok((client, _)) = listener.accept().await {
-                    let muted = Arc::new(AtomicBool::new(false));
-                    silent.lock().unwrap().push(Arc::clone(&muted));
-                    connections.spawn(forward(client, server, muted));
-                }
-            }
-        });
-        Ok(Self {
-            address,
-            silent,
-            _tasks: tasks,
-        })
-    }
-
-    /// Silences every connection there is. New ones work.
-    fn silence(&self) {
-        for muted in self.silent.lock().unwrap().iter() {
-            muted.store(true, Ordering::SeqCst);
-        }
-    }
-}
-
-async fn forward(client: TcpStream, server: SocketAddr, muted: Arc<AtomicBool>) {
-    let Ok(server) = TcpStream::connect(server).await else {
-        return;
-    };
-    let (mut from_client, mut to_client) = client.into_split();
-    let (mut from_server, mut to_server) = server.into_split();
-    let up = tokio::io::copy(&mut from_client, &mut to_server);
-    let down = async {
-        let mut buffer = [0; 4096];
-        while let Ok(read @ 1..) = from_server.read(&mut buffer).await {
-            let passes = !muted.load(Ordering::SeqCst);
-            if passes && to_client.write_all(&buffer[..read]).await.is_err() {
-                return;
-            }
-        }
-    };
-    let _ = tokio::join!(up, down);
+#[tokio::test]
+async fn a_write_beside_a_workspace_waits_for_nobody_in_it_and_is_announced() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let busy = db.write_in(&owner).await?;
+    let mut signals = db.signals();
+    let mut tx = db.write_apart(world.a.id).await?;
+    tx.signal(mark(1));
+    timeout(PATIENCE, tx.commit()).await??;
+    assert_eq!(next(&mut signals).await?, marked(world.a.id, 1));
+    drop(busy);
+    let mut undone = db.write_apart(world.a.id).await?;
+    undone.signal(mark(2));
+    drop(undone);
+    db.write_apart(world.a.id).await?.commit().await?;
+    assert!(signals.try_recv().is_err());
+    test_db.close().await
 }
 
 #[tokio::test]
 async fn a_connection_that_goes_silent_resyncs_twice_and_is_closed() -> Result<()> {
     let (test_db, world, _) = world().await?;
-    let options = test_db.pool().connect_options();
-    let server = tokio::net::lookup_host((options.get_host(), options.get_port()))
-        .await?
-        .next()
-        .context("no address")?;
-    let proxy = Proxy::start(server).await?;
-    let through = PgConnectOptions::clone(&options)
-        .host(&proxy.address.ip().to_string())
-        .port(proxy.address.port());
-    let db = Db::from_pool(connect(through, 2).await?);
+    let proxy = Proxy::start(&test_db).await?;
+    let db = Db::from_pool(connect(proxy.options(), 2).await?);
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let mut signals = db.signals();
     on_commit(&test_db, Trigger::Slow).await?;
