@@ -34,6 +34,7 @@ impl<E: DocEngine> Room<E> {
             + self.deferred.held()
             + self.unchanged_edits.held()
             + self.work.held()
+            + self.whole().map_or(0, |whole| whole.frame.len())
     }
 
     /// What waits because of this account: its unsaved edits, what it has sent or asked the API for while

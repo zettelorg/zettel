@@ -22,7 +22,7 @@ use super::{End, Enter, ToRoom};
 use crate::Lane;
 use crate::collab::course::{Course, Phase};
 use crate::collab::memory::{Load, ROOM};
-use crate::collab::outbox::Outbox;
+use crate::collab::outbox::{Outbox, Unread};
 use crate::collab::registry::{Handle, Stage};
 use crate::collab::saver::{Page, SavedRoom};
 use crate::collab::{Rooms, now, sleep_until, stored_bytes};
@@ -72,6 +72,8 @@ pub(super) struct Live {
     /// What is on its way: edits that are not saved, and frames that somebody has not read.
     moving: Load,
     footprint: Footprint,
+    /// The last document that went to somebody.
+    pub(super) unread: Unread,
     /// What the room has to hear next, because of what it said.
     pub(super) next: VecDeque<Input>,
     storage: StorageState,
@@ -90,6 +92,7 @@ impl Live {
             saved: rooms.saver.add(handle.id, page),
             moving: rooms.budgets.room_load(workspace),
             footprint: opened.footprint,
+            unread: Unread::default(),
             accounts: Accounts::new(page_id, slot),
             generation: opened.body.generation,
             room: Some(opened.room),

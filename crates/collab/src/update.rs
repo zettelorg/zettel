@@ -78,6 +78,12 @@ impl Difference {
 pub struct StateVector(Bytes);
 
 impl StateVector {
+    /// Whether it is that of an empty document.
+    #[must_use]
+    pub fn is_nothing(&self) -> bool {
+        self.as_bytes() == [0]
+    }
+
     #[must_use]
     pub fn new(bytes: Bytes) -> Self {
         Self(bytes)

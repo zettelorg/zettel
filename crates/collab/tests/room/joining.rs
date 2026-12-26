@@ -125,6 +125,62 @@ fn a_document_that_is_stored_already_comes_at_once() {
     assert_eq!(messages(&frames), [PageServerMessage::Ready { level }]);
 }
 
+/// Fifty people open the same large page. It is made once, and is in memory once, for as long as nothing is written.
+#[test]
+fn all_who_have_nothing_get_the_same_bytes_until_somebody_writes() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_blocks(2_000, "a line of the page"));
+    rig.save_all();
+    let mut number = 1;
+    let mut come = |rig: &mut Rig, state_vector: Vec<u8>| {
+        number += 1;
+        let tab = Tab::new(number, 2);
+        rig.reserve(&tab);
+        let have = Have::Document {
+            state_vector: StateVector::new(state_vector.into()),
+            history: History::NothingToSay,
+        };
+        let entering = Entering {
+            peer: tab.peer,
+            level: AccessLevel::Edit,
+            have,
+        };
+        let out = rig.room.handle(Input::Enter(entering), rig.now);
+        let frames = out.into_iter().filter_map(|output| {
+            let Output::Send { to, frame } = output else {
+                return None;
+            };
+            (to == [tab.peer]).then_some(frame)
+        });
+        let frames: Vec<_> = frames.collect();
+        assert_eq!(frames.len(), 2, "the document, and `ready`");
+        frames[0].clone()
+    };
+    let before = rig.room.held();
+    let first = come(&mut rig, vec![0]);
+    let (kept, second) = (rig.room.held(), come(&mut rig, vec![0]));
+    assert!(kept >= before + first.len(), "it is not counted");
+    assert_eq!(first.as_ptr(), second.as_ptr(), "it was made again");
+    // Whoever has something gets what they lack.
+    let known = ana.editor.state_vector();
+    assert!(come(&mut rig, known).len() < 1_000);
+    // Nobody gets an old one.
+    rig.send(&ana, ana.editor.type_at(0, 0, "new: "));
+    rig.save_all();
+    let next = come(&mut rig, vec![0]);
+    let ServerFrame::Document(document) = ServerFrame::decode(&next).unwrap() else {
+        panic!("no document")
+    };
+    assert_eq!(document.through, rig.db.point(2));
+    assert!(next.len() > first.len());
+    // And it goes by itself.
+    rig.wait(Duration::from_secs(6));
+    assert!(rig.room.held() < kept);
+    let after = come(&mut rig, vec![0]);
+    assert_eq!(after, next);
+}
+
 #[test]
 fn who_has_read_the_log_goes_on_from_there() {
     let mut rig = Rig::new();

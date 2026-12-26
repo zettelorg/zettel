@@ -1,7 +1,7 @@
 //! What waits to be written to one socket.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 
 use axum::body::Bytes;
 use tokio::sync::{mpsc, watch};
@@ -28,10 +28,34 @@ pub(super) enum Outgoing {
     Close(CloseReason),
 }
 
+/// A document that somebody has not read yet. Many can get the same bytes, which count for the first of them until the
+/// last one has read them.
+#[derive(Debug, Default)]
+pub(super) struct Unread {
+    /// Where they are, and how many. Nothing else can be there for as long as the load is.
+    at: (usize, usize),
+    load: Weak<Load>,
+}
+
+impl Unread {
+    fn load(&mut self, frame: &Bytes, claimed: Option<Load>) -> Option<Arc<Load>> {
+        let at = (frame.as_ptr().addr(), frame.len());
+        if let Some(load) = self.load.upgrade().filter(|_| self.at == at) {
+            // What was claimed for one more is given back.
+            return Some(load);
+        }
+        let mut load = claimed?;
+        load.set(frame.len());
+        let load = Arc::new(load);
+        (self.at, self.load) = (at, Arc::downgrade(&load));
+        Some(load)
+    }
+}
+
 /// Counts a frame until it is written.
 #[derive(Debug)]
 pub(super) struct Waits {
-    _load: Load,
+    _load: Arc<Load>,
     shared: usize,
     waiting: Arc<Waiting>,
 }
@@ -112,19 +136,19 @@ impl Outbox {
         self.room = Some(room);
     }
 
-    /// Leaves a frame that only this socket gets. If too much is waiting, the socket ends at once.
-    pub(super) fn send(&mut self, frame: Bytes) -> Result<(), TooSlow> {
+    /// Leaves a frame for this socket. If too much is waiting, the socket ends at once.
+    pub(super) fn send(&mut self, frame: Bytes, unread: &mut Unread) -> Result<(), TooSlow> {
         let bytes = frame.len();
-        let load = match self.room.take_if(|_| is_document(&frame)) {
-            Some(mut room) => {
-                room.set(bytes);
-                Some(room)
-            }
-            None => self.ledger.take(self.payer, Purpose::Have, bytes).ok(),
+        let take = || self.ledger.take(self.payer, Purpose::Have, bytes).ok();
+        let load = if is_document(&frame) {
+            let claimed = self.room.take().or_else(take);
+            unread.load(&frame, claimed)
+        } else {
+            take().map(Arc::new)
         };
         let is_small = bytes <= SMALL;
         let owners = || self.payer.owners(Purpose::Have);
-        let load = load.or_else(|| is_small.then(|| self.ledger.weigh(owners(), bytes)));
+        let load = load.or_else(|| is_small.then(|| Arc::new(self.ledger.weigh(owners(), bytes))));
         self.push_frame(frame, load, 0)
     }
 
@@ -135,11 +159,16 @@ impl Outbox {
         let owners = self.payer.account.map(Owner::Account);
         let owners: Vec<_> = owners.into_iter().collect();
         let has_room = waits <= SHARED || self.ledger.has_room(self.payer, Purpose::Have, bytes);
-        let load = has_room.then(|| self.ledger.weigh(owners, bytes));
+        let load = has_room.then(|| Arc::new(self.ledger.weigh(owners, bytes)));
         self.push_frame(frame, load, bytes)
     }
 
-    fn push_frame(&self, frame: Bytes, load: Option<Load>, shared: usize) -> Result<(), TooSlow> {
+    fn push_frame(
+        &self,
+        frame: Bytes,
+        load: Option<Arc<Load>>,
+        shared: usize,
+    ) -> Result<(), TooSlow> {
         let has_place = self.waiting.frames.load(Ordering::Relaxed) < MOST_FRAMES;
         let Some(load) = load.filter(|_| has_place) else {
             self.cut.cancel();
@@ -234,7 +263,7 @@ mod tests {
         let (mut outbox, mut mail, signs) = outbox(Ledger::new(MIB), somebody());
         for number in 0..MOST_FRAMES {
             if number % 2 == 0 {
-                outbox.send(frame(1)).unwrap();
+                outbox.send(frame(1), &mut Unread::default()).unwrap();
             } else {
                 outbox.share(frame(1)).unwrap();
             }
@@ -271,15 +300,20 @@ mod tests {
         let ana = somebody();
         let (mut here, mut mail, _signs) = outbox(ledger.clone(), ana);
         let (mut there, _other_mail, signs) = outbox(ledger.clone(), ana);
-        here.send(frame(20 * MIB)).unwrap();
-        there.send(frame(8 * MIB)).unwrap();
+        here.send(frame(20 * MIB), &mut Unread::default()).unwrap();
+        there.send(frame(8 * MIB), &mut Unread::default()).unwrap();
         // What was written makes room again.
         drop(mail.next().await);
         there.share(frame(40 * MIB)).unwrap();
-        assert_eq!(there.send(frame(8 * MIB)), Err(TooSlow));
+        assert_eq!(
+            there.send(frame(8 * MIB), &mut Unread::default()),
+            Err(TooSlow)
+        );
         signs.cut().await;
         let (mut of_ben, _mail, _signs) = outbox(ledger, somebody());
-        of_ben.send(frame(16 * MIB)).unwrap();
+        of_ben
+            .send(frame(16 * MIB), &mut Unread::default())
+            .unwrap();
     }
 
     /// Somebody pastes a picture's worth of text on a page with many readers, while the server is full.
@@ -304,13 +338,47 @@ mod tests {
         let (mut outbox, mut mail, _signs) = outbox(ledger.clone(), ana);
         outbox.make_room(ledger.take(ana, Purpose::Have, 2 * MIB).unwrap());
         // Something small before it does not take that.
-        outbox.send(frame(100)).unwrap();
+        outbox.send(frame(100), &mut Unread::default()).unwrap();
         let mut document = vec![0; 2 * MIB - 1_000];
         // As every frame with a document begins.
         document[0] = 0x67;
-        outbox.send(document.into()).unwrap();
+        outbox
+            .send(document.into(), &mut Unread::default())
+            .unwrap();
         assert_eq!(ledger.taken(Owner::All), 2 * MIB - 900);
         drop((mail.next().await, mail.next().await));
+        assert_eq!(ledger.taken(Owner::All), 0);
+    }
+
+    /// Many get the same bytes, and one of them reads slowly.
+    #[tokio::test]
+    async fn a_document_for_many_counts_once_until_the_last_one_has_read_it() {
+        let ledger = Ledger::new(40 * MIB);
+        let mut unread = Unread::default();
+        let mut document = vec![0; 3 * MIB];
+        document[0] = 0x67;
+        let document = Bytes::from(document);
+        let mut mails = Vec::new();
+        for _ in 0..50 {
+            let who = somebody();
+            let (mut outbox, mail, _signs) = outbox(ledger.clone(), who);
+            outbox.make_room(ledger.take(who, Purpose::Have, 3 * MIB).unwrap());
+            outbox.send(document.clone(), &mut unread).unwrap();
+            mails.push(mail);
+        }
+        assert_eq!(ledger.taken(Owner::All), 3 * MIB);
+        let mut last = mails.pop().unwrap();
+        for mut mail in mails {
+            drop(mail.next().await);
+        }
+        assert_eq!(ledger.taken(Owner::All), 3 * MIB);
+        // Another one is somewhere else.
+        let who = somebody();
+        let (mut outbox, mail, _signs) = outbox(ledger.clone(), who);
+        let other = Bytes::copy_from_slice(&document);
+        outbox.send(other, &mut unread).unwrap();
+        assert_eq!(ledger.taken(Owner::All), 6 * MIB);
+        drop((last.next().await, mail));
         assert_eq!(ledger.taken(Owner::All), 0);
     }
 }
