@@ -83,6 +83,14 @@ fn what_belongs_to_no_workspace_or_is_not_finished_goes() {
     index.clear().unwrap();
     index.clear().unwrap();
     assert!(!index.current.exists());
+
+    // Somebody deletes the whole cache while the server runs. It is not left open to others afterwards.
+    fs::remove_dir_all(home.path().join("zettel")).unwrap();
+    IndexFolder::prepare(&index.current).unwrap();
+    assert_eq!(
+        (mode(&home.path().join("zettel")), mode(&folder.path)),
+        (0o700, 0o700)
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -65,11 +65,7 @@ impl Folder {
     /// `None` if another server has it.
     fn try_take(cache: &Path) -> anyhow::Result<Option<Self>> {
         let path = cache.join("search");
-        for folder in [cache, &path] {
-            make_private(folder)
-                .and_then(|()| check(folder))
-                .with_context(|| folder.display().to_string())?;
-        }
+        secure(&path)?;
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -119,6 +115,18 @@ impl IndexFolder {
         remove(&self.old)
     }
 
+    /// Whether there is an index.
+    pub(super) fn is_there(&self) -> bool {
+        self.current.exists()
+    }
+
+    /// Makes room for an index in `folder`, one of these. Somebody may have deleted the whole cache, and whoever
+    /// makes it again must not leave it open to others.
+    pub(super) fn prepare(folder: &Path) -> anyhow::Result<()> {
+        folder.parent().map_or(Ok(()), secure)?;
+        Ok(remove(folder)?)
+    }
+
     /// Removes everything.
     pub(super) fn clear(&self) -> io::Result<()> {
         [&self.current, &self.next, &self.old]
@@ -128,7 +136,7 @@ impl IndexFolder {
 }
 
 /// Removes a folder with everything in it, if there is one.
-pub(super) fn remove(folder: &Path) -> io::Result<()> {
+fn remove(folder: &Path) -> io::Result<()> {
     match fs::remove_dir_all(folder) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         Ok(()) | Err(_) => Ok(()),
@@ -139,6 +147,16 @@ async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     tokio::task::spawn_blocking(work).await?
+}
+
+/// Makes the folder of the indexes and the one that it is in, and looks whether they are this server's alone.
+fn secure(path: &Path) -> anyhow::Result<()> {
+    for folder in path.parent().into_iter().chain([path]) {
+        make_private(folder)
+            .and_then(|()| check(folder))
+            .with_context(|| folder.display().to_string())?;
+    }
+    Ok(())
 }
 
 /// Nobody can put anything there between making the folder and closing it to others: it is made closed.

@@ -26,7 +26,7 @@ pub(super) enum Trouble {
     #[error(transparent)]
     Panic(#[from] CpuPanic),
     #[error(transparent)]
-    Folder(#[from] std::io::Error),
+    Folder(#[from] anyhow::Error),
     /// Nobody closes the queues, so this never happens.
     #[error(transparent)]
     Queue(#[from] AcquireError),

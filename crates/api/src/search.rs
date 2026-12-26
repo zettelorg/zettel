@@ -27,17 +27,23 @@ wire_text! {
 }
 
 /// Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Typing {
     InProgress,
+    #[default]
     Complete,
 }
 
 /// What comes first. `best` goes by how well a page fits; the others by when it was edited or made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SearchSort {
+    #[default]
     Best,
     EditedNewest,
     EditedOldest,
@@ -169,15 +175,21 @@ impl SearchCursor {
     }
 }
 
+/// Only the text is needed. A program, or somebody at a shell, seldom has more to say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
     pub text: SearchText,
+    /// Left out, it is `complete`.
+    #[serde(default)]
     pub typing: Typing,
-    /// At most 20. Filters of one kind widen each other, and different kinds narrow.
-    #[serde(deserialize_with = "some_filters")]
+    /// At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
+    #[serde(default, deserialize_with = "some_filters")]
     pub filters: Vec<SearchFilter>,
+    /// Left out, it is `best`.
+    #[serde(default)]
     pub sort: SearchSort,
-    /// The `next` of the part before this one; `null` for the first part.
+    /// The `next` of the part before this one; `null`, or left out, for the first part.
+    #[serde(default)]
     pub after: Option<SearchCursor>,
 }
 
@@ -377,6 +389,20 @@ mod tests {
             let read = serde_json::from_value::<SearchRequest>(search);
             assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
         }
+    }
+
+    #[test]
+    fn a_text_is_enough() {
+        let read: SearchRequest = serde_json::from_value(json!({ "text": "soup" })).unwrap();
+        let expected = SearchRequest {
+            text: SearchText::try_from("soup".to_owned()).unwrap(),
+            typing: Typing::Complete,
+            filters: Vec::new(),
+            sort: SearchSort::Best,
+            after: None,
+        };
+        assert_eq!(read, expected);
+        assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
     }
 
     /// Whether a word is whole can be seen at its end, so nothing is trimmed.

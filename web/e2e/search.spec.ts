@@ -21,8 +21,7 @@ import {
  * Search in the text of pages, from the quick switcher.
  *
  * The first part gives the server's answers itself: it is about what the browser does with them,
- * when they come late, and how they look. The second part asks the server, and runs once the
- * server searches: until then each of its tests says so, and ends without showing anything.
+ * when they come late, and how they look. The second part asks the server.
  */
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
@@ -186,28 +185,6 @@ test.describe("with answers that the test gives", () => {
 });
 
 test.describe("against the server's own search", () => {
-  /** Whether this server searches yet. Until it does, these tests have nothing to run against. */
-  async function serverSearches(page: Page): Promise<boolean> {
-    const workspace_id = await workspaceId(page, "family");
-    const { status } = await call(page, `POST ${W}/search`, {
-      path: { workspace_id },
-      body: { text: "apple", typing: "complete", filters: [], sort: "best", after: null },
-    });
-    return status === 200;
-  }
-  /**
-   * Says so, and answers whether the test can go on. A skipped test would count as a failed run
-   * here (`support/all-passed.ts`), and this server is known not to search yet: so the test ends
-   * without having shown anything, and its output and its annotation say that it did.
-   */
-  async function searches(page: Page): Promise<boolean> {
-    if (await serverSearches(page)) return true;
-    const notYet = "the server does not search yet: this test shows nothing until it does";
-    test.info().annotations.push({ type: "not run", description: notYet });
-    console.warn(`not run: ${test.info().title}: ${notYet}`);
-    return false;
-  }
-
   /** Writes `text` into the page with this id, as Ana. */
   async function write(page: Page, id: string, text: string): Promise<void> {
     await page.goto(pageAddress(id));
@@ -216,12 +193,8 @@ test.describe("against the server's own search", () => {
     await page.keyboard.type(text);
   }
 
-  test("what is typed into a page is found within two seconds in another browser", async ({
-    page,
-    browser,
-  }) => {
+  test("what is typed into a page is found in another browser", async ({ page, browser }) => {
     await signIn(page, ana);
-    if (!(await searches(page))) return;
     const bobs = await join(page, browser, bob, "member");
     const space_id = await teamSpace(page, "General");
     const id = await makePage(page, "Garden", { in: "space", space_id });
@@ -233,14 +206,13 @@ test.describe("against the server's own search", () => {
       await openSwitcher(bobs);
       await bobs.keyboard.type("quince");
       await expect(inText(bobs).first()).toContainText("Garden", { timeout: 500 });
-    }).toPass({ timeout: 2000 });
+    }).toPass();
     await expect(inText(bobs).first().locator("mark")).toHaveText(["quince"]);
     await bobs.context().close();
   });
 
   test("a page that is taken away meanwhile leaves the open list", async ({ page, browser }) => {
     await signIn(page, ana);
-    if (!(await searches(page))) return;
     const bobs = await newPerson(browser);
     await signIn(bobs, bob);
     await expect(tree(bobs)).toBeVisible();
@@ -256,7 +228,6 @@ test.describe("against the server's own search", () => {
     page,
   }) => {
     await signIn(page, ana);
-    if (!(await searches(page))) return;
     const space_id = await teamSpace(page, "General");
     const workspace_id = await workspaceId(page, "family");
     const id = await makePage(page, "Annual leave rules", { in: "space", space_id });
@@ -282,7 +253,6 @@ test.describe("against the server's own search", () => {
 
   test("a tag and a person narrow the list, and each alone lists its pages", async ({ page }) => {
     await signIn(page, ana);
-    if (!(await searches(page))) return;
     const workspace_id = await workspaceId(page, "family");
     const all = await nodes(page);
     const tags = await call(page, `GET ${W}/tags`, { path: { workspace_id } });

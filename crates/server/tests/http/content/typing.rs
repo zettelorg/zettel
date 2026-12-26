@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, PageId};
+use zettel_server::Lane;
 use zettel_test_support::PageClient;
 
 use super::support::{Stage, append, exchange, replace};
@@ -201,4 +202,84 @@ async fn words_typed_into_what_a_program_removes_come_back() -> Result<()> {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     anyhow::bail!("her words are gone: {:?}", stage.lines(page).await?)
+}
+
+/// An index is being made, and twenty people search, and none of that gets anywhere. Whoever types notices nothing:
+/// what they write is saved, others see it, programs read it, and the server says that it is ready.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_who_types_waits_for_a_search_or_an_index() -> Result<()> {
+    let stage = Stage::new().await?;
+    type_beside_searches(&stage).await?;
+    stage.close().await
+}
+
+async fn type_beside_searches(stage: &Stage) -> Result<()> {
+    let page = stage.pages.root;
+    let state = stage.app.state()?.clone();
+    let (finish, finished) = tokio::sync::watch::channel(false);
+    let mut busy = JoinSet::new();
+    // More than there are places in either lane.
+    for lane in [Lane::Search, Lane::Index].repeat(16) {
+        let (cpu, mut finished) = (state.cpu().clone(), finished.clone());
+        let runtime = tokio::runtime::Handle::current();
+        busy.spawn(async move {
+            let work = move || {
+                runtime.block_on(async move { finished.wait_for(|it| *it).await.map(drop).is_ok() })
+            };
+            cpu.run(lane, work).await.is_ok()
+        });
+    }
+    let search = json!({ "text": "words", "typing": "complete", "filters": [], "sort": "best", "after": null });
+    let uri = crate::tenancy::uri(&stage.world.a, "/search");
+    let mut searches = Vec::new();
+    for _ in 0..20 {
+        let ask = crate::tenancy::send(
+            &stage.app,
+            stage.member(),
+            axum::http::Method::POST,
+            &uri,
+            search.clone(),
+        );
+        searches.push(Box::pin(ask));
+    }
+    let all = futures_util::future::try_join_all(searches);
+    let typing = async {
+        let mut mia = stage.open(page, stage.member(), 7001).await?;
+        let mut olga = stage.open(page, &stage.world.a.owner, 7002).await?;
+        for number in 0..5 {
+            let line = format!("Some words {number}.");
+            mia.write(&line).await?;
+            mia.saved().await?;
+            olga.until(|olga| {
+                olga.browser
+                    .lines()
+                    .is_ok_and(|lines| lines.contains(&line))
+            })
+            .await?;
+        }
+        while !stage
+            .lines(page)
+            .await?
+            .contains(&"Some words 4.".to_owned())
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let ready = stage.app.get("/api/ready").await?;
+        ensure!(ready.status == StatusCode::OK, "{ready:?}");
+        // Until now, nobody who searches has got an answer.
+        finish.send_replace(true);
+        anyhow::Ok(())
+    };
+    let mut all = std::pin::pin!(all);
+    tokio::select! {
+        answers = &mut all => anyhow::bail!("the lanes were not full: {answers:?}"),
+        typed = typing => typed?,
+    }
+    for answer in all.await? {
+        ensure!(answer.status == StatusCode::OK, "{answer:?}");
+    }
+    while let Some(done) = busy.join_next().await {
+        ensure!(done?, "the work did not end");
+    }
+    Ok(())
 }

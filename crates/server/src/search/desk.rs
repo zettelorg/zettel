@@ -308,9 +308,12 @@ impl Desk {
         }
     }
 
-    /// Lets everybody search in `index`, or in none.
+    /// Lets everybody search in `index`, or in none. Whatever was found to be wrong was in the one before.
     pub(super) fn put(&self, index: Option<Arc<Index>>) {
-        self.state().index = index;
+        let mut state = self.state();
+        state.index = index;
+        state.changes.is_damaged = false;
+        drop(state);
         self.changed.notify_waiters();
     }
 

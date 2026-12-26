@@ -36,7 +36,7 @@ use zettel_db::Scope;
 use crate::app_error::AppError;
 use crate::auth::{AnyMemberAsking, PageScoped, Scoped, WorkspaceAdmin};
 use crate::error::Refusals;
-use crate::http::Body;
+use crate::http::{Body, Place};
 use crate::{ApiError, AppState, Lane};
 use desk::{Progress, Rebuild, Report, Standing};
 
@@ -77,8 +77,11 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
 pub(crate) async fn search_pages(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMemberAsking>,
+    place: Place,
     Body(search): Body<SearchRequest>,
 ) -> Result<Json<SearchResponse>, AppError> {
+    // Searches have a line of their own. Somebody whose searches take long can still open a page.
+    place.give_back();
     Ok(Json(flow::search(&state, &scope, search).await?))
 }
 

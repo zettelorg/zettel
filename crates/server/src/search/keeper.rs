@@ -16,7 +16,7 @@ use zettel_index::{Broken, Index, Opened, RebuildReason};
 
 use super::copy::{Copy, Difference, Role, Store, Trouble};
 use super::desk::{BATCH, Desk, Job, Progress, Rebuild, Standing};
-use super::place::{IndexFolder, remove};
+use super::place::IndexFolder;
 use super::shared::Shared;
 use crate::Lane;
 
@@ -337,7 +337,7 @@ impl Keeper {
         // Whichever is there now is opened as at the start. Until then everybody searches in the old one.
         self.live = None;
         self.desk.rebuilds(Rebuild::No);
-        Ok(swapped??)
+        Ok(swapped?.map_err(anyhow::Error::from)?)
     }
 
     // ── Trouble, rest and the end ──────────────────────────────────────────────────────────────────
@@ -352,7 +352,9 @@ impl Keeper {
                 self.next = None;
                 self.desk.rebuilds(Rebuild::No);
             }
-            Failed::Live(Trouble::Index(broken @ Broken::Damaged(_))) => {
+            Failed::Live(Trouble::Index(broken))
+                if matches!(broken, Broken::Damaged(_)) || self.is_deleted() =>
+            {
                 let error = anyhow::Error::from(broken);
                 tracing::error!(%workspace, ?error, "a search index is damaged, and is made anew");
                 self.desk.put(None);
@@ -373,6 +375,13 @@ impl Keeper {
                 }
             }
         }
+    }
+
+    /// Whether somebody has deleted the files.
+    fn is_deleted(&self) -> bool {
+        self.folder
+            .as_ref()
+            .is_some_and(|folder| !folder.is_there())
     }
 
     /// Waits until there is something to do, and lets go of what is not used meanwhile.
@@ -488,7 +497,7 @@ fn open_or_make(
 
 /// An empty index in an empty folder.
 fn make(folder: &Path) -> Result<Index, Trouble> {
-    remove(folder)?;
+    IndexFolder::prepare(folder)?;
     Ok(Index::create(folder)?)
 }
 

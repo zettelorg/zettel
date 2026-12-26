@@ -70,3 +70,20 @@ async fn it_is_closed_only_if_there_is_nothing_to_do() {
     assert_eq!(whole, Err(Closed));
     assert_eq!(desk.note(pages(1)), Err(Closed));
 }
+
+/// Whoever is in the middle of a search while the index is exchanged may find that its files are gone.
+#[tokio::test]
+async fn damage_is_about_the_index_that_it_was_found_in() {
+    let desk = desk();
+    let [old, new] = [(); 2].map(|()| Arc::new(Index::in_memory().unwrap()));
+    desk.put(Some(Arc::clone(&old)));
+    desk.is_damaged(&new);
+    assert_eq!(desk.take(), None);
+    desk.is_damaged(&old);
+    desk.put(Some(Arc::clone(&new)));
+    assert_eq!(desk.take(), None, "it was not the new one");
+    desk.is_damaged(&old);
+    assert_eq!(desk.take(), None);
+    desk.is_damaged(&new);
+    assert_eq!(desk.take(), Some(Job::Replace));
+}

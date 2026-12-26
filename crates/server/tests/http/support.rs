@@ -75,8 +75,11 @@ impl App {
         let (url, runtime) = (db.url(), Handle::current());
         let started = spawn_blocking(move || runtime.block_on(zettel_db::body::start(&url)));
         let Started { db, lock, writer } = started.await??;
-        let collab = Collab::new(WriterDb::new(db.clone(), writer), Cpu::default());
-        let state = AppState::new(db, Config::for_tests()).with_collab(collab);
+        let cpu = Cpu::default();
+        let collab = Collab::new(WriterDb::new(db.clone(), writer), cpu.clone());
+        let search = Search::in_memory(db.clone(), cpu);
+        let state = AppState::new(db, Config::for_tests());
+        let state = state.with_collab(collab).with_search(search);
         let app = Self::with_state(state.clone());
         let rooms = Rooms { state, _lock: lock };
         Ok(Self {
@@ -95,6 +98,7 @@ impl App {
     pub(crate) async fn stop(self) {
         if let Some(rooms) = &self.rooms {
             rooms.state.collab().stop().await;
+            rooms.state.search().stop().await;
             rooms.state.db().close().await;
         }
     }

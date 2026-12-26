@@ -253,6 +253,7 @@ tantivy-fst = { opt-level = 2 }
 tantivy-stacker = { opt-level = 2 }
 zettel-find = { opt-level = 1 }
 zettel-index = { opt-level = 1 }
+zettel-search-eval = { opt-level = 1 }
 zettel-text = { opt-level = 1 }
 
 [profile.release]

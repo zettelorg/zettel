@@ -1,5 +1,3 @@
-use zettel_find::Typing;
-
 use super::*;
 
 #[test]

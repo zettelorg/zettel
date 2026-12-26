@@ -64,14 +64,15 @@ against a throwaway Postgres; CI runs that on every pull request.
 The server reads these at startup, and stops with a message when it cannot read one. An empty one
 counts as unset.
 
-| Variable                 | Default                     | Meaning                                               |
-| ------------------------ | --------------------------- | ----------------------------------------------------- |
-| `DATABASE_URL`           | required                    | Postgres connection URL                               |
-| `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
-| `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
-| `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
-| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
-| `RUST_LOG`               | `info`                      | log filter                                            |
+| Variable                 | Default                     | Meaning                                                                       |
+| ------------------------ | --------------------------- | ----------------------------------------------------------------------------- |
+| `DATABASE_URL`           | required                    | Postgres connection URL                                                       |
+| `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                                               |
+| `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port                          |
+| `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed                         |
+| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`                                 |
+| `ZETTEL_CACHE_DIR`       | `/tmp/zettel`               | folder for the search indexes, made for this server alone. It needs no backup |
+| `RUST_LOG`               | `info`                      | log filter                                                                    |
 
 The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
 with PgBouncer's `pool_mode = transaction` it does not start.
