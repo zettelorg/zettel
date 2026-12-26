@@ -207,7 +207,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`), or the tree of pages
 /// and their access lists, which only changes under the workspace's lock.
-const ONLY_A_BUG: [&str; 50] = [
+const ONLY_A_BUG: [&str; 51] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -220,6 +220,7 @@ const ONLY_A_BUG: [&str; 50] = [
     "access_lists.access_lists_space_id_key",
     "access_lists.access_lists_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",
+    "api_tokens.api_tokens_space_fkey",
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
     "audit_log.audit_log_workspace_id_fkey",

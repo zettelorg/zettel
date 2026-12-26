@@ -5,7 +5,7 @@ use axum::extract::State;
 use zettel_api::{SetGrant, SpaceId, SpaceSharing, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{FullMember, Scoped};
+use crate::auth::{FullMember, FullMemberWithFull, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::spaces::manage::SpacePath;
@@ -52,7 +52,7 @@ pub(crate) async fn get_space_access(
     tag = "spaces",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
@@ -69,7 +69,7 @@ pub(crate) async fn get_space_access(
 )]
 pub(crate) async fn set_space_access(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(SpacePath {
         space_id: _space_id,
     }): PathParams<SpacePath>,

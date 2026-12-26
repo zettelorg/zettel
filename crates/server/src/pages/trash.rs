@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use zettel_api::{Page, PageId, RestorePage, TrashedPage, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, Scoped};
+use crate::auth::{AnyMember, AnyMemberWithFull, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -114,7 +114,7 @@ pub(crate) async fn restore_page(
     tag = "pages",
     extensions(
         ("x-audience" = json!("member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("destroy")),
         ("x-level" = json!("full")),
     ),
@@ -130,7 +130,7 @@ pub(crate) async fn restore_page(
 )]
 pub(crate) async fn delete_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<AnyMember>,
+    Scoped(_scope, _): Scoped<AnyMemberWithFull>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
 ) -> Result<StatusCode, AppError> {
     Err(not_built())

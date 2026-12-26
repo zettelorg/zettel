@@ -32,6 +32,8 @@ pub(crate) trait Gate {
 pub(crate) enum TokenRule {
     /// `read` for GET, `write` for everything else.
     ByMethod,
+    /// For what a token that only writes must not do: share, or delete for good.
+    Full,
     Admin,
     /// None: this needs a person at a browser.
     Never,
@@ -55,10 +57,14 @@ macro_rules! gates {
 gates! {
     /// Everyone in the workspace, guests included.
     AnyMember = Guest, ByMethod;
+    /// Everyone, for what takes full access to a page.
+    AnyMemberWithFull = Guest, Full;
     /// Everyone, but at a browser.
     AnyMemberSession = Guest, Never;
     /// Everyone but guests.
     FullMember = Member, ByMethod;
+    /// Everyone but guests, for what takes full access to a page or a space.
+    FullMemberWithFull = Member, Full;
     /// Everyone but guests, at a browser.
     FullMemberSession = Member, Never;
     /// Admins and owners.
@@ -104,6 +110,7 @@ fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bo
     let needed = match rule {
         TokenRule::ByMethod if matches!(*method, Method::GET | Method::HEAD) => TokenScope::Read,
         TokenRule::ByMethod => TokenScope::Write,
+        TokenRule::Full => TokenScope::Full,
         TokenRule::Admin => TokenScope::Admin,
         TokenRule::Never => return false,
     };

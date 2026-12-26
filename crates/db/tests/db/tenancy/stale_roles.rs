@@ -12,7 +12,7 @@ use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::World;
 
 use super::invites::link;
-use super::{code, tenant_rows, until_waiting};
+use super::{EVERYWHERE, code, tenant_rows, until_waiting};
 use crate::support::{scope, world};
 
 /// Everything in a workspace that takes a role above member.
@@ -121,6 +121,7 @@ impl Operation {
                 let new = NewApiToken {
                     name: TokenName::try_from("All".to_owned())?,
                     scope: TokenScope::Admin,
+                    reach: EVERYWHERE,
                     lifetime: TokenLifetime::Week,
                 };
                 let secret = ApiTokenSecret::from_bytes(&[1; 32]);

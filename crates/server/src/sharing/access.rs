@@ -5,7 +5,7 @@ use axum::extract::State;
 use zettel_api::{PageId, PageSharing, RestrictPage, SetGrant, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::auth::{FullMember, Scoped};
+use crate::auth::{FullMember, FullMemberWithFull, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -54,7 +54,7 @@ pub(crate) async fn get_page_access(
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
@@ -71,7 +71,7 @@ pub(crate) async fn get_page_access(
 )]
 pub(crate) async fn set_page_access(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<SetGrant>,
 ) -> Result<Json<PageSharing>, AppError> {
@@ -88,7 +88,7 @@ pub(crate) async fn set_page_access(
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
@@ -105,7 +105,7 @@ pub(crate) async fn set_page_access(
 )]
 pub(crate) async fn restrict_page(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
     Body(_body): Body<RestrictPage>,
 ) -> Result<Json<PageSharing>, AppError> {
@@ -121,7 +121,7 @@ pub(crate) async fn restrict_page(
     tag = "sharing",
     extensions(
         ("x-audience" = json!("full_member")),
-        ("x-token" = json!("write")),
+        ("x-token" = json!("full")),
         ("x-effect" = json!("share")),
         ("x-level" = json!("full")),
     ),
@@ -137,7 +137,7 @@ pub(crate) async fn restrict_page(
 )]
 pub(crate) async fn inherit_page_access(
     State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMember>,
+    Scoped(_scope, _): Scoped<FullMemberWithFull>,
     PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
 ) -> Result<Json<PageSharing>, AppError> {
     Err(not_built())

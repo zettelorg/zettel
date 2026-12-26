@@ -7,7 +7,7 @@ use zettel_api::{
 };
 
 use crate::codec::decode;
-use crate::{Credential, Db, DbError, Principal, Refusal};
+use crate::{Credential, Db, DbError, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,11 @@ pub struct Scope {
 #[derive(Debug, Clone, Copy)]
 enum EnteredWith {
     Session(SessionId),
-    Token(ApiTokenId, TokenScope),
+    Token {
+        id: ApiTokenId,
+        scope: TokenScope,
+        reach: Reach,
+    },
     /// Nothing yet: the membership is made in this very transaction. Such a scope opens no other one.
     Joining,
 }
@@ -64,7 +68,9 @@ impl Scope {
         let highest = match self.authority() {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
-            Authority::Token(TokenScope::Read | TokenScope::Write) => WorkspaceRole::Member,
+            Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full) => {
+                WorkspaceRole::Member
+            }
         };
         self.role.min(highest)
     }
@@ -73,7 +79,26 @@ impl Scope {
     pub fn authority(&self) -> Authority {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining => Authority::Session,
-            EnteredWith::Token(_, scope) => Authority::Token(scope),
+            EnteredWith::Token { scope, .. } => Authority::Token(scope),
+        }
+    }
+
+    /// Where the credential may go. A person at a browser goes everywhere.
+    #[must_use]
+    pub fn reach(&self) -> Reach {
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => Reach::Workspace,
+            EnteredWith::Token { reach, .. } => reach,
+        }
+    }
+
+    /// Whether the caller is a program that may only go into one space. What it gets must come through
+    /// `readable_cte!`, which knows the reach, and nothing else about the workspace is for it.
+    #[must_use]
+    pub fn is_confined(&self) -> bool {
+        match self.reach() {
+            Reach::Workspace => false,
+            Reach::Space(_) => true,
         }
     }
 
@@ -82,7 +107,8 @@ impl Scope {
     pub fn ceiling(&self) -> AccessLevel {
         match self.authority() {
             Authority::Token(TokenScope::Read) => AccessLevel::View,
-            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => {
+            Authority::Token(TokenScope::Write) => AccessLevel::Edit,
+            Authority::Session | Authority::Token(TokenScope::Full | TokenScope::Admin) => {
                 AccessLevel::Full
             }
         }
@@ -108,7 +134,21 @@ impl Scope {
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
         match self.authority() {
             Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
-            Authority::Session | Authority::Token(TokenScope::Write | TokenScope::Admin) => Ok(()),
+            Authority::Session
+            | Authority::Token(TokenScope::Write | TokenScope::Full | TokenScope::Admin) => Ok(()),
+        }
+    }
+
+    /// Whether the credential goes as far as sharing something.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::TOKEN_TOO_WEAK`].
+    pub fn may_share(&self) -> Result<(), Refusal> {
+        if self.ceiling() == AccessLevel::Full {
+            Ok(())
+        } else {
+            Err(Refusal::TOKEN_TOO_WEAK)
         }
     }
 
@@ -144,7 +184,7 @@ impl Scope {
     pub(crate) async fn hold(&self, conn: &mut PgConnection) -> Result<Self, DbError> {
         let role = match self.entered_with {
             EnteredWith::Session(id) => hold_session(conn, self.workspace_id, id).await?,
-            EnteredWith::Token(id, _) => self.hold_token(conn, id).await?,
+            EnteredWith::Token { id, .. } => self.hold_token(conn, id).await?,
             EnteredWith::Joining => return Err(Refusal::SIGN_IN_FIRST.into()),
         };
         Ok(Self {
@@ -279,7 +319,13 @@ impl Db {
             Credential::Token { workspace_id, .. } if *workspace_id != workspace => {
                 return Err(Refusal::NO_WORKSPACE.into());
             }
-            Credential::Token { id, scope, .. } => EnteredWith::Token(*id, *scope),
+            Credential::Token {
+                id, scope, reach, ..
+            } => EnteredWith::Token {
+                id: *id,
+                scope: *scope,
+                reach: *reach,
+            },
         };
         let role: Option<String> = sqlx::query_scalar(
             "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",

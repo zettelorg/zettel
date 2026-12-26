@@ -18,6 +18,12 @@
 //!    workspace's lock, so there is no order to keep among them: one statement may lock lists and pages
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
 //!    none of the three.
+//!
+//! One transaction breaks the order on purpose. A password reset takes no lock of a workspace (see
+//! `end_all_invites_of`), but the line it writes to a workspace's log refers to the workspace's row,
+//! and so asks for that row after the reset has deleted invites. Deleting the workspace holds the row
+//! and wants the invites. Postgres then undoes one of the two, and [`retry`] runs it again: both
+//! `reset_password` and `delete_workspace` need it.
 
 use std::pin::pin;
 use std::time::Duration;
