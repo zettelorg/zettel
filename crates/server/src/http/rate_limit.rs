@@ -15,6 +15,7 @@ use axum::response::Response;
 use zettel_api::{EmailAddress, UserId};
 
 use super::Client;
+use super::connections::Connections;
 use crate::AppState;
 use crate::app_error::AppError;
 
@@ -64,19 +65,35 @@ const PREFIXES: [(u32, u32); 3] = [(64, 1), (56, 2), (48, 4)];
 /// Whoever shares an address, as far as limits go. Without an address (a test without a socket) everybody
 /// is the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Network(Option<IpAddr>);
+pub(crate) struct Network {
+    ip: Option<IpAddr>,
+    /// A /64 and a /48 may begin with the same address.
+    prefix: u32,
+}
 
 impl Network {
-    /// The network of `ip` with this many bits. For IPv4, only the narrowest is one.
-    fn of(ip: Option<IpAddr>, prefix: u32) -> Option<Self> {
-        let is_narrowest = prefix == PREFIXES[0].0;
-        match ip.map(|ip| ip.to_canonical()) {
-            Some(IpAddr::V6(v6)) => {
-                let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
-                Some(Self(Some(IpAddr::V6(Ipv6Addr::from_bits(bits)))))
-            }
-            v4_or_none => is_narrowest.then_some(Self(v4_or_none)),
-        }
+    /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
+    /// the limit applies. IPv4 has only the first.
+    pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
+        let ip = ip.map(|ip| ip.to_canonical());
+        let count = if ip.is_some_and(|ip| ip.is_ipv6()) {
+            PREFIXES.len()
+        } else {
+            1
+        };
+        PREFIXES
+            .into_iter()
+            .take(count)
+            .map(move |(prefix, times)| {
+                let ip = ip.map(|ip| match ip {
+                    IpAddr::V4(v4) => IpAddr::V4(v4),
+                    IpAddr::V6(v6) => {
+                        let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
+                        IpAddr::V6(Ipv6Addr::from_bits(bits))
+                    }
+                });
+                (times, Self { ip, prefix })
+            })
     }
 }
 
@@ -87,6 +104,7 @@ pub struct Limits {
     logins: PerNetwork<()>,
     accounts: PerNetwork<EmailAddress>,
     own_passwords: Buckets<UserId>,
+    connections: Connections,
 }
 
 impl Default for Limits {
@@ -96,11 +114,18 @@ impl Default for Limits {
             logins: PerNetwork::new(PER_ADDRESS),
             accounts: PerNetwork::new(PER_PASSWORD),
             own_passwords: Buckets::new(PER_PASSWORD),
+            connections: Connections::default(),
         }
     }
 }
 
 impl Limits {
+    /// The places for open connections.
+    #[must_use]
+    pub fn connections(&self) -> &Connections {
+        &self.connections
+    }
+
     /// Counts an attempt to sign in to the account with this address, whether there is one or not.
     ///
     /// The limit is per account and network. There is none for the account alone: anybody could lock
@@ -191,10 +216,7 @@ impl<K: Clone + Eq + Hash> PerNetwork<K> {
         let mut attempt = Attempt {
             counted: Vec::with_capacity(PREFIXES.len()),
         };
-        for ((prefix, _), buckets) in PREFIXES.into_iter().zip(&self.buckets) {
-            let Some(network) = Network::of(ip, prefix) else {
-                continue;
-            };
+        for ((_, network), buckets) in Network::around(ip).zip(&self.buckets) {
             let key = (network, key.clone());
             if let Err(wait) = buckets.take(&key, now) {
                 attempt.does_not_count();
@@ -375,20 +397,25 @@ mod tests {
 
     #[test]
     fn neighbours_share_an_address() {
-        let of = |address, prefix| Network::of(ip(address), prefix);
-        assert_eq!(of("::ffff:10.0.0.1", 64), of("10.0.0.1", 64));
-        assert_ne!(of("10.0.0.1", 64), of("10.0.0.2", 64));
-        assert_eq!(of("10.0.0.1", 56), None);
-        assert_eq!(Network::of(None, 48), None);
-        for (prefix, inside, outside) in [
-            (64, "2001:db8:1:2ff:ffff::9", "2001:db8:1:2fe::1"),
-            (56, "2001:db8:1:200::1", "2001:db8:1:300::1"),
-            (48, "2001:db8:1:ffff::1", "2001:db8:2:2ff::1"),
+        let around = |address| {
+            let networks = Network::around(ip(address));
+            networks.map(|(_, network)| network).collect::<Vec<_>>()
+        };
+        assert_eq!(around("::ffff:10.0.0.1"), around("10.0.0.1"));
+        assert_ne!(around("10.0.0.1"), around("10.0.0.2"));
+        assert_eq!(around("10.0.0.1").len(), 1);
+        assert_eq!(Network::around(None).count(), 1);
+        let here = around("2001:db8:1:2ff::1");
+        for (place, inside, outside) in [
+            (0, "2001:db8:1:2ff:ffff::9", "2001:db8:1:2fe::1"),
+            (1, "2001:db8:1:200::1", "2001:db8:1:300::1"),
+            (2, "2001:db8:1:ffff::1", "2001:db8:2:2ff::1"),
         ] {
-            let network = of("2001:db8:1:2ff::1", prefix);
-            assert_eq!(of(inside, prefix), network, "/{prefix}");
-            assert_ne!(of(outside, prefix), network, "/{prefix}");
+            assert_eq!(around(inside)[place], here[place], "{inside}");
+            assert_ne!(around(outside)[place], here[place], "{outside}");
         }
+        let first = around("2001:db8:1::");
+        assert!(first[0] != first[1] && first[1] != first[2], "{first:?}");
     }
 
     /// Whoever has many /64 must not get the attempts of each.
