@@ -223,13 +223,22 @@ describe("removing someone", () => {
     "explains %s in the dialog, which stays, and reloads the list",
     async (code, text) => {
       const user = userEvent.setup();
-      const { api } = serve("owner", { [`DELETE ${W}/members/{user_id}`]: () => apiFailure(code) });
+      const { api, change } = serve("owner", {
+        [`DELETE ${W}/members/{user_id}`]: () => {
+          // Gone means gone: the list that is asked for next is without Ben.
+          if (code === "not_found") change(family.filter((member) => member.user_id !== ben));
+          return apiFailure(code);
+        },
+      });
       renderApp(path);
 
       const dialog = await askToRemove(user, "Ben");
       await user.click(within(dialog).getByRole("button", { name: "Remove from workspace" }));
 
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+      // Said with his name, which the dialog keeps although his row may be gone.
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        `Ben was not removed. ${text}`,
+      );
       expect(queryToast(`Mocked ${code}`)).not.toBeInTheDocument();
       expect(api.calls(`GET ${W}/members`)).toHaveLength(2);
     },

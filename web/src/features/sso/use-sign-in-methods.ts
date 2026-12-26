@@ -70,6 +70,11 @@ type Trip =
 
 const ready: Trip = { state: "ready" };
 
+/** What the mutation is given: who is asked, and which attempt this is. Never what is sent. */
+interface Asked extends Pick<Departure, "provider" | "name"> {
+  attempt: number;
+}
+
 /**
  * Starts a sign-in at a provider and leaves for it. `busyWith` names the provider from the click
  * until the page is gone, so nothing starts twice. `tried` says that an attempt has ended without
@@ -84,14 +89,13 @@ export function useStartSso() {
   const cargo = useRef<Pick<Departure, "purpose" | "how" | "beforeLeaving"> | null>(null);
 
   const { mutate, reset } = useMutation({
-    mutationFn: async ({ provider }: Pick<Departure, "provider" | "name">): Promise<Outcome> => {
-      const mine = (wanted.current += 1);
+    mutationFn: async ({ provider, attempt }: Asked): Promise<Outcome> => {
       const sent = cargo.current;
       cargo.current = null;
       if (sent === null) return "stayed";
       const input = { path: { provider }, body: sent.purpose };
       const { url } = await request("POST /api/auth/sso/{provider}/start", input);
-      if (wanted.current !== mine) return "stayed";
+      if (wanted.current !== attempt) return "stayed";
       const to = ProviderAddress.read(url);
       if (to === null) return "refused";
       sent.beforeLeaving?.();
@@ -108,7 +112,9 @@ export function useStartSso() {
       const next = after[outcome];
       if (next !== null) setTrip(next);
     },
-    onError: (error, { name }) => {
+    onError: (error, { name, attempt }) => {
+      // The person said to stay meanwhile: what became of the attempt is nothing to them.
+      if (wanted.current !== attempt) return;
       setTrip({ state: "over", failure: refusalText(error, name), refusal: errorCode(error) });
     },
     // Nothing of a request outlives it.
@@ -145,7 +151,7 @@ export function useStartSso() {
       if (busyWith !== null) return;
       cargo.current = rest;
       setTrip({ state: "asking", provider });
-      mutate({ provider, name });
+      mutate({ provider, name, attempt: (wanted.current += 1) });
     },
     /** The person wants to stay: an answer on its way is ignored, a page on its way is called off. */
     stay: (): void => {

@@ -48,7 +48,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
   const problem = problemIn(
     save.error,
     { inputs: { name: "name" } },
-    nameRefusals.about(save.variables ?? typed),
+    nameRefusals.about({ name: save.variables ?? typed, renaming: group !== null }),
   );
   return (
     <FormDialog
@@ -87,7 +87,8 @@ function DeleteDialog({ group, onClose }: { group: Group; onClose: () => void })
       title={`Delete the group ${group.name}?`}
       description={`${who} access to every page that is shared with them only through ${group.name}. This cannot be undone.`}
       confirmLabel="Delete group"
-      onConfirm={() => remove.mutateAsync(group.id)}
+      notDone={`The group ${group.name} was not deleted.`}
+      onConfirm={() => remove.mutateAsync(group)}
       refusals={deleteRefusals}
       onClose={onClose}
     />

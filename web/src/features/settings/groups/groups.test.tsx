@@ -2,11 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { apiFailure } from "@/test/api-mock";
+import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
+import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 
-import { aGroup, queryToast } from "../test-data";
+import { aGroup, anaAs, queryToast } from "../test-data";
 import { ana, cy, design, path, row, serve, W, workspace_id } from "./groups-setup";
 
 describe("the list of groups", () => {
@@ -101,6 +102,29 @@ describe("making and changing a group", () => {
     );
     expect(within(dialog).getByLabelText("Name")).toBeValid();
     expect(queryToast("Mocked conflict")).not.toBeInTheDocument();
+  });
+
+  // Everything in a workspace answers "not found" to somebody who was taken out of it.
+  it("shows somebody who was removed from the workspace that it is gone, not a group", async () => {
+    const user = userEvent.setup();
+    let removed = false;
+    mockApi({
+      "GET /api/session": () => (removed ? signedIn({ workspaces: [] }) : anaAs("admin")),
+      [`GET ${W}/groups`]: () => (removed ? apiFailure("not_found") : []),
+      [`GET ${W}/members`]: () => (removed ? apiFailure("not_found") : []),
+      [`POST ${W}/groups`]: () => {
+        removed = true;
+        return apiFailure("not_found");
+      },
+    });
+    renderApp(path);
+
+    await user.click(await screen.findByRole("button", { name: "New group" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Name"), "Reviewers{Enter}");
+
+    expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
+    expect(screen.queryByText(/This group is gone/)).not.toBeInTheDocument();
   });
 
   it("says that a group it was about to rename is gone, and shows the list as it is", async () => {

@@ -1,0 +1,182 @@
+//! Matching a query with a title.
+
+use std::ops::Range;
+
+use zettel_text::{Pattern, WordEnd};
+
+use crate::constants::ORDER_WITH_GAPS;
+use crate::quality::quality;
+use crate::share::Share;
+use crate::terms::{Alternative, Form, Term, Terms};
+
+/// The folded words of a title, as [`zettel_text::title_words`] gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Title<'t> {
+    pub words: &'t [&'t str],
+    /// Compounds in one word, each with the words it is made of.
+    pub joined: &'t [(&'t str, Range<usize>)],
+}
+
+/// How well a title answers a query.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TitleMatch {
+    /// How well it answers each term, in the order of [`Terms::terms`].
+    pub per_term: Vec<Share>,
+    /// How many of its words are part of an answer.
+    pub coverage: Share,
+    /// Whether the answers stand in the order of the terms.
+    pub order: Share,
+}
+
+/// The best answer that a title has for a term.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Answer<'a> {
+    pub(crate) share: Share,
+    /// The words it is made of. Never empty.
+    pub(crate) places: Vec<Place<'a>>,
+}
+
+/// A word of a title that is part of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Place<'a> {
+    pub(crate) at: usize,
+    /// What was looked for there.
+    pub(crate) wanted: &'a str,
+}
+
+impl TitleMatch {
+    fn new(answers: &[Option<Answer<'_>>], words: usize) -> Self {
+        let share = |answer: &Option<Answer<'_>>| answer.as_ref().map_or(Share::NONE, |a| a.share);
+        let places = || answers.iter().flatten().flat_map(|answer| &answer.places);
+        let is_used = |word: &usize| places().any(|place| place.at == *word);
+        let used = (0..words).filter(is_used).count();
+        Self {
+            per_term: answers.iter().map(share).collect(),
+            coverage: Share::of(used, words),
+            order: order(answers),
+        }
+    }
+}
+
+/// How well a title answers each term. What is excluded is not looked at: see [`is_excluded`].
+#[must_use]
+pub fn match_title(terms: &Terms, title: Title<'_>) -> TitleMatch {
+    TitleMatch::new(&answers(terms, title), title.words.len())
+}
+
+/// Whether the title has something that the query excludes.
+#[must_use]
+pub fn is_excluded(terms: &Terms, title: Title<'_>) -> bool {
+    let mut excluded = terms.excluded.iter();
+    excluded.any(|form| find(form, title).is_some())
+}
+
+/// The best answer to each term.
+pub(crate) fn answers<'a>(terms: &'a Terms, title: Title<'a>) -> Vec<Option<Answer<'a>>> {
+    terms.terms.iter().map(|term| answer(term, title)).collect()
+}
+
+fn answer<'a>(term: &'a Term, title: Title<'a>) -> Option<Answer<'a>> {
+    let mut best = term
+        .typed
+        .as_ref()
+        .and_then(|typed| typed_word(typed, title));
+    for Alternative { form, credit } in &term.alternatives {
+        // The first of equal answers stays.
+        if best.as_ref().is_none_or(|best| *credit > best.share)
+            && let Some(places) = find(form, title)
+        {
+            best = Some(Answer {
+                share: *credit,
+                places,
+            });
+        }
+    }
+    best
+}
+
+/// The word of the title that answers a typed word best.
+fn typed_word<'a>(typed: &'a Pattern, title: Title<'a>) -> Option<Answer<'a>> {
+    let mut best: Option<(Share, usize)> = None;
+    for (at, word) in title.words.iter().enumerate() {
+        let share = quality(&typed.text, word, typed.end);
+        if let Some(share) = share.filter(|share| best.is_none_or(|(best, _)| *share > best)) {
+            best = Some((share, at));
+        }
+    }
+    let (share, at) = best?;
+    let wanted = typed.text.as_str();
+    Some(Answer {
+        share,
+        places: vec![Place { at, wanted }],
+    })
+}
+
+/// Where a title has `form`. Stems are left out: whether a word of a title is another form of what
+/// was typed is for [`quality`] to say.
+fn find<'a>(form: &'a Form, title: Title<'a>) -> Option<Vec<Place<'a>>> {
+    match form {
+        Form::Word(pattern) => find_word(pattern, title).or_else(|| find_joined(pattern, title)),
+        Form::Stem(_) => None,
+        Form::Phrase(words) => (0..title.words.len()).find_map(|start| {
+            let places = words
+                .iter()
+                .map(|word| place(&word.pattern, title, start + word.offset));
+            places.collect()
+        }),
+        Form::All(patterns) => {
+            let places = patterns.iter().map(|pattern| find_word(pattern, title));
+            Some(places.collect::<Option<Vec<_>>>()?.concat())
+        }
+    }
+}
+
+fn find_word<'a>(pattern: &'a Pattern, title: Title<'a>) -> Option<Vec<Place<'a>>> {
+    let place = (0..title.words.len()).find_map(|at| place(pattern, title, at))?;
+    Some(vec![place])
+}
+
+/// The words of a compound that is `pattern` when written as one.
+fn find_joined<'a>(pattern: &Pattern, title: Title<'a>) -> Option<Vec<Place<'a>>> {
+    let mut joined = title.joined.iter();
+    let (_, words) = joined.find(|(text, _)| is_match(pattern, text))?;
+    let place = |at: usize| title.words.get(at).map(|wanted| Place { at, wanted });
+    words.clone().map(place).collect()
+}
+
+fn place<'a>(pattern: &'a Pattern, title: Title<'a>, at: usize) -> Option<Place<'a>> {
+    let wanted = pattern.text.as_str();
+    is_match(pattern, title.words.get(at)?).then_some(Place { at, wanted })
+}
+
+fn is_match(pattern: &Pattern, word: &str) -> bool {
+    match pattern.end {
+        WordEnd::Whole => word == pattern.text,
+        WordEnd::Open => word.starts_with(&pattern.text),
+    }
+}
+
+/// All of it if the answers follow each other without a gap, some if they are only in order.
+fn order(answers: &[Option<Answer<'_>>]) -> Share {
+    let spans: Vec<(usize, usize)> = answers
+        .iter()
+        .flatten()
+        .filter_map(|answer| {
+            let at = answer.places.iter().map(|place| place.at);
+            Some((at.clone().min()?, at.max()?))
+        })
+        .collect();
+    let is_same = |a: &(usize, usize), b: &(usize, usize)| a == b;
+    match spans.as_slice() {
+        [] => Share::NONE,
+        [(0, _)] => ORDER_WITH_GAPS,
+        [_] => Share::NONE,
+        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 == a.1 + 1) => Share::ALL,
+        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => ORDER_WITH_GAPS,
+        _ => Share::NONE,
+    }
+}
+
+#[cfg(test)]
+#[path = "title_tests.rs"]
+mod tests;

@@ -1,11 +1,11 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { AdminUser, UserChange, UserId } from "@/api/types";
+import type { AdminUser, UserChange } from "@/api/types";
 import { useMe } from "@/app/session";
-import { refusals, settle, shownHere, useAttempts, type Secret } from "@/features/settings";
+import { refusals, settle, useChange, type Secret } from "@/features/settings";
 
 /** Every account on the server. */
 export const usersQuery = queryOptions({
@@ -26,34 +26,34 @@ export const changeRefusals = refusals(
 );
 
 export interface AccountChange {
-  user_id: UserId;
+  /** The account as it was listed when the change was asked for. */
+  user: AdminUser;
   change: UserChange;
 }
 
 /**
  * Disables or enables an account, or gives or takes the server admin role. The list shows it
- * once the server has answered. `attempts` says, account by account, whose change is on its way
- * and whose was refused.
+ * once the server has answered, and says account by account whose change is on its way and whose
+ * was refused.
  */
 export function useChangeUser() {
   const me = useMe();
   const client = useQueryClient();
   const router = useRouter();
-  const { attempts, began, succeeded, failed } = useAttempts<UserId>();
-  const mutation = useMutation({
-    mutationFn: ({ user_id, change }: AccountChange) =>
-      request("PATCH /api/admin/users/{user_id}", { path: { user_id }, body: { change } }),
-    onMutate: ({ user_id }) => began(user_id),
-    onSuccess: (changed, { user_id }) => {
+  return useChange({
+    send: ({ user, change }: AccountChange) =>
+      request("PATCH /api/admin/users/{user_id}", { path: { user_id: user.id }, body: { change } }),
+    row: ({ user }) => user.id,
+    notDone: ({ user }) => `The account of ${user.display_name} was not changed.`,
+    known: () => changeRefusals,
+    done: (changed, { user }) => {
       // The answer is the account as it is now, so the list shows it without waiting again.
       client.setQueryData<AdminUser[]>(keys.adminUsers, (users) =>
-        users?.map((user) => (user.id === user_id ? changed : user)),
+        users?.map((one) => (one.id === user.id ? changed : one)),
       );
-      succeeded(user_id);
     },
-    onError: (error, { user_id }) => failed(user_id, error),
-    onSettled: async (changed, error, { user_id }) => {
-      if (changed !== undefined && user_id === me.user_id) {
+    settled: async (changed, error, { user }) => {
+      if (changed !== undefined && user.id === me.user_id) {
         // These pages may be closed to them now, and asking for the list again would only be
         // refused. The router decides, with the new session.
         await client.invalidateQueries({ queryKey: keys.session, refetchType: "none" });
@@ -62,28 +62,21 @@ export function useChangeUser() {
       }
       await settle(client, error, keys.adminUsers);
     },
-    meta: shownHere,
   });
-  return { ...mutation, attempts };
 }
-
-export const resetRefusals = refusals([
-  "conflict",
-  "This account is disabled, so nobody could use the link. Enable the account first.",
-]);
 
 /** Makes a link that sets a new password. It goes to `show`; the mutation keeps nothing of it. */
 export function useResetLink(show: (secret: Secret) => void) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (user_id: UserId) => {
+  return useChange({
+    send: async (user: AdminUser) => {
       const link = await request("POST /api/admin/users/{user_id}/reset-link", {
-        path: { user_id },
+        path: { user_id: user.id },
       });
       show({ kind: "reset_link", value: link.url, expiresAt: link.expires_at });
     },
-    // Refused: the account was disabled in the meantime, and the list should say so.
-    onError: (error) => settle(client, error, keys.adminUsers),
-    meta: shownHere,
+    notDone: "said_by_dialog",
+    settled: (_nothing, error) =>
+      settle(client, error, ...(error === null ? [] : [keys.adminUsers])),
   });
 }

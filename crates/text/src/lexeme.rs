@@ -1,9 +1,8 @@
-//! The lexemes words are indexed under, and how they are written in Postgres literals.
+//! The lexemes words are indexed under.
 
 use super::stem::stem;
 
-/// Marks a stem in front of it, and further positions of a lexeme behind it. No folded word
-/// contains it, so neither collides with words as written.
+/// Marks a stem. No folded word contains it, so a stem never collides with a word as written.
 const MARK: char = '~';
 /// Marks a part of a name. No folded word contains it either.
 const PART_MARK: char = '+';
@@ -21,7 +20,7 @@ pub(super) enum Lexeme {
 }
 
 impl Lexeme {
-    /// The lexeme as Postgres stores it.
+    /// The lexeme as the index stores it.
     pub(super) fn stored(&self) -> String {
         match self {
             Self::Exact(text) => text.clone(),
@@ -39,40 +38,5 @@ impl Lexeme {
             Self::Stem(_) => None,
         }
         .map(Self::Stem)
-    }
-}
-
-/// Where positions of `stored` go that do not fit in it. `volume` counts from 1.
-pub(super) fn volume(stored: &str, volume: usize) -> String {
-    format!("{stored}{MARK}{volume}")
-}
-
-/// What the volumes of `stored`, and nothing else, begin with.
-pub(super) fn volume_prefix(stored: &str) -> String {
-    format!("{stored}{MARK}")
-}
-
-/// Appends `stored` as a quoted lexeme, in the syntax `tsvector` and `tsquery` share. Folded text
-/// holds no quote or backslash; doubling them here means nothing depends on that.
-pub(super) fn push_quoted(stored: &str, out: &mut String) {
-    out.push('\'');
-    for c in stored.chars() {
-        if matches!(c, '\'' | '\\') {
-            out.push(c);
-        }
-        out.push(c);
-    }
-    out.push('\'');
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quoting_doubles_quotes_and_backslashes() {
-        let mut out = String::new();
-        push_quoted(r"a'b\c", &mut out);
-        assert_eq!(out, r"'a''b\\c'");
     }
 }

@@ -7,7 +7,7 @@ use super::snippet::Edge;
 
 /// How much of a page is read for a snippet, in bytes. It bounds the cost of a result whatever the
 /// size of its page: 64 KB are about 10,000 words.
-pub(super) const MAX_BYTES: usize = 64 * 1024;
+const MAX_BYTES: usize = 64 * 1024;
 /// How far a cut may move to fall between words.
 const MAX_SHIFT: usize = 256;
 
@@ -16,25 +16,21 @@ const MAX_SHIFT: usize = 256;
 pub(super) struct Excerpt {
     pub(super) text: String,
     blocks: Vec<Range<usize>>,
-    /// Whether text was left out before and after.
-    pub(super) start: Edge,
+    /// Whether text was left out after it.
     pub(super) end: Edge,
 }
 
 impl Excerpt {
-    /// Reads from `from`, an offset as [`offsets`] counts them.
-    pub(super) fn read(blocks: &[Block<'_>], from: usize) -> Self {
+    /// Reads from the beginning.
+    pub(super) fn read(blocks: &[Block<'_>]) -> Self {
         let mut excerpt = Self {
             text: String::new(),
             blocks: Vec::new(),
-            start: Edge::Complete,
             end: Edge::Complete,
         };
-        for (offset, text) in offsets(blocks) {
-            let (before, rest) = text.split_at(cut_start(text, from.saturating_sub(offset)));
+        for block in blocks {
             let room = MAX_BYTES.saturating_sub(excerpt.text.len());
-            let (read, after) = rest.split_at(cut_end(rest, room));
-            excerpt.start = excerpt.start.max(Edge::of(before));
+            let (read, after) = block.text.split_at(cut_end(block.text, room));
             excerpt.push(read);
             excerpt.end = Edge::of(after);
             if excerpt.end == Edge::Elided {
@@ -64,27 +60,8 @@ impl Excerpt {
     }
 }
 
-/// The text of each block with its offset in the page, counting one byte between blocks.
-pub(super) fn offsets<'a>(blocks: &[Block<'a>]) -> impl Iterator<Item = (usize, &'a str)> {
-    blocks.iter().scan(0, |next, block| {
-        let offset = *next;
-        *next += block.text.len() + 1;
-        Some((offset, block.text))
-    })
-}
-
-/// A place to start reading at or after `at`, between words if one is near.
-fn cut_start(text: &str, at: usize) -> usize {
-    if at == 0 || at >= text.len() {
-        return at.min(text.len());
-    }
-    let at = text.ceil_char_boundary(at);
-    let near = &text[at..text.floor_char_boundary(at + MAX_SHIFT).max(at)];
-    at + near.find(char::is_whitespace).unwrap_or(0)
-}
-
 /// A place to stop reading at or before `at`, between words if one is near.
-pub(super) fn cut_end(text: &str, at: usize) -> usize {
+fn cut_end(text: &str, at: usize) -> usize {
     if at >= text.len() {
         return text.len();
     }

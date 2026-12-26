@@ -9,11 +9,11 @@ import { methods } from "./testing";
 
 /** Ana is signed in, and comes back from the provider to the address the server sends a failure to. */
 function comeBack(address: string) {
-  mockApi({
+  const api = mockApi({
     "GET /api/session": () => signedIn(),
     "GET /api/auth/methods": () => methods(),
   });
-  return renderApp(address);
+  return { api, ...renderApp(address) };
 }
 
 /** A toast holds its text twice: on the screen, and once more for screen readers. */
@@ -25,7 +25,9 @@ const toast = async (text: string | RegExp) => {
 
 describe("a failed sign-in of somebody who is still signed in", () => {
   it("is told where they land, because the sign-in page sends them on", async () => {
-    const { router } = comeBack("/login?sso=not_fresh&next=%2Fw%2Ffamily%2Fsettings%2Fgeneral");
+    const { api, router } = comeBack(
+      "/login?sso=not_fresh&next=%2Fw%2Ffamily%2Fsettings%2Fgeneral",
+    );
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/settings/general"));
     expect(await toast("Signing in again did not work")).toBeVisible();
@@ -34,6 +36,8 @@ describe("a failed sign-in of somebody who is still signed in", () => {
         /This step needs proof that it is you, and authentik did not ask you to sign in again\./,
       ),
     ).toBeVisible();
+    // The provider's name is what the page had asked for already, not a second request.
+    expect(api.calls("GET /api/auth/methods").length).toBeLessThanOrEqual(1);
     // The word has done its work, and is gone from the address.
     expect(router.state.location.href).not.toContain("sso");
   });

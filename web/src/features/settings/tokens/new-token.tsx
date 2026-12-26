@@ -31,8 +31,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const create = useCreateToken(onCreated);
   const problem = problemIn(
     create.error,
-    // A space that cannot be opened is about where the token goes, though no field is named.
-    { inputs: { name: "name", reach: "reach" }, about: { not_found: "reach" } },
+    { inputs: { name: "name", reach: "reach" } },
     scopeRefusals.about(workspace.name),
   );
   const typed = name.trim();
