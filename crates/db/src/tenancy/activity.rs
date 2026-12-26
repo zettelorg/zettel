@@ -1,0 +1,368 @@
+//! What programs change and read with their API tokens, written down for whoever made the token.
+//!
+//! The line about a change is written before it, so that none can be missing: without a line there is no
+//! change. What became of it is added after the answer, and may be missing.
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use sqlx::types::time::{Date, OffsetDateTime};
+use uuid::Uuid;
+use zettel_api::{
+    ActivityOutcome, ApiErrorCode, ApiTokenId, PageId, ParentRef, SpaceId, TokenActivity,
+    TokenActivityId, TokenActivityPage, TokenReads, UserId, WorkspaceId,
+};
+
+use super::read_all;
+use crate::access::{as_reader, readable_cte};
+use crate::audit::{PAGE_ROWS, without_the_extra_row};
+use crate::codec::decode;
+use crate::write::WorkspaceTx;
+use crate::{Db, DbError, Refusal, Scope};
+
+/// `token_activity.outcome` of a change that was made. All others are the code of an error.
+const DONE: &str = "done";
+
+/// The outcome of a question as long as it is not answered. If the program leaves before that, this stays:
+/// nobody lists it, because nothing can have happened.
+const ASKED: &str = "asked";
+
+const STORE_OUTCOME: &str = "UPDATE token_activity
+    SET outcome = $3, subject_id = coalesce(subject_id, $4) WHERE workspace_id = $1 AND id = $2";
+
+/// How many outcomes wait at most, with everything else that is written after an answer. Those of others
+/// stay open.
+const ROOM: usize = 1000;
+
+/// How long one of them may take.
+const LIMIT: Duration = Duration::from_secs(5);
+
+/// What a program wants from an operation that changes something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Intent {
+    ToChange,
+    /// Only to know what it would do. Whoever has to approve it does not.
+    ToAsk,
+}
+
+/// A line about a change that a program has begun.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityLine {
+    pub(crate) workspace: WorkspaceId,
+    pub(crate) id: TokenActivityId,
+}
+
+/// How much a program has read since that was last stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewReads {
+    pub workspace_id: WorkspaceId,
+    pub user_id: UserId,
+    pub token_id: ApiTokenId,
+    pub pages: u32,
+    pub searches: u32,
+}
+
+#[derive(sqlx::FromRow)]
+struct ActivityRow {
+    id: Uuid,
+    at: OffsetDateTime,
+    token_id: Uuid,
+    token_name: String,
+    via: String,
+    operation: String,
+    subject_id: Option<Uuid>,
+    old_space: Option<Uuid>,
+    old_parent: Option<Uuid>,
+    outcome: Option<String>,
+}
+
+impl TryFrom<ActivityRow> for TokenActivity {
+    type Error = DbError;
+
+    fn try_from(row: ActivityRow) -> Result<Self, DbError> {
+        let below = row.old_parent.map(|page| ParentRef::Page {
+            page_id: PageId(page),
+        });
+        let on_top = row.old_space.map(|space| ParentRef::Space {
+            space_id: SpaceId(space),
+        });
+        Ok(Self {
+            id: TokenActivityId(row.id),
+            at: row.at.into(),
+            token_id: ApiTokenId(row.token_id),
+            token_name: decode(row.token_name)?,
+            via: decode(row.via.as_str())?,
+            operation: row.operation,
+            subject: row.subject_id.map(|id| id.to_string()),
+            moved_from: below.or(on_top),
+            outcome: match row.outcome.as_deref() {
+                None => ActivityOutcome::Unknown,
+                Some(DONE) => ActivityOutcome::Done,
+                Some(code) => ActivityOutcome::Refused {
+                    code: decode(code)?,
+                },
+            },
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ReadsRow {
+    token_id: Uuid,
+    token_name: String,
+    day: Date,
+    pages: i32,
+    searches: i32,
+}
+
+impl TryFrom<ReadsRow> for TokenReads {
+    type Error = DbError;
+
+    fn try_from(row: ReadsRow) -> Result<Self, DbError> {
+        let count = |stored: i32| {
+            u32::try_from(stored).map_err(|error| DbError::Internal(anyhow::Error::from(error)))
+        };
+        Ok(Self {
+            token_id: ApiTokenId(row.token_id),
+            token_name: decode(row.token_name)?,
+            day: row.day.into(),
+            pages: count(row.pages)?,
+            searches: count(row.searches)?,
+        })
+    }
+}
+
+impl Db {
+    /// Writes down that a program is about to do `operation` to `subject`, and gives back its scope with
+    /// that line. Somebody at a browser gets none.
+    ///
+    /// # Errors
+    ///
+    /// `unauthenticated` if the token has ended meanwhile. Otherwise fails if the line cannot be written.
+    /// The program must not get any further then.
+    pub async fn begin_activity(
+        &self,
+        scope: Scope,
+        operation: &str,
+        subject: Option<Uuid>,
+        intent: Intent,
+    ) -> Result<Scope, DbError> {
+        let (via, Some(token)) = scope.via() else {
+            return Ok(scope);
+        };
+        let line = ActivityLine {
+            workspace: scope.workspace_id(),
+            id: TokenActivityId::generate(),
+        };
+        let written = sqlx::query(
+            "INSERT INTO token_activity
+                (workspace_id, id, user_id, token_id, token_name, via, operation, subject_id, outcome)
+             SELECT t.workspace_id, $3, t.user_id, t.id, t.name, $4, $5, $6, $7 FROM api_tokens t
+              WHERE t.workspace_id = $1 AND t.id = $2",
+        )
+        .bind(line.workspace.0)
+        .bind(token.0)
+        .bind(line.id.0)
+        .bind(via)
+        .bind(operation)
+        .bind(subject)
+        .bind(match intent {
+            Intent::ToChange => None,
+            Intent::ToAsk => Some(ASKED),
+        })
+        .execute(&self.pool)
+        .await?;
+        if written.rows_affected() == 0 {
+            return Err(Refusal::SIGN_IN_FIRST.into());
+        }
+        Ok(scope.with_activity(line))
+    }
+
+    /// Writes down what became of it, and returns at once. If it cannot be written, the line stays open. A
+    /// change that was made has said so itself: see `note_done`.
+    pub fn end_activity(&self, line: ActivityLine, outcome: Result<(), ApiErrorCode>) {
+        let word = match outcome {
+            Ok(()) => DONE,
+            Err(code) => code.as_str(),
+        };
+        self.write_later(store_outcome(self.pool.clone(), line, word));
+    }
+
+    /// Takes a line back, for a change that was only looked at and never meant to be made, and returns at once.
+    pub fn forget_activity(&self, line: ActivityLine) {
+        let pool = self.pool.clone();
+        self.write_later(async move {
+            sqlx::query("DELETE FROM token_activity WHERE workspace_id = $1 AND id = $2")
+                .bind(line.workspace.0)
+                .bind(line.id.0)
+                .execute(&pool)
+                .await?;
+            Ok(())
+        });
+    }
+
+    /// For what is written after an answer. It has a time limit, and is given up if too much waits.
+    fn write_later(&self, write: impl Future<Output = Result<(), DbError>> + Send + 'static) {
+        if self.commits.len() >= ROOM {
+            tracing::warn!("what became of some changes by programs is not written down");
+            return;
+        }
+        self.commits.spawn(async move {
+            let failure = match tokio::time::timeout(LIMIT, write).await {
+                Ok(Ok(())) => return,
+                Ok(Err(error)) => anyhow::Error::from(error),
+                Err(elapsed) => elapsed.into(),
+            };
+            tracing::warn!(error = ?failure, "what became of a change by a program is not written down");
+        });
+    }
+
+    /// One page of what programs changed with the caller's own tokens in this workspace, newest first: the
+    /// entries before `before`, or the latest.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn token_activity(
+        &self,
+        scope: &Scope,
+        before: Option<TokenActivityId>,
+    ) -> Result<TokenActivityPage, DbError> {
+        // The page may have been below one that its owner could not see even then.
+        let rows = as_reader::<ActivityRow>(
+            concat!(
+                readable_cte!(),
+                "SELECT a.id, a.at, a.token_id, a.token_name, a.via, a.operation, a.subject_id, a.outcome,
+                        (SELECT l.space_id FROM access_lists l
+                          WHERE a.was_parent_id IS NULL AND l.workspace_id = $1
+                            AND l.space_id = a.was_space_id AND l.page_id IS NULL
+                            AND l.id IN (SELECT id FROM readable)) AS old_space,
+                        (SELECT p.id FROM pages p
+                          WHERE p.workspace_id = $1 AND p.id = a.was_parent_id
+                            AND p.access_list_id IN (SELECT id FROM readable)) AS old_parent
+                   FROM token_activity a
+                  WHERE a.workspace_id = $1 AND a.user_id = $2 AND a.id < $5
+                    AND a.outcome IS DISTINCT FROM $7
+                  ORDER BY a.id DESC LIMIT $6"
+            ),
+            scope,
+        )
+        .bind(before.map_or(Uuid::max(), |entry| entry.0))
+        .bind(i64::from(PAGE_ROWS))
+        .bind(ASKED)
+        .fetch_all(&self.pool)
+        .await?;
+        let (rows, has_more) = without_the_extra_row(rows);
+        let last = rows.last().map(|row| TokenActivityId(row.id));
+        Ok(TokenActivityPage {
+            entries: read_all(rows)?,
+            next: last.filter(|_| has_more),
+        })
+    }
+
+    /// Adds to what each token has read today. All of it is stored, or nothing. A token that has ended
+    /// since then is left out.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement fails.
+    pub async fn add_token_reads(&self, new: &[NewReads]) -> Result<(), DbError> {
+        let column = |of: fn(&NewReads) -> Uuid| new.iter().map(of).collect::<Vec<_>>();
+        let count =
+            |of: fn(&NewReads) -> u32| new.iter().map(|it| i64::from(of(it))).collect::<Vec<_>>();
+        sqlx::query(
+            "INSERT INTO token_reads AS r
+                (workspace_id, token_id, day, user_id, token_name, pages, searches)
+             SELECT t.workspace_id, t.id, (now() AT TIME ZONE 'UTC')::date, t.user_id, t.name,
+                    least(n.pages, 2147483647), least(n.searches, 2147483647)
+               FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::bigint[], $5::bigint[])
+                      AS n (workspace_id, token_id, user_id, pages, searches)
+               JOIN api_tokens t ON t.workspace_id = n.workspace_id AND t.id = n.token_id
+                                AND t.user_id = n.user_id
+              ORDER BY t.workspace_id, t.id
+             ON CONFLICT (workspace_id, token_id, day) DO UPDATE
+                SET token_name = EXCLUDED.token_name,
+                    pages = least(r.pages::bigint + EXCLUDED.pages, 2147483647),
+                    searches = least(r.searches::bigint + EXCLUDED.searches, 2147483647)",
+        )
+        .bind(column(|it| it.workspace_id.0))
+        .bind(column(|it| it.token_id.0))
+        .bind(column(|it| it.user_id.0))
+        .bind(count(|it| it.pages))
+        .bind(count(|it| it.searches))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// How much the caller's own tokens read in this workspace, by day, the latest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn token_reads(&self, scope: &Scope) -> Result<Vec<TokenReads>, DbError> {
+        let rows: Vec<ReadsRow> = sqlx::query_as(
+            "SELECT token_id, token_name, day, pages, searches FROM token_reads
+              WHERE workspace_id = $1 AND user_id = $2 ORDER BY day DESC, token_name, token_id",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .fetch_all(&self.pool)
+        .await?;
+        read_all(rows)
+    }
+}
+
+async fn store_outcome(
+    pool: PgPool,
+    line: ActivityLine,
+    word: &'static str,
+) -> Result<(), DbError> {
+    sqlx::query(STORE_OUTCOME)
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(word)
+        .bind(None::<Uuid>)
+        .execute(&pool)
+        .await?;
+    Ok(())
+}
+
+/// Writes down that a change was made, in the transaction that makes it: so the line says so exactly if it is
+/// true, also if the program has left meanwhile and nobody hears of it. `made` is the id of something new.
+pub(crate) async fn note_done(tx: &mut WorkspaceTx, made: Option<Uuid>) -> Result<(), DbError> {
+    let Some(line) = tx.scope().activity() else {
+        return Ok(());
+    };
+    sqlx::query(STORE_OUTCOME)
+        .bind(line.workspace.0)
+        .bind(line.id.0)
+        .bind(DONE)
+        .bind(made)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Adds to the line about a move where the page was, in the transaction that moves it. Nothing else knows
+/// that afterwards.
+pub(crate) async fn note_old_place(
+    tx: &mut WorkspaceTx,
+    space: SpaceId,
+    parent: Option<PageId>,
+) -> Result<(), DbError> {
+    let Some(line) = tx.scope().activity() else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE token_activity SET was_space_id = $3, was_parent_id = $4
+          WHERE workspace_id = $1 AND id = $2",
+    )
+    .bind(line.workspace.0)
+    .bind(line.id.0)
+    .bind(space.0)
+    .bind(parent.map(|page| page.0))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}

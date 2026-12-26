@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use utoipa::openapi::{self, Content, Ref, RefOr, ResponseBuilder};
 use utoipa::{IntoResponses, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
@@ -191,6 +191,8 @@ impl IntoResponse for ApiError {
         let retry_after = self
             .retry_after
             .map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
-        (status, retry_after, Json(body)).into_response()
+        // For whoever writes down what became of the request, and does not want to read the body.
+        let code = Extension(self.code);
+        (status, retry_after, code, Json(body)).into_response()
     }
 }

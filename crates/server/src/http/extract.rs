@@ -92,10 +92,10 @@ where
     }
 }
 
-/// `?before=`, for the next page of an audit log.
+/// `?before=`, for the next page of a log.
 #[derive(Debug, Deserialize)]
-pub(crate) struct Before {
-    pub(crate) before: Option<AuditEntryId>,
+pub(crate) struct Before<Id = AuditEntryId> {
+    pub(crate) before: Option<Id>,
 }
 
 /// Where a request came from, for a new session and for limits.

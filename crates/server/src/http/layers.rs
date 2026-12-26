@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::time::Duration;
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
@@ -15,7 +15,7 @@ use crate::ApiError;
 
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago.
-const TIME_LIMIT: Duration = Duration::from_secs(30);
+pub(super) const TIME_LIMIT: Duration = Duration::from_secs(30);
 // So that a write that begins with the request has its own answer, which knows more than `limit_time` does.
 const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 
@@ -49,9 +49,13 @@ pub(crate) fn span(request: &Request) -> Span {
 
 /// Gives up on a request that takes too long. If it was to change something, that may be stored all the same:
 /// a `COMMIT` goes on by itself, and one that began late, because the body came late, has no answer yet.
-pub(crate) async fn limit_time(request: Request, next: Next) -> Response {
+pub(crate) async fn limit_time(
+    State(limit): State<Duration>,
+    request: Request,
+    next: Next,
+) -> Response {
     let only_reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    tokio::time::timeout(TIME_LIMIT, next.run(request))
+    tokio::time::timeout(limit, next.run(request))
         .await
         .unwrap_or_else(|_elapsed| {
             tracing::error!("the request took too long and was given up");

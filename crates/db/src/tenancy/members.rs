@@ -157,6 +157,7 @@ impl Db {
             return Ok(member);
         }
         let before = held(&mut tx).await?;
+        let person = tx.look_at_person(user).await?;
         sqlx::query("UPDATE memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
             .bind(workspace.0)
             .bind(user.0)
@@ -173,6 +174,7 @@ impl Db {
         if to < WorkspaceRole::Admin {
             end_invites_of(tx.conn(), workspace, user).await?;
         }
+        tx.tell_role(person, user, to).await?;
         let entry = match permit {
             Permit::Ordinary => WorkspaceAudit::MemberRoleChanged { user, from, to },
             Permit::Recovery => WorkspaceAudit::OwnerRecovered { user },

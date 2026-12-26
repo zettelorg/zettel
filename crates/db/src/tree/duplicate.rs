@@ -197,6 +197,7 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         let source = tx.live_page(page, AccessLevel::View).await?;
         let place = beside(&mut tx, &source).await?;
+        let before = tx.look_at_readers(page).await?;
         let is_restricted = source.list().mode() == SharingMode::Restricted;
         if is_restricted {
             tx.require(WorkspaceRole::Member)?;
@@ -226,6 +227,9 @@ impl Db {
             page: read_page(tx.conn(), scope, copy).await?,
             skipped_restricted: skipped.map_err(|error| DbError::Internal(error.into()))?,
         };
+        tx.tell_made(copy.0);
+        let counts = (below.copied.len(), below.skipped_restricted);
+        tx.tell_copy(copy, before, counts).await?;
         tx.commit().await?;
         Ok(duplicated)
     }

@@ -1,5 +1,6 @@
 //! Workspaces and the people in them.
 
+mod activity;
 mod groups;
 mod invite_accept;
 mod invites;
@@ -9,6 +10,8 @@ mod page_invites;
 mod tokens;
 mod workspaces;
 
+pub use activity::{ActivityLine, Intent, NewReads};
+pub(crate) use activity::{note_done, note_old_place};
 pub(crate) use groups::NO_GROUP;
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;

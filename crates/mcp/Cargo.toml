@@ -1,0 +1,34 @@
+[package]
+name = "zettel-mcp"
+description = "The MCP endpoint: AI clients call the routes of the API as tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Neither the server nor the database: this crate gets a router, and whatever that refuses is refused.
+[dependencies]
+axum = { workspace = true }
+# `std`: catching a panic.
+futures-util = { workspace = true, features = ["std"] }
+rmcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+tracing = { workspace = true }
+unicode-normalization = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+zettel-api = { workspace = true }
+zettel-ops = { workspace = true }
+
+[dev-dependencies]
+# `test-util`: waiting without waiting.
+tokio = { workspace = true, features = ["sync", "test-util", "time"] }
+utoipa = { workspace = true }

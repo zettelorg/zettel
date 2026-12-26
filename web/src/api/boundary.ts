@@ -16,6 +16,7 @@ import type {
   SetupToken,
   SpaceId,
   Timestamp,
+  TokenActivityId,
   TrashCursor,
   UserId,
   WorkspaceEvent,
@@ -42,6 +43,7 @@ export interface WireIds {
   PageId: PageId;
   SessionId: SessionId;
   SpaceId: SpaceId;
+  TokenActivityId: TokenActivityId;
   UserId: UserId;
   WorkspaceId: WorkspaceId;
 }
