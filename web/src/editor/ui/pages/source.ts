@@ -1,12 +1,14 @@
-import type { Editor } from "@tiptap/core";
+import { type Editor, getNodeType } from "@tiptap/core";
+import type { Node, Schema } from "@tiptap/pm/model";
+import type { Command, EditorState } from "@tiptap/pm/state";
 import { FileText } from "lucide-react";
 
 import { parseId } from "@/api/boundary";
+import type { PageId } from "@/api/types";
 import { showToast } from "@/ui";
 
-import { idOf, readBlocks } from "../../flat/model";
-import { caretBlock, insertLeaf } from "../slash/insert";
-import { asOneStep } from "../steps";
+import { type FlatBlock, idOf, indexAt, readBlocks, subtreeEnd } from "../../flat/model";
+import { asOneStep, canEdit, runAsStep } from "../steps";
 import type { Asked, Entry, Source } from "../suggest/suggest";
 import { type PageDirectory, type PageEntry, UNTITLED } from "./directory";
 
@@ -45,34 +47,59 @@ export const pageSources = (pages: PageDirectory): Source[] =>
     pick: (id, asked, editor) => link(editor, asked, id),
   }));
 
-/** Opens the menu of pages at the caret, as if "[[" had been typed. */
+/** Opens the menu of pages at the caret, as if "[[" had been typed. Not on a page that may only be read. */
 export const askForPage = (editor: Editor): void => {
-  editor.chain().focus().insertContent("[[").run();
+  asOneStep(editor, () => {
+    editor.chain().focus().insertContent("[[").run();
+  });
 };
 
-/** Where the block with that id is now, with the caret put into it, if it is still there. */
-function backTo(editor: Editor, id: string | null): boolean {
-  const block = readBlocks(editor.state.doc).find(({ node }) => id !== null && idOf(node) === id);
-  if (!block?.node.isTextblock) return false;
-  return editor.commands.setTextSelection(block.pos + 1);
+/** The block of the page that the selection begins in: for a caret in a table, the table. */
+function blockAt({ doc, selection }: EditorState): FlatBlock | null {
+  return readBlocks(doc)[indexAt(doc, selection.from)] ?? null;
 }
 
+/** The block of a page, and a line below it to go on writing in where there would be none. */
+const pageBlocks = (schema: Schema, pageId: PageId, indent: number, withLine: boolean): Node[] => [
+  getNodeType("pageBlock", schema).create({ pageId, indent }),
+  ...(withLine ? [getNodeType("textBlock", schema).create({ indent })] : []),
+];
+
 /**
- * "Sub-page": the page is made first, and its block only when there is a page to show. The block goes
- * beside the one that had the caret when it was asked for, wherever that is by then.
+ * Puts the block of a page beside the block with that id, wherever that is by now: above an empty
+ * line, below anything else and what is under it, and at the end of the page when the block is
+ * gone. It is put there by position. The caret and what is selected stay where the person has them
+ * by then, and the page is not scrolled.
+ */
+const putBeside =
+  (id: string | null, pageId: PageId): Command =>
+  (state, dispatch) => {
+    const blocks = readBlocks(state.doc);
+    const block = blocks.find(({ node }) => id !== null && idOf(node) === id);
+    if (!block) {
+      const end = state.doc.content.size;
+      dispatch?.(state.tr.insert(end, pageBlocks(state.schema, pageId, 0, false)));
+      return true;
+    }
+    const isEmpty = block.node.isTextblock && block.node.content.size === 0;
+    const below = blocks[subtreeEnd(blocks, block.index) - 1]?.end ?? block.end;
+    const nodes = pageBlocks(state.schema, pageId, block.indent, !isEmpty);
+    dispatch?.(state.tr.insert(isEmpty ? block.pos : below, nodes));
+    return true;
+  };
+
+/**
+ * "Sub-page": the page is made first, and its block only when there is a page to show. The block
+ * goes beside the one it was asked in, found by its id. Nobody waits for the page: the person may
+ * be writing elsewhere when it is there.
  */
 export async function addSubpage(editor: Editor, pages: PageDirectory): Promise<void> {
-  const asked = caretBlock(editor.state);
+  if (!canEdit(editor)) return;
+  const asked = blockAt(editor.state);
   const from = asked ? idOf(asked.node) : null;
   try {
     const pageId = await pages.createSubpage();
-    if (editor.isDestroyed) return;
-    asOneStep(editor, () => {
-      backTo(editor, from);
-      editor.commands.command(({ state, dispatch }) =>
-        insertLeaf("pageBlock", { pageId })(state, dispatch),
-      );
-    });
+    runAsStep(editor, putBeside(from, pageId));
   } catch {
     showToast({ title: "The page could not be made", tone: "danger" });
   }

@@ -7,9 +7,13 @@ import { Button, Icon } from "@/ui";
 
 import { idOf } from "../../flat/model";
 import type { BlockPartProps } from "../blocks/portals";
-import { useStore } from "../store";
-import type { FilesContext, Upload } from "./context";
+import { createStore, useStore } from "../store";
+import { changeBlock } from "../steps";
+import { useCanEdit } from "../useCanEdit";
+import { type FilesContext, type PageFiles, pageFilesOf } from "./context";
 import { type FileBlockKind, pickInto } from "./insert";
+import { plainName } from "./names";
+import type { Upload } from "./record";
 import { upload } from "./uploads";
 
 /** What a block that holds a file is drawn with. */
@@ -20,10 +24,16 @@ export interface FilePartProps extends BlockPartProps {
 
 export const NOT_HERE = "This file is not on this page";
 
+/** The files of the page this block is on, or `null` for a page that has none. */
+export const pageOf = ({ editor, context }: FilePartProps): PageFiles | null =>
+  pageFilesOf(editor, context.files);
+
+const NO_UPLOADS = createStore<ReadonlyMap<string, Upload>>(new Map());
+
 /** The upload of this block, if one runs or has failed. */
-export function useUpload({ node, context }: FilePartProps): Upload | null {
-  const uploads = useStore(context.uploads);
-  return uploads.get(idOf(node) ?? "") ?? null;
+export function useUpload(part: FilePartProps): Upload | null {
+  const uploads = useStore(pageOf(part)?.record.uploads ?? NO_UPLOADS);
+  return uploads.get(idOf(part.node) ?? "") ?? null;
 }
 
 /** Gives the keyboard back to the text, with the block chosen as it was when its controls were entered. */
@@ -41,26 +51,40 @@ export const leaveOnEscape = (props: FilePartProps) => (event: KeyboardEvent) =>
   backToText(props);
 };
 
-function removeBlock({ editor, getPos, node }: FilePartProps): void {
-  const pos = getPos();
-  if (pos === undefined) return;
-  const { state, view } = editor;
-  view.dispatch(state.tr.delete(pos, pos + node.nodeSize));
-  view.focus();
+/** Takes the block away, wherever it is by now, as a step of its own. */
+function removeBlock({ editor, node }: FilePartProps): void {
+  const removed = changeBlock(editor, idOf(node), ({ pos, end }) => (state, dispatch) => {
+    dispatch?.(state.tr.delete(pos, end));
+    return true;
+  });
+  if (removed) editor.view.focus();
 }
 
 const percent = (sent: number, size: number): number =>
   size === 0 ? 100 : Math.min(100, Math.round((sent / size) * 100));
+
+interface NameProps {
+  className: string;
+  children: string;
+}
+
+/**
+ * A name that somebody else chose, among words of ours: its direction is its own, and it has no
+ * characters that turn the words after it around.
+ */
+export function Name({ className, children }: NameProps) {
+  return <bdi className={className}>{plainName(children)}</bdi>;
+}
 
 /** How far the file is, in a bar and in a number, with the way to stop it. */
 export function Uploading({ upload: running }: { upload: Extract<Upload, { is: "uploading" }> }) {
   const done = percent(running.sent, running.file.size);
   return (
     <div className="blk-upload">
-      <span className="blk-upload-name">{running.file.name}</span>
+      <Name className="blk-upload-name">{running.file.name}</Name>
       <div
         role="progressbar"
-        aria-label={`Uploading ${running.file.name}`}
+        aria-label={`Uploading ${plainName(running.file.name)}`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={done}
@@ -81,20 +105,24 @@ interface FailedProps {
   upload: Extract<Upload, { is: "failed" }>;
 }
 
-/** What went wrong, in words, and the two things to do about it. */
+/** What went wrong, in words, and the two things to do about it, for those who may change the page. */
 export function Failed({ part, upload: failed }: FailedProps) {
   const id = idOf(part.node);
+  const page = pageOf(part);
+  const mayEdit = useCanEdit(part.editor);
+  const name = plainName(failed.file.name);
   return (
-    <div className="blk-upload" role="group" aria-label={`${failed.file.name} was not uploaded`}>
-      <span className="blk-upload-name">{failed.file.name}</span>
+    <div className="blk-upload" role="group" aria-label={`${name} was not uploaded`}>
+      <Name className="blk-upload-name">{failed.file.name}</Name>
       <span role="alert" className="blk-upload-why">
         {failed.why}
       </span>
       <Button
         size="sm"
+        disabled={!mayEdit}
         iconStart={<Icon icon={RefreshCw} size="sm" />}
         onClick={() => {
-          if (id !== null) upload(part.editor, part.context, id, failed.file);
+          if (id !== null && page) upload(page.doc, page.store, id, failed.file);
         }}
       >
         Try again
@@ -102,6 +130,7 @@ export function Failed({ part, upload: failed }: FailedProps) {
       <Button
         size="sm"
         variant="ghost"
+        disabled={!mayEdit}
         iconStart={<Icon icon={X} size="sm" />}
         onClick={() => removeBlock(part)}
       >
@@ -118,9 +147,21 @@ interface EmptyProps {
   children: string;
 }
 
-/** A block that waits for its file: the whole of it is the button that chooses one. */
+/**
+ * A block that waits for its file: the whole of it is the button that chooses one. Somebody who may
+ * only read the page is told that nothing is there, and offered nothing.
+ */
 export function Empty({ part, kind, icon, children }: EmptyProps) {
   const id = idOf(part.node);
+  const mayEdit = useCanEdit(part.editor);
+  if (!mayEdit) {
+    return (
+      <div className="blk-file-missing">
+        {icon}
+        <span className="blk-file-note">{kind === "image" ? "No image yet" : "No file yet"}</span>
+      </div>
+    );
+  }
   return (
     <button
       type="button"
@@ -136,13 +177,67 @@ export function Empty({ part, kind, icon, children }: EmptyProps) {
   );
 }
 
-/** A file that this page does not have, or that this reader may not see: its text stands for it. */
-export function Missing({ icon, text }: { icon: ReactNode; text: string }) {
+interface StandInProps {
+  icon: ReactNode;
+  text: string;
+  /** What is the matter with the file. */
+  note?: string;
+  children?: ReactNode;
+}
+
+/**
+ * What stands for a file that cannot be shown: its text, and why. By itself, a file that this page
+ * does not have, or that this reader may not see.
+ */
+export function Missing({ icon, text, note = NOT_HERE, children }: StandInProps) {
   return (
     <div className="blk-file-missing">
       {icon}
-      <span className="blk-file-name">{text}</span>
-      <span className="blk-file-note">{NOT_HERE}</span>
+      <Name className="blk-file-name">{text}</Name>
+      <span className="blk-file-note">{note}</span>
+      {children}
+    </div>
+  );
+}
+
+interface UnsureProps extends StandInProps {
+  note: string;
+  part: FilePartProps;
+  /** `null` where trying again would change a page that may only be read. */
+  again: (() => void) | null;
+  /** Whether it is being tried at this moment. */
+  isAsking?: boolean;
+}
+
+/**
+ * A file of which nothing could be learned: the block keeps naming it, says so, and offers to ask
+ * again. Being unable to ask is not the answer "no".
+ */
+export function Unsure({ part, again, isAsking = false, ...standIn }: UnsureProps) {
+  return (
+    <Missing {...standIn}>
+      <Button
+        size="sm"
+        className="blk-file-again"
+        disabled={again === null}
+        loading={isAsking}
+        iconStart={<Icon icon={RefreshCw} size="sm" />}
+        onKeyDown={leaveOnEscape(part)}
+        onClick={() => again?.()}
+      >
+        Try again
+      </Button>
+    </Missing>
+  );
+}
+
+/** A file that is being asked for: its text, and what is going on, said to a screen reader as well. */
+export function Waiting({ icon, text, note }: StandInProps & { note: string }) {
+  return (
+    <div className="blk-file-missing" role="status">
+      {icon}
+      <Name className="blk-file-name">{text}</Name>
+      <span className="blk-file-note">{note}</span>
     </div>
   );
 }

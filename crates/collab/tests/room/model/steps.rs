@@ -47,12 +47,20 @@ pub(crate) enum Attack {
     Crowd,
     /// Says that it puts back a lot, and sends nothing.
     Claim,
+    /// Asks the API for large changes, and for some that change nothing.
+    Changes,
 }
 
 /// `who` is a browser and `at` a place on the page. Both wrap around.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Step {
     Type {
+        who: usize,
+        at: usize,
+        spot: Spot,
+    },
+    /// Types a single letter that is in most words, between two of them.
+    Letter {
         who: usize,
         at: usize,
         spot: Spot,
@@ -172,7 +180,8 @@ pub(crate) enum Step {
 fn an_edit() -> impl Strategy<Value = Step> {
     let spot = prop_oneof![Just(Spot::Start), Just(Spot::Middle), Just(Spot::End)];
     prop_oneof![
-        8 => (who(), at(), spot).prop_map(|(who, at, spot)| Step::Type { who, at, spot }),
+        8 => (who(), at(), spot.clone()).prop_map(|(who, at, spot)| Step::Type { who, at, spot }),
+        4 => (who(), at(), spot).prop_map(|(who, at, spot)| Step::Letter { who, at, spot }),
         3 => (who(), at(), any::<bool>())
             .prop_map(|(who, at, rescued)| Step::Erase { who, at, rescued }),
         3 => (who(), at()).prop_map(|(who, at)| Step::Add { who, at }),
@@ -262,6 +271,7 @@ pub(crate) fn a_hostile_step() -> impl Strategy<Value = Step> {
         2 => Just(Attack::Kill),
         1 => Just(Attack::Crowd),
         1 => Just(Attack::Claim),
+        2 => Just(Attack::Changes),
         1 => Just(Attack::Break),
     ];
     let quiet = prop_oneof![

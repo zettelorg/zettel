@@ -461,7 +461,8 @@ async fn a_file_is_not_shown_at_a_terminal() {
         (kind, "\u{1b}[31mx").into_response()
     })
     .await;
-    let mut terminal = Home::with_token(&file).at_terminal("raw GET /api/new");
+    let home = Home::with_token(&file);
+    let mut terminal = home.at_terminal("raw GET /api/new");
     assert_eq!(terminal.ends(), 1);
     let screen = terminal.screen();
     assert!(

@@ -5,13 +5,14 @@ use std::net::SocketAddr;
 use anyhow::{Context as _, Result};
 use reqwest::header::HeaderName;
 use zettel_api::{
-    AccessLevel, GrantChange, Grantee, NewPage, Page, PageId, PageNode, PageOrder, ParentRef,
-    SetGrant, TreePage, WorkspaceEvent, WorkspaceId,
+    AccessLevel, CreatedApiToken, GrantChange, Grantee, McpWrites, NewApiToken, NewPage, Page,
+    PageId, PageNode, PageOrder, ParentRef, SetGrant, TokenLifetime, TokenReach, TokenScope,
+    TreePage, WorkspaceEvent, WorkspaceId,
 };
 use zettel_test_support::socket::{self, Client};
 
 use crate::person::Segment;
-use crate::{Call, CallError, Person};
+use crate::{Call, CallError, Person, typed};
 
 /// A [`Person`] in one workspace.
 #[derive(Debug)]
@@ -91,6 +92,31 @@ impl Member {
         };
         let page: Page = self.call("create_page", &[]).body(&page).get().await?;
         Ok(page.node.id)
+    }
+
+    /// Makes an API token for the whole workspace, as the settings page does, and returns its secret. AI
+    /// clients may write with it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is refused, or not answered.
+    pub async fn make_token(
+        &self,
+        name: &str,
+        scope: TokenScope,
+    ) -> Result<CreatedApiToken, CallError> {
+        let mcp = match scope {
+            // There is nothing to allow.
+            TokenScope::Read => McpWrites::Refused,
+            TokenScope::Write | TokenScope::Full | TokenScope::Admin => McpWrites::Allowed,
+        };
+        let token = NewApiToken {
+            name: typed(name)?,
+            scope,
+            reach: TokenReach::Workspace { mcp },
+            lifetime: TokenLifetime::Week,
+        };
+        self.call("create_token", &[]).body(&token).get().await
     }
 
     /// Lets somebody do something with a page.

@@ -12,15 +12,13 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
-use zettel_api::{
-    AccessListId, ApiTokenId, PageId, SessionId, WorkspaceEvent, WorkspaceId, WorkspaceRole,
-};
+use zettel_api::{AccessListId, PageId, WorkspaceEvent, WorkspaceId, WorkspaceRole};
 use zettel_db::{
-    AccountSignal, Committed, Credential, PageIds, PageSet, Principal, ReadableLists, Readers,
-    Scope, WorkspaceSignal,
+    Committed, PageIds, PageSet, Principal, ReadableLists, Readers, Scope, WorkspaceSignal,
 };
 
 use super::goodbye::Goodbye;
+use crate::auth::{credential_end, has_token, session_of};
 
 /// What the caller is and what they can read, at one moment.
 #[derive(Debug, Clone)]
@@ -116,8 +114,10 @@ impl Listener {
                 return Ok(());
             }
             Committed::Account(signals) => {
-                let goodbye = signals.iter().find_map(|signal| self.goodbye(signal));
-                return goodbye.map_or(Ok(()), Err);
+                let end = signals
+                    .iter()
+                    .find_map(|signal| credential_end(&self.caller, signal));
+                return end.map_or(Ok(()), |end| Err(end.into()));
             }
             Committed::Workspace { id, .. } if *id != self.workspace => return Ok(()),
             Committed::Workspace { signals, .. } => signals,
@@ -126,7 +126,7 @@ impl Listener {
         for signal in signals {
             match signal {
                 WorkspaceSignal::WorkspaceDeleted => return Err(Goodbye::WorkspaceDeleted),
-                WorkspaceSignal::TokenEnded(id) if self.has_token(*id) => {
+                WorkspaceSignal::TokenEnded(id) if has_token(&self.caller, *id) => {
                     return Err(Goodbye::SignedOut);
                 }
                 WorkspaceSignal::AccessChanged(_) => changes_access = true,
@@ -136,7 +136,8 @@ impl Listener {
                 | WorkspaceSignal::SpacesChanged(_)
                 | WorkspaceSignal::Pages(_)
                 | WorkspaceSignal::BodyProjected(_)
-                | WorkspaceSignal::FavoritesChanged(_) => {}
+                | WorkspaceSignal::FavoritesChanged(_)
+                | WorkspaceSignal::TagsChanged => {}
             }
         }
         backlog.access_changes += usize::from(changes_access);
@@ -144,39 +145,8 @@ impl Listener {
         Ok(())
     }
 
-    /// Why the socket ends with this signal, if it does.
-    fn goodbye(&self, signal: &AccountSignal) -> Option<Goodbye> {
-        let session = self.session();
-        let is_over = match signal {
-            AccountSignal::SessionRenewed { old, .. } => {
-                return (session == Some(*old)).then_some(Goodbye::Renewed);
-            }
-            AccountSignal::SessionEnded(id) => session == Some(*id),
-            AccountSignal::UserSessionsEnded { user_id, except } => {
-                *user_id == self.caller.user_id() && session.is_some() && session != *except
-            }
-            AccountSignal::TokenEnded(id) => self.has_token(*id),
-            AccountSignal::UserDisabled(user) => *user == self.caller.user_id(),
-        };
-        is_over.then_some(Goodbye::SignedOut)
-    }
-
-    fn session(&self) -> Option<SessionId> {
-        match self.caller.credential() {
-            Credential::Session { id, .. } => Some(*id),
-            Credential::Token { .. } => None,
-        }
-    }
-
     pub(super) fn is_program(&self) -> bool {
-        self.session().is_none()
-    }
-
-    fn has_token(&self, token: ApiTokenId) -> bool {
-        match self.caller.credential() {
-            Credential::Session { .. } => false,
-            Credential::Token { id, .. } => *id == token,
-        }
+        session_of(&self.caller).is_none()
     }
 }
 
@@ -217,6 +187,7 @@ pub(super) fn tell(
             WorkspaceSignal::FavoritesChanged(user) => {
                 others.favorites |= *user == before.scope.user_id() && !is_confined;
             }
+            WorkspaceSignal::TagsChanged => others.tags |= !is_confined,
             // `hear` has seen to these.
             WorkspaceSignal::WorkspaceDeleted | WorkspaceSignal::TokenEnded(_) => {}
             // Not for browsers: they hear of the page itself.
@@ -248,6 +219,7 @@ struct Others {
     members: bool,
     workspace: bool,
     favorites: bool,
+    tags: bool,
 }
 
 impl Others {
@@ -258,6 +230,7 @@ impl Others {
             (self.members, WorkspaceEvent::MembersChanged),
             (self.workspace, WorkspaceEvent::WorkspaceChanged),
             (self.favorites, WorkspaceEvent::FavoritesChanged),
+            (self.tags, WorkspaceEvent::TagsChanged),
         ]
         .into_iter()
         .filter_map(|(has_changed, event)| has_changed.then_some(event))

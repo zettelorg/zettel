@@ -1,5 +1,9 @@
+import { NodeSelection, Plugin } from "@tiptap/pm/state";
+import { act } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { deleteBlocks, moveDown, moveUp } from "../../flat/moving";
+import { indent } from "../../flat/nesting";
 import { flipToggle } from "../../flat/outlinePlugin";
 import { BlockSelection } from "./blockSelection";
 import {
@@ -119,6 +123,34 @@ describe("blocks chosen with the keyboard", () => {
     expect(shown(opened)).toEqual(["one!", "two"]);
   });
 
+  it("Enter on a chosen picture selects it as the arrow keys do, and the key goes on to the picture", () => {
+    const opened = page(["one", "image:", "two"], [0, 3]);
+    // Stands for whoever knows what Enter means on a picture, and takes the key as they do.
+    const seen: string[] = [];
+    const watch = new Plugin({
+      props: {
+        handleKeyDown: ({ state }, { key }) => {
+          const isOnPicture = state.selection instanceof NodeSelection;
+          if (isOnPicture) seen.push(key);
+          return isOnPicture;
+        },
+      },
+    });
+    act(() => {
+      opened.editor.registerPlugin(watch, (plugin, plugins) => [plugin, ...plugins]);
+    });
+    press(opened, "Escape");
+    press(opened, "ArrowDown");
+    expect(chosen(opened)).toEqual([1, 1]);
+    expect(seen).toEqual([]);
+    expect(press(opened, "Enter")).toBe(true);
+    const { selection } = opened.editor.state;
+    expect(selection).toBeInstanceOf(NodeSelection);
+    expect(selection.$from.index(0)).toBe(1);
+    expect(seen).toEqual(["Enter"]);
+    expect(shown(opened)).toEqual(["one", "image:", "two"]);
+  });
+
   it("Mod-A chooses every block once blocks are chosen", () => {
     const opened = page(["a", "b", "c"], [1, 0]);
     press(opened, "Escape");
@@ -135,7 +167,152 @@ describe("blocks chosen with the keyboard", () => {
   });
 });
 
+/** What a keyboard sends that writes without keys: a word of an input method, or a dictated one. */
+function send({ editor }: OpenPage, event: Event): void {
+  act(() => {
+    editor.view.dom.dispatchEvent(event);
+  });
+}
+
+describe("text that is written while blocks are chosen", () => {
+  function twoChosen(): OpenPage {
+    const opened = page(["alpha", "bravo", "charlie"], [2, 0]);
+    press(opened, "Escape");
+    press(opened, "Shift-ArrowUp");
+    expect(chosen(opened)).toEqual([2, 1]);
+    return opened;
+  }
+
+  it("goes to the end of the block chosen last when an input method begins a word", () => {
+    const opened = twoChosen();
+    send(opened, new CompositionEvent("compositionstart", { bubbles: true }));
+    expect(chosen(opened)).toBeNull();
+    expect(caret(opened)).toEqual([1, 5]);
+    // The input method writes its word over whatever is selected by now.
+    act(() => {
+      const { view } = opened.editor;
+      const { from, to } = view.state.selection;
+      view.dispatch(view.state.tr.insertText("日", from, to));
+    });
+    send(opened, new CompositionEvent("compositionend", { bubbles: true }));
+    expect(shown(opened)).toEqual(["alpha", "bravo日", "charlie"]);
+  });
+
+  it("is stopped when it can be, and written at the caret when it is a word being composed", () => {
+    const opened = twoChosen();
+    const typed = { data: "x", bubbles: true, cancelable: true };
+    const dictated = new InputEvent("beforeinput", { ...typed, inputType: "insertText" });
+    send(opened, dictated);
+    expect(dictated.defaultPrevented).toBe(true);
+    expect(chosen(opened)).toEqual([2, 1]);
+    const pasted = new InputEvent("beforeinput", { ...typed, inputType: "insertFromPaste" });
+    send(opened, pasted);
+    expect(pasted.defaultPrevented).toBe(false);
+    const composed = { data: "に", bubbles: true, cancelable: false };
+    send(
+      opened,
+      new InputEvent("beforeinput", { ...composed, inputType: "insertCompositionText" }),
+    );
+    expect(chosen(opened)).toBeNull();
+    expect(caret(opened)).toEqual([1, 5]);
+    expect(shown(opened)).toEqual(["alpha", "bravo", "charlie"]);
+  });
+
+  it("goes to the nearest text when the chosen block is a picture", () => {
+    const opened = page(["one", "image:", "two"], [0, 0]);
+    press(opened, "Escape");
+    press(opened, "ArrowDown");
+    send(opened, new CompositionEvent("compositionstart", { bubbles: true }));
+    expect(caret(opened)).toEqual([0, 3]);
+  });
+});
+
+describe("a long page", () => {
+  it("chooses a block by touching the element of that block only", () => {
+    const opened = page(
+      Array.from({ length: 2000 }, (_, index) => `Block ${index}`),
+      [1000, 3],
+    );
+    const { dom } = opened.editor.view;
+    const touched = new Set<Node>();
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(dom, { attributes: true, childList: true, subtree: true });
+    const read = () => {
+      for (const { target } of observer.takeRecords()) touched.add(target);
+    };
+    press(opened, "Escape");
+    read();
+    expect(chosen(opened)).toEqual([1000, 1000]);
+    expect([...touched]).toEqual([dom.children.item(1000)]);
+    touched.clear();
+    press(opened, "Escape");
+    read();
+    observer.disconnect();
+    expect(chosen(opened)).toBeNull();
+    expect([...touched]).toEqual([dom.children.item(1000)]);
+  });
+});
+
 describe("what others do while blocks are chosen", () => {
+  it("keeps to the chosen block when somebody moves it up, and to no other", () => {
+    const { a, b, sync } = openPair(["alpha", "bravo", "charlie"]);
+    caretAt(a, [1, 1]);
+    press(a, "Escape");
+    caretAt(b, [1, 1], [1, 1], { focus: false });
+    run(b, moveUp);
+    sync();
+    expect(shown(a)).toEqual(["bravo", "alpha", "charlie"]);
+    expect(chosen(a)).toEqual([0, 0]);
+    expect(drawn(a)).toEqual([0]);
+    press(a, "Delete");
+    sync();
+    expect(shown(b)).toEqual(["alpha", "charlie"]);
+  });
+
+  it("keeps to the chosen block when somebody moves it down", () => {
+    const { a, b, sync } = openPair(["alpha", "bravo", "charlie"]);
+    caretAt(a, [1, 1]);
+    press(a, "Escape");
+    caretAt(b, [1, 1], [1, 1], { focus: false });
+    run(b, moveDown);
+    sync();
+    expect(shown(a)).toEqual(["alpha", "charlie", "bravo"]);
+    expect(chosen(a)).toEqual([2, 2]);
+    expect(drawn(a)).toEqual([2]);
+  });
+
+  it("does not take in a block that somebody moves between the chosen ones", () => {
+    const { a, b, sync } = openPair(["alpha", "bravo", "charlie"]);
+    caretAt(a, [1, 0]);
+    press(a, "Escape");
+    press(a, "Shift-ArrowDown");
+    caretAt(b, [0, 1], [0, 1], { focus: false });
+    run(b, moveDown);
+    sync();
+    expect(shown(a)).toEqual(["bravo", "alpha", "charlie"]);
+    expect(drawn(a)).toEqual([0]);
+    press(a, "Delete");
+    sync();
+    expect(shown(b)).toEqual(["alpha", "charlie"]);
+  });
+
+  it("stays with the rest when somebody deletes one of them, and takes in what is put below one", () => {
+    const { a, b, sync } = openPair(["alpha", "bravo", "charlie", "delta"]);
+    caretAt(a, [1, 0]);
+    press(a, "Escape");
+    press(a, "Shift-ArrowDown");
+    caretAt(b, [1, 0], [1, 0], { focus: false });
+    run(b, deleteBlocks);
+    sync();
+    expect(shown(a)).toEqual(["alpha", "charlie", "delta"]);
+    expect(drawn(a)).toEqual([1]);
+    caretAt(b, [2, 0], [2, 0], { focus: false });
+    run(b, indent);
+    sync();
+    expect(shown(a)).toEqual(["alpha", "charlie", ">delta"]);
+    expect(drawn(a)).toEqual([1, 2]);
+  });
+
   it("leaves them chosen, also when a block is added above", () => {
     const { a, b, sync } = openPair(["a", "b", "c"]);
     caretAt(a, [1, 0]);

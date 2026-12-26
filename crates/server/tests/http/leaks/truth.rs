@@ -29,8 +29,20 @@ const STATE: &str = "SELECT json_build_object(
       'group', group_id, 'level', level) ORDER BY access_list_id, user_id, group_id), '[]')
       FROM access_grants),
   'pages', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
-      'space', space_id, 'parent', parent_id, 'title', title, 'trash_root', trash_root_id)
+      'space', space_id, 'parent', parent_id, 'title', title, 'other_names', other_names,
+      'trash_root', trash_root_id)
       ORDER BY id), '[]') FROM pages),
+  'files', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id, 'name', name)
+      ORDER BY id), '[]') FROM files),
+  'tags', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'name', name,
+      'pages', (SELECT coalesce(json_agg(page_id ORDER BY page_id), '[]') FROM property_values v
+                 WHERE v.workspace_id = o.workspace_id AND v.option_id = o.id)) ORDER BY id), '[]')
+      FROM property_options o),
+  'imports', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'by', created_by,
+      'file', file_name, 'root', root_page_id, 'notes', (SELECT coalesce(json_agg(json_build_object(
+        'page', page_id, 'title', title) ORDER BY ordinal), '[]') FROM import_items n
+                 WHERE n.workspace_id = i.workspace_id AND n.import_id = i.id)) ORDER BY id), '[]')
+      FROM imports i),
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
@@ -83,8 +95,42 @@ pub(super) struct Page {
     pub(super) space: Uuid,
     pub(super) parent: Option<Uuid>,
     pub(super) title: String,
+    other_names: Vec<String>,
     /// The page it went to the trash with.
     pub(super) trash_root: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct File {
+    pub(super) id: Uuid,
+    pub(super) page: Uuid,
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Tag {
+    workspace: Uuid,
+    pub(super) id: Uuid,
+    name: String,
+    /// Those that have it.
+    pages: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Import {
+    workspace: Uuid,
+    pub(super) id: Uuid,
+    by: Option<Uuid>,
+    file: String,
+    root: Option<Uuid>,
+    notes: Vec<Note>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Note {
+    /// What it became, or will become.
+    page: Option<Uuid>,
+    title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -132,6 +178,9 @@ pub(super) struct Truth {
     pub(super) lists: Vec<List>,
     grants: Vec<Grant>,
     pub(super) pages: Vec<Page>,
+    pub(super) files: Vec<File>,
+    pub(super) tags: Vec<Tag>,
+    pub(super) imports: Vec<Import>,
     pub(super) invites: Vec<Invite>,
     tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
@@ -281,11 +330,44 @@ impl Truth {
         self.person_on_space(caller.user, space).min(caller.ceiling)
     }
 
-    /// Whether this is a page or a space that `caller` may not know of when they ask in `workspace`: it is not
-    /// theirs to open, or in another one.
+    /// Whether somebody who is no guest asks, with nothing that keeps them in one space.
+    fn is_full_member(&self, workspace: Uuid, caller: &Caller) -> bool {
+        let is_open = caller.only_with.is_none_or(|only| only == workspace);
+        let role = self.role(workspace, caller.user).filter(|_| is_open);
+        role.is_some_and(|role| role != "guest") && caller.only_in.is_none()
+    }
+
+    /// Everybody but guests knows all tags. A guest, and a program for one space, know of a tag by a page that
+    /// they can read.
+    fn knows_tag(&self, caller: &Caller, tag: &Tag) -> bool {
+        let mut pages = tag.pages.iter().filter_map(|page| self.page(*page));
+        self.is_signed_in(caller)
+            && (self.is_full_member(tag.workspace, caller)
+                || pages.any(|page| self.on_page(caller, page) > 0))
+    }
+
+    /// An import is for whoever made it, and for admins, at a browser.
+    fn knows_import(&self, caller: &Caller, import: &Import) -> bool {
+        let is_admin = matches!(
+            self.role(import.workspace, caller.user),
+            Some("admin" | "owner")
+        );
+        caller.token().is_none()
+            && self.is_full_member(import.workspace, caller)
+            && (is_admin || import.by == Some(caller.user))
+    }
+
+    /// Whether this is a page, a space, a tag or an import that `caller` may not know of when they ask in
+    /// `workspace`: it is not theirs to open, or in another one.
     pub(super) fn hides(&self, workspace: Uuid, caller: &Caller, id: Uuid) -> bool {
         if let Some(page) = self.page(id) {
             return page.workspace != workspace || self.on_page(caller, page) == 0;
+        }
+        if let Some(tag) = self.tags.iter().find(|tag| tag.id == id) {
+            return tag.workspace != workspace || !self.knows_tag(caller, tag);
+        }
+        if let Some(import) = self.imports.iter().find(|import| import.id == id) {
+            return import.workspace != workspace || !self.knows_import(caller, import);
         }
         let mut spaces = self.spaces.iter();
         let space = spaces.find(|space| space.id == id);
@@ -345,6 +427,11 @@ impl Truth {
             if level > 0 {
                 known.ids.insert(page.id);
                 known.marks.extend(marks(&page.title));
+                known.marks.extend(marks(&page.other_names.concat()));
+                for file in self.files.iter().filter(|file| file.page == page.id) {
+                    known.ids.insert(file.id);
+                    known.marks.extend(marks(&file.name));
+                }
             }
             if level == FULL {
                 let mut invites: Vec<_> = self.invites.iter().collect();
@@ -356,6 +443,17 @@ impl Truth {
             if self.on_space(caller, space) > 0 {
                 known.ids.insert(space.id);
                 known.marks.extend(marks(&space.name));
+            }
+        }
+        for tag in self.tags.iter().filter(|it| it.workspace == workspace) {
+            if self.knows_tag(caller, tag) {
+                known.ids.insert(tag.id);
+                known.marks.extend(marks(&tag.name));
+            }
+        }
+        for import in self.imports.iter().filter(|it| it.workspace == workspace) {
+            if self.knows_import(caller, import) {
+                self.known_of_import(caller, import, &mut known);
             }
         }
         // What their own programs named, whatever they may do with it now. But where a page was before
@@ -373,6 +471,21 @@ impl Truth {
             self.known_to_admins(workspace, caller, &mut known);
         }
         known
+    }
+
+    /// Whoever made an import has read the notes themselves. An admin sees that somebody else has imported
+    /// something, and which pages it became, but not what they are called.
+    fn known_of_import(&self, caller: &Caller, import: &Import, known: &mut Known) {
+        known.ids.insert(import.id);
+        known.ids.extend(import.root);
+        known.marks.extend(marks(&import.file));
+        known
+            .ids
+            .extend(import.notes.iter().filter_map(|it| it.page));
+        if import.by == Some(caller.user) {
+            let titles = import.notes.iter().map(|note| marks(&note.title));
+            known.marks.extend(titles.flatten());
+        }
     }
 
     /// The log, invites to the workspace, and lists that nobody has. An admin reads the name of a space they
@@ -404,10 +517,11 @@ impl Truth {
     }
 }
 
-/// The words in a text that belong to one page or space and to nothing else: `SECRET-12.` and `ROOM-3.`
+/// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
+/// on.
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in ["SECRET-", "ROOM-"] {
+    for word in ["SECRET-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-"] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());

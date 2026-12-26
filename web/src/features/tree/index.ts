@@ -19,5 +19,6 @@ export { called, sentenceStart, SHARED_WITH_ME, spaceLabel, UNTITLED } from "./n
 export { copyPageLink } from "./copy-link";
 export { useSpaces } from "./places";
 export { useNewPage } from "./use-new-page";
+export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";
 export { leftOutOfCopy } from "./names";

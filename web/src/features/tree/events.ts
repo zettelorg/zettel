@@ -130,6 +130,9 @@ function handlers(
       outdated(keys.favorites(workspace));
       askFavorites();
     },
+    tags_changed: () => {
+      outdated(keys.tags(workspace));
+    },
     closed: (why) => {
       // Who is signed in is asked again, and the owner is told at once: it opens the sign-in
       // dialog without waiting for that answer. The socket goes on after the sign-in.
@@ -162,6 +165,7 @@ function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void)
     members_changed: then(own.members_changed),
     workspace_changed: then(own.workspace_changed),
     favorites_changed: then(own.favorites_changed),
+    tags_changed: then(own.tags_changed),
     closed: (why) => own.closed(why),
   };
 }

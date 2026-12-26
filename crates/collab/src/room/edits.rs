@@ -14,7 +14,7 @@ impl<E: DocEngine> Room<E> {
     /// Makes all edits of the plan. Nobody hears of any before all are stored in one transaction, so
     /// if one is refused, the document is loaded again and the change has never happened.
     pub(super) fn edit(&mut self, plan: Plan, author: UserId, ticket: EditTicket) {
-        let is_full = !self.has_room_for(author, 0);
+        let is_full = !self.has_room_for(author, plan.bytes);
         let has_numbers = self.log.head() < LogSeq::LAST_FOR_EDITS;
         if is_full || !has_numbers || !self.starting_over.is_open() {
             return self.answer(ticket, Err(EditRefused::Busy));
@@ -25,8 +25,8 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let writer = document.client();
-        match document.edit(|tree| (plan.0)(tree, at)) {
-            Ok(updates) if updates.is_empty() => self.edited_nothing(ticket),
+        match document.edit(|tree| (plan.make)(tree, at)) {
+            Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author),
             Ok(updates) => {
                 let origin = Origin { writer, peer: None };
                 let row = |update| NewRow {
@@ -55,19 +55,16 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// The page was as asked already. That is certain once it is stored.
-    fn edited_nothing(&mut self, ticket: EditTicket) {
+    fn edited_nothing(&mut self, ticket: EditTicket, author: UserId) {
         let head = self.log.head();
-        self.unchanged_edits.push((ticket, head));
+        self.unchanged_edits.push(ticket, head, author);
         self.answer_unchanged();
     }
 
     pub(super) fn answer_unchanged(&mut self) {
         let stored = self.log.stored();
-        let done = self
-            .unchanged_edits
-            .extract_if(.., |(_, head)| stored.covers(*head));
-        for (ticket, head) in done.collect::<Vec<_>>() {
-            self.answer(ticket, Ok(self.log.point(head)));
+        while let Some((ticket, needs)) = self.unchanged_edits.pop(stored) {
+            self.answer(ticket, Ok(self.log.point(needs)));
         }
     }
 }

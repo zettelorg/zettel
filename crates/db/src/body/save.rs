@@ -1,12 +1,30 @@
 //! Storing what people type.
+//!
+//! Each page in a save is locked for as long as the transaction is open. Two saves of one page therefore
+//! never run at the same time, however the first one was lost: while Postgres still has it, the page is
+//! `Locked`, and afterwards it is certain which rows are there. The others in the save wait for neither.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
-use zettel_collab::{Batch, BatchOutcome};
+use sqlx::{FromRow, PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+use zettel_collab::{Batch, BatchOutcome, Row, SaveResult};
 
-use super::Writer;
-use crate::stub::not_built;
+use super::column::{generation_column, seq_column};
+use super::notes::NoteColumns;
+use super::rows::{ClientColumns, RowColumns};
+use super::writer::Fenced;
+use super::{Damage, Writer};
+use crate::codec::decode;
+use crate::write::is_open;
 use crate::{Db, DbError};
+
+/// How long a save may take before its `COMMIT`, and how long that may take to answer. Together shorter
+/// than a room waits before it gives a batch out again.
+const LIMIT_BEFORE_COMMIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
+const COMMIT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// Why nothing is known to be stored of any page.
 #[derive(Debug, thiserror::Error)]
@@ -22,6 +40,54 @@ pub enum SaveError {
     Failed(#[source] DbError),
 }
 
+/// For everything before the `COMMIT`.
+impl From<DbError> for SaveError {
+    fn from(error: DbError) -> Self {
+        if error.is_caused_by::<Fenced>() {
+            Self::Fenced
+        } else {
+            Self::Failed(error)
+        }
+    }
+}
+
+/// A page of the save that is locked.
+#[derive(FromRow)]
+struct LockedRow {
+    /// Which of the batches it belongs to, counted from 1.
+    number: i64,
+    generation: i32,
+    damage: Option<String>,
+    snapshot_seq: i64,
+}
+
+/// A row of the log with a number of the batch, or the one before that.
+#[derive(FromRow)]
+struct ThereRow {
+    number: i64,
+    seq: i64,
+    writer: Uuid,
+    /// Not for the entry before.
+    data: Option<Vec<u8>>,
+}
+
+/// What the log has where a batch wants to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// It comes right after the last entry.
+    Free,
+    /// Its rows are there, from an attempt whose answer was lost.
+    Repeated,
+    /// Something else is there, or entries are missing before it.
+    Taken,
+}
+
+/// Batches by their place in the call.
+struct Save<'a> {
+    batches: &'a [Arc<Batch>],
+    results: Vec<SaveResult>,
+}
+
 impl Db {
     /// Stores the batches of several pages in one transaction, and says for each how it went, in their
     /// order.
@@ -31,20 +97,254 @@ impl Db {
     ///   not at all.
     /// - Rows that are there already, byte for byte and by this server, are from an attempt whose answer was
     ///   lost: `Saved`. The notes then stay as they are, because they may have changed since. Other rows
-    ///   under these numbers: `Conflict`, and none of the batch stays.
+    ///   under these numbers: `Conflict`, and none of the batch stays. The same if the entry before the
+    ///   first is missing, because a hole would make the page unreadable.
     /// - A batch without rows only settles notes.
     ///
     /// The outcomes that this gives are `Saved`, `Locked`, `Conflict`, `Gone`, `Replaced` and `Damaged`.
     /// `Failed` and `Unclear` are for the caller to say, from the error.
+    ///
+    /// It ends in time by itself. If the caller gives up earlier, that is as `Unclear`.
     ///
     /// # Errors
     ///
     /// See [`SaveError`].
     pub async fn save_bodies(
         &self,
-        _writer: &Writer,
-        _batches: &[Arc<Batch>],
+        writer: &Writer,
+        batches: &[Arc<Batch>],
     ) -> Result<Vec<BatchOutcome>, SaveError> {
-        not_built().map_err(SaveError::Failed)
+        let writing = self.write_batches(writer, batches);
+        let written = tokio::time::timeout(LIMIT_BEFORE_COMMIT, writing).await;
+        let (tx, results) =
+            written.map_err(|late| SaveError::Failed(DbError::Unavailable(late.into())))??;
+        if results.contains(&SaveResult::Saved) {
+            commit(tx).await?;
+        }
+        let outcomes = batches.iter().zip(results);
+        Ok(outcomes
+            .map(|(batch, result)| batch.ended(result))
+            .collect())
+    }
+
+    async fn write_batches(
+        &self,
+        writer: &Writer,
+        batches: &[Arc<Batch>],
+    ) -> Result<(Transaction<'static, Postgres>, Vec<SaveResult>), DbError> {
+        let mut tx = self.body_pool.begin().await?;
+        writer.hold(&mut tx).await?;
+        let mut save = Save {
+            batches,
+            results: vec![SaveResult::Locked; batches.len()],
+        };
+        save.write(&mut tx, writer).await?;
+        Ok((tx, save.results))
     }
 }
+
+/// Only its answer says that anything is stored.
+async fn commit(tx: Transaction<'static, Postgres>) -> Result<(), SaveError> {
+    match tokio::time::timeout(COMMIT_LIMIT, tx.commit()).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            let error = DbError::from(error);
+            Err(if is_open(&error) {
+                SaveError::Unclear(error)
+            } else {
+                SaveError::Failed(error)
+            })
+        }
+        Err(late) => Err(SaveError::Unclear(DbError::OutcomeUnknown(late.into()))),
+    }
+}
+
+impl<'a> Save<'a> {
+    async fn write(&mut self, conn: &mut PgConnection, writer: &Writer) -> Result<(), DbError> {
+        let locked = self.lock(conn).await?;
+        self.look_for_gone(conn, &locked).await?;
+        let writable = self.writable(locked)?;
+        let there = self.look(conn, &writable).await?;
+        let mut free = Vec::new();
+        for (at, snapshot_seq) in writable {
+            let batch: &Batch = &self.batches[at];
+            let there = there.get(&at).map_or(&[][..], Vec::as_slice);
+            self.results[at] = match place(batch, snapshot_seq, there, writer) {
+                Place::Free => {
+                    free.push(batch);
+                    SaveResult::Saved
+                }
+                Place::Repeated => SaveResult::Saved,
+                Place::Taken => SaveResult::Conflict,
+            };
+        }
+        store(conn, writer, &free).await
+    }
+
+    /// Locks those pages that nobody else has locked.
+    async fn lock(&self, conn: &mut PgConnection) -> Result<Vec<LockedRow>, DbError> {
+        let (workspaces, pages) = self.pages();
+        let locked = sqlx::query_as(
+            "SELECT b.number, d.generation, d.damage, d.snapshot_seq
+               FROM unnest($1::uuid[], $2::uuid[]) WITH ORDINALITY AS b (workspace_id, page_id, number)
+               JOIN page_doc d ON d.workspace_id = b.workspace_id AND d.page_id = b.page_id
+              ORDER BY d.page_id, b.number
+                FOR NO KEY UPDATE OF d SKIP LOCKED",
+        )
+        .bind(workspaces)
+        .bind(pages)
+        .fetch_all(conn)
+        .await?;
+        Ok(locked)
+    }
+
+    fn pages(&self) -> (Vec<Uuid>, Vec<Uuid>) {
+        let bodies = self.batches.iter().map(|batch| batch.body());
+        bodies.map(|body| (body.workspace.0, body.page.0)).unzip()
+    }
+
+    /// Tells pages that are gone from those that somebody else has locked.
+    async fn look_for_gone(
+        &mut self,
+        conn: &mut PgConnection,
+        locked: &[LockedRow],
+    ) -> Result<(), DbError> {
+        if locked.len() == self.batches.len() {
+            return Ok(());
+        }
+        let (workspaces, pages) = self.pages();
+        let gone: Vec<i64> = sqlx::query_scalar(
+            "SELECT b.number
+               FROM unnest($1::uuid[], $2::uuid[]) WITH ORDINALITY AS b (workspace_id, page_id, number)
+              WHERE NOT EXISTS (SELECT 1 FROM page_doc d
+                                 WHERE d.workspace_id = b.workspace_id AND d.page_id = b.page_id)",
+        )
+        .bind(workspaces)
+        .bind(pages)
+        .fetch_all(conn)
+        .await?;
+        for number in gone {
+            self.results[index(number)?] = SaveResult::Gone;
+        }
+        Ok(())
+    }
+
+    /// Those of the locked pages that still have the document which the batch is for, each with the end of
+    /// its snapshot. A page that is in the call twice is written once, and the other time stays `Locked`.
+    fn writable(&mut self, locked: Vec<LockedRow>) -> Result<Vec<(usize, i64)>, DbError> {
+        let mut writable = Vec::with_capacity(locked.len());
+        let mut pages = HashSet::new();
+        for row in locked {
+            let at = index(row.number)?;
+            let body = self.batches[at].body();
+            if row.generation != generation_column(body.generation)? {
+                self.results[at] = SaveResult::Replaced;
+            } else if let Some(damage) = &row.damage {
+                Damage::from_column(damage)?;
+                self.results[at] = SaveResult::Damaged;
+            } else if pages.insert(body) {
+                writable.push((at, row.snapshot_seq));
+            }
+        }
+        Ok(writable)
+    }
+
+    /// The rows with the numbers of each batch, and the one before. A statement of its own: it sees what was
+    /// stored before the pages were locked, and nobody stores anything there now.
+    async fn look(
+        &self,
+        conn: &mut PgConnection,
+        writable: &[(usize, i64)],
+    ) -> Result<HashMap<usize, Vec<ThereRow>>, DbError> {
+        let mut columns = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (workspaces, pages, generations, first, past) = &mut columns;
+        for (at, _) in writable {
+            let batch = &self.batches[*at];
+            let body = batch.body();
+            workspaces.push(body.workspace.0);
+            pages.push(body.page.0);
+            generations.push(generation_column(body.generation)?);
+            first.push(seq_column(batch.first()));
+            past.push(seq_column(batch.first()) + decode::<_, i64>(batch.rows().count())?);
+        }
+        let found: Vec<ThereRow> = sqlx::query_as(
+            "SELECT b.number, u.seq, u.writer, CASE WHEN u.seq >= b.first THEN u.data END AS data
+               FROM unnest($1::uuid[], $2::uuid[], $3::int[], $4::bigint[], $5::bigint[])
+                    WITH ORDINALITY AS b (workspace_id, page_id, generation, first, past, number)
+               JOIN page_doc_update u ON u.workspace_id = b.workspace_id AND u.page_id = b.page_id
+                AND u.generation = b.generation AND u.seq >= b.first - 1 AND u.seq < b.past
+              ORDER BY b.number, u.seq",
+        )
+        .bind(columns.0)
+        .bind(columns.1)
+        .bind(columns.2)
+        .bind(columns.3)
+        .bind(columns.4)
+        .fetch_all(conn)
+        .await?;
+        let mut there: HashMap<usize, Vec<ThereRow>> = HashMap::new();
+        for row in found {
+            let (at, _) = writable[index(row.number)?];
+            there.entry(at).or_default().push(row);
+        }
+        Ok(there)
+    }
+}
+
+/// From a number that Postgres counted from 1.
+fn index(number: i64) -> Result<usize, DbError> {
+    decode(number - 1)
+}
+
+/// `there` is in the order of its numbers.
+fn place(batch: &Batch, snapshot_seq: i64, there: &[ThereRow], writer: &Writer) -> Place {
+    if batch.rows().next().is_none() {
+        // Notes have no place in the log.
+        return Place::Free;
+    }
+    let first = seq_column(batch.first());
+    let (before, there) = there.split_at(there.partition_point(|row| row.seq < first));
+    if there.is_empty() && snapshot_seq < first {
+        let follows = snapshot_seq == first - 1 || !before.is_empty();
+        return if follows { Place::Free } else { Place::Taken };
+    }
+    // Even if a snapshot has them by now, the rows stay for days.
+    let is_same = |(new, old): (&Row, &ThereRow)| {
+        seq_column(new.seq) == old.seq
+            && old.writer == writer.epoch().0
+            && old.data.as_deref() == Some(new.update.as_bytes())
+    };
+    if there.len() == batch.rows().count() && batch.rows().zip(there).all(is_same) {
+        Place::Repeated
+    } else {
+        Place::Taken
+    }
+}
+
+/// Stores batches that come right after the last entry of their page.
+async fn store(conn: &mut PgConnection, writer: &Writer, free: &[&Batch]) -> Result<(), DbError> {
+    let mut rows = RowColumns::default();
+    let mut clients = ClientColumns::default();
+    let mut notes = NoteColumns::default();
+    let changes: Vec<_> = free
+        .iter()
+        .flat_map(|batch| batch.notes().map(|change| (batch.body(), change)))
+        .collect();
+    for (body, change) in &changes {
+        notes.add(body, change)?;
+    }
+    for batch in free {
+        let body = batch.body();
+        batch.rows().try_for_each(|row| rows.add(&body, row))?;
+        batch
+            .clients()
+            .try_for_each(|client| clients.add(&body, client))?;
+    }
+    clients.store(conn).await?;
+    rows.store(conn, writer).await?;
+    notes.store(conn).await
+}
+
+#[cfg(test)]
+#[path = "save_tests.rs"]
+mod tests;

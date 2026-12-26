@@ -9,13 +9,14 @@ use tokio::task::JoinSet;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, DuplicatePage, DuplicatedPage, Grantee, Group,
     GroupInput, MovePage, Page, PageEdit, PageId, PageOrder, ParentRef, RestorePage, RestrictKeep,
-    RestrictPage, SubpageCopy,
+    RestrictPage, SubpageCopy, TokenScope,
 };
-use zettel_e2e::{CallError, Member, Person, Stage, refused, typed, until};
+use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
 use super::book::{Book, Change, PICTURE};
+use super::by_assistant;
 
 /// What became of a change that was not answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,10 @@ pub(crate) enum Fate {
 #[derive(Debug)]
 pub(crate) struct Writer {
     member: Member,
+    /// Of a token for their AI assistant, which makes their changes then.
+    secret: Option<String>,
+    /// While it is connected. It may make only so many changes in a row, and then they go on by themselves.
+    assistant: Option<Assistant>,
     space: TestSpace,
     book: Book,
     /// The book with the change that was sent and not answered.
@@ -35,7 +40,7 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    /// Five people in two workspaces, all of whom may do everything there.
+    /// Five people in two workspaces, all of whom may do everything there. The owners have an AI assistant.
     pub(crate) async fn several(stage: &Stage) -> Result<Vec<Self>> {
         Self::several_at(stage, &[stage.server.url()]).await
     }
@@ -55,6 +60,9 @@ impl Writer {
         for ((workspace, actor), server) in people.into_iter().zip(servers.iter().cycle()) {
             writers.push(Self::new(&stage.db, server.clone(), workspace, actor).await?);
         }
+        for owner in [0, 3] {
+            writers[owner].get_token().await?;
+        }
         Ok(writers)
     }
 
@@ -70,6 +78,8 @@ impl Writer {
         tree.grant(space.list, user, AccessLevel::Full).await?;
         Ok(Self {
             member: Person::signed_in(server, actor)?.member_of(workspace.id),
+            secret: None,
+            assistant: None,
             space,
             book: Book::of(&name),
             unanswered: None,
@@ -85,6 +95,7 @@ impl Writer {
         is_over: watch::Receiver<bool>,
     ) -> Result<Self> {
         let mut dice = dice(seed);
+        self.connect().await?;
         while !*is_over.borrow() {
             let change = self.book.change(&mut dice);
             match self.send(change).await {
@@ -93,20 +104,21 @@ impl Writer {
                     answered.send_modify(|count| *count += 1);
                 }
                 // A promise: nothing was done.
-                Err(CallError::Refused { body, .. }) if body.code == ApiErrorCode::Unavailable => {}
-                Err(CallError::Refused { body, .. })
-                    if body.code == ApiErrorCode::OutcomeUnknown =>
-                {
+                Err(CallError::Refused(body)) if body.code == ApiErrorCode::Unavailable => {}
+                Err(CallError::Refused(body)) if body.code == ApiErrorCode::RateLimited => {
+                    ensure!(self.assistant.take().is_some(), "{body:?}");
+                }
+                Err(CallError::Refused(body)) if body.code == ApiErrorCode::OutcomeUnknown => {
                     self.unanswered = Some((change, self.book.after(change, None)));
                     return Ok(self);
                 }
-                Err(CallError::Lost(error)) => {
-                    // Somebody who never got through has changed nothing.
-                    self.unanswered =
-                        (!error.is_connect()).then(|| (change, self.book.after(change, None)));
+                // Somebody who never got through has changed nothing.
+                Err(CallError::Unreachable(_)) => return Ok(self),
+                Err(CallError::Lost(_)) => {
+                    self.unanswered = Some((change, self.book.after(change, None)));
                     return Ok(self);
                 }
-                Err(other @ (CallError::Refused { .. } | CallError::Wrong(_))) => {
+                Err(other @ (CallError::Refused(_) | CallError::Wrong(_))) => {
                     return Err(other).with_context(|| format!("{change:?} of {:?}", self.book));
                 }
             }
@@ -121,6 +133,11 @@ impl Writer {
         db: &TestDb,
         lose_answer: impl Fn(),
     ) -> Result<Vec<Fate>> {
+        if self.secret.is_some() {
+            // One token makes only so many changes in a row.
+            self.get_token().await?;
+        }
+        self.connect().await?;
         let mut dice = dice(0);
         let mut fates = Vec::new();
         for kind in 0..Book::KINDS {
@@ -141,8 +158,30 @@ impl Writer {
         Ok(fates)
     }
 
+    /// Makes a token for their assistant.
+    async fn get_token(&mut self) -> Result<()> {
+        let token = self.member.make_token("AI", TokenScope::Admin).await?;
+        self.secret = Some(token.secret.expose().to_owned());
+        Ok(())
+    }
+
+    /// Connects the assistant, if they have one. A server that was started again does not know it.
+    async fn connect(&mut self) -> Result<()> {
+        self.assistant = match &self.secret {
+            None => None,
+            Some(secret) => {
+                let server = self.member.person().server();
+                Some(Assistant::connect(server, secret, Speaks::Newest).await?)
+            }
+        };
+        Ok(())
+    }
+
     /// Asks the server for a change. The id of the page that is new with it.
     async fn send(&self, change: Change) -> Result<Option<PageId>, CallError> {
+        if let Some(assistant) = &self.assistant {
+            return by_assistant::send(assistant, &self.book, self.space.top(), change).await;
+        }
         let call = |operation, page| self.member.call(operation, &[&self.book.id(page)]);
         let place = |below: Option<u32>| match below {
             Some(page) => ParentRef::Page {
@@ -158,7 +197,10 @@ impl Writer {
             }
             Change::Rename(page) => {
                 let title = typed(&title)?;
-                let edit = PageEdit::SetTitle { title };
+                let edit = PageEdit::SetTitle {
+                    title,
+                    expected: None,
+                };
                 call("change_page", page).body(&edit).get::<Page>().await?;
             }
             Change::Move { page, below } => {

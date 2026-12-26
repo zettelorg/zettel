@@ -42,7 +42,7 @@ macro_rules! nodes {
                       AS parent_is_readable,
                     CASE WHEN CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
                               IN (SELECT id FROM readable) THEN p.position END AS position,
-                    p.title, p.icon, p.updated_at,
+                    p.title, p.other_names, p.icon, p.updated_at,
                     ",
             readable_level!("p.access_list_id"),
             " AS level",
@@ -66,6 +66,7 @@ struct NodeRow {
     parent_is_readable: bool,
     position: Option<String>,
     title: String,
+    other_names: Vec<String>,
     icon: Option<String>,
     level: i16,
     updated_at: OffsetDateTime,
@@ -75,12 +76,14 @@ impl TryFrom<NodeRow> for PageNode {
     type Error = DbError;
 
     fn try_from(row: NodeRow) -> Result<Self, DbError> {
+        let names = row.other_names.into_iter().map(decode);
         Ok(Self {
             id: PageId(row.id),
             space_id: row.space_id.map(SpaceId),
             placement: placement(row.parent_id, row.parent_is_readable),
             position: row.position.map(decode).transpose()?,
             title: decode(row.title)?,
+            other_names: names.collect::<Result<_, _>>()?,
             icon: row.icon.map(decode).transpose()?,
             level: decode(row.level)?,
             updated_at: row.updated_at.into(),

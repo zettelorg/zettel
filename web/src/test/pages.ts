@@ -23,6 +23,7 @@ export function aNode(n: number, changes: Partial<PageNode> = {}): PageNode {
     placement: { at: "root" },
     position: testPosition(n.toString(36).padStart(6, "0")),
     title: `Page ${n}`,
+    other_names: [],
     icon: null,
     level: "edit",
     updated_at: testTime("2026-12-01T09:00:00Z"),

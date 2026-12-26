@@ -77,9 +77,11 @@ impl AppState {
         Self { hasher, ..self }
     }
 
-    /// The same with these open pages, and the processor that they use.
+    /// The same with these open pages, and the processor that they use. Their sockets hear from now on what is
+    /// committed.
     #[must_use]
     pub fn with_collab(self, collab: Collab) -> Self {
+        collab.follow(&self.db);
         Self {
             cpu: collab.cpu().clone(),
             collab,

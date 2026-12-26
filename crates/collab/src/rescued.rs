@@ -7,8 +7,8 @@
 //! - Each named range is decided for itself, in each note: either all of its letters have arrived or
 //!   none has.
 //! - They have to be there next to each other, in the order in which they read, under later clocks than
-//!   the ones they had. In between there may only be something that the browser has named as well: the
-//!   letters that arrived for another range, and as many others as it has named without there being a
+//!   the ones they had. In between there may only be something that the browser has named as well: all the
+//!   letters of another range, one after the other, and as many others as it has named without there being a
 //!   note of them (any more). What the author typed in the middle of a text that had died was lost too,
 //!   so it is named, and somebody may have deleted it on purpose since. Anything else in between would
 //!   let "banana" answer for an "a" that never came.
@@ -17,12 +17,15 @@
 //! - Each added letter counts once. If the browser names it as well, it is lost itself, so it is no
 //!   proof of anything until its own range has arrived.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use zettel_doc::engine::{AddedText, UnseenText};
 
 use crate::frames::Rescue;
+use weave::{Owners, Texts};
+
+mod weave;
 
 /// How many letters are compared before the rest of a claim counts as not arrived. An honest one needs
 /// a few thousand. A crafted one could keep the server busy for seconds.
@@ -85,8 +88,6 @@ struct Added {
     uses: Vec<Use>,
     /// The clock of the first letter of each part, and where that is in `letters`.
     parts: Vec<(u64, usize)>,
-    /// The parts by what is in them, to find those that are one of the texts without a search.
-    by_letters: HashMap<Look, Vec<usize>>,
     /// How many UTF-16 units may be passed over, because they were named and nobody knows them.
     unknown: usize,
     steps: usize,
@@ -120,19 +121,13 @@ impl Added {
                 clock += letter.len_utf16() as u64;
             }
         }
-        let mut added = Self {
+        Self {
             letters,
             uses,
             parts,
-            by_letters: HashMap::new(),
             unknown,
             steps: MOST_STEPS,
-        };
-        for index in 0..added.parts.len() {
-            let look = look_of(added.part(index));
-            added.by_letters.entry(look).or_default().push(index);
         }
-        added
     }
 
     /// Where the letters of a part are.
@@ -145,34 +140,11 @@ impl Added {
         start(part)..start(part + 1)
     }
 
-    fn part(&self, index: usize) -> &[char] {
-        self.letters.get(self.places_of(index)).unwrap_or_default()
-    }
-
-    /// Whether these letters were inserted as one piece, which is what a page nearly always does. The last
-    /// such piece is used up then.
-    fn take_whole(&mut self, piece: &Piece) -> bool {
-        let look = look_of(&piece.letters);
-        let parts = self
-            .by_letters
-            .get(&look)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let mut steps = self.steps;
-        let found = parts.iter().rposition(|part| {
-            let clock = self.parts.get(*part).map_or(0, |(clock, _)| *clock);
-            let uses = self.uses.get(self.places_of(*part)).unwrap_or_default();
-            let is_free = clock > piece.last() && uses.iter().all(|is_for| *is_for == Use::Free);
-            steps = steps.saturating_sub(if is_free { piece.letters.len() } else { 1 });
-            steps > 0 && is_free && self.part(*part) == piece.letters
-        });
-        self.steps = steps;
-        let Some(part) = found.and_then(|at| Some(self.by_letters.get_mut(&look)?.remove(at)))
-        else {
-            return false;
-        };
-        self.use_up(piece, self.places_of(part));
-        true
+    /// The clock of the letter at this place, or of the first one of its part: all of a part are as new.
+    fn clock_of(&self, at: usize) -> u64 {
+        let part = self.parts.partition_point(|(_, start)| *start <= at);
+        let part = part.checked_sub(1).and_then(|part| self.parts.get(part));
+        part.map_or(0, |(clock, start)| clock + (at - start) as u64)
     }
 
     /// Where the letters begin that have a later clock than this.
@@ -220,7 +192,7 @@ impl Added {
             if found.places.len() < wanted.len() || found.passed > most {
                 continue;
             }
-            let is_whole = self.is_whole(&found);
+            let is_whole = self.is_whole(&found.places);
             if found.passed == 0 && is_whole {
                 return Some(found);
             }
@@ -235,13 +207,13 @@ impl Added {
     }
 
     /// Whether they begin where a piece begins and end where one ends.
-    fn is_whole(&self, found: &Found) -> bool {
+    fn is_whole(&self, places: &[usize]) -> bool {
         let begins = |at: usize| {
             let part = self.parts.binary_search_by_key(&at, |(_, start)| *start);
             part.is_ok() || at == self.letters.len()
         };
-        let ends = found.places.last().is_some_and(|last| begins(last + 1));
-        ends && found.places.first().is_some_and(|first| begins(*first))
+        let ends = places.last().is_some_and(|last| begins(last + 1));
+        ends && places.first().is_some_and(|first| begins(*first))
     }
 
     /// As many of them as there are from here on. `None` when that has taken too long.
@@ -303,14 +275,6 @@ impl Added {
     }
 }
 
-/// How long a text is and how it begins: enough to tell nearly all apart.
-type Look = (usize, [Option<char>; 8]);
-
-fn look_of(letters: &[char]) -> Look {
-    let mut first = letters.iter().copied();
-    (letters.len(), std::array::from_fn(|_| first.next()))
-}
-
 fn has(named: &[Range<u64>], clock: u64) -> bool {
     let after = named.partition_point(|range| range.start <= clock);
     let range = after.checked_sub(1).and_then(|at| named.get(at));
@@ -327,50 +291,98 @@ fn count(named: &[Range<u64>]) -> u64 {
     units
 }
 
+/// The texts that are looked for.
+struct Search<'a> {
+    added: Added,
+    texts: Texts<'a>,
+    pieces: &'a [Piece],
+}
+
+impl<'a> Search<'a> {
+    /// Looks once for each that is open. Returns whether there is reason to do so again: each one that is
+    /// found can bring the parts of another together.
+    fn go_through(&mut self, look: impl Fn(&mut Self, usize, &'a Piece)) -> bool {
+        let before = self.texts.count_open();
+        for (index, piece) in self.pieces.iter().enumerate() {
+            if self.texts.is_open(index) {
+                look(self, index, piece);
+            }
+        }
+        let after = self.texts.count_open();
+        after > 0 && after < before
+    }
+
+    /// Reads the parts that are nothing but named texts.
+    fn read_parts(&mut self) {
+        for part in (0..self.added.parts.len()).rev() {
+            if let Some(owners) = self.added.read_part(part, &self.texts) {
+                self.settle(owners);
+            }
+        }
+    }
+
+    /// With nothing in between but other texts.
+    fn take_together(&mut self, index: usize, piece: &Piece) {
+        if self.added.take(piece, Between::Nothing) {
+            return self.texts.close(index);
+        }
+        if let Some(owners) = self.added.find_woven(index, &self.texts) {
+            self.settle(owners);
+        }
+    }
+
+    fn settle(&mut self, mut owners: Owners) {
+        owners.sort_by_key(|(_, text)| *text);
+        for letters in owners.chunk_by(|(_, one), (_, other)| one == other) {
+            let text = letters.first().map(|(_, text)| *text);
+            // A text may have been found somewhere else, and this only says why its letters are here.
+            let text = text.filter(|text| self.texts.is_open(*text));
+            let Some((text, piece)) = text.and_then(|text| Some((text, self.pieces.get(text)?)))
+            else {
+                continue;
+            };
+            self.added.use_up(piece, letters.iter().map(|(at, _)| *at));
+            self.texts.close(text);
+        }
+    }
+
+    fn take_apart(&mut self, index: usize, piece: &Piece) {
+        if self.added.take(piece, Between::Unknown) {
+            self.texts.close(index);
+        }
+    }
+}
+
 /// The clocks in these texts, all by the client that claims, whose letters are on the page again,
-/// sorted. See the rule at the top.
+/// sorted, and how many letters were compared for that. See the rule at the top.
 pub(crate) fn arrived(
     rescue: &Rescue,
     added: &[AddedText],
     texts: &[UnseenText],
-) -> Vec<Range<u64>> {
+) -> (Vec<Range<u64>>, usize) {
     let named = rescue.sorted();
-    let mut open: Vec<_> = texts.iter().flat_map(|text| pieces(text, &named)).collect();
+    let mut pieces: Vec<_> = texts.iter().flat_map(|text| pieces(text, &named)).collect();
     // Long texts first: or a single letter could be found in the middle of a word that is wanted too.
     // And of those the newest, because it has the fewest later letters to be found in.
-    open.sort_by_key(|piece| std::cmp::Reverse((piece.letters.len(), piece.last())));
-    let clocks = open.iter().flat_map(|piece| &piece.clocks);
-    let known: u64 = clocks.map(|range| range.end - range.start).sum();
+    pieces.sort_by_key(|piece| std::cmp::Reverse((piece.letters.len(), piece.last())));
+    let known = pieces.iter().flat_map(|piece| &piece.clocks);
+    let known: u64 = known.map(|range| range.end - range.start).sum();
     let unknown = count(&named).saturating_sub(known);
     let unknown = usize::try_from(unknown).unwrap_or(usize::MAX);
-    let mut added = Added::new(added, &named, unknown);
-    let mut clocks = Vec::new();
-    open.retain_mut(|piece| {
-        let is_there = added.take_whole(piece);
-        if is_there {
-            clocks.append(&mut piece.clocks);
-        }
-        !is_there
-    });
+    let mut search = Search {
+        added: Added::new(added, &named, unknown),
+        texts: Texts::new(&pieces),
+        pieces: &pieces,
+    };
+    search.read_parts();
     // What stands together first: or a letter that is passed over could be one of another text.
-    for between in [Between::Nothing, Between::Unknown] {
-        loop {
-            let before = open.len();
-            open.retain_mut(|piece| {
-                let is_there = added.take(piece, between);
-                if is_there {
-                    clocks.append(&mut piece.clocks);
-                }
-                !is_there
-            });
-            // Each one that is found can bring the parts of another together.
-            if open.is_empty() || open.len() == before {
-                break;
-            }
-        }
-    }
+    search.go_through(Search::take_together);
+    while search.go_through(Search::take_apart) {}
+    let found = pieces.iter().enumerate();
+    let found = found.filter(|(text, _)| !search.texts.is_open(*text));
+    let mut clocks: Vec<_> = found.flat_map(|(_, piece)| piece.clocks.clone()).collect();
     clocks.sort_unstable_by_key(|range: &Range<u64>| range.start);
-    clocks
+    (clocks, MOST_STEPS - search.added.steps)
 }
 
 #[cfg(test)]

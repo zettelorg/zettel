@@ -16,17 +16,20 @@ mod connect;
 mod error;
 pub mod files;
 mod identity;
+pub mod imports;
 mod last_used;
 mod password;
 mod personal;
 mod principal;
 mod queue;
 mod scope;
+pub mod search;
 mod secret;
 mod signal;
 pub mod sql;
 pub mod sso;
 mod stub;
+pub mod tags;
 mod tenancy;
 pub mod tree;
 mod write;
@@ -55,6 +58,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
+use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::queue::Queue;
 use crate::signal::Hub;
@@ -62,16 +66,21 @@ use crate::signal::Hub;
 /// How long [`Db::close`] waits for commits that are still running. More than one may take.
 const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 
+/// How long it then waits for connections that are in use. One whose other end went silent while it was given
+/// back to the pool never comes back: sqlx asks it for a sign of life without a limit.
+const DISCONNECT_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
 /// A handle to the database. Cheap to clone, and every clone announces to the same subscribers.
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: PgPool,
-    /// For saving what people type, and what is made from it in the background: requests that take every
+    /// For writing what people type, and what is made from it in the background: requests that take every
     /// connection of the other pool must not keep it waiting, nor the other way round.
     body_pool: PgPool,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
+    told: Told,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
     commits: TaskTracker,
@@ -93,6 +102,7 @@ impl Db {
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),
+            told: Told::default(),
             commits: TaskTracker::new(),
         }
     }
@@ -115,7 +125,7 @@ impl Db {
         self.hub.subscribe()
     }
 
-    /// Waits for running commits, up to a limit, then closes every connection. Call it last.
+    /// Waits for running commits, up to a limit, then closes every connection. Call it last. It always ends.
     pub async fn close(&self) {
         self.commits.close();
         if tokio::time::timeout(CLOSE_LIMIT, self.commits.wait())
@@ -124,7 +134,12 @@ impl Db {
         {
             tracing::warn!("closing the database while something is still being written");
         }
-        self.body_pool.close().await;
-        self.pool.close().await;
+        let closed = async { tokio::join!(self.body_pool.close(), self.pool.close()) };
+        if tokio::time::timeout(DISCONNECT_LIMIT, closed)
+            .await
+            .is_err()
+        {
+            tracing::warn!("a connection to the database is still in use, and is given up");
+        }
     }
 }

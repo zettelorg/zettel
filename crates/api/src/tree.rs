@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::{AccessLevel, Icon, PageId, PageTitle, Position, SpaceId, Timestamp};
+use crate::{AccessLevel, Icon, OtherName, PageId, PageTitle, Position, SpaceId, Timestamp};
 
 /// What a page is put in: the top of a space, or another page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -48,6 +48,8 @@ pub struct PageNode {
     /// the space, because it hints at siblings they may not see either.
     pub position: Option<Position>,
     pub title: PageTitle,
+    /// What else the page is called. Whoever can read the title can read these.
+    pub other_names: Vec<OtherName>,
     pub icon: Option<Icon>,
     /// What the reader may do with the page.
     pub level: AccessLevel,
@@ -83,6 +85,7 @@ mod tests {
             "placement": { "at": "detached" },
             "position": null,
             "title": "Notes",
+            "other_names": ["Scraps"],
             "icon": null,
             "level": "view",
             "updated_at": "2026-12-25T15:00:00.000000Z",

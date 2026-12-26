@@ -40,8 +40,10 @@ pub(crate) fn argument() -> Value {
 /// What an item of a list is called by, in all lists that a tool has.
 pub(crate) const IDS: [&str; 3] = ["id", "page_id", "user_id"];
 
+/// A list may also be one of ids alone.
 fn id(item: &Value) -> Option<&str> {
-    IDS.into_iter().find_map(|name| item.get(name)?.as_str())
+    let named = || IDS.into_iter().find_map(|name| item.get(name)?.as_str());
+    item.as_str().or_else(named)
 }
 
 /// The part of `answer` after the item that `from` names, or its beginning. Only `list` is cut, after a whole
@@ -145,6 +147,17 @@ mod tests {
         let all: Vec<_> = (0..1234).map(|n| json!(number(n))).collect();
         assert_eq!(found, all);
         assert!(parts > 2, "{parts}");
+    }
+
+    #[test]
+    fn a_list_of_ids_goes_on_after_the_last_of_them() {
+        let all: Vec<_> = (0..2000).map(number).collect();
+        let whole = || json!({ "items": all });
+        let first = cut(whole(), "items", None).unwrap();
+        let count = first["items"].as_array().unwrap().len();
+        assert_eq!(first["more"], number(count - 1));
+        let rest = cut(whole(), "items", Some(&first["more"])).unwrap();
+        assert_eq!(rest["items"][0], number(count));
     }
 
     #[test]

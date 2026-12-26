@@ -26,6 +26,7 @@
 mod cleanup;
 mod serve;
 mod stall;
+mod writer;
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -35,11 +36,14 @@ use std::time::Duration;
 use anyhow::{Context as _, bail, ensure};
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
+use zettel_db::body::Started;
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
+use zettel_server::collab::WriterDb;
 use zettel_server::sso::SsoConfig;
-use zettel_server::{AppState, Config, PublicUrl, log_filter_from_env};
+use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, log_filter_from_env};
 
 use crate::serve::Patience;
 
@@ -173,39 +177,78 @@ async fn run_server() -> anyhow::Result<()> {
         () = &mut stop => return Ok(()),
         started = start() => started?,
     };
-    let (listener, db, config) = started;
-    let state = AppState::new(db.clone(), config);
+    let Ready {
+        listener,
+        config,
+        started: Started { db, lock, writer },
+    } = started;
+    let store = WriterDb::new(db.clone(), writer.clone());
+    let collab = Collab::new(store, Cpu::default());
+    let state = AppState::new(db.clone(), config).with_collab(collab.clone());
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
     jobs.spawn(zettel_server::keep_token_reads(state.clone()));
+    // Until the last save.
+    let has_saved = CancellationToken::new();
+    let mut keeping = JoinSet::new();
+    keeping.spawn(writer::keep(
+        lock,
+        writer,
+        collab.clone(),
+        has_saved.clone(),
+    ));
+    let mut is_replaced = false;
+    let stop = async {
+        tokio::select! {
+            () = stop => {}
+            () = collab.replaced() => is_replaced = true,
+        }
+    };
     serve::serve(listener, app, &state, Patience::DEFAULT, stop).await?;
     let the_rest = async {
+        has_saved.cancel();
+        // It goes last: the next server begins when it is free.
+        let lock = keeping.join_next().await;
         while jobs.join_next().await.is_some() {}
         state.store_token_reads().await;
         db.close().await;
+        drop(lock);
     };
     if tokio::time::timeout(CLOSE_LIMIT, the_rest).await.is_err() {
         tracing::warn!("the database did not finish in time and is cut off");
     }
+    ensure!(!is_replaced, "another server has taken over");
     Ok(())
+}
+
+/// What there is before the first request.
+struct Ready {
+    listener: TcpListener,
+    config: Config,
+    started: Started,
 }
 
 /// Everything before the first request. It can be given up at any point: what a transaction has not
 /// committed is undone, migrations included.
-async fn start() -> anyhow::Result<(TcpListener, Db, Config)> {
+async fn start() -> anyhow::Result<Ready> {
     let config = Config::from_env()?;
     let addr = config.bind;
-    let db = connect(&config).await?;
-    settle_sso(&db, &config).await?;
-    print_setup_link(&db, &config.public_url).await?;
+    let started = zettel_db::body::start(config.database_url.expose()).await?;
+    tracing::info!("database connected and migrated");
+    settle_sso(&started.db, &config).await?;
+    print_setup_link(&started.db, &config.public_url).await?;
 
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
     // The address with its port, which is chosen now if the setting says 0.
     tracing::info!(addr = %listener.local_addr()?, "listening");
-    Ok((listener, db, config))
+    Ok(Ready {
+        listener,
+        config,
+        started,
+    })
 }
 
 /// Starts to listen for Ctrl-C and SIGTERM (what container runtimes send) at once. What it returns is

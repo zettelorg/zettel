@@ -40,6 +40,7 @@ use zettel_api::AccessLevel;
 fn step(world: &mut World, step: Step) -> Checked {
     match step {
         Step::Type { who, at, spot } => type_in(world, who, at, spot),
+        Step::Letter { who, at, spot } => type_letter(world, who, at, spot),
         Step::Erase { who, at, rescued } => erase(world, who, at, rescued),
         Step::Add { who, at } => add(world, who, at),
         Step::Delete { who, at } => delete(world, who, at),
@@ -96,24 +97,41 @@ fn blocks(world: &World, who: usize) -> Option<usize> {
 }
 
 fn type_in(world: &mut World, who: usize, at: usize, spot: Spot) {
-    let count = match blocks(world, who) {
-        None => return,
-        Some(0) => return add(world, who, 0),
-        Some(count) => count,
-    };
-    let word = world.oracle.word();
+    match blocks(world, who) {
+        None => {}
+        Some(0) => add(world, who, 0),
+        Some(count) => {
+            let word = world.oracle.word();
+            type_at(world, who, at % count, spot, &word, vec![word.clone()]);
+        }
+    }
+}
+
+/// The letter "1" is no word, so nobody misses it, but it is in many. Words are looked for in one piece,
+/// and behind a "1" there begins none.
+fn type_letter(world: &mut World, who: usize, at: usize, spot: Spot) {
+    if let Some(count) = blocks(world, who).filter(|count| *count > 0) {
+        type_at(world, who, at % count, spot, "1", Vec::new());
+    }
+}
+
+fn type_at(
+    world: &mut World,
+    who: usize,
+    block: usize,
+    spot: Spot,
+    typed: &str,
+    words: Vec<String>,
+) {
     let browser = &mut world.browsers[who];
-    let text = &browser.editor.blocks()[at % count].text;
+    let text = &browser.editor.blocks()[block].text;
     let offset = match spot {
         Spot::Start => 0,
         // Behind a word, so that all of them stay in one piece.
         Spot::Middle => text[..text.len() / 2].rfind(';').map_or(0, |end| end + 1),
         Spot::End => text.len(),
     };
-    let typed = vec![word.clone()];
-    browser.change(typed, |editor| {
-        editor.type_at(at % count, offset as u64, &word)
-    });
+    browser.change(words, |editor| editor.type_at(block, offset as u64, typed));
 }
 
 fn add(world: &mut World, who: usize, at: usize) {

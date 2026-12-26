@@ -1,21 +1,31 @@
 import type { Editor } from "@tiptap/core";
-import { Fragment, type Node, Slice } from "@tiptap/pm/model";
+import type { Slice } from "@tiptap/pm/model";
 
 import { parseId } from "@/api/boundary";
 import type { FileId, PageId } from "@/api/types";
 
+import { pageFilesOf } from "../files/context";
+import { copyHere } from "../files/copies";
+import { fileIdOf } from "../files/known";
+import type { PageRecord } from "../files/record";
 import type { FileStore } from "../files/store";
-import { asOneStep } from "../steps";
+import { canEdit } from "../steps";
+import { parsePasted } from "./depth";
 
 /** Which page each file in the pasted HTML was copied from. */
 export type Sources = ReadonlyMap<FileId, PageId>;
 
 const FROM_PAGE = "data-from-page";
 
-/** Says on every block with a file which page it is copied from. */
-export function markSource(copied: ParentNode, page: PageId): void {
-  for (const block of copied.querySelectorAll("[data-file-id]")) {
-    block.setAttribute(FROM_PAGE, page);
+/**
+ * Says on every block with a file which page it is copied from: this one, or for a file that still
+ * waits for its copy here, the page it came from.
+ */
+export function markSource(copied: ParentNode, page: PageId, record: PageRecord | null): void {
+  for (const block of copied.querySelectorAll<HTMLElement>("[data-file-id]")) {
+    const file = fileIdOf(block.dataset["fileId"]);
+    const copy = file === null ? undefined : record?.copies.get().get(file);
+    block.setAttribute(FROM_PAGE, copy?.from ?? page);
   }
 }
 
@@ -23,126 +33,45 @@ export function markSource(copied: ParentNode, page: PageId): void {
 export function readSources(html: string): Sources {
   const sources = new Map<FileId, PageId>();
   if (!html.includes(FROM_PAGE)) return sources;
-  const { body } = new DOMParser().parseFromString(html, "text/html");
-  for (const block of body.querySelectorAll<HTMLElement>(`[data-file-id][${FROM_PAGE}]`)) {
-    const file = parseId("FileId", block.dataset["fileId"]);
+  for (const block of parsePasted(html).querySelectorAll<HTMLElement>(
+    `[data-file-id][${FROM_PAGE}]`,
+  )) {
+    const file = fileIdOf(block.dataset["fileId"]);
     const page = parseId("PageId", block.dataset["fromPage"]);
     if (file && page) sources.set(file, page);
   }
   return sources;
 }
 
-const fileOf = (node: Node): FileId | null => {
-  const id: unknown = node.attrs["fileId"];
-  return typeof id === "string" ? parseId("FileId", id) : null;
-};
-
 /** The files that the blocks of a slice name. */
 export function filesIn(slice: Slice): FileId[] {
   const files = new Set<FileId>();
   slice.content.descendants((node) => {
-    const file = fileOf(node);
+    const file = fileIdOf(node.attrs["fileId"]);
     if (file) files.add(file);
   });
   return [...files];
 }
 
-/** What each pasted file is on this page: its id here, or `null` for one that cannot be here. */
-type Swaps = ReadonlyMap<FileId, FileId | null>;
-
-function swapIn(fragment: Fragment, swaps: Swaps): Fragment {
-  const nodes = fragment.content.map((node) => {
-    if (node.isText) return node;
-    const file = fileOf(node);
-    const isSwapped = file !== null && swaps.has(file);
-    const attrs = isSwapped ? { ...node.attrs, fileId: swaps.get(file) ?? null } : node.attrs;
-    return node.type.create(attrs, swapIn(node.content, swaps), node.marks);
-  });
-  return Fragment.fromArray(nodes);
-}
-
-const COPIES_AT_ONCE = 100;
-
-/** Asks for the files of one other page, a hundred at a time. One that fails is not on this page. */
-async function copyFrom(
-  store: FileStore,
-  page: PageId,
-  files: readonly FileId[],
-  swaps: Map<FileId, FileId | null>,
-): Promise<void> {
-  for (let at = 0; at < files.length; at += COPIES_AT_ONCE) {
-    try {
-      const copies = await store.copy(page, files.slice(at, at + COPIES_AT_ONCE));
-      for (const { from, file } of copies) swaps.set(from, file.id);
-    } catch {
-      // The page is gone, or not this person's to read: its blocks keep their words and lose the file.
-    }
-  }
-}
-
 /**
- * What the files that are not on this page are here. Those of other pages are copied; one that no
- * page is named for, or that was deleted from this page, is no file here.
+ * Sees to the files of blocks that are being pasted. The blocks go on the page at once, as they
+ * are, like anything else that is pasted. A file of this page keeps its id, whatever is known of it,
+ * and so does one that nothing names a page for. A file of another page is copied here, and the
+ * blocks that name it get its id here when the server has answered: they are found in the document,
+ * so whatever the person selects or types meanwhile is left alone.
  */
-async function swapsFor(
-  store: FileStore,
-  missing: readonly FileId[],
-  sources: Sources,
-): Promise<Swaps> {
-  const swaps = new Map<FileId, FileId | null>(missing.map((file) => [file, null]));
-  const byPage = new Map<PageId, FileId[]>();
-  for (const file of missing) {
-    const page = sources.get(file);
-    if (page !== undefined && page !== store.page) {
-      byPage.set(page, [...(byPage.get(page) ?? []), file]);
-    }
-  }
-  await Promise.all([...byPage].map(([page, wanted]) => copyFrom(store, page, wanted, swaps)));
-  return swaps;
-}
-
-/** The files this page is known to have. A paste that names only those needs no question. */
-export class KnownFiles {
-  private known: ReadonlySet<FileId> = new Set();
-
-  /** Those of `files` that are not known to be here. */
-  missing(files: readonly FileId[]): FileId[] {
-    return files.filter((file) => !this.known.has(file));
-  }
-
-  add(files: Iterable<FileId>): void {
-    this.known = new Set([...this.known, ...files]);
-  }
-}
-
-/** The files of this page, asked for again: a file may have arrived since the last paste. */
-async function listed(store: FileStore, known: KnownFiles): Promise<void> {
-  try {
-    known.add((await store.list()).map(({ id }) => id));
-  } catch {
-    // Without the list nothing more is known to be here: the words are pasted, those files are not.
-  }
-}
-
-/**
- * Pastes blocks whose files are not known to be on this page: asks, copies those of other pages,
- * and only then inserts the blocks, with the ids the files have here. A file belongs to one page,
- * so a block that named a file of another page would show nothing.
- */
-export async function pasteWithFiles(
+export function copyPasted(
   editor: Editor,
-  store: FileStore,
+  files: FileStore | null,
   slice: Slice,
   sources: Sources,
-  known: KnownFiles,
-): Promise<void> {
-  await listed(store, known);
-  const swaps = await swapsFor(store, known.missing(filesIn(slice)), sources);
-  if (editor.isDestroyed) return;
-  known.add([...swaps.values()].filter((file) => file !== null));
-  const swapped = new Slice(swapIn(slice.content, swaps), slice.openStart, slice.openEnd);
-  asOneStep(editor, () => {
-    const tr = editor.state.tr.replaceSelection(swapped).scrollIntoView();
-    editor.view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
-  });
+): void {
+  const page = canEdit(editor) ? pageFilesOf(editor, files) : null;
+  if (!page || sources.size === 0) return;
+  const wanted = new Map<FileId, PageId>();
+  for (const file of filesIn(slice)) {
+    const from = sources.get(file);
+    if (from !== undefined) wanted.set(file, from);
+  }
+  copyHere(page, wanted);
 }

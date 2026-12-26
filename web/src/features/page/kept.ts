@@ -51,6 +51,16 @@ export class Kept<Session extends Settles> {
     };
   }
 
+  /** Every session that is kept, shown or not. */
+  all(): Session[] {
+    return [...this.#entries.values()].map(({ session }) => session);
+  }
+
+  /** Keeps none of them any longer: for when the person they belong to is gone from this tab. */
+  clear(): void {
+    this.#entries.clear();
+  }
+
   /** How many sessions are kept: for tests, and for whoever wonders what is still unfinished. */
   get size(): number {
     return this.#entries.size;

@@ -5,6 +5,7 @@ mod command_line;
 mod database_gone;
 mod dying;
 mod harness;
+mod mcp;
 mod new_server;
 mod operator;
 mod pages;
@@ -13,6 +14,7 @@ mod slow_network;
 mod sso;
 mod stopping;
 mod two_servers;
+mod typing;
 mod upgrade;
 #[cfg(test)]
 mod writing;

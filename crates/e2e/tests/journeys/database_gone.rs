@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
-use zettel_api::{ApiErrorCode, Health, HealthStatus, WorkspaceEvent};
+use zettel_api::{ApiErrorCode, Health, HealthStatus, TokenScope, WorkspaceEvent};
 use zettel_e2e::{Fault, Person, Settings, Stage, Wire, refused, rounds, until};
 use zettel_test_support::TestDb;
 
@@ -92,18 +92,54 @@ async fn whether_a_lost_commit_was_stored_is_not_claimed_to_be_known() -> Result
     stage.end().await
 }
 
+/// This server has never seen them: it was started a moment ago, and everybody comes back.
+#[tokio::test]
+async fn somebody_new_does_not_wait_twice_for_a_database_that_is_gone() -> Result<()> {
+    let (stage, mut wire) = stage().await?;
+    let a = &stage.world.a;
+    let browser = stage.member(&a.owner)?;
+    let secret = a.api_token(&stage.db, &a.admin, TokenScope::Full).await?;
+    let program = Person::program(stage.server.url(), &secret)?.member_of(a.id);
+    let monitor = Person::signed_in(stage.server.url(), &a.member)?;
+    wire.cut().await;
+    let took = async |asked: &mut (dyn Future<Output = Result<ApiErrorCode>> + Unpin)| {
+        let begin = Instant::now();
+        assert_eq!(asked.await?, ApiErrorCode::Unavailable);
+        anyhow::Ok(begin.elapsed())
+    };
+    let top = stage.pages.team.top();
+    let mut write = Box::pin(async { refused(browser.write_page(top, "Hello?").await) });
+    let mut read = Box::pin(async { refused(program.tree().await) });
+    let mut watch = Box::pin(async {
+        let ready = monitor.call("get_readiness", &[]);
+        refused(ready.get::<Health>().await)
+    });
+    let (write, read, watch) =
+        tokio::try_join!(took(&mut write), took(&mut read), took(&mut watch))?;
+    // A connection may take 5 seconds, and whoever watches the server hears after 2.
+    for (took, limit) in [(write, 8), (read, 8), (watch, 4)] {
+        assert!(took < Duration::from_secs(limit), "{took:?}");
+    }
+    wire.mend().await?;
+    recovers(&stage).await?;
+    stage.end().await
+}
+
 /// Whatever a change consists of, its line in the audit log included.
 #[tokio::test]
 async fn every_kind_of_change_is_stored_as_a_whole_or_not_at_all() -> Result<()> {
     let (stage, wire) = stage().await?;
     let mut writers = Writer::several(&stage).await?;
-    for (fault, expected) in [
-        (Fault::CommitLost, Fate::Undone),
-        (Fault::CommitUnanswered, Fate::Stored),
-    ] {
-        let lose = || wire.set(fault);
-        let fates = writers[0].lose_every_answer(&stage.db, lose).await?;
-        ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
+    // The first one's changes are made by an AI assistant, and those of the second at a browser.
+    for writer in &mut writers[..2] {
+        for (fault, expected) in [
+            (Fault::CommitLost, Fate::Undone),
+            (Fault::CommitUnanswered, Fate::Stored),
+        ] {
+            let lose = || wire.set(fault);
+            let fates = writer.lose_every_answer(&stage.db, lose).await?;
+            ensure!(fates.iter().all(|fate| *fate == expected), "{fates:?}");
+        }
     }
     stage.end().await
 }

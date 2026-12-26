@@ -11,6 +11,7 @@ import type {
   EditRefusal,
   FileId,
   GroupId,
+  ImportId,
   InviteId,
   InviteToken,
   PageId,
@@ -21,6 +22,7 @@ import type {
   SetupToken,
   SpaceId,
   StorageState,
+  TagId,
   ThreadId,
   Timestamp,
   TokenActivityId,
@@ -47,10 +49,12 @@ export interface WireIds {
   ConnectionId: ConnectionId;
   FileId: FileId;
   GroupId: GroupId;
+  ImportId: ImportId;
   InviteId: InviteId;
   PageId: PageId;
   SessionId: SessionId;
   SpaceId: SpaceId;
+  TagId: TagId;
   TokenActivityId: TokenActivityId;
   UserId: UserId;
   WorkspaceId: WorkspaceId;
@@ -149,6 +153,7 @@ const events = {
   members_changed: false,
   workspace_changed: false,
   favorites_changed: false,
+  tags_changed: false,
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 
 /** The object that `text` is the JSON of, or `null` when it is something else. */

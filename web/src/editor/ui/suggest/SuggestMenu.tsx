@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { cx, Icon, Kbd } from "@/ui";
 
-import { boxOf, floatAt } from "../floating";
+import { floating, useFloating, type Where } from "../floating";
 import { useEditorValue } from "../useEditorValue";
 import { type Entry, MENU_ID, openMenu, optionId, pick, pointAt, type Source } from "./suggest";
 
@@ -65,16 +65,17 @@ function grouped(entries: readonly Entry[]) {
   return [...groups];
 }
 
+/** The sign that was typed to ask: the menu hangs below it. */
+const signOf: Where = (state) => {
+  const open = openMenu(state);
+  return open && { from: open.from, to: open.from };
+};
+
 /** The list of a menu that opens while typing. It never takes the focus from the text. */
 export function SuggestMenu({ editor, sources }: { editor: Editor; sources: readonly Source[] }) {
   const open = useEditorValue(editor, openMenu);
-  const menu = useRef<HTMLDivElement>(null);
-  const from = open?.from ?? null;
+  const menu = useFloating(editor, signOf);
   const count = open?.entries.length ?? 0;
-  // Before the browser paints: the menu is never seen anywhere else.
-  useLayoutEffect(() => {
-    if (from !== null && menu.current) floatAt(menu.current, boxOf(editor, from));
-  }, [editor, from, count]);
   if (!open) return null;
   const label = sources.find(({ name }) => name === open.source)?.label ?? "";
   return (
@@ -85,7 +86,7 @@ export function SuggestMenu({ editor, sources }: { editor: Editor; sources: read
       aria-label={label}
       tabIndex={-1}
       onMouseDown={(event) => event.preventDefault()}
-      className="fixed z-(--layer-overlay) max-h-[min(336px,calc(100dvh-24px))] w-[min(308px,calc(100vw-24px))] overflow-y-auto rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-md"
+      className={`${floating} max-h-[min(336px,calc(100dvh-24px))] w-[min(308px,calc(100vw-24px))] overflow-y-auto rounded-md border border-line bg-surface p-1 text-sm text-ink shadow-md`}
     >
       {grouped(open.entries).map(([group, lines]) => (
         <div key={group} role="group" aria-label={group}>

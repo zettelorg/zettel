@@ -12,6 +12,7 @@ use zettel_api::WorkspaceEvent;
 
 use super::goodbye::Goodbye;
 use super::watch::Watcher;
+use crate::http::last_word;
 
 /// How many events may wait for a client that does not read. One more, and it is too slow.
 const WAITING: usize = 64;
@@ -56,8 +57,8 @@ pub(super) async fn serve(
         () = shutdown.cancelled() => Goodbye::ShuttingDown,
     };
     tracing::debug!(?goodbye, "an event socket ends");
-    // It ends either way.
-    let _ = timeout(goodbye.patience(), close(sink, stream, goodbye)).await;
+    let said = close(sink, stream, goodbye);
+    last_word(said, goodbye.patience(), shutdown.cancelled()).await;
 }
 
 async fn write(

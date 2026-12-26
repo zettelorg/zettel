@@ -59,9 +59,11 @@ deny = [
   { name = "zettel-db", wrappers = [
     "zettel-server",
   ], reason = "only the server has the database; everything else calls its routes" },
-  # The protocol changes often. One crate knows the library that speaks it.
+  # The protocol changes often. One crate knows the library that speaks it. The end-to-end tests use its
+  # client, because that is not ours: a mistake in crates/mcp is not made there again.
   { name = "rmcp", wrappers = [
     "zettel-mcp",
+    "zettel-e2e",
   ], reason = "only zettel-mcp speaks MCP; call it instead" },
   # What is in an index depends on who may read it. One crate holds the only way to look into one.
   { name = "tantivy", wrappers = [

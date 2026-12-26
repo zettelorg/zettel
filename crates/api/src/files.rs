@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::lists::a_few;
 use crate::newtypes::{is_forbidden, is_invisible};
 use crate::text::wire_text;
 use crate::{FileId, PageId};
@@ -52,7 +53,7 @@ pub struct StoredFile {
 pub struct CopyFiles {
     pub from_page_id: PageId,
     /// 1 to 100.
-    #[serde(deserialize_with = "a_few")]
+    #[serde(deserialize_with = "some_files")]
     pub file_ids: Vec<FileId>,
 }
 
@@ -61,14 +62,8 @@ impl CopyFiles {
     pub const MAX_FILES: usize = 100;
 }
 
-fn a_few<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<FileId>, D::Error> {
-    let ids = Vec::deserialize(json)?;
-    if (1..=CopyFiles::MAX_FILES).contains(&ids.len()) {
-        Ok(ids)
-    } else {
-        let message = format!("copy 1 to {} files at a time", CopyFiles::MAX_FILES);
-        Err(serde::de::Error::custom(message))
-    }
+fn some_files<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<FileId>, D::Error> {
+    a_few(json, 1..=CopyFiles::MAX_FILES, "files at a time")
 }
 
 /// A file that was copied, and what it is on the page it was copied to.

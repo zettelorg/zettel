@@ -1,37 +1,44 @@
 import type { Editor } from "@tiptap/core";
 
-import { readBlocks } from "../../flat/model";
+import { blockWithId } from "../steps";
 import { createStore, type Store } from "../store";
 
-/** The block the handle stands at, and whether its menu is open. */
+/**
+ * The block the handle stands at, and whether its menu is open. The block is known by its id: while
+ * the menu is open others go on editing, and the block's number in the list changes.
+ */
 export interface Held {
-  index: number;
+  id: string;
   menu: boolean;
 }
 
-/** Where a dragged block would land: above the block at `before`, at that depth. */
+/** Where dragged blocks would land: above the block at `before`, at that depth. */
 export interface DropPlace {
   before: number;
   indent: number;
+}
+
+/** The blocks that are being dragged, from the top, by their ids. Each takes its children along. */
+export interface Dragged {
+  ids: readonly string[];
 }
 
 /** What the handle of one editor shows. Nothing of it is in the document. */
 export interface HandleState {
   held: Store<Held | null>;
   drop: Store<DropPlace | null>;
-  /** The block that is being dragged, or null. */
-  dragged: Store<number | null>;
+  dragged: Store<Dragged | null>;
 }
 
 export const createHandleState = (): HandleState => ({
   held: createStore<Held | null>(null),
   drop: createStore<DropPlace | null>(null),
-  dragged: createStore<number | null>(null),
+  dragged: createStore<Dragged | null>(null),
 });
 
-/** The element of the block at `index`. */
-export function blockElement(editor: Editor, index: number): HTMLElement | null {
-  const block = readBlocks(editor.state.doc)[index];
+/** The element of the block with that id, wherever the block is by now. */
+export function blockElement(editor: Editor, id: string): HTMLElement | null {
+  const block = blockWithId(editor, id);
   const element = block ? editor.view.nodeDOM(block.pos) : null;
   return element instanceof HTMLElement ? element : null;
 }

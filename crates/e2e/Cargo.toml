@@ -19,6 +19,8 @@ path = "src/bin/oidc-provider.rs"
 [dependencies]
 anyhow = { workspace = true }
 reqwest = { workspace = true }
+# The client of the SDK, for `Assistant`.
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -31,4 +33,5 @@ zettel-test-support = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
+futures-util = { workspace = true, features = ["async-await", "std"] }
 proptest = { workspace = true }

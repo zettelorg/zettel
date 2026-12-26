@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Utf8Bytes};
 
+use crate::auth::CredentialEnd;
+
 /// Why the server ends a socket. The client reads it from the close code, and either connects again
 /// after a while, or shows somebody that they are out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +30,15 @@ pub(super) enum Goodbye {
     Removed,
     /// There is no such workspace any more.
     WorkspaceDeleted,
+}
+
+impl From<CredentialEnd> for Goodbye {
+    fn from(end: CredentialEnd) -> Self {
+        match end {
+            CredentialEnd::Renewed => Self::Renewed,
+            CredentialEnd::Over => Self::SignedOut,
+        }
+    }
 }
 
 impl Goodbye {
