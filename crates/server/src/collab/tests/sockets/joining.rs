@@ -244,6 +244,26 @@ async fn whoever_falls_behind_while_joining_reads_on() -> Result<()> {
     rig.stop().await
 }
 
+/// She has typed into a block and left. He was away, and deletes the block without having seen that.
+#[tokio::test]
+async fn text_that_somebody_deletes_unseen_comes_back() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let mut ana = rig.open(page, &a.owner, 1).await?;
+    ana.write("known to both").await?;
+    ana.saved().await?;
+    let mut away = rig.open(page, &a.member, 2).await?.browser;
+    ana.browser.type_into_first("only hers, ")?;
+    ana.send_all().await?;
+    ana.saved().await?;
+    drop(ana);
+    away.delete_first()?;
+    let mut ben = PageClient::open(rig.at(page), &a.member, away).await?;
+    ben.saved().await?;
+    ben.until(|ben| ben.lines() == ["only hers, "]).await?;
+    rig.stop().await
+}
+
 /// Entries are cleaned away while he reads them.
 #[tokio::test]
 async fn whoever_reads_the_log_while_it_is_cleaned_gets_the_page() -> Result<()> {

@@ -161,6 +161,20 @@ impl Browser {
         })
     }
 
+    /// Deletes the first block. What others have typed into it meanwhile dies with it, and this browser does not
+    /// know.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no block.
+    pub fn delete_first(&mut self) -> Result<()> {
+        self.edit(&Edit::Replace {
+            parent: NodePath::ROOT,
+            range: 0..1,
+            nodes: Vec::new(),
+        })
+    }
+
     /// Types at the start of the first block, which is a paragraph with text.
     pub fn type_into_first(&mut self, text: &str) -> Result<()> {
         self.edit(&Edit::ReplaceText {
