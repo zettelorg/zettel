@@ -144,20 +144,21 @@ async fn a_new_server_waits_for_a_save_that_is_being_stored() -> Result<()> {
 async fn hold_for_a_while(db: &Db, writer: &Writer) -> Result<(), DbError> {
     let mut tx = db.body_pool.begin().await?;
     writer.hold(&mut tx).await?;
-    tokio::time::sleep(Duration::from_millis(40)).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
     Ok(tx.commit().await?)
 }
 
-/// Four connections that are never all idle: there is always a save which has the right to write.
+/// There is always a save which has the right to write, so an `UPDATE` alone would wait for luck: Postgres lets
+/// those who share a row pass whoever wants it for themselves.
 #[tokio::test]
 async fn a_new_server_gets_its_turn_among_saves_that_never_stop() -> Result<()> {
     let test_db = TestDb::new().await?;
     let old = start(&test_db.url()).await?;
     let mut saves = JoinSet::new();
-    for number in 0..4 {
+    for number in 0..8 {
         let (db, writer) = (old.db.clone(), old.writer.clone());
         saves.spawn(async move {
-            tokio::time::sleep(Duration::from_millis(10 * number)).await;
+            tokio::time::sleep(Duration::from_millis(50 * number)).await;
             let mut saved = Ok(());
             while saved.is_ok() {
                 saved = hold_for_a_while(&db, &writer).await;
@@ -173,6 +174,53 @@ async fn a_new_server_gets_its_turn_among_saves_that_never_stop() -> Result<()> 
         let ended = ended?;
         assert!(is_fenced(&ended), "{ended:?}");
     }
+    old.db.close().await;
+    new.db.close().await;
+    test_db.close().await
+}
+
+/// One has the right to write and waits for a page, another has the page and asks for the right, behind the
+/// new server. So all three wait for each other, until Postgres notices and lets the last one pass.
+#[tokio::test]
+async fn a_new_server_that_waits_undoes_nobodys_work() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let old = start(&test_db.url()).await?;
+    end_the_lock(&test_db).await?;
+    sqlx::raw_sql("CREATE TABLE pages_of (n INT); INSERT INTO pages_of VALUES (1)")
+        .execute(test_db.pool())
+        .await?;
+    let share = "SELECT 1 FROM server_writer FOR SHARE";
+    let page = "SELECT 1 FROM pages_of FOR UPDATE";
+    let (mut saving, mut importing) =
+        (test_db.pool().begin().await?, test_db.pool().begin().await?);
+    sqlx::query(share).execute(&mut *saving).await?;
+    sqlx::query(page).execute(&mut *importing).await?;
+    let waiting = async |count: u64| {
+        let waiting = "SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while test_db.run(waiting, &[]).await? < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        anyhow::Ok(())
+    };
+    let url = test_db.url();
+    let (new, saved, imported) = tokio::join!(
+        start(&url),
+        async {
+            waiting(1).await?;
+            sqlx::query(page).execute(&mut *saving).await?;
+            anyhow::Ok(saving.commit().await?)
+        },
+        async {
+            waiting(2).await?;
+            sqlx::query(share).execute(&mut *importing).await?;
+            anyhow::Ok(importing.commit().await?)
+        }
+    );
+    saved?;
+    imported?;
+    let new = new?;
+    may_write(&new, &new.writer).await?;
     old.db.close().await;
     new.db.close().await;
     test_db.close().await

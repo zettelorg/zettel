@@ -173,17 +173,27 @@ async fn take_over(conn: &mut PgConnection) -> anyhow::Result<Writer> {
     Ok(writer)
 }
 
-/// Nobody can save after this who has started before. It waits for the saves that are being stored.
+/// Nobody can save after this who has started before. It waits for the saves that are being stored, and those
+/// that come meanwhile wait behind it.
+///
+/// The lock on the table is for its queue. Whoever holds the right to write shares the row, and Postgres lets
+/// others share it as well who come later than an `UPDATE` that waits. An old server that saves all the time
+/// would keep a new one waiting for as long as it does.
 async fn new_epoch(conn: &mut PgConnection) -> anyhow::Result<Writer> {
     let epoch = Uuid::now_v7();
+    let mut tx = conn.begin().await?;
+    sqlx::query("LOCK TABLE server_writer IN EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await
+        .context("waiting for the saves of another server")?;
     sqlx::query(
         "INSERT INTO server_writer (epoch) VALUES ($1)
          ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, started_at = now()",
     )
     .bind(epoch)
-    .execute(conn)
-    .await
-    .context("telling the other servers that they may not write any more")?;
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     let epoch = WriterEpoch(epoch);
     Ok(Writer { epoch })
 }
