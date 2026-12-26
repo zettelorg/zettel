@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
+import { pause } from "@/test/rest";
 
 import { addressOf, edited, editing, open, P, plan, roadmap, serve, titleField } from "./testing";
 
@@ -94,6 +95,8 @@ describe("typing a title", () => {
     const { user } = await open(addressOf(plan.node), served);
     const field = await titleField();
     await user.type(field, ` B${key}`);
+    // It is on its way at once, which takes a few turns and never the wait for another key.
+    for (let turn = 0; turn < 20 && served.titles().length === 0; turn += 1) await pause(0);
     expect(served.titles()).toEqual(["Plan B"]);
     expect(field).toHaveValue("Plan B");
   });
