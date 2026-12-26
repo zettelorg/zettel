@@ -1,9 +1,11 @@
 //! What the server reads from its environment.
 
+use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr};
 
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
+use tracing_subscriber::EnvFilter;
 use url::Url;
 
 use crate::redacted::Redacted;
@@ -32,7 +34,7 @@ impl Config {
     /// Fails if `DATABASE_URL` is missing or a variable is malformed. No
     /// message repeats `DATABASE_URL`.
     pub fn from_env() -> anyhow::Result<Self> {
-        let config = Self::read(|name| std::env::var(name).ok())?;
+        let config = Self::read(|name| std::env::var_os(name))?;
         if std::env::var_os("ZETTEL_PUBLIC_URL").is_none() {
             tracing::warn!(
                 public_url = config.public_url.origin(),
@@ -48,22 +50,22 @@ impl Config {
     }
 
     /// Reads the variables through `var`. An empty one counts as unset.
-    fn read(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
-        let var = |name: &str| var(name).filter(|value| !value.trim().is_empty());
-        let bind = match var("ZETTEL_BIND") {
+    fn read(var: impl Fn(&str) -> Option<OsString>) -> anyhow::Result<Self> {
+        let var = |name: &str| text(name, var(name));
+        let bind = match var("ZETTEL_BIND")? {
             Some(bind) => bind
                 .parse()
                 .with_context(|| format!("ZETTEL_BIND={bind:?} is not a socket address"))?,
             None => DEFAULT_BIND,
         };
-        let public_url = var("ZETTEL_PUBLIC_URL").unwrap_or_else(|| format!("http://{bind}"));
-        let database_url = var("DATABASE_URL").context(
+        let public_url = var("ZETTEL_PUBLIC_URL")?.unwrap_or_else(|| format!("http://{bind}"));
+        let database_url = var("DATABASE_URL")?.context(
             "DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel",
         )?;
         Ok(Self {
             bind,
             public_url: PublicUrl::parse(&public_url)?,
-            trusted_proxies: parse_proxies(&var("ZETTEL_TRUSTED_PROXIES").unwrap_or_default())?,
+            trusted_proxies: parse_proxies(&var("ZETTEL_TRUSTED_PROXIES")?.unwrap_or_default())?,
             database_url: Redacted::new(database_url),
         })
     }
@@ -81,6 +83,34 @@ impl Config {
             database_url: Redacted::new(String::new()),
         }
     }
+}
+
+/// The value of the variable `name`, or `None` when it is unset or empty. A value that is not text is
+/// an error, and is not repeated: it could be `DATABASE_URL`.
+fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
+    let value = match value.map(OsString::into_string) {
+        None => return Ok(None),
+        Some(Ok(value)) => value,
+        Some(Err(_not_unicode)) => bail!("{name} is not valid Unicode"),
+    };
+    Ok(Some(value).filter(|value| !value.trim().is_empty()))
+}
+
+/// What to log, from `RUST_LOG`: `info` when it is unset or empty.
+///
+/// # Errors
+///
+/// Fails if a part of `RUST_LOG` is not a filter, so that a typing error does
+/// not silently log something else.
+pub fn log_filter_from_env() -> anyhow::Result<EnvFilter> {
+    log_filter(std::env::var_os("RUST_LOG"))
+}
+
+fn log_filter(raw: Option<OsString>) -> anyhow::Result<EnvFilter> {
+    let filter = text("RUST_LOG", raw)?.unwrap_or_else(|| "info".to_owned());
+    EnvFilter::builder().parse(&filter).with_context(|| {
+        format!("RUST_LOG={filter:?} is not a log filter such as info,zettel_db=debug")
+    })
 }
 
 fn parse_proxies(list: &str) -> anyhow::Result<Vec<IpNet>> {
@@ -156,7 +186,7 @@ mod tests {
     fn read(vars: &[(&str, &str)]) -> anyhow::Result<Config> {
         Config::read(|name| {
             let (_, value) = vars.iter().find(|(known, _)| *known == name)?;
-            Some((*value).to_owned())
+            Some(OsString::from(value))
         })
     }
 
@@ -172,6 +202,43 @@ mod tests {
 
         let missing = read(&[]).unwrap_err().to_string();
         assert!(missing.contains("DATABASE_URL must be set"), "{missing}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        for name in [
+            "DATABASE_URL",
+            "ZETTEL_BIND",
+            "ZETTEL_PUBLIC_URL",
+            "ZETTEL_TRUSTED_PROXIES",
+        ] {
+            let error = Config::read(|asked| match asked {
+                _ if asked == name => Some(OsString::from_vec(b"hunter2\xff".to_vec())),
+                "DATABASE_URL" => Some(OsString::from(DATABASE.1)),
+                _ => None,
+            })
+            .unwrap_err()
+            .to_string();
+            assert_eq!(error, format!("{name} is not valid Unicode"));
+        }
+    }
+
+    #[test]
+    fn the_log_filter_is_info_unless_it_is_set_and_refuses_what_it_cannot_read() {
+        let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from));
+        for unset in [None, Some(""), Some(" ")] {
+            assert_eq!(filter(unset).unwrap().to_string(), "info", "{unset:?}");
+        }
+        let set = filter(Some("warn,zettel_db=debug")).unwrap().to_string();
+        assert!(set.contains("zettel_db=debug"), "{set}");
+        for bad in ["zettel=loud", "warn,a=b=c"] {
+            let error = format!("{:#}", filter(Some(bad)).unwrap_err());
+            assert!(error.contains("RUST_LOG"), "{error}");
+            assert!(error.contains(bad), "{error}");
+        }
     }
 
     #[test]

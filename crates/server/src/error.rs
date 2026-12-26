@@ -97,6 +97,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         }
         ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
         ApiErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict
         | ApiErrorCode::EmailTaken
         | ApiErrorCode::SlugTaken
