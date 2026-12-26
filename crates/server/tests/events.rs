@@ -14,14 +14,12 @@ use tokio::process::Command;
 use zettel_api::{ApiErrorBody, ApiErrorCode, TokenScope, WorkspaceEvent};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, PageWorld, World};
+use zettel_test_support::socket::{self, Client, Heard};
 
 #[path = "support/server.rs"]
 mod server;
-#[path = "../src/events/test_client.rs"]
-mod socket;
 
 use server::Server;
-use socket::{Client, Heard};
 
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 const ROOMY: u32 = 64 * 1024;
