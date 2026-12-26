@@ -52,6 +52,9 @@
   // checks this literal against that number, so change both together.
   minimumReleaseAge: "3 days",
 
+  // Each pull request is a full CI run, and all of them share a few runners with the work on main.
+  prConcurrentLimit: 4,
+
   // Refresh transitive deps in Cargo.lock / pnpm-lock.yaml once a month.
   lockFileMaintenance: {
     enabled: true,

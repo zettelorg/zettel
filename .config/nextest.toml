@@ -53,6 +53,9 @@ test-group = "postgres"
 [profile.ci]
 retries = 0
 fail-fast = false
+# A runner is several times slower than a developer's machine, and other jobs share its node. The tests
+# with random changes and the sweeps over every route need minutes there.
+slow-timeout = { period = "60s", terminate-after = 6 }
 # Print failures as they happen and again in the summary: CI logs are read
 # once, after the fact.
 failure-output = "immediate-final"

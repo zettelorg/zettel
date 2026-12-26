@@ -138,9 +138,10 @@ run = "pnpm lint"
 [tasks."lint:workflows"]
 description = "actionlint + zizmor over the CI workflows (CI gate)"
 # actionlint also shellchecks every `run:` block (shellcheck is on PATH via [tools]). It looks for
-# workflows and its configuration under .github/ only, so both are named.
+# workflows and its configuration under .github/ only, so both are named. It takes a second, and it once
+# hung on a runner for an hour.
 run = [
-  "actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml",
+  "timeout 120 actionlint -config-file .gitea/actionlint.yaml .gitea/workflows/*.yaml",
   "zizmor --offline .gitea/workflows/*.yaml",
 ]
 
