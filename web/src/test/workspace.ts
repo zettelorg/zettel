@@ -9,7 +9,7 @@ import { testId, testTime } from "./ids";
 import { aPart, aSpace } from "./pages";
 import { signedIn } from "./people";
 import { renderApp } from "./render-app";
-import { mockSockets } from "./socket-mock";
+import { mockSockets, workspaceSockets } from "./socket-mock";
 
 /** The app opened in a workspace, against a server the test plays. For every screen below `/w/$slug`. */
 
@@ -67,7 +67,7 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
   const app = renderApp(at ?? "/w/family");
   // Not that of a page, which has one of its own for its text.
   const socket = await waitFor(() => {
-    const found = sockets.find(({ url }) => url.endsWith("/events"));
+    const [found] = workspaceSockets(sockets);
     if (found === undefined) throw new Error("no socket yet");
     return found;
   });

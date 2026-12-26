@@ -7,7 +7,7 @@ import { testId } from "@/test/ids";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
 import { aPage, aSpace, positions } from "@/test/sharing";
-import { mockSockets } from "@/test/socket-mock";
+import { mockSockets, workspaceSockets } from "@/test/socket-mock";
 
 import { INTENT_AFTER_MS } from "./page-intent";
 
@@ -41,9 +41,10 @@ async function openHome() {
     [`PUT ${W}/pages/{page_id}/visit`]: () => null,
   });
   const app = renderApp("/w/family");
-  await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
-  sockets[0]?.accept();
-  sockets[0]?.deliver({ type: "ready" });
+  await waitFor(() => expect(workspaceSockets(sockets)).not.toHaveLength(0));
+  const [socket] = workspaceSockets(sockets);
+  socket?.accept();
+  socket?.deliver({ type: "ready" });
   const row = (name: string) => screen.findByRole("treeitem", { name });
   await row("Plan");
   return { ...app, asked, row };
