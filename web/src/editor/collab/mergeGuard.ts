@@ -89,7 +89,7 @@ export class MergeGuard {
       }
       if (this.edit) {
         this.copies.drop(this.edit.removed.blocks);
-        this.halves.note(this.edit.removed.text);
+        this.halves.note(transaction, this.edit.removed.text);
       }
       this.write = null;
       this.received.observe(transaction, this.named);

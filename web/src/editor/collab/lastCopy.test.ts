@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { deleteBlocks, moveBlock, moveDown, moveUp } from "../flat/moving";
 import { joinBackward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
-import { type Client, linesOf, select, stopCapturing, type } from "../fuzz/client";
+import { type Client, linesOf, onLocalUpdate, select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 
@@ -320,6 +320,22 @@ describe("two people who see a text twice each take one away at once, and one is
     undo(pair.a);
     cut(pair.b, 0, 4, 12);
     expect(meet(pair)).toBe("codeBlock:Milk | ");
+  });
+
+  it("and not two, when the text that an undo had to leave arrives before its deletion", () => {
+    const pair = new Pair([block("x", "one"), block("y", "two three")]);
+    runAt(pair.a, 1, 4, splitBlock);
+    stopCapturing(pair.a);
+    stored(pair);
+    runAt(pair.b, 1, 0, deleteBlocks);
+    stored(pair);
+    const updates: Uint8Array[] = [];
+    onLocalUpdate(pair.a, (update) => updates.push(update));
+    undo(pair.a);
+    expect(updates).toHaveLength(2);
+    pair.b.receive(updates.slice(1));
+    pair.b.receive(updates.slice(0, 1));
+    expect(pair.merged()).toBe("one | three");
   });
 
   it("but not for ever, when somebody deletes that too before all is stored", () => {

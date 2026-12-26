@@ -1,6 +1,13 @@
 import type * as Y from "yjs";
 
-import { contentOf, deletedItems, wasThereBefore } from "./changes";
+import {
+  contentOf,
+  deletedItems,
+  isAddedBy,
+  isAlive,
+  type Struct,
+  wasThereBefore,
+} from "./changes";
 import type { Lineage } from "./lineage";
 import type { DeleteSet, LostRun } from "./lostContent";
 import { type Span, SpanSet, spansOf } from "./spans";
@@ -39,12 +46,14 @@ export class Halves {
   noteUndo(transaction: Y.Transaction, meant: readonly Span[]): void {
     const roots = new SpanSet(rootsOf(this.lineage, meant));
     const parts = takenBy(transaction).flatMap((span) => [...this.lineage.rootsOf(span)]);
-    this.note(notAmong(parts, roots));
+    this.note(transaction, notAmong(parts, roots));
   }
 
   /** This client has taken text away in an edit. */
-  note(spans: readonly Span[]): void {
-    const gone = new SpanSet(this.lineage.missingOf(spans).map(({ root }) => root));
+  note(transaction: Y.Transaction, spans: readonly Span[]): void {
+    // Nobody else knows of one that the same change has written, or the repair of it.
+    const isOther = (item: Struct) => isAlive(item) && !isAddedBy(transaction, item.id);
+    const gone = new SpanSet(this.lineage.missingOf(spans, isOther).map(({ root }) => root));
     for (const root of rootsOf(this.lineage, spans)) {
       for (const part of gone.without(root)) this.taken.add(part);
     }
