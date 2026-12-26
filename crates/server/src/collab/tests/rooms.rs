@@ -120,7 +120,7 @@ async fn a_fault_in_a_room_ends_this_room_and_no_other() -> Result<()> {
     let mut ben = rig.open(1, 2).await?;
     ana.write("saved").await?;
     ana.saved().await?;
-    let plan = Plan::new(|_, _| panic!("a bug in a plan"));
+    let plan = Plan::new(0, |_, _| panic!("a bug in a plan"));
     let answer = rig
         .collab
         .edit(rig.bodies[0], UserId::generate(), plan)
@@ -182,7 +182,7 @@ fn line(text: &str) -> Edit {
 }
 
 fn insert(text: &'static str) -> Plan {
-    Plan::new(move |_, _| Ok(vec![line(text)]))
+    Plan::new(text.len(), move |_, _| Ok(vec![line(text)]))
 }
 
 /// The first of its edits can be made, and the second cannot. So the document is read again.
@@ -192,7 +192,7 @@ fn half_a_change() -> Plan {
         range: 0..0,
         runs: vec![TextRun::new("lost")],
     };
-    Plan::new(move |_, _| Ok(vec![line("half"), nowhere]))
+    Plan::new(0, move |_, _| Ok(vec![line("half"), nowhere]))
 }
 
 #[tokio::test]

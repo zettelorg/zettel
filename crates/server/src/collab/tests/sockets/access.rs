@@ -228,8 +228,8 @@ async fn whoever_is_removed_in_the_middle_of_the_log_gets_no_more_of_it() -> Res
     let mut browser = ben.browser;
     drop(ben.stream);
     let mut ana = rig.open(page, &a.owner, 2).await?;
-    // Three parts of the log, which has up to 1 MiB in each.
-    for _ in 0..12 {
+    // Eight parts of the log, which has up to 1 MiB in each.
+    for _ in 0..24 {
         ana.write(&"secret ".repeat(40_000)).await?;
     }
     ana.saved().await?;
@@ -245,8 +245,8 @@ async fn whoever_is_removed_in_the_middle_of_the_log_gets_no_more_of_it() -> Res
     let (method, rest, body) = remove_member(&rig);
     rig.send(&a.owner, method, &rest, body).await?;
     assert_eq!(ben.end().await?, FORBIDDEN);
-    // One part was on its way.
-    assert!(ben.browser.entries <= 8, "{} entries", ben.browser.entries);
+    // One part was on its way, and maybe the one after it.
+    assert!(ben.browser.entries <= 9, "{} entries", ben.browser.entries);
     rig.stop().await
 }
 

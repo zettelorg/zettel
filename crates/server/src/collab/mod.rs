@@ -166,11 +166,13 @@ impl Collab {
     }
 
     /// Changes a page as the server, for a request of `author`, who was allowed to. The answer is the version
-    /// with that change, once it is stored.
+    /// with that change, once it is stored. The plan says how large it is: while the page is read again, it
+    /// waits, and counts against what the author may have waiting.
     ///
     /// # Errors
     ///
-    /// See [`EditRefused`]. The page is then as if nobody had asked.
+    /// See [`EditRefused`]. The page is then as if nobody had asked. After
+    /// [`Busy`](EditRefused::Busy), asking again in a moment helps.
     pub async fn edit(
         &self,
         body: BodyRef,

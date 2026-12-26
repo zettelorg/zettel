@@ -21,6 +21,7 @@ use super::upgrade::PageSocket;
 use super::{End, Table};
 use crate::collab::outbox::{Mail, Outgoing, Signs};
 use crate::collab::room::ToRoom;
+use crate::http::last_word;
 
 /// How long a browser has for its first frame.
 const FIRST_FRAME: Duration = Duration::from_secs(10);
@@ -33,10 +34,8 @@ const PART: usize = 64 << 10;
 /// How long a message may take to go out, and the bytes per second that a client has to read of a large one.
 const STALLED: Duration = Duration::from_secs(30);
 const SLOWEST: usize = 16 << 10;
-/// How long a client has to read what was sent before, and to answer the last word. A server that stops has
-/// less time.
+/// How long a client has to read what was sent before, and to answer the last word.
 const GOODBYE: Duration = Duration::from_secs(5);
-const SHORT_GOODBYE: Duration = Duration::from_secs(1);
 
 type Sink<'a> = SplitSink<&'a mut PageSocket, Message>;
 type Stream<'a> = SplitStream<&'a mut PageSocket>;
@@ -261,13 +260,12 @@ impl<'t, 's> Writer<'t, 's> {
 }
 
 /// Says why, and waits for the answer: closing the connection while something from the client is unread
-/// would take the reason away before the client has read it.
-pub(super) async fn close(mut socket: PageSocket, why: CloseReason) {
-    let patience = if why == CloseReason::Stopping {
-        SHORT_GOODBYE
-    } else {
-        GOODBYE
-    };
+/// would take the reason away before the client has read it. `stopping` is ready when the server stops.
+pub(super) async fn close(
+    mut socket: PageSocket,
+    why: CloseReason,
+    stopping: impl Future<Output = ()>,
+) {
     let goodbye = async {
         let frame = CloseFrame {
             code: why.code().into(),
@@ -277,8 +275,7 @@ pub(super) async fn close(mut socket: PageSocket, why: CloseReason) {
             while let Some(Ok(_)) = socket.next().await {}
         }
     };
-    // It ends either way.
-    let _ = timeout(patience, goodbye).await;
+    last_word(goodbye, GOODBYE, stopping).await;
 }
 
 /// For whoever reads it in the tools of a browser. The code is what counts.

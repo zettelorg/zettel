@@ -16,6 +16,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use futures_util::StreamExt as _;
 use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
 use zettel_api::{AccessLevel, PageId, PresentPerson, WorkspaceId};
 use zettel_collab::{CloseReason, PeerId};
 use zettel_db::Db;
@@ -94,9 +95,10 @@ pub(crate) async fn open_page_socket(
     if upgrade.is_err() {
         return Ok(upgrade_required());
     }
+    let stopping = state.shutdown().clone();
     let Some(rooms) = state.collab().rooms.clone() else {
         return Ok(handshake.answer(state.sockets(), |socket| {
-            wire::close(socket, CloseReason::Restarting)
+            wire::close(socket, CloseReason::Restarting, stopping.cancelled_owned())
         }));
     };
     let user = scope.user_id();
@@ -112,7 +114,7 @@ pub(crate) async fn open_page_socket(
     };
     if is_full {
         return Ok(handshake.answer(state.sockets(), async move |socket| {
-            wire::close(socket, CloseReason::Busy).await;
+            wire::close(socket, CloseReason::Busy, stopping.cancelled_owned()).await;
             drop(place);
         }));
     }
@@ -137,7 +139,7 @@ pub(crate) async fn open_page_socket(
             body: access.body(),
             watch,
         };
-        visit.serve(socket, seat).await;
+        visit.serve(socket, seat, stopping).await;
         drop(place);
     }))
 }
@@ -181,7 +183,12 @@ struct Table<'a> {
 }
 
 impl Visit {
-    async fn serve(self, mut socket: PageSocket, seat: Result<Seat, CloseReason>) {
+    async fn serve(
+        self,
+        mut socket: PageSocket,
+        seat: Result<Seat, CloseReason>,
+        stopping: CancellationToken,
+    ) {
         let end = match seat {
             Ok(seat) => self.talk(&mut socket, seat).await,
             Err(why) => End::Closed(why),
@@ -190,7 +197,7 @@ impl Visit {
         // It is on no list any more while it says goodbye.
         drop(self);
         match end {
-            End::Closed(why) => wire::close(socket, why).await,
+            End::Closed(why) => wire::close(socket, why, stopping.cancelled_owned()).await,
             End::Left => {}
         }
     }
