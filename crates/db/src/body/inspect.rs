@@ -105,17 +105,20 @@ impl Db {
     }
 
     /// Whether a page is there to stay. What was deleted and has very many rows is only marked at first, and then
-    /// goes in parts: half of such a page is no damage.
+    /// goes in parts: half of such a page is no damage. [`Db::inspect_body`] has asked this already. Whoever finds
+    /// damage later asks again.
     ///
-    /// The mark is read by way of JSON, so that a database without that column does as well.
-    async fn is_kept(&self, body: &BodyRef) -> Result<bool, DbError> {
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn is_kept(&self, body: &BodyRef) -> Result<bool, DbError> {
         let kept = sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM pages p
                  JOIN workspaces w ON w.id = p.workspace_id
                  JOIN access_lists l ON l.workspace_id = p.workspace_id AND l.id = p.access_list_id
                 WHERE p.workspace_id = $1 AND p.id = $2
-                  AND to_jsonb(w) ->> 'deleted_at' IS NULL AND to_jsonb(l) ->> 'deleted_at' IS NULL)",
+                  AND w.deleted_at IS NULL AND l.deleted_at IS NULL)",
         );
         let kept = kept.bind(body.workspace.0).bind(body.page.0);
         Ok(kept.fetch_one(&self.pool).await?)

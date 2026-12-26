@@ -77,17 +77,14 @@ impl Db {
         })
     }
 
-    /// The workspace with this address, whoever asks. One that is being removed may still have the address that
-    /// another one has now.
+    /// The workspace with this address, whoever asks. Not one that is being removed.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
     pub async fn workspace_at(&self, slug: &WorkspaceSlug) -> Result<Option<WorkspaceId>, DbError> {
-        let found = sqlx::query_scalar(
-            "SELECT id FROM workspaces w WHERE slug = $1
-              ORDER BY to_jsonb(w) ->> 'deleted_at' NULLS FIRST LIMIT 1",
-        );
+        let found =
+            sqlx::query_scalar("SELECT id FROM workspaces WHERE slug = $1 AND deleted_at IS NULL");
         let found: Option<Uuid> = found.bind(slug.as_str()).fetch_optional(&self.pool).await?;
         Ok(found.map(WorkspaceId))
     }

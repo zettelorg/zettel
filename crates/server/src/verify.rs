@@ -128,20 +128,23 @@ enum Opened {
 
 /// As a server opens it, up to the blocks that people see.
 async fn open(db: Db, cpu: Cpu, body: BodyRef) -> Result<Opened, DbError> {
-    let content = match db.inspect_body(&body).await? {
+    let (content, follow_up) = match db.inspect_body(&body).await? {
         Inspected::Whole { content, follow_up } => (content, follow_up),
         Inspected::Empty => return Ok(Opened::Whole(FollowUp::Done)),
         Inspected::Damaged(damage) => return Ok(Opened::Damaged(body.page_id(), damage)),
         Inspected::Gone => return Ok(Opened::Gone),
     };
-    let (content, follow_up) = content;
     let damage = match cpu.run(Lane::Bulk, move || opens(&content)).await {
         Ok(Ok(())) => return Ok(Opened::Whole(follow_up)),
         Ok(Err(error)) => damage_of(&error),
         // The engine has gone wrong in a way that it does not catch itself, as it would in a server.
         Err(_panic) => Damage::Log,
     };
-    Ok(Opened::Damaged(body.page_id(), damage))
+    Ok(if db.is_kept(&body).await? {
+        Opened::Damaged(body.page_id(), damage)
+    } else {
+        Opened::Gone
+    })
 }
 
 fn opens(content: &StoredBody) -> Result<(), LoadError> {

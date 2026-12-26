@@ -100,28 +100,24 @@ async fn a_page_whose_document_is_missing_is_not_an_empty_one() -> Result<()> {
 #[tokio::test]
 async fn what_is_being_removed_is_not_damaged() -> Result<()> {
     let server = Server::start().await?;
-    let page = server.pages.child;
+    // It has a list of its own.
+    let page = server.pages.restricted;
     let body = server.body(page).await?;
-    sqlx::raw_sql(
-        "ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
-         ALTER TABLE access_lists ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ",
-    )
-    .execute(server.test_db.pool())
-    .await?;
+    server.write(page, &["one", "two"]).await?;
     let db = server.db();
     let first = "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 1";
     server.run(first, page).await?;
     assert_eq!(state(&db.inspect_body(&body).await?), "gap");
     for (mark, unmark) in [
         (
-            "UPDATE access_lists SET deleted_at = now() WHERE id =
-               (SELECT access_list_id FROM pages WHERE id = $1)",
-            "UPDATE access_lists SET deleted_at = NULL WHERE $1::uuid IS NOT NULL",
+            "UPDATE access_lists SET deleted_at = now(), inherits_from = NULL WHERE page_id = $1",
+            "UPDATE access_lists SET deleted_at = NULL WHERE page_id = $1",
         ),
         (
             "UPDATE workspaces SET deleted_at = now() WHERE id =
                (SELECT workspace_id FROM pages WHERE id = $1)",
-            "UPDATE workspaces SET deleted_at = NULL WHERE $1::uuid IS NOT NULL",
+            "UPDATE workspaces SET deleted_at = NULL WHERE id =
+               (SELECT workspace_id FROM pages WHERE id = $1)",
         ),
     ] {
         server.run(mark, page).await?;
@@ -129,8 +125,6 @@ async fn what_is_being_removed_is_not_damaged() -> Result<()> {
         server.run(unmark, page).await?;
         assert_eq!(state(&db.inspect_body(&body).await?), "gap");
     }
-    let page = server.pages.restricted;
-    let body = server.body(page).await?;
     server.run("DELETE FROM pages WHERE id = $1", page).await?;
     assert_eq!(state(&db.inspect_body(&body).await?), "gone");
     server.close().await
