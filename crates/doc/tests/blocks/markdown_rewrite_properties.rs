@@ -1,10 +1,10 @@
 //! What must hold for any page that is changed through its Markdown.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use zettel_api::{Block, BlockContent, Inline, Mark, MarkdownLoss};
+use zettel_api::{Block, BlockContent, BlockId, CellSpan, Indent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{read, replace, write};
 use zettel_doc::engine::{DocEngine, Edit, NodePath};
 use zettel_doc::markdown::{Losses, render};
@@ -14,37 +14,71 @@ use crate::markdown_rewrite::{colored, exchange, sentence, whole};
 use crate::markdown_support::{names, parse};
 use crate::support::{self, make, marked, text, without_ids};
 
-/// How much of each thing that Markdown cannot say there is.
-fn extras(blocks: &[Block]) -> BTreeMap<MarkdownLoss, usize> {
+/// Everything that Markdown cannot say about each block that has an id of its own: which colours and
+/// comments are on its text, and how often it has each other thing.
+fn extras(blocks: &[Block]) -> BTreeMap<(BlockId, MarkdownLoss, String), usize> {
     let mut extras = BTreeMap::new();
-    let mut add = |loss, amount| *extras.entry(loss).or_default() += amount;
+    let mut ids = BTreeSet::new();
     for block in blocks {
-        let mut lines: Vec<&[Inline]> = Vec::new();
-        lines.extend(block.content.as_line().map(|(_, line)| line));
-        if let BlockContent::Table { rows } = &block.content {
-            let cells = rows.iter().flat_map(|row| &row.cells);
-            lines.extend(cells.map(|cell| cell.text.as_slice()));
-        }
-        if matches!(block.content, BlockContent::Unsupported { .. }) {
-            add(MarkdownLoss::UnknownBlock, 1);
-        }
-        if matches!(block.content, BlockContent::Image { width: Some(_), .. }) {
-            add(MarkdownLoss::ImageWidth, 1);
-        }
-        for inline in lines.into_iter().flatten() {
-            let Inline::Text { text, marks } = inline else {
-                continue;
-            };
-            for mark in marks {
-                if matches!(mark, Mark::Color { .. }) {
-                    add(MarkdownLoss::Color, text.chars().count());
-                } else if matches!(mark, Mark::Comment { .. }) {
-                    add(MarkdownLoss::Comment, text.chars().count());
+        let Some(id) = block.id.clone().filter(|id| ids.insert(id.clone())) else {
+            continue;
+        };
+        let mut add = |loss, what: String| {
+            *extras.entry((id.clone(), loss, what)).or_default() += 1;
+        };
+        let mut marks = BTreeSet::new();
+        let mut line = |line: &[Inline]| {
+            for inline in line {
+                if let Inline::Text { marks: of_text, .. } = inline {
+                    marks.extend(of_text.iter().cloned());
                 }
+            }
+        };
+        if let Some((_, text)) = block.content.as_line() {
+            line(text);
+        }
+        if let BlockContent::Table { rows } = &block.content {
+            for cell in rows.iter().flat_map(|row| &row.cells) {
+                line(&cell.text);
+                if (cell.columns, cell.rows) != (CellSpan::MIN, CellSpan::MIN) {
+                    let span = format!("{:?} {:?}", cell.columns, cell.rows);
+                    add(MarkdownLoss::TableLayout, span);
+                }
+            }
+        }
+        if let BlockContent::Unsupported { name, text } = &block.content {
+            add(MarkdownLoss::UnknownBlock, format!("{name} {text}"));
+        }
+        if let BlockContent::Image {
+            width: Some(width), ..
+        } = &block.content
+        {
+            add(MarkdownLoss::ImageWidth, format!("{width:?}"));
+        }
+        for mark in marks {
+            if matches!(mark, Mark::Color { .. }) {
+                add(MarkdownLoss::Color, format!("{mark:?}"));
+            } else if matches!(mark, Mark::Comment { .. }) {
+                add(MarkdownLoss::Comment, format!("{mark:?}"));
             }
         }
     }
     extras
+}
+
+/// The indent of each block with an id of its own, and its level in Markdown.
+fn levels(blocks: &[Block]) -> BTreeMap<BlockId, (Indent, Indent)> {
+    let markdown = render(blocks, &names()).unwrap().markdown;
+    let plain = parse(&markdown).unwrap().blocks;
+    let mut levels = BTreeMap::new();
+    for (block, plain) in blocks.iter().zip(plain) {
+        if let Some(id) = &block.id {
+            levels
+                .entry(id.clone())
+                .or_insert((block.indent, plain.indent));
+        }
+    }
+    levels
 }
 
 /// Lines of Markdown changed at random, as a careless program might.
@@ -131,15 +165,33 @@ proptest! {
             parse(&markdown).unwrap().blocks
         };
         let sent = parse(&markdown).unwrap().blocks;
-        // A fence around everything is taken off.
-        let is_code = |block: &Block| matches!(block.content, BlockContent::Code { .. });
-        prop_assume!(sent.len() != 1 || !sent.iter().all(is_code));
         prop_assert_eq!(normal(&rewritten.blocks), normal(&sent), "\n{}", markdown);
 
         // Whatever is gone is told.
-        for (loss, before) in extras(&blocks) {
-            let after = extras(&rewritten.blocks).get(&loss).copied().unwrap_or(0);
-            prop_assert!(after >= before || rewritten.lost.contains(&loss), "{:?}", loss);
+        let still_there = render(&rewritten.blocks, &names()).unwrap().lost;
+        for loss in render(&blocks, &names()).unwrap().lost {
+            // A level that a block had goes with the block. Those that are still there are below.
+            if loss == MarkdownLoss::Nesting {
+                continue;
+            }
+            let is_told = still_there.contains(&loss) || rewritten.lost.contains(&loss);
+            prop_assert!(is_told, "{:?}\n{}", loss, markdown);
+        }
+        let before = levels(&blocks);
+        for (id, (indent, level)) in levels(&rewritten.blocks) {
+            if let Some((old_indent, old_level)) = before.get(&id)
+                && level == *old_level
+                && indent < *old_indent
+            {
+                prop_assert!(rewritten.lost.contains(&MarkdownLoss::Nesting), "{:?}\n{}", id, markdown);
+            }
+        }
+        let after = extras(&rewritten.blocks);
+        for (extra, before) in extras(&blocks) {
+            let is_there = after.get(&extra).is_some_and(|after| *after >= before);
+            let is_told = is_there || rewritten.lost.contains(&extra.1);
+            prop_assert!(is_told, "{:?}
+{}", extra, markdown);
         }
 
         let edits = replace(&tree, &rewritten.blocks).unwrap();

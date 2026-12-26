@@ -9,7 +9,7 @@ use zettel_api::{
 use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
 
 use crate::markdown_support::{
-    bulleted, callout, cell, heading, line, names, numbered, one, page, todo,
+    bulleted, callout, cell, heading, line, names, numbered, one, page, quote, todo,
 };
 use crate::support::{PAGE, block, file_id, link, marked, page_id, paragraph, text};
 
@@ -258,7 +258,11 @@ fn what_a_block_is_changes_in_place() {
 
     wanted[2].content = callout(BlockColor::Green, None, "c");
     let markdown = markdown.replace("[!NOTE]\n> cc", "[!TIP]\n> c");
-    assert_rewritten(whole(&current, &markdown), &wanted, &[]);
+    assert_rewritten(whole(&current, &markdown), &wanted, &[MarkdownLoss::Color]);
+    // One that is no callout any more has no color either.
+    wanted[2].content = quote("c");
+    let markdown = markdown.replace("> [!TIP]\n", "");
+    assert_rewritten(whole(&current, &markdown), &wanted, &[MarkdownLoss::Color]);
 }
 
 /// What Markdown cannot show is still where it was.
@@ -298,6 +302,22 @@ fn a_page_with_content_that_markdown_cannot_express() {
     let own = format!("zettel:file/{}", file_id().0);
     let rewritten = exchange(&current, &[(&own, other)]).unwrap();
     assert_eq!(rewritten.lost, [MarkdownLoss::ImageWidth].into());
+}
+
+/// `c` was a child of `b`, which Markdown does not show. A paragraph that comes between is on a level
+/// above, and so `c` has nothing to be a child of on its level.
+#[test]
+fn a_level_that_markdown_does_not_show_is_told_when_it_goes() {
+    let line = |line: &str| paragraph(line);
+    let current = page(vec![(0, line("a")), (1, line("b")), (2, line("c"))]);
+    let rewritten = whole(&current, "a\n\nb\n\nnew\n\nc\n");
+    let indents: Vec<_> = rewritten
+        .blocks
+        .iter()
+        .map(|block| block.indent.get())
+        .collect();
+    assert_eq!(indents, [0, 1, 0, 1]);
+    assert_eq!(rewritten.lost, [MarkdownLoss::Nesting].into());
 }
 
 /// A block that is not under the same parent any more gets another indent, and no other does.

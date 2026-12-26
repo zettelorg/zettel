@@ -126,20 +126,35 @@ pub fn rewrite(
                 Origin::Same(_) => old[index].content.clone(),
                 Origin::Changed(_) | Origin::None => {
                     let (old, plain) = (&old[index].content, &plain[index].content);
-                    merge(old, plain, &new.content, &mut kept)
+                    let merged = merge(old, plain, &new.content, &mut kept);
+                    let (had, has) = (losses(old, names)?, losses(&merged, names)?);
+                    kept.lost.extend(had.difference(&has));
+                    merged
                 }
             };
         }
         placer.place(&mut block, new, before);
+        // A level that Markdown does not show can depend on a block that is not above it any more.
+        if let Some(index) = before
+            && plain[index].indent == new.indent
+            && block.indent < old[index].indent
+        {
+            kept.lost.insert(MarkdownLoss::Nesting);
+        }
         blocks.push(block);
     }
     let gone = old.iter().zip(is_gone).filter(|(_, is_gone)| *is_gone);
-    let gone: Vec<_> = gone
-        .map(|(block, _)| Block::new(block.content.clone()))
-        .collect();
     let mut lost = kept.lost;
-    lost.extend(render(&gone, names)?.lost);
+    for (block, _) in gone {
+        lost.extend(losses(&block.content, names)?);
+    }
     Ok(Rewritten { blocks, lost })
+}
+
+/// What Markdown cannot say about a block.
+fn losses(content: &BlockContent, names: &Names) -> Result<Losses, RenderError> {
+    let block = Block::new(content.clone());
+    Ok(render(&[block], names)?.lost)
 }
 
 /// The new Markdown as blocks. `plain` are those of the page.

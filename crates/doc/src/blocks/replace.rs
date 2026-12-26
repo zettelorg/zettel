@@ -153,12 +153,7 @@ struct Page<'a> {
 impl Page<'_> {
     /// From the bottom to the top, so that no change moves what the next ones are about.
     fn changes(&self) -> Result<Changes<'_>, WriteError> {
-        let mut changes = Changes {
-            edits: Vec::new(),
-            threads: &self.threads,
-            steps: 0,
-            around: self.nodes.len(),
-        };
+        let mut changes = Changes::new(&self.threads, self.nodes.len());
         let mut below = Pair {
             have: self.have.len(),
             want: self.want.len(),

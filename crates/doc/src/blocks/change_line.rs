@@ -24,6 +24,11 @@ const CHARS_PER_STEP: usize = 8;
 /// its text.
 const STEPS_PER_MARK: usize = 64;
 
+/// How many marks the changes of a page may switch on and off within texts. In a place that has marks,
+/// each new piece switches off those that it does not have, and on again behind it. A few kilobytes of
+/// Markdown inside of thousands of comments would fill the document.
+const MAX_SWITCHES: usize = 100_000;
+
 /// The changes for one page, the last ones in it first, so that none moves what the next is about.
 pub(super) struct Changes<'a> {
     pub(super) edits: Vec<Edit>,
@@ -32,9 +37,21 @@ pub(super) struct Changes<'a> {
     pub(super) steps: usize,
     /// How much there is beside the next change, which the engine has to go past.
     pub(super) around: usize,
+    /// How many marks they can still switch.
+    switches: usize,
 }
 
-impl Changes<'_> {
+impl<'a> Changes<'a> {
+    pub(super) fn new(threads: &'a Threads<'a>, around: usize) -> Self {
+        Self {
+            edits: Vec::new(),
+            threads,
+            steps: 0,
+            around,
+            switches: MAX_SWITCHES,
+        }
+    }
+
     pub(super) fn push(&mut self, edit: Edit) {
         self.steps = self.steps.saturating_add(self.around);
         self.edits.push(edit);
@@ -280,34 +297,25 @@ impl Changes<'_> {
     }
 
     /// Makes one text read as `want`, which is nothing but text.
-    fn text(&mut self, path: &NodePath, slot: &Slot<'_>, want: &[Inline]) -> Result<(), ReadOnly> {
+    fn text(
+        &mut self,
+        path: &NodePath,
+        slot: &Slot<'_>,
+        wanted: &[Inline],
+    ) -> Result<(), ReadOnly> {
         let Some(runs) = slot.runs else {
-            return self.nodes(path, slot.at..slot.at, want);
+            return self.nodes(path, slot.at..slot.at, wanted);
         };
         let have = slot.units();
         let text = Text::new(child(path, slot.at), runs, &have);
-        let want = WantedText::of(want);
-        let mut parts = parts(&text, &have, &want);
-        let length = have.len().max(want.units.len()) / CHARS_PER_STEP;
-        let marks = text
-            .marks()
-            .max(want.marks())
-            .saturating_mul(STEPS_PER_MARK);
-        let each = self.around.saturating_add(length).saturating_add(marks);
-        let steps = parts.len().saturating_mul(each);
-        if steps > MAX_STEPS.saturating_sub(self.steps)
-            && let (Some(first), Some(last)) = (parts.first(), parts.last())
-        {
-            // One change from the first to the last of them takes as long as each.
-            parts = vec![TextPart {
-                have: first.have.start..last.have.end,
-                want: first.want.start..last.want.end,
-                is_text_same: false,
-            }];
-        }
-        self.steps = self
-            .steps
-            .saturating_add(parts.len().saturating_mul(length));
+        let want = WantedText::of(wanted);
+        let parts = self.affordable(&text, &want, parts(&text, &have, &want));
+        let switches = parts.iter().map(|part| text.switches(part, &want));
+        let Some(left) = self.switches.checked_sub(switches.sum()) else {
+            // A new text has nothing to switch off.
+            return self.nodes(path, slot.at..slot.end(), wanted);
+        };
+        self.switches = left;
         for part in parts.into_iter().rev() {
             let range = text.offsets(&part.have);
             let path = text.path.clone();
@@ -328,6 +336,32 @@ impl Changes<'_> {
             });
         }
         Ok(())
+    }
+
+    /// The parts, or one that covers them all if they would take too long one by one. Counts the steps.
+    fn affordable(
+        &mut self,
+        text: &Text<'_>,
+        want: &WantedText<'_>,
+        mut parts: Vec<TextPart>,
+    ) -> Vec<TextPart> {
+        let length = text.utf16.len().max(want.units.len()) / CHARS_PER_STEP;
+        let marks = text.marks().max(want.marks());
+        let marks = marks.saturating_mul(STEPS_PER_MARK);
+        let each = self.around.saturating_add(length).saturating_add(marks);
+        let steps = parts.len().saturating_mul(each);
+        if steps > MAX_STEPS.saturating_sub(self.steps)
+            && let (Some(first), Some(last)) = (parts.first(), parts.last())
+        {
+            parts = vec![TextPart {
+                have: first.have.start..last.have.end,
+                want: first.want.start..last.want.end,
+                is_text_same: false,
+            }];
+        }
+        let steps = parts.len().saturating_mul(length);
+        self.steps = self.steps.saturating_add(steps);
+        parts
     }
 
     /// What to do so that a run reads as if it had these marks. One this version does not know stays.
@@ -489,6 +523,23 @@ impl<'a> Text<'a> {
     /// On all runs together.
     fn marks(&self) -> usize {
         self.runs.iter().map(|(_, marks, _)| marks.len()).sum()
+    }
+
+    /// How many marks a change switches on or off, at most.
+    fn switches(&self, part: &TextPart, want: &WantedText<'_>) -> usize {
+        let end = self.runs.last().map_or(0, |(end, _, _)| *end);
+        let around = [part.have.start.saturating_sub(1), part.have.start];
+        let around = around.into_iter().filter(|place| *place < end);
+        let there = around.map(|place| self.run(place).1.len()).max();
+        let there = there.unwrap_or(0);
+        let mut switches = 0;
+        let mut start = part.want.start;
+        while start < part.want.end {
+            let (piece_end, marks) = want.piece(start);
+            switches += there + marks.len();
+            start = piece_end;
+        }
+        switches
     }
 
     fn offsets(&self, part: &Range<usize>) -> Range<usize> {

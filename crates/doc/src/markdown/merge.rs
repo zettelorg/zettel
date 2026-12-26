@@ -57,8 +57,6 @@ pub(super) fn merge(
         ) => {
             if old == new {
                 *width = *old_width;
-            } else if old_width.is_some() {
-                kept.lost.insert(MarkdownLoss::ImageWidth);
             }
         }
         (BlockContent::Table { rows: old }, _, BlockContent::Table { rows: new }) => {

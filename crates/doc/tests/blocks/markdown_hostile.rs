@@ -8,10 +8,12 @@ use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
     ThreadId,
 };
+use zettel_doc::blocks::{read, replace};
+use zettel_doc::engine::{DocEngine, Element};
 use zettel_doc::markdown::{Names, ParseError, RenderError, Rewrite, render, rewrite};
 
 use crate::markdown_support::parse;
-use crate::support::{block, marked, text};
+use crate::support::{block, commented, make, marked, page, text};
 
 const MIB: usize = 1 << 20;
 
@@ -131,6 +133,14 @@ fn comments_are_repeated_only_so_often() {
         text: vec![marked("one two", &marks)],
     };
     let current = [block("a", 0, content)];
+    let run = commented("one two", "t0000");
+    let run = (1..2_000).fold(run, |mut run, n| {
+        run.marks.extend(commented("", &format!("t{n:04}")).marks);
+        run
+    });
+    let element = Element::new("textBlock").with_attribute("id", "a");
+    let mut page = page(vec![element.with_child(run).into()]);
+    assert_eq!(read(&page.tree().unwrap()), current);
     let markdown = format!("one {} two", filled("a*b*", 30_000));
     let wanted = Rewrite::Whole(&markdown);
     let rewritten = rewrite(&current, &Names::default(), wanted).unwrap();
@@ -147,6 +157,10 @@ fn comments_are_repeated_only_so_often() {
     };
     let marks: usize = rewritten.blocks.iter().map(written).sum();
     assert!((4_000..200_000).contains(&marks), "{marks}");
+
+    let edits = replace(&page.tree().unwrap(), &rewritten.blocks).unwrap();
+    make(&mut page, &edits);
+    assert_eq!(read(&page.tree().unwrap()), rewritten.blocks);
 }
 
 #[test]
