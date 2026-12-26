@@ -31,6 +31,10 @@ export interface IconButtonProps extends Omit<BaseButton.Props, "className" | "c
   className?: string | undefined;
 }
 
+/**
+ * A button that shows only an icon. A disabled one gets no hover or focus, so a `Tooltip` around
+ * it never shows; give it `focusableWhenDisabled` when the tooltip says why it is unavailable.
+ */
 export function IconButton({
   icon,
   label,

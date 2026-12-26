@@ -18,7 +18,13 @@ export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from ".
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { ContextMenu, type ContextMenuProps } from "./ContextMenu";
 export { cx, type ClassValue } from "./cx";
-export { Dialog, DialogClose, type DialogProps, type DialogSize } from "./Dialog";
+export {
+  Dialog,
+  DialogClose,
+  type DialogCloseProps,
+  type DialogProps,
+  type DialogSize,
+} from "./Dialog";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { FormError, type FormErrorProps } from "./FormError";
 export { Icon, type IconProps, type IconSize } from "./Icon";
@@ -42,7 +48,7 @@ export {
   type MenuProps,
   type MenuSubProps,
 } from "./Menu";
-export { Popover, PopoverClose, type PopoverProps } from "./Popover";
+export { Popover, PopoverClose, type PopoverCloseProps, type PopoverProps } from "./Popover";
 export type { PopupAlign, PopupSide } from "./recipes";
 export { Select, type SelectOption, type SelectProps, type SelectVariant } from "./Select";
 export { Skeleton, type SkeletonProps, type SkeletonShape } from "./Skeleton";
@@ -62,7 +68,7 @@ export {
 } from "./Tabs";
 export { Tag, tagColors, type TagColor, type TagProps } from "./Tag";
 export { TextArea, type TextAreaProps } from "./TextArea";
-export { TextField, type TextFieldProps } from "./TextField";
+export { TextField, type FieldChromeProps, type TextFieldProps } from "./TextField";
 export {
   startThemeSync,
   themePreferences,

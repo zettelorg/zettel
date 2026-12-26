@@ -4,7 +4,8 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::fold::{extends_word, fold, is_apostrophe};
+use super::fold::fold;
+use super::runs::{Class, Run, Runs};
 
 /// Longest folded word or character that is kept, in bytes. Anything longer (encoded data, a
 /// letter with hundreds of marks) is cut to this length on both the page and the query side, so
@@ -16,6 +17,8 @@ pub(super) const MAX_WORD_BYTES: usize = 255;
 pub(super) struct Token {
     /// The folded text: a word, or a pair of characters.
     pub(super) text: String,
+    /// The words inside a `camelCase` name, which are found as well.
+    pub(super) parts: Vec<String>,
     /// The bytes of the original text it came from.
     pub(super) range: Range<usize>,
     pub(super) kind: TokenKind,
@@ -25,31 +28,191 @@ pub(super) struct Token {
 pub(super) enum TokenKind {
     /// A word of a script that puts spaces between words.
     Word,
-    /// A character of a script that does not, paired with the next one. The first of the two ends
-    /// at byte `first_end` of the original text.
-    Pair { first_end: usize },
+    /// A character of a script that does not, paired with the next one.
+    Pair(FirstCharacter),
     /// The last character of a run of such characters, or the only one.
     Last,
 }
 
-/// The tokens of `text`, in order.
-pub(super) fn tokenize(text: &str) -> impl Iterator<Item = Token> {
-    Runs { text, at: 0 }.flat_map(move |run| {
-        let (word, pairs) = match run.class {
-            Class::Spaced => (word_token(text, run.range), Vec::new()),
-            Class::Unspaced => (None, pair_tokens(text, run.range)),
+/// The first character of a pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FirstCharacter {
+    /// How many bytes of the token's text it is.
+    pub(super) folded_len: usize,
+    /// Where it ends in the original text.
+    pub(super) end: usize,
+}
+
+/// Tokens that belong together: a word, a compound such as `user_name` or `192.168.1.20`, or a
+/// run of characters without spaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Group {
+    pub(super) tokens: Vec<Token>,
+    /// The spelling in one word, if the group is a compound. It is found at the first token.
+    pub(super) joined: Option<Joined>,
+}
+
+/// A compound written as one word: `username`. A dot stays where digits would run together, so
+/// different addresses, dates and versions stay different: `192.168.1.20`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Joined {
+    pub(super) text: String,
+    pub(super) range: Range<usize>,
+}
+
+impl Joined {
+    /// Whether no other sequence of words is written the same way.
+    pub(super) fn is_unambiguous(&self) -> bool {
+        self.text.contains('.')
+    }
+}
+
+/// The token groups of `text`, in order. None is empty.
+pub(super) fn groups(text: &str) -> impl Iterator<Item = Group> {
+    let mut runs = Runs::new(text).peekable();
+    std::iter::from_fn(move || {
+        let first = runs.next()?;
+        if first.class == Class::Unspaced {
+            return Some(Group {
+                tokens: pair_tokens(text, first.range),
+                joined: None,
+            });
+        }
+        let mut compound = Compound::new(text, first);
+        while let Some(next) = runs.next_if(|next| compound.accepts(next)) {
+            compound.push(next);
+        }
+        Some(compound.finish())
+    })
+    .filter(|group| !group.tokens.is_empty())
+}
+
+/// A compound being read.
+struct Compound<'a> {
+    text: &'a str,
+    words: Vec<Run>,
+    last_separator: Option<char>,
+}
+
+impl<'a> Compound<'a> {
+    fn new(text: &'a str, first: Run) -> Self {
+        Self {
+            text,
+            words: vec![first],
+            last_separator: None,
+        }
+    }
+
+    /// Whether `next` continues the compound.
+    fn accepts(&self, next: &Run) -> bool {
+        let (Some(last), Class::Spaced) = (self.words.last(), next.class) else {
+            return false;
         };
-        word.into_iter().chain(pairs)
+        let Some(separator) = only_char(&self.text[last.resume..next.range.start]) else {
+            return false;
+        };
+        let is_uniform = self.last_separator.is_none_or(|c| c == separator);
+        let around = [last, next].map(|run| &self.text[run.range.clone()]);
+        match separator {
+            // Paths and `host:port` stay apart, so that the host is found by itself.
+            '/' => is_uniform && around.iter().all(|word| is_short_number(word, 10)),
+            ':' => is_uniform && around.iter().all(|word| is_short_number(word, 16)),
+            '.' | '-' | '_' | '\u{2010}' | '\u{2011}' => {
+                !matches!(self.last_separator, Some('/' | ':'))
+            }
+            _ => false,
+        }
+    }
+
+    fn push(&mut self, next: Run) {
+        if let Some(last) = self.words.last() {
+            self.last_separator = only_char(&self.text[last.resume..next.range.start]);
+        }
+        self.words.push(next);
+    }
+
+    fn finish(self) -> Group {
+        let tokens: Vec<Token> = self
+            .words
+            .into_iter()
+            .filter_map(|run| word_token(self.text, run.range))
+            .collect();
+        Group {
+            joined: join(&tokens),
+            tokens,
+        }
+    }
+}
+
+fn join(tokens: &[Token]) -> Option<Joined> {
+    let [first, .., last] = tokens else {
+        return None;
+    };
+    let mut text = String::new();
+    for token in tokens {
+        if text.ends_with(char::is_numeric) && token.text.starts_with(char::is_numeric) {
+            text.push('.');
+        }
+        text.push_str(&token.text);
+        if text.len() > MAX_WORD_BYTES {
+            break;
+        }
+    }
+    Some(Joined {
+        text: cap(text),
+        range: first.range.start..last.range.end,
     })
 }
 
+fn only_char(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
+}
+
+/// A piece of a date, time, or hardware or IPv6 address.
+fn is_short_number(word: &str, radix: u32) -> bool {
+    word.len() <= 4 && word.chars().all(|c| c.is_digit(radix))
+}
+
 fn word_token(text: &str, range: Range<usize>) -> Option<Token> {
-    let folded = fold_capped(&text[range.clone()]);
-    (!folded.is_empty()).then_some(Token {
+    let raw = &text[range.clone()];
+    let folded = fold_capped(raw);
+    (!folded.is_empty()).then(|| Token {
         text: folded,
+        parts: name_parts(raw),
         range,
         kind: TokenKind::Word,
     })
+}
+
+/// The words of a `camelCase` name, or nothing if `name` is not one. Single letters are left out.
+fn name_parts(name: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut before = None;
+    let mut chars = name.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map(|(_, next)| *next);
+        if before.is_some_and(|before| starts_part(before, c, next)) {
+            parts.push(&name[start..at]);
+            start = at;
+        }
+        before = Some(c);
+    }
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    parts.push(&name[start..]);
+    let mut parts: Vec<String> = parts.into_iter().map(fold_capped).collect();
+    parts.retain(|part| part.chars().nth(1).is_some());
+    parts
+}
+
+/// Whether a new word begins at `c`: at the `N` of `userName`, and at the `S` of `HTTPServer`.
+fn starts_part(before: char, c: char, next: Option<char>) -> bool {
+    c.is_uppercase()
+        && (before.is_lowercase()
+            || (before.is_uppercase() && next.is_some_and(char::is_lowercase)))
 }
 
 fn pair_tokens(text: &str, range: Range<usize>) -> Vec<Token> {
@@ -68,13 +231,16 @@ fn pair_tokens(text: &str, range: Range<usize>) -> Vec<Token> {
         .map(|((first, range), next)| match next {
             Some((second, second_range)) => Token {
                 text: format!("{first}{second}"),
+                parts: Vec::new(),
                 range: range.start..second_range.end,
-                kind: TokenKind::Pair {
-                    first_end: range.end,
-                },
+                kind: TokenKind::Pair(FirstCharacter {
+                    folded_len: first.len(),
+                    end: range.end,
+                }),
             },
             None => Token {
                 text: first.clone(),
+                parts: Vec::new(),
                 range: range.clone(),
                 kind: TokenKind::Last,
             },
@@ -83,174 +249,14 @@ fn pair_tokens(text: &str, range: Range<usize>) -> Vec<Token> {
 }
 
 fn fold_capped(raw: &str) -> String {
-    let mut folded = fold(raw);
-    folded.truncate(folded.floor_char_boundary(MAX_WORD_BYTES));
-    folded
+    cap(fold(raw))
 }
 
-/// A maximal stretch of word characters of one class.
-struct Run {
-    range: Range<usize>,
-    class: Class,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Class {
-    Spaced,
-    Unspaced,
-}
-
-impl Class {
-    fn of(c: char) -> Self {
-        match c {
-            // Thai and Lao; Burmese; Hangul letters; Khmer.
-            '\u{0E00}'..='\u{0EFF}'
-            | '\u{1000}'..='\u{109F}'
-            | '\u{1100}'..='\u{11FF}'
-            | '\u{1780}'..='\u{17FF}'
-            // Radicals, kana, Bopomofo, compatibility Hangul, ideographs.
-            | '\u{2E80}'..='\u{31FF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            // Hangul extended A; Burmese extended B and A; Hangul syllables and extended B.
-            | '\u{A960}'..='\u{A97F}'
-            | '\u{A9E0}'..='\u{A9FF}'
-            | '\u{AA60}'..='\u{AA7F}'
-            | '\u{AC00}'..='\u{D7FF}'
-            // Compatibility ideographs; half-width kana and Hangul; supplementary kana and
-            // ideographs.
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FF66}'..='\u{FFDC}'
-            | '\u{1AFF0}'..='\u{1B16F}'
-            | '\u{20000}'..='\u{3FFFF}' => Self::Unspaced,
-            _ => Self::Spaced,
-        }
-    }
-}
-
-struct Runs<'a> {
-    text: &'a str,
-    at: usize,
-}
-
-impl Iterator for Runs<'_> {
-    type Item = Run;
-
-    fn next(&mut self) -> Option<Run> {
-        let start = self.at + self.text[self.at..].find(starts_word)?;
-        let class = Class::of(self.text[start..].chars().next()?);
-        let end = run_end(self.text, start, class);
-        let (end, resume) = match class {
-            Class::Spaced => split_contraction(self.text, start..end),
-            Class::Unspaced => (end, end),
-        };
-        self.at = resume;
-        Some(Run {
-            range: start..end,
-            class,
-        })
-    }
-}
-
-fn starts_word(c: char) -> bool {
-    c.is_alphanumeric() && !is_apostrophe(c)
-}
-
-fn run_end(text: &str, start: usize, class: Class) -> usize {
-    text[start..]
-        .find(|c| !(extends_word(c) || (starts_word(c) && Class::of(c) == class)))
-        .map_or(text.len(), |length| start + length)
-}
-
-/// Applies the English contraction rules to the word at `word`. Returns where the word ends and
-/// where to continue reading.
-fn split_contraction(text: &str, word: Range<usize>) -> (usize, usize) {
-    let unchanged = (word.end, word.end);
-    let Some(apostrophe) = text[word.end..]
-        .chars()
-        .next()
-        .filter(|c| is_apostrophe(*c))
-    else {
-        return unchanged;
-    };
-    let suffix_start = word.end + apostrophe.len_utf8();
-    let suffix_end = run_end(text, suffix_start, Class::Spaced);
-    let is_negated = text[word.clone()].ends_with(['n', 'N']);
-    match text[suffix_start..suffix_end].to_ascii_lowercase().as_str() {
-        "t" if is_negated => (suffix_end, suffix_end),
-        "s" | "d" | "m" | "ll" | "re" | "ve" => (word.end, suffix_end),
-        _ => unchanged,
-    }
+fn cap(mut text: String) -> String {
+    text.truncate(text.floor_char_boundary(MAX_WORD_BYTES));
+    text
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn texts(text: &str) -> Vec<String> {
-        tokenize(text).map(|token| token.text).collect()
-    }
-
-    #[test]
-    fn splits_words_and_compounds() {
-        assert_eq!(
-            texts("Read example.com/user_name, v2 (3.14)!"),
-            ["read", "example", "com", "user", "name", "v2", "3", "14"]
-        );
-        assert!(texts(" \t\n--- … 🎉 \u{301}").is_empty());
-    }
-
-    #[test]
-    fn applies_contractions() {
-        assert_eq!(
-            texts("Don’t we'll Jon's CAN'T"),
-            ["dont", "we", "jon", "cant"]
-        );
-        assert_eq!(
-            texts("l'avion O'Brien it' 'quoted'"),
-            ["l", "avion", "o", "brien", "it", "quoted"]
-        );
-        assert_eq!(texts("п'ять"), ["п", "ять"]);
-    }
-
-    #[test]
-    fn pairs_unspaced_scripts() {
-        assert_eq!(texts("東京都"), ["東京", "京都", "都"]);
-        assert_eq!(texts("東京 都"), ["東京", "京", "都"]);
-        assert_eq!(texts("学校에서"), ["学校", "校에", "에서", "서"]);
-        assert_eq!(
-            texts("ジョン・スミス"),
-            ["ジョ", "ョン", "ン", "スミ", "ミス", "ス"]
-        );
-        // The vowel sign belongs to the first character.
-        assert_eq!(texts("ที่นี่"), ["ที่นี่", "นี่"]);
-    }
-
-    #[test]
-    fn separates_scripts_within_a_run() {
-        assert_eq!(texts("iPhone15を3月"), ["iphone15", "を", "3", "月"]);
-    }
-
-    #[test]
-    fn ranges_point_into_the_original() {
-        let text = "¡Ça, Ｔｏｋｙｏ ｶﾞｷ!";
-        let found: Vec<_> = tokenize(text)
-            .map(|token| (token.text, &text[token.range]))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                ("ca".to_owned(), "Ça"),
-                ("tokyo".to_owned(), "Ｔｏｋｙｏ"),
-                ("ガキ".to_owned(), "ｶﾞｷ"),
-                ("キ".to_owned(), "ｷ"),
-            ]
-        );
-    }
-
-    #[test]
-    fn cuts_long_words_at_a_character() {
-        assert_eq!(texts(&"x".repeat(5000)), ["x".repeat(MAX_WORD_BYTES)]);
-        assert_eq!(texts(&"й".repeat(5000)), ["й".repeat(MAX_WORD_BYTES / 2)]);
-    }
-}
+#[path = "token_tests.rs"]
+mod tests;
