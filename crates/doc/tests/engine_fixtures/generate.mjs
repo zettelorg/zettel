@@ -255,7 +255,7 @@ for (const [seed, clients] of [1, 2, 3, 4, 5, 6].entries()) {
     for (const update of base) client.receive(update);
     return client;
   };
-  save("lost", [
+  save("unseen", [
     ...[...base, ...typed].map(update),
     ...late,
     deed("deleted", (tr) => remove(tr, 0), tab(21)),

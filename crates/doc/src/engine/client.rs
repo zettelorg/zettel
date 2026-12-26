@@ -1,6 +1,6 @@
 //! Who wrote what: the id that Yjs gives each open copy of a document.
 
-use super::wire::MAX_SAFE_INTEGER;
+use super::lib0::MAX_SAFE_INTEGER;
 
 /// The id of one open copy of a document. Two copies must never write under the same id, so take a
 /// new [`ClientId::random`] every time a document is loaded.

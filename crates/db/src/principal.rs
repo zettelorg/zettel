@@ -184,8 +184,9 @@ struct SessionRow {
 /// minute to arrive, and meanwhile their session may have ended, or somebody may have disabled them or
 /// taken the role away.
 ///
-/// Call it in the transaction of the change, right after the lock on `instance_settings`, which
-/// everybody who changes admins takes.
+/// Call it in the transaction of the change, after every lock that it takes: the one on
+/// `instance_settings`, which everybody who changes admins takes, and that on the account's row. What is
+/// asked before a lock may be over once the wait for it is. Decide only after this.
 pub(crate) async fn still_admin(
     conn: &mut PgConnection,
     admin: &InstanceAdmin,

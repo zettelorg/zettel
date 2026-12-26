@@ -5,11 +5,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, ResetToken, Timestamp, UserId};
 
-use super::resets::ResetIssuer;
+use super::ResetIssuer;
+use crate::principal::still_admin;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, SecretHash};
 
-const NO_ACCOUNT: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such account");
 const DISABLED: Refusal = Refusal::new(
     ApiErrorCode::Conflict,
     "this account is disabled: enable it first",
@@ -21,8 +21,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `not_found` for an unknown account, and `conflict` for one that is disabled. Otherwise fails
-    /// if a query fails.
+    /// `forbidden` if the admin is none any more, `not_found` for an unknown account, and `conflict`
+    /// for one that is disabled. Otherwise fails if a query fails.
     pub async fn create_reset(
         &self,
         by: ResetIssuer<'_>,
@@ -37,11 +37,7 @@ impl Db {
         token: &SecretHash<ResetToken>,
     ) -> Result<Timestamp, DbError> {
         let mut tx = self.write().await?;
-        let user = lock_account(tx.conn(), by).await?;
-        let actor = match by {
-            ResetIssuer::Admin(admin, _) => Actor::Account(admin.user_id()),
-            ResetIssuer::CommandLine(_) => Actor::CommandLine,
-        };
+        let (user, actor) = lock_account(tx.conn(), by).await?;
         let expires_at: OffsetDateTime = sqlx::query_scalar(
             "INSERT INTO password_resets (token_sha256, user_id, created_by, expires_at)
              VALUES ($1, $2, $3, now() + interval '24 hours')
@@ -83,24 +79,43 @@ impl Db {
     }
 }
 
-/// The account the link is for, with its row locked: disabling it deletes its link, and must not miss
-/// one that is just being made.
-async fn lock_account(conn: &mut PgConnection, by: ResetIssuer<'_>) -> Result<UserId, DbError> {
-    let query = match by {
-        ResetIssuer::Admin(_, user) => sqlx::query_as(
-            "SELECT id, disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE",
-        )
-        .bind(user.0),
-        ResetIssuer::CommandLine(email) => sqlx::query_as(
-            "SELECT id, disabled_at IS NULL FROM users WHERE email = $1 FOR NO KEY UPDATE",
-        )
-        .bind(email.as_str()),
+/// The account the link is for, with its row locked, and who makes the link. Disabling an account
+/// deletes its link, and must not miss one that is just being made.
+///
+/// Every lock is taken before anything is decided, and before the admin is looked at again. The
+/// account may be the admin's own: while this waits for its row, a password reset may end the very
+/// session that asks, and a link stored after that would undo the reset.
+async fn lock_account(
+    conn: &mut PgConnection,
+    by: ResetIssuer<'_>,
+) -> Result<(UserId, Actor), DbError> {
+    let (row, actor): (Option<(Uuid, bool)>, _) = match by {
+        ResetIssuer::Admin(admin, user) => {
+            // Waits for whoever changes admins, and not for others who make a link.
+            sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
+                .execute(&mut *conn)
+                .await?;
+            let row = sqlx::query_as(
+                "SELECT id, disabled_at IS NULL FROM users WHERE id = $1 FOR NO KEY UPDATE",
+            )
+            .bind(user.0)
+            .fetch_optional(&mut *conn)
+            .await?;
+            still_admin(conn, admin).await?;
+            (row, Actor::Account(admin.user_id()))
+        }
+        ResetIssuer::CommandLine(email) => {
+            let row = sqlx::query_as(
+                "SELECT id, disabled_at IS NULL FROM users WHERE email = $1 FOR NO KEY UPDATE",
+            )
+            .bind(email.as_str())
+            .fetch_optional(conn)
+            .await?;
+            (row, Actor::CommandLine)
+        }
     };
-    let row: Option<(Uuid, bool)> = query.fetch_optional(conn).await?;
-    let (id, is_enabled) = row.ok_or(NO_ACCOUNT)?;
-    if is_enabled {
-        Ok(UserId(id))
-    } else {
-        Err(DISABLED.into())
+    match row.ok_or(Refusal::NO_ACCOUNT)? {
+        (id, true) => Ok((UserId(id), actor)),
+        (_, false) => Err(DISABLED.into()),
     }
 }

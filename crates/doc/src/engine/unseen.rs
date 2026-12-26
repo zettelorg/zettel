@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::client::ClientId;
-use super::update::{Holds, Place, Section, UpdateScan};
+use super::clocks::Clocks;
+use super::update::{Holds, Id, Place, Section, UpdateScan};
 
 /// Clocks by client, sorted, in ranges that do not touch.
 pub(super) type Ranges = BTreeMap<u64, Vec<Range<u64>>>;
@@ -28,6 +29,16 @@ impl UnseenRanges {
     /// Whose they are.
     pub fn clients(&self) -> impl Iterator<Item = ClientId> {
         self.0.keys().filter_map(|client| ClientId::new(*client))
+    }
+
+    /// The parts of these clocks that are among them, in order.
+    pub(super) fn within(&self, client: u64, clocks: &Range<u64>) -> Vec<Range<u64>> {
+        let ranges = self.0.get(&client).map(Vec::as_slice).unwrap_or_default();
+        let first = ranges.partition_point(|range| range.end <= clocks.start);
+        let ranges = ranges[first..].iter();
+        let ranges = ranges.take_while(|range| range.start < clocks.end);
+        let within = |range: &Range<u64>| range.start.max(clocks.start)..range.end.min(clocks.end);
+        ranges.map(within).collect()
     }
 
     /// `deleted` is all that has gone. `sent` is the update as it came, and `applied` what the
@@ -97,6 +108,50 @@ fn without(ranges: &[Range<u64>], others: &[Range<u64>]) -> Vec<Range<u64>> {
     }
     left.retain(|range| !range.is_empty());
     left
+}
+
+/// A piece of text that nobody has decided to delete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnseenText {
+    /// Who wrote it.
+    pub client: ClientId,
+    /// The clock of its first character.
+    pub clock: u64,
+    /// Without its marks.
+    pub text: String,
+    /// The name of the element that it was directly in.
+    pub element: Option<String>,
+    /// The attribute `id` of the block that it was in, at the top of the document.
+    pub block: Option<String>,
+    /// The attribute `id` of the block before that one.
+    pub after: Option<String>,
+}
+
+/// The text that an update brings and a document does not have, as pieces with the clock that each
+/// begins at. What the update deletes again is not among it.
+pub(super) fn new_text(update: &UpdateScan<'_>, clocks: &Clocks) -> Vec<(Id, String)> {
+    let named = update.deletions();
+    let mut found = Vec::new();
+    for (id, step) in update.sections.iter().flat_map(Section::steps) {
+        let Holds::Text(text) = step.holds else {
+            continue;
+        };
+        let new = id.clock.max(clocks.of(id.client))..id.clock + step.len;
+        let named = named.get(&id.client).map(Vec::as_slice).unwrap_or_default();
+        for range in without(&[new], named) {
+            let clock = range.start;
+            found.push((Id { clock, ..id }, slice(text, id.clock, &range)));
+        }
+    }
+    found
+}
+
+/// The characters of `text`, which begins at clock `first`, that have these clocks.
+pub(super) fn slice(text: &str, first: u64, clocks: &Range<u64>) -> String {
+    let at = |clock: u64| usize::try_from(clock - first).unwrap_or(usize::MAX);
+    let units = text.encode_utf16().skip(at(clocks.start));
+    let units: Vec<u16> = units.take(at(clocks.end) - at(clocks.start)).collect();
+    String::from_utf16_lossy(&units)
 }
 
 #[cfg(test)]
