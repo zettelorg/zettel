@@ -16,6 +16,7 @@ import { createHandleState } from "./handle/held";
 import { HandleHover } from "./handle/hover";
 import { Layer, type LayerPart } from "./layer";
 import type { PageDirectory } from "./pages/directory";
+import { PasteCleaning } from "./paste/paste";
 import { pageBlockView, PageLinks } from "./pages/pageViews";
 import { addSubpage, askForPage, pageSources } from "./pages/source";
 import { BlockSelecting } from "./select/selecting";
@@ -65,6 +66,7 @@ export function assemble({ pages = null }: BlockUiOptions = {}): AnyExtension[] 
     CodeKeys,
     MarkdownShortcuts,
     BlockSelecting,
+    PasteCleaning.configure({ files: null }),
     HandleHover.configure({ state: handle }),
     Formatting.configure({ state: format }),
     Suggest.configure({ sources }),
