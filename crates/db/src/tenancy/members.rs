@@ -8,6 +8,7 @@ use zettel_api::{ApiErrorCode, Member, MemberAccount, Person, UserId, WorkspaceI
 use super::commit_people;
 use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
+use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
 use crate::write::retry;
@@ -205,10 +206,11 @@ impl Db {
         let workspace = scope.workspace_id();
         let (member, others) = target(tx.conn(), workspace, user).await?;
         removal(tx.scope().acting_role(), who, member.role, others)?;
+        end_tokens(&mut tx, TokensOf::Member(user)).await?;
         end_invites_of(tx.conn(), workspace, user).await?;
         let before = held(&mut tx).await?;
         drop_empty_private_space(&mut tx, user).await?;
-        // The foreign keys delete the tokens, the places in groups and what was shared with them.
+        // The foreign keys delete the places in groups and what was shared with them.
         sqlx::query("DELETE FROM memberships WHERE workspace_id = $1 AND user_id = $2")
             .bind(workspace.0)
             .bind(user.0)

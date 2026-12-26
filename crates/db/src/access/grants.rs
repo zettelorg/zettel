@@ -186,7 +186,7 @@ pub(crate) async fn share_at_least(
         return Ok(());
     }
     share(tx, page, who, level).await?;
-    tx.signal(WorkspaceSignal::AccessChanged);
+    tx.access_changed();
     Ok(())
 }
 
@@ -310,6 +310,6 @@ impl Db {
 pub(super) async fn commit_access(mut tx: WorkspaceTx, list: AccessListId) -> Result<(), DbError> {
     require_held(&mut tx, list).await?;
     prune_page_invites(&mut tx).await?;
-    tx.signal(WorkspaceSignal::AccessChanged);
+    tx.access_changed();
     tx.commit().await
 }

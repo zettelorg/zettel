@@ -4,14 +4,15 @@ use anyhow::anyhow;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, ApiTokenId, Grantee, Icon, NewSpace, Position,
-    SetGrant, Space, SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, Grantee, Icon, NewSpace, Position, SetGrant, Space,
+    SpaceEdit, SpaceId, SpaceKind, SpaceName, UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
 use super::space_order::{last_position, reorder};
 use super::{as_reader, readable_cte};
 use crate::codec::{decode, space_kind};
+use crate::tenancy::{TokensOf, end_tokens};
 use crate::tree::LockedSpace;
 use crate::tree::position::sequence;
 use crate::write::{WorkspaceTx, retry};
@@ -133,23 +134,13 @@ pub(super) async fn delete_space_row(
     list: AccessListId,
 ) -> Result<SpaceName, DbError> {
     let workspace = tx.scope().workspace_id();
-    // The foreign key would delete them too, and nobody would tell what was opened with them.
-    let tokens: Vec<Uuid> = sqlx::query_scalar(
-        "DELETE FROM api_tokens WHERE workspace_id = $1 AND space_id = $2 RETURNING id",
-    )
-    .bind(workspace.0)
-    .bind(space.0)
-    .fetch_all(tx.conn())
-    .await?;
+    end_tokens(tx, TokensOf::Space(space)).await?;
     let deleted = "DELETE FROM spaces WHERE workspace_id = $1 AND id = $2 RETURNING name";
     let name: String = sqlx::query_scalar(deleted)
         .bind(workspace.0)
         .bind(space.0)
         .fetch_one(tx.conn())
         .await?;
-    for token in tokens {
-        tx.signal(WorkspaceSignal::TokenEnded(ApiTokenId(token)));
-    }
     tx.signal(WorkspaceSignal::SpacesChanged(list));
     decode(name)
 }
@@ -204,7 +195,7 @@ impl Db {
             .await?;
         let made = space_of(&mut tx, space).await?;
         tx.signal(WorkspaceSignal::SpacesChanged(list));
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.access_changed();
         tx.commit().await?;
         Ok(made)
     }
@@ -274,7 +265,7 @@ impl Db {
             name: &name,
         };
         tx.audit(&entry).await?;
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.access_changed();
         tx.commit().await
     }
 

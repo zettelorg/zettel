@@ -14,7 +14,7 @@ use super::grants::grant;
 use crate::codec::decode;
 use crate::tenancy::person;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
+use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit};
 
 const LAST_FULL_ACCESS: Refusal = Refusal::new(
     ApiErrorCode::LastFullAccess,
@@ -198,7 +198,7 @@ impl Db {
         .await?;
         tx.audit(&WorkspaceAudit::AccessTakenOver { list, reason })
             .await?;
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.access_changed();
         tx.commit().await
     }
 }

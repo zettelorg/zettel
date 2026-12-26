@@ -4,12 +4,12 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken,
-    SpaceId, TokenReach, TokenScope, WorkspaceRole,
+    SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
 };
 
 use super::read_all;
 use crate::codec::decode;
-use crate::write::retry;
+use crate::write::{WorkspaceTx, retry};
 use crate::{Authority, Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
 
 const WRONG_REACH: Refusal = Refusal::new(
@@ -82,6 +82,39 @@ fn role_for(scope: TokenScope) -> WorkspaceRole {
         TokenScope::Read | TokenScope::Write | TokenScope::Full => WorkspaceRole::Member,
         TokenScope::Admin => WorkspaceRole::Admin,
     }
+}
+
+/// Whose API tokens end, when something else does that they rest on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum TokensOf {
+    /// Those of a member, who leaves.
+    Member(UserId),
+    /// Those that may only go into a space, whoever has them.
+    Space(SpaceId),
+}
+
+/// Deletes API tokens and announces it. A foreign key would delete them as well, but unseen, and what was
+/// opened with them would stay open.
+pub(crate) async fn end_tokens(tx: &mut WorkspaceTx, of: TokensOf) -> Result<(), DbError> {
+    let (delete, whose) = match of {
+        TokensOf::Member(user) => (
+            "DELETE FROM api_tokens WHERE workspace_id = $1 AND user_id = $2 RETURNING id",
+            user.0,
+        ),
+        TokensOf::Space(space) => (
+            "DELETE FROM api_tokens WHERE workspace_id = $1 AND space_id = $2 RETURNING id",
+            space.0,
+        ),
+    };
+    let ended: Vec<Uuid> = sqlx::query_scalar(delete)
+        .bind(tx.scope().workspace_id().0)
+        .bind(whose)
+        .fetch_all(tx.conn())
+        .await?;
+    for token in ended {
+        tx.signal(WorkspaceSignal::TokenEnded(ApiTokenId(token)));
+    }
+    Ok(())
 }
 
 impl Db {

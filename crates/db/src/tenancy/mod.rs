@@ -14,6 +14,8 @@ pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
 pub(crate) use members::{NO_MEMBER, person};
 
+pub(crate) use tokens::{TokensOf, end_tokens};
+
 use crate::access::prune_page_invites;
 use crate::write::WorkspaceTx;
 use crate::{DbError, WorkspaceAudit, WorkspaceSignal};
@@ -33,6 +35,6 @@ async fn commit_people(mut tx: WorkspaceTx, entry: &WorkspaceAudit<'_>) -> Resul
     prune_page_invites(&mut tx).await?;
     tx.audit(entry).await?;
     tx.signal(WorkspaceSignal::MembersChanged);
-    tx.signal(WorkspaceSignal::AccessChanged);
+    tx.access_changed();
     tx.commit().await
 }

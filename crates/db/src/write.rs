@@ -310,7 +310,7 @@ impl LockedTx {
         tx.audit(&WorkspaceAudit::MemberJoined { user, role })
             .await?;
         tx.signal(WorkspaceSignal::MembersChanged);
-        tx.signal(WorkspaceSignal::AccessChanged);
+        tx.access_changed();
         Ok(tx)
     }
 
@@ -380,6 +380,11 @@ impl WorkspaceTx {
     /// Announces `signal` if, and only if, the transaction is committed.
     pub(crate) fn signal(&mut self, signal: WorkspaceSignal) {
         self.locked.signal(signal);
+    }
+
+    /// Announces that somebody may be able to do more or less than before. The only place that does.
+    pub(crate) fn access_changed(&mut self) {
+        self.signal(WorkspaceSignal::AccessChanged);
     }
 
     pub(crate) async fn commit(self) -> Result<(), DbError> {
