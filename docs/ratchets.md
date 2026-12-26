@@ -258,8 +258,11 @@ Only what fails a gate is listed. The gate is in brackets.
   code imports one of the HTTP client packages listed in `web/eslint.config.js` (`lint:ui`). This
   stops the usual ways, not every way: a package that is not on the list, a computed property name or
   a URL in markup gets through.
-- `getJson` accepts only the paths in `src/api/routes.ts` (`check:types`), and each of those has the
-  type the OpenAPI document gives it (`test:ui`).
+- `request` takes only the routes of the API, each with its own path, query, body and answer
+  (`check:types`). The table is generated from the OpenAPI document (`check:gen`).
+- `web/src/` is in layers, `lib` ← `ui`, `api` ← `features` ← `app`, and a feature imports another only
+  through its `index.ts` (`lint:ui`).
+- Every error code has a behaviour in the UI, and no other code has one (`check:types`).
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
