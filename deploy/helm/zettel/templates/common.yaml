@@ -1,0 +1,12 @@
+{{- include "bjw-s.common.loader.init" . }}
+{{- /* Everything comes from the library. This only says what it cannot know to be missing. */}}
+{{- $app := dig "controllers" "zettel" "containers" "app" dict (.Values | toJson | fromJson) }}
+{{- $env := $app.env | default dict }}
+{{- $url := contains "\"ZETTEL_PUBLIC_URL\"" (toJson $env) }}
+{{- if kindIs "map" $env }}
+{{- $url = get $env "ZETTEL_PUBLIC_URL" }}
+{{- end }}
+{{- if not (or $url $app.envFrom) }}
+{{- fail "\n\nZETTEL_PUBLIC_URL is missing: the address that people type into their browser, such as https://notes.example.org.\nPut it into your values:\n\ncontrollers:\n  zettel:\n    containers:\n      app:\n        env:\n          ZETTEL_PUBLIC_URL: https://notes.example.org\n" }}
+{{- end }}
+{{ include "bjw-s.common.loader.generate" . }}

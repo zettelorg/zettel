@@ -98,6 +98,7 @@ jobs:
       - run: mise run ci:cache:setup
       - run: mise run lint:workflows
       - run: mise run lint:shell
+      - run: mise run lint:helm
       - run: mise run ratchet:lines
       - run: mise run ratchet:suppressions
       - run: mise run ratchet:complexity
