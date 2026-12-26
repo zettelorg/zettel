@@ -300,7 +300,7 @@ test("10. while a new document is on its way, what is typed into the search box 
 
   // Bob reads what was on the page before, and the one sign she typed into it.
   const after = await settled(here());
-  expect(after.join("\n")).toBe(before.join("\n").replace(/\|two([^\n]*)/, "|two$1?"));
+  expect(after).toEqual(before.map((line, at) => (at === 1 ? `${line}?` : line)));
   const his = (await shown(bobs)).join("\n");
   expect(his).not.toContain("private");
   expect(his).not.toContain(ana.password);
