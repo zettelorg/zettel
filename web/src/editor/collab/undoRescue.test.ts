@@ -1,11 +1,11 @@
 import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
-import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
+import { deleteBlocks, moveBlock, moveDown, moveUp } from "../flat/moving";
 import { indent } from "../flat/nesting";
 import { joinBackward, splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
-import { linesOf, select, stopCapturing, type } from "../fuzz/client";
+import { type Client, linesOf, select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
 
@@ -258,4 +258,61 @@ it("a redo brings text back that was put back before the undo", () => {
   pair.sync();
   pair.b.editor.commands.redo();
   expect(pair.merged()).toContain(" four");
+});
+
+describe("a redo of something that somebody else has moved on since", () => {
+  /** Ana changes the second block, Bob moves it down, and Ana undoes and does her change again. */
+  function redone(content: object, change: (ana: Client) => void): Pair {
+    const pair = new Pair([block("x", "Title"), block("y", "Milk"), block("z", "Eggs")]);
+    pair.b.editor.commands.insertContentAt(7, content);
+    const settle = () => {
+      pair.sync();
+      for (const person of [pair.a, pair.b]) person.guard.allStored();
+    };
+    settle();
+    change(pair.a);
+    settle();
+    const at = pair.b.editor.state.doc.children.findIndex(({ attrs }) => attrs["indent"] === 1);
+    runAt(pair.b, 0, 0, moveBlock(at, { before: at + 2, indent: 1 }));
+    settle();
+    pair.a.editor.commands.undo();
+    settle();
+    pair.a.editor.commands.redo();
+    settle();
+    return pair;
+  }
+
+  const text = [{ type: "text", text: "Notes" }];
+  const paragraph = {
+    type: "textBlock",
+    attrs: { kind: "todo", checked: true, indent: 1 },
+    content: text,
+  };
+
+  it("keeps the block, which Ana had turned into code", () => {
+    const pair = redone(paragraph, (ana) => runAt(ana, 1, 0, turnInto({ kind: "code" })));
+    expect(pair.merged()).toContain("Notes");
+  });
+
+  it.each([
+    ["a line", paragraph],
+    ["an image", { type: "image", attrs: { fileId: "f1", alt: "A cat", indent: 1 } }],
+    [
+      "a table",
+      {
+        type: "table",
+        attrs: { indent: 1 },
+        content: [{ type: "tableRow", content: [{ type: "tableCell", content: text }] }],
+      },
+    ],
+  ])("keeps %s that Ana had moved, with all that it says", (_name, content) => {
+    const down = moveBlock(1, { before: 3, indent: 1 });
+    const pair = redone(content, (ana) => runAt(ana, 0, 0, down));
+    const wanted = JSON.stringify(content).match(/"(?:Notes|A cat|f1|todo|tableRow)"/g) ?? [];
+    const page = JSON.stringify(pair.a.editor.getJSON());
+    expect(wanted.map((word) => [word, page.split(word).length - 1])).toEqual(
+      wanted.map((word) => [word, 1]),
+    );
+    pair.merged();
+  });
 });

@@ -14,7 +14,7 @@ import { type Failure, type MakeNetwork, runTrace } from "./world";
  *   VITE_FUZZ_TRACES=5000 VITE_FUZZ_SEED=1 pnpm vitest run src/editor/fuzz --silent=false
  *
  * VITE_FUZZ_VARIANTS  names from `variants`, with commas; without it all of them
- * VITE_FUZZ_MIX       all, nesting, arranging, tables or undoing
+ * VITE_FUZZ_MIX       all, nesting, arranging, tables, undoing or bursts
  * VITE_FUZZ_LENGTH    operations per trace
  * VITE_FUZZ_SHRINK    set: prints the shortest trace with the same failure, step by step
  */
@@ -46,7 +46,7 @@ const TRACES = Number(setting("TRACES") ?? 60);
 const FIRST_SEED = Number(setting("SEED") ?? 1);
 const LENGTH = Number(setting("LENGTH") ?? 14);
 const NAMES = setting("VARIANTS")?.split(",") ?? [...variants.keys()];
-const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables", "undoing"];
+const MIXES: readonly MixName[] = ["all", "nesting", "arranging", "tables", "undoing", "bursts"];
 
 /** Every mix in a long run. In a short one only for the variant with the most trouble. */
 function mixesFor(name: string): readonly MixName[] {
@@ -59,6 +59,7 @@ function mixesFor(name: string): readonly MixName[] {
 interface Finding {
   failure: Failure;
   traces: number;
+  seed: number;
   example: Trace;
 }
 
@@ -73,8 +74,8 @@ async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Fin
       failures.map((failure) => [`${failure.class} ${failure.cause}`, failure]),
     );
     for (const [kind, failure] of kinds) {
-      const { traces, example } = findings.get(kind) ?? { traces: 0, example: trace };
-      findings.set(kind, { failure, traces: traces + 1, example });
+      const known = findings.get(kind) ?? { traces: 0, seed, example: trace };
+      findings.set(kind, { ...known, failure, traces: known.traces + 1 });
     }
   }
   return [...findings.values()].toSorted((a, b) => b.traces - a.traces);
@@ -83,8 +84,8 @@ async function findFailures(makeNetwork: MakeNetwork, mix: MixName): Promise<Fin
 function report(name: string, makeNetwork: MakeNetwork, findings: readonly Finding[]): string[] {
   return [
     `## ${name}: ${TRACES} traces from seed ${FIRST_SEED}`,
-    ...findings.flatMap(({ failure, traces, example }) => [
-      `${traces}\t${failure.class}: ${failure.cause}\tseed ${example.seed}`,
+    ...findings.flatMap(({ failure, traces, seed, example }) => [
+      `${traces}\t${failure.class}: ${failure.cause}\tseed ${seed}`,
       ...(setting("SHRINK") === null
         ? []
         : describeWorld(makeNetwork, shrink(makeNetwork, example, failure)).map(
@@ -130,7 +131,8 @@ describe("people editing at the same time lose nothing", () => {
   it.each(KNOWN)("%s", (_why, name, mix, seed) => {
     const makeNetwork = variants.get(name);
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
-    const failures = runTrace(makeNetwork, generateTrace(seed, mix, 40));
+    const length = mix === "bursts" ? 45 : 40;
+    const failures = runTrace(makeNetwork, generateTrace(seed, mix, length));
     expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
   });
 
