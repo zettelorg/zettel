@@ -66,7 +66,8 @@ export class TreeStore {
   #failed = false;
   #failures = 0;
   #loading: Loading | null = null;
-  #closed = false;
+  /** Nothing is connected: no event comes, so nothing is asked for and no answer is believed. */
+  #halted = true;
   #view: TreeView | null = null;
 
   constructor(source: TreeSource, hooks: StoreHooks, retry: Retry) {
@@ -100,18 +101,21 @@ export class TreeStore {
 
   /** Shows a tree that was saved earlier, until the server has answered. */
   seed({ pages, complete }: TreeSnapshot): void {
-    if (this.#loaded || this.#closed) return;
+    if (this.#loaded) return;
     this.#base = patchTree(buildTree(pages), [...this.#base.byId.values()], []);
     this.#loaded = true;
     this.#complete = complete;
     this.#changed();
   }
 
-  /** Nothing is read or shown from now on. */
-  close(): void {
-    this.#closed = true;
+  /**
+   * The socket is gone. What is on its way is not believed any more, and nothing is asked for
+   * until `reload`, which follows the next `ready`. The tree stays as it is.
+   */
+  halt(): void {
+    this.#halted = true;
+    this.#tickets.touchAll(null);
     this.#loading?.stop.abort();
-    this.#listeners.clear();
   }
 
   /**
@@ -119,7 +123,7 @@ export class TreeStore {
    * Whatever is on its way was asked before this, so it is not believed any more.
    */
   reload = (): void => {
-    if (this.#closed) return;
+    this.#halted = false;
     this.#tickets.touchAll(this.#loading?.ticket ?? null);
     if (this.#loading === null) void this.#load();
     // The parts that were read already may lack what just changed. They are still newer than
@@ -129,12 +133,11 @@ export class TreeStore {
 
   /** These pages changed: asks for them. */
   changed(ids: readonly PageId[]): void {
-    if (!this.#closed) this.#refresh(ids, null);
+    this.#refresh(ids, null);
   }
 
   /** These pages are gone for the reader, at once and without a question. */
   removed(ids: readonly PageId[]): void {
-    if (this.#closed) return;
     this.#tickets.touch(ids);
     this.#patch([], ids);
     this.#changed();
@@ -172,7 +175,6 @@ export class TreeStore {
     removed: readonly PageId[],
   ): void {
     this.#tickets.close(ticket);
-    if (this.#closed) return;
     const ids = [...changed.map(({ id }) => id), ...removed];
     if (!ids.every((id) => ticket.fresh(id))) {
       this.#refresh(ids, () => this.#drop(op));
@@ -207,11 +209,14 @@ export class TreeStore {
     const ticket = this.#tickets.open();
     const end = (apply: () => void) => {
       this.#tickets.close(ticket);
-      if (this.#closed) return;
       apply();
       then?.();
       this.#changed();
     };
+    if (this.#halted) {
+      end(() => undefined);
+      return;
+    }
     this.#source.pages(ids).then(
       (pages) => end(() => this.#land(ticket, ids, pages)),
       (error: unknown) => end(() => this.#recover(error)),
@@ -244,7 +249,11 @@ export class TreeStore {
     }
     this.#tickets.close(loading.ticket);
     this.#loading = null;
-    if (this.#closed) return;
+    // Halted while it was read: the next `ready` reads it again.
+    if (loading.stop.signal.aborted) {
+      if (!this.#halted) this.reload();
+      return;
+    }
     if (answer === null) this.#recover(failure);
     else this.#swap(loading, answer.pages, answer.complete);
     this.#changed();
@@ -278,6 +287,7 @@ export class TreeStore {
    * the socket too. `ready` follows the next sign-in.
    */
   #recover(error: unknown): void {
+    if (this.#halted) return;
     this.#failed = true;
     const behaviour = behaviourOf(error);
     if (behaviour === "sign_in" || behaviour === "page") return;

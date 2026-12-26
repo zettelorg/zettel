@@ -1,0 +1,271 @@
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { keys } from "@/api/keys";
+import type { RecentPage, TreePage } from "@/api/types";
+import { mockApi, type MockHandlers } from "@/test/api-mock";
+import { testId, testTime } from "@/test/ids";
+import { signedIn } from "@/test/people";
+import { mockSockets, type MockSocket } from "@/test/socket-mock";
+
+import { createLive, type Live } from "./live";
+import { inSpace, aNode, aPart, aSpace, settled } from "./testing";
+
+const workspace = testId("WorkspaceId", 1);
+const page = (n: number) => testId("PageId", n);
+const W = "/api/workspaces/{workspace_id}";
+
+const visit = (n: number): RecentPage => ({
+  page_id: page(n),
+  visited_at: testTime("2026-12-24T10:00:00Z"),
+  score_milli: 1000,
+});
+
+let sockets: MockSocket[];
+let client: QueryClient;
+let live: Live;
+let ended: ReturnType<typeof vi.fn<(why: "removed" | "deleted") => void>>;
+let stop: () => void;
+
+/** The server with these pages in the tree, and whatever else a test says. */
+function server(tree: () => TreePage | Promise<TreePage>, more: MockHandlers = {}) {
+  return mockApi({
+    [`GET ${W}/tree`]: tree,
+    [`GET ${W}/spaces`]: () => [aSpace(1)],
+    [`GET ${W}/favorites`]: () => [],
+    [`GET ${W}/recent`]: () => [visit(1), visit(2)],
+    ...more,
+  });
+}
+
+const last = () => {
+  const socket = sockets.at(-1);
+  if (socket === undefined) throw new Error("no socket was opened");
+  return socket;
+};
+
+async function say(event: object) {
+  last().deliver(event);
+  await vi.advanceTimersByTimeAsync(0);
+  await settled();
+}
+
+const titles = () =>
+  live.store
+    .view()
+    .tree.childrenOf(inSpace(1))
+    .map(({ title }) => title);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  sockets = mockSockets();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  live = createLive(client, workspace);
+  ended = vi.fn<(why: "removed" | "deleted") => void>();
+  stop = live.connect(ended);
+  last().accept();
+});
+
+afterEach(() => {
+  stop();
+  client.clear();
+  vi.useRealTimers();
+});
+
+describe("the pages of a workspace, live", () => {
+  it("asks for nothing before the socket says it is ready", async () => {
+    const api = server(() => aPart([aNode(1)]));
+    await settled();
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(0);
+    expect(live.store.view().loaded).toBe(false);
+  });
+
+  it("then asks for the tree, the spaces, the favourites and the recent pages at the same time", async () => {
+    let answerTree: (part: TreePage) => void = () => undefined;
+    const api = server(() => new Promise<TreePage>((resolve) => (answerTree = resolve)));
+    await say({ type: "ready" });
+    for (const route of ["tree", "spaces", "favorites", "recent"] as const) {
+      expect(api.calls(`GET ${W}/${route}`), route).toHaveLength(1);
+    }
+    answerTree(aPart([aNode(1)]));
+    await settled();
+    expect(titles()).toEqual(["Page 1"]);
+    expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(1), visit(2)]);
+  });
+
+  it("asks for the parts of the tree one after the other, each after the last page of the one before", async () => {
+    const api = server(() => aPart([aNode(1)]));
+    api.mock({
+      [`GET ${W}/tree`]: ({ query }) =>
+        query["after"] === undefined ? aPart([aNode(1), aNode(2)], aNode(2)) : aPart([aNode(3)]),
+    });
+    await say({ type: "ready" });
+    expect(api.calls(`GET ${W}/tree`).map(({ query }) => query)).toEqual([{}, { after: page(2) }]);
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+  });
+
+  it("marks everything of the workspace as out of date on ready and on resync", async () => {
+    server(() => aPart([]));
+    client.setQueryData(keys.members(workspace), []);
+    client.setQueryData(keys.session, signedIn());
+    await say({ type: "ready" });
+    expect(client.getQueryState(keys.members(workspace))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keys.session)?.isInvalidated).toBe(false);
+
+    client.setQueryData(keys.groups(workspace), []);
+    await say({ type: "resync" });
+    expect(client.getQueryState(keys.groups(workspace))?.isInvalidated).toBe(true);
+  });
+
+  it("asks for the pages that changed, and marks their open pages as out of date", async () => {
+    const api = server(() => aPart([aNode(1), aNode(2)]), {
+      [`GET ${W}/pages`]: () => [aNode(2, { title: "Renamed" })],
+    });
+    await say({ type: "ready" });
+    client.setQueryData(keys.page(workspace, page(2)), "page 2");
+    client.setQueryData(keys.page(workspace, page(1)), "page 1");
+
+    await say({ type: "pages_changed", page_ids: [page(2), page(5)] });
+    expect(api.calls(`GET ${W}/pages`).map(({ query }) => query)).toEqual([
+      { ids: `${page(2)},${page(5)}` },
+    ]);
+    expect(titles()).toEqual(["Page 1", "Renamed"]);
+    expect(client.getQueryState(keys.page(workspace, page(2)))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keys.page(workspace, page(1)))?.isInvalidated).toBe(false);
+  });
+
+  it("drops removed pages at once, with what was kept about them", async () => {
+    const api = server(() => aPart([aNode(1), aNode(2)]));
+    await say({ type: "ready" });
+    for (const n of [1, 2]) {
+      client.setQueryData(keys.page(workspace, page(n)), "page");
+      client.setQueryData(keys.access(workspace, page(n)), "access");
+      client.setQueryData(keys.pageInvites(workspace, page(n)), "invites");
+    }
+
+    last().deliver({ type: "pages_removed", page_ids: [page(2)] });
+    expect(titles()).toEqual(["Page 1"]);
+    expect(client.getQueryData(keys.page(workspace, page(2)))).toBeUndefined();
+    expect(client.getQueryData(keys.access(workspace, page(2)))).toBeUndefined();
+    expect(client.getQueryData(keys.pageInvites(workspace, page(2)))).toBeUndefined();
+    expect(client.getQueryData(keys.page(workspace, page(1)))).toBe("page");
+    expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(1)]);
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(1);
+  });
+
+  it.each(["tree_changed", "access_changed"])(
+    "reads the whole tree again on %s, and drops what was kept about pages that are gone",
+    async (type) => {
+      let pages = [aNode(1), aNode(2)];
+      const api = server(() => aPart(pages));
+      await say({ type: "ready" });
+      client.setQueryData(keys.page(workspace, page(1)), "page");
+      client.setQueryData(keys.access(workspace, page(1)), "access");
+
+      pages = [aNode(2), aNode(3)];
+      await say({ type });
+      expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
+      expect(titles()).toEqual(["Page 2", "Page 3"]);
+      expect(client.getQueryData(keys.page(workspace, page(1)))).toBeUndefined();
+      expect(client.getQueryData(keys.access(workspace, page(1)))).toBeUndefined();
+      expect(client.getQueryData(keys.recent(workspace))).toEqual([visit(2)]);
+      // Only the tree: the rest of the workspace is as it was.
+      expect(api.calls(`GET ${W}/spaces`)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    { type: "spaces_changed", stale: [keys.spaces(workspace)], kept: keys.members(workspace) },
+    {
+      type: "members_changed",
+      stale: [keys.members(workspace), keys.groups(workspace)],
+      kept: keys.spaces(workspace),
+    },
+    { type: "favorites_changed", stale: [keys.favorites(workspace)], kept: keys.recent(workspace) },
+    { type: "workspace_changed", stale: [keys.session], kept: keys.members(workspace) },
+  ])(
+    "marks what $type is about as out of date, and nothing else",
+    async ({ type, stale, kept }) => {
+      server(() => aPart([]));
+      await say({ type: "ready" });
+      for (const key of [...stale, kept]) client.setQueryData(key, []);
+      await say({ type });
+      for (const key of stale)
+        expect(client.getQueryState(key)?.isInvalidated, String(key)).toBe(true);
+      expect(client.getQueryState(kept)?.isInvalidated).toBe(false);
+    },
+  );
+
+  it("comes back after the session went on under another id, and reads everything again", async () => {
+    const api = server(() => aPart([aNode(1)]));
+    await say({ type: "ready" });
+    last().drop(1012);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sockets).toHaveLength(2);
+    expect(ended).not.toHaveBeenCalled();
+    last().accept();
+    await say({ type: "ready" });
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
+  });
+
+  it("asks who is signed in when the session has ended", async () => {
+    server(() => aPart([]));
+    client.setQueryData(keys.session, signedIn());
+    last().drop(4401);
+    await settled();
+    expect(client.getQueryState(keys.session)?.isInvalidated).toBe(true);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [4403, "removed"],
+    [4404, "deleted"],
+  ] as const)("says that the workspace is gone for the person on %i", async (code, why) => {
+    server(() => aPart([]));
+    last().drop(code);
+    await settled();
+    expect(ended).toHaveBeenCalledExactlyOnceWith(why);
+  });
+
+  it("tries again later when the tree cannot be read", async () => {
+    let fails = true;
+    const api = server(() => {
+      if (fails) throw new Error("no network");
+      return aPart([aNode(1)]);
+    });
+    await say({ type: "ready" });
+    expect(live.store.view()).toMatchObject({ loaded: false, failed: true });
+    fails = false;
+    await vi.advanceTimersByTimeAsync(999);
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await settled();
+    expect(titles()).toEqual(["Page 1"]);
+  });
+
+  it("saves the tree as the server said it, and shows a saved one until the server answers", async () => {
+    server(() => aPart([aNode(1), aNode(2)]));
+    await say({ type: "ready" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.getQueryData(keys.tree(workspace))).toEqual({
+      pages: [aNode(1), aNode(2)],
+      complete: true,
+    });
+
+    stop();
+    const next = createLive(client, workspace);
+    stop = next.connect(ended);
+    expect(next.store.view().loaded).toBe(true);
+    expect(next.store.view().tree.byId.size).toBe(2);
+  });
+
+  it("stops listening and asking when it is disconnected", async () => {
+    const api = server(() => aPart([aNode(1)]));
+    stop();
+    expect(last().closedWith).toBe(1000);
+    last().deliver({ type: "ready" });
+    await settled();
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(0);
+  });
+});

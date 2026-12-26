@@ -5,7 +5,7 @@ import { testId } from "@/test/ids";
 
 import { readTree } from "./load";
 import { TreeStore, type TreeView } from "./store";
-import { aChild, aNode, aPart, inPage, inSpace, manualSource, settled } from "./testing";
+import { aChild, aNode, aPart, inPage, inSpace, manualSource } from "./testing";
 
 const page = (n: number) => testId("PageId", n);
 
@@ -292,13 +292,40 @@ describe("a request that fails", () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
-  it("shows nothing more once it is closed", async () => {
-    const { store, parts, views } = aStore();
+  it("believes nothing that arrives after it was halted, and asks for nothing", async () => {
+    const { store, parts, pages, views, retry } = await loadedWith(aNode(1));
+    store.changed([page(1)]);
     store.reload();
-    store.close();
-    await parts[0]?.answer(aPart([aNode(1)]));
-    await settled();
-    expect(views).toHaveLength(0);
-    expect(store.view().loaded).toBe(false);
+    store.halt();
+    await pages[0]?.answer([aNode(1, { title: "Late" })]);
+    await parts[1]?.answer(aPart([aNode(2)]));
+    expect(views).toHaveLength(1);
+    expect(store.view().tree.byId.get(page(1))?.title).toBe("Page 1");
+
+    const rename = { op: "rename", page: page(1), title: "Mine" } as const;
+    store.begin(rename);
+    store.changed([page(1)]);
+    store.settle(rename, store.ticket(), [aNode(1, { title: "Mine" })], []);
+    expect(store.view().ops).toEqual([]);
+    expect(pages).toHaveLength(1);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("reads the tree again when it is connected once more", async () => {
+    const { store, parts, titles } = await loadedWith(aNode(1));
+    store.halt();
+    store.reload();
+    await parts[1]?.answer(aPart([aNode(2)]));
+    expect(titles()).toEqual(["Page 2"]);
+  });
+
+  it("reads the tree again when it was halted and connected while a part was on its way", async () => {
+    const { store, parts, titles } = await loadedWith(aNode(1));
+    store.reload();
+    store.halt();
+    store.reload();
+    await parts[1]?.fail(new DOMException("aborted", "AbortError"));
+    await parts[2]?.answer(aPart([aNode(3)]));
+    expect(titles()).toEqual(["Page 3"]);
   });
 });

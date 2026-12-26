@@ -1,0 +1,94 @@
+import type { QueryClient } from "@tanstack/react-query";
+
+import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
+import { keys } from "@/api/keys";
+import type { PageId, WorkspaceId } from "@/api/types";
+
+import { favoritesQuery, recentQuery, spacesQuery } from "./queries";
+import type { TreeStore } from "./store";
+
+/** Why a workspace is over for the person: they were taken out of it, or it was deleted. */
+export type WorkspaceEnd = "removed" | "deleted";
+
+const unseen = () => undefined;
+
+/** Forgets what is kept about pages that are gone for the reader, in every list that names them. */
+export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: readonly PageId[]) {
+  const gone = new Set(ids);
+  for (const id of gone) {
+    client.removeQueries({ queryKey: keys.page(workspace, id) });
+    client.removeQueries({ queryKey: keys.access(workspace, id) });
+    client.removeQueries({ queryKey: keys.pageInvites(workspace, id) });
+  }
+  const without = <Entry extends { page_id: PageId }>(list: Entry[] | undefined) =>
+    list?.filter(({ page_id }) => !gone.has(page_id));
+  client.setQueryData(recentQuery(workspace).queryKey, without);
+  client.setQueryData(favoritesQuery(workspace).queryKey, without);
+}
+
+/**
+ * What each event of the workspace's socket does to what this browser holds. The tree is first
+ * read after `ready`, when the server is already listening for changes, so none falls in between.
+ */
+function handlers(
+  client: QueryClient,
+  workspace: WorkspaceId,
+  store: TreeStore,
+  onEnd: (why: WorkspaceEnd) => void,
+): EventHandlers {
+  const outdated = (queryKey: readonly unknown[], exact = false) =>
+    void client.invalidateQueries({ queryKey, exact });
+  /** Something was missed, or nothing is known yet: everything of the workspace is asked for anew. */
+  const everything = () => {
+    outdated(keys.workspace(workspace));
+    store.reload();
+    // Next to the tree, and whether or not a screen shows them: the switcher opens without a request.
+    // Whoever shows one of them asks again, and shows a failure.
+    void client.query(spacesQuery(workspace)).catch(unseen);
+    void client.query(favoritesQuery(workspace)).catch(unseen);
+    void client.query(recentQuery(workspace)).catch(unseen);
+  };
+  return {
+    ready: everything,
+    resync: everything,
+    pages_changed: ({ page_ids }) => {
+      store.changed(page_ids);
+      for (const id of page_ids) outdated(keys.page(workspace, id));
+    },
+    pages_removed: ({ page_ids }) => {
+      store.removed(page_ids);
+      forgetPages(client, workspace, page_ids);
+    },
+    tree_changed: store.reload,
+    access_changed: store.reload,
+    spaces_changed: () => outdated(keys.spaces(workspace)),
+    members_changed: () => {
+      outdated(keys.members(workspace));
+      outdated(keys.groups(workspace));
+    },
+    // The name and the address of a workspace come with the session.
+    workspace_changed: () => {
+      outdated(keys.session);
+      outdated(keys.workspace(workspace), true);
+    },
+    favorites_changed: () => outdated(keys.favorites(workspace)),
+    closed: (why) => {
+      // Asking who is signed in is what opens the sign-in dialog. The socket goes on after it.
+      if (why === "signed_out") outdated(keys.session);
+      else onEnd(why);
+    },
+  };
+}
+
+/** Listens to the workspace until the result is called. */
+export function watchWorkspace(
+  client: QueryClient,
+  workspace: WorkspaceId,
+  store: TreeStore,
+  onEnd: (why: WorkspaceEnd) => void,
+): () => void {
+  const events = openWorkspaceEvents(workspace, handlers(client, workspace, store, onEnd));
+  return () => {
+    events.close();
+  };
+}
