@@ -232,7 +232,7 @@ test("somebody else's title arrives while the page is open, and a page that is t
 
   // Ana deletes it for good while Bob is in the title. His page closes, and nothing of it stays
   // with him.
-  await title(bobs).focus();
+  await titleField(bobs).focus();
   const trash = await call(page, `POST ${W}/pages/{page_id}/trash`, {
     path: { workspace_id, page_id },
   });
@@ -280,29 +280,29 @@ test("a title that somebody else changed unseen is not replaced: the server refu
   const bobs = await newPerson(browser);
   await signIn(bobs, bob);
   await bobs.routeWebSocket(/\/events$/, () => undefined);
-  await bobs.goto(bare(page_id));
-  await expect(title(bobs)).toHaveValue("Minutes");
+  await bobs.goto(pageAddress(page_id));
+  await expect(titleField(bobs)).toHaveValue("Minutes");
 
   // Ana renames the page. Bob types over the title he still sees.
   expect((await rename("Minutes of May")).status).toBe(200);
-  await title(bobs).press("Control+End");
+  await titleField(bobs).press("Control+End");
   await bobs.keyboard.type(" (draft)");
   await bobs.keyboard.press("Enter");
   const notice = bobs.getByRole("alert").filter({ hasText: "Somebody else gave this page" });
   await expect(notice).toContainText("“Minutes of May”");
-  await expect(title(bobs)).toHaveValue("Minutes (draft)");
+  await expect(titleField(bobs)).toHaveValue("Minutes (draft)");
   const stands = await call(page, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
   expect(read(stands.body, "node", "title")).toBe("Minutes of May");
   await expectAccessible(bobs);
 
   // He lets hers stand, and goes on from it.
   await bobs.getByRole("button", { name: "Use theirs" }).click();
-  await expect(title(bobs)).toHaveValue("Minutes of May");
+  await expect(titleField(bobs)).toHaveValue("Minutes of May");
   await expect(notice).toHaveCount(0);
 
   // The same again, and this time his is to replace hers: it does, because he has seen hers.
   expect((await rename("Minutes of June")).status).toBe(200);
-  await title(bobs).press("Control+End");
+  await titleField(bobs).press("Control+End");
   await bobs.keyboard.type(" (Bob)");
   await bobs.keyboard.press("Enter");
   await expect(notice).toContainText("“Minutes of June”");
