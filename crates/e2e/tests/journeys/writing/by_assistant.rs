@@ -55,7 +55,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
 pub(super) async fn send(
     assistant: &Assistant,
     change: Change,
-    (tool, arguments): (&str, Value),
+    (tool, arguments): (&'static str, Value),
 ) -> Result<Option<PageId>, CallError> {
     match assistant.call_with_a_yes(tool, arguments).await? {
         Told::Done(made) => {

@@ -12,8 +12,11 @@ use super::store::{BlobRef, BlobStore, CHUNK_BYTES, Stored};
 use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal};
 
-/// How old bytes are that never became a file when the clean-up takes them. Whoever takes bytes in stops
-/// well before that.
+/// How many bytes have to come in a second. Whoever takes them in gives up on a client that is slower.
+pub const LEAST_SPEED: u32 = 16 * 1024;
+
+/// When the clean-up takes bytes that never became a file: so long after they would all have come at
+/// [`LEAST_SPEED`].
 pub const DEAD_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long to wait for a database that is gone.
@@ -267,7 +270,7 @@ impl Db {
         let dead = sqlx::query_as(
             "SELECT b.workspace_id, b.id, b.created_at, s.kind
                FROM blobs b JOIN blob_stores s ON s.id = b.store_id
-              WHERE b.state = 'uploading' AND b.created_at < now() - make_interval(secs => $1)
+              WHERE b.state = 'uploading' AND b.created_at < now() - make_interval(secs => $1 + b.size_bytes / $5)
                 AND (b.created_at, b.id) > ($2, $3)
               ORDER BY b.created_at, b.id LIMIT $4",
         );
@@ -276,6 +279,7 @@ impl Db {
             .bind(last.0)
             .bind(last.1)
             .bind(LISTED)
+            .bind(f64::from(LEAST_SPEED))
             .fetch_all(&self.pool)
             .await?)
     }

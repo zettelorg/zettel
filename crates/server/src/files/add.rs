@@ -34,7 +34,7 @@ pub(crate) struct Named {
 /// The body is the file itself, and `Content-Length` says how large it is. What kind of file it is, the
 /// server finds out by itself. The page does not show it before a block names it. `bad_request`: the length
 /// is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this server takes. `quota_exceeded`:
-/// the workspace has no room for it; every file counts in whole MiB, also one that is stored already.
+/// the workspace has no room for it; every file counts in full, rounded up to 64 KiB, or to a MiB if it is larger than one, also one that is stored already.
 /// `page_trashed`: the page is in the trash. `conflict`: the page has 2,000 files already. `rate_limited`: send
 /// three files at a time.
 #[utoipa::path(

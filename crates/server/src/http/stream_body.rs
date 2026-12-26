@@ -9,7 +9,7 @@ use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, StreamExt as _, stream};
 use sha2::{Digest as _, Sha256};
 use tokio::time::{Instant, timeout};
-use zettel_db::files::{CHUNK_BYTES, DEAD_AFTER, PutError, Sha256Hash, Stored};
+use zettel_db::files::{CHUNK_BYTES, LEAST_SPEED, PutError, Sha256Hash, Stored};
 use zettel_doc::media::{MediaType, sniff};
 
 use crate::app_error::AppError;
@@ -21,16 +21,9 @@ const SILENCE: Duration = Duration::from_secs(30);
 /// How often it is looked at how much has come.
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// What has to come in that time: 16 KiB a second. Somebody slower would hold their place for hours.
-const PER_WINDOW: u64 = 60 * 16 * 1024;
-
-/// How long all of it may be waited for: ten minutes, and what it takes at 64 KiB a second. Otherwise a few that send as
-/// slowly as they may would hold the places of all others for days.
-fn time_for(size: u64) -> Duration {
-    Duration::from_secs(10 * 60 + size / (64 * 1024))
-}
-/// The largest file that a server can be set to take. The clean-up takes what is older for dead.
-const _: () = assert!(10 * 60 + u32::MAX as u64 / (64 * 1024) < DEAD_AFTER.as_secs());
+/// What has to come in that time. Three at once are possible on a line of half a megabit, and nobody keeps a
+/// place for longer than a file takes at that speed.
+const PER_WINDOW: u64 = 60 * LEAST_SPEED as u64;
 
 /// Why a body did not come in as it should.
 #[derive(Debug, thiserror::Error)]
@@ -76,16 +69,13 @@ pub(crate) fn announced(headers: &HeaderMap) -> Result<u64, AppError> {
 /// takes itself to store them.
 #[derive(Debug)]
 struct Pace {
-    /// How much longer it may be waited for.
-    left: Duration,
     waited: Duration,
     came: u64,
 }
 
 impl Pace {
-    fn new(size: u64) -> Self {
+    fn new() -> Self {
         Self {
-            left: time_for(size),
             waited: Duration::ZERO,
             came: 0,
         }
@@ -94,7 +84,6 @@ impl Pace {
     fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), BodyError> {
         self.waited += waited;
         self.came += bytes as u64;
-        self.left = self.left.checked_sub(waited).ok_or(BodyError::TooSlow)?;
         if self.waited >= WINDOW {
             if self.came < PER_WINDOW {
                 return Err(BodyError::TooSlow);
@@ -133,7 +122,7 @@ impl Chunks {
             size: 0,
             media: None,
             hash: Some(Sha256::new()),
-            pace: Pace::new(announced),
+            pace: Pace::new(),
             cpu,
         }
     }

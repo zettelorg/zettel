@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
-use zettel_api::ApiErrorCode;
+use anyhow::{Context as _, Result, ensure};
+use zettel_api::{ApiErrorCode, FileId, PageId, WorkspaceRole};
 use zettel_e2e::{Member, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::Actor;
 
 use super::slow::Slow;
 use super::{CHUNK, content, listed, under_way, until_there_are, upload};
@@ -129,7 +130,7 @@ async fn whoever_goes_away_leaves_the_line_to_others() -> Result<()> {
             break;
         }
         waiting.push(one_more);
-        anyhow::ensure!(waiting.len() < 20, "nobody is refused");
+        ensure!(waiting.len() < 20, "nobody is refused");
     }
     drop(waiting);
     let free = until("there is a place", async || {
@@ -156,32 +157,68 @@ async fn statuses(downloads: Vec<Slow>) -> Result<(usize, usize, Vec<Slow>)> {
     Ok((served, refused, open))
 }
 
+/// The person and `more` others, all of whom may read what everybody may.
+async fn people(stage: &Stage, first: &Actor, more: usize) -> Result<Vec<Member>> {
+    let mut people = vec![stage.member(first)?];
+    for number in 0..more {
+        let name = format!("{}-{number}", first.id.0);
+        let person = stage
+            .world
+            .a
+            .person(&stage.db, &name, WorkspaceRole::Member);
+        people.push(stage.member(&person.await?)?);
+    }
+    Ok(people)
+}
+
+/// Asks for a picture as often as a page has it, all at once as with HTTP/2. Fails unless all of them come.
+async fn sixty_pictures(who: &Member, page: PageId, picture: FileId) -> Result<()> {
+    let mut asked = Vec::new();
+    for _ in 0..60 {
+        asked.push(Slow::download(who, page, picture).await?);
+    }
+    let (served, refused, _) = statuses(asked).await?;
+    ensure!(served == 60, "{refused} pictures were refused");
+    Ok(())
+}
+
+/// Five accounts take all that they can, read nothing of it, and ask for more. Everybody else gets their pictures.
 #[tokio::test]
 async fn hundreds_of_downloads_that_nobody_reads_hold_up_nothing() -> Result<()> {
     let stage = behind_a_proxy().await?;
-    let (member, page) = (stage.member(&stage.world.a.member)?, stage.pages.root);
-    let file = upload(&member, page, content(40 * CHUNK)).await?.id;
-    let begin = async |who: &Member, count: usize| -> Result<Vec<Slow>> {
-        let mut paused = Vec::new();
-        for _ in 0..count {
-            paused.push(Slow::download(who, page, file).await?);
+    let page = stage.pages.root;
+    let hogs = people(&stage, &stage.world.a.member, 4).await?;
+    let video = upload(&hogs[0], page, content(40 * CHUNK)).await?.id;
+    let picture = upload(&hogs[0], page, content(CHUNK / 2)).await?.id;
+    let mut paused = Vec::new();
+    for hog in &hogs {
+        for _ in 0..150 {
+            paused.push(Slow::download(hog, page, video).await?);
         }
-        Ok(paused)
-    };
-    // A page with 60 pictures gets all of them.
-    let (served, _, pictures) = statuses(begin(&member, 60).await?).await?;
-    assert_eq!(served, 60);
-    let more = begin(&member, 300).await?;
+    }
     goes_on(&stage).await?;
-    tokio::time::timeout(QUICK, listed(&member, page)).await??;
-    // Four are served. All others are refused, some of them after a while.
-    let (served, refused, more) = statuses(more).await?;
-    assert_eq!((served, refused), (4, 296));
-    // The limit is for one account.
-    let guest = stage.member(&stage.world.a.admin)?;
-    let (served, _, others) = statuses(begin(&guest, 10).await?).await?;
-    assert_eq!(served, 10);
-    drop((pictures, more, others));
+    tokio::time::timeout(QUICK, listed(&hogs[0], page)).await??;
+    let admin = stage.member(&stage.world.a.admin)?;
+    let pictures = sixty_pictures(&admin, page, picture);
+    tokio::time::timeout(2 * QUICK, pictures).await??;
+    drop(paused);
+    stage.end().await
+}
+
+/// More pictures at once than a server has connections.
+#[tokio::test]
+async fn everybody_who_opens_a_page_together_gets_all_of_its_pictures() -> Result<()> {
+    let stage = behind_a_proxy().await?;
+    let page = stage.pages.root;
+    let group = people(&stage, &stage.world.a.member, 13).await?;
+    let picture = upload(&group[0], page, content(200_000)).await?.id;
+    let mut opening = tokio::task::JoinSet::new();
+    for person in group {
+        opening.spawn(async move { sixty_pictures(&person, page, picture).await });
+    }
+    while let Some(opened) = opening.join_next().await {
+        opened??;
+    }
     stage.end().await
 }
 

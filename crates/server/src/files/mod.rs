@@ -17,72 +17,73 @@ use zettel_api::UserId;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
-use crate::http::turns::{Room, Turn, Turns};
+use crate::http::fair::{FairLine, Place, Size};
+use crate::http::turns::Room;
 
-/// What is counted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Lane {
-    UploadsOf(UserId),
-    Uploads,
-    DownloadsOf(UserId),
-    Downloads,
-}
-
-/// Each upload needs about a megabyte of memory. Those who wait are there for somebody who sends a few files
-/// without waiting for the one before; the UI sends three at a time.
-const UPLOADS_OF_ONE: Room = Room {
-    running: 3,
-    waiting: 7,
-};
-const UPLOADS: Room = Room {
-    running: 64,
-    waiting: 236,
+/// The UI sends three at a time. The others wait for a program that does not wait for the one before. Each that
+/// runs needs about a megabyte of memory.
+const UPLOADS: Size = Size {
+    in_all: Room {
+        running: 64,
+        waiting: 56,
+    },
+    for_each: Room {
+        running: 3,
+        waiting: 7,
+    },
+    crowd: 0,
 };
 
-/// How long an upload waits. Longer than most take, and shorter than proxies wait for an answer.
-const UPLOAD_PATIENCE: Duration = Duration::from_secs(30);
+/// A browser asks for all pictures of a page at once, up to 128 with HTTP/2, and thirty people open one
+/// together. Each that runs holds up to a megabyte if nobody reads it.
+const DOWNLOADS: Size = Size {
+    in_all: Room {
+        running: 200,
+        waiting: 380,
+    },
+    for_each: Room {
+        running: 32,
+        waiting: 96,
+    },
+    // As many as there are connections. Everything else then waits a moment for one as well.
+    crowd: TOTAL - 380,
+};
 
-/// A page with 60 pictures never waits, also behind a proxy that asks for all of them at once. One that nobody
-/// reads holds a megabyte.
-const DOWNLOADS_OF_ONE: Room = Room {
-    running: 64,
-    waiting: 64,
-};
-const DOWNLOADS: Room = Room {
-    running: 300,
-    waiting: 100,
-};
-/// Each of them holds a connection. A hundred are left for everything else.
+/// Each of them holds a connection. A hundred are left for everything else, but in a crowd.
 const _: () = {
-    let (up, down) = (UPLOADS, DOWNLOADS);
+    let (up, down) = (UPLOADS.in_all, DOWNLOADS.in_all);
     assert!(up.running + up.waiting + down.running + down.waiting + 100 <= TOTAL);
 };
-const DOWNLOAD_PATIENCE: Duration = Duration::from_secs(20);
+
+/// How long somebody waits. Many proxies wait 60 seconds for an answer.
+const PATIENCE: Duration = Duration::from_secs(50);
 
 /// The right to send or to receive a file, until it is dropped.
-type FileTurn = Turn<Lane>;
+type FileTurn = Place<UserId>;
 
 /// What the uploads and downloads of a server share. Clones share it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Files {
-    turns: Turns<Lane>,
+    uploads: FairLine<UserId>,
+    downloads: FairLine<UserId>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            uploads: FairLine::new(UPLOADS),
+            downloads: FairLine::new(DOWNLOADS),
+        }
+    }
 }
 
 impl Files {
     async fn upload(&self, user: UserId) -> Result<FileTurn, AppError> {
-        let lanes = [
-            (Lane::UploadsOf(user), UPLOADS_OF_ONE),
-            (Lane::Uploads, UPLOADS),
-        ];
-        self.turns.turn(&lanes, UPLOAD_PATIENCE).await
+        self.uploads.turn(user, PATIENCE).await
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {
-        let lanes = [
-            (Lane::DownloadsOf(user), DOWNLOADS_OF_ONE),
-            (Lane::Downloads, DOWNLOADS),
-        ];
-        self.turns.turn(&lanes, DOWNLOAD_PATIENCE).await
+        self.downloads.turn(user, PATIENCE).await
     }
 }
 

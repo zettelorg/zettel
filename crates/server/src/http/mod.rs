@@ -5,6 +5,7 @@ mod callers;
 mod client_ip;
 pub(crate) mod connections;
 mod extract;
+pub(crate) mod fair;
 mod file_bytes;
 mod headers;
 mod layers;

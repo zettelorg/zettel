@@ -1,5 +1,6 @@
 //! How much runs at the same time for each key, and what happens to the rest: it waits its turn, in the
 //! order in which it came. Whoever finds too many waiting already is refused.
+//! Where one key could use up the room of all others, see `fair.rs`.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -12,7 +13,7 @@ use super::shares::{Share, Shares};
 use crate::app_error::AppError;
 
 /// After how long somebody who was refused should come back. By then the queue has moved on.
-const COME_BACK: Duration = Duration::from_secs(1);
+pub(super) const COME_BACK: Duration = Duration::from_secs(1);
 
 /// One semaphore for each key that somebody uses. Clones share them, and a key that nobody uses is
 /// forgotten.
@@ -59,7 +60,7 @@ pub(crate) struct Room {
 
 /// The turns of all keys. Clones share them.
 #[derive(Debug, Clone)]
-pub(crate) struct Turns<K> {
+pub(super) struct Turns<K> {
     /// Everything that runs or waits.
     here: Shares<K>,
     running: Lanes<K>,
@@ -76,7 +77,7 @@ impl<K> Default for Turns<K> {
 
 /// The right to run, until it is dropped.
 #[derive(Debug)]
-pub(crate) struct Turn<K: Eq + Hash> {
+pub(super) struct Turn<K: Eq + Hash> {
     // In this order, so that whoever comes next finds the place free that they were let in for.
     _running: Vec<OwnedSemaphorePermit>,
     _here: Share<K>,
@@ -89,7 +90,7 @@ impl<K: Clone + Eq + Hash> Turns<K> {
     /// Nobody may ask for another turn while they hold one: two of those could wait for each other.
     ///
     /// Refuses as `rate_limited` if there is no room to wait, or after `patience`.
-    pub(crate) async fn turn(
+    pub(super) async fn turn(
         &self,
         wanted: &[(K, Room)],
         patience: Duration,

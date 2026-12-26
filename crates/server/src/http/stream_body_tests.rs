@@ -152,18 +152,15 @@ async fn a_slow_store_does_not_count() {
     }
 }
 
-/// Fast enough at every moment, and not for something this large: 24 KiB a second.
+/// One of three videos on a line of one megabit, and one on a worse line.
 #[tokio::test(start_paused = true)]
-async fn whoever_goes_on_for_too_long_is_let_go() {
-    let second = Duration::from_secs(1);
-    let began = Instant::now();
-    let failed = paced(256 * 1024 * KIB, 24 * 1024, second).await;
-    assert!(matches!(failed, Err(BodyError::TooSlow)), "{failed:?}");
-    let took = began.elapsed().as_secs();
-    // An hour and a quarter for 256 MiB, and not three.
-    assert!((4_600..4_800).contains(&took), "{took}");
-    // Something small has ten minutes.
-    paced(12 * 1024 * KIB, 24 * 1024, second).await.unwrap();
+async fn a_large_file_on_a_slow_line_gets_there() {
+    for (speed, seconds) in [(30, 1_366), (17, 2_410)] {
+        let began = Instant::now();
+        let second = Duration::from_secs(1);
+        paced(40 * 1024 * KIB, speed * 1024, second).await.unwrap();
+        assert_eq!(began.elapsed().as_secs(), seconds, "{speed}");
+    }
 }
 
 /// They wait for their turn, and nobody asks for the pieces yet.

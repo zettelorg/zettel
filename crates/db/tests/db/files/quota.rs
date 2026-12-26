@@ -35,7 +35,7 @@ async fn ten_at_once_do_not_get_past_the_limit() -> Result<()> {
     let stage = Stage::new().await?;
     stage.leave_room(3 * MIB + MIB / 2).await?;
     // Each different, so that they are not stored as one.
-    let contents: Vec<Vec<u8>> = (0..10_u8).map(|number| vec![number; 1000]).collect();
+    let contents: Vec<Vec<u8>> = (0..10_u8).map(|number| vec![number; 1_000_000]).collect();
     let page = stage.pages.root;
     let sending = contents
         .iter()
@@ -90,30 +90,36 @@ async fn room_does_not_tell_whether_the_workspace_has_the_same_bytes() -> Result
     for guess in [secret, deleted, own, content(4000)] {
         let (before, _) = stage.room_taken().await?;
         stage.send(&stage.member, stage.pages.root, &guess).await?;
-        assert_eq!(stage.room_taken().await?, (before + MIB, before + MIB));
+        let after = before + MIB / 16;
+        assert_eq!(stage.room_taken().await?, (after, after));
     }
     // Two of them were there already, and one more had gone with its page.
     assert_eq!(stage.blobs("ready").await?, 5);
     stage.close().await
 }
 
-/// Whoever sees how full a workspace is learns that there is a file on some page, and not which.
+/// Whoever sees how full a workspace is learns that there is a file on some page, and not which. Many small
+/// pictures do not fill one.
 #[tokio::test]
 async fn room_does_not_tell_how_large_a_file_is() -> Result<()> {
     let stage = Stage::new().await?;
+    let step = MIB / 16;
     for (size, takes) in [
-        (0, 1),
-        (1, 1),
-        (800_000, 1),
-        (MIB_SIZE, 1),
-        (MIB_SIZE + 1, 2),
+        (0, step),
+        (1, step),
+        (65_536, step),
+        (65_537, 2 * step),
+        (800_000, 13 * step),
+        (MIB_SIZE, MIB),
+        (MIB_SIZE + 1, 2 * MIB),
+        (9 * MIB_SIZE - 1, 9 * MIB),
     ] {
         let (before, _) = stage.room_taken().await?;
         let upload = stage.begin(&stage.member, stage.pages.diary, size).await?;
-        let after = before + takes * MIB;
+        let after = before + takes;
         assert_eq!(stage.room_taken().await?, (after, after), "{size}");
         // What is compared is the same number.
-        stage.leave_room(MIB - 1).await?;
+        stage.leave_room(step - 1).await?;
         assert_eq!(
             refused_as(stage.begin(&stage.owner, stage.pages.root, 0).await),
             FULL

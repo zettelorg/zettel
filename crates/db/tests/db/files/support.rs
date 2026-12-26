@@ -114,7 +114,6 @@ impl Stage {
     }
 }
 
-/// What every file counts in whole, whatever its size is.
 pub(super) const MIB: i64 = 1024 * 1024;
 
 pub(super) fn name(name: &str) -> Result<FileName, DbError> {

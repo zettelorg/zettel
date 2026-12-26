@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use zettel_api::{AccessLevel, WorkspaceSlug};
-use zettel_db::files::{DEAD_AFTER, Upload};
+use zettel_db::files::{DEAD_AFTER, LEAST_SPEED, Upload};
 use zettel_db::{Refusal, Scope};
 
 use super::support::{Stage, content, name, put, stored, with_connections, with_one_connection};
@@ -87,6 +87,25 @@ async fn what_a_dead_server_left_goes_after_a_day() -> Result<()> {
             .await?
             .is_empty()
     );
+    stage.close().await
+}
+
+/// Whoever sends a large file as slowly as they may needs more than a day for it.
+#[tokio::test]
+async fn a_large_upload_has_the_time_that_it_may_take() -> Result<()> {
+    let stage = Stage::new().await?;
+    let add = "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, charged_bytes)
+               SELECT $1::uuid, uuidv7(), 1, 'uploading', 2147483648, storage_charge(2147483648)";
+    stage
+        .test_db
+        .run(add, &[&stage.world.a.id.0.to_string()])
+        .await?;
+    let all_of_it = Duration::from_secs(2 * 1024 * 1024 * 1024 / u64::from(LEAST_SPEED));
+    let minute = Duration::from_secs(60);
+    age(&stage, all_of_it + DEAD_AFTER - minute).await?;
+    assert_eq!(stage.db.drop_dead_uploads().await?, 0);
+    age(&stage, 2 * minute).await?;
+    assert_eq!(stage.db.drop_dead_uploads().await?, 1);
     stage.close().await
 }
 

@@ -71,7 +71,7 @@ async fn what_is_too_large_is_refused_before_it_comes() -> Result<()> {
         too_large.refused_as()?,
         (413, ApiErrorCode::PayloadTooLarge)
     );
-    // Room for one more, which counts a whole MiB.
+    // Room for one of a MiB, and for none above that, which counts two.
     let full = "UPDATE instance_settings SET workspace_quota_bytes = 2097152";
     stage.db.run(full, &[]).await?;
     assert_eq!(

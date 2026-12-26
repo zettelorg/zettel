@@ -1,9 +1,11 @@
 -- How much room files take in a workspace, and what becomes of their bytes when they are gone.
 
 -- What a file counts, whatever its size is exactly: whoever sees how full a workspace is must not learn the
--- size of a file that they cannot open. The only place that says so.
+-- size of a file that they cannot open. Up to 1 MiB it is rounded up to 64 KiB, so that many small pictures do
+-- not fill a workspace, and above that to whole MiB. The only place that says so.
 CREATE FUNCTION storage_charge(size BIGINT) RETURNS BIGINT LANGUAGE sql IMMUTABLE PARALLEL SAFE
-RETURN greatest(1, (size + 1048575) / 1048576) * 1048576;
+RETURN CASE WHEN size <= 1048576 THEN greatest(1, (size + 65535) / 65536) * 65536
+            ELSE (size + 1048575) / 1048576 * 1048576 END;
 
 -- The sum of what everybody counts for these bytes who has sent them. They are stored once, and count each
 -- time: otherwise whoever sends a file would find out that somebody has it, by the room that is left.

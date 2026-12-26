@@ -4,9 +4,8 @@ use zettel_db::{ClientInfo, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 
-use super::super::{DOWNLOADS_OF_ONE, Files};
+use super::super::{Files, TOTAL};
 use super::*;
-use crate::app_error::AppError;
 
 /// A download by the member that is looked at again before every piece, after its first one.
 async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
@@ -18,7 +17,10 @@ async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
                 INSERT INTO blob_chunks SELECT workspace_id, blob_id, 1, 'the end' FROM large";
     test_db.run(more, &[]).await?;
     test_db
-        .run("UPDATE blobs SET size_bytes = 262151", &[])
+        .run(
+            "UPDATE blobs SET size_bytes = 262151, charged_bytes = storage_charge(262151)",
+            &[],
+        )
         .await?;
     let db = Db::from_pool(test_db.pool().clone());
     let secret = SessionSecret::parse(&world.a.member.session_token).context("no secret")?;
@@ -75,36 +77,48 @@ async fn it_is_looked_at_only_now_and_then() -> Result<()> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn thirty_people_open_a_page_with_sixty_pictures() -> Result<()> {
+    let files = Files::default();
+    let people: Vec<UserId> = (0..30).map(|_| UserId::generate()).collect();
+    // The connections that a server has. Each picture takes the proxy a while.
+    let connections = tokio::sync::Semaphore::new(TOTAL);
+    let pictures = people.iter().cycle().take(30 * 60).map(async |person| {
+        let _connection = connections.acquire().await?;
+        let _turn = files
+            .download(*person)
+            .await
+            .map_err(|error| anyhow::anyhow!(error))?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        anyhow::Ok(())
+    });
+    let began = Instant::now();
+    futures_util::future::try_join_all(pictures).await?;
+    // Not quite 200 at a time: some places are kept for whoever comes next.
+    let took = began.elapsed();
+    assert!(took <= Duration::from_secs(6), "{took:?}");
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn one_account_has_a_limit_and_waits_a_while_before_it_is_refused() -> Result<()> {
     let files = Files::default();
     let (ana, ben) = (UserId::generate(), UserId::generate());
-    let mut turns = Vec::new();
     let began = Instant::now();
-    // A page with 60 pictures, all at once.
-    for _ in 0..60 {
-        turns.push(files.download(ana).await);
-    }
-    assert!(turns.iter().all(Result::is_ok));
-    for _ in 60..DOWNLOADS_OF_ONE.running {
-        turns.push(files.download(ana).await);
-    }
-    assert_eq!(began.elapsed(), Duration::ZERO, "one of them waited");
-    let next = files.download(ana).await;
-    assert!(
-        matches!(next, Err(AppError::RateLimited { .. })),
-        "{next:?}"
+    // A page with 60 pictures, all at once, and more than that.
+    let turns = (0..200).map(|_| async { (files.download(ana).await, began.elapsed().as_secs()) });
+    let turns = futures_util::future::join_all(turns).await;
+    let count = |is_let_in, seconds| {
+        let fates = turns.iter().map(|(turn, at)| (turn.is_ok(), *at));
+        fates.filter(|fate| *fate == (is_let_in, seconds)).count()
+    };
+    assert_eq!(
+        (count(true, 0), count(false, 0), count(false, 50)),
+        (32, 72, 96)
     );
-    assert_eq!(began.elapsed().as_secs(), 20);
     files
         .download(ben)
         .await
         .map_err(|error| anyhow::anyhow!(error))?;
-    // Whoever waits gets there when one ends.
-    let (next, ()) = tokio::join!(files.download(ana), async {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        turns.pop();
-    });
-    assert!(next.is_ok(), "{next:?}");
     Ok(())
 }
 
@@ -112,16 +126,14 @@ async fn one_account_has_a_limit_and_waits_a_while_before_it_is_refused() -> Res
 async fn few_uploads_of_one_account_wait_and_the_rest_is_refused_at_once() -> Result<()> {
     let files = Files::default();
     let (ana, ben) = (UserId::generate(), UserId::generate());
-    let running: Vec<_> = futures_util::future::join_all((0..3).map(|_| files.upload(ana))).await;
-    assert!(running.iter().all(Result::is_ok));
     let began = Instant::now();
-    let more = futures_util::future::join_all((0..20).map(|_| async {
-        let turn = files.upload(ana).await;
-        (turn.is_err(), began.elapsed().as_secs())
-    }));
-    let more = more.await;
-    let count = |seconds| more.iter().filter(|fate| **fate == (true, seconds)).count();
-    assert_eq!((count(0), count(30)), (13, 7), "{more:?}");
+    let turns = (0..23).map(|_| async { (files.upload(ana).await, began.elapsed().as_secs()) });
+    let turns = futures_util::future::join_all(turns).await;
+    let count = |seconds| {
+        let refused = turns.iter().filter(|(turn, _)| turn.is_err());
+        refused.filter(|(_, at)| *at == seconds).count()
+    };
+    assert_eq!((count(0), count(50)), (13, 7));
     files
         .upload(ben)
         .await
