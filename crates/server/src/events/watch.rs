@@ -18,7 +18,7 @@ use zettel_db::{Committed, Db, DbError};
 
 use super::feed::{Access, Backlog, Listener, tell};
 use super::goodbye::Goodbye;
-use super::limits::Loads;
+use crate::http::turns::Line;
 
 /// How often access may change while it is being loaded, before everything is started anew, and how often
 /// that is done.
@@ -33,7 +33,7 @@ pub(super) struct Watcher {
     pub(super) db: Db,
     pub(super) listener: Listener,
     pub(super) commits: broadcast::Receiver<Arc<Committed>>,
-    pub(super) loads: Loads,
+    pub(super) loads: Line,
 }
 
 impl Watcher {

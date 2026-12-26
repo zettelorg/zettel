@@ -106,7 +106,8 @@ pub(crate) fn names(query: &str) -> BTreeSet<&str> {
 /// Compares a successful answer.
 fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
     let (status, documented) = (answer.status.as_u16(), operation.status);
-    if status == 206 && matches!(operation.answer, Documented::Bytes(_)) {
+    // A part of a file, and "what you have is still right".
+    if matches!(status, 206 | 304) && matches!(operation.answer, Documented::Bytes(_)) {
         return Ok(());
     }
     ensure!(

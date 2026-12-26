@@ -2,7 +2,8 @@
 //!
 //! - `api/openapi.json` — the OpenAPI document the server serves;
 //! - `web/src/api/generated/*.ts` — TypeScript twins of the `zettel-api` types, and `ApiRoutes.ts`,
-//!   which says what each route takes and answers with.
+//!   which says what each route takes and answers with;
+//! - `web/src/editor/contract/generated/`: what the editor has to agree on with the server, for its tests.
 //!
 //! `cargo run -p zettel-server --bin gen` rewrites them. With `--check` nothing is
 //! written; it exits 1 and lists the stale files if the committed copies differ
@@ -20,12 +21,18 @@ use anyhow::{Context as _, bail};
 use zettel_ops::Catalog;
 
 // A sibling file in `src/bin/` would be a binary of its own.
+#[path = "gen/contract.rs"]
+mod contract;
+#[path = "gen/limits.rs"]
+mod limits;
 #[path = "gen/route_table.rs"]
 mod route_table;
 
 const OPENAPI_PATH: &str = "api/openapi.json";
-/// Owned entirely by this tool: files in here that it did not generate are stale.
 const TS_DIR: &str = "web/src/api/generated";
+const CONTRACT_DIR: &str = "web/src/editor/contract/generated";
+/// Owned entirely by this tool: files in here that it did not generate are stale.
+const OWNED: [&str; 2] = [TS_DIR, CONTRACT_DIR];
 
 fn main() -> ExitCode {
     match run() {
@@ -61,10 +68,11 @@ fn run() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::from(1));
     }
 
-    // Replace the TS directory wholesale so types deleted in Rust disappear.
-    let ts_dir = root.join(TS_DIR);
-    if ts_dir.exists() {
-        fs::remove_dir_all(&ts_dir).with_context(|| format!("removing {}", ts_dir.display()))?;
+    // Replace these wholesale so types deleted in Rust disappear.
+    for owned in OWNED.map(|dir| root.join(dir)) {
+        if owned.exists() {
+            fs::remove_dir_all(&owned).with_context(|| format!("removing {}", owned.display()))?;
+        }
     }
     for (path, contents) in &expected {
         let path = root.join(path);
@@ -95,6 +103,11 @@ fn render() -> anyhow::Result<BTreeMap<PathBuf, String>> {
 
     let routes = route_table::render(&Catalog::read(&zettel_server::document())?)?;
     files.insert(Path::new(TS_DIR).join("ApiRoutes.ts"), routes);
+    let limits = limits::render(&zettel_api::WIRE_LIMITS)?;
+    files.insert(Path::new(TS_DIR).join("WireLimits.ts"), limits);
+    for (name, contents) in contract::render().context("the contract with the editor")? {
+        files.insert(Path::new(CONTRACT_DIR).join(name), contents);
+    }
     Ok(files)
 }
 
@@ -108,13 +121,42 @@ fn stale_files(root: &Path, expected: &BTreeMap<PathBuf, String>) -> io::Result<
         .map(|(path, _)| path.clone())
         .collect();
 
-    if let Ok(entries) = fs::read_dir(root.join(TS_DIR)) {
+    for owned in OWNED.map(Path::new) {
+        let Ok(entries) = fs::read_dir(root.join(owned)) else {
+            continue;
+        };
         for entry in entries {
-            let path = Path::new(TS_DIR).join(entry?.file_name());
+            let path = owned.join(entry?.file_name());
             if !expected.contains_key(&path) {
                 stale.push(path);
             }
         }
     }
     Ok(stale)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_nobody_generates_is_stale_wherever_it_is() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("zettel-gen-stale-{}", std::process::id()));
+        let expected: BTreeMap<_, _> = OWNED
+            .map(|dir| (Path::new(dir).join("known.json"), "{}".to_owned()))
+            .into();
+        for (path, contents) in &expected {
+            fs::create_dir_all(root.join(path).with_file_name(""))?;
+            fs::write(root.join(path), contents)?;
+        }
+        assert!(stale_files(&root, &expected)?.is_empty());
+        for path in OWNED.map(|dir| Path::new(dir).join("made-up.json")) {
+            let made_up = root.join(&path);
+            fs::write(&made_up, "{}")?;
+            assert_eq!(stale_files(&root, &expected)?, [path]);
+            fs::remove_file(made_up)?;
+        }
+        fs::remove_dir_all(&root)?;
+        Ok(())
+    }
 }

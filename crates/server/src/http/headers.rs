@@ -21,7 +21,8 @@ const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
 /// For the documentation, which is somebody else's page with scripts and styles of its own.
 const DOCS_POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
 
-/// Adds them to every answer, whether it is a success or not.
+/// Adds them to every answer, whether it is a success or not. How long it may be kept and what it may do
+/// in a browser, a handler can say itself: a file of a page is neither like the UI nor like other answers.
 pub(crate) async fn describe(request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let (is_api, is_docs) = (is_api(path), is_docs(path));
@@ -36,11 +37,14 @@ pub(crate) async fn describe(request: Request, next: Next) -> Response {
     } else {
         CONTENT_SECURITY_POLICY
     };
-    headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(policy);
     if is_api {
         // Neither a browser nor a proxy may keep it: answers depend on who asks, and some hold a
         // secret that is shown once.
-        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        let no_store = HeaderValue::from_static("no-store");
+        headers.entry(header::CACHE_CONTROL).or_insert(no_store);
     }
     response
 }

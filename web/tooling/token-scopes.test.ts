@@ -29,11 +29,15 @@ function byScope(): Map<string, string[]> {
 const writtenFrom = {
   write: [
     "change_page",
+    "copy_files",
     "create_page",
     "duplicate_page",
     "move_page",
     "restore_page",
     "trash_page",
+    "upload_file",
+    "write_page",
+    "write_page_blocks",
   ],
   full: [
     "change_space",

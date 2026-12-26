@@ -1,8 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import { parseId, parseText, restored, timestamp } from "./boundary";
+import { pageServerMessage, parseId, parseText, restored, timestamp } from "./boundary";
 import source from "./boundary.ts?raw";
-import type { WorkspaceId, WorkspaceSummary } from "./types";
+import type { PageServerMessage, WorkspaceId, WorkspaceSummary } from "./types";
 
 const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
   path.replace(/^\.\/generated\//, "").replace(/\.ts$/, ""),
@@ -12,7 +12,8 @@ describe("WireIds", () => {
   it("lists every generated id under its own name", () => {
     expect(ids.length).toBeGreaterThan(0);
     const missing = ids.filter((id) => !source.includes(`\n  ${id}: ${id};\n`));
-    expect(missing, "add these to WireIds in web/src/api/boundary.ts").toEqual([]);
+    const advice = "add a UUID to WireIds, and other text to WireTexts, in web/src/api/boundary.ts";
+    expect(missing, advice).toEqual([]);
   });
 });
 
@@ -110,5 +111,36 @@ describe("restored", () => {
     { ...saved, clientState: { mutations: [] } },
   ])("drops anything else: %j", (other) => {
     expect(restored(other)).toBeNull();
+  });
+});
+
+describe("pageServerMessage", () => {
+  const known = [
+    { type: "ready", level: "edit" },
+    { type: "level", level: "view" },
+    { type: "refused", first: 3, reason: "not_allowed" },
+    { type: "storage", state: "degraded" },
+  ] as const satisfies PageServerMessage[];
+
+  it.each(known)("reads $type", (message) => {
+    expect(pageServerMessage(JSON.stringify(message))).toEqual(message);
+  });
+
+  it.each([
+    "",
+    "{",
+    "null",
+    "[]",
+    '"ready"',
+    "{}",
+    '{"type":"toString"}',
+    '{"type":"greeting"}',
+    '{"type":"ready"}',
+    '{"type":"ready","level":"owner"}',
+    '{"type":"refused","first":"3","reason":"invalid"}',
+    '{"type":"refused","first":3,"reason":"tired"}',
+    '{"type":"storage","state":"full"}',
+  ])("does not know %s", (text) => {
+    expect(pageServerMessage(text)).toBeNull();
   });
 });

@@ -47,16 +47,19 @@
 //! Declare them with the macros in `newtypes.rs`, one line each: `wire_id!` for an id, which
 //! becomes a branded string in TypeScript, and `wire_name!` for short text that is trimmed,
 //! bounded, visible and free of control characters. `wire_secret!` is for secrets and hides the value
-//! from `Debug`. Text with other rules is in `text.rs`.
+//! from `Debug`, and `wire_bytes!` for bytes that say something to the server alone. Text with other
+//! rules is in `text.rs`.
 
 mod account;
 mod admin;
 mod audience;
 mod audit;
 mod blocks;
+mod body;
 mod collab;
 mod error;
 mod event;
+mod files;
 mod href;
 mod ids;
 mod invite;
@@ -94,11 +97,14 @@ pub use blocks::{
     ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError, TableCell, TableRow, TextExchange,
     TextKind, ThreadId, TodoState,
 };
-pub use collab::{
-    BodyPoint, BodyPointError, EditRefusal, PageServerMessage, PresentPerson, StorageState,
+pub use body::{
+    LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, RecoverBody, WriteBody,
+    WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
+pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
+pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, InviteId, PageId,
@@ -111,7 +117,7 @@ pub use invite::{
 };
 pub use limits::{WIRE_LIMITS, WireLimits};
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
-pub use newtypes::{Branded, NameError, SecretError, is_hex_secret};
+pub use newtypes::{Branded, BytesError, NameError, SecretError, is_hex_secret};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
     PageState, RestorePage, RestorePlace, SubpageCopy, TrashedPage,
@@ -206,5 +212,9 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     page::export(&config)?;
     personal::export(&config)?;
     sso::export(&config)?;
+    blocks::export(&config)?;
+    body::export(&config)?;
+    collab::export(&config)?;
+    files::export(&config)?;
     event::export(&config)
 }

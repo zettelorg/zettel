@@ -2,19 +2,26 @@ import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
 import type { RouteTable } from "./route";
 import type {
+  AccessLevel,
   AccessListId,
   ApiTokenId,
   AuditEntryId,
+  BlockId,
   ConnectionId,
+  EditRefusal,
+  FileId,
   GroupId,
   InviteId,
   InviteToken,
   PageId,
+  PageServerMessage,
   Position,
   ResetToken,
   SessionId,
   SetupToken,
   SpaceId,
+  StorageState,
+  ThreadId,
   Timestamp,
   UserId,
   WorkspaceEvent,
@@ -28,14 +35,15 @@ import type {
  */
 
 /**
- * Every id type, by its brand. `boundary.test.ts` fails if a generated id is missing here or listed
- * under another name.
+ * Every id that is a UUID, by its brand. `boundary.test.ts` fails if a generated id is missing here and
+ * in `WireTexts`, or listed under another name.
  */
 export interface WireIds {
   AccessListId: AccessListId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
   ConnectionId: ConnectionId;
+  FileId: FileId;
   GroupId: GroupId;
   InviteId: InviteId;
   PageId: PageId;
@@ -64,24 +72,30 @@ export function parseId<Brand extends keyof WireIds>(
 
 /**
  * Other branded text that does not come in a response: what a person brings along, in a link or by
- * typing it, and a position as a test or a saved answer holds it. The server makes every position;
- * nothing here can make a new one.
+ * typing it, the names that a document gives its blocks and comments, and a position as a test or a saved
+ * answer holds it. The server makes every position; nothing here can make a new one.
  */
 interface WireTexts {
+  BlockId: BlockId;
   InviteToken: InviteToken;
   Position: Position;
   ResetToken: ResetToken;
   SetupToken: SetupToken;
+  ThreadId: ThreadId;
   WorkspaceSlug: WorkspaceSlug;
 }
 
 const token = /^[0-9a-f]{64}$/;
 
+const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
+
 const shapes = {
+  BlockId: nameInDocument,
   InviteToken: token,
   Position: /^[0-9A-Za-z]{2,200}$/,
   ResetToken: token,
   SetupToken: token,
+  ThreadId: nameInDocument,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
 } as const satisfies Record<keyof WireTexts, RegExp>;
 
@@ -131,6 +145,16 @@ const events = {
   favorites_changed: false,
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 
+/** The object that `text` is the JSON of, or `null` when it is something else. */
+function object(text: string): object | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
 
 /**
@@ -139,19 +163,55 @@ const isId = (value: unknown) => typeof value === "string" && uuid.test(value);
  */
 export function socketEvent(frame: unknown): WorkspaceEvent | null {
   if (typeof frame !== "string") return null;
-  let event: unknown;
-  try {
-    event = JSON.parse(frame);
-  } catch {
-    return null;
-  }
-  if (typeof event !== "object" || event === null || !("type" in event)) return null;
+  const event = object(frame);
+  if (event === null || !("type" in event)) return null;
   const { type } = event;
   if (typeof type !== "string" || !Object.hasOwn(events, type)) return null;
   const listsPages = events[type as WorkspaceEvent["type"]];
   const ids = "page_ids" in event && Array.isArray(event.page_ids) ? event.page_ids : null;
   if (listsPages && !ids?.every(isId)) return null;
   return event as WorkspaceEvent;
+}
+
+const levels = { view: true, comment: true, edit: true, full: true } as const satisfies Record<
+  AccessLevel,
+  true
+>;
+const refusals = {
+  not_allowed: true,
+  update_too_large: true,
+  document_full: true,
+  invalid: true,
+  paused: true,
+} as const satisfies Record<EditRefusal, true>;
+const storageStates = { ok: true, degraded: true } as const satisfies Record<StorageState, true>;
+
+const isWordOf = (words: object, word: unknown) =>
+  typeof word === "string" && Object.hasOwn(words, word);
+
+/** Of each message, whether its other fields say something that this build knows. */
+const pageMessages = {
+  ready: (field) => isWordOf(levels, field("level")),
+  level: (field) => isWordOf(levels, field("level")),
+  refused: (field) => Number.isInteger(field("first")) && isWordOf(refusals, field("reason")),
+  storage: (field) => isWordOf(storageStates, field("state")),
+} as const satisfies Record<
+  PageServerMessage["type"],
+  (field: (name: string) => unknown) => boolean
+>;
+
+/**
+ * Reads the JSON in a frame of a page's socket, or `null` when it is not a message this build knows, as
+ * from a server that is newer than this page.
+ */
+export function pageServerMessage(text: string): PageServerMessage | null {
+  const message = object(text);
+  if (message === null) return null;
+  const fields = new Map<string, unknown>(Object.entries(message));
+  const type = fields.get("type");
+  if (typeof type !== "string" || !Object.hasOwn(pageMessages, type)) return null;
+  const isKnown = pageMessages[type as PageServerMessage["type"]]((name) => fields.get(name));
+  return isKnown ? (message as PageServerMessage) : null;
 }
 
 /**

@@ -6,6 +6,8 @@ mod changes;
 #[cfg(test)]
 mod changes_tables;
 #[cfg(test)]
+mod editor_pages;
+#[cfg(test)]
 mod generate;
 #[cfg(test)]
 mod markdown;

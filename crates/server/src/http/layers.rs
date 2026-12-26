@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::time::Duration;
 
-use axum::extract::Request;
+use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderName, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
@@ -12,9 +12,12 @@ use uuid::Uuid;
 use zettel_api::ApiErrorCode;
 
 use crate::ApiError;
+use crate::app_error::AppError;
+use crate::openapi::takes_a_file;
 
 /// How long a request may take until its answer begins. Whatever it holds is given back then: a
-/// database connection, a turn in a workspace. An open WebSocket has been answered long ago.
+/// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
+/// a download. An upload is not limited here: whoever reads the file looks after how fast it comes.
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// Names the request in the answer, as the log does.
@@ -45,14 +48,20 @@ pub(crate) fn span(request: &Request) -> Span {
     tracing::info_span!("request", %id, method = %request.method(), path = request.uri().path())
 }
 
-pub(crate) async fn limit_time(request: Request, next: Next) -> Response {
-    tokio::time::timeout(TIME_LIMIT, next.run(request))
+pub(crate) async fn limit_time(request: Request, next: Next) -> Result<Response, AppError> {
+    let route = request.extensions().get::<MatchedPath>();
+    let route = route.map_or("", MatchedPath::as_str);
+    if takes_a_file(request.method(), route)? {
+        return Ok(next.run(request).await);
+    }
+    let answer = tokio::time::timeout(TIME_LIMIT, next.run(request))
         .await
         .unwrap_or_else(|_elapsed| {
             tracing::error!("the request took too long and was given up");
             let message = "this took too long, try again later";
             ApiError::new(ApiErrorCode::Unavailable, message).into_response()
-        })
+        });
+    Ok(answer)
 }
 
 /// The panic itself is on stderr already: that is what the standard library does with one.
@@ -86,10 +95,27 @@ mod tests {
         std::future::pending().await
     }
 
+    /// Ten seconds more than any other request has.
+    async fn upload() {
+        tokio::time::sleep(TIME_LIMIT + Duration::from_secs(10)).await;
+    }
+
     async fn fail() -> ApiError {
         tracing::error!("it went wrong");
         ApiError::internal()
     }
+
+    /// With headers that say more than those of every answer.
+    async fn describe_itself() -> impl axum::response::IntoResponse {
+        let policy = "default-src 'none'; sandbox";
+        [
+            (header::CACHE_CONTROL, "private, no-cache"),
+            (header::CONTENT_SECURITY_POLICY, policy),
+            (header::X_CONTENT_TYPE_OPTIONS, "guess"),
+        ]
+    }
+
+    const FILES: &str = "/api/workspaces/{workspace_id}/pages/{page_id}/files";
 
     /// Routes that behave badly, with everything around them that the real ones have.
     fn app() -> Router {
@@ -98,6 +124,8 @@ mod tests {
             .route("/api/panic", get(panic))
             .route("/api/never", get(never))
             .route("/api/fail", get(fail))
+            .route("/api/own", get(describe_itself))
+            .route(FILES, get(never).post(upload))
             .route("/api/docs/x", get(|| async {}))
             .route("/api/setup", post(|| async {}))
             .route("/", get(|| async {}));
@@ -132,6 +160,32 @@ mod tests {
         assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(before.elapsed().as_secs(), 30);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_an_upload_may_take_longer() {
+        let app = app();
+        for (method, status) in [(Method::POST, 200), (Method::GET, 503)] {
+            let request = Request::builder()
+                .method(&method)
+                .uri("/api/workspaces/w/pages/p/files");
+            let request = request.header("sec-fetch-site", "same-origin");
+            let request = request.body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status, "{method}");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_an_answer_says_about_itself_stays() {
+        let headers = call("/api/own").await.headers().clone();
+        assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
+        assert_eq!(
+            headers[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; sandbox"
+        );
+        // Nobody has a reason to turn this off.
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     }
 
     #[tokio::test]

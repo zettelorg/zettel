@@ -1,5 +1,7 @@
 import type { Attribute, Attributes } from "@tiptap/core";
 
+import { limits } from "@/api/limits";
+
 /** What the document stores. `null` means that the attribute is absent. */
 type Stored = string | number | boolean | null;
 
@@ -56,7 +58,7 @@ export const idAttribute: Partial<Attribute> = {
   parseHTML: () => null,
 };
 
-export const MAX_INDENT = 32;
+export const MAX_INDENT = limits.max_indent;
 
 /** The whole number a stored indent stands for, whatever somebody wrote there. */
 export const readIndent = (stored: unknown): number =>

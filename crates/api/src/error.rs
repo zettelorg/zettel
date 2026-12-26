@@ -67,11 +67,19 @@ pub enum ApiErrorCode {
     PageTrashed,
     /// 409: the page's old place is gone, so restoring it needs a new one.
     ParentTrashed,
+    /// 409: the content of the page cannot be read any more. The last version that can is offered.
+    PageDamaged,
+    /// 409: the content of the page is not the version that was to be replaced. Read it again.
+    BodyChanged,
+    /// 409: one import at a time.
+    ImportRunning,
     /// 410: a setup, invite or reset link that is unknown, used or expired.
     /// One code for all three, so an answer gives nothing away.
     LinkInvalid,
     /// 413: the request body is too large.
     PayloadTooLarge,
+    /// 413: the workspace has no room for the file.
+    QuotaExceeded,
     /// 429: too many attempts. `Retry-After` says how many seconds to wait.
     RateLimited,
     /// 500: the server failed; the details are in the server log, not here.
@@ -103,8 +111,12 @@ words! {
         AccessWouldChange = "access_would_change",
         PageTrashed = "page_trashed",
         ParentTrashed = "parent_trashed",
+        PageDamaged = "page_damaged",
+        BodyChanged = "body_changed",
+        ImportRunning = "import_running",
         LinkInvalid = "link_invalid",
         PayloadTooLarge = "payload_too_large",
+        QuotaExceeded = "quota_exceeded",
         RateLimited = "rate_limited",
         Internal = "internal",
         Unavailable = "unavailable",

@@ -12,7 +12,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use zettel_api::{AuditEntryId, SessionKind};
+use zettel_api::{AuditEntryId, PageId, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -96,6 +96,12 @@ where
 #[derive(Debug, Deserialize)]
 pub(crate) struct Before {
     pub(crate) before: Option<AuditEntryId>,
+}
+
+/// `?after=`, for the next part of a list of pages.
+#[derive(Debug, Deserialize)]
+pub(crate) struct After {
+    pub(crate) after: Option<PageId>,
 }
 
 /// Where a request came from, for a new session and for limits.

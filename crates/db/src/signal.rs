@@ -58,6 +58,9 @@ pub enum WorkspaceSignal {
     /// after are told.
     SpacesChanged(AccessListId),
     Pages(PageSet),
+    /// The stored content of a page has changed, for whoever makes something from it. Browsers hear of it
+    /// as `Pages`, and less often: with 200 pages being typed in, this comes many times a second.
+    BodyProjected(PageId),
     FavoritesChanged(UserId),
     /// Its owner revoked it.
     TokenEnded(ApiTokenId),

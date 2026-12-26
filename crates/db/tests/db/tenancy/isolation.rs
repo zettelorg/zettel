@@ -9,7 +9,7 @@ use zettel_api::{
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Fixture, PageWorld, World};
+use zettel_test_support::fixtures::{BodyWorld, Fixture, PageWorld, World};
 
 use super::invites::{invite, link, made};
 use super::{EVERYWHERE, code, tenant_rows};
@@ -52,7 +52,9 @@ impl Untouched<'_> {
 async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
-    PageWorld::create(&test_db, &world.b).await?;
+    let elsewhere = PageWorld::create(&test_db, &world.b).await?;
+    BodyWorld::create(&test_db, &world.a, &pages).await?;
+    BodyWorld::create(&test_db, &world.b, &elsewhere).await?;
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;

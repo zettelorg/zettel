@@ -64,6 +64,7 @@ disallowed_types = "deny"
 [workspace.dependencies]
 # Bump versions here, never in a member crate. Renovate keeps them current.
 zettel-api = { path = "crates/api" }
+zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }

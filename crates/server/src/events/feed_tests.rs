@@ -307,6 +307,11 @@ async fn other_changes_have_events_of_the_same_name() -> Result<()> {
             Some(WorkspaceEvent::SpacesChanged),
             None,
         ),
+        (
+            WorkspaceSignal::BodyProjected(PageId::generate()),
+            None,
+            None,
+        ),
         (space(List::AfterOnly), None, None),
         (space(List::Never), None, None),
         (
