@@ -67,6 +67,21 @@ pub struct ResetPassword {
     pub password: NewPassword,
 }
 
+/// Whether an account can be signed in to once its password has been reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ResetAccount {
+    Enabled,
+    /// An admin has to enable it first.
+    Disabled,
+}
+
+/// The password is set. Nobody is signed in by that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PasswordResetDone {
+    pub account: ResetAccount,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct UpdateProfile {
     pub display_name: DisplayName,
@@ -102,6 +117,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ClaimInstance::export_all(config)?;
     LoginRequest::export_all(config)?;
     ResetPassword::export_all(config)?;
+    PasswordResetDone::export_all(config)?;
     UpdateProfile::export_all(config)?;
     ChangePassword::export_all(config)?;
     SessionInfo::export_all(config)

@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{ApiTokenId, EmailAddress, ResetToken, UserId};
+use zettel_api::{ApiTokenId, EmailAddress, ResetAccount, ResetToken, UserId};
 
 use super::admin::has_admin_grant;
 use crate::audit::record_invite_ended_by_reset;
@@ -46,7 +46,8 @@ macro_rules! usable_link {
 
 impl Db {
     /// Sets a new password with a reset link, which works once. It signs nobody in, and does not enable an
-    /// account that is disabled.
+    /// account that is disabled: the answer says whether it is, because whoever had the link could only
+    /// find out by failing to sign in.
     ///
     /// This is how somebody takes their account back, so nothing that let anybody in before still
     /// does: every session ends, the account's API tokens, the open invites and the reset links it made
@@ -60,7 +61,7 @@ impl Db {
         &self,
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
-    ) -> Result<(), DbError> {
+    ) -> Result<ResetAccount, DbError> {
         retry(|| self.reset_password_once(token, new)).await
     }
 
@@ -83,9 +84,10 @@ impl Db {
         &self,
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
-    ) -> Result<(), DbError> {
+    ) -> Result<ResetAccount, DbError> {
         let mut tx = self.write().await?;
         let user = claim_link(tx.conn(), token).await?;
+        let account = account_state(tx.conn(), user).await?;
         // The sessions go before the API tokens, each in a statement of its own. Somebody who is making
         // a token holds a lock on their session: this waits for them, and then sees that token too.
         set_password(tx.conn(), user, new).await?;
@@ -113,7 +115,8 @@ impl Db {
         for id in tokens {
             tx.signal(AccountSignal::TokenEnded(ApiTokenId(id)));
         }
-        tx.commit().await
+        tx.commit().await?;
+        Ok(account)
     }
 }
 
@@ -141,6 +144,20 @@ async fn claim_link(
         .fetch_optional(conn)
         .await?;
     Ok(UserId(user.ok_or(Refusal::LINK_INVALID)?))
+}
+
+/// Whether the account, which is locked, is enabled.
+async fn account_state(conn: &mut PgConnection, user: UserId) -> Result<ResetAccount, DbError> {
+    let is_enabled: bool =
+        sqlx::query_scalar("SELECT disabled_at IS NULL FROM users WHERE id = $1")
+            .bind(user.0)
+            .fetch_one(conn)
+            .await?;
+    Ok(if is_enabled {
+        ResetAccount::Enabled
+    } else {
+        ResetAccount::Disabled
+    })
 }
 
 /// Deletes the open reset link of the account.

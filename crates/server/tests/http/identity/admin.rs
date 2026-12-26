@@ -5,6 +5,7 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use zettel_api::{
     AccountRole, AccountStatus, AdminUser, ApiErrorCode, AuditAction, AuditPage, CopyableLink,
+    PasswordResetDone, ResetAccount,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD, World};
@@ -110,7 +111,8 @@ async fn a_reset_link_gives_an_account_back_to_its_owner_once() -> Result<()> {
     let replaced = reset(&app, token_of(&old)?, "battery staple").await?;
     bodies.push(replaced);
     let done = reset(&app, token_of(&link)?, "battery staple").await?;
-    assert_eq!(done.status, StatusCode::NO_CONTENT);
+    assert_eq!(done.status, StatusCode::OK);
+    assert_eq!(&done.body[..], br#"{"account":"enabled"}"#);
     assert!(!is_still_signed_in(&app, ana).await?);
     assert_eq!(sign_in(&app, &ana.email, PASSWORD).await?.status, 401);
     let signed_in = sign_in(&app, &ana.email, "battery staple").await?;
@@ -139,7 +141,8 @@ async fn a_disabled_account_gets_its_new_password_before_it_is_enabled() -> Resu
     assert_eq!(change(&app, root, ana, "disable").await?.status, 200);
     let link: CopyableLink = make_link(&app, root, ana).await?.json()?;
     let done = reset(&app, token_of(&link)?, "battery staple").await?;
-    assert!(done.status.is_success(), "{done:?}");
+    let answer: PasswordResetDone = done.json()?;
+    assert_eq!(answer.account, ResetAccount::Disabled);
     assert!(!done.headers.contains_key(header::SET_COOKIE));
 
     let new = sign_in(&app, &ana.email, "battery staple").await?;

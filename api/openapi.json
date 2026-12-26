@@ -2000,6 +2000,18 @@
         "minLength": 0,
         "type": "string"
       },
+      "PasswordResetDone": {
+        "description": "The password is set. Nobody is signed in by that.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ResetAccount"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "type": "object"
+      },
       "PasswordSignIn": {
         "description": "Whose password signs them in.",
         "enum": [
@@ -2209,6 +2221,14 @@
           "score_milli"
         ],
         "type": "object"
+      },
+      "ResetAccount": {
+        "description": "Whether an account can be signed in to once its password has been reset.",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
       },
       "ResetPassword": {
         "properties": {
@@ -4051,7 +4071,7 @@
     },
     "/api/auth/password-reset": {
       "post": {
-        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. Signs nobody in, and a\ndisabled account stays disabled. `link_invalid`: the token is unknown, used or\nexpired, or whoever made it is no admin any more.",
+        "description": "Signs the account out everywhere, deletes its API tokens and the open invites\nit made, and disconnects it from its sign-in provider. Signs nobody in, and a\ndisabled account stays disabled, which the answer says. `link_invalid`: the token is unknown, used or\nexpired, or whoever made it is no admin any more.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -4064,7 +4084,14 @@
           "required": true
         },
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetDone"
+                }
+              }
+            },
             "description": "The password has changed, and the account's sessions, API tokens and open invites are gone"
           },
           "400": {

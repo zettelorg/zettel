@@ -3,8 +3,8 @@
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
 use zettel_api::{
-    ApiErrorCode, ApiTokenId, EmailAddress, NewPassword, PasswordInput, PasswordSignIn, ResetToken,
-    TokenScope,
+    ApiErrorCode, ApiTokenId, EmailAddress, NewPassword, PasswordInput, PasswordSignIn,
+    ResetAccount, ResetToken, TokenScope,
 };
 use zettel_db::{AccountSignal, Committed, NewSession, PasswordHash, SecretHash, SessionSecret};
 use zettel_test_support::fixtures::ISSUER;
@@ -42,7 +42,8 @@ async fn a_reset_shuts_out_everybody_who_was_in() -> Result<()> {
     let mut signals = db.signals();
 
     let link = link(&world.reset_token)?;
-    db.reset_password(&link, &new_hash()?).await?;
+    let done = db.reset_password(&link, &new_hash()?).await?;
+    assert_eq!(done, ResetAccount::Enabled);
 
     for actor in [ana, &second] {
         assert!(session(&db, actor).await?.is_none());
@@ -177,7 +178,8 @@ async fn a_reset_does_not_enable_the_account() -> Result<()> {
     let disable = "UPDATE users SET disabled_at = now() WHERE id = $1";
     run(test_db.pool(), disable, ana).await?;
     let new = new_hash()?;
-    db.reset_password(&link(&world.reset_token)?, &new).await?;
+    let done = db.reset_password(&link(&world.reset_token)?, &new).await?;
+    assert_eq!(done, ResetAccount::Disabled);
 
     let email = EmailAddress::try_from(ana.email.clone())?;
     assert!(db.password_hash(&email).await?.is_none(), "it is enabled");
