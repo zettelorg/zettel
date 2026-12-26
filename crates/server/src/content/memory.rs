@@ -15,7 +15,7 @@ use zettel_collab::EditName;
 use zettel_db::{DbError, Scope};
 use zettel_doc::blocks::{held, weigh, weigh_json};
 
-use super::refused::TOO_LARGE;
+use super::refused::{TOO_LARGE, TOO_MUCH_TO_READ};
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::collab::{Collab, ForContent};
@@ -121,7 +121,7 @@ pub(super) fn check_new(state: &AppState, bytes: usize) -> Result<(), AppError> 
         .room_for_content()
         .map(|room| room.all / 3 * 2);
     if most.is_some_and(|most| bytes > most) {
-        return Err(TOO_LARGE.into());
+        return Err(TOO_MUCH_TO_READ.into());
     }
     Ok(())
 }

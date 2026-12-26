@@ -19,6 +19,11 @@ pub(super) const TOO_LARGE: Refusal = Refusal::new(
     "the page would get too large",
 );
 
+pub(super) const TOO_MUCH_TO_READ: Refusal = Refusal::new(
+    ApiErrorCode::PayloadTooLarge,
+    "this server has not enough memory to read that at once: send it in smaller parts",
+);
+
 const TOO_MANY_BLOCKS: Refusal = Refusal::new(
     ApiErrorCode::PayloadTooLarge,
     "a page has at most 20,000 blocks: write the rest on another one",

@@ -208,29 +208,38 @@ async fn a_page_has_a_limit_of_blocks_and_of_what_is_in_them() -> Result<()> {
     let page = stage.pages.child;
     let read = stage.blocks(page).await?;
     let max = WIRE_LIMITS.page_blocks;
-    let paragraph = json!({ "indent": 0, "content": { "type": "paragraph", "text": [] } });
+    let empty = json!({ "indent": 0, "content": { "type": "paragraph", "text": [] } });
     let bold = |it: usize| match it % 2 {
         0 => json!({ "type": "text", "text": "a", "marks": [] }),
         _ => json!({ "type": "text", "text": "a", "marks": [{ "type": "bold" }] }),
     };
-    let letters: Vec<_> = (0..100_000).map(bold).collect();
-    let letters = json!({ "indent": 0, "content": { "type": "paragraph", "text": letters } });
+    let letters = |count| {
+        let text: Vec<_> = (0..count).map(bold).collect();
+        json!({ "indent": 0, "content": { "type": "paragraph", "text": text } })
+    };
     let version = json!(read.version);
-    for (what, blocks) in [("blocks", vec![paragraph; max]), ("letters", vec![letters])] {
-        let mut blocks = blocks;
+    for (what, mut blocks, words) in [
+        ("blocks", vec![empty.clone(); max], "20,000 blocks"),
+        // More than a page may weigh here, and than what is read at all.
+        ("letters", vec![letters(50_000)], "page would"),
+        ("more letters", vec![letters(150_000)], "page would"),
+    ] {
         let body = json!({ "mode": "append", "blocks": blocks });
         let answer = stage.write_blocks(page, body).await?;
-        refused(&answer, ApiErrorCode::PayloadTooLarge, "").context(what)?;
-        blocks.push(blocks[0].clone());
+        refused(&answer, ApiErrorCode::PayloadTooLarge, words).context(what)?;
+        blocks.push(empty.clone());
         let body = json!({ "mode": "replace", "blocks": blocks, "expected": version });
         let answer = stage.write_blocks(page, body).await?;
         refused(&answer, ApiErrorCode::PayloadTooLarge, "").context(what)?;
     }
-    // What the parser alone would need more for than there is.
-    for markdown in ["a\n\n".repeat(max + 1), "a*".repeat(2 << 20)] {
+    // The last one would be a short line of text, and only the parser needs more for it than there is.
+    for (markdown, words) in [
+        ("a\n\n".repeat(max + 1), ""),
+        ("[".repeat(400_000), "smaller parts"),
+    ] {
         for body in [append(&markdown), replace(&markdown, Value::Null)] {
             let answer = stage.write(page, body).await?;
-            refused(&answer, ApiErrorCode::PayloadTooLarge, "")?;
+            refused(&answer, ApiErrorCode::PayloadTooLarge, words)?;
         }
     }
     assert_eq!(stage.blocks(page).await?, read);
