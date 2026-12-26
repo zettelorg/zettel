@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use zettel_doc::engine::DocEngine;
+use zettel_doc::engine::{DocEngine, weigh_update};
 
 use super::Room;
 use super::io::ReloadReason;
@@ -28,8 +28,11 @@ impl Share {
 
 impl<E: DocEngine> Room<E> {
     pub(super) fn append(&mut self, rows: Vec<NewRow>, along: Along) -> LogSeq {
-        let bytes = rows.iter().map(|row| row.update.as_bytes().len());
-        self.document_bytes += bytes.sum::<usize>();
+        for update in rows.iter().map(|row| row.update.as_bytes()) {
+            self.document_bytes += update.len();
+            // The document has taken it, so it can be read.
+            self.grown += weigh_update(update).map_or(update.len(), |weight| weight.bytes);
+        }
         self.last_edit = Some(self.now);
         self.log.append(rows, along, self.now)
     }

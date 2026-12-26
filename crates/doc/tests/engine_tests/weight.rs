@@ -2,7 +2,7 @@
 
 use zettel_doc::engine::{
     ClientId, DocEngine as _, Edit, Element, Node, NodePath, OctoEngine, Stored, TextRun,
-    weigh_document, weigh_stored, weigh_update,
+    UpdateWeight, weigh_document, weigh_stored, weigh_update,
 };
 use zettel_doc::schema::engine_config;
 
@@ -70,7 +70,10 @@ impl Author {
 
     /// Weighs the document of somebody who gets each update, and the same document when it is read again.
     fn expect_fair(&self, what: &str, most_open: usize) {
-        let weights = self.1.iter().map(|update| weigh_update(update).unwrap());
+        let weights = self
+            .1
+            .iter()
+            .map(|update| weigh_update(update).unwrap().bytes);
         let (open, taken) = kept(|| {
             let mut open = OctoEngine::create(client(2), engine_config()).unwrap();
             for update in &self.1 {
@@ -128,7 +131,7 @@ fn typing_on_costs_its_letters() {
     let said: usize = author
         .1
         .iter()
-        .filter_map(|update| weigh_update(update))
+        .filter_map(|update| Some(weigh_update(update)?.bytes))
         .sum();
     assert!(said < 100_000, "{said}");
 }
@@ -150,5 +153,9 @@ fn what_is_no_update_has_no_weight() {
         assert_eq!(weigh_update(bytes), None, "{bytes:?}");
         assert_eq!(weigh_document(bytes), None, "{bytes:?}");
     }
-    assert_eq!(weigh_update(&[0, 0]), Some(2));
+    let nothing = UpdateWeight {
+        bytes: 2,
+        adds: false,
+    };
+    assert_eq!(weigh_update(&[0, 0]), Some(nothing));
 }

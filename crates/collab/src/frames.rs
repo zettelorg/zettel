@@ -34,6 +34,14 @@ pub fn is_cursor(frame: &[u8]) -> bool {
     frame.first() == Some(&AWARENESS)
 }
 
+/// Whether a frame has the document for a client, by its first byte.
+#[must_use]
+pub fn is_document(frame: &[u8]) -> bool {
+    frame
+        .first()
+        .is_some_and(|first| u64::from(*first) == kind::DOCUMENT)
+}
+
 /// The first frame of a browser, sent once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Join {

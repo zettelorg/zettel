@@ -13,8 +13,18 @@ const PER_THING: usize = 360;
 /// A document with nothing in it.
 const EMPTY: usize = 4 << 10;
 
+/// What an update adds to a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateWeight {
+    /// The memory that it takes there.
+    pub bytes: usize,
+    /// Whether it brings anything new. One that only deletes leaves less to read.
+    pub adds: bool,
+}
+
 #[derive(Debug, Default)]
 struct Count {
+    adds: bool,
     things: usize,
     deletions: usize,
     next: Id,
@@ -30,6 +40,7 @@ impl<'a> Notes<'a> for Count {
 
     fn step(&mut self, step: Step<'a>) {
         let id = self.next;
+        self.adds |= !matches!(step.holds, Holds::Gap | Holds::Nothing);
         self.next.clock += step.len;
         // What somebody types one letter after the other becomes one piece.
         let before = Id {
@@ -62,11 +73,17 @@ fn count(bytes: &[u8]) -> Option<Count> {
 /// is deleted from the middle of a text leaves three things of one, and most of what is deleted leaves none.
 /// `None` if this is no update.
 #[must_use]
-pub fn weigh_update(update: &[u8]) -> Option<usize> {
+pub fn weigh_update(update: &[u8]) -> Option<UpdateWeight> {
     let Count {
-        things, deletions, ..
+        things,
+        deletions,
+        adds,
+        ..
     } = count(update)?;
-    Some(update.len() + (things + 2 * deletions) * PER_THING)
+    Some(UpdateWeight {
+        bytes: update.len() + (things + 2 * deletions) * PER_THING,
+        adds,
+    })
 }
 
 /// The memory that a document takes which is written down like this, in one piece.
@@ -81,6 +98,9 @@ pub fn weigh_document(document: &[u8]) -> Option<usize> {
 #[must_use]
 pub fn weigh_stored(stored: &Stored<'_>) -> Option<usize> {
     let snapshot = stored.snapshot.map_or(Some(EMPTY), weigh_document)?;
-    let log = stored.log.iter().map(|update| weigh_update(update));
+    let log = stored
+        .log
+        .iter()
+        .map(|update| Some(weigh_update(update)?.bytes));
     log.sum::<Option<usize>>().map(|log| snapshot + log)
 }

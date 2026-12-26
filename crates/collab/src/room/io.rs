@@ -91,7 +91,6 @@ type PlanFn = Box<dyn FnOnce(&Tree, Option<BodyPoint>) -> Result<Vec<Edit>, Edit
 /// certain version has to be refused then too.
 pub struct Plan {
     pub(super) make: PlanFn,
-    /// The memory that it takes until it is made.
     pub(super) bytes: usize,
 }
 
@@ -107,6 +106,12 @@ impl Plan {
             bytes: bytes + size_of_val(&plan),
             make: Box::new(plan),
         }
+    }
+
+    /// The memory that it takes until it is made.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 

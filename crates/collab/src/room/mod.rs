@@ -109,6 +109,7 @@ pub struct Room<E> {
     /// When to look whether a batch got lost.
     save_check_at: Option<Instant>,
     document_bytes: usize,
+    grown: usize,
     out: Vec<Output>,
 }
 
@@ -151,6 +152,7 @@ impl<E: DocEngine> Room<E> {
             awaits_batch: false,
             save_check_at: None,
             document_bytes: body.content.bytes(),
+            grown: 0,
             body: Body::Open(document),
             settings,
             out: Vec::new(),
@@ -167,6 +169,13 @@ impl<E: DocEngine> Room<E> {
     #[must_use]
     pub fn stored(&self) -> BodyPoint {
         self.log.stored_point()
+    }
+
+    /// The memory that everything which was written since the room was opened takes in the document. It never goes
+    /// down: what was before is taken away from it. How large the document really is turns out when it is settled.
+    #[must_use]
+    pub fn grown(&self) -> usize {
+        self.grown
     }
 
     /// Whether it waits for [`Input::Reloaded`].
