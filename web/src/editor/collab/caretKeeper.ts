@@ -5,6 +5,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import type * as Y from "yjs";
 
 import { readCaret } from "../flat/nativeCaret";
+import { charactersOf } from "./characters";
 import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
@@ -54,9 +55,7 @@ function endAt(holders: readonly Holder[], pos: number): End | null {
 
 /** The units next to a place that make up a character, or are a whole inline node. */
 function neighbours({ before, after }: Context): [string | undefined, string | undefined] {
-  const isWhole = (unit = "") => !/^[\ud800-\udfff]$/.test(unit);
-  const left = isWhole(before.at(-1)) ? before.at(-1) : before.slice(-2).join("");
-  return [left, isWhole(after[0]) ? after[0] : after.slice(0, 2).join("")];
+  return [charactersOf(before).at(-1), charactersOf(after)[0]];
 }
 
 /**

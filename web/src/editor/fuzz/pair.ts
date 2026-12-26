@@ -9,7 +9,12 @@ const open: Client[] = [];
 
 /** Closes everything `openClient` and `Pair` opened, after each test of the file that calls it. */
 export function closeClientsAfterEach(): void {
-  afterEach(() => open.splice(0).forEach((client) => client.close()));
+  afterEach(closeClients);
+}
+
+/** For a test that opens very many. */
+export function closeClients(): void {
+  for (const client of open.splice(0)) client.close();
 }
 
 export function openClient(page: Uint8Array, options?: ClientOptions): Client {

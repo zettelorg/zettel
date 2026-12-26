@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import * as Y from "yjs";
 
 import { openBody, pageBodyOptions } from "../collab/body";
+import { charactersOf } from "../collab/characters";
 import type { CompositionGate } from "../collab/composition";
 import type { MergeGuard } from "../collab/mergeGuard";
 import { LoopLimit } from "./limits";
@@ -23,7 +24,8 @@ export type Part =
   | "mergeGuard"
   | "noAutomaticTableRepair"
   | "textSlots"
-  | "undoRescue";
+  | "undoRescue"
+  | "wholeCharacters";
 
 export interface ClientOptions {
   index?: number;
@@ -166,9 +168,14 @@ export function stopCapturing(client: Client): void {
   undoManagerOf(client).stopCapturing();
 }
 
-/** The position, or the one before when it is in the middle of an emoji. No caret can be there. */
+/** The position, or the one before the character that it is in the middle of. No caret can be there. */
 export function wholePosition(doc: Node, pos: number): number {
   const { parent, parentOffset } = doc.resolve(pos);
-  const isInside = /^\p{Surrogate}/u.test(parent.textBetween(parentOffset, parent.content.size));
-  return isInside && parentOffset > 0 ? pos - 1 : pos;
+  let end = 0;
+  const units = parent.textBetween(0, parent.content.size, null, "\ufffc").split("");
+  for (const character of charactersOf(units)) {
+    if (end + character.length > parentOffset) break;
+    end += character.length;
+  }
+  return parent.isTextblock ? pos - parentOffset + end : pos;
 }

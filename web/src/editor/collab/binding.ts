@@ -1,19 +1,21 @@
 import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import { type ProsemirrorBinding, ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 
 /** Writes the page to Yjs as the binding does it, in the transaction that is open. */
 type Write = () => void;
 
 /** What is written, and where to. */
-interface Written {
+export interface Written {
   page: Node;
   /** What ProseMirror did, if that is known. */
   changes: readonly Transaction[] | undefined;
   transaction: Y.Transaction;
   body: Y.XmlFragment;
+  /** What the binding shows for each part of the body, until that changes. */
+  mapping: ProsemirrorBinding["mapping"];
 }
 
 /**
@@ -42,6 +44,7 @@ export const aroundWrites = (
                 changes,
                 transaction,
                 body: binding.type,
+                mapping: binding.mapping,
               });
             }, ySyncPluginKey);
           };
