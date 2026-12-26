@@ -17,9 +17,13 @@ export interface Asked<Question, Answer> {
   fail(error: Error): Promise<void>;
 }
 
-/** Lets what follows an answer happen before the test goes on. */
+/**
+ * Lets what follows an answer happen before the test goes on. It waits turns of the promise queue
+ * and no time, so it works under a faked clock. Far more turns than any chain here takes: with
+ * just enough, one more `await` anywhere between a request and its answer fails a test.
+ */
 export async function settled(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  for (let turn = 0; turn < 200; turn += 1) await Promise.resolve();
 }
 
 function asking<Question, Answer>(asked: Asked<Question, Answer>[]) {

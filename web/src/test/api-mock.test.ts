@@ -55,6 +55,8 @@ describe("a call that no handler expects", () => {
   it("is refused, and remembered so that the test fails", async () => {
     mockApi({});
     await expect(request("GET /api/session", {})).rejects.toThrow("GET /api/session");
-    expect(takeUnmockedCalls()).toEqual(["GET /api/session"]);
+    expect(takeUnmockedCalls()).toEqual([
+      "GET /api/session, asked by: a call that no handler expects > is refused, and remembered so that the test fails",
+    ]);
   });
 });
