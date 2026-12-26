@@ -4,7 +4,7 @@ import { text } from "node:stream/consumers";
 
 import { expect, type Page } from "@playwright/test";
 
-import { at, call, ORIGIN, read } from "./app.ts";
+import { ORIGIN } from "./app.ts";
 
 /** One of the server's settings, which the test's own process is started with as well. */
 function setting(name: string): string {
@@ -54,8 +54,30 @@ interface Attempt {
   challenge: string;
 }
 
-interface Grant extends Attempt {
+/** Somebody the provider has logged in, in one browser. Its cookie holds the key to this. */
+interface Session {
   who: Who;
+  /** The provider's own name for the session, which its tokens carry. */
+  sid: string;
+  /** When the person logged in here, in seconds. */
+  since: number;
+}
+
+interface Grant extends Attempt {
+  session: Session;
+}
+
+const COOKIE = "test_provider_session";
+
+/** The key of the provider's session in this browser, from its cookie. */
+function sessionKey(request: IncomingMessage): string {
+  const cookies = (request.headers.cookie ?? "").split("; ");
+  return cookies.find((cookie) => cookie.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
+}
+
+/** Whether a login is too old for what was asked: `max_age` is in seconds, and may be absent. */
+function tooOld({ since }: Session, maxAge: string | null): boolean {
+  return maxAge !== null && seconds() - since > Number(maxAge);
 }
 
 const random = () => randomBytes(16).toString("hex");
@@ -89,7 +111,10 @@ function clientSecret(request: IncomingMessage, form: URLSearchParams): string |
 }
 
 export interface Provider {
-  /** What the provider does when somebody signs out there: it tells Zettel, server to server. */
+  /**
+   * What the provider does when somebody signs out there: it forgets them, and tells Zettel,
+   * server to server. The answer is Zettel's status, the worst of them if there were several.
+   */
   signOut(who: Who): Promise<number>;
   stop(): Promise<void>;
 }
@@ -100,8 +125,22 @@ export async function startProvider(): Promise<Provider> {
   const kid = random();
   const attempts = new Map<string, Attempt>();
   const grants = new Map<string, Grant>();
-  /** The provider's own session of each person, as the `sid` of their tokens. */
-  const sessions = new Map<Who, string>();
+  /** The browsers the provider knows somebody in, by the key in their cookie. */
+  const sessions = new Map<string, Session>();
+
+  /** Sends the browser back to Zettel with a code for this person, as after a login. */
+  const sendBack = (response: ServerResponse, attempt: Attempt, session: Session, key: string) => {
+    const code = random();
+    grants.set(code, { ...attempt, session });
+    const back = new URL(CALLBACK);
+    back.searchParams.set("code", code);
+    back.searchParams.set("state", attempt.state);
+    response.writeHead(302, {
+      Location: back.href,
+      "Set-Cookie": `${COOKIE}=${key}; Path=/; HttpOnly; SameSite=Lax`,
+    });
+    response.end();
+  };
 
   const token = (type: string, claims: object): string => {
     const content = `${encode({ alg: "EdDSA", typ: type, kid })}.${encode(claims)}`;
@@ -135,8 +174,10 @@ export async function startProvider(): Promise<Provider> {
       return Promise.resolve();
     },
 
-    // In place of a password form: one button for each person the provider knows.
-    "GET /authorize": async (_request, response, { searchParams: asked }) => {
+    // Like authentik, it asks nobody twice: whoever logged in here in this browser goes straight
+    // back, unless Zettel wants a login that is newer than theirs. In place of a password form
+    // there is one button for each person the provider knows.
+    "GET /authorize": async (request, response, { searchParams: asked }) => {
       const [state, nonce, challenge] = ["state", "nonce", "code_challenge"].map((name) =>
         asked.get(name),
       );
@@ -145,6 +186,12 @@ export async function startProvider(): Promise<Provider> {
         asked.get("response_type") === "code" && asked.get("code_challenge_method") === "S256";
       if (!ours || !complete || state == null || nonce == null || challenge == null) {
         send(response, 400, "text/plain", "this is not a request from the Zettel under test");
+        return Promise.resolve();
+      }
+      const key = sessionKey(request);
+      const session = sessions.get(key);
+      if (session !== undefined && !tooOld(session, asked.get("max_age"))) {
+        sendBack(response, { state, nonce, challenge }, session, key);
         return Promise.resolve();
       }
       const attempt = random();
@@ -166,15 +213,11 @@ export async function startProvider(): Promise<Provider> {
         send(response, 400, "text/plain", "this sign-in was answered already");
         return Promise.resolve();
       }
-      const code = random();
-      grants.set(code, { ...attempt, who });
-      // A new login each time, which is what Zettel's request for fresh proof asks for.
-      sessions.set(who, random());
-      const back = new URL(CALLBACK);
-      back.searchParams.set("code", code);
-      back.searchParams.set("state", attempt.state);
-      response.writeHead(302, { Location: back.href });
-      response.end();
+      // A new login, and with it a new session of the provider in this browser.
+      const key = random();
+      const session = { who, sid: random(), since: seconds() };
+      sessions.set(key, session);
+      sendBack(response, attempt, session, key);
       return Promise.resolve();
     },
 
@@ -192,17 +235,18 @@ export async function startProvider(): Promise<Provider> {
         sendJson(response, 400, { error: "invalid_grant" });
         return;
       }
-      const { name, email, groups } = known[grant.who];
+      const { who, sid, since } = grant.session;
+      const { name, email, groups } = known[who];
       const now = seconds();
       const claims = {
         iss: ISSUER,
-        sub: `test-${grant.who}`,
+        sub: `test-${who}`,
         aud: CLIENT_ID,
         iat: now,
         exp: now + 300,
-        auth_time: now,
+        auth_time: since,
         nonce: grant.nonce,
-        sid: sessions.get(grant.who),
+        sid,
         email,
         name,
         groups,
@@ -211,7 +255,8 @@ export async function startProvider(): Promise<Provider> {
       sendJson(response, 200, { ...answer, id_token: token("JWT", claims) });
     },
 
-    "GET /end-session": async (_request, response) => {
+    "GET /end-session": async (request, response) => {
+      sessions.delete(sessionKey(request));
       sendPage(response, "Signed out of the test provider", "");
       return Promise.resolve();
     },
@@ -235,21 +280,28 @@ export async function startProvider(): Promise<Provider> {
 
   return {
     async signOut(who) {
-      const now = seconds();
-      const claims = {
-        iss: ISSUER,
-        aud: CLIENT_ID,
-        iat: now,
-        exp: now + 3600,
-        jti: random(),
-        sub: `test-${who}`,
-        sid: sessions.get(who),
-        events: { [LOGOUT_EVENT]: {} },
-      };
-      const body = new URLSearchParams({ logout_token: token("logout+jwt", claims) });
-      // As authentik sends it: a form, from its server, with no `Origin`.
-      const answer = await fetch(BACK_CHANNEL, { method: "POST", body });
-      return answer.status;
+      // The provider forgets the person in every browser, and tells Zettel about each session.
+      const ended = [...sessions].filter(([, session]) => session.who === who);
+      let status = 204;
+      for (const [key, { sid }] of ended) {
+        sessions.delete(key);
+        const now = seconds();
+        const claims = {
+          iss: ISSUER,
+          aud: CLIENT_ID,
+          iat: now,
+          exp: now + 3600,
+          jti: random(),
+          sub: `test-${who}`,
+          sid,
+          events: { [LOGOUT_EVENT]: {} },
+        };
+        const body = new URLSearchParams({ logout_token: token("logout+jwt", claims) });
+        // As authentik sends it: a form, from its server, with no `Origin`.
+        const answer = await fetch(BACK_CHANNEL, { method: "POST", body });
+        status = Math.max(status, answer.status);
+      }
+      return status;
     },
     stop: () =>
       new Promise((resolve) => {
@@ -262,30 +314,23 @@ export async function startProvider(): Promise<Provider> {
 /** The address of the provider's sign-in page, where a browser on its way there is. */
 export const atProvider = new RegExp(`^${ISSUER}/authorize`);
 
-/** Answers the provider's sign-in page as one of the people it knows. */
+/**
+ * Answers the provider's sign-in page as one of the people it knows. The page comes only when the
+ * provider does not know anybody in this browser, or Zettel wants a newer login.
+ */
 export async function signInAtProvider(page: Page, who: Who): Promise<void> {
   await expect(page).toHaveURL(atProvider);
   await page.getByRole("button", { name: known[who].name, exact: true }).click();
 }
 
 /**
- * Starts to connect the account of this page to the provider, and arrives at the provider's
- * sign-in page. It asks the server for the trip, as "Connect" among the sign-in methods of the
- * account does, and goes where the server says.
+ * The pages of the provider that this page was shown from now on. A browser that is sent through
+ * the provider and straight back, because it is known there, is never shown one.
  */
-export async function beginConnection(page: Page): Promise<void> {
-  const trip = await call(page, "POST /api/auth/sso/{provider}/start", {
-    path: { provider: "oidc" },
-    body: { purpose: "link" },
+export function providerPagesShown(page: Page): string[] {
+  const shown: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame() && frame.url().startsWith(ISSUER)) shown.push(frame.url());
   });
-  expect(trip.status, JSON.stringify(trip.body)).toBe(200);
-  await page.goto(read(trip.body, "url"));
-}
-
-/** How the account of this page is connected to the provider, as the server lists it. */
-export async function connectionOf(page: Page): Promise<unknown> {
-  const { status, body } = await call(page, "GET /api/me/sign-in");
-  expect(status, JSON.stringify(body)).toBe(200);
-  const providers = at(body, "providers");
-  return at(Array.isArray(providers) ? providers[0] : undefined, "link");
+  return shown;
 }
