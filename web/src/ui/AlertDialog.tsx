@@ -1,5 +1,5 @@
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { useRef, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 
 import { Button } from "./Button";
 import { cx } from "./cx";
@@ -16,46 +16,97 @@ export interface AlertDialogProps {
   /** The verb of the action: "Delete", "Leave workspace". Never "OK". */
   confirmLabel: string;
   cancelLabel?: string;
-  onConfirm: () => void;
+  /**
+   * Runs the action. Return its promise for work that takes time: the confirm button is busy and
+   * the dialog cannot be dismissed until it settles, and it stays open if the promise rejects.
+   */
+  onConfirm: () => unknown;
   /** `danger` colours the confirm button for an action that destroys something. */
   tone?: AlertDialogTone;
-  /** Shows the confirm button busy while the action runs. Control `open` to keep it up. */
+  /** Shows the confirm button busy, for work tracked outside the dialog. */
   confirming?: boolean;
   trigger?: ReactElement;
+  /**
+   * Leave `open` out and the dialog closes itself once the action has run. Pass it and the dialog
+   * is yours to close: it asks through `onOpenChange`, and after a confirm it waits for you.
+   */
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  ref?: Ref<HTMLDivElement>;
+}
+
+type ConfirmOptions = Pick<
+  AlertDialogProps,
+  "open" | "defaultOpen" | "onOpenChange" | "onConfirm" | "confirming"
+>;
+
+/** The dialog's own open state, and the action in flight. */
+function useConfirm({ open, defaultOpen, onOpenChange, onConfirm, confirming }: ConfirmOptions) {
+  const [ownOpen, setOwnOpen] = useState(defaultOpen ?? false);
+  const [pending, setPending] = useState(false);
+  const busy = pending || confirming === true;
+
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
+  // A controlled dialog is closed by its owner, who knows when the work is done.
+  const closeOwn = () => {
+    if (open === undefined) setOpen(false);
+  };
+
+  return {
+    open: open ?? ownOpen,
+    busy,
+    /** Escape, Cancel and the trigger. Nothing dismisses the dialog while the action runs. */
+    requestOpen: (next: boolean) => {
+      if (!busy) setOpen(next);
+    },
+    confirm: () => {
+      const result = onConfirm();
+      if (!(result instanceof Promise)) {
+        closeOwn();
+        return;
+      }
+      setPending(true);
+      const settled = result.then(
+        () => true,
+        () => false,
+      );
+      void settled.then((succeeded) => {
+        setPending(false);
+        if (succeeded) closeOwn();
+      });
+    },
+  };
 }
 
 /**
  * Asks for a decision before something that cannot be taken back. Unlike `Dialog`, a click outside
- * does not dismiss it, and focus starts on Cancel, the choice that loses nothing.
+ * does not dismiss it, and focus starts on Cancel, the choice that loses nothing. The action runs
+ * once: the dialog closes after it, or shows it busy while it runs.
  */
 export function AlertDialog({
   title,
   description,
   confirmLabel,
   cancelLabel = "Cancel",
-  onConfirm,
   tone = "default",
-  confirming = false,
   trigger,
-  open,
-  defaultOpen,
-  onOpenChange,
+  ref,
+  ...state
 }: AlertDialogProps) {
+  const { open, busy, requestOpen, confirm } = useConfirm(state);
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
-    <BaseAlertDialog.Root
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={(next) => onOpenChange?.(next)}
-    >
+    <BaseAlertDialog.Root open={open} onOpenChange={requestOpen}>
       {trigger !== undefined && <BaseAlertDialog.Trigger render={trigger} />}
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className={scrim} />
         <BaseAlertDialog.Viewport className={overlayViewport}>
           <BaseAlertDialog.Popup
+            ref={ref}
             initialFocus={cancelRef}
             className={cx(overlayPopup, "max-w-[25rem]")}
           >
@@ -68,11 +119,17 @@ export function AlertDialog({
               </BaseAlertDialog.Description>
             </div>
             <footer className="flex flex-wrap items-center justify-end gap-2 bg-sunken px-4.5 py-2.5">
-              <BaseAlertDialog.Close render={<Button ref={cancelRef}>{cancelLabel}</Button>} />
+              <BaseAlertDialog.Close
+                render={
+                  <Button ref={cancelRef} disabled={busy}>
+                    {cancelLabel}
+                  </Button>
+                }
+              />
               <Button
                 variant={tone === "danger" ? "danger" : "primary"}
-                loading={confirming}
-                onClick={onConfirm}
+                loading={busy}
+                onClick={confirm}
               >
                 {confirmLabel}
               </Button>

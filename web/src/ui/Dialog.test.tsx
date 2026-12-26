@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AlertDialog } from "./AlertDialog";
@@ -121,7 +121,7 @@ describe("Dialog", () => {
   });
 });
 
-function DeleteDialog({ onConfirm }: { onConfirm: () => void }) {
+function DeleteDialog({ onConfirm }: { onConfirm: () => unknown }) {
   return (
     <AlertDialog
       title="Delete 3 pages?"
@@ -140,25 +140,138 @@ async function openDelete() {
   return { user, dialog: await screen.findByRole("alertdialog", { name: "Delete 3 pages?" }) };
 }
 
+async function expectClosed() {
+  await waitFor(() => {
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+}
+
+/** A promise settled by the test, standing in for a request. */
+function deferred() {
+  let resolve: () => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<void>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("AlertDialog", () => {
   it("starts with focus on Cancel, the choice that loses nothing", async () => {
-    render(<DeleteDialog onConfirm={vi.fn()} />);
-    const { dialog } = await openDelete();
+    const ref = createRef<HTMLDivElement>();
+    render(
+      <AlertDialog
+        ref={ref}
+        defaultOpen
+        title="Delete 3 pages?"
+        description="They move to Trash."
+        confirmLabel="Delete"
+        onConfirm={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete 3 pages?" });
 
     expect(dialog).toHaveAccessibleDescription("They move to Trash.");
+    expect(ref.current).toBe(dialog);
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     });
   });
 
-  it("confirms only from its confirm button", async () => {
+  it("runs the action once and closes, so a second click cannot repeat it", async () => {
     const onConfirm = vi.fn();
     render(<DeleteDialog onConfirm={onConfirm} />);
     const { user } = await openDelete();
 
-    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.dblClick(screen.getByRole("button", { name: "Delete" }));
+
+    await expectClosed();
+    expect(onConfirm).toHaveBeenCalledOnce();
+  });
+
+  it("is busy and cannot be dismissed while the action's promise is pending", async () => {
+    const work = deferred();
+    const onConfirm = vi.fn(() => work.promise);
+    render(<DeleteDialog onConfirm={onConfirm} />);
+    const { user } = await openDelete();
+    const confirm = screen.getByRole("button", { name: "Delete" });
+
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(confirm).toHaveAttribute("aria-busy", "true");
+    });
+    await user.click(confirm);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(onConfirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await act(async () => {
+      work.resolve();
+      await work.promise;
+    });
+    await expectClosed();
+  });
+
+  it("stays open, ready to try again, when the action fails", async () => {
+    const work = deferred();
+    const onConfirm = vi.fn(() => work.promise);
+    render(<DeleteDialog onConfirm={onConfirm} />);
+    const { user } = await openDelete();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    await act(async () => {
+      work.reject(new Error("offline"));
+      await work.promise.catch(() => undefined);
+    });
+
+    const confirm = screen.getByRole("button", { name: "Delete" });
+    await waitFor(() => {
+      expect(confirm).not.toHaveAttribute("aria-busy");
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  it("leaves a controlled dialog to its owner after a confirm", async () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+    function Controlled() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <AlertDialog
+            open={open}
+            onOpenChange={(next) => {
+              onOpenChange(next);
+              setOpen(next);
+            }}
+            title="Delete 3 pages?"
+            description="They move to Trash."
+            confirmLabel="Delete"
+            onConfirm={onConfirm}
+          />
+          <button type="button" onClick={() => setOpen(false)}>
+            Done elsewhere
+          </button>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Controlled />);
+
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    await expectClosed();
   });
 
   it("cancels on Cancel and on Escape without confirming", async () => {
@@ -166,15 +279,11 @@ describe("AlertDialog", () => {
     render(<DeleteDialog onConfirm={onConfirm} />);
     const first = await openDelete();
     await first.user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    });
+    await expectClosed();
 
     const second = await openDelete();
     await second.user.keyboard("{Escape}");
-    await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    });
+    await expectClosed();
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
@@ -187,7 +296,7 @@ describe("AlertDialog", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("shows the confirm button busy and stops a second click while confirming", async () => {
+  it("shows work tracked outside as busy and stops a second click", async () => {
     const onConfirm = vi.fn();
     render(
       <AlertDialog
