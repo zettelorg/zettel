@@ -1,20 +1,18 @@
 import { dehydrate, hashKey, hydrate, QueryClient } from "@tanstack/react-query";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
-import { del, get, set } from "idb-keyval";
+import { del, delMany, get, keys as savedKeys, set } from "idb-keyval";
 
 import { restored } from "@/api/boundary";
 import { keys } from "@/api/keys";
-import type { SessionState, WorkspaceSummary } from "@/api/types";
+import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { BUILD } from "@/lib/build";
 import { onErase } from "@/lib/erasers";
-import { leaveFor } from "@/lib/leave";
 import { signedOutHere } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 
-import { diskOwner, eraseLocalData } from "./erase";
+import { diskOwner } from "./erase";
 import { queryClient } from "./query-client";
 import { sessionQuery } from "./session";
-import { signInPrompt } from "./sign-in-prompt";
 
 /**
  * A copy of what the app starts from, on this browser's disk: who is signed in, and of the
@@ -31,6 +29,9 @@ import { signInPrompt } from "./sign-in-prompt";
  *   written again.
  * - Nothing is read back for another person, after a sign-out, from another build, or after seven
  *   days.
+ * - A session that has ended leaves the copy: the browser is still that person's, and they sign in
+ *   again above what they were looking at. But the copy of a workspace goes as soon as the server
+ *   says that they are no longer in it, and every copy when it says that the account is disabled.
  */
 
 /** How long a copy is good for. */
@@ -39,8 +40,10 @@ export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const SAVE_EVERY_MS = 2000;
 /** The note. Its text is the address of the workspace that was saved last. */
 const MARK = "cache";
+/** Where every copy begins, whoever and whatever it is of. */
+const PREFIX = "zettel:";
 
-const keyOf = (person: string, slug: string) => `zettel:${person}:${slug}`;
+const keyOf = (person: string, slug: string) => `${PREFIX}${person}:${slug}`;
 
 export interface KeeperOptions {
   client: QueryClient;
@@ -59,6 +62,8 @@ export class CacheKeeper {
   /** The workspace whose data changed last. */
   #workspace: WorkspaceSummary | null = null;
   #workspaces: ReadonlyMap<string, WorkspaceSummary> | null = null;
+  /** The person as the session last named them, with the workspaces they were in. */
+  #known: Me | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #writing: Promise<void> = Promise.resolve();
   /** This page has seen the note, or written it: if it is gone, somebody erased the disk. */
@@ -87,6 +92,11 @@ export class CacheKeeper {
     this.#client.getQueryCache().subscribe(({ type, query }) => {
       if (type === "added" || type === "updated" || type === "removed")
         this.#heard(query.queryHash);
+    });
+    this.#client.getMutationCache().subscribe(({ mutation }) => {
+      if (mutation?.state.status === "success" && saysDisabled(mutation.state.data)) {
+        void this.forgetAll();
+      }
     });
     // A page that is about to go writes what was still waiting.
     window.addEventListener("pagehide", () => void this.flush());
@@ -130,12 +140,54 @@ export class CacheKeeper {
     if (queryHash === sessionHash) {
       this.#mark();
       this.#workspaces = null;
+      this.#forgetLeft();
       return;
     }
     const workspace = this.#keptOf().get(queryHash);
     if (workspace === undefined) return;
     this.#workspace = workspace;
     this.#timer ??= setTimeout(() => void this.flush(), SAVE_EVERY_MS);
+  }
+
+  /**
+   * The server has said who is signed in. A workspace that was theirs and is no longer among them
+   * is over for the person: they were taken out of it, or it was deleted. Its copy is erased, and
+   * what was read back of it leaves the cache. An answer that names nobody says nothing about it.
+   */
+  #forgetLeft(): void {
+    const me = this.#person();
+    const before = this.#known;
+    if (me === null) return;
+    this.#known = me;
+    if (before?.user_id !== me.user_id) return;
+    const still = new Set(me.workspaces.map(({ id }) => id));
+    for (const workspace of before.workspaces) {
+      if (still.has(workspace.id)) continue;
+      for (const queryKey of keptKeys(workspace)) this.#client.removeQueries({ queryKey });
+      void this.#erase(() => del(keyOf(me.user_id, workspace.slug)));
+    }
+  }
+
+  /**
+   * Erases every copy on this browser's disk, and writes none again from this page: the account
+   * they are of is disabled.
+   */
+  forgetAll(): Promise<void> {
+    this.#stopped = true;
+    return this.#erase(async () => {
+      const copies = (await savedKeys()).filter(
+        (key) => typeof key === "string" && key.startsWith(PREFIX),
+      );
+      await delMany(copies);
+    });
+  }
+
+  /** Erases after the write that is on its way, so that it is not written over again. */
+  #erase(erase: () => Promise<void>): Promise<void> {
+    this.#writing = this.#writing.then(erase).catch(() => {
+      this.#stopped = true;
+    });
+    return this.#writing;
   }
 
   /** Which workspace each kept query belongs to, for the workspaces of whoever is signed in. */
@@ -235,23 +287,30 @@ function slugInAddress(): string | null {
   return slug === undefined ? null : decodeURIComponent(slug);
 }
 
+/** Whether an answer says that the account it is about is disabled, as a password reset's does. */
+function saysDisabled(answer: unknown): boolean {
+  return (
+    typeof answer === "object" &&
+    answer !== null &&
+    "account" in answer &&
+    answer.account === "disabled"
+  );
+}
+
 /**
  * The session that was read back is as old as its copy. The server is asked, and the page goes on
- * meanwhile. When it turns out that nobody is signed in any more, nothing was typed into this page
- * yet that would be worth keeping it: everything is erased, and the app starts again.
+ * meanwhile. If the session has ended, the sign-in dialog opens above the page, as it does for a
+ * page that was open all along; a server that cannot be reached answers nothing, and the copy is
+ * then all there is.
  */
-async function confirmSession(): Promise<void> {
-  // A server that cannot be reached answers nothing: the copy is then all there is.
-  await queryClient.query({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
-  if (!signInPrompt.isOpen()) return;
-  await eraseLocalData();
-  leaveFor("/");
+function confirmSession(): void {
+  void queryClient.query({ ...sessionQuery, staleTime: 0 }).catch(() => undefined);
 }
 
 const keeper = new CacheKeeper({
   client: queryClient,
   slugInAddress,
-  confirm: () => void confirmSession(),
+  confirm: confirmSession,
 });
 
 /**
@@ -261,4 +320,12 @@ const keeper = new CacheKeeper({
  */
 export function restoreCache(): Promise<void> {
   return keeper.start();
+}
+
+/**
+ * Erases every copy on this browser's disk. For an answer that the account is disabled, wherever
+ * it arrives: the pages are no longer theirs to read.
+ */
+export function forgetCopies(): Promise<void> {
+  return keeper.forgetAll();
 }

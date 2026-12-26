@@ -14,7 +14,7 @@ import { signedOutHere } from "@/lib/signed-out";
 import { askEarly } from "./ask-early";
 import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
-import { restoreCache } from "./persist";
+import { forgetCopies, restoreCache } from "./persist";
 import { queryClient } from "./query-client";
 import { RootLayout } from "./root-layout";
 import { latestSession } from "./session";
@@ -87,6 +87,8 @@ const login = createRoute({
   path: "/login",
   validateSearch: loginSearch,
   beforeLoad: ({ context, search }) => {
+    // A provider's sign-in ended at a disabled account: what this browser kept of it goes.
+    if (search.sso === "account_disabled") void forgetCopies();
     const { state } = context.session;
     if (state === "setup_required") throw redirect({ to: "/setup" });
     if (state !== "authenticated") return;

@@ -9,7 +9,7 @@ import { runErasers } from "@/lib/erasers";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
 import { aNode, aSpace } from "@/test/pages";
-import { aPerson, signedIn } from "@/test/people";
+import { aPerson, aWorkspace, signedIn } from "@/test/people";
 
 import { claimBrowser } from "./erase";
 import { CacheKeeper, MAX_AGE_MS } from "./persist";
@@ -41,6 +41,8 @@ vi.mock("idb-keyval", () => {
     },
     del: (key: string) => unless(() => void disk.store.delete(key)),
     clear: () => unless(() => disk.store.clear()),
+    keys: () => unless(() => [...disk.store.keys()]),
+    delMany: (keys: string[]) => unless(() => keys.forEach((key) => disk.store.delete(key))),
   };
 });
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
@@ -253,6 +255,69 @@ describe("titles are the person's own", () => {
     page.client.setQueryData(keys.tree(family), tree(aNode(1)));
     await page.keeper.flush();
     expect(disk.store.size).toBe(0);
+  });
+});
+
+describe("when the person may no longer open what was saved", () => {
+  it("erases the copy of a workspace they were removed from, and forgets its pages", async () => {
+    const { client, keeper } = await anasPage();
+    expect(disk.store.has(anasKey)).toBe(true);
+    // The server answers who is signed in, and the workspace is no longer among theirs.
+    client.setQueryData(keys.session, signedIn({ workspaces: [] }));
+    await keeper.flush();
+    expect(disk.store.has(anasKey)).toBe(false);
+    expect(client.getQueryData(keys.tree(family))).toBeUndefined();
+    expect(client.getQueryData(keys.recent(family))).toBeUndefined();
+  });
+
+  it("does the same when the copy was only just read back", async () => {
+    await anasPage();
+    const next = aPage();
+    await next.keeper.start();
+    expect(titlesIn(next.client)).toEqual(["Ana's diary"]);
+    next.client.setQueryData(keys.session, signedIn({ workspaces: [] }));
+    await next.keeper.flush();
+    expect(disk.store.size).toBe(0);
+    expect(titlesIn(next.client)).toBeUndefined();
+  });
+
+  it("keeps the copy of a workspace that only got another name", async () => {
+    const { client, keeper } = await anasPage();
+    client.setQueryData(
+      keys.session,
+      signedIn({ workspaces: [aWorkspace({ name: "The family" })] }),
+    );
+    await keeper.flush();
+    expect(disk.store.has(anasKey)).toBe(true);
+  });
+
+  it("keeps everything while nobody is known to be signed in: an ended session is still theirs", async () => {
+    const { client, keeper } = await anasPage();
+    client.setQueryData(keys.session, { state: "anonymous" });
+    await keeper.flush();
+    expect(disk.store.has(anasKey)).toBe(true);
+  });
+
+  it("erases every copy when an answer says that the account is disabled", async () => {
+    const { client, keeper } = await anasPage();
+    disk.store.set(`zettel:${ana.user_id}:garden`, disk.store.get(anasKey));
+    disk.store.set("somebody else's key", 1);
+    const reset = client
+      .getMutationCache()
+      .build(client, { mutationFn: () => Promise.resolve({ account: "disabled" }) });
+    await reset.execute(undefined);
+    await keeper.flush();
+    expect([...disk.store.keys()]).toEqual(["somebody else's key"]);
+  });
+
+  it("erases nothing for an answer about an account that is enabled", async () => {
+    const { client, keeper } = await anasPage();
+    const reset = client
+      .getMutationCache()
+      .build(client, { mutationFn: () => Promise.resolve({ account: "enabled" }) });
+    await reset.execute(undefined);
+    await keeper.flush();
+    expect(disk.store.has(anasKey)).toBe(true);
   });
 });
 
