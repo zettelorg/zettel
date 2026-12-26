@@ -4,8 +4,8 @@ use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    ApiErrorCode, InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId,
-    WorkspaceId, WorkspaceSummary,
+    InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId, WorkspaceId,
+    WorkspaceSummary,
 };
 
 use super::workspaces::summary;
@@ -25,13 +25,6 @@ pub enum Invitee<'a> {
         account: NewAccount<'a>,
         session: NewSession<'a>,
     },
-}
-
-impl Refusal {
-    /// For a setup, invite or reset link that cannot be used. One answer for all of them, so that it
-    /// does not tell whether there ever was such a link.
-    pub const LINK_INVALID: Self =
-        Self::new(ApiErrorCode::LinkInvalid, "this link is not valid any more");
 }
 
 /// The invite whose link holds the secret with the hash `$1`, while it works: it is neither used nor

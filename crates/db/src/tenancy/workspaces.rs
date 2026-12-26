@@ -6,6 +6,7 @@ use zettel_api::{
 };
 
 use crate::codec::decode;
+use crate::principal::still_admin;
 use crate::write::retry;
 use crate::{
     Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal, Scope, WorkspaceAudit,
@@ -36,14 +37,28 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `slug_taken` if another workspace has the address. Otherwise fails if a query fails.
+    /// `forbidden` if `admin` is none any more, `slug_taken` if another workspace has the address.
+    /// Otherwise fails if a query fails.
     pub async fn create_workspace(
         &self,
         admin: &InstanceAdmin,
         new: &NewWorkspace,
     ) -> Result<WorkspaceSummary, DbError> {
+        retry(|| self.create_workspace_once(admin, new)).await
+    }
+
+    async fn create_workspace_once(
+        &self,
+        admin: &InstanceAdmin,
+        new: &NewWorkspace,
+    ) -> Result<WorkspaceSummary, DbError> {
         let owner = admin.user_id();
-        let tx = self.write().await?;
+        let mut tx = self.write().await?;
+        // Waits for whoever changes admins, and not for others who make a workspace.
+        sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
+            .execute(tx.conn())
+            .await?;
+        still_admin(tx.conn(), admin).await?;
         let tx = tx.new_workspace(&new.name, &new.slug, owner).await?;
         let tx = tx.join(owner, WorkspaceRole::Owner).await?;
         let created = WorkspaceSummary {

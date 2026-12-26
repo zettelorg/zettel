@@ -171,3 +171,43 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound));
     test_db.close().await
 }
+
+/// The body of the request took so long that the caller is no admin any more.
+#[tokio::test]
+async fn only_somebody_who_is_still_an_admin_makes_a_workspace() -> Result<()> {
+    let new = NewWorkspace {
+        name: WorkspaceName::try_from("Work".to_owned())?,
+        slug: WorkspaceSlug::try_from("work".to_owned())?,
+    };
+    for ended in [
+        "UPDATE users SET instance_role = 'user' WHERE id = $1",
+        "UPDATE users SET disabled_at = now() WHERE id = $1",
+        "DELETE FROM sessions WHERE user_id = $1",
+    ] {
+        let (test_db, world, db) = world().await?;
+        let root = session(&db, &world.instance_admin).await?;
+        let admin = root.context("signed in")?.instance_admin();
+        let admin = admin.context("an admin")?;
+        // Whoever changes admins holds this lock until they are done.
+        let mut tx = test_db.pool().begin().await?;
+        sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(ended)
+            .bind(world.instance_admin.id.0)
+            .execute(&mut *tx)
+            .await?;
+        let making = db.create_workspace(&admin, &new);
+        let ending = async {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            tx.commit().await
+        };
+        let (made, committed) = tokio::join!(making, ending);
+        committed?;
+        assert_eq!(refused_as(made), Some(ApiErrorCode::Forbidden), "{ended}");
+        let made = test_db.texts("SELECT slug FROM workspaces ORDER BY slug", &[]);
+        assert_eq!(made.await?.len(), 2, "{ended}");
+        test_db.close().await?;
+    }
+    Ok(())
+}
