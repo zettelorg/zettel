@@ -77,6 +77,32 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("page_id", w.pages.root.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("space_id", w.pages.team.id.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/access",
             path: |w| {
                 vec![

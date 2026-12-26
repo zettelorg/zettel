@@ -12,7 +12,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use zettel_api::AuditEntryId;
+use zettel_api::{AuditEntryId, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -106,7 +106,7 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    /// A session for whoever signs in with this request.
+    /// A session for whoever signs in with this request, in a browser.
     pub(crate) fn new_session<'a>(
         &'a self,
         token: &'a SecretHash<SessionSecret>,
@@ -115,6 +115,7 @@ impl Client {
             token,
             ip: self.ip,
             user_agent: self.user_agent.as_deref(),
+            kind: SessionKind::Browser,
         }
     }
 }

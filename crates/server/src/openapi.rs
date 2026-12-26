@@ -1,12 +1,17 @@
 //! The OpenAPI document.
 
+use std::sync::LazyLock;
+
+use axum::http;
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
 use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema};
 use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
+use zettel_ops::{Catalog, Effect, Problems};
 
 use crate::ApiError;
+use crate::app_error::AppError;
 use crate::error::status;
 use crate::router::documented;
 
@@ -89,6 +94,23 @@ pub(crate) fn describe_layers(document: &mut Document) {
 #[must_use]
 pub fn document() -> Document {
     documented().1
+}
+
+/// The document as operations, which is read once.
+static CATALOG: LazyLock<Result<Catalog, Problems>> = LazyLock::new(|| Catalog::read(&document()));
+
+/// What `method` on `route`, the path that axum matched, does to things. `None` for what is not in the
+/// document.
+///
+/// # Errors
+///
+/// If the document breaks a rule, which `gen` and the tests do not let pass.
+pub(crate) fn effect(method: &http::Method, route: &str) -> Result<Option<Effect>, AppError> {
+    let catalog = CATALOG.as_ref();
+    let catalog = catalog.map_err(|problems| AppError::Internal(problems.clone().into()))?;
+    let method = zettel_ops::Method::from_name(method.as_str());
+    let operation = method.and_then(|method| catalog.at(&method, route));
+    Ok(operation.map(|operation| operation.effect))
 }
 
 /// Renders the OpenAPI document exactly as it is committed to

@@ -3,15 +3,18 @@
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, McpWrites, NewApiToken,
-    SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiToken, ApiTokenId, ApiTokenSecret, CurrentToken, McpWrites,
+    NewApiToken, Person, SpaceId, TokenReach, TokenScope, UserId, WorkspaceRole,
 };
 
 use super::read_all;
 use crate::codec::decode;
 use crate::principal::stored_reach;
 use crate::write::{WorkspaceTx, retry};
-use crate::{Authority, Db, DbError, Refusal, Scope, SecretHash, WorkspaceAudit, WorkspaceSignal};
+use crate::{
+    Authority, Credential, Db, DbError, Principal, Refusal, Scope, SecretHash, WorkspaceAudit,
+    WorkspaceSignal,
+};
 
 impl Refusal {
     /// For a new API token whose reach does not fit its scope.
@@ -128,6 +131,41 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         read_all(rows)
+    }
+
+    /// What a program is told about itself: its token, the workspace it is for, and its owner.
+    ///
+    /// # Errors
+    ///
+    /// `unauthenticated` for somebody who has no API token, or whose token has ended meanwhile. Otherwise
+    /// fails if a query fails.
+    pub async fn current_token(&self, program: &Principal) -> Result<CurrentToken, DbError> {
+        let Credential::Token {
+            id, workspace_id, ..
+        } = program.credential()
+        else {
+            return Err(Refusal::SIGN_IN_FIRST.into());
+        };
+        let scope = self.enter(program, *workspace_id).await?;
+        let token = sqlx::query_as::<_, TokenRow>(with_token_columns!(
+            "SELECT",
+            "FROM api_tokens WHERE workspace_id = $1 AND id = $2"
+        ))
+        .bind(workspace_id.0)
+        .bind(id.0)
+        .fetch_optional(&self.pool);
+        let owner = sqlx::query_scalar::<_, String>("SELECT display_name FROM users WHERE id = $1")
+            .bind(program.user_id().0)
+            .fetch_one(&self.pool);
+        let (token, owner) = tokio::try_join!(token, owner)?;
+        Ok(CurrentToken {
+            token: token.ok_or(Refusal::SIGN_IN_FIRST)?.try_into()?,
+            workspace: self.workspace(&scope).await?,
+            user: Person {
+                user_id: program.user_id(),
+                display_name: decode(owner)?,
+            },
+        })
     }
 
     /// Makes an API token with the given secret, in the caller's name.

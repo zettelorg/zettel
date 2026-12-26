@@ -55,8 +55,8 @@ impl World {
         // So that nobody sees an empty log.
         let a = world.a.id.0.to_string();
         db.run(
-            "INSERT INTO audit_log (workspace_id, id, actor_id, action)
-             VALUES ($1::uuid, uuidv7(), $2::uuid, 'workspace_renamed')",
+            "INSERT INTO audit_log (workspace_id, id, actor_id, action, via)
+             VALUES ($1::uuid, uuidv7(), $2::uuid, 'workspace_renamed', 'session')",
             &[&a, &both],
         )
         .await?;

@@ -19,9 +19,9 @@ use crate::support::{run, scope, session, world};
 /// Writes `lines` lines to the log of the workspace that `actor` is in, all at the same time.
 async fn write(db: &TestDb, actor: &Actor, lines: i32) -> Result<()> {
     let written = sqlx::query(
-        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, at)
+        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, at, via)
          SELECT workspace_id, uuidv7(), user_id, 'workspace_renamed', workspace_id, n::text,
-                '2026-12-25T15:00:00Z'
+                '2026-12-25T15:00:00Z', 'session'
            FROM memberships, generate_series(1, $2) n WHERE user_id = $1",
     )
     .bind(actor.id.0)
@@ -139,8 +139,8 @@ async fn a_line_names_the_account_or_the_group_it_is_about() -> Result<()> {
     db.remove_member(&admin, guest).await?;
     // The id of a group of another workspace, which only a bug could write.
     sqlx::query(
-        "INSERT INTO audit_log (workspace_id, id, action, subject_id)
-         VALUES ($1, uuidv7(), 'group_created', $2)",
+        "INSERT INTO audit_log (workspace_id, id, action, subject_id, via)
+         VALUES ($1, uuidv7(), 'group_created', $2, 'session')",
     )
     .bind(world.a.id.0)
     .bind(world.b.group.0)

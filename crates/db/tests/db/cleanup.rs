@@ -99,8 +99,8 @@ async fn a_connection_under_way_stays_until_its_time_is_up() -> Result<()> {
 async fn nothing_else_is_deleted() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let old = [
-        "INSERT INTO audit_log (workspace_id, id, action, at)
-         VALUES ($1::uuid, gen_random_uuid(), 'token_revoked', '2001-01-01')",
+        "INSERT INTO audit_log (workspace_id, id, action, at, via)
+         VALUES ($1::uuid, gen_random_uuid(), 'token_revoked', '2001-01-01', 'session')",
         "INSERT INTO instance_audit_log (id, action, at)
          VALUES ($1::uuid, 'password_reset', '2001-01-01')",
     ];

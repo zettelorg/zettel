@@ -6,7 +6,7 @@ use std::time::Duration;
 use sqlx::PgConnection;
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, UserId};
+use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, SessionKind, UserId};
 
 use crate::sso::accounts::password_counts;
 use crate::write::{WriteTx, retry};
@@ -18,6 +18,16 @@ use crate::{
 /// How long a session lasts at most, however often it is used. Its cookie lasts as long.
 pub const SESSION_LIFETIME: Duration = Duration::from_secs(180 * 24 * 60 * 60);
 
+/// The same for the command line, which keeps the secret in a file.
+const COMMAND_LINE_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
+
+fn lifetime(kind: SessionKind) -> Duration {
+    match kind {
+        SessionKind::Browser => SESSION_LIFETIME,
+        SessionKind::CommandLine => COMMAND_LINE_LIFETIME,
+    }
+}
+
 /// A session about to be made.
 #[derive(Debug, Clone, Copy)]
 pub struct NewSession<'a> {
@@ -25,6 +35,7 @@ pub struct NewSession<'a> {
     pub ip: Option<IpAddr>,
     /// Kept up to 400 characters.
     pub user_agent: Option<&'a str>,
+    pub kind: SessionKind,
 }
 
 impl Refusal {
@@ -158,7 +169,7 @@ pub(crate) async fn insert_session(
     .bind(session.token.as_bytes())
     .bind(client.ip_text())
     .bind(client.short_user_agent())
-    .bind(SESSION_LIFETIME)
+    .bind(lifetime(session.kind))
     .execute(conn)
     .await?;
     Ok(id)

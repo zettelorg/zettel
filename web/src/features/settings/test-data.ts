@@ -88,6 +88,7 @@ export function anEntry(n: number, changes: Partial<AuditEntry> = {}): AuditEntr
     id: testId("AuditEntryId", n),
     at: testTime("2026-12-20T10:00:00Z"),
     actor: { user_id: testId("UserId", 1), display_name: "Ana" },
+    via: { kind: "session" },
     action: "workspace_renamed",
     subject: null,
     subject_name: null,

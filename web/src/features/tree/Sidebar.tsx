@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { lazy, useSyncExternalStore } from "react";
 
 import type { Space, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
@@ -14,6 +14,12 @@ import { useSpaces } from "./places";
 import { useLive, useTree } from "./tree";
 import { useTreeActions } from "./use-tree-actions";
 import { useTreeUi } from "./use-tree-ui";
+
+// The dialog is another feature's, and that feature reads the spaces from this one: it is fetched
+// when somebody first asks who a page is shared with.
+const SharingDialog = lazy(async () => ({
+  default: (await import("@/features/sharing")).SharingDialog,
+}));
 
 /** A row of the sidebar's own lists, as the shell draws its links. */
 const sidebarRow =
@@ -78,6 +84,7 @@ function SidebarOf() {
         <PageTree ui={ui} />
       </SidebarSlot>
       {ui.moving !== null && <MoveDialog page={ui.moving} onClose={() => ui.move(null)} />}
+      {ui.sharing !== null && <SharingDialog page={ui.sharing} onClose={() => ui.share(null)} />}
       <MoveConsent />
     </>
   );

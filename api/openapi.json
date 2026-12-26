@@ -491,6 +491,39 @@
         "minLength": 80,
         "type": "string"
       },
+      "Audience": {
+        "description": "Who reads a page, or a space, as numbers: enough to notice that a program is about to write where\nothers read.",
+        "properties": {
+          "guests": {
+            "description": "How many of `readers` are guests.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "readers": {
+            "description": "Everybody who can read it and whose account is enabled, the caller included.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "space": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceName",
+                "description": "The space it is in; `null` if the caller cannot open that."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "readers",
+          "guests"
+        ],
+        "type": "object"
+      },
       "AuditAction": {
         "description": "Everything that is logged. Sharing of single pages is not: the line itself would tell an admin\nthat a private page exists.",
         "enum": [
@@ -579,11 +612,15 @@
               "string",
               "null"
             ]
+          },
+          "via": {
+            "$ref": "#/components/schemas/AuditVia"
           }
         },
         "required": [
           "id",
           "at",
+          "via",
           "action"
         ],
         "type": "object"
@@ -618,6 +655,64 @@
           "entries"
         ],
         "type": "object"
+      },
+      "AuditVia": {
+        "description": "Through what somebody did something. The name of an API token is the one it had then.",
+        "oneOf": [
+          {
+            "description": "Without an API token: at a browser, or on the server itself.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "session"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By a program.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rest"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "By an AI client.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mcp"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            },
+            "required": [
+              "token",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ChangePassword": {
         "properties": {
@@ -731,6 +826,27 @@
         "required": [
           "invite",
           "link"
+        ],
+        "type": "object"
+      },
+      "CurrentToken": {
+        "description": "The API token that a request came with, for a program that wants to know what it may do.",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/ApiToken"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Person",
+            "description": "In whose name the program acts."
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceSummary"
+          }
+        },
+        "required": [
+          "token",
+          "workspace",
+          "user"
         ],
         "type": "object"
       },
@@ -1468,13 +1584,17 @@
           "email": {
             "$ref": "#/components/schemas/EmailAddress"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
           "password": {
             "$ref": "#/components/schemas/PasswordInput"
           }
         },
         "required": [
           "email",
-          "password"
+          "password",
+          "kind"
         ],
         "type": "object"
       },
@@ -2567,6 +2687,14 @@
           "last_seen_at"
         ],
         "type": "object"
+      },
+      "SessionKind": {
+        "description": "What somebody signs in with, which decides how long the session lasts: `browser` up to 180 days, and\n`command_line` 12 hours, because its secret is in a file.",
+        "enum": [
+          "browser",
+          "command_line"
+        ],
+        "type": "string"
       },
       "SessionState": {
         "description": "Who is using this browser. The UI asks for it first.",
@@ -5077,6 +5205,52 @@
         "x-effect": "add"
       }
     },
+    "/api/token": {
+      "get": {
+        "description": "For a program that wants to know what it may do. `forbidden`: a person at a browser has none.",
+        "operationId": "get_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentToken"
+                }
+              }
+            },
+            "description": "The token, without its secret"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "The API token of this request, with its workspace and whose it is.",
+        "tags": [
+          "tokens"
+        ],
+        "x-audience": "token",
+        "x-in-space": true,
+        "x-token": "read"
+      }
+    },
     "/api/workspaces": {
       "post": {
         "description": "`slug_taken`: another workspace has this address.",
@@ -7074,6 +7248,71 @@
         "x-token": "full"
       }
     },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/audience": {
+      "get": {
+        "description": "Whoever writes on it writes for all of them. It names nobody.",
+        "operationId": "get_page_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Audience"
+                }
+              }
+            },
+            "description": "The numbers"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How many people can read a page, and how many of them are guests.",
+        "tags": [
+          "pages"
+        ],
+        "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
       "post": {
         "description": "It takes `edit` on the page or the space the original is in. Nobody's access is copied: the\ncopy inherits from its parent, and the copy of a restricted page belongs to the caller alone.\n`forbidden` also for a guest who copies a restricted page. `conflict`: more than 1,000 pages.\n`page_trashed`: the page is in the trash.",
@@ -8315,6 +8554,71 @@
         "x-effect": "share",
         "x-level": "full",
         "x-token": "full"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces/{space_id}/audience": {
+      "get": {
+        "description": "It names nobody. A page in the space may have more readers, or fewer.",
+        "operationId": "get_space_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Audience"
+                }
+              }
+            },
+            "description": "The numbers"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How many people can read a new page at the top of a space, and how many of them are guests.",
+        "tags": [
+          "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/tokens": {

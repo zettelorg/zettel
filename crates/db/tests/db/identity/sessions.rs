@@ -4,7 +4,9 @@ use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use std::net::IpAddr;
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, NewPassword, PasswordInput, PasswordSignIn, SessionId};
+use zettel_api::{
+    ApiErrorCode, NewPassword, PasswordInput, PasswordSignIn, SessionId, SessionKind,
+};
 use zettel_db::{
     AccountSignal, ClientInfo, Committed, NewSession, PasswordHash, SecretHash, SessionSecret,
     VerifiedPassword,
@@ -36,6 +38,7 @@ pub(crate) fn new_session(token: &SecretHash<SessionSecret>) -> NewSession<'_> {
         token,
         ip: Some(IpAddr::from([192, 0, 2, 1])),
         user_agent: None,
+        kind: SessionKind::Browser,
     }
 }
 
@@ -78,6 +81,34 @@ async fn signing_in_makes_a_session_and_lists_the_workspaces() -> Result<()> {
     .fetch_one(test_db.pool())
     .await?;
     assert_eq!(stored, ("192.0.2.1".to_owned(), 400, true));
+    test_db.close().await
+}
+
+/// A browser keeps its cookie to itself, and the command line writes the secret to a file.
+#[tokio::test]
+async fn a_session_of_the_command_line_ends_after_twelve_hours() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let password = verified(test_db.pool(), &world.both).await?;
+    for (n, kind, lasts_half_a_day) in [
+        (1, SessionKind::Browser, true),
+        (2, SessionKind::CommandLine, false),
+    ] {
+        let secret = SecretHash::of(&SessionSecret::from_bytes(&[n; 32]));
+        let session = NewSession {
+            kind,
+            ..new_session(&secret)
+        };
+        db.start_session(world.both.id, &password, session, EVERYONE, None)
+            .await?;
+        for (minutes, is_valid) in [(12 * 60 - 1, true), (1, lasts_half_a_day)] {
+            sqlx::query("UPDATE sessions SET expires_at = expires_at - make_interval(mins => $1)")
+                .bind(minutes)
+                .execute(test_db.pool())
+                .await?;
+            let found = db.principal_by_session(&secret, ClientInfo::default());
+            assert_eq!(found.await?.is_some(), is_valid, "{kind:?} {minutes}");
+        }
+    }
     test_db.close().await
 }
 
