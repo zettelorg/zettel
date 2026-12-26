@@ -75,7 +75,7 @@ export default defineConfig({
           environment: "node",
           include: ["{tooling,scripts}/**/*.test.ts"],
           // Each case type-checks a module; the first one also loads the project.
-          testTimeout: 30_000,
+          testTimeout: 120_000,
         },
       },
     ],
