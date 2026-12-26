@@ -25,6 +25,7 @@ pub fn index(pages: &[Page]) -> TitleIndex {
         title: page.title.clone(),
         names: Vec::new(),
         age: Days::new(page.age),
+        above: None,
     }));
     let visits = pages.iter().filter_map(|page| {
         let (score_milli, since) = recent(page)?;

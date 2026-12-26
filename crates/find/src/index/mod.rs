@@ -32,6 +32,9 @@ pub struct TitleRow {
     pub names: Vec<String>,
     /// Since the last edit.
     pub age: Days,
+    /// The number of the row of the page it is in, if the reader can open that one too. Its title,
+    /// and those further up, decide between pages that are otherwise equal, and never more.
+    pub above: Option<u32>,
 }
 
 /// A page that was found.
