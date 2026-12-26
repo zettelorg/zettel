@@ -192,7 +192,8 @@ async fn a_question_names_the_page_if_it_can() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_does_not_wait_for_ever_for_a_title() {
     let server = Fake::start_slow(|_, _| std::future::pending()).await;
-    let mut terminal = Home::with_token(&server).at_terminal(&format!("pages delete {ID}"));
+    let home = Home::with_token(&server);
+    let mut terminal = home.at_terminal(&format!("pages delete {ID}"));
     terminal.wait_for("Go on? [y/N] ");
     terminal.types("n\n");
     assert_eq!(terminal.ends(), 1);
