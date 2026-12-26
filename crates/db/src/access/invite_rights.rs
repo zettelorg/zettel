@@ -42,11 +42,7 @@ pub async fn can_be_accepted(
 ///
 /// It only tidies up: [`can_be_accepted`] is what refuses such an invite. So invites are kept that may
 /// become good again, when the page leaves the trash or the account is enabled.
-///
-/// # Errors
-///
-/// Fails if a query fails.
-pub async fn prune_page_invites(tx: &mut WorkspaceTx) -> Result<(), DbError> {
+pub(crate) async fn prune_page_invites(tx: &mut WorkspaceTx) -> Result<(), DbError> {
     let workspace = tx.scope().workspace_id();
     let creators: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT created_by FROM invites

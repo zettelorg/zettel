@@ -8,6 +8,7 @@ mod invites;
 mod isolation;
 mod member_races;
 mod members;
+mod page_invites;
 mod stale_roles;
 mod tokens;
 mod workspaces;

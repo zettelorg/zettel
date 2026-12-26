@@ -1,4 +1,7 @@
 //! A workspace's invites, for its admins. Using one is in `invite_accept.rs`.
+//!
+//! An invite to a single page is not theirs to see: they may have no access to it. So every statement
+//! here asks for `page_id IS NULL`.
 
 use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
@@ -63,8 +66,9 @@ impl TryFrom<InviteRow> for Invite {
     }
 }
 
-/// Deletes the open invites that `user` made, because they may not make any now. Those that were
-/// accepted stay in the list.
+/// Deletes the open invites to the workspace that `user` made, because they may not make any now. Those
+/// that were accepted stay in the list. Those to a page end with another right, and are looked at by
+/// `prune_page_invites`.
 pub(super) async fn end_invites_of(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
@@ -72,7 +76,7 @@ pub(super) async fn end_invites_of(
 ) -> Result<(), DbError> {
     sqlx::query(
         "DELETE FROM invites
-          WHERE workspace_id = $1 AND created_by = $2 AND accepted_at IS NULL",
+          WHERE workspace_id = $1 AND created_by = $2 AND accepted_at IS NULL AND page_id IS NULL",
     )
     .bind(workspace.0)
     .bind(user.0)
@@ -119,7 +123,7 @@ impl Db {
                     i.expires_at <= now() AS has_expired, i.accepted_at, i.accepted_by,
                     u.display_name AS accepted_by_name
                FROM invites i LEFT JOIN users u ON u.id = i.accepted_by
-              WHERE i.workspace_id = $1
+              WHERE i.workspace_id = $1 AND i.page_id IS NULL
                 AND coalesce(i.accepted_at, i.expires_at) > now() - interval '30 days'
               ORDER BY i.created_at DESC, i.id DESC",
         )
@@ -208,7 +212,7 @@ impl Db {
         tx.require(WorkspaceRole::Admin)?;
         let is_open: Option<bool> = sqlx::query_scalar(
             "SELECT accepted_at IS NULL AND expires_at > now() FROM invites
-              WHERE workspace_id = $1 AND id = $2",
+              WHERE workspace_id = $1 AND id = $2 AND page_id IS NULL",
         )
         .bind(scope.workspace_id().0)
         .bind(id.0)
@@ -249,7 +253,8 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
         let was_accepted: Option<bool> = sqlx::query_scalar(
-            "SELECT accepted_at IS NOT NULL FROM invites WHERE workspace_id = $1 AND id = $2",
+            "SELECT accepted_at IS NOT NULL FROM invites
+              WHERE workspace_id = $1 AND id = $2 AND page_id IS NULL",
         )
         .bind(scope.workspace_id().0)
         .bind(id.0)

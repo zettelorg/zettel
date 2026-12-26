@@ -13,7 +13,8 @@ mod orphans;
 mod restrict;
 mod spaces;
 
-pub use invite_rights::{can_be_accepted, prune_page_invites};
+pub use invite_rights::can_be_accepted;
+pub(crate) use invite_rights::prune_page_invites;
 pub use level::ReadableLists;
 pub(crate) use level::{as_person, as_reader, readable_cte};
 pub(crate) use lists::stored_list;
