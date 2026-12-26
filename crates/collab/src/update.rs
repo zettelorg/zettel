@@ -2,6 +2,12 @@
 
 use bytes::Bytes;
 
+/// The bytes that the engine wrote, without the room that it left for more. That can be as much again,
+/// and would be kept with them.
+pub(crate) fn trimmed(bytes: Vec<u8>) -> Bytes {
+    bytes.into_boxed_slice().into()
+}
+
 /// An update exactly as its author's editor made it. It names what the author deleted, which is
 /// how text that dies with it unseen can be told apart, so it is stored and sent on as it is.
 ///
@@ -19,6 +25,12 @@ impl OriginalUpdate {
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
+    }
+
+    /// With bytes of its own. A frame can be a small part of the buffer that it was read into, which it
+    /// would keep for as long as the update is kept.
+    pub(crate) fn on_its_own(&self) -> Self {
+        Self(Bytes::copy_from_slice(&self.0))
     }
 
     /// After the commit. Private to the crate: only a finished batch does this.

@@ -7,12 +7,13 @@ use zettel_api::{AccessLevel, BodyPoint, PresentPerson, StorageState, UserId};
 use zettel_doc::engine::{ClientId, Config, Edit, Fault, LoadError, MessageLimits, Tree};
 
 use super::settling::{SettleNews, SettleWish, SettledSoFar};
+use crate::batch::{BatchOutcome, BodyId, EditTicket, PeerId};
 use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::document::StoredBody;
+use crate::note::Note;
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, WriterEpoch};
-use crate::slot::{BatchOutcome, BodyId, EditTicket, Note, PeerId};
 use crate::update::StateVector;
 
 /// What every room of a server runs with.
@@ -132,6 +133,8 @@ pub enum Input {
     },
     /// The socket is closed.
     Leave(PeerId),
+    /// What an account may do has changed. Its sockets that take nothing any more are closed when they
+    /// could go on, so that their browsers join again.
     Allow {
         account: UserId,
         allowance: Allowance,
@@ -259,15 +262,18 @@ pub enum Output {
     Settle(SettleWish),
     /// The first update under a client id that was not known. It counts against the account.
     NewClient(UserId),
-    /// The account sent an update that broke the document.
+    /// The account sent an update that broke the document, or deleted more unseen than anybody may. It is
+    /// never about something that others have done.
     Strike(UserId),
-    /// The account sent an update that brought nothing new. It is not stored, and costs time all the
-    /// same. The room bounds these per socket, and the account's budget has to do it for all of them.
+    /// The account sent an update that brought nothing new, or one because of which so many bytes of the
+    /// page or of lost text had to be read again. The update itself is small, and costs time all the same.
+    /// The room bounds both on its page, and the account's budget has to do it for all of them.
     Repeated {
         account: UserId,
         bytes: usize,
     },
-    /// The account deleted text without having seen it, and this many bytes were put back.
+    /// The account deleted text without having seen it, and this many bytes were put back. Not for what
+    /// somebody types where another has deleted.
     PutBack {
         account: UserId,
         bytes: usize,

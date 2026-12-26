@@ -1,7 +1,8 @@
 //! Text typed on the wrong keyboard layout.
 
-/// The keys that write letters on one of the two layouts, in English and in Russian.
-const KEYS: [(char, char); 32] = [
+/// The keys that write letters on one of the two layouts, in English (US) and in Russian.
+const KEYS: [(char, char); 33] = [
+    ('`', 'ё'),
     ('q', 'й'),
     ('w', 'ц'),
     ('e', 'у'),
@@ -36,33 +37,46 @@ const KEYS: [(char, char); 32] = [
     ('.', 'ю'),
 ];
 
-/// What the same keys write on the other layout: `roadmap` for `кщфвьфз`. `None` if the text has
-/// letters of neither.
+/// The same with Shift, where one of the two writes no letter, so that ignoring case does not help.
+/// The last pair has no letter at all, but the quote of the Russian layout, which means something in a
+/// query.
+const SHIFTED: [(char, char); 8] = [
+    ('~', 'Ё'),
+    ('{', 'Х'),
+    ('}', 'Ъ'),
+    (':', 'Ж'),
+    ('"', 'Э'),
+    ('<', 'Б'),
+    ('>', 'Ю'),
+    ('@', '"'),
+];
+
+/// What the same keys write on the other layout, in lower case: `roadmap` for `кщфвьфз`. `None` if the
+/// text has letters of neither.
 pub(crate) fn other(text: &str) -> Option<String> {
-    let text = text.to_lowercase();
-    let to_english = |c: char| {
-        KEYS.iter()
-            .find(|(_, russian)| *russian == c)
-            .map(|key| key.0)
-    };
-    let to_russian = |c: char| {
-        KEYS.iter()
-            .find(|(english, _)| *english == c)
-            .map(|key| key.1)
-    };
-    let is_russian = text.chars().any(|c| to_english(c).is_some());
-    if !is_russian && !text.contains(|c: char| c.is_ascii_lowercase()) {
+    let is_russian = |c: char| lower(c).any(|c| KEYS.iter().any(|(_, russian)| *russian == c));
+    let swap: fn(char) -> Option<char> = if text.contains(is_russian) {
+        |c| find(c, |(english, russian)| (russian, english))
+    } else if text.contains(|c: char| c.is_ascii_alphabetic()) {
+        |c| find(c, |keys| keys)
+    } else {
         return None;
-    }
-    let swap = |c| {
-        if is_russian {
-            to_english(c)
-        } else {
-            to_russian(c)
-        }
-        .unwrap_or(c)
     };
-    Some(text.chars().map(swap).collect())
+    let swapped = text.chars().map(|c| swap(c).unwrap_or(c));
+    Some(swapped.flat_map(char::to_lowercase).collect())
+}
+
+/// What the key writes that wrote `c`. `side` gives a pair with the layout of `c` first.
+fn find(c: char, side: impl Fn((char, char)) -> (char, char)) -> Option<char> {
+    let among = |c: char, keys: &[(char, char)]| {
+        let mut keys = keys.iter().map(|key| side(*key));
+        keys.find(|(from, _)| *from == c).map(|(_, to)| to)
+    };
+    among(c, &SHIFTED).or_else(|| among(lower(c).next()?, &KEYS))
+}
+
+fn lower(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase()
 }
 
 #[cfg(test)]
@@ -75,11 +89,24 @@ mod tests {
             ("кщфвьфз", "roadmap"),
             ("Кщфвьфз 2026", "roadmap 2026"),
             ("ljhj;yfz rfhnf", "дорожная карта"),
+            ("<b,kbjntrf", "библиотека"),
+            ("a`~[{]};:'\"<,>.", "фёёххъъжжээббюю"),
+            ("@ljv@ 7", "\"дом\" 7"),
+            ("Эфттгфд кузщкеЭ", "\"annual report\""),
         ] {
             assert_eq!(other(typed).as_deref(), Some(meant));
         }
-        for text in ["", "2026", "東京", "[]"] {
+        for text in ["", "2026", "東京", "[]", "\"№"] {
             assert_eq!(other(text), None, "{text}");
+        }
+    }
+
+    /// Every character that both layouts write, back and forth.
+    #[test]
+    fn each_key_leads_back_to_itself() {
+        for (english, russian) in KEYS.into_iter().chain(SHIFTED) {
+            assert_eq!(find(english, |keys| keys), Some(russian));
+            assert_eq!(find(russian, |(a, b)| (b, a)), Some(english));
         }
     }
 }

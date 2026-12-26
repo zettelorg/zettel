@@ -2,11 +2,12 @@ import * as Y from "yjs";
 
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
-import { Lineage } from "./lineage";
+import { type Edit, Lineage, noEdit } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
 import { blockId, blocksOf } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
-import { collectTaken, type Undone } from "./undone";
+import { collectTaken, type Step, wasAliveBefore } from "./undone";
+import { restoreBlock } from "./restoreBlock";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
 export const mergeGuardOrigin = { name: "mergeGuard" };
@@ -38,7 +39,8 @@ export class MergeGuard {
   private readonly listeners = new Set<(putBack: readonly PutBack[]) => void>();
   private readonly watchers = new Set<() => () => void>();
   private readonly copies: Copies;
-  private readonly lineage = new Lineage();
+  private readonly lineage: Lineage;
+  private edit = noEdit();
 
   constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
     if (!fragment.doc) throw new Error("The fragment must belong to a document");
@@ -46,11 +48,13 @@ export class MergeGuard {
     this.fragment = fragment;
     this.createId = createId;
     this.copies = new Copies(fragment);
+    this.lineage = new Lineage(fragment);
     // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
     // since somebody else deleted it. This keeps only what is deleted while the page is open.
     this.doc.gc = false;
     this.doc.on("afterTransaction", (transaction: Y.Transaction) => {
-      if (!(transaction.origin instanceof Y.UndoManager)) this.lineage.observe(transaction);
+      if (transaction.origin instanceof Y.UndoManager) return;
+      this.edit = this.lineage.observe(transaction);
     });
   }
 
@@ -114,22 +118,34 @@ export class MergeGuard {
     this.repair();
   }
 
+  /** What the change that has just been made was meant to do. To be asked in `afterTransaction`. */
+  get lastEdit(): Edit {
+    return this.edit;
+  }
+
   /**
-   * After an undo or a redo, with the transaction of it. It can remove text that somebody else still
-   * needs, restore a block that they have moved, and leave a block without an id for what they put
-   * into it. Returns the text that is back.
+   * After an undo or a redo. It can remove what somebody else still needs, or the last copy of
+   * something that was only moved, restore a block that others have moved, and leave a block without
+   * an id for what they put into it. Returns the text that is back.
    */
-  afterUndo(undone: Undone, undoing: Y.Transaction): LostRun[] {
-    const taken = collectTaken(undoing, this.fragment, undone, this.lineage);
+  afterUndo(step: Step): LostRun[] {
+    const { blocks, runs } = collectTaken(step, this.fragment, this.lineage);
     this.doc.transact(() => {
-      // Nobody but this client knows of them, so there is nothing of the server's to look for.
-      for (const run of taken) this.place([{ ...run, client: null }], run.client);
+      for (const block of blocks) {
+        restoreBlock(this.fragment, block, (item) => wasAliveBefore(step, item));
+      }
+      // The cells of a table are back with it. Nobody but this client knows of the rest, so there is
+      // nothing of the server's to look for.
+      const inTables = (run: LostRun) => blocks.some((block) => isInside(run.container, block));
+      for (const run of runs) {
+        if (!inTables(run)) this.place([{ ...run, client: null }], run.client);
+      }
       for (const block of blocksOf(this.fragment)) {
         if (blockId(block) === null) block.setAttribute("id", this.createId());
       }
       this.copies.resolve();
     }, mergeGuardOrigin);
-    return taken;
+    return runs;
   }
 
   /** Puts text back, and remembers of what `author` typed it is the copy. */
@@ -194,3 +210,10 @@ export class MergeGuard {
 /** Yjs types the keys more narrowly than what they are looked up with. */
 const changedTypes = (transaction: Y.Transaction): ReadonlyMap<unknown, unknown> =>
   transaction.changed;
+
+/** Whether the element is somewhere in the other one, and not that itself. */
+function isInside(element: Y.XmlElement | null, outer: Y.XmlElement): boolean {
+  let parent = element?.parent ?? null;
+  while (parent instanceof Y.XmlElement && parent !== outer) parent = parent.parent;
+  return parent === outer;
+}

@@ -85,6 +85,22 @@ export const OPERATION_MIXES = {
     ["split", 6],
     ["join", 6],
   ],
+  /** What people do between bursts of undo and redo. */
+  bursts: [
+    ["type", 20],
+    ["typeItalic", 3],
+    ["split", 8],
+    ["join", 8],
+    ["moveUp", 5],
+    ["moveDown", 5],
+    ["drop", 2],
+    ["turnIntoCode", 3],
+    ["link", 2],
+    ["deleteBlock", 5],
+    ["deleteRange", 9],
+    ["paste", 2],
+    ["indent", 1],
+  ],
 } as const satisfies Record<string, OperationMix>;
 
 export type MixName = keyof typeof OPERATION_MIXES;

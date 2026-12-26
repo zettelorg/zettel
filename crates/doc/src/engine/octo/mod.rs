@@ -6,10 +6,12 @@ mod range;
 mod read;
 mod text;
 mod unseen;
+mod withdraw;
 mod write;
 mod writing;
 
 use std::any::Any as Payload;
+use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -32,6 +34,7 @@ use super::snapshot::{Snapshot, Stored};
 use super::tree::Revision;
 use super::unseen::{AddedText, Erased, UnseenText, added_text};
 use super::update::{ROOT, UpdateScan, scan};
+use super::written::Written;
 use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
 
 /// Steps of work for each allowed struct when an update is put in place, y-octo's own ratio. It
@@ -227,6 +230,14 @@ impl DocEngine for OctoEngine {
         let update = self.carry_out(plan);
         self.is_broken = update.is_err();
         Ok(update?)
+    }
+
+    fn withdraw(
+        &mut self,
+        text: &Written,
+        letters: &[Range<u64>],
+    ) -> Result<Option<Vec<u8>>, Fault> {
+        self.take_back(text, letters)
     }
 }
 

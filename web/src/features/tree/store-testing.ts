@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-import { TreeStore, type TreeView } from "./store";
+import { TreeStore, type Retry, type TreeView } from "./store";
 import { aPart, aSpace, inPage, inSpace, manualSource, type aNode } from "./testing";
 
 /**
@@ -10,7 +10,7 @@ import { aPart, aSpace, inPage, inSpace, manualSource, type aNode } from "./test
 export function aStore(holdSpaces = false) {
   const server = manualSource([aSpace(1)], holdSpaces);
   const hooks = { gone: vi.fn(), saved: vi.fn(), spaces: vi.fn(), appeared: vi.fn() };
-  const retry = vi.fn();
+  const retry = vi.fn<Retry>();
   const store = new TreeStore(server.source, hooks, retry);
   const views: TreeView[] = [];
   store.subscribe(() => views.push(store.view()));

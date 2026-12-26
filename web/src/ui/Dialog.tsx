@@ -54,7 +54,9 @@ export function Dialog({
     <BaseDialog.Root {...rootOpenProps({ open, defaultOpen, onOpenChange })}>
       {trigger !== undefined && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={scrim} />
+        {/* Forced, because the shell keeps every screen inside the root of its drawer: Base UI
+            then takes a dialog on a screen for a nested one, which gets no backdrop of its own. */}
+        <BaseDialog.Backdrop forceRender className={scrim} />
         <BaseDialog.Viewport className={overlayViewport}>
           <BaseDialog.Popup
             ref={ref}

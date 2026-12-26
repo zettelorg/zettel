@@ -73,7 +73,7 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say.
-const ALL: [Expired; 5] = [
+const ALL: [Expired; 7] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
         "sessions",
@@ -96,6 +96,19 @@ const ALL: [Expired; 5] = [
     ),
     SSO_ATTEMPTS,
     SSO_QUESTIONS,
+    // Not a log of the server or of a workspace: one person looks at it to see what a program is up to.
+    expired!(
+        "lines about what programs changed",
+        "token_activity",
+        "workspace_id, id",
+        "at <= now() - interval '90 days'"
+    ),
+    expired!(
+        "counts of what programs read",
+        "token_reads",
+        "workspace_id, token_id, day",
+        "day <= (now() AT TIME ZONE 'UTC')::date - 90"
+    ),
 ];
 
 impl Expired {

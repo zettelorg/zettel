@@ -109,7 +109,8 @@ pub enum Exposure {
     /// In the short list that a client gets first: `x-mcp: "core"`.
     Core,
     Listed,
-    /// Only by calling the tool itself, never through one that runs others.
+    /// Only by calling the tool itself, never through one that runs others: whatever shares, deletes for
+    /// good, or takes a token that may do more than write.
     ByName,
     Off(Reason),
 }
@@ -140,9 +141,11 @@ impl Exposure {
             (_, Body::Bytes, _) | (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
             (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
         };
+        let is_for_few = matches!(token, TokenNeed::Full | TokenNeed::Admin);
         match (off, effect) {
             (Some(reason), _) => Self::Off(reason),
             (None, Effect::Share | Effect::Destroy) => Self::ByName,
+            (None, Effect::Add | Effect::Change) if is_for_few => Self::ByName,
             (None, Effect::Read | Effect::Add | Effect::Change) if is_core => Self::Core,
             (None, Effect::Read | Effect::Add | Effect::Change) => Self::Listed,
         }

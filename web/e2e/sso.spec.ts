@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { call, claim, newPerson, ORIGIN, pathOf, read, workspaceId } from "./support/app.ts";
-import { expectAccessible } from "./support/axe.ts";
+import { expectAccessibleAtEverySize } from "./support/axe.ts";
 import {
   atProvider,
   ISSUER,
@@ -77,7 +77,7 @@ test("the server works while the provider is down, and notices when it is back",
   await providerButton(page).click();
   await expect(page.getByRole("alert")).toContainText(`${NAME} does not answer`);
   await expect(page.getByRole("textbox", { name: "Email address" })).toBeEditable();
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 
   await withProvider();
   // The server asks a provider that failed again after ten seconds at most.
@@ -91,7 +91,7 @@ test("the server works while the provider is down, and notices when it is back",
   await signInAtProvider(page, "ana");
   await expect(page).toHaveURL(/\/login\?.*sso=no_account/);
   await expect(page.getByRole("alert")).toContainText("you have no account here yet");
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 });
 
 test("Ana connects her account after seeing both addresses, and signs in with the button", async ({
@@ -101,7 +101,7 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   await signInWithPassword(page);
   await page.goto("/account/security");
   await expect(connection(page)).toContainText("Not connected");
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 
   // She starts to connect in another tab first, and is asked there.
   const other = await page.context().newPage();
@@ -118,7 +118,7 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   const question = page.getByRole("main");
   await expect(question).toContainText(known.ana.email);
   await expect(question).toContainText(ana.email);
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 
   // A yes in the other tab names the older question. It connects nothing, and says so.
   await other.getByRole("button", { name: "Connect", exact: true }).click();
@@ -126,7 +126,7 @@ test("Ana connects her account after seeing both addresses, and signs in with th
     other.getByRole("heading", { level: 1, name: "This question is no longer open" }),
   ).toBeVisible();
   await expect(other.getByRole("main")).toContainText("Nothing was connected from this page");
-  await expectAccessible(other);
+  await expectAccessibleAtEverySize(other);
   await other.goto("/account/security");
   await expect(connection(other)).toContainText("Not connected");
   await other.close();
@@ -137,7 +137,7 @@ test("Ana connects her account after seeing both addresses, and signs in with th
   await expect(page).toHaveURL(/\/account\/security$/);
   await expect(connection(page)).toContainText("Connected");
   await expect(connection(page)).toContainText(known.ana.email);
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 
   // A second tab of the same browser, open while she signs out in the first.
   const second = await page.context().newPage();
@@ -222,7 +222,7 @@ test("the admin's page says that the provider answers, and what to enter there",
   await expect(page.getByRole("region", { name: "When somebody leaves" })).toContainText(
     "it does not stop their API tokens",
   );
-  await expectAccessible(page);
+  await expectAccessibleAtEverySize(page);
 });
 
 test("a sign-out at the provider ends Ana's session here, and the next person sees nothing of hers", async ({

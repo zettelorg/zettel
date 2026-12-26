@@ -1,24 +1,10 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { claim, expectFits, signIn } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
+import { menuOf, row, rows, tree } from "./support/pages.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
-
-const tree = (page: Page) => page.getByRole("tree", { name: "Pages" });
-const row = (page: Page, name: string) => tree(page).getByRole("treeitem", { name, exact: true });
-
-/** The names of the rows, top to bottom as they are drawn, also behind an open dialog. */
-async function rows(page: Page): Promise<string[]> {
-  const drawn = await page.locator('[role="tree"][aria-label="Pages"] [role="treeitem"]').all();
-  const placed = await Promise.all(
-    drawn.map(async (item) => ({
-      name: (await item.getAttribute("aria-label")) ?? "",
-      top: (await item.boundingBox())?.y ?? 0,
-    })),
-  );
-  return placed.sort((a, b) => a.top - b.top).map(({ name }) => name);
-}
 
 /** Makes a page with "New page", which opens it, and names it in the tree. */
 async function newPage(page: Page, title: string): Promise<void> {
@@ -31,11 +17,6 @@ async function newPage(page: Page, title: string): Promise<void> {
   await page.getByRole("textbox", { name: "Title of the page" }).fill(title);
   await page.keyboard.press("Enter");
   await expect(row(page, title)).toBeFocused();
-}
-
-async function menuOf(item: Locator, action: string): Promise<void> {
-  await item.click({ button: "right" });
-  await item.page().getByRole("menuitem", { name: action }).click();
 }
 
 test("Ana makes pages, names them, and finds them in her private space", async ({ page }) => {
@@ -69,13 +50,14 @@ test("she moves a page with the keyboard and another by dragging, and a reload k
 
 test("a move to another space asks first, names the space, and then moves", async ({ page }) => {
   await signIn(page, ana);
-  await menuOf(row(page, "Notes"), "Move to…");
+  await menuOf(page, "Notes", "Move to…");
   const places = page.getByRole("dialog").getByRole("tree", { name: "Where to" });
   await places.getByRole("treeitem", { name: "General", exact: true }).click();
 
   const question = page.getByRole("alertdialog", { name: "Move “Notes” to General?" });
+  // The tree does not know whom the page is shared with separately, so the sentence goes on.
   await expect(question).toContainText(
-    "Everyone who can open General will be able to open this page.",
+    "Everyone who can open General will be able to open this page, and so will",
   );
   // Refused until she agrees: the page is where it was. Which pages are open is kept in each
   // browser, and this one is new, so Plan is closed.
@@ -94,7 +76,7 @@ test("a page moved to the trash leaves the tree with what is below it", async ({
   await row(page, "Plan").focus();
   await page.keyboard.press("ArrowRight");
   await expect(row(page, "Budget")).toBeVisible();
-  await menuOf(row(page, "Plan"), "Move to trash");
+  await menuOf(page, "Plan", "Move to trash");
   await expect(row(page, "Plan")).toHaveCount(0);
   await expect(row(page, "Budget")).toHaveCount(0);
   await page.reload();

@@ -3,4 +3,3 @@
  * of someone who is not signed in never loads.
  */
 export { Shell } from "./Shell";
-export { WorkspaceHome } from "./WorkspaceHome";

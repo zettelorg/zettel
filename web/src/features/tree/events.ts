@@ -4,12 +4,15 @@ import { openWorkspaceEvents, type EventHandlers } from "@/api/events";
 import { keys } from "@/api/keys";
 import type { PageId, WorkspaceEvent, WorkspaceId } from "@/api/types";
 
-import { PATIENCE } from "./load";
+import { PATIENCE } from "@/lib/patience";
 import { favoritesQuery, recentQuery } from "./queries";
 import type { TreeStore } from "./store";
 
 /** Why a workspace is over for the person: they were taken out of it, or it was deleted. */
 export type WorkspaceEnd = "removed" | "deleted";
+
+/** Why the socket ended for good: the workspace is over for the person, or their session is. */
+export type SocketEnd = WorkspaceEnd | "signed_out";
 
 const unseen = () => undefined;
 
@@ -58,7 +61,7 @@ function handlers(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
-  onEnd: (why: WorkspaceEnd) => void,
+  onEnd: (why: SocketEnd) => void,
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
@@ -73,22 +76,27 @@ function handlers(
    * answered with what was true then. Whoever waited for it gets the new answer (`latestSession`).
    */
   const askSession = () => atMost(PATIENCE, client.invalidateQueries({ queryKey: keys.session }));
-  let connected = false;
-  /**
-   * Something was missed, or nothing is known yet: everything of the workspace is asked for anew.
-   * The first time the page has only just asked who is signed in; after that the role is among
-   * what may have been missed.
-   */
-  const everything = () => {
+  /** Everything of the workspace but the tree is asked for anew. */
+  const allElse = () => {
     outdated(keys.workspace(workspace));
-    store.reload(connected ? askSession() : null);
-    connected = true;
     askFavorites();
     askRecent();
   };
+  let connected = false;
   return {
-    ready: everything,
-    resync: everything,
+    // The connection is new: nothing was heard before it, and what was asked over the old one is
+    // not waited for. The first time the page has only just asked who is signed in; after that
+    // the role is among what may have been missed.
+    ready: () => {
+      allElse();
+      store.reload(connected ? askSession() : null);
+      connected = true;
+    },
+    // Something was missed on a connection that goes on.
+    resync: () => {
+      allElse();
+      store.changedMuch(askSession());
+    },
     pages_changed: ({ page_ids }) => {
       store.changed(page_ids);
       for (const id of page_ids) outdated(keys.page(workspace, id));
@@ -98,13 +106,13 @@ function handlers(
       forgetPages(client, workspace, page_ids);
     },
     tree_changed: () => {
-      store.treeChanged();
+      store.changedMuch();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
     // and the session are asked for at the same time and put on screen in one step: a space and
     // its pages come and go together, with what the role lets the person do.
     access_changed: () => {
-      store.reload(askSession());
+      store.changedMuch(askSession());
     },
     spaces_changed: () => {
       store.spacesChanged();
@@ -123,9 +131,10 @@ function handlers(
       askFavorites();
     },
     closed: (why) => {
-      // Asking who is signed in is what opens the sign-in dialog. The socket goes on after it.
+      // Who is signed in is asked again, and the owner is told at once: it opens the sign-in
+      // dialog without waiting for that answer. The socket goes on after the sign-in.
       if (why === "signed_out") outdated(keys.session);
-      else onEnd(why);
+      onEnd(why);
     },
   };
 }
@@ -166,7 +175,7 @@ export function watchWorkspace(
   client: QueryClient,
   workspace: WorkspaceId,
   store: TreeStore,
-  onEnd: (why: WorkspaceEnd) => void,
+  onEnd: (why: SocketEnd) => void,
   heard: (event: WorkspaceEvent) => void,
 ): () => void {
   const own = handlers(client, workspace, store, onEnd);

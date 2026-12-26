@@ -13,6 +13,7 @@ import {
 import { setThemePreference } from "../ui/theme";
 import { Actions } from "./Actions";
 import { Display } from "./Display";
+import { EditorDemo } from "./Editor";
 import { Forms } from "./Forms";
 import { Layout } from "./Layout";
 import { Overlays } from "./Overlays";
@@ -74,6 +75,14 @@ function ThemeSwitch() {
  */
 export function Gallery() {
   const [section, setSection] = useState(initialSection);
+  // The editor alone, on a document of its own.
+  if (galleryParam("view") === "editor") {
+    return (
+      <UiProvider>
+        <EditorDemo />
+      </UiProvider>
+    );
+  }
   // The shell alone, filling the window, to see it at a real width.
   if (galleryParam("view") === "shell") {
     return (

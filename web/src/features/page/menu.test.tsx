@@ -6,20 +6,10 @@ import type { Favorite, Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
 import { setClientHeight } from "@/test/dom";
 import { testId } from "@/test/ids";
+import { aWorkspace } from "@/test/people";
 import { aPage, general, positions } from "@/test/sharing";
 
-import {
-  addressOf,
-  budget,
-  open,
-  P,
-  plan,
-  roadmap,
-  serve,
-  titleField,
-  trashed,
-  type Served,
-} from "./testing";
+import { addressOf, budget, open, P, plan, roadmap, serve, trashed, type Served } from "./testing";
 
 async function menuOf(user: UserEvent) {
   await user.click(await screen.findByRole("button", { name: "Page actions" }));
@@ -56,6 +46,14 @@ describe("the menu of a page", () => {
     expect(items(menu)).toEqual(["Add to favourites", "Copy link"]);
   });
 
+  it("offers a guest no copy: the server refuses a guest on a restricted page, and a guest cannot see which are", async () => {
+    const guest = { workspaces: [aWorkspace({ role: "guest" })] };
+    const mine: Page = { ...budget, node: { ...budget.node, level: "edit" } };
+    const above: Page = { ...plan, node: { ...plan.node, level: "edit" } };
+    const { menu } = await openMenu(mine, serve({ pages: [roadmap, above, mine], me: guest }));
+    expect(items(menu)).toEqual(["Add to favourites", "Copy link", "Move to…", "Move to trash"]);
+  });
+
   it("copies the address of the page", async () => {
     const { user, menu } = await openMenu(plan, serve());
     await user.click(within(menu).getByRole("menuitem", { name: "Copy link" }));
@@ -67,6 +65,17 @@ describe("the menu of a page", () => {
 });
 
 describe("favourites", () => {
+  it("are read from what the workspace keeps, and not asked for with every page", async () => {
+    const served = serve();
+    const { router } = await openMenu(plan, served);
+    const asked = served.api.calls("GET /api/workspaces/{workspace_id}/favorites").length;
+    await router.navigate({ href: addressOf(budget.node) });
+    await screen.findByRole("heading", { level: 1, name: "Budget" });
+    await router.navigate({ href: addressOf(plan.node) });
+    await screen.findByRole("heading", { level: 1, name: "Plan" });
+    expect(served.api.calls("GET /api/workspaces/{workspace_id}/favorites")).toHaveLength(asked);
+  });
+
   it("adds the page, and offers to remove it once the server has it", async () => {
     let favorites: Favorite[] = [];
     const served = serve();
@@ -191,7 +200,11 @@ describe("moving to the trash", () => {
     await user.click(within(menu).getByRole("menuitem", { name: "Move to trash" }));
     expect(await screen.findByText("This page is in the trash")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    // The button that was pressed is gone with the menu: the focus is on the page, not nowhere.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1, name: "Plan" })).toHaveFocus(),
+    );
+    expect(screen.getByText("This page was moved to the trash.")).toHaveAttribute("role", "status");
     expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument();
-    expect(await titleField().catch(() => null)).toBeNull();
-  }, 20_000);
+  });
 });

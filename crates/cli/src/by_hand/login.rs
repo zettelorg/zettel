@@ -12,7 +12,7 @@ use crate::output::{self, Form, note};
 use crate::problem::Problem;
 use crate::profile::{self, Chosen, PlainHttp, Profile, Target, setting};
 use crate::value::Json;
-use crate::{files, report, terminal};
+use crate::{files, lock, report, terminal};
 
 const PASSWORD: &str = "password";
 const INSECURE: &str = "insecure-http";
@@ -104,6 +104,7 @@ async fn with_token(
             profile.name
         )));
     }
+    let is_overruled = files::variable("ZTL_TOKEN")?.is_some();
     let token = hidden(matches, TOKEN_FILE, "API token")?;
     let token = credentials::checked(&token, "the API token")?;
     let credential = Credential::Token(token.clone());
@@ -122,11 +123,16 @@ async fn with_token(
     if profile.workspace.is_none() {
         profile.workspace = Some(current.workspace.id.0.to_string());
     }
-    let lock = files::lock(&files::config_folder()?)?;
-    profile::keep(&lock, &profile)?;
+    // So that no profile is made for a token that cannot be kept.
+    drop(lock::to_write(&credentials::token_path()?)?);
+    let settings = profile::lock_for(&profile)?;
+    profile::keep(settings.as_ref(), &profile)?;
+    // Both files are in one folder, which has one lock.
+    drop(settings);
+    let lock = lock::to_write(&credentials::token_path()?)?;
     credentials::keep_token(&lock, &profile, &token)?;
     drop(lock);
-    if files::variable("ZTL_TOKEN")?.is_some() {
+    if is_overruled {
         note("ZTL_TOKEN is set and comes before the token that was kept now.");
     }
     match form {
@@ -165,8 +171,8 @@ async fn with_password(
     workspace: Option<String>,
     form: Form,
 ) -> Result<(), Problem> {
-    // Before anybody types a password for nothing.
-    credentials::place_for_session(&profile)?;
+    // Before anybody types a password for nothing. The lock itself is for later: others wait for it.
+    drop(credentials::lock_for_session(&profile)?);
     let email = match matches.get_one::<String>(EMAIL) {
         Some(email) => email.clone(),
         None if terminal::is_there() => terminal::line("Email")?,
@@ -181,9 +187,12 @@ async fn with_password(
         password,
         kind: SessionKind::CommandLine,
     };
-    // The server ends the session that this one replaces.
-    let before = credentials::session(&at(&profile))?.map(Credential::Session);
-    let client = Client::new(profile.server.clone(), before, catalog)?;
+    // The server ends the session that this one replaces, so what comes back has to have a place.
+    let settings = profile::lock_for(&profile)?;
+    let place = credentials::lock_for_session(&profile)?;
+    let before = credentials::session(&at(&profile))?;
+    let credential = before.clone().map(Credential::Session);
+    let client = Client::new(profile.server.clone(), credential, catalog)?;
     let (me, headers) = client
         .send_for_headers(&START_SESSION, &[], &request)
         .await?;
@@ -192,19 +201,26 @@ async fn with_password(
         id: START_SESSION.id,
         why: "it sets no session".to_owned(),
     })?;
-    let chosen = choose(&profile, &me, workspace.as_deref());
-    let kept = chosen.and_then(|chosen| {
-        profile.workspace = chosen;
-        keep(&profile, &session)
+    let kept = me.map_err(Problem::from).and_then(|me| {
+        profile.workspace = choose(&profile, &me, workspace.as_deref())?;
+        profile::keep(settings.as_ref(), &profile)?;
+        credentials::keep_session(&place, &profile, &session)?;
+        Ok(me)
     });
-    if let Err(problem) = kept {
-        // Half a sign-in is none: nobody could use it, so nobody should be able to.
-        credentials::forget_session(&profile, &session)?;
-        if end(catalog, &profile, session).await.is_err() {
-            note(STILL_OPEN);
+    drop((settings, place));
+    let me = match kept {
+        Ok(me) => me,
+        Err(problem) => {
+            // Half a sign-in is none: nobody could use it, so nobody should be able to. That comes first:
+            // whatever keeps the session from being kept may also keep the file from being removed.
+            if end(catalog, &profile, session).await.is_err() {
+                note(STILL_OPEN);
+            }
+            // The one before is over, so its secret is worth nothing, here or gone.
+            let _ = before.map(|before| credentials::forget_session(&profile, &before));
+            return Err(problem);
         }
-        return Err(problem);
-    }
+    };
     match form {
         Form::Json => form.answer(&to_json(&me)?)?,
         Form::Text => said(&profile, signed_in(&me))?,
@@ -217,11 +233,6 @@ async fn with_password(
         ));
     }
     Ok(())
-}
-
-fn keep(profile: &Profile, session: &SessionSecret) -> Result<(), Problem> {
-    profile::keep(&files::lock(&files::config_folder()?)?, profile)?;
-    credentials::keep_session(profile, session)
 }
 
 /// The workspace of the profile: the one it has, else the one that was said, else the only one there is.
@@ -313,28 +324,46 @@ pub(super) async fn logout(catalog: &Catalog, matches: &ArgMatches) -> Result<()
             target.server
         )));
     };
-    let had_token = credentials::forget_token(profile)?;
-    if had_token {
-        note(
-            "The API token is forgotten here and still valid. `ztl tokens revoke` or the browser ends it.",
-        );
-    }
-    let Some(session) = credentials::session(&target)? else {
-        if !had_token {
-            note("There was nothing to forget.");
+    let session = credentials::session(&target)?;
+    let had_session = session.is_some();
+    // The server first, whatever this machine says: its session can do more than a file here.
+    let ended = match session {
+        Some(session) => {
+            let ended = end(catalog, profile, session.clone()).await;
+            forget(matches, profile, &session, ended)
         }
-        return Ok(());
+        None => Ok(()),
     };
-    // Only then here: without its secret nobody could try again.
-    let ended = end(catalog, profile, session.clone()).await;
+    match credentials::forget_token(profile) {
+        Ok(true) => note(
+            "The API token is forgotten here and still valid. `ztl tokens revoke` or the browser ends it.",
+        ),
+        Ok(false) if !had_session => note("There was nothing to forget."),
+        Ok(false) => {}
+        Err(problem) => {
+            note("The API token is still kept here.");
+            return ended.and(Err(problem));
+        }
+    }
+    ended
+}
+
+/// Forgets a session here once the server has ended it, or when somebody says so: without its secret nobody
+/// could try again.
+fn forget(
+    matches: &ArgMatches,
+    profile: &Profile,
+    session: &SessionSecret,
+    ended: Result<(), Problem>,
+) -> Result<(), Problem> {
     match ended {
-        Ok(()) => credentials::forget_session(profile, &session),
+        Ok(()) => credentials::forget_session(profile, session).inspect_err(|_| {
+            note("The session has ended on the server. Its secret, which is worth nothing now, is still here.");
+        }),
         Err(problem) if matches.get_flag(FORGET) => {
-            credentials::forget_session(profile, &session)?;
-            note(&format!(
-                "{}. The session is forgotten here all the same. {STILL_OPEN}",
-                report::line(&problem, None)
-            ));
+            note(&format!("{}. {STILL_OPEN}", report::line(&problem, None)));
+            credentials::forget_session(profile, session)?;
+            note("The session is forgotten here all the same.");
             Ok(())
         }
         Err(problem) => {

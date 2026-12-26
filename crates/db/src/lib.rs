@@ -7,6 +7,7 @@
 //! query cache. The tests in `tests/` are what check the SQL.
 
 pub mod access;
+pub mod approval;
 mod audit;
 pub mod body;
 mod cleanup;
@@ -43,7 +44,7 @@ pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
 pub use stub::NotBuilt;
-pub use tenancy::Invitee;
+pub use tenancy::{ActivityLine, Intent, Invitee, NewReads};
 pub use tree::{PageAccess, PageIds, PagePlace};
 pub use write::WRITE_LIMIT;
 

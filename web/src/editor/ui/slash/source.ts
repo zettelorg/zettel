@@ -1,0 +1,73 @@
+import type { Editor } from "@tiptap/core";
+import type { Command, EditorState } from "@tiptap/pm/state";
+
+import { asOneStep } from "../steps";
+import type { Asked, Entry, Source } from "../suggest/suggest";
+import { BLOCK_CHOICES, type BlockChoice, choiceOf, type Make } from "./catalogue";
+import { find } from "./filter";
+import { insertLeaf, insertTable, makeText } from "./insert";
+
+type Outside = Exclude<Make["is"], "text" | "divider" | "table">;
+
+/**
+ * What the blocks need that the text alone cannot give: a file, a page. One that is missing is not
+ * offered: a document without a server has no files.
+ */
+export type BlockMakers = Partial<Record<Outside, (editor: Editor) => void>>;
+
+const OUTSIDE: readonly Outside[] = ["image", "file", "pageLink", "subpage"];
+
+/** The kind of block as one that needs something from outside, or `null` for one that does not. */
+const outsideOf = (is: Make["is"]): Outside | null => OUTSIDE.find((name) => name === is) ?? null;
+
+/** In a table cell there is room for text only. */
+const fitsCell = ({ make }: BlockChoice): boolean => make.is === "pageLink";
+
+function offered(state: EditorState, makers: BlockMakers): readonly BlockChoice[] {
+  const possible = BLOCK_CHOICES.filter(({ make }) => {
+    const needed = outsideOf(make.is);
+    return needed === null || makers[needed] !== undefined;
+  });
+  return state.selection.$from.depth > 1 ? possible.filter(fitsCell) : possible;
+}
+
+const toEntry = ({ id, label, hint, group, icon, shortcut }: BlockChoice): Entry => ({
+  id,
+  label,
+  hint,
+  group,
+  icon,
+  shortcut,
+});
+
+/** A block that the text can make by itself, as a command. */
+function commandFor(make: Make): Command | null {
+  if (make.is === "text") return makeText(make.target, make.color);
+  if (make.is === "divider") return insertLeaf("divider");
+  return make.is === "table" ? insertTable : null;
+}
+
+/** Takes the typed words away and makes the block, as one step that one undo takes back. */
+export function makeBlock(editor: Editor, make: Make, typed: Asked | null, makers: BlockMakers) {
+  const command = commandFor(make);
+  asOneStep(editor, () => {
+    const chain = editor.chain().focus();
+    if (typed) chain.deleteRange(typed);
+    if (command) chain.command(({ state, dispatch }) => command(state, dispatch));
+    chain.run();
+  });
+  const needed = outsideOf(make.is);
+  if (needed !== null) makers[needed]?.(editor);
+}
+
+/** The menu behind "/": every block, found by a part of its name. */
+export const slashSource = (makers: BlockMakers): Source => ({
+  name: "blocks",
+  sign: "/",
+  label: "Blocks",
+  entries: (query, state) => find(offered(state, makers), query).map(toEntry),
+  pick: (id, asked, editor) => {
+    const choice = choiceOf(id);
+    if (choice) makeBlock(editor, choice.make, asked, makers);
+  },
+});

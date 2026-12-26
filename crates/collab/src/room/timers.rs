@@ -7,8 +7,8 @@ use zettel_doc::engine::{AwarenessUpdate, DocEngine};
 
 use super::io::Output;
 use super::{Body, FINE, Room};
+use crate::batch::{PeerId, Unsaved};
 use crate::frames::ServerFrame;
-use crate::slot::{PeerId, Unsaved};
 
 /// Whether edits can be stored, by what the server says and by how long they wait.
 #[derive(Debug)]
@@ -115,7 +115,10 @@ impl<E: DocEngine> Room<E> {
     /// Stops reading from whoever is far ahead of the saves, and goes on when they have caught up.
     fn slow_down(&mut self) {
         let policy = &self.settings.policy;
-        let shares = self.log.slot().shares();
+        let mut shares = self.log.slot().shares();
+        for (account, share) in self.deferred.shares() {
+            shares.entry(*account).or_default().add(*share);
+        }
         let is_over = |share: &Unsaved, part: usize| {
             share.rows * part >= policy.share_rows_read
                 || share.bytes * part >= policy.share_bytes_read

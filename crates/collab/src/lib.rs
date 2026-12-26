@@ -32,22 +32,35 @@
 //! - **Join in this order:** [`Input::Reserve`]; then check what the person may see, even if that was
 //!   checked before; then ask the log ([`LogView::catch_up`]) and send what is missing straight from
 //!   the table; then [`Input::Enter`]. In any other order a change of access can get lost.
+//! - **Every [`Input::Reserve`] is owed an [`Input::Leave`]**, also when the check fails, the log cannot be
+//!   read, or the browser is gone before it enters. Until then the client id belongs to that socket, and
+//!   the room stays open. Only after an [`Output::Close`] it is not needed, and does no harm.
+//! - **Say a level again after [`Input::Enter`] if it went up since the check began.** While somebody
+//!   joins, [`Input::Level`] only takes away.
 //! - [`Output::Ready`] says that [`SaveSlot::freeze`] has a batch. Whoever takes one always sends back
 //!   how it ended, with [`Batch::ended`] and [`Input::Saved`], or the page is not saved until the
 //!   batch counts as lost ([`Output::SaveLost`]). When nobody knows whether it was stored, that is
 //!   [`SaveResult::Unclear`], and never a guess.
+//! - **Write [`Batch::notes`] only if the rows of the batch are new**, in the same transaction. If they
+//!   are in the log already, the batch comes a second time, and its notes may have changed since.
 //! - Answer [`Output::Reload`], [`Output::StartOver`] and [`Output::Settle`], however long it takes. The room waits, and
 //!   until then everybody sees that their edits are not saved.
 //! - Count what [`Output::Strike`], [`Output::NewClient`], [`Output::PutBack`] and
-//!   [`Output::Repeated`] say against the account, and send [`Input::Allow`] to all its rooms when a budget is used up.
+//!   [`Output::Repeated`] say against the account, and send [`Input::Allow`] to all its rooms when a budget
+//!   is used up, and when it is not any more.
+//! - **Limit the memory of all rooms together.** A room limits what waits because of each account on its
+//!   page, and knows nothing of others. [`Room::held`] says what it has, and [`SaveSlot::unsaved`] what of
+//!   it goes away with the next saves.
 //! - Stop reading from the sockets of an account at [`Output::StopReading`]. Closing them instead would
 //!   throw people out during every longer outage.
 //! - Move the whole room to another thread for an input that [`Room::is_costly`].
 
+mod batch;
 mod catch_up;
 mod close;
 mod document;
 pub mod frames;
+mod note;
 mod policy;
 mod position;
 mod put_back;
@@ -56,9 +69,13 @@ mod room;
 mod slot;
 mod update;
 
+pub use batch::{
+    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, PeerId, Row, SaveResult, Unsaved,
+};
 pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};
 pub use document::StoredBody;
+pub use note::{Note, NoteChange, NoteKey};
 pub use policy::Policy;
 pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{
@@ -66,8 +83,5 @@ pub use room::{
     ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar, SnapshotNews,
     StartOverReason, StartOverResult, fresh_document,
 };
-pub use slot::{
-    Batch, BatchOutcome, BodyId, ClientRow, EditTicket, Note, NoteChange, NoteKey, PeerId, Row,
-    SaveResult, SaveSlot,
-};
+pub use slot::SaveSlot;
 pub use update::{Difference, OriginalUpdate, StateVector, StoredUpdate};

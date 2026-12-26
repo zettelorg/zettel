@@ -49,13 +49,10 @@ Open http://localhost:5173, not the address of the API: `dev:server` sets `ZETTE
 Skipped `mise install`? With `mise activate` in your shell, entering the repo installs the git
 hooks anyway. Without it (shims only), run `mise x -- lefthook install` once.
 
-Before you push, run the same gates CI runs, and after a change to the UI the two that are not in that
-list yet:
+Before you push, run the same gates CI runs:
 
 ```sh
 mise run ci
-mise run check:bundle
-mise run test:e2e
 ```
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
@@ -73,7 +70,10 @@ counts as unset.
 | `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
+| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
 | `RUST_LOG`               | `info`                      | log filter                                            |
+
+**AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does
 not do for you. Signing in through an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
@@ -103,30 +103,7 @@ If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and r
 
 ## Command line
 
-`ztl` has a command for every route of the API. `cargo build --release -p zettel-cli` makes it, as
-`target/release/ztl`.
-
-```sh
-ztl login                                       # asks for the server and an API token, and keeps both
-ztl whoami                                      # where commands go, as whom, and what the token may do
-ztl pages list-tree --all
-ztl pages create --title Soup --no-icon --parent.in space --parent.space-id <SPACE> --order.to last
-ztl pages trash <PAGE>
-ztl groups add-member <GROUP> <USER> --yes      # what cannot be taken back asks, or needs --yes
-ztl members list -o json | jq -r '.[].display_name'
-ztl login --password                            # 12 hours, for your account, invites, tokens, the server
-ztl raw GET /api/info                           # any route, also one that this ztl does not know
-ztl mcp                                         # MCP on standard input and output, for AI clients
-```
-
-What was not said is asked for and never filled in. Passwords and tokens come from a file (`--token-file`,
-`-` for standard input) or are typed, never from an argument. Results go to standard output and everything
-else to standard error. The exit code says how it went: 2 wrong use, 3 not signed in, 4 not allowed, 5 not
-there, 6 clashes with the state, 7 too fast, 8 no answer, 9 the server is older than `ztl`, 1 anything else.
-
-`ztl login` writes `~/.config/ztl/config.toml`. Instead of keeping the token next to it, a profile can ask a
-password manager: `token_command = ["pass", "show", "zettel"]`. `ZTL_SERVER`, `ZTL_WORKSPACE`, `ZTL_TOKEN`,
-`ZTL_PROFILE` and `ZTL_OUTPUT` come before the profile, and flags before them.
+`ztl` has a command for every route of the API, for people, scripts and AI clients: [docs/ztl.md](docs/ztl.md).
 
 ## Database & tests
 
@@ -152,7 +129,8 @@ SQL. `GET /api/health` reports `degraded` (still 200) when the database does not
 
 `crates/db/tests` checks the SQL and the schema. In `crates/server/tests`, `http/` drives the router in
 process, `http/sweep/` tries every route as everybody who must not get in,
-and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. Plain `cargo test` does not
+and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. `crates/e2e` starts the real
+programs and treats them badly. [docs/testing.md](docs/testing.md) says what is tested where. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
 **CI and other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long

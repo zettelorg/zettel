@@ -6,12 +6,15 @@ use std::time::Instant;
 
 use zettel_api::{BodyPoint, UserId};
 
+use super::io::OpenBody;
+use crate::batch::{
+    BatchOutcome, ClientRow, EditTicket, Group, Origin, Row, Settled, StoredBatch, StoredRow,
+    Unsaved,
+};
+use crate::note::NoteStep;
 use crate::policy::Policy;
 use crate::position::{LogEntry, LogSeq, Position, WriterEpoch};
-use crate::slot::{
-    BatchOutcome, BodyId, ClientRow, EditTicket, Group, NoteChange, Origin, Row, SaveSlot, Settled,
-    StoredBatch, StoredRow,
-};
+use crate::slot::SaveSlot;
 use crate::update::OriginalUpdate;
 
 /// Everything up to this entry is in the database. Only opening a page and finishing a batch make
@@ -45,7 +48,7 @@ pub(crate) struct NewRow {
 #[derive(Default)]
 pub(crate) struct Along {
     pub(crate) client: Option<ClientRow>,
-    pub(crate) notes: Vec<NoteChange>,
+    pub(crate) notes: Vec<NoteStep>,
     pub(crate) ticket: Option<EditTicket>,
     pub(crate) account: Option<UserId>,
 }
@@ -90,13 +93,14 @@ pub(crate) struct Log {
 }
 
 impl Log {
-    pub(crate) fn new(body: BodyId, writer: WriterEpoch, last: LogEntry, policy: &Policy) -> Self {
+    pub(crate) fn new(body: &OpenBody, policy: &Policy) -> Self {
+        let last = body.last;
         Self {
-            writer,
-            base: Position::new(body.generation, last),
+            writer: body.writer,
+            base: Position::new(body.body.generation, last),
             stored: Stored(last.seq),
             head: last.seq,
-            slot: Arc::new(SaveSlot::new(body, policy)),
+            slot: Arc::new(SaveSlot::new(body.body, policy)),
             tail: Tail::default(),
         }
     }
@@ -111,6 +115,12 @@ impl Log {
 
     pub(crate) fn slot(&self) -> &Arc<SaveSlot> {
         &self.slot
+    }
+
+    /// The memory that it takes, with what waits to be saved.
+    pub(crate) fn held(&self) -> usize {
+        let rows = self.tail.rows.capacity();
+        self.slot.held() + self.tail.bytes + rows * Unsaved::PER_ROW
     }
 
     pub(crate) fn is_all_stored(&self) -> bool {

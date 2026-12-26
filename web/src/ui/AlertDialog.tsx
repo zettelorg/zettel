@@ -148,7 +148,9 @@ export function AlertDialog({
     <BaseAlertDialog.Root open={open} onOpenChange={requestOpen}>
       {trigger !== undefined && <BaseAlertDialog.Trigger render={trigger} />}
       <BaseAlertDialog.Portal>
-        <BaseAlertDialog.Backdrop className={scrim} />
+        {/* Forced, because the shell keeps every screen inside the root of its drawer: Base UI
+            then takes a dialog on a screen for a nested one, which gets no backdrop of its own. */}
+        <BaseAlertDialog.Backdrop forceRender className={scrim} />
         <BaseAlertDialog.Viewport className={overlayViewport}>
           <BaseAlertDialog.Popup
             ref={ref}

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use zettel_api::UserId;
 use zettel_doc::engine::ClientId;
 
-use crate::slot::{ClientRow, PeerId};
+use crate::batch::{ClientRow, PeerId};
 
 #[derive(Debug)]
 struct Claim {
@@ -30,6 +30,11 @@ impl Claims {
     /// Whether this room knows whose the id is.
     pub(crate) fn knows(&self, client: ClientId) -> bool {
         self.0.contains_key(&client)
+    }
+
+    /// The memory that this takes.
+    pub(crate) fn held(&self) -> usize {
+        self.0.len() * 2 * size_of::<(ClientId, Claim)>()
     }
 
     /// Gives the id to a socket. `owner` is whose it is in the database. Returns the socket that had

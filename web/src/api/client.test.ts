@@ -1,7 +1,9 @@
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { createRequest } from "./client";
-import { ApiError } from "./errors";
+import { PATIENCE } from "@/lib/patience";
+
+import { createRequest, KEPT_ALIVE_BYTES } from "./client";
+import { ApiError, NoAnswer } from "./errors";
 import type { ApiErrorBody, Health, Info } from "./types";
 
 /** A route table of this test's own, with one route per kind of input and answer. */
@@ -87,11 +89,74 @@ describe("request", () => {
     expectTypeOf(got).toEqualTypeOf<null>();
   });
 
-  it("can be cancelled", async () => {
-    const fetchMock = answer(Response.json({}));
-    const { signal } = new AbortController();
-    await request("GET /api/info", {}, signal);
-    expect(fetchMock.mock.calls[0]?.[1].signal).toBe(signal);
+  it("can be cancelled by whoever asked", () => {
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) => new Promise<Response>(() => undefined),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const stop = new AbortController();
+    void request("GET /api/info", {}, stop.signal).catch(() => undefined);
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(false);
+    stop.abort();
+    expect(fetchMock.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+  });
+});
+
+describe("a write that outlives its page", () => {
+  /** A server that answers each request when the test says so. */
+  function held() {
+    const open: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          open.push(resolve);
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const kept = () => fetchMock.mock.calls.map(([, init]) => init.keepalive === true);
+    return { open, kept };
+  }
+  const rename = (name: string) =>
+    request("PATCH /api/things/{thing_id}", { path: { thing_id: "1" }, body: { name } });
+
+  it("is kept alive by the browser when the page goes, and a read is not", async () => {
+    const { open, kept } = held();
+    const all = [
+      rename("x"),
+      request("DELETE /api/things/{thing_id}", { path: { thing_id: "1" } }),
+      request("GET /api/info", {}),
+    ];
+    for (const give of open) give(Response.json({}));
+    await Promise.all(all);
+    expect(kept()).toEqual([true, true, false]);
+  });
+
+  it("goes out as an ordinary request when it is larger than a browser keeps alive", async () => {
+    const { open, kept } = held();
+    const both = [rename("x".repeat(KEPT_ALIVE_BYTES)), rename("small")];
+    expect(kept()).toEqual([false, true]);
+    for (const give of open) give(Response.json({}));
+    await Promise.all(both);
+  });
+
+  it("counts what is on its way together, in bytes, and counts it no longer once it is answered", async () => {
+    const { open, kept } = held();
+    // Two bytes a letter: half the room in characters fills it.
+    const half = "é".repeat(KEPT_ALIVE_BYTES / 4);
+    const first = rename(half);
+    void rename(half);
+    expect(kept()).toEqual([true, false]);
+    open[0]?.(Response.json({}));
+    await first;
+    const third = rename(half);
+    expect(kept()).toEqual([true, false, true]);
+    // One that failed is over too.
+    open[2]?.(Response.json({}, { status: 500 }));
+    await third.catch(() => null);
+    const last = rename(half);
+    expect(kept()).toEqual([true, false, true, true]);
+    for (const give of open) give(Response.json({}));
+    await last;
   });
 });
 
@@ -144,5 +209,86 @@ describe("request errors", () => {
     const headers = new Headers(header === null ? {} : { "Retry-After": header });
     const error = await failure(new Response("", { status: 429, headers }));
     expect(error.retryAfter).toBe(seconds);
+  });
+});
+
+describe("a server that says nothing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A server that never answers. `taken()` says whether the request was taken back from it. */
+  function silent() {
+    const fetchMock = vi.fn(
+      (_url: string, _init: RequestInit) => new Promise<Response>(() => undefined),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return { taken: () => fetchMock.mock.calls.map(([, init]) => init.signal?.aborted) };
+  }
+
+  /** A server whose answer comes in pieces, when the test says so. */
+  function slow() {
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const body = new ReadableStream<Uint8Array>({
+      start(given) {
+        controller = given;
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response(body))),
+    );
+    const encoder = new TextEncoder();
+    return {
+      send: (text: string) => controller?.enqueue(encoder.encode(text)),
+      end: () => controller?.close(),
+    };
+  }
+
+  it.each(["GET /api/info", "DELETE /api/things/{thing_id}"] as const)(
+    "gives %s up after a while, and takes the request back so that its connection is free",
+    async (route) => {
+      const { taken } = silent();
+      const asked =
+        route === "GET /api/info"
+          ? request(route, {})
+          : request(route, { path: { thing_id: "1" } });
+      const failed = expect(asked).rejects.toBeInstanceOf(NoAnswer);
+      await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+      expect(taken()).toEqual([false]);
+      await vi.advanceTimersByTimeAsync(1);
+      await failed;
+      expect(taken()).toEqual([true]);
+    },
+  );
+
+  it("measures from the last piece of an answer, so a long one on a slow line is read to its end", async () => {
+    const server = slow();
+    const asked = request("GET /api/info", {});
+    for (const piece of ['{"version":', '"1.2.3",', '"name":', '"zettel"', "}"]) {
+      await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+      server.send(piece);
+    }
+    await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+    server.end();
+    await expect(asked).resolves.toEqual({ name: "zettel", version: "1.2.3" });
+  });
+
+  it("gives an answer up that stops half way", async () => {
+    const server = slow();
+    const failed = expect(request("GET /api/info", {})).rejects.toBeInstanceOf(NoAnswer);
+    await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+    server.send('{"version":');
+    await vi.advanceTimersByTimeAsync(PATIENCE);
+    await failed;
+  });
+
+  it("leaves no clock running once it is answered", async () => {
+    answer(Response.json({ name: "zettel", version: "1" }));
+    await request("GET /api/info", {});
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

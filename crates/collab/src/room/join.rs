@@ -8,10 +8,10 @@ use super::log::Stored;
 use super::peers::{Live, Peer, Stage, Waiting};
 use super::receipts::Receipts;
 use super::{FINE, Room};
+use crate::batch::{PeerId, StoredRow};
 use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::frames::{DocumentFrame, LogFrame, ServerFrame};
-use crate::slot::{PeerId, StoredRow};
 use crate::update::StateVector;
 
 impl<E: DocEngine> Room<E> {
@@ -118,6 +118,13 @@ impl<E: DocEngine> Room<E> {
                 return self.reload(ReloadReason::Fault(fault));
             }
         };
+        // It is kept until all of it is stored, which can take as long as an outage.
+        let bytes = update.as_bytes().len() + state_vector.as_bytes().len();
+        let account = self.peers.get(id).map(Peer::account);
+        let has_room = account.is_some_and(|account| self.has_room_for(account, bytes));
+        if !self.log.stored().covers(head) && !has_room {
+            return self.close(id, CloseReason::Busy);
+        }
         let waiting = Waiting {
             level,
             head,

@@ -7,9 +7,9 @@ use zettel_doc::engine::DocEngine;
 use super::Room;
 use super::io::ReloadReason;
 use super::log::{Along, NewRow};
+use crate::batch::{BatchOutcome, PeerId, Settled, StoredBatch, StoredRow};
 use crate::frames::{LogFrame, ServerFrame};
 use crate::position::LogSeq;
-use crate::slot::{BatchOutcome, PeerId, Settled, StoredBatch, StoredRow};
 
 /// Peers with the same one get the same frame.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]

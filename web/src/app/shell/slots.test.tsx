@@ -95,6 +95,8 @@ describe("what a screen draws in the shell", () => {
     mockApi({
       "GET /api/session": () => ({ state: "anonymous" }),
       "GET /api/auth/methods": passwordOnly,
+      // A page of the test before may still be asked for, by a piece of code that came late.
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}": () => apiFailure("not_found"),
     });
     const { container } = renderApp("/login");
     await screen.findByRole("heading", { name: "Sign in" });

@@ -73,6 +73,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The server said nothing for too long, and the request was given up. Nothing is known about
+ * what it did: for a write, the change may have been made.
+ */
+export class NoAnswer extends Error {
+  constructor(what: string) {
+    super(`${what} failed: the server did not answer in time`);
+    this.name = "NoAnswer";
+  }
+}
+
 /** The server's code for `error`, or `null` when it is not an answer that carried one. */
 export function errorCode(error: unknown): ApiErrorCode | null {
   return error instanceof ApiError ? error.code : null;
@@ -96,6 +107,9 @@ export function errorMessage(error: unknown): string {
     }
     const { message } = error.body;
     return message.charAt(0).toUpperCase() + message.slice(1);
+  }
+  if (error instanceof NoAnswer) {
+    return "The server did not answer in time. Check your connection and try again.";
   }
   // `fetch` rejects with a TypeError when no answer came at all.
   if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) {

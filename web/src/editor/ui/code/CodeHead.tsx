@@ -1,0 +1,106 @@
+import { Check, Copy } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { IconButton, Select, type SelectOption, Tooltip } from "@/ui";
+
+import type { BlockPartProps } from "../blocks/portals";
+import { LANGUAGES, languageOf } from "./languages";
+
+/** Stands for "no language" in the list, which cannot hold a value that is none. */
+const PLAIN = "plaintext";
+
+/** What other programs write for code in no language. */
+const PLAIN_NAMES: readonly unknown[] = [null, "", PLAIN, "plain", "text", "txt"];
+
+const KNOWN: readonly SelectOption<string>[] = [
+  { value: PLAIN, label: "Plain text" },
+  ...LANGUAGES.map(({ name, label }) => ({ value: name, label })),
+];
+
+/** The list, and the entry for what the block says. A language without a grammar keeps its name. */
+function choices(stored: unknown): { options: readonly SelectOption<string>[]; value: string } {
+  const known = languageOf(stored);
+  if (known) return { options: KNOWN, value: known.name };
+  if (typeof stored !== "string" || PLAIN_NAMES.includes(stored)) {
+    return { options: KNOWN, value: PLAIN };
+  }
+  return { options: [...KNOWN, { value: stored, label: stored }], value: stored };
+}
+
+type Outcome = "none" | "copied" | "selected";
+
+const SAID: Record<Outcome, string> = {
+  none: "",
+  copied: "Copied",
+  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
+};
+
+/** How long the button says what it did. */
+const SAID_FOR = 2000;
+
+/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
+async function copy(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface CopyCodeProps {
+  code: string;
+  /** Selects the code in the page, for the keys that copy when the button cannot. */
+  onSelect: () => void;
+}
+
+function CopyCode({ code, onSelect }: CopyCodeProps) {
+  const [outcome, setOutcome] = useState<Outcome>("none");
+  useEffect(() => {
+    if (outcome === "none") return;
+    const timer = setTimeout(() => setOutcome("none"), SAID_FOR);
+    return () => clearTimeout(timer);
+  }, [outcome]);
+  const onCopy = async () => {
+    const isCopied = await copy(code);
+    if (!isCopied) onSelect();
+    setOutcome(isCopied ? "copied" : "selected");
+  };
+  return (
+    <>
+      <span role="status" className={outcome === "selected" ? "text-xs" : "sr-only"}>
+        {SAID[outcome]}
+      </span>
+      <Tooltip content="Copy code">
+        <IconButton
+          icon={outcome === "copied" ? Check : Copy}
+          label="Copy code"
+          onClick={() => void onCopy()}
+        />
+      </Tooltip>
+    </>
+  );
+}
+
+export interface CodeHeadProps extends BlockPartProps {
+  onSelect: () => void;
+}
+
+/** What stands above the code: its language, which is one attribute of the block, and a way to copy it. */
+export function CodeHead({ node, setAttribute, onSelect }: CodeHeadProps) {
+  const { options, value } = choices(node.attrs["language"]);
+  return (
+    <div className="flex items-center gap-2 pt-1.5 pr-2 pl-2 font-sans text-ink-muted">
+      <Select
+        label="Language"
+        hideLabel
+        variant="ghost"
+        className="mr-auto"
+        options={options}
+        value={value}
+        onValueChange={(next) => setAttribute("language", next === PLAIN ? null : next)}
+      />
+      <CopyCode code={node.textContent} onSelect={onSelect} />
+    </div>
+  );
+}
