@@ -10,11 +10,10 @@ use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use zettel_api::ApiErrorCode;
-use zettel_db::{DbError, Refusal};
+use zettel_db::{DbError, NotBuilt, Refusal};
 
 use crate::ApiError;
 use crate::auth::HashError;
-use crate::stub::NotBuilt;
 
 /// Why a request failed.
 #[derive(Debug, thiserror::Error)]
@@ -44,9 +43,6 @@ pub(crate) enum AppError {
         parent: &'static str,
         error: Box<AppError>,
     },
-    /// The handler is a stub: see `stub.rs`.
-    #[error("this route is not built yet")]
-    NotBuilt,
     /// A failure that only a bug or a broken machine can cause.
     #[error("request failed")]
     Internal(#[source] anyhow::Error),
@@ -71,14 +67,21 @@ impl AppError {
         }
     }
 
+    /// Whether something that this needs is not written yet, here or in the database's crate.
     fn is_stub(&self) -> bool {
         match self {
-            Self::NotBuilt => true,
             Self::Within { error, .. } => error.is_stub(),
-            Self::BadRequest { .. }
-            | Self::Database(_)
-            | Self::RateLimited { .. }
-            | Self::Internal(_) => false,
+            Self::Internal(cause) | Self::Database(DbError::Internal(cause)) => {
+                cause.chain().any(|cause| cause.is::<NotBuilt>())
+            }
+            Self::Database(
+                DbError::Unavailable(_)
+                | DbError::OutcomeUnknown(_)
+                | DbError::Constraint { .. }
+                | DbError::Refused(_),
+            )
+            | Self::BadRequest { .. }
+            | Self::RateLimited { .. } => false,
         }
     }
 
@@ -158,10 +161,6 @@ impl From<AppError> for ApiError {
         match error {
             AppError::BadRequest { message, field } => Self::bad_request(message).about(field),
             AppError::RateLimited { wait } => Self::rate_limited(wait),
-            AppError::NotBuilt => {
-                tracing::error!("a route that is not built yet was called");
-                Self::internal()
-            }
             AppError::Within { parent, error } => Self::from(*error).within(parent),
             AppError::Database(DbError::Unavailable(cause)) => {
                 tracing::error!(error = ?cause, "database unavailable");
@@ -210,9 +209,30 @@ mod tests {
     use zettel_db::Constraint;
 
     use super::*;
+    use crate::stub::not_built;
 
     fn sent(error: DbError) -> ApiError {
         AppError::from(error).into()
+    }
+
+    /// Whoever writes a handler before the function of the database that it calls has a stub still.
+    #[test]
+    fn what_is_not_written_yet_is_marked_wherever_it_is() {
+        let is_marked = |error: AppError| {
+            let response = error.into_response();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            response.extensions().get::<NotBuilt>().is_some()
+        };
+        let in_database = || DbError::Internal(NotBuilt.into());
+        assert!(is_marked(not_built()));
+        assert!(is_marked(not_built().within("account")));
+        assert!(is_marked(in_database().into()));
+        // As the database's own errors for saving and for the bytes of files hold it.
+        let wrapped = zettel_db::body::SaveError::Failed(in_database());
+        assert!(is_marked(AppError::Internal(wrapped.into())));
+        let bug = || anyhow::anyhow!("a bug");
+        assert!(!is_marked(AppError::Internal(bug())));
+        assert!(!is_marked(DbError::Internal(bug()).into()));
     }
 
     /// Like a Postgres error: `Debug` holds the rejected row, `Display` does not.

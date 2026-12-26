@@ -42,6 +42,7 @@ pub use principal::{
 pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
+pub use stub::NotBuilt;
 pub use tenancy::Invitee;
 pub use tree::{PageAccess, PageIds, PagePlace};
 pub use write::WRITE_LIMIT;
