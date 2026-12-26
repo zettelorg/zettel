@@ -117,11 +117,20 @@ pub enum Answer {
     /// A 204.
     Nothing,
     Json(Shape),
-    Bytes,
+    Bytes(Extent),
     /// A 101: the route opens a WebSocket.
     Socket,
     /// Nothing but a 3xx: for browsers only.
     Redirect,
+}
+
+/// How much of the bytes one answer has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extent {
+    Whole,
+    /// A request with a `Range` header may get that range and a 206, and any other gets all with a 200.
+    /// The 206 says so; the header is no parameter.
+    WholeOrRange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

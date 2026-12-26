@@ -108,7 +108,10 @@ fn bytes_are_a_blob() {
     let bytes = json!({ "application/octet-stream": {} });
     let operation = json!({
         "requestBody": { "content": bytes, "required": true },
-        "responses": { "200": { "description": "", "content": bytes } },
+        "responses": {
+            "200": { "description": "", "content": bytes },
+            "206": { "description": "", "content": bytes },
+        },
     });
     assert_eq!(
         line("post /api/files", operation),

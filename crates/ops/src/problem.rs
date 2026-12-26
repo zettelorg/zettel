@@ -51,6 +51,10 @@ pub enum Broken {
     Tag,
     #[error("answers both {0} and {1}; a route has one successful answer")]
     TwoAnswers(String, String),
+    #[error(
+        "a 206 is a range of bytes, so there is a 200 with all of them, both application/octet-stream"
+    )]
+    Range,
     #[error("documents no success: a 2xx, the 101 of a WebSocket or a 3xx")]
     NoAnswer,
     #[error("{0}: is a reference; document it on the route itself")]

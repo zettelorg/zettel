@@ -137,7 +137,7 @@ impl Exposure {
             (TokenNeed::Refused, _, _) => Some(Reason::RefusesTokens),
             (_, _, Answer::Socket) => Some(Reason::Socket),
             (_, _, Answer::Redirect) => Some(Reason::Redirect),
-            (_, Body::Bytes, _) | (_, _, Answer::Bytes) => Some(Reason::Bytes),
+            (_, Body::Bytes, _) | (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
             (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
         };
         match (off, effect) {

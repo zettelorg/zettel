@@ -54,7 +54,7 @@ impl Types {
                 self.one(schema)
             }
             Answer::Json(Shape::List(schema)) => self.list(schema),
-            Answer::Bytes => BYTES.to_owned(),
+            Answer::Bytes(_) => BYTES.to_owned(),
             Answer::Socket | Answer::Redirect => return None,
         };
         let body = match &operation.body {

@@ -6,7 +6,7 @@ use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
 use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
 use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
 
-use crate::operation::{Answer, Body, Named, Parameter, PathTemplate, Place, Shape};
+use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
 use crate::problem::Broken;
 use crate::schema::{Kind, Schemas};
 
@@ -16,16 +16,40 @@ enum Sent {
     Bytes,
 }
 
+const BYTES: &str = "application/octet-stream";
+
+/// The status of a range of bytes, which is no answer of its own.
+const RANGE: &str = "206";
+
 pub(super) fn answer(operation: &path::Operation, schemas: &Schemas) -> Result<Answer, Broken> {
     let all = &operation.responses.responses;
-    let mut successes = all.iter().filter(|(status, _)| status.starts_with('2'));
-    match (successes.next(), successes.next()) {
-        (Some((one, _)), Some((other, _))) => Err(Broken::TwoAnswers(one.clone(), other.clone())),
-        (Some((status, response)), None) => success(status, response, schemas),
-        (None, _) if all.contains_key("101") => Ok(Answer::Socket),
-        (None, _) if all.keys().any(|status| status.starts_with('3')) => Ok(Answer::Redirect),
-        (None, _) => Err(Broken::NoAnswer),
+    let mut successes =
+        (all.iter()).filter(|(status, _)| status.starts_with('2') && *status != RANGE);
+    let answer = match (successes.next(), successes.next()) {
+        (Some((one, _)), Some((other, _))) => {
+            return Err(Broken::TwoAnswers(one.clone(), other.clone()));
+        }
+        (Some((status, response)), None) => success(status, response, schemas)?,
+        (None, _) if all.contains_key(RANGE) => return Err(Broken::Range),
+        (None, _) if all.contains_key("101") => Answer::Socket,
+        (None, _) if all.keys().any(|status| status.starts_with('3')) => Answer::Redirect,
+        (None, _) => return Err(Broken::NoAnswer),
+    };
+    match all.get(RANGE) {
+        None => Ok(answer),
+        Some(range) if is_range(&answer, range) => Ok(Answer::Bytes(Extent::WholeOrRange)),
+        Some(_) => Err(Broken::Range),
     }
+}
+
+fn is_range(answer: &Answer, range: &RefOr<Response>) -> bool {
+    let RefOr::T(range) = range else {
+        return false;
+    };
+    let mut kinds = range.content.keys();
+    *answer == Answer::Bytes(Extent::Whole)
+        && kinds.next().is_some_and(|it| it == BYTES)
+        && kinds.next().is_none()
 }
 
 fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Result<Answer, Broken> {
@@ -39,7 +63,7 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
     Ok(match sent(status, response.content.iter(), schemas)? {
         Sent::Json(Named::One(schema)) => Answer::Json(Shape::One(schema)),
         Sent::Json(Named::List(schema)) => Answer::Json(Shape::List(schema)),
-        Sent::Bytes => Answer::Bytes,
+        Sent::Bytes => Answer::Bytes(Extent::Whole),
     })
 }
 
@@ -69,7 +93,7 @@ pub(super) fn in_parts(answer: Answer, parameters: &[Parameter], schemas: &Schem
         }
         Answer::Json(Shape::List(_) | Shape::Part { .. })
         | Answer::Nothing
-        | Answer::Bytes
+        | Answer::Bytes(_)
         | Answer::Socket
         | Answer::Redirect => None,
     };
@@ -104,7 +128,7 @@ fn sent<'a>(
         [(kind, RefOr::T(content))] if *kind == "application/json" => {
             named(place, content.schema.as_ref(), schemas).map(Sent::Json)
         }
-        [(kind, _)] if *kind == "application/octet-stream" => Ok(Sent::Bytes),
+        [(kind, _)] if *kind == BYTES => Ok(Sent::Bytes),
         _ => Err(Broken::Content(place.to_owned())),
     }
 }
