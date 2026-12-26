@@ -66,11 +66,14 @@ const words = {
   },
 } as const satisfies Record<OfferReason, { title: string; text: string }>;
 
-/** "3 other changes were not saved": there are no words to show for them. */
+/**
+ * "3 other changes may not have been saved": there are no words to show for them. Not "were not":
+ * of a deletion that was on its way when the connection broke, nothing tells whether it arrived.
+ */
 export function othersLine(others: number): string | null {
   if (others === 0) return null;
-  const what = others === 1 ? "1 other change was" : `${others} other changes were`;
-  return `${what} not saved: text that was moved, deleted or formatted.`;
+  const what = others === 1 ? "1 other change" : `${others} other changes`;
+  return `${what} may not have been saved: text that was moved, deleted or formatted.`;
 }
 
 /** As many lines as the text has, within what a panel has room for. */

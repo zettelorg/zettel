@@ -319,4 +319,23 @@ describe("what a catch-up shows to be stored", () => {
     list.dropCovered(new Map([[doc.clientID, 99]]));
     expect(list.updates()).toHaveLength(1);
   });
+
+  it("keeps an update that adds and deletes at once, though the server has all that it adds", () => {
+    const { type, doc } = typist();
+    const list = new Unsettled();
+    list.edit(type("abc"), 0);
+    list.seal(0);
+    const made: Uint8Array[] = [];
+    doc.on("update", (update: Uint8Array) => made.push(update));
+    // A letter typed over another one: both in one change.
+    doc.transact(() => {
+      doc.getText("t").delete(0, 1);
+      doc.getText("t").insert(0, "x");
+    });
+    list.edit(made.at(-1) ?? new Uint8Array(), 1000);
+    list.seal(1000);
+    list.dropCovered(new Map([[doc.clientID, 99]]));
+    expect(list.updates()).toHaveLength(1);
+    expect(list.firstClock(doc.clientID)).toBe(3);
+  });
 });

@@ -31,6 +31,27 @@ describe("text that is stored, whose confirmation was lost", () => {
     expect(bob.offers).toEqual([]);
     expect(bob.save()).toEqual({ is: "saved" });
   });
+
+  it("is known to be stored also when the server answers with its whole document", async () => {
+    const server = new FakeServer({ autosave: false });
+    const bob = openView(server, { who: ben });
+    await server.quiet();
+    bob.type(0, 5, " stored");
+    await server.quiet();
+    server.last.drop(1006);
+    server.save();
+    // The log was tidied away meanwhile: there are no entries to compare with, only clocks.
+    server.clean();
+    await server.quiet();
+    for (const socket of server.sockets) socket.level = "view";
+    server.setLevel("view", ben);
+    bob.session.wake();
+    await server.quiet();
+    expect(server.last.kinds).toEqual(["join"]);
+    expect(bob.session.hasUnsent).toBe(false);
+    expect(bob.offers).toEqual([]);
+    expect(bob.save()).toEqual({ is: "saved" });
+  });
 });
 
 describe("a socket that may be dead without a word", () => {

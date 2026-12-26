@@ -230,13 +230,13 @@ test("8. a page without a connection and with nothing unsent says that others ma
 test("9. the server has no room for a page of somebody who has too much open: the page says what to do, keeps what is typed, and goes on", async () => {
   const { anas, bobs, anasLine } = here();
   await settled(here());
-  const notice = anas.getByRole("note", { name: "You have too many large pages open" });
+  const notice = anas.getByRole("note", { name: "You have too many pages open" });
   await anasLine.break(4429);
   await expect(notice).toContainText("Close one, and this one goes on.");
-  await expect(said(anas)).toHaveAttribute("title", "Waiting: too many large pages open");
+  await expect(said(anas)).toHaveAttribute("title", "Waiting: too many pages open");
   await caretAtEndOf(anas, 0);
   await anas.keyboard.type(" no-room");
-  await expect(said(anas)).toHaveAttribute("title", "Not saved yet: too many large pages open");
+  await expect(said(anas)).toHaveAttribute("title", "Not saved yet: too many pages open");
   await expectAccessible(anas);
   await anasLine.mend();
   await expectSaved(anas);

@@ -20,9 +20,9 @@ describe("what the top bar says about the changes on a page", () => {
     [{ is: "stopped", why: "refused", unsent }, "These edits were not saved"],
     [{ is: "stopped", why: "invalid", unsent }, "These edits were not saved"],
     [{ is: "signed_out" }, "You are signed out"],
-    [{ is: "unsaved", since: 0, why: "room" }, "Not saved yet: too many large pages open"],
+    [{ is: "unsaved", since: 0, why: "room" }, "Not saved yet: too many pages open"],
     [{ is: "cut_off", why: "offline" }, "No connection: you may not see what others write"],
-    [{ is: "cut_off", why: "room" }, "Waiting: too many large pages open"],
+    [{ is: "cut_off", why: "room" }, "Waiting: too many pages open"],
   ] as const satisfies readonly (readonly [SaveState, string])[])("%o: %s", (state, full) => {
     expect(saveWords(state)?.full).toBe(full);
   });

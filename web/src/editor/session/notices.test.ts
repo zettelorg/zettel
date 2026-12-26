@@ -30,10 +30,10 @@ describe("changes without words to show", () => {
   it("are counted, in the singular and the plural", () => {
     expect(othersLine(0)).toBeNull();
     expect(othersLine(1)).toBe(
-      "1 other change was not saved: text that was moved, deleted or formatted.",
+      "1 other change may not have been saved: text that was moved, deleted or formatted.",
     );
     expect(othersLine(3)).toBe(
-      "3 other changes were not saved: text that was moved, deleted or formatted.",
+      "3 other changes may not have been saved: text that was moved, deleted or formatted.",
     );
   });
 });

@@ -60,7 +60,7 @@ interface Words {
 
 const NOT_SAVED = "Not saved yet";
 
-const NO_ROOM = "too many large pages open";
+const NO_ROOM = "too many pages open";
 
 const unsaved = {
   offline: `${NOT_SAVED}: no connection`,
@@ -79,7 +79,7 @@ const cutOff = {
     icon: CloudOff,
     tone: "note",
   },
-  room: { full: "Waiting: too many large pages open", icon: CloudOff, tone: "warn" },
+  room: { full: "Waiting: too many pages open", icon: CloudOff, tone: "warn" },
 } as const satisfies Record<Extract<SaveState, { is: "cut_off" }>["why"], Words>;
 
 const NOT_READ = "This page cannot be read";

@@ -40,7 +40,7 @@ export interface PageBodyProps {
   pages: PageDirectory;
 }
 
-const NO_ROOM = "You have too many large pages open";
+const NO_ROOM = "You have too many pages open";
 const MAKE_ROOM = "Close one, and this one goes on.";
 
 /** What an opening page says while it waits to try again. */
@@ -286,14 +286,15 @@ function LastShown({ body, children }: { body: Body; children: ReactNode }) {
 
 /**
  * Above a text that waits for room on the server. Nothing is lost meanwhile: what is typed is kept,
- * and sent when the page goes on. The top bar says it aloud, once.
+ * and sent when the page goes on, which is said to whoever can type. The top bar says it aloud, once.
  */
-function NoRoom() {
+function NoRoom({ writes }: { writes: boolean }) {
   return (
     <div className="mt-6">
       <Callout tone="warn" title={NO_ROOM}>
         <p className="mt-0.5 text-pretty text-ink-muted">
-          {MAKE_ROOM} What you type here meanwhile is kept, and saved then.
+          {MAKE_ROOM}
+          {writes && " What you type here meanwhile is kept, and saved then."}
         </p>
       </Callout>
     </div>
@@ -348,7 +349,7 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
       {stopped !== null && <Stopped why={stopped} hasText={view.body !== null} />}
       {view.body === null
         ? stopped === null && <Opening waiting={waiting} />
-        : waiting === "room" && <NoRoom />}
+        : waiting === "room" && <NoRoom writes={mayWrite(level) && view.typing !== "closed"} />}
       {view.body !== null && (
         <Shown body={view.body} last={stopped === "unreadable"}>
           <Text
