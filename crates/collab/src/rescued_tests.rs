@@ -61,6 +61,16 @@ fn only_what_is_named_as_well_may_be_in_between() {
     assert_eq!(left(&text, &[(10, 11)], &page), ["hello world", "big "]);
 }
 
+/// Each text was typed into the middle of the one before.
+#[test]
+fn texts_in_texts_in_texts_are_found() {
+    let texts = [(10, "aaaaaaaa"), (20, "bbbbbb"), (30, "cccc"), (40, "dd")];
+    let texts = texts.map(|text| unseen(&[text]));
+    let claims = [(10, 8), (20, 6), (30, 4), (40, 2)];
+    let page = [(50, "aaaabbbccddccbbbaaaa")];
+    assert_eq!(left(&texts, &claims, &page), ["", "", "", ""]);
+}
+
 /// Somebody has deleted a word on purpose after the author's page had put all of it back. There is no
 /// note of that word any more, but the page has named it.
 #[test]
