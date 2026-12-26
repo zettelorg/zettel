@@ -46,8 +46,7 @@ const hits = (node: unknown, from: number) =>
   });
 
 /** Whether a search asks for the first part of its answer. */
-const isFirst = (sent: unknown) =>
-  typeof sent === "object" && sent !== null && "after" in sent && sent.after === null;
+const isFirst = (sent: unknown) => typeof sent === "object" && sent !== null && !("after" in sent);
 
 /** Whether a search was sent with filters. */
 function isFiltered(sent: unknown): boolean {

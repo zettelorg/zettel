@@ -20,8 +20,6 @@ export const emptySettings: MockHandlers = {
   [`GET ${W}/audit`]: noEntries,
   [`GET ${W}/search/state`]: () => ({
     state: { index: "ready" },
-    pages: 0,
-    pages_in_part: 0,
     size_kib: 0,
     written_at: null,
   }),

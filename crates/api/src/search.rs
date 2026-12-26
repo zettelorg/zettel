@@ -189,9 +189,9 @@ pub struct SearchRequest {
     #[serde(default)]
     pub sort: SearchSort,
     /// The `next` of the part before this one. Left out, it is the first part.
-    // The browser sends `null` instead, which is read as the same.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
+    #[ts(optional)]
     pub after: Option<SearchCursor>,
 }
 

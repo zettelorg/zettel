@@ -235,7 +235,7 @@ test.describe("against the server's own search", () => {
     const found = async () => {
       const { body } = await call(page, `POST ${W}/search`, {
         path: { workspace_id },
-        body: { text, typing: "complete", filters, sort: "best", after: null },
+        body: { text, typing: "complete", filters, sort: "best" },
       });
       return JSON.stringify(body).includes('"hits":[{');
     };

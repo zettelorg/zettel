@@ -15,8 +15,6 @@ const path = "/w/family/settings/search";
 
 const info = (changes: Partial<SearchIndexInfo> = {}): SearchIndexInfo => ({
   state: { index: "ready" },
-  pages: 4321,
-  pages_in_part: 7,
   size_kib: 12_800,
   written_at: daysFromNow(-2),
   ...changes,
@@ -38,14 +36,6 @@ describe("the page about the search index", () => {
     renderApp(path);
     expect(await screen.findByRole("heading", { level: 1, name: "Search index" })).toBeVisible();
     expect(await facts()).toEqual(["StateReady", "Last written2 days ago", "Size12.5 MB"]);
-  });
-
-  it("says nothing of how many pages there are: some of them the admin cannot open", async () => {
-    mockApi({ "GET /api/session": () => anaAs("owner"), [STATE]: () => info() });
-    renderApp(path);
-    await facts();
-    expect(document.body).not.toHaveTextContent(/4[,.]?321/);
-    expect(document.body).not.toHaveTextContent(/\b7 pages/);
   });
 
   it("says how far it is while it is being built, and asks until it is ready", async () => {

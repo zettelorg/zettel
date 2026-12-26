@@ -60,7 +60,7 @@ function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null):
     typing: "in_progress",
     filters: filters.slice(0, limits.search_filters),
     sort: sortFor(text),
-    after,
+    ...(after !== null && { after }),
   };
 }
 
