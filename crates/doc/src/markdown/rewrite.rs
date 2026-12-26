@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use zettel_api::{Block, BlockContent, Indent, MarkdownLoss, TableRow, TextExchange};
 
-use super::merge::merge;
+use super::merge::{Kept, merge};
 use super::pairs::{Origin, origins};
 use super::parse::{MAX_BLOCKS, ParseError, Parsed, check_length, parse_within};
 use super::render::{RenderError, can_have_children, render};
@@ -57,7 +57,10 @@ pub enum RewriteError {
 /// The page `current`, as [`read`](crate::blocks::read()) gives it, after its Markdown was changed.
 ///
 /// `names` have to be those of the one who changes it, with which the Markdown was written: another text
-/// in a link to a page or a person is taken for the author's own, and stays.
+/// in a link to a page or a person is taken for the author's own, and stays. So **before a whole text is
+/// written, compare [`Names::fingerprint`]** with that of the [rendering](super::Rendered::names) that was
+/// read: if a page was renamed since, the text has to be read again. For pieces there is no need, as they
+/// are looked for in what the page says with today's names.
 ///
 /// Markdown says less than a page has. So the new text is compared with that of the page, and
 ///
@@ -69,8 +72,8 @@ pub enum RewriteError {
 ///
 /// Written back without a change, the Markdown of a page changes nothing in it.
 ///
-/// A fence around the whole of a new text, with the language `markdown` or none, is taken off if the
-/// page did not begin with a block of code like that.
+/// A fence around the whole of a new text with the language `markdown` or `md` is taken off, if no block
+/// of the page has that label.
 ///
 /// # Errors
 ///
@@ -83,15 +86,12 @@ pub fn rewrite(
     let page = render(current, names)?.markdown;
     let plain = parse_within(&page, names, usize::MAX)?.blocks;
     let read = |markdown: &str| read_new(markdown, names, &plain);
-    let Parsed {
-        blocks: new,
-        mut lost,
-    } = match wanted {
+    let Parsed { blocks: new, lost } = match wanted {
         Rewrite::Whole(markdown) => {
             check_length(markdown)?;
             let parsed = read(markdown)?;
-            match unwrapped(&parsed, markdown, &plain) {
-                Some(inside) => read(&inside)?,
+            match unwrapped(&parsed, &plain) {
+                Some(inside) => read(inside)?,
                 None => parsed,
             }
         }
@@ -112,6 +112,7 @@ pub fn rewrite(
     let can_change = |index: usize| !matches!(old[index].content, BlockContent::Unsupported { .. });
     let origins = origins(&plain, &new, can_change);
     let mut is_gone = vec![true; old.len()];
+    let mut kept = Kept::new(lost);
     let mut placer = Placer::new(&old);
     let mut blocks = Vec::with_capacity(new.len());
     for (new, origin) in new.iter().zip(origins) {
@@ -125,7 +126,7 @@ pub fn rewrite(
                 Origin::Same(_) => old[index].content.clone(),
                 Origin::Changed(_) | Origin::None => {
                     let (old, plain) = (&old[index].content, &plain[index].content);
-                    merge(old, plain, &new.content, &mut lost)
+                    merge(old, plain, &new.content, &mut kept)
                 }
             };
         }
@@ -136,6 +137,7 @@ pub fn rewrite(
     let gone: Vec<_> = gone
         .map(|(block, _)| Block::new(block.content.clone()))
         .collect();
+    let mut lost = kept.lost;
     lost.extend(render(&gone, names)?.lost);
     Ok(Rewritten { blocks, lost })
 }
@@ -157,26 +159,29 @@ fn rows_of(content: &BlockContent) -> Option<&[TableRow]> {
     Some(rows)
 }
 
-/// What is inside of a fence around all of the Markdown, which programs like to put there. `None` if
-/// there is no such fence, or if it could be meant: the page began with a block like it before.
-fn unwrapped(new: &Parsed, markdown: &str, plain: &[Block]) -> Option<String> {
-    let text_in_wrapper = |block: &Block| {
-        let BlockContent::Code { language, text } = &block.content else {
-            return None;
-        };
-        let language = language.as_ref().map_or("", |language| language.as_str());
-        matches!(language, "" | "markdown" | "md").then(|| text.clone())
-    };
+/// What is inside of a fence around all of the Markdown that says it is Markdown, which programs like
+/// to put there. `None` if there is no such fence, or if it could be meant: the page has a block of
+/// code with that label. A fence without a label is code.
+fn unwrapped<'a>(new: &'a Parsed, plain: &[Block]) -> Option<&'a str> {
     let [wrapper] = new.blocks.as_slice() else {
         return None;
     };
-    let is_fenced = markdown.trim_start().starts_with(['`', '~']);
+    let is_known = plain.iter().any(|block| labelled_markdown(block).is_some());
     let has_other_info = new.lost.contains(&MarkdownLoss::CodeInfo);
-    let is_known = plain
-        .first()
-        .is_some_and(|first| text_in_wrapper(first).is_some());
-    text_in_wrapper(wrapper)
-        .filter(|text| is_fenced && !has_other_info && !is_known && !text.trim().is_empty())
+    let text = labelled_markdown(wrapper).filter(|_| !is_known && !has_other_info)?;
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// The text of a block of code whose language is Markdown.
+fn labelled_markdown(block: &Block) -> Option<&str> {
+    let BlockContent::Code {
+        language: Some(language),
+        text,
+    } = &block.content
+    else {
+        return None;
+    };
+    matches!(language.as_str(), "markdown" | "md").then_some(text)
 }
 
 /// The page with other pieces in it.

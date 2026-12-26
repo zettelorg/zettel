@@ -13,10 +13,45 @@ use super::sequence::{Pair, best_pairs, between, common_sequence};
 use super::write::{ReadOnly, Threads, line, write_marks};
 use crate::engine::{Edit, Element, MarkName, MarkValue, Node, NodePath, TextRun};
 
-/// The changes for one page, each of them made before those that come later in the page.
+/// The work that all changes of a page may take the engine: about half a second, while nobody can
+/// type. A step is one block, row, cell or break that it goes past to get to a change.
+pub(super) const MAX_STEPS: usize = 10_000_000;
+
+/// How many characters it gets past in the time of a step.
+const CHARS_PER_STEP: usize = 8;
+
+/// The steps for one mark on a piece of a text. It is mostly the memory: every change copies those of
+/// its text.
+const STEPS_PER_MARK: usize = 64;
+
+/// The changes for one page, the last ones in it first, so that none moves what the next is about.
 pub(super) struct Changes<'a> {
     pub(super) edits: Vec<Edit>,
     pub(super) threads: &'a Threads<'a>,
+    /// What they take.
+    pub(super) steps: usize,
+    /// How much there is beside the next change, which the engine has to go past.
+    pub(super) around: usize,
+}
+
+impl Changes<'_> {
+    pub(super) fn push(&mut self, edit: Edit) {
+        self.steps = self.steps.saturating_add(self.around);
+        self.edits.push(edit);
+    }
+
+    /// Makes changes inside of something with `inside` children.
+    pub(super) fn within<T>(
+        &mut self,
+        inside: usize,
+        change: impl FnOnce(&mut Self) -> Result<T, ReadOnly>,
+    ) -> Result<T, ReadOnly> {
+        let around = self.around;
+        self.around += inside;
+        let changed = change(self);
+        self.around = around;
+        changed
+    }
 }
 
 /// One text of a line in the document. A line has one before, between and after its breaks, mentions
@@ -138,7 +173,7 @@ impl Changes<'_> {
         want: &[Inline],
     ) -> Result<(), ReadOnly> {
         let Some((slots, others)) = slots(element) else {
-            self.edits.push(Edit::Replace {
+            self.push(Edit::Replace {
                 parent: path.clone(),
                 range: 0..element.children.len(),
                 nodes: line(want, self.threads)?,
@@ -147,17 +182,17 @@ impl Changes<'_> {
         };
         let want = Wanted::of(want);
         let same = pair_others(&slots, &others, &want);
-        for (have, wanted) in between(&same, others.len(), want.others.len())
-            .into_iter()
-            .rev()
-        {
-            let part = Part {
-                have: (have.start, have.end),
-                want: (wanted.start, wanted.end),
-            };
-            self.part(path, &slots, &want, &part)?;
-        }
-        Ok(())
+        let parts = between(&same, others.len(), want.others.len());
+        self.within(element.children.len(), |changes| {
+            for (have, wanted) in parts.into_iter().rev() {
+                let part = Part {
+                    have: (have.start, have.end),
+                    want: (wanted.start, wanted.end),
+                };
+                changes.part(path, &slots, &want, &part)?;
+            }
+            Ok(())
+        })
     }
 
     /// The texts at both ends of the part stay and are changed, one of them if there is only one on one
@@ -206,7 +241,7 @@ impl Changes<'_> {
     ) -> Result<(), ReadOnly> {
         let nodes = line(want, self.threads)?;
         if !range.is_empty() || !nodes.is_empty() {
-            self.edits.push(Edit::Replace {
+            self.push(Edit::Replace {
                 parent: path.clone(),
                 range,
                 nodes,
@@ -236,7 +271,7 @@ impl Changes<'_> {
             };
             return self.text(path, &Slot { at: 0, runs }, &[want]);
         }
-        self.edits.push(Edit::Replace {
+        self.push(Edit::Replace {
             parent: path.clone(),
             range: 0..element.children.len(),
             nodes: vec![TextRun::new(want).into()],
@@ -252,42 +287,45 @@ impl Changes<'_> {
         let have = slot.units();
         let text = Text::new(child(path, slot.at), runs, &have);
         let want = WantedText::of(want);
-        let mut behind = (have.len(), want.units.len());
-        for gap in difference(&have, &want.units).into_iter().rev() {
-            self.format(&text, gap.have.end..behind.0, &want, gap.want.end)?;
-            self.edits.push(Edit::ReplaceText {
-                text: text.path.clone(),
-                range: text.offsets(&gap.have),
-                runs: want.runs(&gap.want, self.threads)?,
-            });
-            behind = (gap.have.start, gap.want.start);
+        let mut parts = parts(&text, &have, &want);
+        let length = have.len().max(want.units.len()) / CHARS_PER_STEP;
+        let marks = text
+            .marks()
+            .max(want.marks())
+            .saturating_mul(STEPS_PER_MARK);
+        let each = self.around.saturating_add(length).saturating_add(marks);
+        let steps = parts.len().saturating_mul(each);
+        if steps > MAX_STEPS.saturating_sub(self.steps)
+            && let (Some(first), Some(last)) = (parts.first(), parts.last())
+        {
+            // One change from the first to the last of them takes as long as each.
+            parts = vec![TextPart {
+                have: first.have.start..last.have.end,
+                want: first.want.start..last.want.end,
+                is_text_same: false,
+            }];
         }
-        self.format(&text, 0..behind.0, &want, 0)
-    }
-
-    /// Gives a part of a text that stays the marks of the wanted one from `from` on.
-    fn format(
-        &mut self,
-        text: &Text<'_>,
-        part: Range<usize>,
-        want: &WantedText<'_>,
-        from: usize,
-    ) -> Result<(), ReadOnly> {
-        let mut start = part.start;
-        while start < part.end {
-            let run = text.ends.partition_point(|end| *end <= start);
-            let (piece_end, marks) = want.piece(start - part.start + from);
-            let end = part.end.min(text.ends[run]);
-            let end = end.min(piece_end + part.start - from);
-            let changes = self.mark_changes(&text.runs[run], marks)?;
-            if !changes.is_empty() {
-                self.edits.push(Edit::FormatText {
-                    text: text.path.clone(),
-                    range: text.offsets(&(start..end)),
-                    marks: changes,
-                });
-            }
-            start = end;
+        self.steps = self
+            .steps
+            .saturating_add(parts.len().saturating_mul(length));
+        for part in parts.into_iter().rev() {
+            let range = text.offsets(&part.have);
+            let path = text.path.clone();
+            self.push(if part.is_text_same {
+                let (_, _, run) = text.run(part.have.start);
+                let (_, marks) = want.piece(part.want.start);
+                Edit::FormatText {
+                    text: path,
+                    range,
+                    marks: self.mark_changes(run, marks)?,
+                }
+            } else {
+                Edit::ReplaceText {
+                    text: path,
+                    range,
+                    runs: want.runs(&part.want, self.threads)?,
+                }
+            });
         }
         Ok(())
     }
@@ -298,22 +336,71 @@ impl Changes<'_> {
         run: &TextRun,
         want: &[Mark],
     ) -> Result<BTreeMap<MarkName, Option<MarkValue>>, ReadOnly> {
+        // Both are in order.
         let have = read::marks(&run.marks);
         let mut changes = BTreeMap::new();
         for (name, value) in &run.marks {
-            if read::mark(name, value).is_some_and(|mark| !want.contains(&mark)) {
+            let mark = read::mark(name, value);
+            if mark.is_some_and(|mark| want.binary_search(&mark).is_err()) {
                 changes.insert(name.clone(), None);
             }
         }
-        let new: Vec<Mark> = want
-            .iter()
-            .filter(|mark| !have.contains(mark))
-            .cloned()
-            .collect();
+        let new = want.iter().filter(|mark| have.binary_search(mark).is_err());
+        let new: Vec<Mark> = new.cloned().collect();
         for (name, value) in write_marks(&new, self.threads)? {
             changes.insert(name, Some(value));
         }
         Ok(changes)
+    }
+}
+
+/// A part of a text that is different.
+struct TextPart {
+    have: Range<usize>,
+    want: Range<usize>,
+    /// Whether it only has other marks.
+    is_text_same: bool,
+}
+
+/// Where a text is different, in order.
+fn parts(text: &Text<'_>, have: &[Unit], want: &WantedText<'_>) -> Vec<TextPart> {
+    let mut parts = Vec::new();
+    let (mut start, mut want_start) = (0, 0);
+    for gap in difference(have, &want.units) {
+        push_formats(&mut parts, text, start..gap.have.start, want, want_start);
+        (start, want_start) = (gap.have.end, gap.want.end);
+        parts.push(TextPart {
+            have: gap.have,
+            want: gap.want,
+            is_text_same: false,
+        });
+    }
+    push_formats(&mut parts, text, start..have.len(), want, want_start);
+    parts
+}
+
+/// Adds the parts of `same`, the same text as in the wanted one from `from` on, that have other marks.
+fn push_formats(
+    parts: &mut Vec<TextPart>,
+    text: &Text<'_>,
+    same: Range<usize>,
+    want: &WantedText<'_>,
+    from: usize,
+) {
+    let mut start = same.start;
+    while start < same.end {
+        let place = start - same.start + from;
+        let (run_end, have_marks, _) = text.run(start);
+        let (piece_end, want_marks) = want.piece(place);
+        let end = same.end.min(run_end).min(start + piece_end - place);
+        if have_marks != want_marks {
+            parts.push(TextPart {
+                have: start..end,
+                want: place..place + end - start,
+                is_text_same: true,
+            });
+        }
+        start = end;
     }
 }
 
@@ -344,6 +431,11 @@ impl<'a> WantedText<'a> {
         self.pieces.get(piece).copied().unwrap_or(end)
     }
 
+    /// On all pieces together.
+    fn marks(&self) -> usize {
+        self.pieces.iter().map(|(_, marks)| marks.len()).sum()
+    }
+
     fn runs(&self, part: &Range<usize>, threads: &Threads<'_>) -> Result<Vec<TextRun>, ReadOnly> {
         let mut runs = Vec::new();
         let mut start = part.start;
@@ -363,9 +455,8 @@ impl<'a> WantedText<'a> {
 /// A text in the document.
 struct Text<'a> {
     path: NodePath,
-    runs: &'a [TextRun],
-    /// Where each run ends, in characters.
-    ends: Vec<usize>,
+    /// Its runs: where each ends, in characters, and its marks as they are read.
+    runs: Vec<(usize, Vec<Mark>, &'a TextRun)>,
     /// Where each character starts in UTF-16 units, and where the last one ends.
     utf16: Vec<usize>,
 }
@@ -373,11 +464,11 @@ struct Text<'a> {
 impl<'a> Text<'a> {
     fn new(path: NodePath, runs: &'a [TextRun], units: &[Unit]) -> Self {
         let mut end = 0;
-        let ends = runs.iter().map(|run| {
+        let runs = runs.iter().filter(|run| !run.text.is_empty()).map(|run| {
             end += run.text.chars().count();
-            end
+            (end, read::marks(&run.marks), run)
         });
-        let ends = ends.collect();
+        let runs = runs.collect();
         let mut utf16 = Vec::with_capacity(units.len() + 1);
         utf16.push(0);
         let mut offset = 0;
@@ -385,12 +476,19 @@ impl<'a> Text<'a> {
             offset += c.len_utf16();
             utf16.push(offset);
         }
-        Self {
-            path,
-            runs,
-            ends,
-            utf16,
-        }
+        Self { path, runs, utf16 }
+    }
+
+    /// Where the run ends that the character at `place` is in, its marks as they are read, and itself.
+    fn run(&self, place: usize) -> (usize, &[Mark], &'a TextRun) {
+        let run = self.runs.partition_point(|(end, _, _)| *end <= place);
+        let (end, marks, run) = &self.runs[run];
+        (*end, marks, run)
+    }
+
+    /// On all runs together.
+    fn marks(&self) -> usize {
+        self.runs.iter().map(|(_, marks, _)| marks.len()).sum()
     }
 
     fn offsets(&self, part: &Range<usize>) -> Range<usize> {

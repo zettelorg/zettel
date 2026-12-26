@@ -5,17 +5,14 @@ use std::ops::Range;
 use zettel_api::{Block, BlockContent, BlockId, Indent};
 
 use super::align::{Alignment, adopt_mention_ids, align};
-use super::change_line::Changes;
+use super::change_line::{Changes, MAX_STEPS};
+use super::change_table::NewRows;
 use super::outline::canonical;
 use super::read::{placed, stored_indent};
 use super::sequence::Pair;
 use super::write::{ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
-
-/// For each change the engine goes over all blocks of the page. This many take it about half a second,
-/// and nobody can type meanwhile.
-const MAX_STEPS: usize = 10_000_000;
 
 /// The changes that make the page `current` read as `wanted`, to be made one after the other in
 /// this order.
@@ -69,13 +66,13 @@ pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError
         partner,
         stay,
     };
-    let edits = page.edits()?;
+    let Changes { edits, steps, .. } = page.changes()?;
     // The engine makes no other change next to content that no editor writes.
     if !edits.is_empty() && current.children.contains(&Node::Foreign) {
         let nodes = page.new_nodes(0..page.want.len())?;
         return Ok(vec![Edit::ReplaceAll { nodes }]);
     }
-    if edits.len().saturating_mul(current.children.len()) > MAX_STEPS {
+    if steps > MAX_STEPS {
         return Ok(vec![page.rewrite()?]);
     }
     Ok(edits)
@@ -155,19 +152,24 @@ struct Page<'a> {
 
 impl Page<'_> {
     /// From the bottom to the top, so that no change moves what the next ones are about.
-    fn edits(&self) -> Result<Vec<Edit>, WriteError> {
-        let mut edits = Vec::new();
+    fn changes(&self) -> Result<Changes<'_>, WriteError> {
+        let mut changes = Changes {
+            edits: Vec::new(),
+            threads: &self.threads,
+            steps: 0,
+            around: self.nodes.len(),
+        };
         let mut below = Pair {
             have: self.have.len(),
             want: self.want.len(),
         };
         for pair in self.stay.iter().rev() {
-            self.replace_between(Some(*pair), below, &mut edits)?;
-            self.change(*pair, &mut edits)?;
+            self.replace_between(Some(*pair), below, &mut changes)?;
+            self.change(*pair, &mut changes)?;
             below = *pair;
         }
-        self.replace_between(None, below, &mut edits)?;
-        Ok(edits)
+        self.replace_between(None, below, &mut changes)?;
+        Ok(changes)
     }
 
     /// Everything between two blocks that stay.
@@ -175,7 +177,7 @@ impl Page<'_> {
         &self,
         above: Option<Pair>,
         below: Pair,
-        edits: &mut Vec<Edit>,
+        changes: &mut Changes<'_>,
     ) -> Result<(), WriteError> {
         let from = above.map_or(Pair { have: 0, want: 0 }, |above| Pair {
             have: above.have + 1,
@@ -190,7 +192,7 @@ impl Page<'_> {
             .get(below.have)
             .copied()
             .unwrap_or(self.nodes.len());
-        edits.push(Edit::Replace {
+        changes.push(Edit::Replace {
             parent: NodePath::ROOT,
             range: start..end,
             nodes: self.new_nodes(from.want..below.want)?,
@@ -256,7 +258,15 @@ impl Page<'_> {
                 .insert(attribute::ID.to_owned(), id.as_str().into());
             return Ok(copy.into());
         }
-        node(place, want, &self.threads)
+        let mut node = node(place, want, &self.threads)?;
+        if let (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) =
+            (&have.content, &want.content)
+            && let (Node::Element(new), Some(table)) = (&mut node, self.elements[partner])
+        {
+            let rows = NewRows::for_table(table, have).nodes(want, &self.threads);
+            new.children = rows.map_err(|read_only| read_only.at(place))?;
+        }
+        Ok(node)
     }
 
     fn is_unchanged(&self, pair: Pair) -> bool {
@@ -267,14 +277,14 @@ impl Page<'_> {
     }
 
     /// What is different about a block that stays.
-    fn change(&self, pair: Pair, edits: &mut Vec<Edit>) -> Result<(), WriteError> {
+    fn change(&self, pair: Pair, changes: &mut Changes<'_>) -> Result<(), WriteError> {
         let (have, want) = (&self.have[pair.have], &self.want[pair.want]);
         let Some(element) = self.elements[pair.have] else {
             return Ok(());
         };
         let path = NodePath::from([self.places[pair.have]]);
         let mut set = |name: &str, value: AttrValue| {
-            edits.push(Edit::SetAttribute {
+            changes.push(Edit::SetAttribute {
                 element: path.clone(),
                 name: name.to_owned(),
                 value,
@@ -295,13 +305,8 @@ impl Page<'_> {
             set(name, value);
         }
         if !same_body(&have.content, &want.content) {
-            let mut changes = Changes {
-                edits: Vec::new(),
-                threads: &self.threads,
-            };
             let changed = changes.body(&path, element, &have.content, &want.content);
             changed.map_err(|read_only| read_only.at(pair.want))?;
-            edits.append(&mut changes.edits);
         }
         Ok(())
     }

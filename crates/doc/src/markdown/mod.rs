@@ -41,6 +41,7 @@
 mod escape;
 mod inline;
 mod merge;
+mod names;
 mod pairs;
 mod parse;
 mod render;
@@ -49,41 +50,17 @@ mod spans;
 mod table;
 mod toggle;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use zettel_api::{DisplayName, MarkdownLoss, PageId, PageTitle, UserId};
+use zettel_api::MarkdownLoss;
 
+pub use names::{Names, NamesFingerprint};
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 
 /// Everything that was lost, each once.
 pub type Losses = BTreeSet<MarkdownLoss>;
-
-/// What pages and people are called for the one who reads or writes the Markdown. Leave out what they
-/// may not see.
-///
-/// Reading needs them too. The text of a link to a page or a person is not kept if it is what we would
-/// write there, since that changes with the title. Any other text is the author's, and stays. To find
-/// out which names Markdown needs, read it without any and ask [`links()`](crate::blocks::links()).
-#[derive(Debug, Clone, Default)]
-pub struct Names {
-    pub pages: BTreeMap<PageId, PageTitle>,
-    pub people: BTreeMap<UserId, DisplayName>,
-}
-
-impl Names {
-    /// The text of a link to a page.
-    fn page(&self, id: PageId) -> &str {
-        let title = self.pages.get(&id).map(|title| title.as_str());
-        title.filter(|title| !title.is_empty()).unwrap_or("Page")
-    }
-
-    /// The text of a mention, without the `@`.
-    fn person(&self, id: UserId) -> &str {
-        self.people.get(&id).map_or("Someone", |name| name.as_str())
-    }
-}
 
 /// Separates what would be read as one thing.
 const SEPARATOR: &str = "<!-- -->";

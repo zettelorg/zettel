@@ -1,10 +1,13 @@
 //! Only what is different is changed, so that others can type in the same block meanwhile.
 
 use std::ops::Range;
+use std::time::Instant;
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use zettel_api::{Block, BlockColor, BlockContent, CellKind, Inline, Mark, TableCell, TableRow};
+use zettel_api::{
+    Block, BlockColor, BlockContent, CellKind, Inline, Mark, TableCell, TableRow, ThreadId,
+};
 use zettel_doc::blocks::{read, replace};
 use zettel_doc::engine::{
     Attributes, ClientId, DocEngine, Edit, Element, MarkName, Node, NodePath, OctoEngine, Stored,
@@ -353,8 +356,11 @@ fn a_changed_cell_does_not_touch_another() {
 #[test]
 fn rows_and_columns_come_and_go_beside_the_others() {
     let start: &[&[&str]] = &[&["a", "b"], &["c", "d"], &["e", "f"]];
-    let cases: [(&[&[&str]], usize); 5] = [
-        (&[&["a", "b"], &["new", "row"], &["c", "d"], &["e", "f"]], 6),
+    // Every row has the widths of its columns: a new one, one that moved, and one that did both.
+    let cases: [(&[&[&str]], usize); 7] = [
+        (&[&["a", "b"], &["new", "row"], &["c", "d"], &["e", "f"]], 8),
+        (&[&["e", "f"], &["a", "b"], &["c", "d"]], 6),
+        (&[&["e", "f!"], &["a", "b"], &["c", "d"]], 6),
         (&[&["a", "b"], &["e", "f"]], 4),
         (&[&["a", "b"], &["e", "f!"]], 4),
         (&[&["a", "x", "b"], &["c", "x", "d"], &["e", "x", "f"]], 6),
@@ -367,6 +373,22 @@ fn rows_and_columns_come_and_go_beside_the_others() {
         assert_eq!(contents(&page), [table(rows)]);
         assert_eq!(widths(&page), wide, "{rows:?}");
     }
+}
+
+/// Blocks do not know the widths, so a table that is written anew has to get them from the old one.
+#[test]
+fn a_table_that_moves_keeps_its_widths() {
+    let start = wide_table(&[&["a", "b"], &["c", "d"]]).tree().unwrap();
+    let mut nodes = start.children;
+    nodes.extend(["x", "y"].map(|id| element(id, vec![TextRun::new(id).into()])));
+    let mut page = page(nodes);
+    let mut wanted = read(&page.tree().unwrap());
+    wanted.rotate_left(1);
+    wanted[2].content = table(&[&["a", "b"], &["c", "new"]]);
+    let edits = replace(&page.tree().unwrap(), &wanted).unwrap();
+    make(&mut page, &edits);
+    assert_eq!(read(&page.tree().unwrap()), wanted);
+    assert_eq!(widths(&page), 4);
 }
 
 /// A cell belongs to its column, even if the one beside it says now what it said.
@@ -408,6 +430,90 @@ fn a_cell_becomes_another_kind_of_cell() {
     make(&mut page, &edits);
     assert_eq!(contents(&page), [wanted]);
     assert_eq!(widths(&page), 2);
+}
+
+/// Each edit in a text costs time for all of it. One edit for all of them does not.
+#[test]
+fn many_changes_in_a_long_text_are_one() {
+    let long = |word: &str| {
+        let words = (0..30_000).map(|n| format!("word{n} {word} "));
+        words.collect::<String>()
+    };
+    let blocks = [
+        block("a", 0, paragraph("Ana met Bob in the park")),
+        block("b", 0, paragraph(&format!("begin {}end", long("this")))),
+        block("c", 0, paragraph("Ana met Bob in the park")),
+    ];
+    let mut page = page(zettel_doc::blocks::write(&blocks).unwrap());
+    let short = "Eva met Bob in the wood";
+    let new = format!("begin {}end", long("that"));
+    let wanted = [paragraph(short), paragraph(&new), paragraph(short)];
+    let start = Instant::now();
+    let edits = plan(&page, &wanted);
+    let places: Vec<_> = replaced(&edits)
+        .into_iter()
+        .map(|(place, _, _)| place[0])
+        .collect();
+    assert_eq!(places, [2, 2, 1, 0, 0]);
+    while_typing(&mut page, [1, 0], 5, &edits);
+    println!("{:?}", start.elapsed());
+    let new = new.replacen("begin", "begin TYPED", 1);
+    assert_eq!(
+        contents(&page),
+        [paragraph(short), paragraph(&new), paragraph(short)]
+    );
+}
+
+/// The same for the cells of a long table and the lines of a long block.
+#[test]
+fn many_changes_in_many_places_of_a_block_are_one() {
+    let table = |word: &str| {
+        let row = |_| TableRow {
+            cells: vec![data(word)],
+        };
+        BlockContent::Table {
+            rows: (0..5_000).map(row).collect(),
+        }
+    };
+    let lines = |word: &str| {
+        let line = |_| [text(word), Inline::LineBreak];
+        line_of((0..5_000).flat_map(line).collect())
+    };
+    for (before, after) in [(table("old"), table("new")), (lines("old"), lines("new"))] {
+        let nodes = zettel_doc::blocks::write(&[block("a", 0, before)]).unwrap();
+        let mut page = page(nodes);
+        let edits = plan(&page, std::slice::from_ref(&after));
+        assert_eq!(edits.len(), 1);
+        make(&mut page, &edits);
+        assert_eq!(contents(&page), [after]);
+    }
+}
+
+fn line_of(text: Vec<Inline>) -> BlockContent {
+    BlockContent::Paragraph { text }
+}
+
+/// Every piece of a text has all of its comments, so many of both are very many marks.
+#[test]
+fn many_comments_on_many_pieces_are_written_once() {
+    let words = |word: &str| -> String { (0..5_000).map(|n| format!("w{n} {word} ")).collect() };
+    let ids: Vec<_> = (0..2_000).map(|n| format!("t{n:04}")).collect();
+    let mut run = TextRun::new(&words("this"));
+    for id in &ids {
+        run.marks.extend(commented("", id).marks);
+    }
+    let comment = |id: &String| Mark::Comment {
+        thread_id: ThreadId::try_from(id.clone()).unwrap(),
+    };
+    let marks: Vec<_> = ids.iter().map(comment).collect();
+    let wanted = line(&[marked(&words("that"), &marks)]);
+    let page = page(vec![element("a", vec![run.into()])]);
+    let edits = plan(&page, &[wanted]);
+    let marks: usize = edits
+        .iter()
+        .map(|edit| format!("{edit:?}").matches("comment--").count())
+        .sum();
+    assert!(marks < 10_000, "{marks}");
 }
 
 /// A small change somewhere in a block, by the two numbers.

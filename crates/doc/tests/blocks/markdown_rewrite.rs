@@ -4,9 +4,9 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, TableRow, TextExchange, ThreadId, TodoState,
+    MarkdownLoss, PageTitle, TableRow, TextExchange, ThreadId, TodoState,
 };
-use zettel_doc::markdown::{Losses, Rewrite, RewriteError, Rewritten, render, rewrite};
+use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
 
 use crate::markdown_support::{
     bulleted, callout, cell, heading, line, names, numbered, one, page, todo,
@@ -393,35 +393,80 @@ fn the_text_of_a_link_to_a_page_is_the_title_or_kept() {
 
 /// Programs like to put a fence around what they send.
 #[test]
-fn a_fence_around_the_whole_text_is_taken_off() {
+fn a_fence_that_says_it_is_markdown_is_taken_off() {
     let current = page(vec![
         (0, sentence(vec![marked("a", &[colored()])])),
         (0, bulleted("b")),
     ]);
     let mut wanted = current.clone();
     wanted[1].content = bulleted("c");
-    for fence in ["```markdown", "```", "~~~md"] {
+    for fence in ["```markdown", "~~~md"] {
         let markdown = format!("\n{fence}\na\n\n- c\n{}\n", &fence[..3]);
         assert_rewritten(whole(&current, &markdown), &wanted, &[]);
     }
-    // Not if it is code, or not all of the text, or if the page is a block like that.
-    let code = |blocks: &[Block]| {
-        let is_code = |block: &Block| matches!(block.content, BlockContent::Code { .. });
-        blocks.iter().any(is_code)
+}
+
+/// Code that turned into headings and lists would be destroyed in silence.
+#[test]
+fn any_other_fence_is_code() {
+    let code = |language: Option<&str>, text: &str| BlockContent::Code {
+        language: language.map(|name| name.to_owned().try_into().unwrap()),
+        text: text.to_owned(),
     };
-    assert!(code(&whole(&current, "```rust\na\n```").blocks));
-    assert!(code(&whole(&current, "    a").blocks));
-    assert!(code(&whole(&current, "```no code\na\n```").blocks));
-    assert!(code(&whole(&current, "```\n```").blocks));
-    assert!(code(&whole(&current, "```\na\n```\n\nb").blocks));
-    let block = |text: &str| {
-        one(BlockContent::Code {
-            language: None,
-            text: text.to_owned(),
-        })
+    let contents = |current: &[Block], markdown: &str| -> Vec<BlockContent> {
+        let blocks = whole(current, markdown).blocks.into_iter();
+        blocks.map(|block| block.content).collect()
     };
-    let rewritten = whole(&block("# a"), "```\n# b\n```\n");
-    assert_rewritten(rewritten, &block("# b"), &[]);
+    // The paragraph above the code goes.
+    let script = code(None, "# comment\nrun");
+    let current = page(vec![(0, paragraph("a")), (0, script.clone())]);
+    assert_eq!(
+        contents(&current, "```\n# comment\nrun\n```\n"),
+        std::slice::from_ref(&script)
+    );
+    assert_eq!(contents(&[], "```\n# comment\nrun\n```\n"), [script]);
+    assert_eq!(contents(&[], "```sh\n# a\n```"), [code(Some("sh"), "# a")]);
+    assert_eq!(contents(&[], "    # a"), [code(None, "# a")]);
+    assert_eq!(
+        contents(&[], "```markdown\n```"),
+        [code(Some("markdown"), "")]
+    );
+    assert_eq!(
+        contents(&[], "```markdown x\n# a\n```"),
+        [code(Some("markdown"), "# a")]
+    );
+    let two = contents(&[], "```markdown\n# a\n```\n\nb");
+    assert_eq!(two, [code(Some("markdown"), "# a"), paragraph("b")]);
+    // The page has one like it, wherever and with either label.
+    let example = code(Some("md"), "# a");
+    let current = page(vec![(0, paragraph("a")), (0, example)]);
+    assert_eq!(
+        contents(&current, "```markdown\n# b\n```"),
+        [code(Some("markdown"), "# b")]
+    );
+}
+
+/// Between reading and writing a page is renamed, and another one is hidden from the reader.
+#[test]
+fn pieces_do_not_freeze_a_title_that_has_changed() {
+    let page_link = Inline::PageLink { page_id: page_id() };
+    let current = line(vec![text("see "), page_link.clone(), text(" today")]);
+    let seen = render(&current, &names()).unwrap();
+    assert!(seen.markdown.contains("Trip"));
+    let mut renamed = names();
+    let title = PageTitle::try_from("Journey".to_owned()).unwrap();
+    renamed.pages.insert(page_id(), title);
+    for names in [renamed, Names::default()] {
+        assert_ne!(names.fingerprint(&current), seen.names);
+        let one = pieces(&[("today", "now")]);
+        let rewritten = rewrite(&current, &names, Rewrite::Pieces(&one)).unwrap();
+        let wanted = line(vec![text("see "), page_link.clone(), text(" now")]);
+        assert_rewritten(rewritten, &wanted, &[]);
+        // With the old title in it, the piece is not found.
+        let one = pieces(&[("see [Trip \\[2026\\]]", "read [Trip \\[2026\\]]")]);
+        let error = rewrite(&current, &names, Rewrite::Pieces(&one)).unwrap_err();
+        assert_eq!(error, RewriteError::NotOnce { piece: 1, found: 0 });
+    }
 }
 
 /// The limits are for what is new. What is there already can be more.

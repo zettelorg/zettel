@@ -3,14 +3,15 @@
 //! So what somebody types in another cell stays there, and so do the widths of the columns, which
 //! blocks do not know.
 
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Range;
 
-use zettel_api::{TableCell, TableRow};
+use zettel_api::{CellSpan, TableCell, TableRow};
 
 use super::change_line::{Changes, child};
 use super::sequence::{Pair, best_pairs, between, common_sequence};
-use super::write::{ReadOnly, cell, cell_attributes, row};
+use super::write::{ReadOnly, Threads, cell, cell_attributes, row};
 use crate::engine::{AttrValue, Edit, Element, Node, NodePath};
 use crate::schema::{NodeKind, attribute};
 
@@ -90,23 +91,33 @@ impl Changes<'_> {
         have: &[TableRow],
         want: &[TableRow],
     ) -> Result<(), ReadOnly> {
+        let new_rows = NewRows::for_table(table, have);
         let Some(cells) = cells(table) else {
-            return self.children(path, 0..table.children.len(), want, row);
+            let nodes = new_rows.nodes(want, self.threads)?;
+            self.replace(path, 0..table.children.len(), nodes);
+            return Ok(());
         };
         let alike = |have: &TableRow, want: &TableRow| {
             let cells = have.cells.iter().zip(&want.cells);
             u32::try_from(cells.filter(|(a, b)| a == b).count()).unwrap_or(u32::MAX / 2)
         };
-        for step in steps(have, want, alike) {
-            match step {
-                Step::Change(pair) => {
-                    let (have, want) = (&have[pair.have].cells, &want[pair.want].cells);
-                    self.row(&child(path, pair.have), &cells[pair.have], have, want)?;
+        self.within(table.children.len(), |changes| {
+            for step in steps(have, want, alike) {
+                match step {
+                    Step::Change(pair) => {
+                        let (have, want) = (&have[pair.have].cells, &want[pair.want].cells);
+                        let (path, cells) = (child(path, pair.have), &cells[pair.have]);
+                        changes
+                            .within(cells.len(), |changes| changes.row(&path, cells, have, want))?;
+                    }
+                    Step::Replace(old, new) => {
+                        let nodes = new_rows.nodes(&want[new], changes.threads)?;
+                        changes.replace(path, old, nodes);
+                    }
                 }
-                Step::Replace(old, new) => self.children(path, old, &want[new], row)?,
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     fn row(
@@ -129,7 +140,11 @@ impl Changes<'_> {
                     let (index, want) = (pair.have, &want[pair.want]);
                     self.cell(path, index, cells[index], &have[index], want)?;
                 }
-                Step::Replace(old, new) => self.children(path, old, &want[new], cell)?,
+                Step::Replace(old, new) => {
+                    let nodes = want[new].iter().map(|want| cell(want, self.threads));
+                    let nodes = nodes.collect::<Result<_, _>>()?;
+                    self.replace(path, old, nodes);
+                }
             }
         }
         Ok(())
@@ -156,7 +171,7 @@ impl Changes<'_> {
                 let name = attribute::COLUMN_WIDTHS.to_owned();
                 new.attributes.insert(name, widths.clone());
             }
-            self.edits.push(Edit::Replace {
+            self.push(Edit::Replace {
                 parent: row.clone(),
                 range: index..index + 1,
                 nodes: vec![new],
@@ -167,7 +182,7 @@ impl Changes<'_> {
         let (old, new) = (cell_attributes(have), cell_attributes(want));
         for name in [attribute::COLUMNS, attribute::ROWS] {
             if old.get(name) != new.get(name) {
-                self.edits.push(Edit::SetAttribute {
+                self.push(Edit::SetAttribute {
                     element: path.clone(),
                     name: name.to_owned(),
                     value: new.get(name).cloned().unwrap_or(AttrValue::Null),
@@ -181,19 +196,72 @@ impl Changes<'_> {
     }
 
     /// Puts new rows or cells in the place of others.
-    fn children<T>(
-        &mut self,
-        path: &NodePath,
-        range: Range<usize>,
-        want: &[T],
-        node: impl Fn(&T, &super::write::Threads<'_>) -> Result<Node, ReadOnly>,
-    ) -> Result<(), ReadOnly> {
-        let nodes = want.iter().map(|want| node(want, self.threads));
-        self.edits.push(Edit::Replace {
+    fn replace(&mut self, path: &NodePath, range: Range<usize>, nodes: Vec<Node>) {
+        self.push(Edit::Replace {
             parent: path.clone(),
             range,
-            nodes: nodes.collect::<Result<_, _>>()?,
+            nodes,
         });
-        Ok(())
     }
+}
+
+/// Makes rows for a table that is there already, with what blocks do not know about it.
+pub(super) struct NewRows<'a> {
+    /// The rows there are, by what they say.
+    rows: HashMap<&'a TableRow, &'a Element>,
+    /// The width of each column, if the first row has a cell for each.
+    widths: Vec<Option<&'a AttrValue>>,
+}
+
+impl<'a> NewRows<'a> {
+    pub(super) fn for_table(table: &'a Element, have: &'a [TableRow]) -> Self {
+        if cells(table).is_none() {
+            return Self {
+                rows: HashMap::new(),
+                widths: Vec::new(),
+            };
+        }
+        let first = elements(table).next().into_iter().flat_map(elements);
+        let width = |cell: &'a Element| cell.attributes.get(attribute::COLUMN_WIDTHS);
+        Self {
+            rows: have.iter().zip(elements(table)).collect(),
+            widths: match have.first().is_some_and(is_simple) {
+                true => first.map(width).collect(),
+                false => Vec::new(),
+            },
+        }
+    }
+
+    /// A row that says what an old one does is a copy of it: it has moved. Any other has the widths of
+    /// its columns.
+    pub(super) fn nodes(
+        &self,
+        want: &[TableRow],
+        threads: &Threads<'_>,
+    ) -> Result<Vec<Node>, ReadOnly> {
+        let node = |want: &TableRow| {
+            if let Some(same) = self.rows.get(want) {
+                return Ok((*same).clone().into());
+            }
+            let mut node = row(want, threads)?;
+            if let Node::Element(row) = &mut node
+                && is_simple(want)
+                && want.cells.len() == self.widths.len()
+            {
+                for (cell, width) in row.children.iter_mut().zip(&self.widths) {
+                    if let (Node::Element(cell), Some(width)) = (cell, width) {
+                        let name = attribute::COLUMN_WIDTHS.to_owned();
+                        cell.attributes.insert(name, (*width).clone());
+                    }
+                }
+            }
+            Ok(node)
+        };
+        want.iter().map(node).collect()
+    }
+}
+
+/// Whether each cell is in the column that its place in the row says.
+fn is_simple(row: &TableRow) -> bool {
+    row.cells.iter().all(|cell| cell.columns == CellSpan::MIN)
 }

@@ -12,13 +12,28 @@ use crate::blocks::{
     Line, Pair, Unit, between, canonical_marks, common_sequence, difference, lines_mut,
 };
 
+/// What is kept while blocks are changed, and what is not.
+pub(super) struct Kept {
+    pub(super) lost: Losses,
+    /// How many colours and comments can still be put on new pieces of text. Each piece gets all that
+    /// go on around it, and with thousands of both they would take gigabytes.
+    marks: usize,
+}
+
+impl Kept {
+    pub(super) fn new(lost: Losses) -> Self {
+        let marks = 200_000;
+        Self { lost, marks }
+    }
+}
+
 /// `new` with what `old` has besides: the marks around the part of a line that is different, the
 /// width of an image, the merged cells of a table. `plain` is `old` as Markdown shows it.
 pub(super) fn merge(
     old: &BlockContent,
     plain: &BlockContent,
     new: &BlockContent,
-    lost: &mut Losses,
+    kept: &mut Kept,
 ) -> BlockContent {
     let mut merged = new.clone();
     match (old, plain, &mut merged) {
@@ -43,18 +58,18 @@ pub(super) fn merge(
             if old == new {
                 *width = *old_width;
             } else if old_width.is_some() {
-                lost.insert(MarkdownLoss::ImageWidth);
+                kept.lost.insert(MarkdownLoss::ImageWidth);
             }
         }
         (BlockContent::Table { rows: old }, _, BlockContent::Table { rows: new }) => {
-            *new = merge_tables(old, new, lost);
+            *new = merge_tables(old, new, kept);
         }
         (_, _, _) => {}
     }
     if let (Some((_, old)), Some((_, new))) = (old.as_line(), new.as_line())
         && let Some(line) = lines_mut(&mut merged).into_iter().next()
     {
-        *line = merge_lines(old, new, lost);
+        *line = merge_lines(old, new, kept);
     }
     merged
 }
@@ -74,17 +89,24 @@ pub(super) fn loss_of(mark: &Mark) -> Option<MarkdownLoss> {
 
 /// What is the same in both lines stays as it is. What is new gets the colours and comments that go on
 /// from one side of it to the other.
-fn merge_lines(old: &[Inline], new: &[Inline], lost: &mut Losses) -> Vec<Inline> {
+fn merge_lines(old: &[Inline], new: &[Inline], kept: &mut Kept) -> Vec<Inline> {
     let mut looks = Looks::default();
     let (old, new) = (Units::of(old, &mut looks), Units::of(new, &mut looks));
     let mut line = Line::default();
     let mut end = 0;
     for gap in difference(&old.units, &new.units) {
         old.copy(end..gap.have.start, &[], &mut line);
-        let going_on = old.going_on(&gap.have);
+        let mut going_on = old.going_on(&gap.have);
+        let pieces = new.runs_in(&gap.want).filter(|run| run.is_text()).count();
+        let marks = pieces.saturating_mul(going_on.len());
+        if let Some(left) = kept.marks.checked_sub(marks) {
+            kept.marks = left;
+        } else {
+            kept.lost.extend(going_on.drain(..).filter_map(loss_of));
+        }
         for mark in old.runs_in(&gap.have).flat_map(Run::extras) {
-            if !going_on.contains(&mark) {
-                lost.extend(loss_of(mark));
+            if going_on.binary_search(&mark).is_err() {
+                kept.lost.extend(loss_of(mark));
             }
         }
         new.copy(gap.want, &going_on, &mut line);
@@ -199,6 +221,10 @@ impl<'a> Units<'a> {
             }
             let place = run.place.start.max(part.start)..run.place.end.min(part.end);
             let text: String = self.units[place].iter().map(|(c, _)| c).collect();
+            if further.is_empty() {
+                line.push_text(&text, run.marks());
+                continue;
+            }
             let marks = run.marks().iter().chain(further.iter().copied());
             line.push_text(&text, &canonical_marks(marks.cloned().collect()));
         }
@@ -216,16 +242,16 @@ pub(super) fn plain_line(line: &[Inline]) -> Vec<Inline> {
     line
 }
 
-fn merge_tables(old: &[TableRow], new: &[TableRow], lost: &mut Losses) -> Vec<TableRow> {
+fn merge_tables(old: &[TableRow], new: &[TableRow], kept: &mut Kept) -> Vec<TableRow> {
     // It has been written already, so it is not too large.
     let Some(layout) = Layout::of(old, MAX_FILLERS) else {
         return new.to_vec();
     };
     if !layout.is_plain && keeps_layout(&layout, new) {
-        return merge_cells(old, &layout, new, lost);
+        return merge_cells(old, &layout, new, kept);
     }
     if !layout.is_plain {
-        lost.insert(MarkdownLoss::TableLayout);
+        kept.lost.insert(MarkdownLoss::TableLayout);
     }
     let source = |row: usize, column: usize| -> Option<&TableCell> {
         let index = (*layout.rows.get(row)?.get(column)?)?;
@@ -243,14 +269,14 @@ fn merge_tables(old: &[TableRow], new: &[TableRow], lost: &mut Losses) -> Vec<Ta
         };
         for (column, cell) in row.cells.iter_mut().enumerate() {
             if let Some(old) = source(old_row, column) {
-                cell.text = merge_lines(&old.text, &cell.text, lost);
+                cell.text = merge_lines(&old.text, &cell.text, kept);
                 if !has_usual_headers {
                     cell.kind = old.kind;
                 }
             }
         }
     }
-    add_losses_of_cells(old, &layout, new, &row_of, lost);
+    add_losses_of_cells(old, &layout, new, &row_of, kept);
     merged
 }
 
@@ -261,18 +287,18 @@ fn add_losses_of_cells(
     layout: &Layout,
     new: &[TableRow],
     row_of: &[Option<usize>],
-    lost: &mut Losses,
+    kept: &mut Kept,
 ) {
-    let mut kept = vec![0; old.len()];
+    let mut lengths = vec![0; old.len()];
     for (new_row, old_row) in new.iter().zip(row_of) {
-        if let Some(kept) = old_row.and_then(|row| kept.get_mut(row)) {
-            *kept = new_row.cells.len();
+        if let Some(length) = old_row.and_then(|row| lengths.get_mut(row)) {
+            *length = new_row.cells.len();
         }
     }
-    for ((row, columns), kept) in old.iter().zip(&layout.rows).zip(kept) {
-        let gone = columns.iter().skip(kept).flatten();
+    for ((row, columns), length) in old.iter().zip(&layout.rows).zip(lengths) {
+        let gone = columns.iter().skip(length).flatten();
         for cell in gone.filter_map(|index| row.cells.get(*index)) {
-            expressible(&cell.text, lost);
+            expressible(&cell.text, &mut kept.lost);
         }
     }
 }
@@ -292,13 +318,13 @@ fn merge_cells(
     old: &[TableRow],
     layout: &Layout,
     new: &[TableRow],
-    lost: &mut Losses,
+    kept: &mut Kept,
 ) -> Vec<TableRow> {
     let mut merged = old.to_vec();
     for ((row, columns), new) in merged.iter_mut().zip(&layout.rows).zip(new) {
         for (index, new) in columns.iter().zip(&new.cells) {
             if let Some(cell) = index.and_then(|index| row.cells.get_mut(index)) {
-                cell.text = merge_lines(&cell.text, &new.text, lost);
+                cell.text = merge_lines(&cell.text, &new.text, kept);
             }
         }
     }

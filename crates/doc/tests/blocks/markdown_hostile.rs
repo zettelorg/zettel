@@ -4,11 +4,14 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use zettel_api::{Block, BlockContent, CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
-use zettel_doc::markdown::{Names, ParseError, RenderError, render};
+use zettel_api::{
+    Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
+    ThreadId,
+};
+use zettel_doc::markdown::{Names, ParseError, RenderError, Rewrite, render, rewrite};
 
 use crate::markdown_support::parse;
-use crate::support::{block, text};
+use crate::support::{block, marked, text};
 
 const MIB: usize = 1 << 20;
 
@@ -113,6 +116,37 @@ fn a_long_address_is_repeated_only_so_often() {
     assert_eq!(parsed.lost, [MarkdownLoss::Address].into());
     let bytes = serde_json::to_string(&parsed.blocks).unwrap().len();
     assert!(bytes < 120 * MIB, "{bytes}");
+}
+
+/// Each of the many new pieces inside of a text with many comments would get all of them.
+#[test]
+fn comments_are_repeated_only_so_often() {
+    let thread = |n| ThreadId::try_from(format!("t{n:04}")).unwrap();
+    let marks: Vec<_> = (0..2_000)
+        .map(|n| Mark::Comment {
+            thread_id: thread(n),
+        })
+        .collect();
+    let content = BlockContent::Paragraph {
+        text: vec![marked("one two", &marks)],
+    };
+    let current = [block("a", 0, content)];
+    let markdown = format!("one {} two", filled("a*b*", 30_000));
+    let wanted = Rewrite::Whole(&markdown);
+    let rewritten = rewrite(&current, &Names::default(), wanted).unwrap();
+    assert_eq!(rewritten.lost, [MarkdownLoss::Comment].into());
+    let written = |block: &Block| match block.content.as_line() {
+        Some((_, line)) => line
+            .iter()
+            .map(|inline| match inline {
+                Inline::Text { marks, .. } => marks.len(),
+                Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => 0,
+            })
+            .sum::<usize>(),
+        None => 0,
+    };
+    let marks: usize = rewritten.blocks.iter().map(written).sum();
+    assert!((4_000..200_000).contains(&marks), "{marks}");
 }
 
 #[test]

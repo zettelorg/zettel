@@ -8,7 +8,7 @@ use zettel_api::{
 use super::escape::{Position, longest_run, push_text};
 use super::spans::{Place, line, page_link};
 use super::table::{MAX_FILLERS, table};
-use super::{ICON, Losses, Names, SEPARATOR};
+use super::{ICON, Losses, Names, NamesFingerprint, SEPARATOR};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -23,6 +23,8 @@ const EMPTY: &str = "<br>";
 pub struct Rendered {
     pub markdown: String,
     pub lost: Losses,
+    /// Of the names in it. Whoever writes the page back as a whole has to have read today's.
+    pub names: NamesFingerprint,
 }
 
 /// Why there is no Markdown.
@@ -68,6 +70,7 @@ pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> 
     Ok(Rendered {
         markdown: writer.out,
         lost: writer.lost,
+        names: names.fingerprint(&blocks),
     })
 }
 

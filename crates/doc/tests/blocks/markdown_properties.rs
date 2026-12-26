@@ -65,4 +65,19 @@ proptest! {
             prop_assert_eq!(again, parsed.blocks, "\n{}", rendered.markdown);
         }
     }
+
+    /// Whoever reads the same names, and only they, has the same Markdown and the same fingerprint.
+    #[test]
+    fn a_fingerprint_changes_with_the_names_that_are_written(blocks in any_blocks()) {
+        let before = render(&blocks, &names()).unwrap();
+        prop_assert_eq!(names().fingerprint(&blocks), before.names);
+        let mut without_page = names();
+        without_page.pages.clear();
+        let mut without_person = names();
+        without_person.people.clear();
+        for names in [without_page, without_person] {
+            let after = render(&blocks, &names).unwrap();
+            prop_assert_eq!(after.names == before.names, after.markdown == before.markdown);
+        }
+    }
 }
