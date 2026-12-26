@@ -60,7 +60,7 @@ export interface Verdict {
  * it disappear, and the operation is a deletion, or an undo or redo of that client's own typing or
  * deletion. Splitting, joining, moving, turning into something and pasting write text again; they
  * never excuse a loss. Text that nobody saw deleted must be there at the end. Where people saw two
- * copies, each may have deleted another one.
+ * copies, each may have deleted another one, or a page has made one of the two meanwhile.
  *
  * The description of an image is an attribute, and Yjs lets a move win over a change to one. So it
  * has to be there only when the image was moved together with it.
@@ -70,6 +70,8 @@ export class Oracle {
   private readonly deleted = new Set<string>();
   /** How many copies of a character anybody ever saw, and how many were deleted on purpose. */
   private readonly copies = new Map<string, { seen: number; deleted: number }>();
+  /** Characters that were there twice, until somebody's page made one copy of two. */
+  private readonly united = new Set<string>();
   private readonly deletedBy = new Map<number, Set<string>>();
   private readonly typedIn = new Map<string, string>();
   private readonly history = new History();
@@ -91,9 +93,13 @@ export class Oracle {
 
   /** Somebody gets a change of somebody else. */
   look({ editor, doc, index }: Client, receive: () => void): void {
+    const before = readView(editor.state.doc);
     const isOwn = (char: string) => this.author.get(char) === index;
     this.history.recordRepair(bodyOf(doc), isOwn, receive);
     const view = readView(editor.state.doc);
+    for (const [char, places] of before) {
+      if (places.length > (view.get(char)?.length ?? 0) && view.has(char)) this.united.add(char);
+    }
     this.order.learn(view);
     this.order.forgive(view);
     this.forgetMarks(view);
@@ -193,7 +199,7 @@ export class Oracle {
     return (
       this.deleted.has(char) ||
       deleted >= seen ||
-      (hasHalfMoves && deleted > 0) ||
+      (deleted > 0 && (hasHalfMoves || this.united.has(char))) ||
       this.loose.has(char) ||
       links.includes(char)
     );

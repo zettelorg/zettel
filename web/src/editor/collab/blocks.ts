@@ -22,6 +22,12 @@ export function insertBelow(
 export const blocksOf = (fragment: Y.XmlFragment): Y.XmlElement[] =>
   fragment.toArray().filter((child) => child instanceof Y.XmlElement);
 
+/** The element an item is, dead or alive. */
+export function elementIn({ content }: Y.Item): Y.XmlElement | null {
+  const type = content instanceof Y.ContentType ? content.type : null;
+  return type instanceof Y.XmlElement ? type : null;
+}
+
 export const blockId = (block: Y.XmlElement): string | null => {
   const id: unknown = block.getAttribute("id");
   return typeof id === "string" ? id : null;

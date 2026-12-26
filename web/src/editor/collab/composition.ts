@@ -22,8 +22,7 @@ export class CompositionGate {
 
   /**
    * Calls back now, or when the word is finished, in the order of the calls. Everything that goes
-   * with a change belongs in there, such as noting that it has arrived: when the page is closed
-   * first, it is never called.
+   * with a change belongs in there, such as noting that it has arrived.
    */
   whenIdle(act: Act): void {
     if (this.isComposing || this.waiting.length > 0) this.waiting.push(act);
@@ -41,9 +40,10 @@ export class CompositionGate {
     this.openAfter(AFTER_END);
   }
 
+  /** The editor goes away, and the end of the word with it. */
   close(): void {
     clearTimeout(this.timer);
-    this.waiting = [];
+    this.open();
   }
 
   private openAfter(delay: number): void {

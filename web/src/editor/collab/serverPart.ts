@@ -1,8 +1,8 @@
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
-import { blockId } from "./blocks";
+import { blockId, elementIn } from "./blocks";
 import { units } from "./inlineContent";
-import { type InlinePiece, sizeOfAll } from "./inlinePieces";
+import { type InlinePiece, itemsOf, lastAttribute, sizeOfAll } from "./inlinePieces";
 import type { LostPiece, LostText } from "./lostContent";
 
 /** A character of a run, or an inline node. An emoji is one character of two units. */
@@ -27,9 +27,15 @@ function* partsOf(pieces: readonly LostPiece[]): Generator<Part> {
   }
 }
 
-/** The characters of a block, each with the unit it ends at. */
-function charactersOf(units: readonly string[]): { char: string; end: number }[] {
-  const chars: { char: string; end: number }[] = [];
+/** A character with the unit at which it ends in its block. */
+interface Placed {
+  char: string;
+  end: number;
+}
+
+/** The characters of a block. */
+function charactersOf(units: readonly string[]): Placed[] {
+  const chars: Placed[] = [];
   for (const [index, unit] of units.entries()) {
     const last = chars.at(-1);
     if (last && /^[\ud800-\udbff]$/.test(last.char))
@@ -37,6 +43,55 @@ function charactersOf(units: readonly string[]): { char: string; end: number }[]
     else chars.push({ char: unit, end: index + 1 });
   }
   return chars;
+}
+
+/** What whoever made the block wrote in it, also what is deleted since. */
+function writtenByMaker(block: Y.XmlElement): Placed[] {
+  const maker = block._item?.id.client;
+  const written: Placed[] = [];
+  let live = 0;
+  for (const child of itemsOf(block)) {
+    const type = child.content instanceof Y.ContentType ? child.content.type : null;
+    if (!(type instanceof Y.XmlText)) {
+      if (!child.deleted) live += 1;
+      continue;
+    }
+    for (const { id, content, deleted } of itemsOf(type)) {
+      if (!(content instanceof Y.ContentString)) continue;
+      for (const char of content.str) {
+        if (!deleted) live += char.length;
+        if (id.client === maker) written.push({ char, end: live });
+      }
+    }
+  }
+  return written;
+}
+
+/**
+ * What the server wrote in the block, and not what others have added since. When somebody has moved
+ * the block, all of it is theirs, and the block they copied it from has less text.
+ */
+function writtenByServer(home: Y.XmlElement): Placed[] {
+  const { parent } = home;
+  const named = parent instanceof Y.XmlFragment ? [...itemsOf(parent)] : [];
+  const others = named.flatMap((item) => {
+    const block = elementIn(item);
+    if (!block || block === home) return [];
+    return lastAttribute(block, "id") === blockId(home) ? [writtenByMaker(block)] : [];
+  });
+  const [least] = others
+    .filter(({ length }) => length > 0)
+    .toSorted((one, other) => one.length - other.length);
+  const own = writtenByMaker(home);
+  if (!least || least.length >= own.length) return own;
+  // Where that is now has to be looked for.
+  const present = charactersOf(units(home));
+  let next = 0;
+  return least.map(({ char }) => {
+    const found = present.findIndex((other, index) => index >= next && other.char === char);
+    if (found !== -1) next = found + 1;
+    return { char, end: present[next - 1]?.end ?? 0 };
+  });
 }
 
 /** Whether the characters are all in the block, in this order. */
@@ -49,7 +104,7 @@ function areIn(chars: readonly string[], block: readonly { char: string }[]): bo
 /**
  * The clock up to which the server had the text it put back. What somebody types is stored in the
  * order they typed it, so the server had the first characters by clock, wherever they are in the
- * text. The block may hold more than this run: its author can have erased some of it meanwhile.
+ * text. The server may have had more than this run: its author can have erased some of it meanwhile.
  */
 function storedUpTo(parts: readonly Part[], block: readonly { char: string }[]): number {
   const text = parts.filter(({ char }) => char !== null);
@@ -80,7 +135,7 @@ export interface Insertion {
  */
 function missingFrom(home: Y.XmlElement, pieces: readonly LostPiece[]): Insertion[] {
   const parts = [...partsOf(pieces)];
-  const block = charactersOf(units(home));
+  const block = writtenByServer(home);
   const limit = storedUpTo(parts, block);
   const missing: Insertion[] = [];
   let next = 0;

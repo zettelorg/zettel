@@ -6,9 +6,8 @@ import * as Y from "yjs";
 import type { DeleteSet } from "./lostContent";
 import { straightenAnchors } from "./anchors";
 import type { MergeGuard } from "./mergeGuard";
-import { without } from "./overreach";
 import type { Copy } from "./rescue";
-import type { Undone } from "./unrestored";
+import { type Undone, without } from "./undone";
 
 /** The edits that an undo can still revert, the oldest first. */
 type Stack = { insertions: DeleteSet }[];
@@ -74,7 +73,9 @@ export const UndoRescue = Extension.create<{ guard: MergeGuard | null }>({
           manager.doc.on("afterTransaction", remember);
           manager.on("stack-item-popped", rescue);
           const stop = guard.onPutBack((putBack) => {
-            const copies = putBack.flatMap((one) => one.copies);
+            const copies = putBack.flatMap(({ copies: all, block }) =>
+              block ? [...all, block] : all,
+            );
             adopt(manager.undoStack, manager.doc.clientID, copies);
           });
           return {

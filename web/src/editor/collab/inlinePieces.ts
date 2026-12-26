@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 
+import { elementIn } from "./blocks";
 import { inlineNodeAsText, isInlineNode } from "../schema/inline";
 
 /** Marks by the name Yjs stores them under. */
@@ -87,6 +88,6 @@ export function setAttributes(element: Y.XmlElement<Attributes>, attributes: Att
 
 /** The inline node an item holds, dead or alive. */
 export function inlineNodeIn(item: Y.Item): Y.XmlElement | null {
-  const type = item.content instanceof Y.ContentType ? item.content.type : null;
-  return type instanceof Y.XmlElement && isInlineNode(type.nodeName) ? type : null;
+  const element = elementIn(item);
+  return element && isInlineNode(element.nodeName) ? element : null;
 }

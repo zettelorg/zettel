@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { deleteBlocks, moveDown, moveUp } from "../flat/moving";
 import { indent } from "../flat/nesting";
@@ -33,7 +33,7 @@ it("undoing a split keeps the second half also where somebody else edited it", (
   runAt(pair.b, 0, 0, moveDown);
   pair.sync();
   pair.a.editor.commands.undo();
-  expect(pair.merged()).toBe("t | wo | one  | three | four");
+  expect(pair.merged()).toBe("two | one  | three | four");
 });
 
 it("undoing a split under a block that somebody indented meanwhile loses no text", () => {
@@ -170,4 +170,56 @@ it("undoing a split keeps the second half when the text it was in is another one
   expect(pair.merged()).toBe(" | one  | two");
   pair.b.editor.commands.undo();
   expect(pair.merged()).toContain("two");
+});
+
+it("undoing a join and then the split before it loses nothing that somebody else kept", () => {
+  const pair = new Pair([block("x", "List"), block("y", "Buy milk, eggs"), block("z", "End")]);
+  runAt(pair.b, 1, 9, splitBlock);
+  stopCapturing(pair.b);
+  pair.sync();
+  runAt(pair.b, 2, 0, joinBackward);
+  // Ana has not seen that yet.
+  runAt(pair.a, 1, 0, deleteBlocks);
+  pair.sync();
+  pair.b.editor.commands.undo();
+  pair.b.editor.commands.undo();
+  expect(pair.merged()).toContain(" eggs");
+});
+
+describe("undoing the deletion of a word whose block has come and gone since", () => {
+  /** Ana deletes a word and then the block, and takes that back. Then Bob deletes the block. */
+  function deletedTwice({ gc }: { gc: boolean }): Pair {
+    const pair = new Pair([block("x", "one"), block("y", "two words")]);
+    pair.a.doc.gc ||= gc;
+    select(pair.a, 1, 3, 9);
+    pair.a.editor.commands.deleteSelection();
+    stopCapturing(pair.a);
+    type(pair.a, 1, 0, "Z");
+    stopCapturing(pair.a);
+    runAt(pair.a, 1, 0, deleteBlocks);
+    pair.a.editor.commands.undo();
+    pair.a.editor.commands.undo();
+    // Now there is nothing to redo, and Yjs lets go of the block.
+    type(pair.a, 0, 3, "!");
+    pair.sync();
+    runAt(pair.b, 1, 0, deleteBlocks);
+    pair.sync();
+    pair.a.editor.commands.undo();
+    return pair;
+  }
+
+  it("brings the word back", () => {
+    const pair = deletedTwice({ gc: false });
+    pair.a.editor.commands.undo();
+    expect(pair.merged()).toBe("one |  words");
+  });
+
+  it("fails in Yjs where that clears deleted blocks, but leaves the page whole and the same", () => {
+    const pair = deletedTwice({ gc: true });
+    expect(() => pair.a.editor.commands.undo()).toThrow(TypeError);
+    type(pair.a, 0, 3, "?");
+    expect(pair.merged()).toBe("one?");
+    pair.a.editor.commands.undo();
+    expect(pair.merged()).toBe("one");
+  });
 });
