@@ -57,7 +57,7 @@ registry of this forge, or to the one in the variable `REGISTRY`.
 4. `publish:chart` makes sure that the registry has this image under this name, and only then packages the chart. The digest is in the chart, as its default
    image, so a chart always installs what was tested with it.
 
-If one of the jobs fails, an image without a name stays behind in the registry, and nobody can come across it.
+If one of the jobs fails, the image stays behind in the registry without a name. The forge lists it by its digest, and no chart and no tag leads to it.
 
 The chart of `main` has the last released version with one more at the end, `-main.` and the number of the run. So it sorts after that release and before the
 next one, and a later run sorts after an earlier one. Before the first release it is `0.1.0-main.57`. `main` and `latest` never go back: not when an older run ends
