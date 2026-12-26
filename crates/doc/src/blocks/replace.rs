@@ -2,12 +2,13 @@
 
 use std::ops::Range;
 
-use zettel_api::{Block, BlockContent, Indent};
+use zettel_api::{Block, BlockContent, BlockId, Indent};
 
-use super::align::{Pair, adopt_mention_ids, align};
+use super::align::{Alignment, adopt_mention_ids, align};
 use super::outline::canonical;
 use super::read::{placed, stored_indent};
-use super::write::{WriteError, body, node, node_name, own_attributes};
+use super::sequence::Pair;
+use super::write::{Threads, WriteError, body, node, node_name, own_attributes, threads};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
 
@@ -21,10 +22,12 @@ const MAX_STEPS: usize = 10_000_000;
 /// - A block that is the same is not touched, so nobody who edits it notices, and content that can
 ///   only be read stays.
 /// - A block with the same id is changed in place: its attributes one by one, and its text as a
-///   whole. A block that moved is removed and put in again.
-/// - A wanted block without an id counts as the one with the same content, if there is one.
+///   whole. It may have comments that the page has already, and no others.
+/// - A block that moved is removed, and a copy of it is put in with what is different.
+/// - A wanted block without an id, or with one that is not in the page, counts as the one with the same
+///   content, if there is one.
 /// - Very many changes in a very long page are one, which replaces everything from the first to the
-///   last of them. What did not change in between is copied as it is.
+///   last of them. What did not change in between is put in as a copy.
 /// - An indent that is larger in the document than it is shown is left alone if it still shows the
 ///   same.
 ///
@@ -37,35 +40,37 @@ const MAX_STEPS: usize = 10_000_000;
 /// When a block that is new or has changed has content that can only be read.
 pub fn replace(current: &Tree, wanted: &[Block]) -> Result<Vec<Edit>, WriteError> {
     let (places, have): (Vec<usize>, Vec<Block>) = placed(current).into_iter().unzip();
+    // A merge can leave an id in a page twice. The second block with it counts as having none.
+    let have = canonical(&have);
     let mut want = canonical(wanted);
-    // Even if a merge has left an id in it twice.
-    if canonical(&have) == want {
-        return Ok(Vec::new());
-    }
     let elements: Vec<Option<&Element>> = places
         .iter()
         .map(|place| element(&current.children[*place]))
         .collect();
     let can_stay = |pair: Pair| can_become(elements[pair.have], &have[pair.have], &want[pair.want]);
-    let pairs = align(&have, &want, can_stay);
-    for pair in &pairs {
-        let (have, want) = (&have[pair.have], &mut want[pair.want]);
-        want.id.clone_from(&have.id);
-        adopt_mention_ids(&mut want.content, &have.content);
+    let Alignment { partner, stay } = align(&have, &want, can_stay);
+    for (want, partner) in want.iter_mut().zip(&partner) {
+        if let Some(have) = partner.map(|partner| &have[partner]) {
+            want.id = want.id.take().or_else(|| have.id.clone());
+            adopt_mention_ids(&mut want.content, &have.content);
+        }
     }
 
+    let threads = threads(&have);
     let page = Page {
         nodes: &current.children,
         places,
         elements,
-        have,
+        have: &have,
         want,
-        pairs,
+        threads,
+        partner,
+        stay,
     };
     let edits = page.edits()?;
     // The engine makes no other change next to content that no editor writes.
     if !edits.is_empty() && current.children.contains(&Node::Foreign) {
-        let nodes = page.copy(0..page.want.len())?;
+        let nodes = page.new_nodes(0..page.want.len())?;
         return Ok(vec![Edit::ReplaceAll { nodes }]);
     }
     if edits.len().saturating_mul(current.children.len()) > MAX_STEPS {
@@ -115,10 +120,13 @@ struct Page<'a> {
     /// The index of each block's node.
     places: Vec<usize>,
     elements: Vec<Option<&'a Element>>,
-    have: Vec<Block>,
+    have: &'a [Block],
     want: Vec<Block>,
-    /// The blocks that stay.
-    pairs: Vec<Pair>,
+    threads: Threads<'a>,
+    /// For each wanted block, the one there is.
+    partner: Vec<Option<usize>>,
+    /// The blocks that stay in their place.
+    stay: Vec<Pair>,
 }
 
 impl Page<'_> {
@@ -129,7 +137,7 @@ impl Page<'_> {
             have: self.have.len(),
             want: self.want.len(),
         };
-        for pair in self.pairs.iter().rev() {
+        for pair in self.stay.iter().rev() {
             self.replace_between(Some(*pair), below, &mut edits)?;
             self.change(*pair, &mut edits)?;
             below = *pair;
@@ -161,9 +169,7 @@ impl Page<'_> {
         edits.push(Edit::Replace {
             parent: NodePath::ROOT,
             range: start..end,
-            nodes: (from.want..below.want)
-                .map(|place| node(place, &self.want[place]))
-                .collect::<Result<_, _>>()?,
+            nodes: self.new_nodes(from.want..below.want)?,
         });
         Ok(())
     }
@@ -172,11 +178,11 @@ impl Page<'_> {
     fn rewrite(&self) -> Result<Edit, WriteError> {
         let (have, want) = (self.have.len(), self.want.len());
         let is_untouched = |pair: &Pair, place: Pair| *pair == place && self.is_unchanged(*pair);
-        let from_top = self.pairs.iter().enumerate();
+        let from_top = self.stay.iter().enumerate();
         let top = from_top
             .take_while(|(n, pair)| is_untouched(pair, Pair { have: *n, want: *n }))
             .count();
-        let from_bottom = self.pairs.iter().skip(top).rev().enumerate();
+        let from_bottom = self.stay.iter().skip(top).rev().enumerate();
         let bottom = from_bottom
             .take_while(|(n, pair)| {
                 let place = Pair {
@@ -191,28 +197,49 @@ impl Page<'_> {
         Ok(Edit::Replace {
             parent: NodePath::ROOT,
             range: start..end.unwrap_or(self.nodes.len()),
-            nodes: self.copy(top..want - bottom)?,
+            nodes: self.new_nodes(top..want - bottom)?,
         })
     }
 
-    /// The nodes of some of the wanted blocks. Those that did not change are the ones there are.
-    fn copy(&self, blocks: Range<usize>) -> Result<Vec<Node>, WriteError> {
-        let mut unchanged = vec![None; self.want.len()];
-        for pair in self.pairs.iter().filter(|pair| self.is_unchanged(**pair)) {
-            let node = &self.nodes[self.places[pair.have]];
-            unchanged[pair.want] = Some(node).filter(|node| !has_foreign(node));
-        }
-        let copy = |place: usize| match unchanged[place] {
-            Some(node) => Ok(node.clone()),
-            None => node(place, &self.want[place]),
+    /// Nodes for some of the wanted blocks.
+    fn new_nodes(&self, blocks: Range<usize>) -> Result<Vec<Node>, WriteError> {
+        blocks.map(|place| self.new_node(place)).collect()
+    }
+
+    /// A node for a wanted block: a copy, if there is one with the same content, so that nothing is
+    /// lost that can only be read or that this version does not know.
+    fn new_node(&self, place: usize) -> Result<Node, WriteError> {
+        let want = &self.want[place];
+        let Some(partner) = self.partner[place] else {
+            return node(place, want, &self.threads);
         };
-        blocks.map(copy).collect()
+        let have = &self.have[partner];
+        if have.content == want.content
+            && let Some(element) = self.elements[partner]
+            && !element.children.iter().any(has_foreign)
+        {
+            let mut copy = element.clone();
+            let pair = Pair {
+                have: partner,
+                want: place,
+            };
+            if self.shown_indent(pair, element) != want.indent {
+                let indent = indent_value(want.indent);
+                copy.attributes.insert(attribute::INDENT.to_owned(), indent);
+            }
+            let id = want.id.clone().unwrap_or_else(BlockId::generate);
+            copy.attributes
+                .insert(attribute::ID.to_owned(), id.as_str().into());
+            return Ok(copy.into());
+        }
+        node(place, want, &self.threads)
     }
 
     fn is_unchanged(&self, pair: Pair) -> bool {
         let is_shown_right = self.elements[pair.have]
             .is_none_or(|element| self.shown_indent(pair, element) == self.want[pair.want].indent);
-        is_shown_right && self.have[pair.have].content == self.want[pair.want].content
+        let has_id = self.have[pair.have].id == self.want[pair.want].id;
+        is_shown_right && has_id && self.have[pair.have].content == self.want[pair.want].content
     }
 
     /// What is different about a block that stays.
@@ -229,6 +256,11 @@ impl Page<'_> {
                 value,
             });
         };
+        if want.id != have.id
+            && let Some(id) = &want.id
+        {
+            set(attribute::ID, id.as_str().into());
+        }
         if self.shown_indent(pair, element) != want.indent {
             set(attribute::INDENT, indent_value(want.indent));
         }
@@ -239,7 +271,8 @@ impl Page<'_> {
             set(name, value);
         }
         if !same_body(&have.content, &want.content) {
-            let nodes = body(&want.content).map_err(|read_only| read_only.at(pair.want))?;
+            let nodes =
+                body(&want.content, &self.threads).map_err(|read_only| read_only.at(pair.want))?;
             edits.push(Edit::Replace {
                 parent: path,
                 range: 0..element.children.len(),

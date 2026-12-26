@@ -1,10 +1,10 @@
 //! Markdown that others wrote, and what one side has no place for.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Mark, TableRow, ThreadId,
-    TodoState,
+    Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Mark, MarkdownLoss,
+    TableRow, ThreadId, TodoState,
 };
-use zettel_doc::markdown::{Loss, parse, render};
+use zettel_doc::markdown::{parse, render};
 
 use crate::markdown_support::{
     callout, cell, code, heading, line, names, numbered, one, page, read, table, todo,
@@ -51,55 +51,67 @@ fn what_blocks_have_no_place_for_is_named() {
     let to_file = format!("zettel:file/{FILE}");
     let three = HeadingLevel::Three;
     let cases = [
-        ("#### a".to_owned(), Loss::HeadingLevel, heading(three, "a")),
-        (format!("![a]({web})"), Loss::Image, linked("a", web)),
-        (format!("![]({web})"), Loss::Image, linked(web, web)),
+        (
+            "#### a".to_owned(),
+            MarkdownLoss::HeadingLevel,
+            heading(three, "a"),
+        ),
+        (
+            format!("![a]({web})"),
+            MarkdownLoss::Image,
+            linked("a", web),
+        ),
+        (format!("![]({web})"), MarkdownLoss::Image, linked(web, web)),
         (
             format!("[![a]({web})](https://b.org)"),
-            Loss::Image,
+            MarkdownLoss::Image,
             linked("a", "https://b.org"),
         ),
         (
             format!("[a]({web} \"b\")"),
-            Loss::LinkTitle,
+            MarkdownLoss::LinkTitle,
             linked("a", web),
         ),
-        ("[a](javascript:alert(1))".to_owned(), Loss::Address, a()),
-        ("[a](notes.md)".to_owned(), Loss::Address, a()),
+        (
+            "[a](javascript:alert(1))".to_owned(),
+            MarkdownLoss::Address,
+            a(),
+        ),
+        ("[a](notes.md)".to_owned(), MarkdownLoss::Address, a()),
         (
             "[](notes.md)".to_owned(),
-            Loss::Address,
+            MarkdownLoss::Address,
             paragraph("notes.md"),
         ),
-        ("[a](zettel:user/1)".to_owned(), Loss::Address, a()),
+        ("[a](zettel:user/1)".to_owned(), MarkdownLoss::Address, a()),
         (
             "[b]: https://b.org\n\na".to_owned(),
-            Loss::LinkDefinition,
+            MarkdownLoss::LinkDefinition,
             a(),
         ),
         (
             "```c no_run\na\n```".to_owned(),
-            Loss::CodeInfo,
+            MarkdownLoss::CodeInfo,
             code(Some("c"), "a"),
         ),
         (
             "```{.c}\na\n```".to_owned(),
-            Loss::CodeInfo,
+            MarkdownLoss::CodeInfo,
             code(None, "a"),
         ),
         (
             "| a |\n| :-: |".to_owned(),
-            Loss::TableAlignment,
+            MarkdownLoss::TableAlignment,
             table(&[&["a"]]),
         ),
         (
             "1. [x] a".to_owned(),
-            Loss::ListNumber,
+            MarkdownLoss::ListNumber,
             todo(TodoState::Done, "a"),
         ),
         (
             format!("# ![a]({to_file})"),
-            Loss::Image,
+            MarkdownLoss::Image,
             BlockContent::Heading {
                 level: HeadingLevel::One,
                 text: vec![marked("a", &[link(&to_file)])],
@@ -181,39 +193,43 @@ fn what_markdown_has_no_place_for_is_named() {
     let cases = [
         (
             line(vec![marked("a", std::slice::from_ref(&color)), text("b")]),
-            Loss::Color,
+            MarkdownLoss::Color,
             "ab\n".to_owned(),
         ),
         (
             line(vec![marked("a", &[Mark::Comment { thread_id }])]),
-            Loss::Comment,
+            MarkdownLoss::Comment,
             "a\n".to_owned(),
         ),
         (
             one(callout(BlockColor::Grey, None, "a")),
-            Loss::Color,
+            MarkdownLoss::Color,
             "> [!NOTE]\n> a\n".to_owned(),
         ),
         (
             one(image),
-            Loss::ImageWidth,
+            MarkdownLoss::ImageWidth,
             format!("![a](zettel:file/{FILE})\n"),
         ),
-        (one(unknown), Loss::UnknownBlock, "a\\\nb\n".to_owned()),
+        (
+            one(unknown),
+            MarkdownLoss::UnknownBlock,
+            "a\\\nb\n".to_owned(),
+        ),
         (
             page(vec![(0, paragraph("a")), (1, paragraph("b"))]),
-            Loss::Nesting,
+            MarkdownLoss::Nesting,
             "a\n\nb\n".to_owned(),
         ),
         (
             one(numbered(Some(u32::MAX), "a")),
-            Loss::ListNumber,
+            MarkdownLoss::ListNumber,
             "999999999. a\n".to_owned(),
         ),
         (
             one(BlockContent::Table { rows: Vec::new() }),
-            Loss::TableLayout,
-            String::new(),
+            MarkdownLoss::TableLayout,
+            "| |\n| --- |\n".to_owned(),
         ),
     ];
     for (blocks, loss, markdown) in cases {
@@ -239,14 +255,14 @@ fn a_merged_cell_leaves_empty_ones() {
         rendered.markdown,
         "| a | b | | |\n| --- | --- | --- | --- |\n| | c | d | e |\n| | f | | |\n| g | | | |\n"
     );
-    assert_eq!(rendered.lost, [Loss::TableLayout].into());
+    assert_eq!(rendered.lost, [MarkdownLoss::TableLayout].into());
 }
 
 #[test]
 fn levels_below_the_deepest_are_flattened() {
     let markdown = format!("{} a", ">".repeat(40));
     let parsed = parse(&markdown).unwrap();
-    assert_eq!(parsed.lost, [Loss::Nesting].into());
+    assert_eq!(parsed.lost, [MarkdownLoss::Nesting].into());
     let indents: Vec<_> = parsed
         .blocks
         .iter()

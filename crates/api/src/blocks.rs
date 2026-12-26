@@ -339,6 +339,53 @@ pub enum Mark {
     },
 }
 
+/// Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.
+///
+/// - `color`: colours of text, and the grey of a callout, which Markdown has as blue.
+/// - `comment`: where a comment is.
+/// - `image_width`.
+/// - `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first
+///   row or missing there, and tables without any cell.
+/// - `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.
+///   They are on a level above.
+/// - `list_number`: a number that is over 999,999,999 or belongs to a to-do.
+/// - `unknown_block`: a block that this version does not know. Its text is a paragraph.
+/// - `address`: an address that no link can have, relative ones included.
+/// - `link_title`: what a link shows when the pointer is over it.
+/// - `link_definition`: an address that was defined and not used.
+/// - `image`: a picture from the web or within a line, which is a link.
+/// - `heading_level`: a heading below level 3, which is one of level 3.
+/// - `table_alignment`.
+/// - `code_info`: what stands behind the language of a code block.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkdownLoss {
+    Color,
+    Comment,
+    ImageWidth,
+    TableLayout,
+    Nesting,
+    ListNumber,
+    UnknownBlock,
+    Address,
+    LinkTitle,
+    LinkDefinition,
+    Image,
+    HeadingLevel,
+    TableAlignment,
+    CodeInfo,
+}
+
+/// A piece of the Markdown of a page, and what to put in its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct TextExchange {
+    /// It has to occur exactly once in the page.
+    pub old: String,
+    pub new: String,
+}
+
 impl Block {
     /// A block at the top level that has no id yet.
     #[must_use]

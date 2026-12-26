@@ -12,6 +12,8 @@ mod markdown_loss;
 #[cfg(test)]
 mod markdown_properties;
 #[cfg(test)]
+mod markdown_rewrite;
+#[cfg(test)]
 mod markdown_support;
 #[cfg(test)]
 mod media;

@@ -9,7 +9,10 @@ use zettel_api::{
     ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
 };
 
-use crate::support::{block_id, file_id, page_id, user_id};
+use zettel_doc::blocks::write;
+use zettel_doc::engine::{Element, Node};
+
+use crate::support::{block_id, commented, file_id, page_id, text_block, user_id};
 
 /// Letters, white space of all sorts, and everything that means something in Markdown.
 const CHARS: [&str; 52] = [
@@ -236,6 +239,65 @@ fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
 /// Any blocks that can be written, in any form.
 pub(crate) fn any_blocks() -> impl Strategy<Value = Vec<Block>> {
     vec((0..5_u8, content(true)), 0..8).prop_map(numbered)
+}
+
+/// The document of a page with things that cannot be written as blocks: comments, unknown nodes, blocks
+/// without an id, an id that is there twice, and equal blocks in a row.
+pub(crate) fn any_page() -> impl Strategy<Value = Vec<Node>> {
+    let changes = vec((0..6_u8, any::<prop::sample::Index>()), 0..5);
+    (any_blocks(), changes).prop_map(|(blocks, changes)| {
+        let mut nodes = write(&blocks).unwrap();
+        for (what, place) in changes {
+            if nodes.is_empty() {
+                nodes.push(text_block("a").into());
+            }
+            let place = place.index(nodes.len());
+            let Node::Element(mut element) = nodes[place].clone() else {
+                continue;
+            };
+            let id = "id".to_owned();
+            match what {
+                0 => nodes.insert(place, Element::new("canvas").into()),
+                1 => nodes.insert(
+                    place,
+                    Element::new("poll").with_child(text_block("a\nb")).into(),
+                ),
+                2 => {
+                    element.attributes.remove(&id);
+                    nodes[place] = element.into();
+                }
+                3 => {
+                    element.attributes.insert(id, "b0".into());
+                    nodes[place] = element.into();
+                }
+                4 => {
+                    element
+                        .attributes
+                        .insert(id, format!("c{}", nodes.len()).into());
+                    nodes.insert(place, element.into());
+                }
+                _ => {
+                    comment_on(&mut element.children);
+                    nodes[place] = element.into();
+                }
+            }
+        }
+        nodes
+    })
+}
+
+fn comment_on(nodes: &mut [Node]) {
+    for node in nodes {
+        match node {
+            Node::Element(element) => comment_on(&mut element.children),
+            Node::Text(runs) => {
+                for run in runs {
+                    run.marks.extend(commented("", "t").marks);
+                }
+            }
+            Node::Foreign => {}
+        }
+    }
 }
 
 /// Blocks that Markdown can express: only what can have children has any.

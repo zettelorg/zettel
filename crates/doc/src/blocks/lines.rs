@@ -3,7 +3,7 @@
 use zettel_api::{BlockContent, Inline};
 
 /// The one of a block of text, or that of each cell of a table.
-pub(super) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
+pub(crate) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
     if let Some((_, text)) = content.as_line() {
         return vec![text];
     }

@@ -12,6 +12,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
+//! [`rewrite`] changes a page that is there already: what Markdown cannot say stays on everything that
+//! did not change.
+//!
 //! # What is ours
 //!
 //! | Block or text                    | Markdown                                                      |
@@ -33,57 +36,29 @@
 //!
 //! # What is lost
 //!
-//! Text never is. For everything else, both directions say what they could not keep: see [`Loss`].
+//! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
 mod escape;
 mod inline;
+mod merge;
+mod pairs;
 mod parse;
 mod render;
+mod rewrite;
 mod spans;
 mod table;
 mod toggle;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zettel_api::{DisplayName, PageId, PageTitle, UserId};
+use zettel_api::{DisplayName, MarkdownLoss, PageId, PageTitle, UserId};
 
 pub use parse::{ParseError, Parsed, parse};
 pub use render::{RenderError, Rendered, render};
-
-/// Something that Markdown or a page has no place for. The text it was about is still there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Loss {
-    /// Colours of text, and the grey of a callout.
-    Color,
-    Comment,
-    ImageWidth,
-    /// Merged cells, rows of different lengths, header cells elsewhere than in the first row or not
-    /// there, and tables without any cell.
-    TableLayout,
-    /// Children of a block that cannot have any in Markdown, and more levels than a page has. The
-    /// blocks are on a level above.
-    Nesting,
-    /// The number of a list item that is over 999,999,999 or belongs to a to-do.
-    ListNumber,
-    /// A block of a kind that this version does not know. Its text became a paragraph.
-    UnknownBlock,
-    /// The address of a link that is not allowed, relative ones included.
-    Address,
-    /// What a link shows when the pointer is over it.
-    LinkTitle,
-    /// An address that was defined and not used.
-    LinkDefinition,
-    /// A picture from the web, or one within a line, which became a link.
-    Image,
-    /// A heading below level 3, which became one of level 3.
-    HeadingLevel,
-    TableAlignment,
-    /// What stood behind the language of a code block.
-    CodeInfo,
-}
+pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 
 /// Everything that was lost, each once.
-pub type Losses = BTreeSet<Loss>;
+pub type Losses = BTreeSet<MarkdownLoss>;
 
 /// What pages and people are called for the one who reads the Markdown. Leave out what they may not
 /// see.

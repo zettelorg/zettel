@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use zettel_api::{BlockContent, CellKind, CellSpan, TableCell, TableRow};
-use zettel_doc::markdown::{Loss, Names, ParseError, RenderError, parse, render};
+use zettel_api::{BlockContent, CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
+use zettel_doc::markdown::{Names, ParseError, RenderError, parse, render};
 
 use crate::support::{block, text};
 
@@ -109,7 +109,7 @@ fn a_long_address_is_repeated_only_so_often() {
     let address = format!("https://example.org/{}", "a".repeat(2_000));
     let markdown = format!("[{}]({address})", filled("a*b*", 2 * MIB));
     let parsed = parse(&markdown).unwrap();
-    assert_eq!(parsed.lost, [Loss::Address].into());
+    assert_eq!(parsed.lost, [MarkdownLoss::Address].into());
     let bytes = serde_json::to_string(&parsed.blocks).unwrap().len();
     assert!(bytes < 120 * MIB, "{bytes}");
 }

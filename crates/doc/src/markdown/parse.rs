@@ -9,15 +9,15 @@ use pulldown_cmark::{
 };
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, Indent,
-    Inline, TableCell, TableRow, TodoState, WIRE_LIMITS,
+    Inline, MarkdownLoss, TableCell, TableRow, TodoState, WIRE_LIMITS,
 };
 
 use super::inline::{Alone, Piece, ReadLine, State, is_break, read_line, take_icon};
-use super::{Loss, Losses, SEPARATOR, toggle};
+use super::{Losses, SEPARATOR, toggle};
 use crate::blocks::{ListNumbers, clean, lines_mut};
 
 /// The most blocks in one text. Table cells count too.
-const MAX_BLOCKS: usize = 100_000;
+pub(super) const MAX_BLOCKS: usize = 100_000;
 
 /// Markdown as blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,10 +49,16 @@ pub fn parse(markdown: &str) -> Result<Parsed, ParseError> {
     if bytes > max {
         return Err(ParseError::TooLong { bytes, max });
     }
+    parse_within(markdown, MAX_BLOCKS)
+}
+
+/// Reads Markdown that was made here. It can be longer than what others may send.
+pub(super) fn parse_within(markdown: &str, max_blocks: usize) -> Result<Parsed, ParseError> {
     let parser = parser(markdown);
     let definitions = parser.reference_definitions().iter();
     let mut builder = Builder {
         markdown,
+        max_blocks,
         definitions: definitions.map(|(name, _)| name.to_lowercase()).collect(),
         ..Builder::default()
     };
@@ -61,7 +67,7 @@ pub fn parse(markdown: &str) -> Result<Parsed, ParseError> {
     }
     builder.end_line()?;
     if !builder.definitions.is_empty() {
-        builder.state.lost.insert(Loss::LinkDefinition);
+        builder.state.lost.insert(MarkdownLoss::LinkDefinition);
     }
     Ok(Parsed {
         blocks: builder.blocks,
@@ -99,6 +105,7 @@ enum Destination {
 #[derive(Default)]
 struct Builder<'a> {
     markdown: &'a str,
+    max_blocks: usize,
     blocks: Vec<Block>,
     cells: usize,
     state: State,
@@ -191,7 +198,7 @@ impl<'a> Builder<'a> {
             Tag::Table(alignments) => {
                 self.begin_block()?;
                 if alignments.iter().any(|side| *side != Alignment::None) {
-                    self.state.lost.insert(Loss::TableAlignment);
+                    self.state.lost.insert(MarkdownLoss::TableAlignment);
                 }
             }
             Tag::TableHead | Tag::TableRow => self.rows.push(TableRow { cells: Vec::new() }),
@@ -274,12 +281,12 @@ impl<'a> Builder<'a> {
     /// Adds a block at the current level and returns its index.
     fn add(&mut self, content: BlockContent) -> Result<usize, ParseError> {
         let index = self.blocks.len();
-        if index + self.cells >= MAX_BLOCKS {
-            return Err(ParseError::TooManyBlocks { max: MAX_BLOCKS });
+        if index + self.cells >= self.max_blocks {
+            return Err(self.too_many_blocks());
         }
         let indent = self.indent();
         if usize::from(indent.get()) < self.level {
-            self.state.lost.insert(Loss::Nesting);
+            self.state.lost.insert(MarkdownLoss::Nesting);
         }
         self.numbers.next(indent, &content);
         self.blocks.push(Block {
@@ -287,6 +294,12 @@ impl<'a> Builder<'a> {
             ..Block::new(content)
         });
         Ok(index)
+    }
+
+    fn too_many_blocks(&self) -> ParseError {
+        ParseError::TooManyBlocks {
+            max: self.max_blocks,
+        }
     }
 
     fn indent(&self) -> Indent {
@@ -343,7 +356,7 @@ impl<'a> Builder<'a> {
             return;
         };
         if matches!(block.content, BlockContent::Numbered { .. }) {
-            self.state.lost.insert(Loss::ListNumber);
+            self.state.lost.insert(MarkdownLoss::ListNumber);
         }
         block.content = BlockContent::Todo {
             state: match is_done {
@@ -398,7 +411,7 @@ impl<'a> Builder<'a> {
     fn read_text(&mut self, pieces: Vec<Piece<'_>>) -> Vec<Inline> {
         let ReadLine { text, alone } = read_line(pieces, &mut self.state);
         if matches!(alone, Some(Alone::Image { .. })) {
-            self.state.lost.insert(Loss::Image);
+            self.state.lost.insert(MarkdownLoss::Image);
         }
         text
     }
@@ -413,8 +426,8 @@ impl<'a> Builder<'a> {
 
     fn add_cell(&mut self, text: Vec<Inline>) -> Result<(), ParseError> {
         self.cells += 1;
-        if self.blocks.len() + self.cells > MAX_BLOCKS {
-            return Err(ParseError::TooManyBlocks { max: MAX_BLOCKS });
+        if self.blocks.len() + self.cells > self.max_blocks {
+            return Err(self.too_many_blocks());
         }
         let kind = match self.rows.len() {
             1 => CellKind::Header,
@@ -496,7 +509,7 @@ impl<'a> Builder<'a> {
             Level::H2 => HeadingLevel::Two,
             Level::H3 => HeadingLevel::Three,
             Level::H4 | Level::H5 | Level::H6 => {
-                self.state.lost.insert(Loss::HeadingLevel);
+                self.state.lost.insert(MarkdownLoss::HeadingLevel);
                 HeadingLevel::Three
             }
         }
@@ -514,7 +527,7 @@ impl<'a> Builder<'a> {
             .then(|| CodeLanguage::try_from(name.to_owned()).ok())
             .flatten();
         if language.as_ref().map_or("", CodeLanguage::as_str) != info.to_ascii_lowercase() {
-            self.state.lost.insert(Loss::CodeInfo);
+            self.state.lost.insert(MarkdownLoss::CodeInfo);
         }
         language
     }

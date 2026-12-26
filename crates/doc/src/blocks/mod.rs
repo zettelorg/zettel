@@ -51,13 +51,15 @@ mod outline;
 mod read;
 mod replace;
 mod seed;
+mod sequence;
 mod text;
 mod write;
 
-pub(crate) use line::{Line, clean, single_line};
-pub(crate) use lines::lines_mut;
+pub(crate) use line::{Line, canonical_marks, clean, single_line};
+pub(crate) use lines::{lines, lines_mut};
 pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
 pub(crate) use outline::canonical;
+pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
 pub use links::{Links, links};
 pub use read::read;

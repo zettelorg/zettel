@@ -1,14 +1,14 @@
 //! From blocks to Markdown.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, HeadingLevel, Inline, LinkHref, LinkTarget, Mark, TableRow,
-    TodoState,
+    Block, BlockColor, BlockContent, HeadingLevel, Indent, Inline, LinkHref, LinkTarget, Mark,
+    MarkdownLoss, TableRow, TextKind, TodoState,
 };
 
 use super::escape::{Position, longest_run, push_text};
 use super::spans::{Place, line, page_link};
 use super::table::table;
-use super::{ICON, Loss, Losses, Names, SEPARATOR};
+use super::{ICON, Losses, Names, SEPARATOR};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -35,7 +35,8 @@ pub enum RenderError {
 }
 
 /// Writes blocks as Markdown that [`parse`](super::parse()) reads as the same blocks, but for their
-/// ids and what is [lost](Rendered::lost).
+/// ids and what is [lost](Rendered::lost). Even of a block that cannot be shown at all, an empty one
+/// is there.
 ///
 /// # Errors
 ///
@@ -47,6 +48,7 @@ pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> 
         prefix: String::new(),
         hosts: Vec::new(),
         numbers: ListNumbers::default(),
+        shown_numbers: ListNumbers::default(),
         parentheses: Vec::new(),
         after_item: false,
         names,
@@ -112,6 +114,8 @@ struct Writer<'a> {
     prefix: String,
     hosts: Vec<Host>,
     numbers: ListNumbers,
+    /// The same for the levels that there are in Markdown.
+    shown_numbers: ListNumbers,
     /// For each level, whether its last list had `1)` instead of `1.`. Two lists in a row have to
     /// differ in this, or they are one.
     parentheses: Vec<bool>,
@@ -127,9 +131,9 @@ impl Writer<'_> {
         let indent = block.indent.get();
         self.close_hosts(indent);
         if usize::from(indent) > self.hosts.len() {
-            self.lost.insert(Loss::Nesting);
+            self.lost.insert(MarkdownLoss::Nesting);
         }
-        let number = self.numbers.next(block.indent, &block.content);
+        let shown = self.shown_number(block);
         match &block.content {
             BlockContent::Paragraph { text } => self.paragraph(text),
             BlockContent::Heading { level, text } => self.heading(*level, text),
@@ -137,8 +141,8 @@ impl Writer<'_> {
                 self.host(indent, &Shape::item("- ", 2), text, EMPTY);
             }
             BlockContent::Numbered { text, .. } => {
-                let number = number.map(|number| self.numbered(usize::from(indent), number));
-                let shape = number.unwrap_or_else(|| Shape::item("- ", 2));
+                let shape = shown.map(|item| self.numbered(item));
+                let shape = shape.unwrap_or_else(|| Shape::item("- ", 2));
                 self.host(indent, &shape, text, EMPTY);
             }
             BlockContent::Todo { state, text } => {
@@ -174,7 +178,7 @@ impl Writer<'_> {
                 width,
             } => {
                 if width.is_some() {
-                    self.lost.insert(Loss::ImageWidth);
+                    self.lost.insert(MarkdownLoss::ImageWidth);
                 }
                 self.add(&format!("!{}", file_link(alt, file_id.map(LinkHref::file))));
             }
@@ -271,7 +275,23 @@ impl Writer<'_> {
         self.after_item = shape.is_item && !is_empty;
     }
 
-    fn numbered(&mut self, level: usize, item: ListNumber) -> Shape {
+    /// The number of a list item, and where it is in the list that it is in in Markdown. Blocks on
+    /// different levels can be on the same one there.
+    fn shown_number(&mut self, block: &Block) -> Option<ListNumber> {
+        let number = self.numbers.next(block.indent, &block.content);
+        let level = u8::try_from(self.hosts.len()).ok();
+        let level = level.and_then(|level| Indent::try_from(level).ok());
+        let level = level.unwrap_or(Indent::MAX);
+        let shown = number.map(|item| BlockContent::Numbered {
+            start: Some(item.number),
+            text: Vec::new(),
+        });
+        let shown = shown.as_ref().unwrap_or(&block.content);
+        self.shown_numbers.next(level, shown)
+    }
+
+    fn numbered(&mut self, item: ListNumber) -> Shape {
+        let level = self.hosts.len();
         if self.parentheses.len() <= level {
             self.parentheses.resize(level + 1, false);
         }
@@ -288,7 +308,7 @@ impl Writer<'_> {
         }
         // Of all others the number means nothing to a reader of Markdown.
         if item.number > MAX_NUMBER && item.place != ListPlace::Next {
-            self.lost.insert(Loss::ListNumber);
+            self.lost.insert(MarkdownLoss::ListNumber);
         }
         let marker = format!("{}{delimiter} ", item.number.min(MAX_NUMBER));
         Shape {
@@ -331,7 +351,7 @@ impl Writer<'_> {
     fn alert(&mut self, color: BlockColor) -> &'static str {
         match color {
             BlockColor::Grey => {
-                self.lost.insert(Loss::Color);
+                self.lost.insert(MarkdownLoss::Color);
                 "NOTE"
             }
             BlockColor::Blue => "NOTE",
@@ -363,13 +383,17 @@ impl Writer<'_> {
     }
 
     fn unknown(&mut self, text: &str) {
-        self.lost.insert(Loss::UnknownBlock);
-        if !text.is_empty() {
-            let mut line = Line::default();
-            line.push_text(text, &[]);
-            self.paragraph(&line.finish());
-        }
+        self.lost.insert(MarkdownLoss::UnknownBlock);
+        let mut line = Line::default();
+        line.push_text(text, &[]);
+        self.paragraph(&line.finish());
     }
+}
+
+/// Whether the children of a block are inside of it in Markdown too.
+pub(super) fn can_have_children(content: &BlockContent) -> bool {
+    let kind = content.as_line().map(|(kind, _)| kind);
+    kind.is_some_and(|kind| !matches!(kind, TextKind::Paragraph | TextKind::Heading))
 }
 
 /// Whether a paragraph would be read as a block for a file or a page.

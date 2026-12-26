@@ -2,13 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use zettel_api::{CellKind, CellSpan, TableCell, TableRow};
+use zettel_api::{CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
 
 use super::spans::{Place, line};
-use super::{Loss, Losses, Names};
+use super::{Losses, Names};
 
-/// The lines of a table, or `None` when they would have more than `max_bytes`. Without any cell
-/// there are none.
+/// The lines of a table, or `None` when they would have more than `max_bytes`.
 ///
 /// Markdown has one row of headers at the top and nothing merged. The content of a merged cell goes
 /// into the first of the cells it covers, so that all others keep their columns.
@@ -18,65 +17,98 @@ pub(super) fn table(
     lost: &mut Losses,
     max_bytes: usize,
 ) -> Option<Vec<String>> {
-    let is_simple = |(index, row): (usize, &TableRow)| {
-        let kind = if index == 0 {
-            CellKind::Header
-        } else {
-            CellKind::Data
+    let layout = Layout::of(rows, max_bytes / SIDES)?;
+    if !layout.is_plain || !has_header_row(rows) {
+        lost.insert(MarkdownLoss::TableLayout);
+    }
+    let mut lines = Vec::with_capacity(layout.rows.len() + 1);
+    for (row, columns) in rows.iter().zip(&layout.rows) {
+        let mut cell = |index: Option<usize>| {
+            let cell = index.and_then(|index| row.cells.get(index));
+            cell.map(|cell| line(&cell.text, Place::Cell, names, lost))
         };
-        let width = rows.first().map(|first| first.cells.len());
-        width == Some(row.cells.len())
-            && row.cells.iter().all(|cell| {
-                (cell.kind, cell.columns, cell.rows) == (kind, CellSpan::MIN, CellSpan::MIN)
-            })
-    };
-    let mut lines = Vec::new();
-    let mut bytes = 0;
-    let mut width = 0;
-    let mut grid = Grid::default();
-    for row in rows {
-        let cells = grid.row(&row.cells, |cell| {
-            line(&cell.text, Place::Cell, names, lost)
-        });
-        width = width.max(cells.len());
-        bytes += cells.iter().map(|cell| cell.len() + SIDES).sum::<usize>();
-        // Every row is filled up to the longest, so that none is cut to the length of the first.
-        if bytes > max_bytes || rows.len().saturating_mul(width) > max_bytes / SIDES {
-            return None;
-        }
-        lines.push(cells);
+        let cells = columns.iter().map(|index| cell(*index).unwrap_or_default());
+        lines.push(written(cells));
     }
-    if width == 0 || !rows.iter().enumerate().all(is_simple) {
-        lost.insert(Loss::TableLayout);
+    let empty = std::iter::repeat_n(String::new(), layout.width);
+    if lines.is_empty() {
+        lines.push(written(empty));
     }
-    if width == 0 {
-        return Some(Vec::new());
-    }
-    let mut lines: Vec<String> = lines
-        .into_iter()
-        .map(|mut cells| {
-            cells.resize(width, String::new());
-            written(&cells)
-        })
-        .collect();
-    lines.insert(1, written(&vec!["---".to_owned(); width]));
+    let rule = std::iter::repeat_n("---".to_owned(), layout.width);
+    lines.insert(1, written(rule));
     Some(lines)
 }
 
 /// The bytes around each cell.
 const SIDES: usize = 3;
 
-fn written(cells: &[String]) -> String {
+fn written(cells: impl Iterator<Item = String>) -> String {
     let mut line = String::from("|");
     for cell in cells {
         line.push(' ');
-        line.push_str(cell);
+        line.push_str(&cell);
         if !cell.is_empty() {
             line.push(' ');
         }
         line.push('|');
     }
     line
+}
+
+/// Whether exactly the cells of the first row are headers, as in Markdown.
+pub(super) fn has_header_row(rows: &[TableRow]) -> bool {
+    rows.iter().enumerate().all(|(index, row)| {
+        let kind = match index {
+            0 => CellKind::Header,
+            _ => CellKind::Data,
+        };
+        row.cells.iter().all(|cell| cell.kind == kind)
+    })
+}
+
+/// Where the cells of a table are.
+pub(super) struct Layout {
+    /// At least one, since Markdown has no table without columns.
+    pub(super) width: usize,
+    /// For each row and column, the index of the cell in that row. There is none where a cell from the
+    /// left or from above goes on, and where the row has ended.
+    pub(super) rows: Vec<Vec<Option<usize>>>,
+    /// Whether no cell is merged and all rows are equally long.
+    pub(super) is_plain: bool,
+}
+
+impl Layout {
+    /// `None` if there would be more than `max_cells`.
+    pub(super) fn of(rows: &[TableRow], max_cells: usize) -> Option<Self> {
+        let mut grid = Grid::default();
+        let mut width = 1;
+        let mut cells = 0;
+        let mut placed = Vec::with_capacity(rows.len());
+        for row in rows {
+            let row = grid.row(&row.cells);
+            width = width.max(row.len());
+            cells += row.len();
+            // Every row is filled up to the longest, so that none is cut to the length of the first.
+            if cells.max(rows.len().saturating_mul(width)) > max_cells {
+                return None;
+            }
+            placed.push(row);
+        }
+        let is_whole = |row: &TableRow| {
+            let is_single =
+                |cell: &TableCell| (cell.columns, cell.rows) == (CellSpan::MIN, CellSpan::MIN);
+            row.cells.len() == width && row.cells.iter().all(is_single)
+        };
+        let is_plain = !rows.is_empty() && rows.iter().all(is_whole);
+        for row in &mut placed {
+            row.resize(width, None);
+        }
+        Some(Self {
+            width,
+            rows: placed,
+            is_plain,
+        })
+    }
 }
 
 /// Finds the column of each cell.
@@ -87,25 +119,20 @@ struct Grid {
 }
 
 impl Grid {
-    /// The cells of the next row, with an empty one for each that is merged into another.
-    fn row(
-        &mut self,
-        cells: &[TableCell],
-        mut write: impl FnMut(&TableCell) -> String,
-    ) -> Vec<String> {
+    fn row(&mut self, cells: &[TableCell]) -> Vec<Option<usize>> {
         let mut covered = std::mem::take(&mut self.covered);
         let mut row = Vec::new();
-        let mut skip = |row: &mut Vec<String>, below: &mut BTreeMap<usize, u8>| {
+        let mut skip = |row: &mut Vec<Option<usize>>, below: &mut BTreeMap<usize, u8>| {
             while let Some(rows) = covered.remove(&row.len()) {
                 cover(below, row.len(), rows);
-                row.push(String::new());
+                row.push(None);
             }
         };
-        for cell in cells {
+        for (index, cell) in cells.iter().enumerate() {
             skip(&mut row, &mut self.covered);
             let first = row.len();
-            row.push(write(cell));
-            row.resize(first + usize::from(cell.columns.get()), String::new());
+            row.push(Some(index));
+            row.resize(first + usize::from(cell.columns.get()), None);
             for column in first..row.len() {
                 cover(&mut self.covered, column, cell.rows.get());
             }
@@ -114,7 +141,7 @@ impl Grid {
         // Those further to the right, with nothing between.
         for (column, rows) in covered {
             if column >= row.len() {
-                row.resize(column + 1, String::new());
+                row.resize(column + 1, None);
                 cover(&mut self.covered, column, rows);
             }
         }

@@ -38,20 +38,22 @@ impl ListNumbers {
         self.last.get(usize::from(indent.get())).copied().flatten()
     }
 
-    /// The number of the next block, `None` if it is not an item of a numbered list.
-    pub(crate) fn next(&mut self, indent: Indent, content: &BlockContent) -> Option<ListNumber> {
+    /// The next block, if it were an item with this start.
+    pub(crate) fn item(&self, indent: Indent, start: Option<u32>) -> ListNumber {
         let expected = self.expected(indent);
-        let place = |number| match self.before(indent) {
+        let number = start.unwrap_or(expected);
+        let place = match self.before(indent) {
             None => ListPlace::First,
             Some(_) if number == expected => ListPlace::Next,
             Some(_) => ListPlace::Restart,
         };
+        ListNumber { number, place }
+    }
+
+    /// The number of the next block, `None` if it is not an item of a numbered list.
+    pub(crate) fn next(&mut self, indent: Indent, content: &BlockContent) -> Option<ListNumber> {
         let number = match content {
-            BlockContent::Numbered { start, .. } => {
-                let number = start.unwrap_or(expected);
-                let place = place(number);
-                Some(ListNumber { number, place })
-            }
+            BlockContent::Numbered { start, .. } => Some(self.item(indent, *start)),
             BlockContent::Paragraph { .. }
             | BlockContent::Heading { .. }
             | BlockContent::Bulleted { .. }

@@ -1,14 +1,14 @@
 //! Changing a page into another version of itself.
 
-use zettel_api::{Block, BlockColor, BlockContent, Inline, TextKind, TodoState};
+use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TextKind, ThreadId, TodoState};
 use zettel_doc::blocks::{WriteError, read, replace};
 use zettel_doc::engine::{
-    AttrValue, Attributes, DocEngine, Edit, Element, MarkName, Node, NodePath, OctoEngine, TextRun,
+    AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
 };
 
 use crate::support::{
-    PAGE, USER, block, block_id, make, page, paragraph, text, text_block, through_a_document, tree,
-    user_id, without_ids,
+    PAGE, USER, block, block_id, commented, make, marked, page, paragraph, text, text_block,
+    through_a_document, tree, user_id, without_ids,
 };
 
 fn node(id: &str, line: &str) -> Element {
@@ -38,8 +38,6 @@ fn set(index: usize, name: &str, value: impl Into<AttrValue>) -> Edit {
 
 #[test]
 fn an_equal_page_is_not_touched() {
-    let comment = MarkName::overlapping("comment", &[("threadId", Some("t"))]);
-    let attributes = Attributes::from([("threadId".to_owned(), "t".into())]);
     let mut page = page(vec![
         // Nothing here could be written, or would be written like this.
         Element::new("canvas").with_child(TextRun::new("x")).into(),
@@ -49,7 +47,7 @@ fn an_equal_page_is_not_touched() {
             .into(),
         node("a", "twice").with_attribute("level", 7).into(),
         Element::new("textBlock")
-            .with_child(TextRun::new("b").with_mark(comment, attributes))
+            .with_child(commented("b", "t"))
             .with_child(Element::new("mention").with_attribute("userId", USER))
             .into(),
         Element::new("pageBlock")
@@ -189,6 +187,79 @@ fn a_block_without_an_id_does_not_take_one_that_is_wanted() {
     assert_eq!(ids[1], Some(block_id("a")));
 }
 
+/// Comments cannot be made here, but correcting a word does not take one off the word next to it.
+#[test]
+fn a_changed_block_keeps_the_comments_it_has() {
+    let element = Element::new("textBlock")
+        .with_attribute("id", "a")
+        .with_child(commented("one", "t"))
+        .with_child(TextRun::new(" twoo"));
+    let mut page = page(vec![element.into(), node("b", "b").into()]);
+    let mut wanted = read(&page.tree().unwrap());
+    let BlockContent::Paragraph { text: line } = &mut wanted[0].content else {
+        panic!("no paragraph");
+    };
+    line[1] = text(" two");
+    change(&mut page, &wanted);
+    let Node::Element(changed) = &page.tree().unwrap().children[0] else {
+        panic!("no element");
+    };
+    let Node::Text(runs) = &changed.children[0] else {
+        panic!("no text");
+    };
+    assert_eq!(runs[0], commented("one", "t"));
+
+    // One that is not in the page cannot come in like this.
+    let other = ThreadId::try_from("u".to_owned()).unwrap();
+    wanted[1].content = BlockContent::Paragraph {
+        text: vec![marked("b", &[Mark::Comment { thread_id: other }])],
+    };
+    let error = replace(&page.tree().unwrap(), &wanted).unwrap_err();
+    assert_eq!(error, WriteError::Comment { block: 1 });
+}
+
+/// It is taken out and put in again, and is the same to the letter.
+#[test]
+fn a_moved_block_keeps_what_can_only_be_read() {
+    let canvas = Element::new("canvas")
+        .with_attribute("id", "c")
+        .with_attribute("zoom", 2)
+        .with_child(TextRun::new("x"));
+    let comment = Element::new("textBlock")
+        .with_attribute("id", "t")
+        .with_child(commented("y", "t"));
+    let others = ["1", "2", "3"].map(|id| node(id, id).into());
+    let nodes = [canvas.clone().into(), comment.clone().into()];
+    let mut page = page(nodes.into_iter().chain(others).collect());
+
+    let mut wanted = read(&page.tree().unwrap());
+    wanted.rotate_left(2);
+    wanted[4].indent = zettel_api::Indent::try_from(1).unwrap();
+    change(&mut page, &wanted);
+    let children = page.tree().unwrap().children;
+    assert_eq!(children[3], canvas.into());
+    assert_eq!(children[4], comment.with_attribute("indent", 1).into());
+
+    // The same without ids, as after reading Markdown.
+    wanted.rotate_left(1);
+    wanted[3].indent = zettel_api::Indent::MIN;
+    let edits = replace(&page.tree().unwrap(), &without_ids(&wanted)).unwrap();
+    make(&mut page, &edits);
+    assert_eq!(read(&page.tree().unwrap()), wanted);
+}
+
+#[test]
+fn an_id_that_a_merge_left_twice_is_not_touched() {
+    let mut page = page(vec![
+        node("a", "1").into(),
+        node("a", "2").into(),
+        node("b", "3").into(),
+    ]);
+    let mut wanted = read(&page.tree().unwrap());
+    wanted[2].content = paragraph("new");
+    assert_eq!(change(&mut page, &wanted).len(), 1);
+}
+
 /// The gap is not repaired as long as nothing about the indent changes.
 #[test]
 fn an_indent_is_set_only_if_it_would_show_differently() {
@@ -280,14 +351,11 @@ fn a_page_with_content_that_no_editor_writes_can_still_be_changed() {
 /// Each change costs as much time as the page is long. While they are made, nobody can type.
 #[test]
 fn many_changes_in_a_long_page_are_one() {
-    let comment = MarkName::overlapping("comment", &[("threadId", Some("t"))]);
-    let attributes = Attributes::from([("threadId".to_owned(), "t".into())]);
-    let commented = TextRun::new("same").with_mark(comment, attributes);
     let mut nodes: Vec<Node> = (0..8_000)
         .map(|n| node(&format!("b{n}"), "old").into())
         .collect();
     let kept = Element::new("textBlock").with_attribute("id", "b3");
-    nodes[3] = kept.with_child(commented).into();
+    nodes[3] = kept.with_child(commented("same", "t")).into();
     let mut page = page(nodes.clone());
 
     let mut wanted = read(&page.tree().unwrap());

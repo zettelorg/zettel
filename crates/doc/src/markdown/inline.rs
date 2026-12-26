@@ -4,9 +4,9 @@ use pulldown_cmark::{CowStr, Event, LinkType, Tag, TagEnd};
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
-use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, PageId, UserId};
+use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::{ICON, Loss, Losses, SEPARATOR, USER};
+use super::{ICON, Losses, SEPARATOR, USER};
 use crate::blocks::{Line, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
@@ -341,7 +341,7 @@ impl Reader<'_> {
         if let Some(href) = self.link.as_ref().and_then(|link| link.target.href()) {
             let bytes = self.state.address_bytes + href.as_str().len();
             if bytes > MAX_ADDRESS_BYTES {
-                self.state.lost.insert(Loss::Address);
+                self.state.lost.insert(MarkdownLoss::Address);
             } else {
                 self.state.address_bytes = bytes;
                 marks.push(Mark::Link { href: href.clone() });
@@ -352,14 +352,14 @@ impl Reader<'_> {
 
     fn open_link(&mut self, link: &OpenLink<'_>, is_first: bool) {
         if link.has_title {
-            self.state.lost.insert(Loss::LinkTitle);
+            self.state.lost.insert(MarkdownLoss::LinkTitle);
         }
         // Of an image inside a link only the outer one can be kept, and the text of both.
         if let Some(outer) = &mut self.link {
             outer.inside += 1;
             self.state.lost.insert(match link.is_image {
-                true => Loss::Image,
-                false => Loss::Address,
+                true => MarkdownLoss::Image,
+                false => MarkdownLoss::Address,
             });
             return;
         }
@@ -386,14 +386,14 @@ impl Reader<'_> {
             self.alone = alone(&link, &text);
         }
         if link.is_image && self.alone.is_none() {
-            self.state.lost.insert(Loss::Image);
+            self.state.lost.insert(MarkdownLoss::Image);
         }
         if let Some(inline) = instead_of_text(&link) {
             self.line.push(inline);
             return;
         }
         if matches!(link.target, Target::Refused(_)) {
-            self.state.lost.insert(Loss::Address);
+            self.state.lost.insert(MarkdownLoss::Address);
         }
         if text.is_empty() {
             let address = link.target.address().to_owned();

@@ -84,8 +84,8 @@ pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser,
 pub use audit::{AuditAction, AuditEntry, AuditPage};
 pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
-    ImageWidth, Indent, Inline, Mark, NumberError, TableCell, TableRow, TextKind, ThreadId,
-    TodoState,
+    ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError, TableCell, TableRow, TextExchange,
+    TextKind, ThreadId, TodoState,
 };
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;

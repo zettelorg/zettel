@@ -59,7 +59,7 @@ pub(super) fn canonical_line(inlines: &[Inline]) -> Vec<Inline> {
 }
 
 /// In order, and each kind once, except comments. A colour that colours nothing is none.
-pub(super) fn canonical_marks(mut marks: Vec<Mark>) -> Vec<Mark> {
+pub(crate) fn canonical_marks(mut marks: Vec<Mark>) -> Vec<Mark> {
     const NO_COLOR: Mark = Mark::Color {
         text: None,
         background: None,

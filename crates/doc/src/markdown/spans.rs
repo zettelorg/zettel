@@ -3,7 +3,8 @@
 use zettel_api::{Inline, LinkHref, LinkTarget, Mark, PageId};
 
 use super::escape::{Position, push_address, push_code, push_text};
-use super::{Loss, Losses, Names, SEPARATOR, USER};
+use super::merge::loss_of;
+use super::{Losses, Names, SEPARATOR, USER};
 use crate::blocks::Line;
 
 /// Where a line is written.
@@ -40,25 +41,13 @@ pub(super) fn line(inlines: &[Inline], place: Place, names: &Names, lost: &mut L
 }
 
 /// The line without the marks that Markdown does not have.
-fn expressible(inlines: &[Inline], lost: &mut Losses) -> Vec<Inline> {
+pub(super) fn expressible(inlines: &[Inline], lost: &mut Losses) -> Vec<Inline> {
     let mut line = Line::default();
     for inline in inlines {
         let mut inline = inline.clone();
         if let Inline::Text { marks, .. } = &mut inline {
-            marks.retain(|mark| {
-                let loss = match mark {
-                    Mark::Color { .. } => Loss::Color,
-                    Mark::Comment { .. } => Loss::Comment,
-                    Mark::Bold
-                    | Mark::Italic
-                    | Mark::Underline
-                    | Mark::Strike
-                    | Mark::Code
-                    | Mark::Link { .. } => return true,
-                };
-                lost.insert(loss);
-                false
-            });
+            lost.extend(marks.iter().filter_map(loss_of));
+            marks.retain(|mark| loss_of(mark).is_none());
         }
         line.push(inline);
     }

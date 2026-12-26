@@ -5,21 +5,21 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use zettel_api::{Block, BlockContent, BlockId, Inline};
 
 use super::lines::{lines, lines_mut};
+use super::sequence::{Pair, longest_rise};
 
-/// The same block, by its index in the page as it is and as it is wanted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Pair {
-    pub(super) have: usize,
-    pub(super) want: usize,
+/// Which blocks belong together.
+pub(super) struct Alignment {
+    /// For each wanted block, the one there is.
+    pub(super) partner: Vec<Option<usize>>,
+    /// The blocks that can stay where they are, in order: as many as possible. The others have to be
+    /// removed and put in.
+    pub(super) stay: Vec<Pair>,
 }
 
-/// The blocks that can stay where they are, in order: as many as possible. The others have to be
-/// removed and put in.
-///
-/// Blocks belong together by their id. A wanted block without one, as after reading Markdown,
-/// belongs to one that has the same content, if no other wanted block has the id of that one. `can_stay` says whether the first block can be turned
-/// into the second.
-pub(super) fn align(have: &[Block], want: &[Block], can_stay: impl Fn(Pair) -> bool) -> Vec<Pair> {
+/// Blocks belong together by their id, and those for which that gives nothing by their content. A
+/// wanted block without an id, as after reading Markdown, never gets one that another one has.
+/// `can_stay` says whether the first block can be turned into the second.
+pub(super) fn align(have: &[Block], want: &[Block], can_stay: impl Fn(Pair) -> bool) -> Alignment {
     let mut matcher = Matcher {
         have,
         want,
@@ -31,7 +31,10 @@ pub(super) fn align(have: &[Block], want: &[Block], can_stay: impl Fn(Pair) -> b
     matcher.match_ends();
     matcher.match_ids();
     matcher.match_contents();
-    longest_rise(&matcher.partner)
+    Alignment {
+        stay: longest_rise(&matcher.partner),
+        partner: matcher.partner,
+    }
 }
 
 struct Matcher<'a, F> {
@@ -50,7 +53,7 @@ impl<F: Fn(Pair) -> bool> Matcher<'_, F> {
         self.taken[have] = true;
     }
 
-    /// Whether a block that is wanted without an id can have that of `have`.
+    /// Whether no wanted block has the id of `have`.
     fn is_free(&self, have: &Block) -> bool {
         have.id
             .as_ref()
@@ -114,7 +117,7 @@ impl<F: Fn(Pair) -> bool> Matcher<'_, F> {
             }
         }
         for (want, block) in self.want.iter().enumerate() {
-            if block.id.is_some() || self.partner[want].is_some() {
+            if self.partner[want].is_some() {
                 continue;
             }
             let same = by_content.get_mut(&comparable(&block.content));
@@ -140,34 +143,6 @@ fn comparable(content: &BlockContent) -> BlockContent {
     content
 }
 
-/// The most pairs that are in the same order on both sides.
-fn longest_rise(partner: &[Option<usize>]) -> Vec<Pair> {
-    let pairs: Vec<Pair> = partner
-        .iter()
-        .enumerate()
-        .filter_map(|(want, have)| have.map(|have| Pair { have, want }))
-        .collect();
-    // For each length, the pair on which a rise of that length ends lowest.
-    let mut ends: Vec<usize> = Vec::new();
-    let mut before: Vec<Option<usize>> = Vec::with_capacity(pairs.len());
-    for (index, pair) in pairs.iter().enumerate() {
-        let length = ends.partition_point(|&end| pairs[end].have < pair.have);
-        before.push(length.checked_sub(1).map(|shorter| ends[shorter]));
-        match ends.get_mut(length) {
-            Some(end) => *end = index,
-            None => ends.push(index),
-        }
-    }
-    let mut rise = Vec::with_capacity(ends.len());
-    let mut next = ends.last().copied();
-    while let Some(index) = next {
-        rise.push(pairs[index]);
-        next = before[index];
-    }
-    rise.reverse();
-    rise
-}
-
 /// Gives mentions without an id the id that the same mention has.
 pub(super) fn adopt_mention_ids(want: &mut BlockContent, have: &BlockContent) {
     for (want, have) in lines_mut(want).into_iter().zip(lines(have)) {
@@ -185,27 +160,5 @@ pub(super) fn adopt_mention_ids(want: &mut BlockContent, have: &BlockContent) {
                 id.clone_from(known);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rise(partner: &[Option<usize>]) -> Vec<(usize, usize)> {
-        let rise = longest_rise(partner).into_iter();
-        rise.map(|pair| (pair.have, pair.want)).collect()
-    }
-
-    #[test]
-    fn the_longest_rise_moves_as_few_as_possible() {
-        assert_eq!(rise(&[]), []);
-        assert_eq!(rise(&[None, None]), []);
-        // The last one moved to the top.
-        assert_eq!(
-            rise(&[Some(3), Some(0), None, Some(1), Some(2)]),
-            [(0, 1), (1, 3), (2, 4)]
-        );
-        assert_eq!(rise(&[Some(2), Some(1), Some(0)]).len(), 1);
     }
 }

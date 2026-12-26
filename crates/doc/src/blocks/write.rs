@@ -1,15 +1,43 @@
 //! From blocks to nodes of the document.
 
+use std::collections::HashSet;
+
 use zettel_api::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, Inline, Mark, TableCell,
-    TableRow, TextKind, TodoState,
+    TableRow, TextKind, ThreadId, TodoState,
 };
 
+use super::lines::lines;
 use super::outline::canonical;
 use crate::engine::{
-    AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Number, TextRun,
+    AttrValue, Attributes, Element, Mark as StoredMark, MarkName, MarkValue, Marks, Node, Number,
+    TextRun,
 };
 use crate::schema::{MarkKind, NodeKind, attribute};
+
+/// The comments that a page has already and may keep.
+pub(super) type Threads<'a> = HashSet<&'a ThreadId>;
+
+pub(super) fn threads(blocks: &[Block]) -> Threads<'_> {
+    let lines = blocks.iter().flat_map(|block| lines(&block.content));
+    let inlines = lines.flatten();
+    let marks = inlines.flat_map(|inline| match inline {
+        Inline::Text { marks, .. } => marks.as_slice(),
+        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => &[],
+    });
+    marks
+        .filter_map(|mark| match mark {
+            Mark::Comment { thread_id } => Some(thread_id),
+            Mark::Bold
+            | Mark::Italic
+            | Mark::Underline
+            | Mark::Strike
+            | Mark::Code
+            | Mark::Link { .. }
+            | Mark::Color { .. } => None,
+        })
+        .collect()
+}
 
 /// Why blocks cannot be written. Both kinds of content can be read, and stay in a page as long as
 /// nothing changes them.
@@ -52,11 +80,14 @@ impl ReadOnly {
 pub fn write(blocks: &[Block]) -> Result<Vec<Node>, WriteError> {
     let blocks = canonical(blocks);
     let blocks = blocks.iter().enumerate();
-    blocks.map(|(place, block)| node(place, block)).collect()
+    let threads = Threads::new();
+    blocks
+        .map(|(place, block)| node(place, block, &threads))
+        .collect()
 }
 
-pub(super) fn node(place: usize, block: &Block) -> Result<Node, WriteError> {
-    let body = body(&block.content).map_err(|read_only| read_only.at(place))?;
+pub(super) fn node(place: usize, block: &Block, threads: &Threads<'_>) -> Result<Node, WriteError> {
+    let body = body(&block.content, threads).map_err(|read_only| read_only.at(place))?;
     let mut attributes = own_attributes(&block.content);
     let id = block.id.clone().unwrap_or_else(BlockId::generate);
     attributes.insert(attribute::ID.to_owned(), id.as_str().into());
@@ -167,13 +198,13 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
 }
 
 /// The children of a block's node.
-pub(super) fn body(content: &BlockContent) -> Result<Vec<Node>, ReadOnly> {
+pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly> {
     if let Some((_, text)) = content.as_line() {
-        return line(text);
+        return line(text, threads);
     }
     match content {
         BlockContent::Code { text, .. } => Ok(vec![TextRun::new(text).into()]),
-        BlockContent::Table { rows } => rows.iter().map(row).collect(),
+        BlockContent::Table { rows } => rows.iter().map(|cells| row(cells, threads)).collect(),
         BlockContent::Unsupported { name, .. } => Err(ReadOnly::Unsupported { name: name.clone() }),
         BlockContent::Paragraph { .. }
         | BlockContent::Heading { .. }
@@ -190,15 +221,16 @@ pub(super) fn body(content: &BlockContent) -> Result<Vec<Node>, ReadOnly> {
     }
 }
 
-fn row(row: &TableRow) -> Result<Node, ReadOnly> {
-    let cells = row.cells.iter().map(cell).collect::<Result<_, _>>()?;
+fn row(row: &TableRow, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
+    let cells = row.cells.iter().map(|content| cell(content, threads));
+    let cells = cells.collect::<Result<_, _>>()?;
     Ok(Node::Element(Element {
         children: cells,
         ..Element::new(NodeKind::TableRow.name())
     }))
 }
 
-fn cell(cell: &TableCell) -> Result<Node, ReadOnly> {
+fn cell(cell: &TableCell, threads: &Threads<'_>) -> Result<Node, ReadOnly> {
     let kind = match cell.kind {
         CellKind::Data => NodeKind::TableCell,
         CellKind::Header => NodeKind::TableHeader,
@@ -209,19 +241,19 @@ fn cell(cell: &TableCell) -> Result<Node, ReadOnly> {
         .with(attribute::ROWS, span(cell.rows));
     Ok(Node::Element(Element {
         attributes: attributes.0,
-        children: line(&cell.text)?,
+        children: line(&cell.text, threads)?,
         ..Element::new(kind.name())
     }))
 }
 
-fn line(inlines: &[Inline]) -> Result<Vec<Node>, ReadOnly> {
+fn line(inlines: &[Inline], threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly> {
     let mut nodes = Vec::new();
     for inline in inlines {
         match inline {
             Inline::Text { text, marks } => {
                 let run = TextRun {
                     text: text.clone(),
-                    marks: write_marks(marks)?,
+                    marks: write_marks(marks, threads)?,
                 };
                 match nodes.last_mut() {
                     Some(Node::Text(runs)) => runs.push(run),
@@ -246,7 +278,7 @@ fn line(inlines: &[Inline]) -> Result<Vec<Node>, ReadOnly> {
     Ok(nodes)
 }
 
-fn write_marks(marks: &[Mark]) -> Result<Marks, ReadOnly> {
+fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks, ReadOnly> {
     let mut written = Marks::new();
     for mark in marks {
         let color = |color: &Option<BlockColor>| {
@@ -270,6 +302,13 @@ fn write_marks(marks: &[Mark]) -> Result<Marks, ReadOnly> {
                     (attribute::BACKGROUND, color(background)),
                 ],
             ),
+            Mark::Comment { thread_id } if threads.contains(thread_id) => {
+                // The one mark that can be on the same text twice.
+                let id = [(attribute::THREAD_ID, Some(thread_id.as_str()))];
+                let comment = StoredMark::overlapping(MarkKind::Comment.name(), &id);
+                written.insert(comment.name, MarkValue::Attributes(comment.attributes));
+                continue;
+            }
             Mark::Comment { .. } => return Err(ReadOnly::Comment),
         };
         let attributes = attributes
