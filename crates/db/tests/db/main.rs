@@ -2,6 +2,7 @@
 //! the migrated template, and ends with `db.close().await`.
 
 mod access;
+mod cleanup;
 mod connect;
 mod errors;
 mod identity;

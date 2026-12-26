@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
-use zettel_api::{ApiErrorCode, WorkspaceId};
+use zettel_api::{ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId};
 use zettel_db::{
-    ClientInfo, Db, DbError, Principal, Scope, SecretHash, SessionPrincipal, SessionSecret,
+    Channel, ClientInfo, Db, DbError, Principal, Refusal, Scope, SecretHash, SessionPrincipal,
+    SessionSecret,
 };
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, World};
+use zettel_test_support::fixtures::{Actor, Fixture, World};
 
 /// Two workspaces, and the handle under test.
 pub(crate) async fn world() -> Result<(TestDb, World, Db)> {
@@ -70,4 +71,28 @@ pub(crate) async fn run(pool: &PgPool, sql: &'static str, actor: &Actor) -> Resu
     let done = sqlx::query(sql).bind(actor.id.0).execute(pool).await?;
     assert_eq!(done.rows_affected(), 1, "{sql}");
     Ok(())
+}
+
+/// How something was refused. Fails if it was not.
+pub(crate) fn refusal<T: std::fmt::Debug>(result: Result<T, DbError>) -> Result<Refusal> {
+    match result {
+        Err(DbError::Refused(refusal)) => Ok(refusal),
+        other => anyhow::bail!("not refused: {other:?}"),
+    }
+}
+
+/// `actor` through an API token.
+pub(crate) async fn token_scope(
+    test_db: &TestDb,
+    db: &Db,
+    fixture: &Fixture,
+    actor: &Actor,
+    scope: TokenScope,
+) -> Result<Scope> {
+    let secret = fixture.api_token(test_db, actor, scope).await?;
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);
+    let program = db.principal_by_token(&secret, Channel::Rest).await?;
+    Ok(db
+        .enter(&program.context("not a valid token")?, fixture.id)
+        .await?)
 }

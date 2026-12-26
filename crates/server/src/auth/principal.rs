@@ -84,6 +84,22 @@ pub(super) async fn principal(
     }
 }
 
+/// Whoever sent the request, for a connection that outlives it and has to look them up again. List it
+/// after `Scoped`, which is what decides whether they may get in.
+#[derive(Debug)]
+pub(crate) struct Caller(pub(crate) Principal);
+
+impl FromRequestParts<AppState> for Caller {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let caller = principal(parts, state).await?;
+        caller
+            .map(Self)
+            .ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
+    }
+}
+
 /// The secret in the session cookie, for signing out. Whether it is valid does not matter then.
 #[derive(Debug)]
 pub(crate) struct PresentedSession(pub(crate) Option<SecretHash<SessionSecret>>);

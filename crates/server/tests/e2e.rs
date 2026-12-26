@@ -3,74 +3,18 @@
 //! per-test Postgres clone. Unlike `tests/http/` this goes through hyper's
 //! HTTP/1 stack, content-type negotiation and connection handling.
 
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, COOKIE};
-use tokio::net::TcpListener;
-use tokio::sync::oneshot;
-use tokio::task::JoinSet;
 use zettel_api::{Health, HealthStatus, InstanceRole, SessionState};
-use zettel_db::Db;
-use zettel_server::{AppState, Config};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
-/// A running server plus everything needed to shut it down cleanly.
-struct Server {
-    base: String,
-    client: reqwest::Client,
-    shutdown: oneshot::Sender<()>,
-    /// Holds the one task that serves; dropping it (a failed test) aborts it.
-    tasks: JoinSet<std::io::Result<()>>,
-    db: TestDb,
-}
+#[path = "support/server.rs"]
+mod server;
 
-impl Server {
-    async fn start() -> Result<Self> {
-        let db = TestDb::new().await?;
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let base = format!("http://{}", listener.local_addr()?);
-        let app = zettel_server::router(AppState::new(
-            Db::from_pool(db.pool().clone()),
-            Config::for_tests(),
-        ));
-        let (shutdown, signal) = oneshot::channel::<()>();
-        let mut tasks = JoinSet::new();
-        tasks.spawn(async move {
-            let app = app.into_make_service_with_connect_info::<SocketAddr>();
-            axum::serve(listener, app)
-                .with_graceful_shutdown(async {
-                    // A dropped sender also means "stop".
-                    let _ = signal.await;
-                })
-                .await
-        });
-        Ok(Self {
-            base,
-            client: reqwest::Client::new(),
-            shutdown,
-            tasks,
-            db,
-        })
-    }
-
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
-    }
-
-    /// Graceful shutdown, then drop the database.
-    async fn stop(mut self) -> Result<()> {
-        let _ = self.shutdown.send(());
-        self.tasks
-            .join_next()
-            .await
-            .context("the server task is missing")???;
-        self.db.close().await
-    }
-}
+use server::Server;
 
 #[tokio::test]
 async fn health_is_ok_over_http() -> Result<()> {

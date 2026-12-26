@@ -1,15 +1,15 @@
 //! How many connections are open. Each costs memory and a file descriptor, and whoever opens one need not
 //! send anything.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Arc, Once};
 
 use ipnet::IpNet;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 
 use super::client_ip::is_trusted;
 use super::rate_limit::Network;
+use super::shares::{Share, Shares};
 
 /// In all. Many systems let a process have 1024 files open, and the database needs some.
 const TOTAL: usize = 800;
@@ -22,7 +22,7 @@ const SHARE: usize = 150;
 pub struct Connections {
     places: Arc<Semaphore>,
     share: usize,
-    open: Arc<Mutex<HashMap<Network, usize>>>,
+    open: Shares<Network>,
 }
 
 impl Default for Connections {
@@ -36,7 +36,7 @@ impl Connections {
         Self {
             places: Arc::new(Semaphore::new(total)),
             share,
-            open: Arc::default(),
+            open: Shares::default(),
         }
     }
 
@@ -55,33 +55,21 @@ impl Connections {
     /// have none, because each brings the connections of many people.
     #[must_use]
     pub fn admit(&self, place: Place, peer: IpAddr, trusted: &[IpNet]) -> Option<Connection> {
-        let networks: Vec<(u32, Network)> = if is_trusted(peer.to_canonical(), trusted) {
+        let wanted: Vec<(Network, usize)> = if is_trusted(peer.to_canonical(), trusted) {
             Vec::new()
         } else {
-            Network::around(Some(peer)).collect()
+            Network::around(Some(peer))
+                .map(|(times, network)| (network, self.share.saturating_mul(times as usize)))
+                .collect()
         };
-        let mut open = self.open();
-        let is_full = networks.iter().any(|(times, network)| {
-            let share = self.share.saturating_mul(*times as usize);
-            open.get(network).is_some_and(|count| *count >= share)
-        });
-        if is_full {
+        let Some(share) = self.open.take(wanted) else {
             warn_once(peer);
             return None;
-        }
-        let networks: Vec<Network> = networks.into_iter().map(|(_, network)| network).collect();
-        for network in &networks {
-            *open.entry(*network).or_default() += 1;
-        }
+        };
         Some(Connection {
             _place: place,
-            networks,
-            connections: self.clone(),
+            _share: share,
         })
-    }
-
-    fn open(&self) -> MutexGuard<'_, HashMap<Network, usize>> {
-        self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -95,22 +83,7 @@ pub struct Place {
 #[derive(Debug)]
 pub struct Connection {
     _place: Place,
-    networks: Vec<Network>,
-    connections: Connections,
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        let mut open = self.connections.open();
-        for network in &self.networks {
-            let left = open.get(network).map_or(0, |count| count.saturating_sub(1));
-            if left == 0 {
-                open.remove(network);
-            } else {
-                open.insert(*network, left);
-            }
-        }
-    }
+    _share: Share<Network>,
 }
 
 /// Behind a proxy that is not listed, everyone shares its connections.
@@ -152,7 +125,11 @@ mod tests {
         drop(first);
         let _third = connect(&places, ANA, &[]).await.unwrap();
         drop(ben);
-        assert_eq!(places.open().len(), 1, "nobody is remembered for nothing");
+        assert_eq!(
+            places.open.open().len(),
+            1,
+            "nobody is remembered for nothing"
+        );
     }
 
     /// Whoever has many /64 must not get the share of each.
@@ -166,7 +143,7 @@ mod tests {
         }
         assert_eq!(open.len(), 8);
         open.clear();
-        assert!(places.open().is_empty());
+        assert!(places.open.open().is_empty());
     }
 
     #[tokio::test]

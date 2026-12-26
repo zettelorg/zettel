@@ -8,6 +8,7 @@ use zettel_db::Db;
 
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::config::Config;
+use crate::events::SocketLimits;
 use crate::http::Limits;
 use crate::sso::SsoProviderState;
 
@@ -18,6 +19,7 @@ pub struct AppState {
     config: Arc<Config>,
     hasher: PasswordHasher,
     limits: Arc<Limits>,
+    socket_limits: SocketLimits,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
@@ -36,6 +38,7 @@ impl AppState {
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
             limits: Arc::default(),
+            socket_limits: SocketLimits::default(),
             shutdown: CancellationToken::new(),
             sockets: TaskTracker::new(),
         }
@@ -66,6 +69,10 @@ impl AppState {
     #[must_use]
     pub fn limits(&self) -> &Limits {
         &self.limits
+    }
+
+    pub(crate) fn socket_limits(&self) -> &SocketLimits {
+        &self.socket_limits
     }
 
     /// The provider people can sign in through, if there is one.
