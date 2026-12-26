@@ -142,13 +142,28 @@ export class Outbox {
   private watch(): void {
     const since = this.since ?? this.apartSince;
     if (since === null || this.unsavedTimer !== undefined) return;
-    const wait = since + UNSAVED_AFTER - elapsed();
-    if (wait <= 0) return;
-    this.unsavedTimer = setTimeout(() => {
-      this.unsavedTimer = undefined;
-      this.host.changed();
-      this.watch();
-    }, wait);
+    const due = since + UNSAVED_AFTER;
+    if (due > elapsed()) this.wake(due);
+  }
+
+  /**
+   * Asks the page to look again once `due` has passed by the clock that it reads itself. A timer
+   * may come a moment early by that clock: the page would then say once more that all is well, and
+   * nobody would ask it again.
+   */
+  private wake(due: number): void {
+    this.unsavedTimer = setTimeout(
+      () => {
+        this.unsavedTimer = undefined;
+        if (due > elapsed()) {
+          this.wake(due);
+          return;
+        }
+        this.host.changed();
+        this.watch();
+      },
+      Math.ceil(due - elapsed()),
+    );
   }
 
   close(): void {
