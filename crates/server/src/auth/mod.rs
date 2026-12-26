@@ -12,6 +12,7 @@ pub use secret::random_bytes;
 
 pub(crate) use principal::{
     AsInstanceAdmin, Caller, CurrentProgram, CurrentSession, MaybeSession, PresentedSession,
+    ai_client,
 };
 pub(crate) use scoped::{
     AnyMember, AnyMemberSession, AnyMemberWithFull, FullMember, FullMemberSession,

@@ -30,6 +30,27 @@ pub struct Config {
     pub sso: Option<SsoConfig>,
     /// Whose password signs them in (`ZETTEL_PASSWORD_SIGN_IN`).
     pub password_sign_in: PasswordSignIn,
+    /// Whether AI clients can connect (`ZETTEL_MCP`).
+    pub mcp: Mcp,
+}
+
+/// The endpoint for AI clients, `/api/mcp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mcp {
+    #[default]
+    On,
+    /// There is no such address, as on a server that does not know it.
+    Off,
+}
+
+impl Mcp {
+    fn parse(raw: &str) -> anyhow::Result<Self> {
+        match raw {
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            _ => bail!("ZETTEL_MCP={raw:?} must be on or off"),
+        }
+    }
 }
 
 impl Config {
@@ -80,6 +101,10 @@ impl Config {
             database_url: Redacted::new(database_url),
             sso,
             password_sign_in,
+            mcp: var("ZETTEL_MCP")?
+                .map(|word| Mcp::parse(&word))
+                .transpose()?
+                .unwrap_or_default(),
         })
     }
 
@@ -96,6 +121,7 @@ impl Config {
             database_url: Redacted::new(String::new()),
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
+            mcp: Mcp::On,
         }
     }
 }
@@ -111,7 +137,11 @@ fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
     Ok(Some(value).filter(|value| !value.trim().is_empty()))
 }
 
-/// What to log, from `RUST_LOG`: `info` when it is unset or empty.
+/// What to log when `RUST_LOG` does not say. The library that speaks MCP has three lines at `info` for every
+/// single request, and says what goes wrong at `warn`.
+const DEFAULT_LOG: &str = "info,rmcp=warn";
+
+/// What to log, from `RUST_LOG`: [`DEFAULT_LOG`] when it is unset or empty.
 ///
 /// # Errors
 ///
@@ -122,7 +152,7 @@ pub fn log_filter_from_env() -> anyhow::Result<EnvFilter> {
 }
 
 fn log_filter(raw: Option<OsString>) -> anyhow::Result<EnvFilter> {
-    let filter = text("RUST_LOG", raw)?.unwrap_or_else(|| "info".to_owned());
+    let filter = text("RUST_LOG", raw)?.unwrap_or_else(|| DEFAULT_LOG.to_owned());
     EnvFilter::builder().parse(&filter).with_context(|| {
         format!("RUST_LOG={filter:?} is not a log filter such as info,zettel_db=debug")
     })
@@ -219,6 +249,20 @@ mod tests {
         assert!(missing.contains("DATABASE_URL must be set"), "{missing}");
     }
 
+    #[test]
+    fn ai_clients_can_connect_unless_that_is_turned_off() {
+        for (raw, expected) in [("", Mcp::On), ("on", Mcp::On), ("off", Mcp::Off)] {
+            assert_eq!(
+                read(&[DATABASE, ("ZETTEL_MCP", raw)]).unwrap().mcp,
+                expected
+            );
+        }
+        for bad in ["false", "Off", "0"] {
+            let error = read(&[DATABASE, ("ZETTEL_MCP", bad)]).unwrap_err();
+            assert!(error.to_string().contains("ZETTEL_MCP"), "{error}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
@@ -232,6 +276,7 @@ mod tests {
             "ZETTEL_OIDC_ISSUER",
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
+            "ZETTEL_MCP",
         ] {
             let error = Config::read(|asked| match asked {
                 _ if asked == name => Some(OsString::from_vec(b"hunter2\xff".to_vec())),
@@ -245,10 +290,12 @@ mod tests {
     }
 
     #[test]
-    fn the_log_filter_is_info_unless_it_is_set_and_refuses_what_it_cannot_read() {
+    fn the_log_filter_has_a_default_unless_it_is_set_and_refuses_what_it_cannot_read() {
         let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from));
         for unset in [None, Some(""), Some(" ")] {
-            assert_eq!(filter(unset).unwrap().to_string(), "info", "{unset:?}");
+            let filter = filter(unset).unwrap().to_string();
+            assert!(filter.contains("rmcp=warn"), "{unset:?}: {filter}");
+            assert!(filter.split(',').any(|part| part == "info"), "{filter}");
         }
         let set = filter(Some("warn,zettel_db=debug")).unwrap().to_string();
         assert!(set.contains("zettel_db=debug"), "{set}");

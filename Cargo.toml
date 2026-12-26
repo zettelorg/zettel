@@ -66,6 +66,7 @@ disallowed_types = "deny"
 zettel-api = { path = "crates/api" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
+zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-ops = { path = "crates/ops" }

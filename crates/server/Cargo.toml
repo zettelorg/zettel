@@ -55,6 +55,7 @@ utoipa-swagger-ui = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-db = { workspace = true }
+zettel-mcp = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
 

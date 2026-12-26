@@ -11,8 +11,11 @@ mod shares;
 
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{Before, Body, Client, PathParams, Query};
-pub(crate) use rate_limit::Limits;
+pub(crate) use origin::is_from_elsewhere;
+pub(crate) use rate_limit::{CallsByAi, Limits};
 pub(crate) use shares::{Share, Shares};
+
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -35,13 +38,20 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // The last layer added is the outermost, so read this from the end. A request passes them in
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
-    app.layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
+    let app = app
+        .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())
         // Rewrites the request before `compression::layer` reads it.
         .layer(map_request(compression::accept_identity))
-        .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        .layer(from_fn(layers::limit_time))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    framed(app, layers::TIME_LIMIT)
+}
+
+/// What is around whatever answers under `/api/`, for `layers` and for what is not inside of them: a name
+/// in the log, the headers of an answer, and an answer after a panic and after `time_limit`.
+pub(crate) fn framed(app: Router, time_limit: Duration) -> Router {
+    app.layer(from_fn_with_state(time_limit, layers::limit_time))
         .layer(CatchPanicLayer::custom(layers::panicked))
         .layer(from_fn(headers::describe))
         .layer(TraceLayer::new_for_http().make_span_with(layers::span))

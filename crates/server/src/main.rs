@@ -18,7 +18,8 @@
 //!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
 //!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
-//! - `RUST_LOG` — tracing filter (default `info`).
+//! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
+//! - `RUST_LOG` — tracing filter (default `info,rmcp=warn`).
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 

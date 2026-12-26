@@ -99,15 +99,23 @@ pub fn document() -> Document {
 /// The document as operations, which is read once.
 static CATALOG: LazyLock<Result<Catalog, Problems>> = LazyLock::new(|| Catalog::read(&document()));
 
+/// Every operation of this server.
+///
+/// # Errors
+///
+/// If the document breaks a rule, which `gen` and the tests do not let pass.
+pub(crate) fn catalog() -> Result<&'static Catalog, &'static Problems> {
+    CATALOG.as_ref()
+}
+
 /// What `method` on `route`, the path that axum matched, does to things. `None` for what is not in the
 /// document.
 ///
 /// # Errors
 ///
-/// If the document breaks a rule, which `gen` and the tests do not let pass.
+/// As for [`catalog`].
 pub(crate) fn effect(method: &http::Method, route: &str) -> Result<Option<Effect>, AppError> {
-    let catalog = CATALOG.as_ref();
-    let catalog = catalog.map_err(|problems| AppError::Internal(problems.clone().into()))?;
+    let catalog = catalog().map_err(|problems| AppError::Internal(problems.clone().into()))?;
     let method = zettel_ops::Method::from_name(method.as_str());
     let operation = method.and_then(|method| catalog.at(&method, route));
     Ok(operation.map(|operation| operation.effect))

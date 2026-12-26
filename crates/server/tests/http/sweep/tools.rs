@@ -1,0 +1,242 @@
+//! Every tool of the MCP endpoint with everybody who must not get through, with the arguments of the cases.
+//!
+//! A tool is refused exactly as its route is: the same request is made both ways, with the same token, and
+//! what comes back has the same code. A new route is covered without a new test.
+
+use anyhow::{Context as _, Result, ensure};
+use axum::http::StatusCode;
+use serde_json::{Map, Value, json};
+use zettel_api::{SpaceId, TokenScope};
+use zettel_ops::{Exposure, Operation};
+use zettel_test_support::TestDb;
+
+use super::world::{Credential, World, swapped, tenant_rows};
+use super::{Case, Promise, Sweep, promises};
+use crate::mcp::{Assistant, Told, trusted};
+use crate::support::App;
+
+fn every_case() -> impl Iterator<Item = Case> {
+    let areas = [
+        super::cases_tenancy::cases(),
+        super::cases_spaces::cases(),
+        super::cases_pages::cases(),
+        super::cases_live::cases(),
+        super::cases_identity::cases(),
+        super::cases_sso::cases(),
+    ];
+    areas.into_iter().flatten()
+}
+
+fn is_tool(operation: &Operation) -> bool {
+    match operation.tool {
+        Exposure::Core | Exposure::Listed | Exposure::ByName => true,
+        Exposure::Off(_) => false,
+    }
+}
+
+/// The arguments of a tool for what `case` sends about `world`, by the definition of the tool.
+fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
+    let properties = &definition["inputSchema"]["properties"];
+    let mut arguments = Map::new();
+    for (name, value) in (case.path)(world) {
+        if name != "workspace_id" {
+            arguments.insert(name.to_owned(), value.into());
+        }
+    }
+    let query = (case.query)(world);
+    for pair in query.trim_start_matches('?').split('&') {
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let is_list = properties[name]["type"] == "array";
+        let list = || value.split(',').map(Value::from).collect::<Value>();
+        let value = if is_list { list() } else { value.into() };
+        arguments.insert(name.to_owned(), value);
+    }
+    let mut body = (case.body)(world);
+    if let Some(body) = body.as_object_mut() {
+        // The tool answers this itself.
+        body.remove("access_change");
+        if properties["body"].is_object() {
+            arguments.insert("body".to_owned(), Value::Object(body.clone()));
+        } else {
+            arguments.append(body);
+        }
+    }
+    let known = properties.as_object().context("no properties")?;
+    let unknown = arguments.keys().find(|name| !known.contains_key(*name));
+    ensure!(
+        unknown.is_none(),
+        "the definition does not know {unknown:?}"
+    );
+    Ok(Value::Object(arguments))
+}
+
+/// The definition that a token with every right gets of the tool.
+async fn definition(sweep: &Sweep<'_>, name: &str) -> Result<Value> {
+    let (a, both) = (&sweep.world.a, &sweep.world.both);
+    let token = trusted(&sweep.db, a, both, TokenScope::Admin).await?;
+    let tools = Assistant::new(&sweep.app, token).tools().await?;
+    let mut found = tools.into_iter().filter(|tool| tool["name"] == name);
+    found.next().context("it is not in the list")
+}
+
+/// Everybody who must not get through, or not as far as the case goes: a token, and whose ids it sends.
+async fn attempts(sweep: &Sweep<'_>) -> Result<Vec<(String, String, World)>> {
+    let (db, world, both) = (&sweep.db, &sweep.world, &sweep.world.both);
+    let needed = sweep.promise.token.context("it takes no token")?;
+    let mut attempts = Vec::new();
+    for scope in TokenScope::ALL.iter().filter(|scope| **scope < needed) {
+        let token = trusted(db, &world.a, both, *scope).await?;
+        let who = format!("the scope {}", scope.as_str());
+        attempts.push((who, token, world.clone()));
+    }
+    if needed > TokenScope::Read {
+        let token = world.a.api_token(db, both, TokenScope::Admin).await?;
+        attempts.push(("no consent".to_owned(), token, world.clone()));
+    }
+    let names_something = {
+        let (here, there) = (&sweep.world, &swapped(world));
+        let ids = |world: &World| {
+            let path = (sweep.case.path)(world).into_iter();
+            let path: Vec<_> = path.filter(|(name, _)| *name != "workspace_id").collect();
+            (path, (sweep.case.query)(world), (sweep.case.body)(world))
+        };
+        ids(here) != ids(there)
+    };
+    if names_something {
+        let of_b = trusted(db, &world.b, both, TokenScope::Admin).await?;
+        attempts.push(("a token of B".to_owned(), of_b, world.clone()));
+        let of_a = trusted(db, &world.a, both, TokenScope::Admin).await?;
+        attempts.push(("ids of B".to_owned(), of_a, swapped(world)));
+        let space: SpaceId = world.pages.closed.id;
+        let scope = needed.min(TokenScope::Write);
+        let elsewhere = world.a.space_token(db, both, scope, space).await?;
+        attempts.push(("another space".to_owned(), elsewhere, world.clone()));
+    }
+    if !sweep.promise.in_space() {
+        let space = world.pages.team.id;
+        let confined = world
+            .a
+            .space_token(db, both, TokenScope::Write, space)
+            .await?;
+        attempts.push(("one space".to_owned(), confined, world.clone()));
+    }
+    Ok(attempts)
+}
+
+/// What the route answers to the same token, for the workspace the token is for: a code, or `done`.
+async fn by_rest(sweep: &Sweep<'_>, token: &str, about: &World) -> Result<String> {
+    let workspace = workspace_of(&sweep.db, token).await?;
+    let mut path = (sweep.case.path)(about);
+    for (name, value) in &mut path {
+        if *name == "workspace_id" {
+            value.clone_from(&workspace);
+        }
+    }
+    let call = sweep.call_on(&App::for_ai_clients(&sweep.db), &path, about)?;
+    let answer = Credential::Token(token.to_owned())
+        .add_to(call)
+        .send()
+        .await?;
+    if answer.status.is_success() {
+        return Ok("done".to_owned());
+    }
+    let (_, code) = answer.refused_as()?;
+    Ok(code.as_str().to_owned())
+}
+
+async fn workspace_of(db: &TestDb, token: &str) -> Result<String> {
+    let sql =
+        "SELECT workspace_id::text FROM api_tokens WHERE token_sha256 = sha256($1::text::bytea)";
+    let found = db.texts(sql, &[token]).await?;
+    found.into_iter().flatten().next().context("no such token")
+}
+
+async fn check(case: &Case, promise: &Promise, name: &str) -> Result<()> {
+    let sweep = Sweep::new(case, promise).await?;
+    let checked = refused_as_its_route_is(&sweep, name).await;
+    sweep.db.close().await?;
+    checked
+}
+
+async fn refused_as_its_route_is(sweep: &Sweep<'_>, name: &str) -> Result<()> {
+    let definition = definition(sweep, name).await?;
+    let (a, b) = (&sweep.world.a, &sweep.world.b);
+    let rows = async || {
+        let (a, b) = (
+            tenant_rows(&sweep.db, a).await?,
+            tenant_rows(&sweep.db, b).await?,
+        );
+        anyhow::Ok((rows_that_count(a), rows_that_count(b)))
+    };
+    let attempts = attempts(sweep).await?;
+    let before = rows().await?;
+    for (who, token, about) in attempts {
+        let assistant = Assistant::new(&sweep.app, &token);
+        let told = assistant
+            .insist(name, arguments(sweep.case, &about, &definition)?)
+            .await?;
+        let expected = by_rest(sweep, &token, &about).await?;
+        ensure!(
+            told.code() == expected,
+            "{who}: the route says {expected}, and the tool {told:?}"
+        );
+        let is_harmless = match &told {
+            Told::Refused(_) => true,
+            // Deleting what is not there succeeds, and so does listing nothing.
+            Told::Done(answer) => {
+                *answer == json!({ "done": true }) || answer["items"] == json!([])
+            }
+        };
+        ensure!(is_harmless, "{who}: {told:?}");
+    }
+    let after = rows().await?;
+    ensure!(
+        before == after,
+        "something changed: {before:?} became {after:?}"
+    );
+
+    let needed = sweep.promise.token.context("it takes no token")?;
+    let token = trusted(&sweep.db, a, &sweep.world.both, needed).await?;
+    let assistant = Assistant::new(&sweep.app, token);
+    let told = assistant
+        .insist(name, arguments(sweep.case, &sweep.world, &definition)?)
+        .await?;
+    ensure!(told.code() == "done", "it does not succeed: {told:?}");
+    if sweep.case.success == StatusCode::NO_CONTENT {
+        ensure!(told == Told::Done(json!({ "done": true })), "{told:?}");
+    }
+    Ok(())
+}
+
+/// All but what is remembered of every attempt.
+fn rows_that_count(rows: Vec<Option<String>>) -> Vec<String> {
+    let rows = rows.into_iter().flatten();
+    rows.filter(|row| !row.starts_with("token_activity "))
+        .collect()
+}
+
+#[tokio::test]
+async fn every_tool_is_refused_as_its_route_is() -> Result<()> {
+    let promises = promises()?;
+    let (mut problems, mut tools) = (Vec::new(), 0);
+    for case in every_case() {
+        let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
+        let Some(operation) = promise.operation.filter(|operation| is_tool(operation)) else {
+            continue;
+        };
+        tools += 1;
+        let name = operation.id.as_str();
+        if let Err(problem) = check(&case, promise, name).await {
+            problems.push(format!("{name}: {problem:#}"));
+        }
+    }
+    ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
+    let documented = promises.values().filter_map(|promise| promise.operation);
+    assert_eq!(
+        tools,
+        documented.filter(|operation| is_tool(operation)).count()
+    );
+    Ok(())
+}

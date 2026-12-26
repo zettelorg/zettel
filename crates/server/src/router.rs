@@ -11,8 +11,8 @@ use zettel_api::ApiErrorCode;
 
 use crate::openapi::{describe, describe_layers};
 use crate::{
-    ApiError, AppState, audience, events, http, identity, meta, pages, personal, sharing, spa,
-    spaces, sso, tenancy,
+    ApiError, AppState, Mcp, audience, events, http, identity, mcp, meta, pages, personal, sharing,
+    spa, spaces, sso, tenancy,
 };
 
 /// Builds the full application router.
@@ -24,7 +24,11 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)
         .with_state(state.clone());
-    http::layers(app, state)
+    let app = http::layers(app, state.clone());
+    match state.config().mcp {
+        Mcp::On => mcp::around(app, &state),
+        Mcp::Off => app,
+    }
 }
 
 /// Every route of the API, and the document that describes them. Both come from
@@ -61,7 +65,7 @@ async fn no_route(request: Request) -> Response {
     spa::serve(uri)
 }
 
-async fn wrong_method(method: Method, uri: Uri) -> ApiError {
+pub(crate) async fn wrong_method(method: Method, uri: Uri) -> ApiError {
     ApiError::new(
         ApiErrorCode::MethodNotAllowed,
         format!("{method} is not possible on {}", uri.path()),

@@ -18,6 +18,7 @@ mod confined;
 mod effects;
 mod levels;
 mod promise;
+mod tools;
 mod world;
 
 use std::collections::BTreeSet;
@@ -104,6 +105,11 @@ impl Sweep<'_> {
 
     /// The same with the query and the body for `world`.
     fn call_about(&self, params: &[(&str, String)], world: &World) -> Result<Call> {
+        self.call_on(&self.app, params, world)
+    }
+
+    /// The same on another server with this database.
+    fn call_on(&self, app: &App, params: &[(&str, String)], world: &World) -> Result<Call> {
         let (_, template) = self.case.op.split_once(' ').context("no path")?;
         let mut path = template.to_owned();
         for (name, value) in params {
@@ -113,9 +119,9 @@ impl Sweep<'_> {
         let uri = path + &(self.case.query)(world);
         // The server of a provider says nothing about where its request comes from.
         let call = if self.promise.operation.is_none() {
-            self.app.call_from_anywhere(self.method()?, &uri)
+            app.call_from_anywhere(self.method()?, &uri)
         } else {
-            self.app.call(self.method()?, &uri)
+            app.call(self.method()?, &uri)
         };
         let body = (self.case.body)(world);
         Ok(if body.is_null() {

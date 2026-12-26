@@ -4905,6 +4905,7 @@ dependencies = [
  "uuid",
  "zettel-api",
  "zettel-db",
+ "zettel-mcp",
  "zettel-oidc",
  "zettel-oidc-mock",
  "zettel-ops",

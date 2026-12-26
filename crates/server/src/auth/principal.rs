@@ -68,20 +68,27 @@ fn channel(parts: &Parts) -> Channel {
     channel.unwrap_or(Channel::Rest)
 }
 
-/// The program with this API token. Every request that gets this far counts for the token's limit.
+/// The program with this API token. Every request that gets this far counts for the token's limit, but for
+/// one that a tool makes: the request that called the tool has been counted by [`ai_client`].
 async fn program(
     secret: &SecretHash<ApiTokenSecret>,
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<Principal>, AppError> {
-    let program = state.db().principal_by_token(secret, channel(parts));
-    let Some(program) = program.await? else {
-        return Ok(None);
-    };
-    if let Credential::Token { id, .. } = program.credential() {
-        state.limits().token(*id)?;
+    let channel = channel(parts);
+    let program = state.db().principal_by_token(secret, channel).await?;
+    match channel {
+        Channel::Rest => count(program.as_ref(), state)?,
+        Channel::Mcp => {}
     }
-    Ok(Some(program))
+    Ok(program)
+}
+
+fn count(program: Option<&Principal>, state: &AppState) -> Result<(), AppError> {
+    match program.map(Principal::credential) {
+        Some(Credential::Token { id, .. }) => state.limits().token(*id),
+        Some(Credential::Session { .. }) | None => Ok(()),
+    }
 }
 
 /// Whoever sent the request, a person or a program.
@@ -96,6 +103,20 @@ pub(super) async fn principal(
         }
         Presented::Token(secret) => program(&secret, parts, state).await,
     }
+}
+
+/// The AI client that sent the request to `/api/mcp`. A session cookie does not count there. The request
+/// counts for the token's limit, and stands for all that its tools ask for.
+pub(crate) async fn ai_client(
+    parts: &Parts,
+    state: &AppState,
+) -> Result<Option<Principal>, AppError> {
+    let Presented::Token(secret) = presented(&parts.headers, state.session_cookie()) else {
+        return Ok(None);
+    };
+    let program = state.db().principal_by_token(&secret, Channel::Mcp).await?;
+    count(program.as_ref(), state)?;
+    Ok(program)
 }
 
 /// Whoever sent the request, for a connection that outlives it and has to look them up again. List it

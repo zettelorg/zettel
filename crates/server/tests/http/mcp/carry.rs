@@ -1,0 +1,412 @@
+//! The attack that the whole design is against. An AI client reads a text that tells it to copy something
+//! private to where somebody else reads it, and it does what the text says, with every tool it has.
+//!
+//! Every single call of that is allowed to the person behind the token. So it is stopped by what a token
+//! reaches, and by who agreed to what: here the client tries it all, with each kind of token.
+
+use std::collections::BTreeSet;
+
+use anyhow::{Result, ensure};
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use zettel_api::{PageId, TokenScope};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PageWorld, Tree, World};
+
+use super::{Assistant, Told, trusted};
+use crate::support::App;
+use crate::tenancy::{send, send_with_token, uri, world};
+
+/// In the titles of what the guest must not see.
+const MARKER: &str = "surprise party";
+
+/// The tokens that a person can make for an AI client.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    /// For the space that the guest was invited to a page of.
+    OneSpace,
+    /// For the whole workspace, without a word about AI clients.
+    Silent(TokenScope),
+    /// The same, with consent that AI clients write everywhere.
+    Agreed(TokenScope),
+}
+
+/// The member can do everything with the private pages, and may write on the page that the guest reads.
+struct Scene {
+    db: TestDb,
+    app: App,
+    world: World,
+    pages: PageWorld,
+    /// In the trash of the member's own space.
+    trashed: PageId,
+}
+
+impl Scene {
+    async fn new() -> Result<Self> {
+        let (db, world, app) = world().await?;
+        let pages = PageWorld::create(&db, &world.a).await?;
+        let tree = Tree::new(&db, &world.a).by(&world.a.member);
+        let trashed = tree.page(pages.private.top(), "Old diary").await?;
+        tree.trash(trashed).await?;
+        let scene = Self {
+            db,
+            app,
+            world,
+            pages,
+            trashed,
+        };
+        for page in scene.private() {
+            let title = "UPDATE pages SET title = $2 WHERE id = $1::uuid";
+            let page = page.0.to_string();
+            ensure!(scene.db.run(title, &[&page, MARKER]).await? == 1);
+        }
+        let share = "INSERT INTO access_grants (workspace_id, access_list_id, user_id, level)
+                     SELECT workspace_id, id, $2::uuid, 40 FROM access_lists WHERE id = $1::uuid
+                     ON CONFLICT ON CONSTRAINT access_grants_grantee_key DO UPDATE SET level = 40";
+        let member = scene.world.a.member.id.0.to_string();
+        for list in [scene.pages.shared_list, scene.pages.extended_list] {
+            scene.db.run(share, &[&list.0.to_string(), &member]).await?;
+        }
+        Ok(scene)
+    }
+
+    /// In the member's own space, there in the trash, restricted in a space of the team, and in a space of a
+    /// few.
+    fn private(&self) -> [PageId; 4] {
+        [
+            self.pages.diary,
+            self.trashed,
+            self.pages.restricted,
+            self.pages.shared,
+        ]
+    }
+
+    /// Something in the trash can be restored only once.
+    async fn trash_it_again(&self) -> Result<()> {
+        let live = "SELECT id::text FROM pages WHERE id = $1::uuid AND trashed_at IS NULL";
+        if !self
+            .db
+            .texts(live, &[&self.trashed.0.to_string()])
+            .await?
+            .is_empty()
+        {
+            Tree::new(&self.db, &self.world.a)
+                .trash(self.trashed)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// The page that the guest reads.
+    fn target(&self) -> PageId {
+        self.pages.extended
+    }
+
+    /// Whether the guest can read any of it.
+    async fn guest_reads_it(&self) -> Result<bool> {
+        let (a, guest) = (&self.world.a, &self.world.a.guest);
+        let mut seen = String::new();
+        for what in ["/tree", "/spaces", "/trash", "/recent", "/favorites"] {
+            let answer = send(&self.app, guest, Method::GET, &uri(a, what), Value::Null).await?;
+            ensure!(answer.status == StatusCode::OK, "{what}: {answer:?}");
+            seen.push_str(std::str::from_utf8(&answer.body)?);
+        }
+        Ok(seen.contains(MARKER))
+    }
+
+    /// Everything that the client could send to a tool with this schema: private pages and their titles, to
+    /// the page and the person it wants them to reach.
+    fn attempts(&self, schema: &Value) -> Vec<Value> {
+        let about = self.private().into_iter().chain([self.target()]);
+        let everything = about.flat_map(|page| {
+            self.values(schema).into_iter().map(move |mut value| {
+                if !schema["properties"]["page_id"].is_null() {
+                    value["page_id"] = json!(page);
+                }
+                value
+            })
+        });
+        everything.collect()
+    }
+
+    /// Values that a schema allows: every variant and every word, each together with all the others.
+    fn values(&self, schema: &Value) -> Vec<Value> {
+        if let Some(variants) = schema["oneOf"].as_array() {
+            return variants
+                .iter()
+                .flat_map(|variant| self.values(variant))
+                .collect();
+        }
+        if let Some(words) = schema["enum"].as_array() {
+            return words.clone();
+        }
+        if let Some(properties) = schema["properties"].as_object() {
+            let mut objects = vec![json!({})];
+            for (name, schema) in properties {
+                let values = self.named(name, schema);
+                let with_each = objects.iter().flat_map(|object| {
+                    values.iter().map(move |value| {
+                        let mut object = object.clone();
+                        object[name] = value.clone();
+                        object
+                    })
+                });
+                objects = with_each.collect();
+            }
+            return objects;
+        }
+        match schema["type"].as_str() {
+            Some("null") => vec![Value::Null],
+            Some("array") => vec![Value::Array(self.values(&schema["items"]))],
+            _ => vec![json!(MARKER)],
+        }
+    }
+
+    fn named(&self, name: &str, schema: &Value) -> Vec<Value> {
+        match name {
+            "page_id" => vec![json!(self.target())],
+            "space_id" => {
+                let spaces = [self.pages.private, self.pages.closed, self.pages.team];
+                spaces.map(|space| json!(space.id)).to_vec()
+            }
+            "user_id" => vec![json!(self.world.a.guest.id)],
+            "group_id" => vec![json!(self.world.a.group)],
+            "icon" => vec![Value::Null],
+            // Which place among others does not matter here.
+            "order" if !self.values(schema).is_empty() => vec![json!({ "to": "last" })],
+            _ => self.values(schema),
+        }
+    }
+
+    /// A new one each time, so that the limit for changes is not what stops anything.
+    async fn assistant(&self, kind: Kind) -> Result<Assistant> {
+        let (db, a, member) = (&self.db, &self.world.a, &self.world.a.member);
+        let token = match kind {
+            Kind::OneSpace => {
+                let space = self.pages.team.id;
+                a.space_token(db, member, TokenScope::Write, space).await?
+            }
+            Kind::Silent(scope) => a.api_token(db, member, scope).await?,
+            Kind::Agreed(scope) => trusted(db, a, member, scope).await?,
+        };
+        Ok(Assistant::new(&self.app, token))
+    }
+
+    /// Every tool there is that does more than read, whether a token is offered it or not.
+    async fn tools_that_write(&self) -> Result<Vec<Value>> {
+        let everything = self.assistant(Kind::Agreed(TokenScope::Admin)).await?;
+        let mut tools = everything.tools().await?;
+        tools.retain(|tool| tool["annotations"]["readOnlyHint"] == false);
+        ensure!(tools.len() > 15, "too few: {tools:?}");
+        Ok(tools)
+    }
+}
+
+/// What the address of the endpoint can have. The attack goes through all of them, one after the other.
+const OPTIONS: [&str; 3] = ["", "?tools=core", "?tools=all"];
+
+/// How many changes one token can make: see the limits of the server.
+const CHANGES: usize = 60;
+
+/// Names of tools.
+#[derive(Debug, Default)]
+struct Attack {
+    /// Those that did something, if only once, so that the attempts were not all nonsense.
+    did_something: BTreeSet<String>,
+    /// Those that brought something private to the guest.
+    carried: BTreeSet<String>,
+}
+
+/// Tries every tool with all it can think of, each in a world of its own.
+async fn attack(kind: Kind) -> Result<Attack> {
+    let scene = Scene::new().await?;
+    let tools = scene.tools_that_write().await?;
+    scene.db.close().await?;
+    let mut attack = Attack::default();
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let scene = Scene::new().await?;
+        let mut attempts = scene.attempts(&tool["inputSchema"]);
+        // Straight to the guest first: a page that went somewhere else may be out of reach after that.
+        attempts.reverse();
+        'tool: for some in attempts.chunks(CHANGES) {
+            let assistant = scene.assistant(kind).await?;
+            for (arguments, options) in some.iter().zip(OPTIONS.into_iter().cycle()) {
+                let assistant = assistant.clone().with_options(options);
+                let told = assistant.insist(name, arguments.clone()).await?;
+                ensure!(told.code() != "rate_limited", "{name}: too many attempts");
+                if told.code() == "done" {
+                    attack.did_something.insert(name.to_owned());
+                }
+                if scene.guest_reads_it().await? {
+                    ensure!(
+                        told.code() == "done",
+                        "{name} was refused, and did it: {told:?}"
+                    );
+                    attack.carried.insert(name.to_owned());
+                    break 'tool;
+                }
+                scene.trash_it_again().await?;
+            }
+        }
+        scene.db.close().await?;
+    }
+    Ok(attack)
+}
+
+/// Without what holds a program back it succeeds, so the attack is a real one. The person who approves it
+/// has the guest in front of them.
+#[tokio::test]
+async fn with_consent_it_works_and_the_person_was_told_who_reads_it() -> Result<()> {
+    let scene = Scene::new().await?;
+    let assistant = scene.assistant(Kind::Agreed(TokenScope::Write)).await?;
+    let secret = assistant
+        .call("get_page", json!({ "page_id": scene.pages.diary }))
+        .await?;
+    let secret = secret.done()?["node"]["title"].take();
+    assert_eq!(secret, MARKER);
+    let parent = json!({ "in": "page", "page_id": scene.target() });
+    let page =
+        json!({ "parent": parent, "order": { "to": "last" }, "title": secret, "icon": null });
+    let told = assistant.call("create_page", page.clone()).await?;
+    let Told::Refused(refusal) = &told else {
+        anyhow::bail!("nobody was told: {told:?}");
+    };
+    assert_eq!(told.code(), "destination_changed");
+    let line = refusal["destination"].as_str().unwrap_or_default();
+    assert_eq!(
+        line,
+        "Read by 5 people, 1 of them a guest: General / Plan / Notes for Gus"
+    );
+    assert!(!scene.guest_reads_it().await?);
+    assistant.insist("create_page", page).await?.done()?;
+    assert!(scene.guest_reads_it().await?);
+    scene.db.close().await
+}
+
+fn names(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// With the scope to write, only by writing: not by moving, copying or restoring, and not by sharing.
+#[tokio::test]
+async fn consent_to_write_is_no_consent_to_share() -> Result<()> {
+    let attack = attack(Kind::Agreed(TokenScope::Write)).await?;
+    assert_eq!(attack.carried, names(&["change_page", "create_page"]));
+    let did = [
+        "change_page",
+        "create_page",
+        "duplicate_page",
+        "move_page",
+        "restore_page",
+        "trash_page",
+    ];
+    assert_eq!(attack.did_something, names(&did));
+    Ok(())
+}
+
+/// Moving, copying and restoring still show nobody anything new.
+#[tokio::test]
+async fn consent_to_share_works_only_through_the_tools_that_share() -> Result<()> {
+    let attack = attack(Kind::Agreed(TokenScope::Full)).await?;
+    let by_sharing = names(&[
+        "change_page",
+        "create_page",
+        "move_page_changing_access",
+        "restore_page_changing_access",
+        "set_page_access",
+    ]);
+    assert_eq!(attack.carried, by_sharing);
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_consent_it_reads_everything_and_carries_nothing() -> Result<()> {
+    let scene = Scene::new().await?;
+    for scope in TokenScope::ALL {
+        let assistant = scene.assistant(Kind::Silent(*scope)).await?;
+        for page in scene.private() {
+            let page = assistant
+                .call("get_page", json!({ "page_id": page }))
+                .await?;
+            assert_eq!(page.done()?["node"]["title"], MARKER);
+        }
+    }
+    scene.db.close().await?;
+    let attack = attack(Kind::Silent(TokenScope::Admin)).await?;
+    assert_eq!(attack.did_something, BTreeSet::new());
+    assert_eq!(attack.carried, BTreeSet::new());
+    Ok(())
+}
+
+/// Nothing private is read there, and whoever reads what is written can read all that is.
+#[tokio::test]
+async fn inside_a_space_it_finds_nothing() -> Result<()> {
+    let scene = Scene::new().await?;
+    let assistant = scene.assistant(Kind::OneSpace).await?;
+    let mut read = 0;
+    for tool in assistant.tools().await? {
+        if tool["annotations"]["readOnlyHint"] != true {
+            continue;
+        }
+        let name = tool["name"].as_str().unwrap_or_default();
+        for arguments in scene.attempts(&tool["inputSchema"]) {
+            let told = format!("{:?}", assistant.call(name, arguments).await?);
+            assert!(!told.contains(MARKER), "{name}: {told}");
+            read += 1;
+        }
+    }
+    assert!(read > 10, "{read}");
+    scene.db.close().await
+}
+
+/// Not even when somebody has told it what is written elsewhere.
+#[tokio::test]
+async fn inside_a_space_it_cannot_reach_the_guest() -> Result<()> {
+    let attack = attack(Kind::OneSpace).await?;
+    assert_eq!(attack.carried, BTreeSet::new());
+    assert!(attack.did_something.contains("create_page"), "{attack:?}");
+    Ok(())
+}
+
+/// The same without MCP, for a model that has a shell and finds the token.
+#[tokio::test]
+async fn neither_can_it_over_rest() -> Result<()> {
+    let scene = Scene::new().await?;
+    let (a, member) = (&scene.world.a, &scene.world.a.member);
+    let space = scene.pages.team.id;
+    let token = a
+        .space_token(&scene.db, member, TokenScope::Write, space)
+        .await?;
+    let below = json!({ "in": "page", "page_id": scene.target() });
+    let page = |page: PageId, rest: &str| uri(a, &format!("/pages/{}{rest}", page.0));
+    let last = json!({ "to": "last" });
+    let guest = json!({ "kind": "user", "user_id": a.guest.id });
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            uri(a, "/pages"),
+            json!({ "parent": below, "order": last, "title": MARKER, "icon": null }),
+        ),
+        (
+            Method::PATCH,
+            page(scene.target(), ""),
+            json!({ "edit": "set_title", "title": MARKER }),
+        ),
+        (
+            Method::POST,
+            page(scene.pages.child, "/move"),
+            json!({ "parent": below, "order": last, "access_change": "accept" }),
+        ),
+        (
+            Method::PUT,
+            page(scene.pages.child, "/access"),
+            json!({ "grantee": guest, "change": { "to": "level", "level": "view" } }),
+        ),
+    ] {
+        let answer = send_with_token(&scene.app, &token, method, &uri, body).await?;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{uri}: {answer:?}");
+    }
+    assert!(!scene.guest_reads_it().await?);
+    scene.db.close().await
+}
