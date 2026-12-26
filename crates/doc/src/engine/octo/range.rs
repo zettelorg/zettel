@@ -5,6 +5,7 @@ use y_octo::{
     XMLFragment, XMLText,
 };
 
+use super::read::TOO_DEEP;
 use super::write::{Parent, TextPart};
 use crate::engine::anchor::{Anchor, AnchorTarget, Side, TextRange};
 use crate::engine::error::EditRefusal;
@@ -101,6 +102,9 @@ impl Walk<'_> {
     }
 
     fn descend(&mut self, parent: &Parent, path: &mut Vec<usize>) {
+        if path.len() > TOO_DEEP {
+            return;
+        }
         for (index, child) in parent.children().into_iter().enumerate() {
             path.push(index);
             match child {

@@ -12,17 +12,17 @@ pub struct Limits {
     /// already holds 295,801 structs, and a client that was offline sends all of it at once, so
     /// 200,000 is too few.
     pub update_structs: usize,
-    /// Bytes of the whole document as Yjs encodes it, held updates included. Nothing is added to a
+    /// Bytes of the whole document as Yjs encodes it. Nothing is added to a
     /// document of this size. Deleting stays possible, though it can add some bytes at first.
     pub document_bytes: usize,
+    /// Clients that have ever written in the document. Every time somebody opens a page and edits
+    /// it, there is one more, and none ever goes. The state vector has an entry of at most 16 bytes
+    /// for each and has to stay under 1 MiB, or nobody can join any more. Loading a document with
+    /// more of them is always possible.
+    pub clients: usize,
     /// Levels of elements inside each other. An element at the top is at level one, and text does
     /// not count.
     pub nesting: usize,
-    /// Updates that wait for others which have not arrived. The work for each grows with their
-    /// number: 1,000 took 70 ms in total and 10,000 took 10 s.
-    pub held_updates: usize,
-    /// Bytes of the updates that wait.
-    pub held_bytes: usize,
     /// Bytes of one stored snapshot or log entry. Larger than the limits for peers on purpose, so
     /// that lowering one of those never locks a stored page.
     pub stored_bytes: usize,
@@ -36,9 +36,8 @@ impl Default for Limits {
             update_bytes: 8 * MIB,
             update_structs: 1_000_000,
             document_bytes: 16 * MIB,
+            clients: 65_000,
             nesting: 32,
-            held_updates: 512,
-            held_bytes: 4 * MIB,
             stored_bytes: 64 * MIB,
             stored_structs: 8_000_000,
         }
@@ -48,14 +47,12 @@ impl Default for Limits {
 /// The limits of one message on the socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageLimits {
-    /// Bytes of the update in a sync step 2 or an update message.
+    /// Bytes of an update.
     pub update_bytes: usize,
-    /// Bytes of the state vector in a sync step 1. Every client that ever edited a page takes
-    /// about ten, so this is room for 100,000.
-    pub state_vector_bytes: usize,
     /// Bytes of an awareness message.
     pub awareness_bytes: usize,
-    /// Bytes of a message with a type this module does not know.
+    /// Bytes of a message with a type this module does not know. The largest of ours is the one
+    /// that joins a page, which has a state vector in it.
     pub other_bytes: usize,
 }
 
@@ -63,9 +60,8 @@ impl Default for MessageLimits {
     fn default() -> Self {
         Self {
             update_bytes: 8 * MIB,
-            state_vector_bytes: MIB,
             awareness_bytes: 16 << 10,
-            other_bytes: 1 << 10,
+            other_bytes: MIB + (1 << 10),
         }
     }
 }

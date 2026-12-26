@@ -1,10 +1,16 @@
 use std::collections::BTreeMap;
 
-use super::{UpdateScan, scan, utf16_len};
+use super::{Holds, Id, Place, UpdateScan, scan, utf16_len};
 use crate::engine::error::Refusal;
 use crate::engine::wire::WireError;
 
 const MANY: usize = 1_000;
+
+/// How many clocks the first client writes.
+fn length(found: &UpdateScan<'_>) -> u64 {
+    let steps = found.sections[0].steps();
+    steps.map(|(_, step)| step.len).sum()
+}
 
 fn refused(bytes: &[u8]) -> Refusal {
     scan(bytes, MANY).unwrap_err()
@@ -19,11 +25,6 @@ fn one(kind: u8, content: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn waits(found: &UpdateScan, known: &[(u64, u64)]) -> bool {
-    let known: BTreeMap<_, _> = known.iter().copied().collect();
-    found.would_wait(|client| known.get(&client).copied().unwrap_or(0))
-}
-
 #[test]
 fn it_counts_clocks_as_javascript_does() {
     for text in ["", "a", "é", "字", "🔥", "a🔥é👩‍👩‍👧z"] {
@@ -31,9 +32,10 @@ fn it_counts_clocks_as_javascript_does() {
     }
     let mut content = vec![6];
     content.extend_from_slice("🔥é".as_bytes());
-    let found = scan(&one(4, &content), MANY).unwrap();
-    assert_eq!(found.ends(), BTreeMap::from([(1, 8)]));
-    assert!(!found.adds_types);
+    let update = one(4, &content);
+    let found = scan(&update, MANY).unwrap();
+    assert_eq!(length(&found), 3);
+    assert!(!found.adds_elements);
 }
 
 #[test]
@@ -81,14 +83,15 @@ fn it_reads_past_every_kind_of_value() {
     ];
     let mut content = vec![u8::try_from(values.len()).unwrap()];
     content.extend(values.concat());
-    let found = scan(&one(8, &content), MANY).unwrap();
-    assert_eq!(found.ends(), BTreeMap::from([(1, 5 + values.len() as u64)]));
+    let update = one(8, &content);
+    let found = scan(&update, MANY).unwrap();
+    assert_eq!(length(&found), values.len() as u64);
 
     let deep = |levels: usize| {
         let mut content = vec![1];
         content.extend([117, 1].repeat(levels));
         content.push(120);
-        scan(&one(8, &content), MANY)
+        scan(&one(8, &content), MANY).map(|_| ())
     };
     assert!(deep(32).is_ok());
     assert_eq!(
@@ -108,45 +111,57 @@ fn clocks_stay_within_what_javascript_can_hold() {
 }
 
 #[test]
-fn an_update_waits_for_what_comes_before_it() {
-    // Clock 5 to 7 of client 1.
-    let found = scan(&one(1, &[2]), MANY).unwrap();
-    assert!(waits(&found, &[]));
-    assert!(waits(&found, &[(1, 4)]));
-    assert!(!waits(&found, &[(1, 5)]));
-    assert!(!waits(&found, &[(1, 9)]));
+fn it_notes_where_each_struct_belongs() {
+    // An element in the root, a text in that, a letter in the text, a gap, one beside two others,
+    // two attributes of the element, and something collected.
+    let update = [
+        &[1, 8, 1, 0][..],
+        &[7, 1, 7],
+        b"default",
+        &[3, 1, b'a'],
+        &[7, 0, 1, 0, 6],
+        &[4, 0, 1, 1, 1, b'x'],
+        &[10, 4],
+        &[0xc4, 1, 2, 2, 9, 1, b'y'],
+        &[0x28, 0, 1, 0, 1, b'k', 1, 119, 1, b'v'],
+        &[0x28, 0, 1, 0, 1, b'n', 1, 125, 5],
+        &[0, 3],
+        &[0],
+    ]
+    .concat();
+    let found = scan(&update, MANY).unwrap();
+    assert!(found.adds_elements);
+    let id = |client, clock| Id { client, clock };
+    let beside = Place::Beside {
+        left: Some(id(1, 2)),
+        right: Some(id(2, 9)),
+    };
+    let expected = [
+        (0, Holds::Element("a"), Place::Root),
+        (1, Holds::Other, Place::In(id(1, 0))),
+        (2, Holds::Text("x"), Place::In(id(1, 1))),
+        (3, Holds::Gap, Place::Nowhere),
+        (7, Holds::Text("y"), beside),
+        (8, Holds::Word("v"), Place::Attribute(id(1, 0), "k")),
+        (9, Holds::Other, Place::Attribute(id(1, 0), "n")),
+        (10, Holds::Other, Place::Nowhere),
+    ];
+    let steps = found.sections[0].steps();
+    let steps = steps.map(|(id, step)| (id.clock, step.holds, step.place));
+    assert_eq!(steps.collect::<Vec<_>>(), expected);
 }
 
+/// Yjs throws on these, in every browser they are sent to.
 #[test]
-fn an_update_waits_for_what_it_refers_to() {
-    // Two structs by client 1: one after clock 3 of client 2, one after its own first.
-    let bytes = [1, 2, 1, 0, 0x81, 2, 3, 1, 0x81, 1, 0, 1, 0];
-    let found = scan(&bytes, MANY).unwrap();
-    assert!(waits(&found, &[]));
-    assert!(waits(&found, &[(2, 3)]));
-    assert!(!waits(&found, &[(2, 4)]));
-}
-
-#[test]
-fn an_update_waits_for_what_it_deletes_and_for_what_it_skips() {
-    let deletes = scan(&[0, 1, 1, 1, 3, 2], MANY).unwrap();
-    assert!(waits(&deletes, &[(1, 4)]));
-    assert!(!waits(&deletes, &[(1, 5)]));
-
-    // One clock, four skipped, one more.
-    let skips = scan(&[1, 3, 1, 0, 0, 1, 10, 4, 0, 1, 0], MANY).unwrap();
-    assert!(waits(&skips, &[]));
-    assert!(waits(&skips, &[(1, 4)]));
-    assert!(!waits(&skips, &[(1, 5)]));
+fn it_refuses_a_deletion_of_nothing() {
+    let empty = refused(&[0, 1, 1, 1, 0, 0]);
+    assert_eq!(empty, Refusal::Malformed(WireError::EmptyDeletion));
 }
 
 #[test]
 fn deletions_are_the_same_however_they_are_cut_up() {
-    let pieces = scan(&[0, 1, 1, 4, 5, 2, 1, 2, 3, 1, 9, 0], MANY).unwrap();
+    let pieces = scan(&[0, 1, 1, 3, 5, 2, 1, 2, 3, 1], MANY).unwrap();
     let whole = scan(&[0, 1, 1, 2, 1, 3, 5, 2], MANY).unwrap();
     assert_eq!(pieces.deletions(), whole.deletions());
-    assert_eq!(
-        whole.deletions(),
-        BTreeMap::from([(1, vec![(1, 4), (5, 7)])])
-    );
+    assert_eq!(whole.deletions(), BTreeMap::from([(1, vec![1..4, 5..7])]));
 }

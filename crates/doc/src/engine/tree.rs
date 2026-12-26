@@ -3,14 +3,57 @@
 //! It knows elements, text and marks, and nothing about what they mean: turning them into blocks
 //! is the job of another module.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::mark::{MarkName, MarkValue, Marks, attributes_weight};
 use super::value::{AttrValue, Attributes};
 
 /// Everything in a document, from the top.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// Two trees are equal when their content is, whenever they were read.
+#[derive(Debug, Clone, Default)]
 pub struct Tree {
     pub children: Vec<Node>,
+    pub(super) revision: Revision,
 }
+
+/// Which state of which document a tree shows. Any change makes a new one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Revision(u64);
+
+impl Revision {
+    /// One that no document has had, in this process.
+    pub(super) fn next() -> Self {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        Self(LAST.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+}
+
+impl Tree {
+    /// The state that [`DocEngine::edit`](super::DocEngine::edit) has to find.
+    #[must_use]
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+}
+
+/// A tree that was not read from a document, and so fits none.
+impl From<Vec<Node>> for Tree {
+    fn from(children: Vec<Node>) -> Self {
+        Self {
+            children,
+            revision: Revision::default(),
+        }
+    }
+}
+
+impl PartialEq for Tree {
+    fn eq(&self, other: &Self) -> bool {
+        self.children == other.children
+    }
+}
+
+impl Eq for Tree {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node {

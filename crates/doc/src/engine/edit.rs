@@ -24,7 +24,7 @@ impl<const N: usize> From<[usize; N]> for NodePath {
 
 /// One change. It is made completely or, when the engine refuses it, not at all.
 ///
-/// Paths and indexes are those of the [`Tree`](super::Tree) at that moment. Elements that have to
+/// Paths and indexes are those of the [`Tree`](super::Tree) it was planned from. Elements that have to
 /// have a text, by the [`TextHolders`](super::TextHolders), get an empty one if they would be left
 /// without.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,4 +54,18 @@ pub enum Edit {
     AddMark { range: TextRange, mark: Mark },
     /// Takes the mark with this name off the text.
     RemoveMark { range: TextRange, name: MarkName },
+}
+
+impl Edit {
+    /// Whether it means something else, or nothing, once the document has changed. A mark does not:
+    /// anchors stay with their text.
+    pub(super) fn depends_on_paths(&self) -> bool {
+        match self {
+            Self::Insert { .. }
+            | Self::Replace { .. }
+            | Self::ReplaceAll { .. }
+            | Self::SetAttribute { .. } => true,
+            Self::AddMark { .. } | Self::RemoveMark { .. } => false,
+        }
+    }
 }

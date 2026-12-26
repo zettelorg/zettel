@@ -217,6 +217,71 @@ for (const [seed, clients] of [1, 2, 3, 4, 5, 6].entries()) {
   ]);
 }
 
+/**
+ * Ana types into blocks while Bob, who has not seen that, deletes one, moves another down and
+ * turns the third into code, which y-tiptap stores as a new element each time.
+ */
+{
+  const [ana, carl] = [new Client(11), new Client(13)];
+  const ids = ["first", "second", "third", "fourth", "fifth"];
+  const blocks = ids.map((id) => schema.node("textBlock", { id }, schema.text(`Seen in ${id}`)));
+  ana.edit((tr) => tr.insert(0, blocks));
+  const base = ana.take();
+  const at = (doc, index) => {
+    let position = 0;
+    for (let i = 0; i < index; i++) position += doc.child(i).nodeSize;
+    return position;
+  };
+  const type = (index, text) => {
+    ana.edit((tr) => tr.insert(at(tr.doc, index) + 3, schema.text(text)));
+    return ana.take();
+  };
+  const typed = [0, 1, 2].flatMap((index) => type(index, `🔥 to ${ids[index]}`));
+  const late = [0, 1, 2].map((index) => [`late-${ids[index]}`, type(index, "late")[0]]);
+  for (const update of [...base, ...typed]) carl.receive(update);
+
+  const deed = (name, change, client) => {
+    client.edit(change);
+    const [update] = client.take();
+    return [name, update];
+  };
+  const remove = (tr, index) => {
+    const start = at(tr.doc, index);
+    tr.delete(start, start + tr.doc.child(index).nodeSize);
+  };
+  // Each starts from the same page, so Bob has a new tab for each.
+  const tab = (id) => {
+    const client = new Client(id);
+    for (const update of base) client.receive(update);
+    return client;
+  };
+  save("lost", [
+    ...[...base, ...typed].map(update),
+    ...late,
+    deed("deleted", (tr) => remove(tr, 0), tab(21)),
+    deed(
+      "moved",
+      (tr) => {
+        const block = tr.doc.child(1);
+        remove(tr, 1);
+        tr.insert(at(tr.doc, 3), block);
+      },
+      tab(22),
+    ),
+    deed(
+      "coded",
+      (tr) => {
+        const start = at(tr.doc, 2);
+        const { nodeSize, textContent } = tr.doc.child(2);
+        const code = schema.node("codeBlock", { id: "third" }, schema.text(textContent));
+        tr.replaceWith(start, start + nodeSize, code);
+      },
+      tab(23),
+    ),
+    deed("seen", (tr) => remove(tr, 0), carl),
+  ]);
+}
+
 /** Frames of y-websocket, made by y-protocols. */
 const messages = () => {
   const client = new Client(9);

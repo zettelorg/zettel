@@ -2,7 +2,7 @@
 
 use zettel_doc::engine::{
     Applied, ApplyError, ClientId, Config, DocEngine, Edit, Element, Node, NodePath, OctoEngine,
-    Stored, TextRun, Tree,
+    Refusal, Stored, TextRun, Tree, UnseenRanges,
 };
 
 pub(crate) fn config() -> Config {
@@ -22,19 +22,49 @@ pub(crate) fn loaded(snapshot: Option<&[u8]>, log: &[Vec<u8>]) -> OctoEngine {
     OctoEngine::load(ClientId::random(), &Stored { snapshot, log }, config()).unwrap()
 }
 
-/// Applies what must be accepted, and the cleanup that comes with it goes to `others`.
-pub(crate) fn apply(engine: &mut OctoEngine, update: &[u8]) -> Applied {
-    engine.apply_update(update).unwrap()
+/// The client that an update writes under, which a server knows from the connection. Anybody, if
+/// it only deletes.
+pub(crate) fn writer(update: &[u8]) -> ClientId {
+    let mut numbers = update.iter().scan((0_u64, 0), |(number, shift), byte| {
+        *number |= u64::from(byte & 0x7f).checked_shl(*shift).unwrap_or(0);
+        *shift += 7;
+        if *byte >= 0x80 {
+            return Some(None);
+        }
+        let done = *number;
+        (*number, *shift) = (0, 0);
+        Some(Some(done))
+    });
+    let mut numbers = numbers.by_ref().flatten();
+    // How many clients, how many structs, and then the first client.
+    let id = match numbers.next() {
+        Some(0) | None => None,
+        Some(_) => numbers.nth(1),
+    };
+    id.and_then(ClientId::new).unwrap_or(client(4_000_000))
 }
 
-pub(crate) fn refusal(engine: &mut OctoEngine, update: &[u8]) -> zettel_doc::engine::Refusal {
-    match engine.apply_update(update) {
+/// Applies what must be accepted.
+pub(crate) fn apply(engine: &mut OctoEngine, update: &[u8]) -> Applied {
+    engine.apply_update(update, writer(update)).unwrap()
+}
+
+/// What an ordinary update does.
+pub(crate) fn changed() -> Applied {
+    Applied::Changed {
+        cleanup: None,
+        unseen: UnseenRanges::default(),
+    }
+}
+
+pub(crate) fn refusal(engine: &mut OctoEngine, update: &[u8]) -> Refusal {
+    match engine.apply_update(update, writer(update)) {
         Err(ApplyError::Refused(refusal)) => refusal,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
 
-/// Everything in the document, held updates too.
+/// Everything in the document.
 pub(crate) fn everything(engine: &OctoEngine) -> Vec<u8> {
     engine.diff(&[0]).unwrap()
 }
@@ -50,7 +80,7 @@ pub(crate) fn insert(engine: &mut OctoEngine, index: usize, nodes: Vec<Node>) ->
         index,
         nodes,
     };
-    engine.edit(&edit).unwrap().unwrap()
+    engine.edit(engine.revision(), &edit).unwrap().unwrap()
 }
 
 pub(crate) fn elements(tree: &Tree) -> Vec<&Element> {

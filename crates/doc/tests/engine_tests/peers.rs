@@ -70,6 +70,7 @@ pub(crate) struct Peer {
     _subscription: Subscription,
     /// Every character it has typed, and the block it typed it into.
     typed: Vec<(char, Id)>,
+    /// Every character it has seen and deleted, alone or with its block.
     deleted: Vec<char>,
     deleted_blocks: Vec<Id>,
 }
@@ -187,7 +188,10 @@ impl Peer {
     }
 
     fn delete_block(&mut self, index: usize) {
-        self.deleted_blocks.push(self.blocks()[index].id().unwrap());
+        let block = self.blocks()[index].clone();
+        self.deleted_blocks.push(block.id().unwrap());
+        let texts = block.iter().filter_map(|child| child.to_xml_text());
+        self.deleted.extend(texts.flat_map(|text| text_of(&text)));
         self.root.remove(index as u64, 1).unwrap();
     }
 
@@ -203,8 +207,8 @@ pub(crate) fn surviving(peers: &[Peer]) -> Vec<char> {
     let deleted = |letter| peers.iter().any(|peer| peer.deleted.contains(letter));
     let gone = |block| peers.iter().any(|peer| peer.deleted_blocks.contains(block));
     let typed = peers.iter().flat_map(|peer| &peer.typed);
-    let alive = typed.filter(|(letter, block)| !deleted(letter) && !gone(block));
-    let mut letters: Vec<_> = alive.map(|(letter, _)| *letter).collect();
+    let found = typed.filter(|(letter, block)| !deleted(letter) && !gone(block));
+    let mut letters: Vec<_> = found.map(|(letter, _)| *letter).collect();
     letters.sort_unstable();
     letters
 }

@@ -89,20 +89,18 @@ pub(crate) fn nested(depth: u64) -> Vec<u8> {
 }
 
 /// `client` writes an element next to one of client 1 that has never arrived.
-pub(crate) fn held(client: u64) -> Vec<u8> {
+pub(crate) fn too_early(client: u64) -> Vec<u8> {
     let update = Bytes::default().uints([1, 1, client, 0]);
     let update = update.item(HAS_LEFT | TYPE).uints([1, 100]);
     update.uint(ELEMENT).text("a").uint(0).0
 }
 
-/// Every struct is at the same place, so each has to be compared with all others.
-pub(crate) fn conflicts(clients: u64, each: u64) -> Vec<u8> {
-    let mut update = Bytes::default().uint(clients);
-    for client in 1..=clients {
-        update = update.uints([each, client, 0]);
-        for _ in 0..each {
-            update = update.item(TYPE).in_root().uint(ELEMENT).text("a");
-        }
+/// Client 1 writes `count` elements that are all at the same place, so each has to be compared with
+/// all others.
+pub(crate) fn conflicts(count: u64) -> Vec<u8> {
+    let mut update = Bytes::default().uints([1, count, 1, 0]);
+    for _ in 0..count {
+        update = update.item(TYPE).in_root().uint(ELEMENT).text("a");
     }
     update.uint(0).0
 }
@@ -139,33 +137,36 @@ pub(crate) fn damage(random: &mut Random, bytes: &[u8], other: &[u8]) -> Vec<u8>
     bytes
 }
 
-/// A well-formed update that makes no sense: neighbours that are not next to each other, parents
-/// that cannot be parents, values where only elements belong, and now and then a hole.
-pub(crate) fn nonsense(random: &mut Random) -> Vec<u8> {
-    let clients = 1 + random.below(3) as u64;
-    let mut update = Bytes::default().uint(clients);
+/// Well-formed updates of some clients that make no sense: neighbours that are not next to each
+/// other, parents that cannot be parents, values where only elements belong, and now and then
+/// something that is not there.
+pub(crate) fn nonsense(random: &mut Random) -> Vec<Vec<u8>> {
     let mut made = Vec::new();
-    for client in 1..=clients {
+    let updates = (1..=1 + random.below(3) as u64).map(|client| {
         let count = 1 + random.below(12) as u64;
-        let start = if random.chance(97) { 0 } else { 3 };
-        update = update.uints([count, client, start]);
-        let mut clock = start;
+        let mut update = Bytes::default().uints([1, count, client, 0]);
+        let mut clock = 0;
         for _ in 0..count {
             let (kind, len) = nonsense_kind(random);
             update = nonsense_struct(random, update, kind, len, &made);
             made.push([client, clock]);
             clock += len;
         }
-    }
-    let ranges = random.below(3) as u64;
-    update = update.uint(ranges.min(1));
-    if ranges > 0 {
-        update = update.uints([1 + random.below(3) as u64, ranges]);
-        for _ in 0..ranges {
-            update = update.uints([random.below(12) as u64, random.below(6) as u64]);
+        if random.chance(60) {
+            return update.uint(0).0;
         }
-    }
-    update.0
+        let deleted = 1 + random.below(3) as u64;
+        let update = update.uints([
+            1,
+            1 + random.below(usize::try_from(client).unwrap()) as u64,
+            deleted,
+        ]);
+        let ranges = (0..deleted).fold(update, |update, _| {
+            update.uints([random.below(8) as u64, 1 + random.below(3) as u64])
+        });
+        ranges.0
+    });
+    updates.collect()
 }
 
 const NOTHING: u8 = 0;

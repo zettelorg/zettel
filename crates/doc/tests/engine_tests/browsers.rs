@@ -1,8 +1,10 @@
 //! Documents that real Yjs and y-tiptap wrote.
 
-use zettel_doc::engine::{Anchor, Applied, DocEngine, Edit, Mark, MarkName, TextRange};
+use zettel_doc::engine::{
+    Anchor, Applied, ApplyError, DocEngine, Edit, Mark, MarkName, Refusal, TextRange,
+};
 
-use crate::documents::{apply, empty, loaded};
+use crate::documents::{apply, empty, loaded, writer};
 use crate::fixtures::{Fixture, tree_json};
 use crate::peers::Random;
 
@@ -19,13 +21,12 @@ const SESSIONS: [&str; 6] = [
 fn a_document_of_every_node_reads_as_the_browser_has_it() {
     for name in ["every-node", "two-texts"] {
         let fixture = Fixture::load(name);
-        let mut engine = empty(1_000);
-        for update in fixture.all("update") {
-            assert!(matches!(
-                apply(&mut engine, update),
-                Applied::Changed { .. }
-            ));
-        }
+        let log: Vec<_> = fixture
+            .all("update")
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect();
+        let engine = loaded(None, &log);
         assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree(), "{name}");
     }
 }
@@ -36,7 +37,7 @@ fn concurrent_sessions_end_as_in_the_browser() {
         let fixture = Fixture::load(name);
         let mut engine = empty(1_000);
         for update in fixture.all("update") {
-            assert!(!matches!(apply(&mut engine, update), Applied::Held { .. }));
+            let _ = apply(&mut engine, update);
         }
         assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree(), "{name}");
         assert_eq!(
@@ -47,27 +48,32 @@ fn concurrent_sessions_end_as_in_the_browser() {
     }
 }
 
+/// An update that comes too early is refused and leaves nothing behind, so it can come again.
 #[test]
-fn updates_in_any_order_and_twice_end_the_same() {
-    let mut was_held = false;
+fn updates_that_come_too_early_can_come_again() {
     for (seed, name) in (1..).zip(SESSIONS) {
         let fixture = Fixture::load(name);
-        for round in 0..4 {
-            let mut random = Random::new(seed * 100 + round);
-            let mut updates = fixture.all("update");
-            let again: Vec<_> = updates.iter().copied().step_by(5).collect();
-            updates.extend(again);
-            random.shuffle(&mut updates);
-
-            let mut engine = empty(1_000);
-            for update in updates {
-                was_held |= matches!(apply(&mut engine, update), Applied::Held { .. });
-            }
-            assert_eq!(engine.held().updates, 0);
-            assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree(), "{name}");
+        let mut updates = fixture.all("update");
+        Random::new(seed).shuffle(&mut updates);
+        let mut engine = empty(1_000);
+        let mut refused = 0;
+        while !updates.is_empty() {
+            updates.retain(|update| {
+                let before = (engine.state_vector(), engine.revision());
+                match engine.apply_update(update, writer(update)) {
+                    Ok(_) => false,
+                    Err(ApplyError::Refused(Refusal::WouldWait)) => {
+                        assert_eq!((engine.state_vector(), engine.revision()), before);
+                        refused += 1;
+                        true
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            });
         }
+        assert!(refused > 0);
+        assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree(), "{name}");
     }
-    assert!(was_held);
 }
 
 #[test]
@@ -148,11 +154,11 @@ fn a_mark_covers_the_text_selected_in_the_browser() {
             };
             let without_breaks = |text: &str| text.replace('|', "");
             if text.is_empty() {
-                assert!(engine.edit(&add).is_err());
+                assert!(engine.edit(engine.revision(), &add).is_err());
                 continue;
             }
             let before = engine.tree().unwrap();
-            assert!(engine.edit(&add).unwrap().is_some());
+            assert!(engine.edit(engine.revision(), &add).unwrap().is_some());
             assert_eq!(
                 without_breaks(&marked(&engine, &name)),
                 without_breaks(text)
@@ -162,8 +168,25 @@ fn a_mark_covers_the_text_selected_in_the_browser() {
                 range: range.clone(),
                 name,
             };
-            assert!(engine.edit(&remove).unwrap().is_some());
+            assert!(engine.edit(engine.revision(), &remove).unwrap().is_some());
             assert_eq!(engine.tree().unwrap(), before);
         }
+    }
+}
+
+/// Browsers send again what they do not know to be saved.
+#[test]
+fn what_a_browser_repeats_is_nothing_new() {
+    for name in SESSIONS {
+        let fixture = Fixture::load(name);
+        let updates = fixture.all("update");
+        let mut engine = empty(1_000);
+        for (index, update) in updates.iter().enumerate() {
+            let _ = apply(&mut engine, update);
+            for again in [&updates[index / 2], update] {
+                assert_eq!(apply(&mut engine, again), Applied::Unchanged, "{name}");
+            }
+        }
+        assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree());
     }
 }
