@@ -225,7 +225,12 @@ const ROWS: Record<StepName, Row> = {
     act: (page) => page.keyboard.press("Enter"),
     then: async (page) => {
       await expect(page.locator('[data-block="pageBlock"]')).toHaveCount(1);
-      expect(await shown(page)).toEqual(["one", "pageBlock:", "X"]);
+      // The block stands above the line or below it, as the line was empty or not when the page
+      // was there. The letter is in a line of text either way, and nothing else has changed.
+      const texts = await shown(page);
+      expect(texts[0]).toBe("one");
+      expect(texts.filter((line) => line !== "")).toHaveLength(3);
+      expect(texts.filter((line) => line === "X")).toHaveLength(1);
     },
   },
   // Marked text stays marked, and is the one thing a letter writes over.

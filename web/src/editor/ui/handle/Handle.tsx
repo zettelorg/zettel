@@ -3,10 +3,10 @@ import { GripVertical, Plus } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { cx, Icon, Menu, Tooltip } from "@/ui";
+import { cx, Icon, Menu, MenuItem, Tooltip } from "@/ui";
 
+import type { LazyFormat } from "../format/lazy";
 import { addBelow } from "./actions";
-import { BlockMenuItems } from "./BlockMenu";
 import { gripDrags } from "./drag";
 import { blockElement, type HandleState, type Held } from "./held";
 import { lineAt } from "./place";
@@ -30,17 +30,41 @@ function placeOf(block: HTMLElement, isNarrow: boolean): CSSProperties {
 const button =
   "relative grid h-[22px] w-5 place-items-center rounded-xs text-ink-faint after:absolute after:-inset-y-2 after:-inset-x-0.5 hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink data-popup-open:bg-hover data-popup-open:text-ink";
 
-interface GripProps {
+export const UNFETCHED = "The menu could not be loaded";
+
+interface EntriesProps {
   editor: Editor;
   held: Held;
+  /** How far what draws the entries is fetched. */
+  menu: LazyFormat;
+}
+
+/**
+ * The entries of a block's menu. They are fetched with what draws marked text, when the page has
+ * nothing else to do. A menu that is opened before that says so, and shows them when they have come.
+ */
+function Entries({ editor, held, menu }: EntriesProps) {
+  const fetched = useStore(menu.state);
+  if (fetched.is === "here") {
+    const { BlockMenuItems } = fetched.parts;
+    return <BlockMenuItems editor={editor} id={held.id} />;
+  }
+  return <MenuItem disabled>{fetched.is === "failed" ? UNFETCHED : "Loading…"}</MenuItem>;
+}
+
+interface GripProps extends EntriesProps {
   state: HandleState;
 }
 
-function Grip({ editor, held, state }: GripProps) {
+function Grip({ editor, held, state, menu }: GripProps) {
   const grip = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   // The one button goes from block to block, and drags whichever it stands at when it is taken.
   useEffect(() => (grip.current ? gripDrags(grip.current, state) : undefined), [state]);
+  // An open menu asks for its entries at once, and once more when they did not come the last time.
+  useEffect(() => {
+    if (held.menu) menu.demand();
+  }, [held.menu, menu]);
   const setMenu = (menu: boolean) => {
     state.held.set({ id: held.id, menu });
     // The menu gives the focus back to where it was taken from: the text.
@@ -76,7 +100,7 @@ function Grip({ editor, held, state }: GripProps) {
         </Tooltip>
       }
     >
-      <BlockMenuItems editor={editor} id={held.id} />
+      <Entries editor={editor} held={held} menu={menu} />
     </Menu>
   );
 }
@@ -105,7 +129,7 @@ function DropLine({ editor, state }: { editor: Editor; state: HandleState }) {
  * and opens its menu when it is clicked. The same menu opens from the keyboard, with Ctrl or Cmd
  * and /. The handle knows its block by id, so it stands at the same block when others edit above.
  */
-export function Handle({ editor, state }: { editor: Editor; state: HandleState }) {
+export function Handle({ editor, state, menu }: Omit<GripProps, "held">) {
   const held = useStore(state.held);
   const dragged = useStore(state.dragged);
   const isNarrow = useMediaQuery(NARROW_QUERY);
@@ -136,7 +160,7 @@ export function Handle({ editor, state }: { editor: Editor; state: HandleState }
               </button>
             </Tooltip>
           )}
-          <Grip editor={editor} held={held} state={state} />
+          <Grip editor={editor} held={held} state={state} menu={menu} />
         </div>
       )}
       <DropLine editor={editor} state={state} />

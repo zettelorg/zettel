@@ -46,7 +46,7 @@ interface FieldProps {
  * closed.
  */
 function LinkField({ editor, link, onClose }: FieldProps) {
-  const [typed, setTyped] = useState(link.href ?? "");
+  const [typed, setTyped] = useState(link.typed ?? link.href ?? "");
   const [isRefused, setRefused] = useState(false);
   const isGone = useEditorValue(editor, (state) => rangeOf(state, link.kept) === null);
   // Without its text the field stays with the caret, which is where that text was.

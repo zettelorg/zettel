@@ -94,41 +94,43 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
 });
 
 /**
- * How far the menu of blocks stands from the last line, both read in one look at the page: read one
+ * How far the menu of blocks stands from the line it was asked in, both read in one look: read one
  * after the other, a page that is still scrolling gives each from another moment.
  */
 const GAP = `(() => {
   const menu = document.querySelector('[role="listbox"][aria-label="Blocks"]');
-  const line = [...document.querySelectorAll(".ProseMirror > .blk")].at(-1);
+  const line = document.querySelectorAll(".ProseMirror > .blk")[29];
   if (!menu || !line) return null;
   return Math.round(menu.getBoundingClientRect().top - line.getBoundingClientRect().top);
 })()`;
 
 test("a menu and a bar stay with their text when the page scrolls", async ({ page }) => {
   await openPage(page);
-  await lines(page, ...Array.from({ length: 45 }, (_, index) => `line ${index}`));
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("/");
+  await lines(page, ...Array.from({ length: 60 }, (_, index) => `line ${index}`));
+  // A line in the middle of the page, so that there is room to scroll both ways. Going up to it
+  // leaves it just inside the top of what is seen, with its menu below it.
+  for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /");
   await expect(menu(page)).toBeVisible();
   const gap = (): Promise<unknown> => page.evaluate(GAP);
-  // Measured once the page has come to rest after the typing, which scrolled it.
+  // Measured once the page has come to rest after the keys, which scrolled it.
   await comeToRest(page);
   const before = await gap();
-  // The pointer is over the text and beside the menu, at the far end of the lines: over the menu the
-  // wheel turns its list and never the page, and the menu stands above or below its line as there
-  // is room. The line is the last of the page, which is scrolled to its end: there is room to
-  // scroll up, and none to scroll down.
-  const line = await blocks(page).last().boundingBox();
+  // The pointer is on the line itself, at its far end: over the menu the wheel would turn the
+  // menu's list and never the page.
+  const line = await blocks(page).nth(29).boundingBox();
   if (!line) throw new Error("Not drawn");
-  await page.mouse.move(line.x + line.width - 8, line.y - 40);
+  await page.mouse.move(line.x + line.width - 8, line.y + line.height / 2);
   const scrolled = () => page.evaluate("document.querySelector('main')?.scrollTop ?? 0");
   const from = await scrolled();
+  // The page moves down under the pointer: the line stays in view, further from the top.
   await page.mouse.wheel(0, -60);
   await expect.poll(scrolled).toBeLessThan(Number(from));
   await expect(menu(page)).toBeVisible();
   await expect.poll(gap).toBe(before);
   // Scrolled out of view, the text takes its menu along: nothing floats over other lines.
-  await page.mouse.wheel(0, -4000);
+  await page.mouse.wheel(0, -6000);
   await expect(menu(page)).toBeHidden();
 });
 
@@ -197,8 +199,9 @@ test("undo after a control of a block is the page's own, and the browser's never
 test("a block is dragged straight down on a phone, and a right-to-left one keeps its depth", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // The page is made where the sidebar is a column: on a phone the button for it is in a drawer.
   await openPage(page);
+  await page.setViewportSize({ width: 390, height: 844 });
   await lines(page, "one", "two", "three");
   await dragBlock(page, 0, 2);
   expect(await shown(page)).toEqual(["two", "one", "three"]);

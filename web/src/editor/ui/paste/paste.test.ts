@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { caretAt, closePagesAfterEach, openPair, shown, typeText, type OpenPage } from "../testing";
 import { gdocs } from "./fixtures/gdocs";
-import { pastePlugin } from "./paste";
-import { attributes, linkOn, openForPaste, paste, pastePlain, runs } from "./testing";
+import { attributes, linkOn, openForPaste, paste, pastePlain, runs, withPaste } from "./testing";
 
 closePagesAfterEach();
 
@@ -58,9 +57,7 @@ describe("an address that is pasted alone", () => {
 
   it("goes on the words that are marked, which stay the words they were", () => {
     const { a, b, sync } = openPair(["read the manual now"]);
-    act(() => {
-      a.editor.registerPlugin(pastePlugin(a.editor, null));
-    });
+    withPaste(a);
     caretAt(a, [0, 5], [0, 15]);
     // Somebody else writes in the marked words at that moment.
     caretAt(b, [0, 8], [0, 8], { focus: false });
@@ -176,9 +173,7 @@ describe("the ids of pasted blocks", () => {
 describe("somebody types in a block while another pastes into it", () => {
   it("keeps the typed words and everything pasted, the same for both", () => {
     const { a, b, sync } = openPair(["start ", "end"]);
-    act(() => {
-      a.editor.registerPlugin(pastePlugin(a.editor, null));
-    });
+    withPaste(a);
     caretAt(a, [0, 6]);
     caretAt(b, [0, 0], [0, 0], { focus: false });
     typeText(b, "typed ");

@@ -1,11 +1,16 @@
 import { type Editor, Extension, getMarkRange, getMarkType } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
+
+import { showToast } from "@/ui";
 
 import { parseHref } from "../../schema/href";
 import { keep, type Kept, type Range } from "../kept";
+import { wantWhenIdle } from "../lazy";
 import { canEdit } from "../steps";
 import { createStore, type Store } from "../store";
+import type { LazyFormat } from "./lazy";
 
 /** A link in the text: where it is and where it leads. `null` for an address that is refused. */
 export interface LinkAt extends Range {
@@ -58,6 +63,8 @@ export interface LinkEdit {
   kept: Kept;
   /** Where the link leads so far. Empty for a new one, `null` for an address that is refused. */
   href: string | null;
+  /** What was typed for it before its field was drawn: the field begins with that. */
+  typed?: string;
 }
 
 /** What the bar and the link editor of one editor show. Nothing of it is in the document. */
@@ -115,6 +122,47 @@ function watchMouse(editor: Editor, { isMarking }: FormatState) {
   };
 }
 
+export const UNFETCHED = "The field for links could not be loaded";
+
+/**
+ * For a field that was asked for by its key before what draws it has been fetched. The link is
+ * being written from that key press on, and its field opens for it when it has come. When it cannot
+ * be fetched the link is given up, and the person is told so once, however often they asked.
+ */
+function fieldLater(editor: Editor, { editing }: FormatState, lazy: LazyFormat): () => void {
+  let isAwaited = false;
+  const settled = () => {
+    isAwaited = false;
+  };
+  return () => {
+    lazy.demand();
+    if (isAwaited || lazy.here()) return;
+    isAwaited = true;
+    lazy.whenHere(settled, () => {
+      settled();
+      if (editor.isDestroyed) return;
+      editing.set(null);
+      showToast({ title: UNFETCHED, description: "Try again in a moment.", tone: "danger" });
+    });
+  };
+}
+
+/**
+ * Fetches what draws the bar and the link editor: when the browser has nothing else to do after
+ * the page has opened, so that they are here when text is first marked, and at once when text is
+ * marked or the caret stands in a link before that. A page that is closed first fetches nothing.
+ */
+function fetching(view: EditorView, lazy: LazyFormat) {
+  const isAsked = (state: EditorState) => formattingOf(state) !== NOTHING;
+  if (isAsked(view.state)) lazy.demand();
+  return {
+    update: ({ state }: EditorView, before: EditorState) => {
+      if (isAsked(state) && !isAsked(before)) lazy.demand();
+    },
+    destroy: wantWhenIdle(lazy),
+  };
+}
+
 /** Opens what a link leads to, in a new tab that knows nothing of this one. */
 export function follow(href: string | null): void {
   if (href !== null) window.open(href, "_blank", "noopener,noreferrer");
@@ -124,9 +172,13 @@ export function follow(href: string | null): void {
  * Says what can be formatted now: the marked text, or the link with the caret. While nothing is
  * marked this is one comparison per key press.
  */
-export const Formatting = Extension.create<{ state: FormatState | null }>({
+export const Formatting = Extension.create<{
+  state: FormatState | null;
+  /** How far what draws the bar and the link editor is fetched. Without it nothing fetches them. */
+  lazy: LazyFormat | null;
+}>({
   name: "formatting",
-  addOptions: () => ({ state: null }),
+  addOptions: () => ({ state: null, lazy: null }),
   // A page that may no longer be changed says so without a transaction.
   onUpdate() {
     if (this.options.state) closeWhenReadOnly(this.editor, this.options.state);
@@ -137,13 +189,20 @@ export const Formatting = Extension.create<{ state: FormatState | null }>({
   },
   addKeyboardShortcuts() {
     const { editor } = this;
-    const { state } = this.options;
+    const { state, lazy } = this.options;
     if (!state) return {};
+    const later = lazy ? fieldLater(editor, state, lazy) : null;
     return {
-      "Mod-k": () => editLink(editor, state),
-      // The bar is beside the text, not in it: this is the way to it without a mouse.
+      "Mod-k": () => {
+        const isOpen = editLink(editor, state);
+        if (isOpen) later?.();
+        return isOpen;
+      },
+      // The bar is beside the text, not in it: this is the way to it without a mouse. A bar that
+      // is still to come takes no focus: by then it would be taken from whatever came after.
       "Alt-F10": () => {
-        const isShown = formattingOf(editor.state).marked !== null && canEdit(editor);
+        const isHere = lazy?.here() !== null;
+        const isShown = isHere && formattingOf(editor.state).marked !== null && canEdit(editor);
         if (isShown) state.focusBar.set(state.focusBar.get() + 1);
         return isShown;
       },
@@ -151,8 +210,9 @@ export const Formatting = Extension.create<{ state: FormatState | null }>({
   },
   addProseMirrorPlugins() {
     const { editor } = this;
-    const { state } = this.options;
+    const { state, lazy } = this.options;
     return [
+      ...(lazy ? [new Plugin({ view: (view) => fetching(view, lazy) })] : []),
       new Plugin<Formatting>({
         key,
         state: {

@@ -13,9 +13,9 @@ import type { FilesContext } from "./files/context";
 import { FileBlocks, pickLater } from "./files/fileBlocks";
 import { lazyFiles, type LoadFiles, sharedFiles } from "./files/lazy";
 import type { FileStore } from "./files/store";
-import { FormatBar } from "./format/FormatBar";
-import { LinkEditor } from "./format/LinkEditor";
+import { lazyFormat, type LoadFormat, sharedFormat } from "./format/lazy";
 import { createFormatState, Formatting } from "./format/range";
+import { Bar, Links } from "./format/shown";
 import { Handle } from "./handle/Handle";
 import { createHandleState } from "./handle/held";
 import { HandleHover } from "./handle/hover";
@@ -45,13 +45,19 @@ export interface BlockUiOptions {
    * a page without pictures and files never asks for. Without it, the one every page fetches.
    */
   loadFiles?: LoadFiles;
+  /**
+   * Fetches what draws the bar over marked text, the link editor and the entries of a block's
+   * menu. It is a file of its own, which a page fetches when it has nothing else to do, or when
+   * one of them is first needed. Without it, the one every page fetches.
+   */
+  loadFormat?: LoadFormat;
 }
 
 type Part = LayerPart["Part"];
 
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, loadFiles } = options;
+  const { pages = null, files = null, loadFiles, loadFormat } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
@@ -70,11 +76,12 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
   const handle = createHandleState();
   const portals = createPortals();
   const format = createFormatState();
+  const formatLazy = loadFormat ? lazyFormat(loadFormat) : sharedFormat;
   const drawn: Record<string, Part> = {
     blocks: () => <BlockPortals portals={portals} />,
-    handle: ({ editor }) => <Handle editor={editor} state={handle} />,
-    format: ({ editor }) => <FormatBar editor={editor} state={format} />,
-    link: ({ editor }) => <LinkEditor editor={editor} state={format} />,
+    handle: ({ editor }) => <Handle editor={editor} state={handle} menu={formatLazy} />,
+    format: ({ editor }) => <Bar editor={editor} state={format} lazy={formatLazy} />,
+    link: ({ editor }) => <Links editor={editor} state={format} lazy={formatLazy} />,
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
@@ -96,7 +103,7 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     FileBlocks.configure({ context: uploads, portals, lazy }),
     PasteCleaning.configure({ files, lazy }),
     HandleHover.configure({ state: handle }),
-    Formatting.configure({ state: format }),
+    Formatting.configure({ state: format, lazy: formatLazy }),
     Suggest.configure({ sources }),
     OneHistory,
     Layer.configure({ parts }),
