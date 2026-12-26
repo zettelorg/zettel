@@ -1,1 +1,237 @@
-//! The tree, single pages and the trash.
+//! The tree, single pages and the trash, as a client sees them. What each may do is tested with the
+//! database, in `crates/db/tests/db/tree`.
+
+use anyhow::{Context as _, Result};
+use axum::http::{Method, StatusCode, header};
+use serde_json::{Value, json};
+use zettel_api::{
+    ApiErrorCode, DuplicatedPage, Page, PageId, PageNode, PageState, Placement, RestorePlace,
+    TokenScope, TrashedPage, TreePage,
+};
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{Actor, PageWorld, World};
+
+use crate::support::{Answer, App};
+
+struct Stage {
+    db: TestDb,
+    app: App,
+    world: World,
+    pages: PageWorld,
+}
+
+impl Stage {
+    async fn new() -> Result<Self> {
+        let db = TestDb::new().await?;
+        let world = World::create(&db).await?;
+        Ok(Self {
+            pages: PageWorld::create(&db, &world.a).await?,
+            app: App::new(&db),
+            world,
+            db,
+        })
+    }
+
+    /// A request about workspace A by somebody at a browser. `null` sends no body.
+    async fn send(&self, who: &Actor, method: Method, rest: &str, body: Value) -> Result<Answer> {
+        let uri = format!("/api/workspaces/{}{rest}", self.world.a.id.0);
+        let call = self.app.call(method, &uri).cookie(who);
+        let call = if body.is_null() {
+            call
+        } else {
+            call.json(body.to_string())
+        };
+        call.send().await
+    }
+
+    async fn get(&self, who: &Actor, rest: &str) -> Result<Answer> {
+        self.send(who, Method::GET, rest, Value::Null).await
+    }
+
+    async fn post(&self, who: &Actor, rest: &str, body: Value) -> Result<Answer> {
+        self.send(who, Method::POST, rest, body).await
+    }
+}
+
+fn path(page: PageId, rest: &str) -> String {
+    format!("/pages/{}{rest}", page.0)
+}
+
+fn below(page: PageId) -> Value {
+    json!({ "in": "page", "page_id": page })
+}
+
+/// One page, from when it is made until it is gone.
+#[tokio::test]
+async fn a_page_is_made_changed_moved_copied_trashed_restored_and_deleted() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (owner, pages) = (&stage.world.a.owner, &stage.pages);
+    let new = json!({
+        "parent": below(pages.root), "order": { "to": "first" }, "title": "Fish", "icon": "\u{1f41f}",
+    });
+    let made = stage.post(owner, "/pages", new).await?;
+    assert_eq!(made.status, StatusCode::CREATED);
+    let made: Page = made.json()?;
+    let page = made.node.id;
+    let at = path(page, "");
+    let seen = stage.get(owner, &at).await?;
+    assert_eq!(seen.json::<Page>()?, made);
+
+    let edit = json!({ "edit": "set_title", "title": "Whales" });
+    let edited = stage.send(owner, Method::PATCH, &at, edit);
+    let edited: Page = edited.await?.json()?;
+    assert_eq!(edited.node.title.as_str(), "Whales");
+
+    let to = json!({ "in": "space", "space_id": pages.team.id });
+    let to = json!({ "parent": to, "order": { "to": "last" }, "access_change": "ask" });
+    let moved = stage.post(owner, &path(page, "/move"), to).await?;
+    assert_eq!(moved.json::<Page>()?.node.placement, Placement::Root);
+
+    let copied = json!({ "subpages": "all" });
+    let copied = stage.post(owner, &path(page, "/duplicate"), copied).await?;
+    assert_eq!(copied.status, StatusCode::CREATED);
+    let copied = copied.json::<DuplicatedPage>()?.page.node;
+    assert_eq!(copied.title.as_str(), "Whales (copy)");
+
+    let to_trash = path(page, "/trash");
+    let trashed = stage.post(owner, &to_trash, Value::Null);
+    let trashed = trashed.await?;
+    assert_eq!(
+        (trashed.status, trashed.body.len()),
+        (StatusCode::NO_CONTENT, 0)
+    );
+    let trash: Vec<TrashedPage> = stage.get(owner, "/trash").await?.json()?;
+    let first = trash.first().context("the trash is empty")?;
+    assert_eq!((first.id, first.restore), (page, RestorePlace::Original));
+
+    let original = json!({ "to": "original" });
+    let restored = stage.post(owner, &path(page, "/restore"), original).await?;
+    assert_eq!(restored.json::<Page>()?.state, PageState::Live);
+    let live = stage.send(owner, Method::DELETE, &at, Value::Null);
+    assert_eq!(live.await?.refused_as()?, (409, ApiErrorCode::Conflict));
+    stage.post(owner, &to_trash, Value::Null).await?;
+    let deleted = stage.send(owner, Method::DELETE, &at, Value::Null);
+    assert_eq!(deleted.await?.status, StatusCode::NO_CONTENT);
+    let gone = stage.get(owner, &at).await?;
+    assert_eq!(gone.refused_as()?, (404, ApiErrorCode::NotFound));
+
+    let tree: TreePage = stage.get(owner, "/tree").await?.json()?;
+    let ids: Vec<PageId> = tree.pages.iter().map(|page| page.id).collect();
+    assert!(ids.contains(&copied.id) && !ids.contains(&page), "{ids:?}");
+    stage.db.close().await
+}
+
+#[tokio::test]
+async fn every_refusal_has_its_own_code() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    let empty = json!({ "in": "space", "space_id": pages.empty.id });
+    let to = |parent: &Value, order: Value, access_change: &str| json!({ "parent": parent, "order": order, "access_change": access_change });
+    let last = || json!({ "to": "last" });
+    let next_to = |page: PageId| json!({ "to": "after", "page_id": page });
+    let child = path(pages.child, "/move");
+    let restore = path(pages.trashed_child, "/restore");
+    for (who, route, body, refused) in [
+        (
+            &a.owner,
+            &child,
+            to(&empty, last(), "ask"),
+            (409, ApiErrorCode::AccessWouldChange),
+        ),
+        (
+            &a.owner,
+            &child,
+            to(&below(pages.child), last(), "ask"),
+            (409, ApiErrorCode::Conflict),
+        ),
+        (
+            &a.owner,
+            &child,
+            to(&below(pages.trashed), last(), "ask"),
+            (409, ApiErrorCode::PageTrashed),
+        ),
+        (
+            &a.owner,
+            &child,
+            to(&below(pages.root), next_to(pages.orphaned), "ask"),
+            (400, ApiErrorCode::BadRequest),
+        ),
+        (
+            &a.member,
+            &child,
+            to(&empty, last(), "accept"),
+            (404, ApiErrorCode::NotFound),
+        ),
+        (
+            &a.member,
+            &path(pages.shared, "/duplicate"),
+            json!({ "subpages": "none" }),
+            (403, ApiErrorCode::Forbidden),
+        ),
+        (
+            &a.owner,
+            &restore,
+            json!({ "to": "original" }),
+            (409, ApiErrorCode::ParentTrashed),
+        ),
+        (
+            &a.member,
+            &path(pages.child, "/restore"),
+            json!({ "to": "original" }),
+            (409, ApiErrorCode::Conflict),
+        ),
+        (
+            &a.guest,
+            &path(pages.extended, "/trash"),
+            Value::Null,
+            (403, ApiErrorCode::Forbidden),
+        ),
+    ] {
+        let answer = stage.post(who, route, body.clone()).await?;
+        assert_eq!(answer.refused_as()?, refused, "{route} {body}");
+    }
+    stage.db.close().await
+}
+
+#[tokio::test]
+async fn pages_are_asked_for_by_up_to_a_hundred_ids() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (member, pages) = (&stage.world.a.member, &stage.pages);
+    let ids = |count| {
+        let unknown = (1..count).map(|_| PageId::generate().0.to_string());
+        let ids: Vec<String> = unknown.chain([pages.root.0.to_string()]).collect();
+        format!("/pages?ids={}", ids.join(","))
+    };
+    let found: Vec<PageNode> = stage.get(member, &ids(100)).await?.json()?;
+    let found: Vec<PageId> = found.iter().map(|page| page.id).collect();
+    assert_eq!(found, [pages.root]);
+    for bad in [&ids(101), "/pages?ids=", "/pages"] {
+        let refused = stage.get(member, bad).await?.refused_as()?;
+        assert_eq!(refused, (400, ApiErrorCode::BadRequest));
+    }
+    stage.db.close().await
+}
+
+/// `Diary` and `Minutes` are in other spaces, and the member can read both. What went to the trash there
+/// must not come to a program that is for one space.
+#[tokio::test]
+async fn a_program_for_one_space_finds_only_that_in_the_trash() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    for page in [pages.diary, pages.shared, pages.restricted] {
+        stage
+            .post(&a.member, &path(page, "/trash"), Value::Null)
+            .await?;
+    }
+    let team = pages.team.id;
+    let secret = a.space_token(&stage.db, &a.member, TokenScope::Read, team);
+    let uri = format!("/api/workspaces/{}/trash", a.id.0);
+    let call = stage.app.call(Method::GET, &uri);
+    let call = call.header(header::AUTHORIZATION, format!("Bearer {}", secret.await?));
+    let listed: Vec<TrashedPage> = call.send().await?.json()?;
+    let listed: Vec<PageId> = listed.iter().map(|page| page.id).collect();
+    assert_eq!(listed, [pages.trashed]);
+    let all: Vec<TrashedPage> = stage.get(&a.member, "/trash").await?.json()?;
+    assert_eq!(all.len(), 4, "the member sees all of them");
+    stage.db.close().await
+}

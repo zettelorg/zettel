@@ -38,7 +38,7 @@ pub(crate) async fn list_members(
     Ok(Json(state.db().members(&scope).await?))
 }
 
-/// Changes a member's role.
+/// Changes a member's role; an `admin` manages people, groups, spaces and settings.
 ///
 /// Only an owner at a browser can appoint or demote an owner (`forbidden`),
 /// except that an admin may appoint one when no owner's account is enabled.

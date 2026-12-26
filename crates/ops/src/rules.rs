@@ -73,6 +73,25 @@ pub(crate) fn summary(summary: &str) -> Option<Broken> {
     (!is_one_sentence || summary.chars().count() > 200).then_some(Broken::Summary)
 }
 
+/// `{group_id}` is a `GroupId`, `{token_id}` an `ApiTokenId` and `{parent_page_id}` a `PageId`. All ids look alike, so nothing else would
+/// notice another one.
+pub(crate) fn id_type(parameter: &Parameter) -> Option<Broken> {
+    let stem = parameter.name.strip_suffix("_id")?;
+    let capital = |word: &str| {
+        let (first, rest) = word.split_at_checked(1)?;
+        Some(first.to_ascii_uppercase() + rest)
+    };
+    let wanted: String = stem.split('_').filter_map(capital).collect::<String>() + "Id";
+    let fits = match &parameter.value {
+        Named::One(schema) => schema.name().ends_with(&wanted) || wanted.ends_with(schema.name()),
+        Named::List(_) => false,
+    };
+    (!fits).then(|| Broken::IdType {
+        name: parameter.name.clone(),
+        wanted,
+    })
+}
+
 /// The rules for a route by itself, once it is read.
 pub(crate) fn alone(operation: &Operation, is_core: bool, schemas: &Schemas) -> Vec<Broken> {
     let mut broken: Vec<_> = (operation.parameters.iter())

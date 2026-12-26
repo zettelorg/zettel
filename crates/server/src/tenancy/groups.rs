@@ -137,7 +137,7 @@ pub(crate) async fn delete_group(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Puts a member of the workspace in a group.
+/// Puts a member of the workspace in a group, which gives them everything that is shared with it.
 ///
 /// Also succeeds when they are in it.
 #[utoipa::path(
@@ -169,7 +169,7 @@ pub(crate) async fn add_group_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Takes someone out of a group.
+/// Takes someone out of a group, so that they lose everything that is shared only with the group.
 ///
 /// Also succeeds when they are not in it.
 #[utoipa::path(

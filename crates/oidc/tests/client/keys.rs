@@ -194,6 +194,32 @@ async fn an_unusable_document_leaves_the_last_good_keys_in_use() -> Result<()> {
     Ok(())
 }
 
+/// The browser would show an error page of the provider's proxy, and nobody would know the way back.
+#[tokio::test(start_paused = true)]
+async fn nobody_is_sent_to_a_provider_that_is_away() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.sign_in().await??;
+    advance(PAUSE).await;
+    let away = Trouble::Status(502, "Bad Gateway".to_owned());
+    rig.provider
+        .misbehave(Misbehaviour::At(Endpoint::Discovery, away));
+    let before = rig.provider.requests().discovery;
+    for _ in 0..5 {
+        let error = rig.sign_in().await?.err();
+        assert!(matches!(error, Some(Error::Unavailable(_))), "{error:?}");
+    }
+    let asked = rig.provider.requests().discovery - before;
+    assert_eq!(asked, 1, "however often somebody tries");
+    // What it says is still understood.
+    let token = rig.provider.logout_token(Ended::SessionOf(&rig.who))?;
+    rig.client.logout(&token).await?;
+
+    rig.provider.behave();
+    advance(PAUSE).await;
+    rig.sign_in().await??;
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_withdrawn_key_is_refused_after_an_hour_at_the_latest() -> Result<()> {
     let rig = Rig::new().await?;

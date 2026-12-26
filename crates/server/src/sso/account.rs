@@ -24,7 +24,7 @@ use crate::{ApiError, AppState};
         Refusals,
     )
 )]
-pub(crate) async fn get_sign_in(
+pub(crate) async fn get_sign_in_settings(
     State(state): State<AppState>,
     CurrentSession(session): CurrentSession,
 ) -> Result<Json<AccountSignIn>, AppError> {

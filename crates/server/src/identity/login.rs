@@ -88,7 +88,7 @@ pub(crate) async fn check_password(
         PublicRefusals,
     )
 )]
-pub(crate) async fn end_this_session(
+pub(crate) async fn end_current_session(
     State(state): State<AppState>,
     PresentedSession(secret): PresentedSession,
 ) -> Result<(SetCookie, StatusCode), AppError> {

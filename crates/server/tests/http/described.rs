@@ -2,7 +2,7 @@
 //! route. The command line, the MCP server and the UI know a route from the document alone: whatever is
 //! wrong there, such as a body that nobody mentioned, would break all three and no handler.
 //!
-//! [`Call::send`](crate::support::Call::send) does this for every request that succeeds.
+//! [`Call::send`](crate::support::Call::send) does this for every request.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -39,6 +39,23 @@ pub(crate) fn operation(method: &Method, path: &str) -> Result<Option<&'static O
                 .all(|(part, given)| part.starts_with('{') || part == given)
     };
     Ok(catalog()?.operations().iter().find(is_at))
+}
+
+/// Compares a request, as its query and its body, and what came back. A request that is refused may well be
+/// wrong, so then only the status is looked at.
+pub(crate) fn exchange(
+    operation: &Operation,
+    (query, body): (&str, &[u8]),
+    got: &Answer,
+) -> Result<()> {
+    if got.status.is_client_error() || got.status.is_server_error() {
+        let status = got.status.as_u16();
+        let is_known = operation.refusals.contains(&status);
+        ensure!(is_known, "the document does not know the refusal {status}");
+        return Ok(());
+    }
+    request(operation, query, body)?;
+    answer(operation, got)
 }
 
 /// Compares what is sent. `query` is without its `?`, and `body` is empty for none.
@@ -87,7 +104,7 @@ pub(crate) fn names(query: &str) -> BTreeSet<&str> {
 }
 
 /// Compares a successful answer.
-pub(crate) fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
+fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
     let (status, documented) = (answer.status.as_u16(), operation.status);
     if status == 206 && matches!(operation.answer, Documented::Bytes(_)) {
         return Ok(());

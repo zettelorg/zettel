@@ -2,8 +2,8 @@
 
 use serde_json::{Map, Value};
 use utoipa::openapi::extensions::{Extensions, ExtensionsBuilder};
-use utoipa::openapi::{OpenApi as Document, RefOr, Schema};
-use utoipa::{OpenApi, ToSchema as _};
+use utoipa::openapi::{OpenApi as Document, Ref, RefOr, Schema};
+use utoipa::{OpenApi, ToResponse, ToSchema as _};
 use zettel_api::{ApiErrorBody, ApiErrorCode};
 
 use crate::ApiError;
@@ -54,6 +54,31 @@ fn statuses() -> Extensions {
         })
         .collect();
     ExtensionsBuilder::new().add("x-status", table).build()
+}
+
+/// Adds what the layers around the routes answer (`http::layers`), so that no route has to remember it:
+/// 403 to a change that another site asks for, and 413 to a body that is too large.
+pub(crate) fn describe_layers(document: &mut Document) {
+    let refusal = || {
+        RefOr::Ref(Ref::from_response_name(
+            <ApiError as ToResponse>::response().0,
+        ))
+    };
+    for item in document.paths.paths.values_mut() {
+        let changes = [
+            &mut item.put,
+            &mut item.post,
+            &mut item.patch,
+            &mut item.delete,
+        ];
+        for operation in changes.into_iter().flatten() {
+            let responses = &mut operation.responses.responses;
+            responses.entry("403".to_owned()).or_insert_with(refusal);
+            if operation.request_body.is_some() {
+                responses.entry("413".to_owned()).or_insert_with(refusal);
+            }
+        }
+    }
 }
 
 /// The whole document: what `/api/openapi.json` serves. Building it needs no
