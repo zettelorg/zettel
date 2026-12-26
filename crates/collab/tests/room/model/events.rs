@@ -182,7 +182,7 @@ impl World {
         let forgotten = settled.find(|word| {
             shown.contains(word.as_str())
                 && !stored.contains(word.as_str())
-                && !self.oracle.deleted.contains(*word)
+                && !self.oracle.is_taken_away(word)
         });
         forgotten.map_or(Ok(()), |word| {
             Err(format!("{word} is gone and nobody was told"))

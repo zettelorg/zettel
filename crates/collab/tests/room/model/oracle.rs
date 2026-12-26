@@ -40,6 +40,11 @@ impl Oracle {
         word
     }
 
+    /// Whether somebody who saw this word has deleted it, whether that is stored or not.
+    pub(crate) fn is_taken_away(&self, word: &str) -> bool {
+        self.deleted.contains(word) || self.taken.iter().any(|taken| taken == word)
+    }
+
     /// A program asks to take these words away.
     pub(crate) fn take(&mut self, words: &[String]) {
         self.taken.extend(words.iter().cloned());
@@ -62,11 +67,8 @@ impl Oracle {
     }
 
     fn missing(&self, words: &BTreeSet<String>, text: &str) -> Vec<String> {
-        let excused = |word: &&String| {
-            self.deleted.contains(*word)
-                || self.given_up.contains(*word)
-                || self.taken.contains(word)
-        };
+        let excused =
+            |word: &&String| self.is_taken_away(word) || self.given_up.contains(word.as_str());
         let words = words.iter().filter(|word| !excused(word));
         words
             .filter(|word| !text.contains(word.as_str()))
