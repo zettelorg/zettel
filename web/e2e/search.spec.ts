@@ -193,6 +193,22 @@ test.describe("against the server's own search", () => {
     await page.keyboard.type(text);
   }
 
+  /**
+   * Waits until a search finds something. The server reads a page a moment after it was changed, and
+   * an open list keeps what it was told for a while.
+   */
+  async function searchable(page: Page, search: object): Promise<void> {
+    const workspace_id = await workspaceId(page, "family");
+    const found = async () => {
+      const { body } = await call(page, `POST ${W}/search`, {
+        path: { workspace_id },
+        body: search,
+      });
+      return JSON.stringify(body).includes('"hits":[{');
+    };
+    await expect.poll(found, { timeout: 15_000 }).toBe(true);
+  }
+
   test("what is typed into a page is found in another browser", async ({ page, browser }) => {
     await signIn(page, ana);
     const bobs = await join(page, browser, bob, "member");
@@ -201,12 +217,10 @@ test.describe("against the server's own search", () => {
     await write(page, id, "The quince tree needs pruning in February.");
 
     await expect(tree(bobs)).toBeVisible();
-    await expect(async () => {
-      await bobs.keyboard.press("Escape");
-      await openSwitcher(bobs);
-      await bobs.keyboard.type("quince");
-      await expect(inText(bobs).first()).toContainText("Garden", { timeout: 500 });
-    }).toPass();
+    await searchable(bobs, { text: "quince" });
+    await openSwitcher(bobs);
+    await bobs.keyboard.type("quince");
+    await expect(inText(bobs).first()).toContainText("Garden");
     await expect(inText(bobs).first().locator("mark")).toHaveText(["quince"]);
     await bobs.context().close();
   });
@@ -238,15 +252,17 @@ test.describe("against the server's own search", () => {
     expect(named.status, JSON.stringify(named.body)).toBe(200);
     await write(page, id, "Whoever is abroad on 2026-12-24 tells the secretary.");
 
+    await searchable(page, { text: "secretary" });
+    await openSwitcher(page);
+
     for (const [typed, shown] of [
       ["secretery", "Found with another spelling"],
       ["vacation", "also Vacation"],
       ["24 December 2026", "2026-12-24"],
     ] as const) {
-      await page.keyboard.press("Escape");
-      await openSwitcher(page);
+      const row = page.getByRole("option", { name: /^(?!New page).*Annual leave rules/ });
+      await page.keyboard.press("Control+a");
       await page.keyboard.type(typed);
-      const row = page.getByRole("option", { name: /Annual leave rules/ });
       await expect(row).toContainText(shown);
     }
   });
@@ -254,23 +270,27 @@ test.describe("against the server's own search", () => {
   test("a tag and a person narrow the list, and each alone lists its pages", async ({ page }) => {
     await signIn(page, ana);
     const workspace_id = await workspaceId(page, "family");
-    const all = await nodes(page);
+    const space_id = await teamSpace(page, "General");
+    const page_id = await makePage(page, "Orchard", { in: "space", space_id });
+    await write(page, page_id, "The quince stands beside the plum.");
     const tags = await call(page, `GET ${W}/tags`, { path: { workspace_id } });
     const known: unknown[] = Array.isArray(tags.body) ? tags.body : [];
     const tag = known[0];
     const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
-      path: { workspace_id, page_id: read(all.get("Garden"), "id"), tag_id: read(tag, "id") },
+      path: { workspace_id, page_id, tag_id: read(tag, "id") },
     });
     expect(tagged.status).toBe(204);
 
+    const results = group(page, "Results").getByRole("option");
+    const chosen = group(page, "Filters").getByRole("button", { name: /^Remove filter/ });
+    const filter = { filter: "tag", tag_id: read(tag, "id") };
+    await searchable(page, { text: "plum", filters: [filter] });
     await openSwitcher(page);
     await page.keyboard.type("tag:recipes ");
-    await expect(group(page, "Results").getByRole("option")).toHaveText([/^Garden/]);
+    await expect(results).toHaveText([/^Orchard/]);
     await page.keyboard.type("by:me quince");
-    await expect(
-      group(page, "Filters").getByRole("button", { name: /^Remove filter/ }),
-    ).toHaveCount(2);
-    await expect(group(page, "Results").getByRole("option")).toHaveText([/^Garden/]);
+    await expect(chosen).toHaveCount(2);
+    await expect(results).toHaveText([/^Orchard/]);
     await page.keyboard.press("Control+a");
     await page.keyboard.type("walnut");
     await expect(line(page, "Nothing found with these filters.")).toBeVisible();

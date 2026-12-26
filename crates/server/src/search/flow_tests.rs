@@ -103,6 +103,29 @@ async fn whoever_searches_too_much_at_once_waits_and_nobody_else_does() -> Resul
     stage.close().await
 }
 
+/// Giving up is the index's to decide, by the work on pages that this person can read. Whoever asked is told what
+/// to do. What is wrong with the index is not their business.
+#[test]
+fn a_search_that_is_too_much_says_what_to_do() {
+    let not_damaged = || panic!("nothing is wrong with the index");
+    let sent = |error: AppError| crate::ApiError::from(error);
+    let too_much = failed(Broken::TooMuch, not_damaged)
+        .err()
+        .map(sent)
+        .unwrap();
+    assert_eq!(too_much.status().as_u16(), 422);
+    let cause = || zettel_index::Cause::File;
+    for broken in [Broken::Unavailable(cause()), Broken::NotWritten(cause())] {
+        let refused = failed(broken, not_damaged).err().map(sent).unwrap();
+        assert_eq!(refused.status().as_u16(), 503);
+    }
+    let mut is_told = false;
+    let again = failed(Broken::Damaged(cause()), || is_told = true)
+        .ok()
+        .unwrap();
+    assert!(matches!(again, Err(Again::Index(_))) && is_told);
+}
+
 #[test]
 fn a_part_of_the_pages_is_never_all_of_them() {
     for (done, all, expected) in [

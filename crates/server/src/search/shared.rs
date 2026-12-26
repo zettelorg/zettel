@@ -48,7 +48,7 @@ pub(super) const PATIENCE: Patience = Patience {
 /// is told to come back.
 const LINE: Size = Size {
     in_all: Room {
-        running: 16,
+        running: 8,
         waiting: 200,
     },
     for_each: Room {
@@ -128,7 +128,15 @@ impl Shared {
     async fn take_folder(&self, cache: PathBuf) -> anyhow::Result<Folder> {
         let folder = Folder::take(cache).await?;
         // Afterwards: a workspace that is new then gets its folder later.
-        let workspaces = self.db.all_workspaces().await?;
+        let workspaces = match self.db.all_workspaces().await {
+            Ok(workspaces) => workspaces,
+            Err(error) => {
+                // What nobody needs stays until the next start, and that is all.
+                let error = anyhow::Error::from(error);
+                tracing::warn!(?error, "search indexes that nobody needs are not removed");
+                return Ok(folder);
+            }
+        };
         spawn_blocking(move || {
             folder.tidy(&workspaces)?;
             Ok(folder)

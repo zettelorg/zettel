@@ -11,11 +11,12 @@ use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tokio::runtime::Handle;
+use tokio::sync::broadcast::Receiver;
 use tokio::task::spawn_blocking;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
 use zettel_db::body::{ServerLock, Started};
-use zettel_db::{Channel, Db, NotBuilt};
+use zettel_db::{Channel, Committed, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
 use zettel_server::{AppState, Collab, Config, Cpu, Memory, Search};
@@ -33,6 +34,8 @@ pub(crate) const CHANGE_KEY: HeaderName = HeaderName::from_static("change-key");
 #[derive(Debug, Clone)]
 pub(crate) struct App {
     router: Router,
+    /// The handle that it works with.
+    db: Db,
     /// What keeps the right to write the text of pages, for as long as the application is there.
     rooms: Option<Arc<Rooms>>,
 }
@@ -62,6 +65,7 @@ impl App {
 
     pub(crate) fn with_state(state: AppState) -> Self {
         Self {
+            db: state.db().clone(),
             router: zettel_server::router(state),
             rooms: None,
         }
@@ -133,6 +137,11 @@ impl App {
     pub(crate) fn without_database() -> Result<Self> {
         let db = Db::from_pool(unreachable_pool()?);
         Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+    }
+
+    /// What this server announces from now on.
+    pub(crate) fn commits(&self) -> Receiver<Arc<Committed>> {
+        self.db.signals()
     }
 
     pub(crate) async fn get(&self, uri: &str) -> Result<Answer> {
