@@ -52,8 +52,18 @@ async fn a_space_is_made_shared_and_deleted() -> Result<()> {
 
 /// A form puts the message next to the field that is named.
 #[tokio::test]
-async fn a_bad_name_or_icon_of_a_new_space_is_named() -> Result<()> {
+async fn a_bad_name_or_icon_of_a_space_is_named() -> Result<()> {
     let (db, world, app) = world().await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    let one = uri(&world.a, &format!("/spaces/{}", pages.team.id.0));
+    for (field, edit) in [
+        ("name", json!({ "edit": "rename", "name": " " })),
+        ("icon", json!({ "edit": "set_icon", "icon": "x" })),
+    ] {
+        let refused = send(&app, &world.a.owner, Method::PATCH, &one, edit).await?;
+        assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+        assert_eq!(refused.error()?.field.as_deref(), Some(field));
+    }
     let spaces = uri(&world.a, "/spaces");
     for (field, new) in [
         (
