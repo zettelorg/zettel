@@ -1,12 +1,13 @@
 //! Who is an admin of the server, and in which sessions.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{InstanceRole, PasswordSignIn};
-use zettel_db::{Credential, Principal};
+use zettel_api::{ApiErrorCode, InstanceRole, PasswordSignIn};
+use zettel_db::{Credential, Principal, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER};
 
-use crate::support::{handle, session};
+use crate::identity::sessions::{new_secret, new_session, verified};
+use crate::support::{handle, refused_as, session};
 
 const ELSEWHERE: &str = "https://elsewhere.example.org/";
 
@@ -85,28 +86,23 @@ async fn a_group_makes_admins_only_in_sessions_that_began_at_the_provider() -> R
                     wrong.push(format!("{case}: {seen:?}, admin {is_admin}"));
                 }
 
-                assert!(
-                    db.may_use_password(actor.id, PasswordSignIn::Everyone)
-                        .await?
-                );
-                let may = db
-                    .may_use_password(actor.id, PasswordSignIn::Admins)
-                    .await?;
-                assert_eq!(may, by_hand == InstanceRole::Admin, "{case}");
+                let password = verified(test_db.pool(), &actor).await?;
+                for (policy, may) in [
+                    (PasswordSignIn::Everyone, true),
+                    (PasswordSignIn::Admins, by_hand == InstanceRole::Admin),
+                ] {
+                    let secret = SecretHash::of(&new_secret());
+                    let new = new_session(&secret);
+                    let signed_in = db.start_session(actor.id, &password, new, policy).await;
+                    let role = signed_in.as_ref().ok().map(|me| me.instance_role);
+                    assert_eq!(role, may.then_some(by_hand), "{case}, {policy:?}");
+                    let off = (!may).then_some(ApiErrorCode::PasswordSignInOff);
+                    assert_eq!(refused_as(signed_in), off, "{case}, {policy:?}");
+                    db.end_session(&secret).await?;
+                }
             }
         }
     }
     assert_eq!(wrong, [""; 0]);
-    test_db.close().await
-}
-
-#[tokio::test]
-async fn an_account_that_does_not_exist_has_no_password_to_use() -> Result<()> {
-    let test_db = TestDb::new().await?;
-    let unknown = zettel_api::UserId::generate();
-    let may = handle(&test_db)
-        .may_use_password(unknown, PasswordSignIn::Admins)
-        .await?;
-    assert!(!may);
     test_db.close().await
 }

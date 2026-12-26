@@ -1,14 +1,13 @@
 //! A server that is set up with a provider, before anybody uses it.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, NewAccounts, PasswordSignIn, ProviderName};
-use zettel_db::{Db, DbError};
+use zettel_api::{NewAccounts, PasswordSignIn, ProviderName};
+use zettel_db::{Db, Refusal};
 use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, Counts, MockProvider};
 use zettel_server::sso::{AutoRedirect, SsoConfig, policy};
 use zettel_server::{AppState, Config, router};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{ISSUER, World};
 
 fn config(provider: &MockProvider) -> Result<Config> {
     let config = Config::for_tests();
@@ -54,36 +53,18 @@ async fn the_provider_is_not_asked_before_somebody_needs_it() -> Result<()> {
 }
 
 #[tokio::test]
-async fn under_the_policy_for_admins_only_their_passwords_count() -> Result<()> {
+async fn somebody_new_gets_no_password_that_would_not_sign_them_in() -> Result<()> {
     let db = TestDb::new().await?;
-    let world = World::create(&db).await?;
-    // One through the group is none here.
-    let by_group = &world.a.owner;
-    by_group.connect(db.pool(), ISSUER, Some("admins")).await?;
-    by_group.began_at(db.pool(), ISSUER).await?;
-    for (password_sign_in, off) in [
+    for (password_sign_in, refused) in [
         (PasswordSignIn::Everyone, None),
-        (
-            PasswordSignIn::Admins,
-            Some(ApiErrorCode::PasswordSignInOff),
-        ),
+        (PasswordSignIn::Admins, Some(Refusal::PASSWORD_SIGN_IN_OFF)),
     ] {
         let config = Config {
             password_sign_in,
             ..Config::for_tests()
         };
         let state = AppState::new(Db::from_pool(db.pool().clone()), config);
-        policy::password_allowed(&state, world.instance_admin.id).await?;
-        for actor in [by_group, &world.a.member] {
-            let refused = match policy::password_allowed(&state, actor.id).await {
-                Ok(()) => None,
-                Err(DbError::Refused(refusal)) => Some(refusal.code),
-                Err(other) => return Err(other.into()),
-            };
-            assert_eq!(refused, off, "{}", actor.email);
-        }
-        let new = policy::new_password_account_allowed(&state);
-        assert_eq!(new.err().map(|refusal| refusal.code), off);
+        assert_eq!(policy::new_password_account_allowed(&state).err(), refused);
     }
     db.close().await
 }

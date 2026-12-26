@@ -2,5 +2,5 @@
 
 mod admin;
 mod resets;
-mod sessions;
+pub(crate) mod sessions;
 mod setup;
