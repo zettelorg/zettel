@@ -4,7 +4,7 @@
 //! | ------------------------------------------ | ------------------------------------- |
 //! | the blocks of a document                   | [`read()`]                            |
 //! | nodes to insert                            | [`write()`]                           |
-//! | the first snapshot of a new page           | [`seed()`]                            |
+//! | the first snapshot of a new document       | [`seed()`], [`seed_again()`]          |
 //! | the changes that make a page as wanted     | [`replace()`]                         |
 //! | the text of a page, for search             | [`SearchText`]                        |
 //! | the pages, files and people a page names   | [`links()`]                           |
@@ -77,7 +77,7 @@ pub use extent::Extent;
 pub use links::{Links, links};
 pub use read::read;
 pub use replace::replace;
-pub use seed::{SeedError, seed};
+pub use seed::{SeedError, seed, seed_again};
 pub use size::held;
 pub use text::SearchText;
 pub use write::{WriteError, write};
