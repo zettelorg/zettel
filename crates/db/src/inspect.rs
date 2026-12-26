@@ -181,14 +181,14 @@ impl Db {
         // A query with the name of the table in it, which Postgres takes from its own catalog. Counting `ctid`
         // needs the table itself, where any other count is happy with an index. What is kept beside it only a
         // superuser may read as a table, which the account of compose.yaml is.
-        sqlx::query(
+        let _read: Vec<bool> = sqlx::query_scalar(
             "SELECT query_to_xml(format('SELECT count(ctid) FROM %s', part::regclass), true, true, '') IS NULL
                FROM pg_class c, unnest(ARRAY[c.oid, CASE WHEN has_schema_privilege('pg_toast', 'USAGE')
                                                          THEN nullif(c.reltoastrelid, 0) END]) AS part
               WHERE c.oid = $1::bigint::oid AND part IS NOT NULL",
         )
         .bind(table.id)
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await?;
         Ok(())
     }

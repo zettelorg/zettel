@@ -176,11 +176,12 @@ impl Db {
     ///
     /// Fails if the query fails. [`is_unreadable`] says whether it is because nobody can read that any more.
     pub async fn find_blob(&self, named: &NamedBlob) -> Result<(), DbError> {
-        sqlx::query("SELECT size_bytes FROM blobs WHERE workspace_id = $1 AND id = $2")
-            .bind(named.workspace)
-            .bind(named.blob)
-            .execute(&self.pool)
-            .await?;
+        let _size: Option<i64> =
+            sqlx::query_scalar("SELECT size_bytes FROM blobs WHERE workspace_id = $1 AND id = $2")
+                .bind(named.workspace)
+                .bind(named.blob)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(())
     }
 
