@@ -26,6 +26,11 @@ it.each([
   ["Anna will do| it", "The report is ready", "The report is ready|"],
   ["see you to|day", "see you tomorrow", "see you tomorrow|"],
   ["wo|rd", "a word", "a wo|rd"],
+  ["|all of it", "is new", "|is new"],
+  // What is left of the line is all there is.
+  ["|gone since, but the end", "the end", "|the end"],
+  ["the start, and more|", "the start", "the start|"],
+  ["|三凫下", "下", "|下"],
   ["one| XX two three", "two three", "|two three"],
   ["|abcd", "aXXbcd", "|aXXbcd"],
   ["abcd|", "abcXd", "abcXd|"],
