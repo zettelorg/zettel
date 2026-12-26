@@ -104,6 +104,7 @@ export class BlockSelection extends Selection {
     return BlockSelection.around(doc, anchor, head);
   }
 
+  /** What the binding keeps while it writes what others did, and makes the selection from again. */
   override getBookmark(): SelectionBookmark {
     return new BlockBookmark(this.anchor, this.head);
   }

@@ -53,7 +53,11 @@ export class TextBlockView extends BlockView {
   private draw(): void {
     const { node } = this;
     this.dom.toggleAttribute("data-empty", node.content.size === 0);
-    this.contentDOM.dataset["placeholder"] = placeholderOf(node);
+    // Written only when it is another one: this runs for every letter typed in the block.
+    const placeholder = placeholderOf(node);
+    if (this.contentDOM.dataset["placeholder"] !== placeholder) {
+      this.contentDOM.dataset["placeholder"] = placeholder;
+    }
     const mark = MARKS[displayKind(node.attrs["kind"])] ?? null;
     if (mark !== this.mark) this.replaceControl(mark);
     this.drawState();
@@ -99,7 +103,10 @@ export class TextBlockView extends BlockView {
   }
 
   private readonly states: Record<Mark, (control: HTMLElement) => void> = {
-    check: (box) => box.setAttribute("aria-checked", String(this.node.attrs["checked"] === true)),
+    check: (box) => {
+      const checked = String(this.node.attrs["checked"] === true);
+      if (box.getAttribute("aria-checked") !== checked) box.setAttribute("aria-checked", checked);
+    },
     twist: (twist) => {
       const id = idOf(this.node);
       const isClosed = id !== null && closedToggles(this.editor.state).has(id);

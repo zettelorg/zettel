@@ -36,6 +36,15 @@ function share(doc: Y.Doc, guard: MergeGuard, room: string): () => void {
   return () => channel.close();
 }
 
+/**
+ * What is drawn around the blocks. `?fail=1`: the first upload fails, to see what that looks like.
+ * `?ui=off`: nothing is drawn around them, to measure what a key press costs without it.
+ */
+function around() {
+  if (galleryParam("ui") === "off") return [];
+  return blockUi({ pages: demoPages(), files: demoFiles(Number(galleryParam("fail") ?? 0)) });
+}
+
 function open(element: HTMLElement): () => void {
   const doc = createBody(null);
   Y.applyUpdate(doc, firstPage());
@@ -43,11 +52,7 @@ function open(element: HTMLElement): () => void {
   const editor = new Editor({
     ...pageBodyOptions,
     element,
-    // `?fail=1`: the first upload fails, to see what that looks like.
-    extensions: [
-      ...extensions,
-      ...blockUi({ pages: demoPages(), files: demoFiles(Number(galleryParam("fail") ?? 0)) }),
-    ],
+    extensions: [...extensions, ...around()],
   });
   // Browser tests and the console reach the editor through this.
   Object.assign(window, { zettelEditor: editor });

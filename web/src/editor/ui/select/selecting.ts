@@ -9,11 +9,10 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { idOf, readBlocks } from "../../flat/model";
+import { readBlocks } from "../../flat/model";
 import { readOutline } from "../../flat/outline";
 import { closedToggles } from "../../flat/outlinePlugin";
 import { deleteBlocks, duplicateBlocks } from "../../flat/moving";
-import { causedByYjs } from "../../schema/origin";
 import { runAsStep } from "../steps";
 import { BlockSelection, blockSelection } from "./blockSelection";
 
@@ -109,24 +108,6 @@ function marks(state: EditorState): DecorationSet {
 }
 
 /**
- * What others write arrives with a selection of text between the same two places. The blocks that
- * were chosen are known by their ids, and are chosen again.
- */
-function chosenAgain(before: EditorState, after: EditorState): Selection | null {
-  const was = chosen(before);
-  if (!was || chosen(after)) return null;
-  const idAt = (index: number) => {
-    const node = before.doc.maybeChild(index);
-    return node ? idOf(node) : null;
-  };
-  const blocks = readBlocks(after.doc);
-  const indexOf = (id: string | null) =>
-    blocks.findIndex(({ node }) => id !== null && idOf(node) === id);
-  const [anchor, head] = [indexOf(idAt(was.anchorIndex)), indexOf(idAt(was.headIndex))];
-  return anchor === -1 || head === -1 ? null : blockSelection(after.doc, anchor, head);
-}
-
-/**
  * Blocks chosen as a whole, by the keyboard: Escape chooses the block with the caret, the arrows go
  * on from there, Shift reaches further, and Delete, duplicate and move work on what is chosen.
  */
@@ -154,11 +135,6 @@ export const BlockSelecting = Extension.create({
         init: (_, state) => marks(state),
         apply: (tr, value, _before, state) =>
           tr.docChanged || tr.selectionSet ? marks(state) : value,
-      },
-      appendTransaction: (transactions, before, after) => {
-        if (!causedByYjs(transactions)) return null;
-        const again = chosenAgain(before, after);
-        return again && after.tr.setSelection(again);
       },
       props: {
         decorations: (state) => key.getState(state),
