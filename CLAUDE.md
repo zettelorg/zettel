@@ -26,10 +26,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
+- `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, with a tool for every route that takes a token.
+  It gets the whole router and the catalog, and knows neither the server nor the database. It is the only
+  crate that uses `rmcp`. What models see is committed in `crates/mcp/tests/`;
+  `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
-  `identity/` and `tenancy/` (handlers).
+  `identity/` and `tenancy/` (handlers), `mcp/` (what is around the endpoint), `activity/` (what programs
+  changed and how much they read, for whoever made their tokens).
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   `zettel-db` and `zettel-server` and never a normal dependency. It holds the nextest setup script
   (`nextest-postgres`), `TestDb` and `fixtures::World` (two workspaces with people of every role),
@@ -142,7 +147,11 @@ membership. Take locks in this order: the workspace, then `users`.
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
    status, also of a refusal, and of a success the body, the names in the query and the fields of the answer.
    The 403 for other sites and the 413 are added to the document by `describe_layers`.
-6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
+6. If it takes a token, it is an MCP tool as well, without more work. `sweep/tools.rs` tries it with every wrong
+   token. A change to a page asks for its `destination`, unless the route is in `WRITE_NOTHING`
+   (`crates/mcp/src/destination.rs`). An answer with the text of a page or a file, or a search, goes in the
+   lists in `crates/server/src/activity/reads.rs`.
+7. `mise run gen`, and add a new type to `web/src/api/types.ts`.
 
 ## UI
 

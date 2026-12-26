@@ -76,6 +76,8 @@ counts as unset.
 | `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
 | `RUST_LOG`               | `info,rmcp=warn`            | log filter                                            |
 
+**AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
+
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does
 not do for you. Signing in through an OpenID Connect provider is off until `ZETTEL_OIDC_ISSUER` is set. It needs
 `ZETTEL_PUBLIC_URL` with `https` (or `http` on `localhost`), and the address
