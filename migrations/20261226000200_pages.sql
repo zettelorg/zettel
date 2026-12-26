@@ -236,6 +236,17 @@ ALTER TABLE invites
     ADD CONSTRAINT invites_page_fkey FOREIGN KEY (workspace_id, page_id) REFERENCES pages ON DELETE CASCADE;
 CREATE INDEX invites_page ON invites (page_id) WHERE page_id IS NOT NULL;
 
+-- A token for one space sees and changes nothing outside it. It goes with the space: losing the
+-- reference instead would make it one for the whole workspace.
+ALTER TABLE api_tokens
+    ADD COLUMN space_id UUID, -- NULL: the whole workspace
+    -- Whoever made it agreed that an AI client writes wherever they may. Without it: reading only, over MCP.
+    ADD COLUMN mcp_writes_everywhere BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD CONSTRAINT api_tokens_space_scope_check CHECK (space_id IS NULL OR scope IN ('read', 'write')),
+    ADD CONSTRAINT api_tokens_mcp_check CHECK (NOT mcp_writes_everywhere OR (space_id IS NULL AND scope <> 'read')),
+    ADD CONSTRAINT api_tokens_space_fkey FOREIGN KEY (workspace_id, space_id) REFERENCES spaces ON DELETE CASCADE;
+CREATE INDEX api_tokens_space ON api_tokens (space_id) WHERE space_id IS NOT NULL;
+
 -- Workspaces and members that exist already get what the server gives new ones: a "General" team
 -- space, and a private space per member who is not a guest. Nothing to do on a fresh install.
 WITH new_spaces AS (

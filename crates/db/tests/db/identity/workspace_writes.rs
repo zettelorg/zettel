@@ -57,6 +57,7 @@ async fn make_token(db: Db, scope: Scope) -> Result<(), DbError> {
     let new = NewApiToken {
         name: name.map_err(|error| DbError::Internal(error.into()))?,
         scope: TokenScope::Read,
+        reach: crate::tenancy::EVERYWHERE,
         lifetime: TokenLifetime::Year,
     };
     let secret = ApiTokenSecret::from_bytes(&[5; 32]);

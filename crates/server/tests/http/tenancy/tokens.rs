@@ -1,9 +1,9 @@
 //! API tokens, from the outside.
 
 use anyhow::Result;
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ApiToken, CreatedApiToken};
+use zettel_api::{ApiErrorCode, ApiToken, CreatedApiToken, TokenScope};
 
 use super::{send, send_with_token, uri, world};
 
@@ -12,7 +12,8 @@ async fn the_secret_is_shown_once_and_does_what_its_scope_says() -> Result<()> {
     let (db, world, app) = world().await?;
     let (a, admin) = (&world.a, &world.a.admin);
     let tokens = uri(a, "/tokens");
-    let new = |scope: &str| json!({ "name": scope, "scope": scope, "lifetime": "month" });
+    let everywhere = json!({ "kind": "workspace", "mcp": "refused" });
+    let new = |scope: &str| json!({ "name": scope, "scope": scope, "reach": everywhere, "lifetime": "month" });
     let mut made = Vec::new();
     for scope in ["read", "admin"] {
         let answer = send(&app, admin, Method::POST, &tokens, new(scope)).await?;
@@ -67,7 +68,8 @@ async fn the_secret_is_shown_once_and_does_what_its_scope_says() -> Result<()> {
 async fn a_member_makes_no_admin_token_and_revokes_no_token_of_another() -> Result<()> {
     let (db, world, app) = world().await?;
     let tokens = uri(&world.a, "/tokens");
-    let new = json!({ "name": "All", "scope": "admin", "lifetime": "week" });
+    let everywhere = json!({ "kind": "workspace", "mcp": "refused" });
+    let new = json!({ "name": "All", "scope": "admin", "reach": everywhere, "lifetime": "week" });
     let refused = send(&app, &world.a.member, Method::POST, &tokens, new).await?;
     assert_eq!(refused.refused_as()?, (403, ApiErrorCode::Forbidden));
     let of_member = format!("{tokens}/{}", world.a.token.0);
@@ -80,5 +82,50 @@ async fn a_member_makes_no_admin_token_and_revokes_no_token_of_another() -> Resu
     )
     .await?;
     assert_eq!(unknown.refused_as()?, (404, ApiErrorCode::NotFound));
+    db.close().await
+}
+
+#[tokio::test]
+async fn a_scope_that_does_not_fit_the_reach_names_the_field() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let tokens = uri(&world.a, "/tokens");
+    let new = json!({ "name": "All", "scope": "read", "lifetime": "week",
+                      "reach": { "kind": "workspace", "mcp": "allowed" } });
+    let refused = send(&app, &world.a.member, Method::POST, &tokens, new).await?;
+    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert_eq!(refused.error()?.field.as_deref(), Some("reach"));
+    let new = json!({ "name": "All", "scope": "read", "lifetime": "week" });
+    let unsaid = send(&app, &world.a.member, Method::POST, &tokens, new).await?;
+    assert_eq!(unsaid.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert!(unsaid.error()?.message.contains("reach"), "{unsaid:?}");
+    db.close().await
+}
+
+/// Nothing in a request says that it came from an AI client, or that it did not.
+#[tokio::test]
+async fn no_header_and_no_cookie_changes_the_way_a_request_came() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let secret = world
+        .a
+        .api_token(&db, &world.a.owner, TokenScope::Admin)
+        .await?;
+    let groups = uri(&world.a, "/groups");
+    for (n, name) in [
+        "channel",
+        "x-channel",
+        "mcp-session-id",
+        "cookie",
+        "x-zettel-channel",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let call = app.call(Method::POST, &groups);
+        let call = call.header(header::AUTHORIZATION, format!("Bearer {secret}"));
+        let call = call.header(name.parse()?, "channel=mcp");
+        let body = json!({ "name": format!("Group {n}") }).to_string();
+        let made = call.json(body).send().await?;
+        assert_eq!(made.status, StatusCode::CREATED, "{name}");
+    }
     db.close().await
 }

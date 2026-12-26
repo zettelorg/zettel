@@ -325,6 +325,7 @@
           "password_sign_in_off",
           "cross_origin",
           "not_found",
+          "unknown_route",
           "method_not_allowed",
           "conflict",
           "email_taken",
@@ -367,7 +368,8 @@
           "reauthenticate": 403,
           "slug_taken": 409,
           "unauthenticated": 401,
-          "unavailable": 503
+          "unavailable": 503,
+          "unknown_route": 404
         }
       },
       "ApiToken": {
@@ -398,6 +400,9 @@
           "name": {
             "$ref": "#/components/schemas/TokenName"
           },
+          "reach": {
+            "$ref": "#/components/schemas/TokenReach"
+          },
           "scope": {
             "$ref": "#/components/schemas/TokenScope"
           }
@@ -406,6 +411,7 @@
           "id",
           "name",
           "scope",
+          "reach",
           "last_four",
           "created_at",
           "expires_at"
@@ -1343,6 +1349,14 @@
         ],
         "type": "object"
       },
+      "McpWrites": {
+        "description": "What an AI client may do with a token for the whole workspace. `refused`: it only reads, whatever\nthe scope. `allowed`: it writes wherever the token's owner may, which they agreed to.",
+        "enum": [
+          "refused",
+          "allowed"
+        ],
+        "type": "string"
+      },
       "Me": {
         "description": "The signed-in account.",
         "properties": {
@@ -1456,6 +1470,9 @@
           "name": {
             "$ref": "#/components/schemas/TokenName"
           },
+          "reach": {
+            "$ref": "#/components/schemas/TokenReach"
+          },
           "scope": {
             "$ref": "#/components/schemas/TokenScope"
           }
@@ -1463,6 +1480,7 @@
         "required": [
           "name",
           "scope",
+          "reach",
           "lifetime"
         ],
         "type": "object"
@@ -3086,11 +3104,55 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "TokenReach": {
+        "description": "Where a token may go. Chosen when it is made, and never changed.\n\nA program that reads everything and writes somewhere can carry a private page to where other\npeople read it. One for a single space cannot: whoever reads what it writes can also read\neverything it reads.",
+        "oneOf": [
+          {
+            "description": "This space only, without its restricted pages. The token ends with the space.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "space"
+                ],
+                "type": "string"
+              },
+              "space_id": {
+                "$ref": "#/components/schemas/SpaceId"
+              }
+            },
+            "required": [
+              "space_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Everything that its owner can reach.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              "mcp": {
+                "$ref": "#/components/schemas/McpWrites"
+              }
+            },
+            "required": [
+              "mcp",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "TokenScope": {
         "description": "What a token may do, from least to most, within what its owner may do.",
         "enum": [
           "read",
           "write",
+          "full",
           "admin"
         ],
         "type": "string"
@@ -5131,6 +5193,7 @@
           "events"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-token": "read"
       }
     },
@@ -5189,6 +5252,7 @@
           "favorites"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -6198,6 +6262,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       },
@@ -6266,6 +6331,7 @@
         ],
         "x-audience": "member",
         "x-effect": "add",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -6328,7 +6394,7 @@
         "x-audience": "member",
         "x-effect": "destroy",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       },
       "get": {
         "operationId": "get_page",
@@ -6388,6 +6454,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       },
@@ -6464,6 +6531,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -6598,7 +6666,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
@@ -6659,7 +6727,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/restrict": {
@@ -6730,7 +6798,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/duplicate": {
@@ -6807,6 +6875,7 @@
         ],
         "x-audience": "member",
         "x-effect": "add",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "write"
       }
@@ -7294,6 +7363,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7372,6 +7442,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7433,6 +7504,7 @@
         ],
         "x-audience": "member",
         "x-effect": "change",
+        "x-in-space": true,
         "x-level": "edit",
         "x-token": "write"
       }
@@ -7549,6 +7621,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -7607,6 +7680,7 @@
           "spaces"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       },
@@ -7732,7 +7806,7 @@
         "x-audience": "full_member",
         "x-effect": "destroy",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       },
       "patch": {
         "description": "`conflict`: a private space keeps its name, and has no place among the others. `bad_request`: `before` or `after` names a space\nthe caller cannot open.",
@@ -7808,7 +7882,7 @@
         "x-audience": "full_member",
         "x-effect": "change",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}/access": {
@@ -7940,7 +8014,7 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
-        "x-token": "write"
+        "x-token": "full"
       }
     },
     "/api/workspaces/{workspace_id}/tokens": {
@@ -8000,7 +8074,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "`forbidden`: the `admin` scope needs an admin.",
+        "description": "It goes to one space or to the whole workspace, which cannot be changed\nlater. `forbidden`: the `admin` scope needs an admin. `bad_request` about\n`reach`: a token for one space reads or writes and does no more.\n`not_found`: the caller cannot open that space.",
         "operationId": "create_api_token",
         "parameters": [
           {
@@ -8172,6 +8246,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
@@ -8237,6 +8312,7 @@
           "pages"
         ],
         "x-audience": "member",
+        "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
       }
