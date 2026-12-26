@@ -16,14 +16,44 @@ pub(crate) struct Oracle {
     /// These may be missing because somebody was told so, or did it: shown for copying, a page closed
     /// over the warning, a backup restored.
     pub(crate) given_up: BTreeSet<String>,
+    /// Programs have asked to take these away, having read them, and are not answered yet. Each as often as
+    /// somebody has asked.
+    taken: Vec<String>,
 }
 
 impl Oracle {
     pub(crate) fn word(&mut self) -> String {
         self.next += 1;
-        let word = format!("w{};", self.next);
+        self.typing(format!("w{};", self.next))
+    }
+
+    /// A word that has no letter in common with any of those, where it begins and where it ends. A text is
+    /// changed by letters, so the other two could stay when it takes the place of one, and it would be in
+    /// pieces when somebody deletes that one without having seen this.
+    pub(crate) fn correction(&mut self) -> String {
+        self.next += 1;
+        self.typing(format!("v{},", self.next))
+    }
+
+    fn typing(&mut self, word: String) -> String {
         self.typed.insert(word.clone());
         word
+    }
+
+    /// A program asks to take these words away.
+    pub(crate) fn take(&mut self, words: &[String]) {
+        self.taken.extend(words.iter().cloned());
+    }
+
+    /// They are gone, or they were left where they are.
+    pub(crate) fn taken(&mut self, words: Vec<String>, is_done: bool) {
+        for word in &words {
+            let asked = self.taken.iter().position(|taken| taken == word);
+            asked.map(|asked| self.taken.swap_remove(asked));
+        }
+        if is_done {
+            self.deleted.extend(words);
+        }
     }
 
     pub(crate) fn note(&mut self, effects: &Effects) {
@@ -32,8 +62,11 @@ impl Oracle {
     }
 
     fn missing(&self, words: &BTreeSet<String>, text: &str) -> Vec<String> {
-        let excused =
-            |word: &&String| self.deleted.contains(*word) || self.given_up.contains(*word);
+        let excused = |word: &&String| {
+            self.deleted.contains(*word)
+                || self.given_up.contains(*word)
+                || self.taken.contains(word)
+        };
         let words = words.iter().filter(|word| !excused(word));
         words
             .filter(|word| !text.contains(word.as_str()))
