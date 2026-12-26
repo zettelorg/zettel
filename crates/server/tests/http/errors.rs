@@ -16,6 +16,7 @@ fn every_error_code_round_trips_through_its_status() {
         (ApiErrorCode::Forbidden, 403, "forbidden"),
         (ApiErrorCode::CrossOrigin, 403, "cross_origin"),
         (ApiErrorCode::NotFound, 404, "not_found"),
+        (ApiErrorCode::MethodNotAllowed, 405, "method_not_allowed"),
         (ApiErrorCode::Conflict, 409, "conflict"),
         (ApiErrorCode::EmailTaken, 409, "email_taken"),
         (ApiErrorCode::SlugTaken, 409, "slug_taken"),

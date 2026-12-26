@@ -17,7 +17,7 @@ mod state;
 mod stub;
 mod tenancy;
 
-pub use config::{Config, PublicUrl};
+pub use config::{Config, PublicUrl, log_filter_from_env};
 pub use error::ApiError;
 pub use openapi::{document, openapi_json};
 pub use redacted::Redacted;
