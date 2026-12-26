@@ -154,23 +154,24 @@ test("a favourite is in the sidebar and in the switcher, and she moves it", asyn
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
   const workspace_id = await workspaceId(page, "family");
-  const ids = await makeFavourites(page, workspace_id, ["Apple pie", "Budget plan"]);
+  // Two pages she has not opened: one that is among the recent pages is listed there instead.
+  const ids = await makeFavourites(page, workspace_id, ["Crème brûlée", "Budget plan"]);
   expect(ids).toHaveLength(2);
   const kept = page.getByRole("navigation", { name: "Workspace" }).getByRole("region", {
     name: "Favourites",
   });
   // The server tells the open page, which has asked for nothing.
-  await expect(kept.getByRole("link")).toHaveText(["Apple pie", "Budget plan"]);
+  await expect(kept.getByRole("link")).toHaveText(["Crème brûlée", "Budget plan"]);
   await kept.getByRole("link", { name: "Budget plan" }).focus();
   await page.keyboard.press("Alt+ArrowUp");
-  await expect(kept.getByRole("link")).toHaveText(["Budget plan", "Apple pie"]);
+  await expect(kept.getByRole("link")).toHaveText(["Budget plan", "Crème brûlée"]);
   await page.reload();
-  await expect(kept.getByRole("link")).toHaveText(["Budget plan", "Apple pie"]);
+  await expect(kept.getByRole("link")).toHaveText(["Budget plan", "Crème brûlée"]);
 
   await openSwitcher(page);
   await expect(group(page, "Favourites").getByRole("option")).toHaveText([
     /^Budget plan/,
-    /^Apple pie/,
+    /^Crème brûlée/,
   ]);
 });
 
