@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+
+import { request } from "../api/request";
+import { mockApi, takeUnmockedCalls } from "./api-mock";
+import { deferred } from "./deferred";
+
+/**
+ * What a test leaves behind here is due a second after it was set. That is far longer than a test
+ * takes to end, also on a busy machine, so none of it can run before it is cleared.
+ */
+const DUE = 1000;
+
+/** Longer than that: time for anything that was left behind to show itself. */
+const later = (ms = DUE + 300) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What one test leaves for the next to find. The tests of a group run in order. */
+const left: { timers: number; requests: string[]; outcomes: string[] } = {
+  timers: 0,
+  requests: [],
+  outcomes: [],
+};
+
+describe("a timer that a test leaves behind", () => {
+  it("is set by this test, which ends before it is due", () => {
+    setTimeout(() => (left.timers += 1), DUE);
+    setInterval(() => (left.timers += 1), DUE);
+    // As the router does while a page loads: it reaches for the window when it is due.
+    setTimeout(() => window.document.title.length, DUE);
+    expect(left.timers).toBe(0);
+  });
+
+  it("never runs: not in the next test, and not after the last one", async () => {
+    await later();
+    expect(left.timers).toBe(0);
+  });
+});
+
+describe("a request that a test leaves behind", () => {
+  it("is still waiting for its answer when this test ends, and has more to ask afterwards", async () => {
+    const never = deferred();
+    const api = mockApi({
+      "GET /api/session": async () => {
+        await never.promise;
+        return { state: "anonymous" };
+      },
+      "GET /api/auth/methods": () => {
+        left.requests.push("asked the server of the test that made it");
+        return { password: "everyone", new_accounts: "invited", providers: [], redirect_to: null };
+      },
+    });
+    // Code that goes on asking whatever becomes of its first question, as a retry does.
+    const ask = () => request("GET /api/auth/methods", {});
+    void request("GET /api/session", {})
+      .then(ask, ask)
+      .then(
+        () => left.outcomes.push("answered"),
+        () => left.outcomes.push("refused"),
+      );
+    // And code that asks later by itself.
+    setTimeout(() => void ask().catch(() => left.outcomes.push("late and refused")), DUE);
+    await later(5);
+    expect(api.calls("GET /api/session")).toHaveLength(1);
+  });
+
+  it("does not reach the next test: the one waiting was let go, and what followed was refused", async () => {
+    const api = mockApi({
+      "GET /api/auth/methods": () => {
+        left.requests.push("asked the server of the next test");
+        return { password: "everyone", new_accounts: "invited", providers: [], redirect_to: null };
+      },
+    });
+    await later();
+    expect(api.calls("GET /api/auth/methods")).toEqual([]);
+    expect(left.requests).toEqual([]);
+    // Over before the first test had ended, and without a word: no failure of either test.
+    expect(left.outcomes).toEqual(["refused"]);
+  });
+});
+
+describe("a request that no handler expects", () => {
+  it("names the test that made it", async () => {
+    mockApi({});
+    await expect(request("GET /api/session", {})).rejects.toThrow("GET /api/session");
+    expect(takeUnmockedCalls()).toEqual([
+      "GET /api/session, asked by: a request that no handler expects > names the test that made it",
+    ]);
+  });
+
+  it("is refused also in a test that plays no server at all", async () => {
+    await expect(request("GET /api/session", {})).rejects.toThrow("GET /api/session");
+    expect(takeUnmockedCalls()).toHaveLength(1);
+  });
+});

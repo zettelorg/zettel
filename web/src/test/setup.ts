@@ -5,8 +5,16 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { signInPrompt } from "../app/sign-in-prompt";
 import { dismissToast } from "../ui/Toast";
-import { takeUnmockedCalls } from "./api-mock";
+import { runErasers } from "../lib/erasers";
+import {
+  installServer,
+  requestsSoFar,
+  startServer,
+  stopServer,
+  takeUnmockedCalls,
+} from "./api-mock";
 import { installDom, resetDom } from "./dom";
+import { clearTimers, pause, runEndings, watchTimers } from "./rest";
 import { mockSockets } from "./socket-mock";
 
 installDom();
@@ -16,14 +24,46 @@ installDom();
 // test of a file takes much longer than the rest, and longer still on a busy machine.
 configure({ asyncUtilTimeout: 10_000 });
 
+installServer();
+watchTimers();
+
 beforeEach(() => {
+  startServer();
   // Every screen of a workspace listens on its socket. No test reaches a real server: the socket
   // stays silent, unless the test plays the server with `mockSockets()` of its own.
   mockSockets();
 });
 
-afterEach(() => {
+/** No request for this long, three times in a row, and the code of a test has come to rest. */
+const QUIET_MS = 2;
+
+/**
+ * Waits until the code of the test that has ended asks nothing more. Its server refuses everything
+ * by now, so each chain of requests ends at its next link; this is the time that takes.
+ */
+async function comeToRest(): Promise<void> {
+  let quiet = 0;
+  for (let turn = 0; quiet < 3 && turn < 200; turn += 1) {
+    const before = requestsSoFar();
+    await pause(QUIET_MS);
+    quiet = requestsSoFar() === before ? quiet + 1 : 0;
+  }
+}
+
+/**
+ * A test ends only when what it started is at rest: its screens are gone, its server answers
+ * nothing more, its caches and sockets are closed, its code asks nothing more, and no timer of
+ * its is left. Only then is the next test, or the end of the file, safe from it.
+ */
+afterEach(async () => {
+  // A clock that a test faked would hold up everything below.
+  vi.useRealTimers();
   cleanup();
+  stopServer();
+  await runEndings();
+  await runErasers().catch(() => undefined);
+  await comeToRest();
+  clearTimers();
   resetDom();
   // Both live outside React, so they would still be open in the next test.
   signInPrompt.close();
