@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { Favorite, RecentPage } from "@/api/types";
 import { buildTree } from "@/features/tree";
 import { testId, testTime } from "@/test/ids";
-import { aChild, aDetached, aNode, aSpace, testPosition } from "@/test/pages";
+import { aNode, aSpace, testPosition } from "@/test/pages";
 
-import { foundByTitle, pathOf, RECENT_SHOWN, resting, shortPath, type Sources } from "./found";
+import type { Sources } from "@/features/home";
+
+import { foundByTitle, RECENT_SHOWN, resting } from "./found";
 
 const me = testId("UserId", 1);
 const spaces = [
@@ -25,45 +27,6 @@ const visit = (n: number, minutesAgo = n): RecentPage => ({
 const favourite = (n: number): Favorite => ({
   page_id: testId("PageId", n),
   position: testPosition(`a${n}`),
-});
-
-describe("where a page is, for the right of its row", () => {
-  it("names the space and the pages above, outermost first", () => {
-    const from = sources(aNode(1, { title: "Architecture" }), aChild(2, 1), aChild(3, 2));
-    expect(pathOf(from, aChild(3, 2))).toEqual(["Engineering", "Architecture", "Page 2"]);
-    expect(pathOf(from, aNode(1))).toEqual(["Engineering"]);
-  });
-
-  it("calls the reader's own space Private", () => {
-    const own = aNode(1, { space_id: testId("SpaceId", 2) });
-    expect(pathOf(sources(own), own)).toEqual(["Private"]);
-  });
-
-  it("names only what the reader can open: a page below something hidden starts at itself", () => {
-    // Page 2 is below a page that is not in the reader's tree, so the server calls it detached.
-    const shared = aDetached(2, { title: "Shared plan" });
-    const from = sources(shared, aChild(3, 2));
-    expect(pathOf(from, aChild(3, 2))).toEqual(["Shared with me", "Shared plan"]);
-    expect(pathOf(from, shared)).toEqual(["Shared with me"]);
-  });
-
-  it("does not name a space the reader cannot open", () => {
-    const elsewhere = aNode(1, { space_id: null, position: null });
-    expect(pathOf(sources(elsewhere), elsewhere)).toEqual(["Shared with me"]);
-  });
-
-  it("says Untitled for a page above that has no title", () => {
-    const from = sources(aNode(1, { title: "" }), aChild(2, 1));
-    expect(pathOf(from, aChild(2, 1))).toEqual(["Engineering", "Untitled"]);
-  });
-
-  it.each([
-    [["a"], "a"],
-    [["a", "b", "c"], "a / b / c"],
-    [["a", "b", "c", "d", "e"], "a / … / e"],
-  ])("cuts %o in the middle", (path, shown) => {
-    expect(shortPath(path)).toBe(shown);
-  });
 });
 
 describe("before anything is typed", () => {

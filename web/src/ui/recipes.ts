@@ -25,6 +25,10 @@ export const menuRow =
 export const sidebarRow =
   "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink";
 
+/** Added to `sidebarRow` for a link: the router marks the one whose screen is open. */
+export const sidebarRowCurrent =
+  "data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-ink";
+
 export const menuLabel = "px-2 pt-2 pb-1 text-xs font-semibold text-ink-faint";
 
 export const menuSeparator = "mx-1 my-1 h-px bg-line";

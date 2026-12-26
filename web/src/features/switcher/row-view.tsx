@@ -1,12 +1,12 @@
 import { Moon, Plus, SlidersHorizontal, Sun, Trash2, type LucideIcon } from "lucide-react";
 import { Fragment } from "react";
 
+import { shortPath } from "@/features/home";
 import { PageGlyph, UNTITLED } from "@/features/tree";
 import { fromNow } from "@/lib/from-now";
 import { cx, Icon } from "@/ui";
 
 import type { ActionId } from "./actions";
-import { shortPath } from "./found";
 import { marked } from "./marks";
 import type { PageRow, Row } from "./rows";
 

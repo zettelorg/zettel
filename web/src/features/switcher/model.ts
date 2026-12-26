@@ -1,8 +1,9 @@
 import type { Favorite, PageId, RecentPage } from "@/api/types";
+import type { Sources } from "@/features/home";
 import type { IndexState } from "@/lib/title-index";
 
 import { matchingActions, readText, type Action, type Typed } from "./actions";
-import { foundByTitle, resting, type Sources } from "./found";
+import { foundByTitle, resting } from "./found";
 import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
 import { switcherRows, withoutGone, type Groups, type Row } from "./rows";
 
