@@ -224,6 +224,25 @@ async fn a_page_that_can_be_sent_to_nobody_says_so_at_once() -> Result<()> {
     rig.stop().await
 }
 
+/// The same as long as nobody knows how much of the log was deleted again.
+#[tokio::test]
+async fn a_page_that_may_be_smaller_than_it_seems_is_worth_another_try() -> Result<()> {
+    let rig = Rig::new().await?;
+    let (page, a) = (rig.pages.root, &rig.world.a);
+    let _ana = rig.open(page, &a.owner, 1).await?;
+    let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
+    let somebody = Payer {
+        workspace: a.id,
+        account: Some(a.member.id),
+    };
+    let occupied = rooms.registry.occupied(somebody);
+    let room = &occupied.first().context("no room")?.who;
+    room.grow(60 * MIB);
+    let mut ben = PageClient::join(rig.at(page), &a.member, Browser::new(2)?).await?;
+    assert_eq!(ben.end().await?, Gone::Closed(1013));
+    rig.stop().await
+}
+
 /// The log is read in parts, and there is memory for a part before it is read.
 #[tokio::test]
 async fn a_part_of_the_log_waits_until_there_is_memory_for_it() -> Result<()> {

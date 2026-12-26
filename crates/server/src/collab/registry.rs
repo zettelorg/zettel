@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use zettel_api::{BodyPoint, UserId, WorkspaceId};
-use zettel_collab::{CloseReason, Generation, PeerId, StateVector};
+use zettel_collab::{CloseReason, Generation, PeerId, StateVector, StoredBody};
 use zettel_db::body::BodyRef;
 
 use super::budgets::SOCKETS_ON_PAGE;
@@ -15,7 +15,7 @@ use super::course::Phase;
 use super::memory::{Amounts, Candidate, Occupied, Payer};
 use super::room::{self, Shares, ToRoom};
 use super::saver::RoomId;
-use super::{Rooms, now};
+use super::{Rooms, now, stored_bytes};
 
 /// What may wait for a room. Beside it there is a place for everybody on the page to say that they leave.
 const INBOX: usize = 256;
@@ -46,6 +46,8 @@ pub(super) struct Handle {
     stage: watch::Sender<Stage>,
     /// Of the document, as it is stored.
     bytes: AtomicUsize,
+    /// Whether some of that is a log, which still has what was deleted.
+    has_log: AtomicBool,
     people: Mutex<People>,
     /// The memory that the room takes, and because of whom.
     shares: Mutex<Shares>,
@@ -66,12 +68,31 @@ impl Handle {
         self.bytes.load(Ordering::Relaxed)
     }
 
-    pub(super) fn resize(&self, bytes: usize) {
-        self.bytes.store(bytes, Ordering::Relaxed);
+    pub(super) fn resize(&self, content: &StoredBody) {
+        self.bytes.store(stored_bytes(content), Ordering::Relaxed);
+        let has_log = !content.log.is_empty();
+        self.has_log.store(has_log, Ordering::Relaxed);
+    }
+
+    /// A snapshot of `after` bytes is stored instead of what were `before` bytes. More may have come meanwhile.
+    pub(super) fn has_snapshot(&self, before: usize, after: usize) {
+        let less = before.saturating_sub(after);
+        // A room that loads its page again says anew how much it is, so it can be less by now.
+        let smaller = |bytes: usize| Some(bytes.saturating_sub(less));
+        let (Ok(bytes) | Err(bytes)) =
+            self.bytes
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, smaller);
+        self.has_log.store(bytes > before, Ordering::Relaxed);
+    }
+
+    /// Whether the document can be much smaller than [`bytes`](Self::bytes) says.
+    pub(super) fn has_log(&self) -> bool {
+        self.has_log.load(Ordering::Relaxed)
     }
 
     pub(super) fn grow(&self, bytes: usize) {
         self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        self.has_log.store(true, Ordering::Relaxed);
     }
 
     /// Nothing that holds the lock can leave the shares half changed, so a panic does not spoil them.
@@ -339,6 +360,7 @@ impl Rooms {
             inbox,
             stage: watch::Sender::new(Stage::Opening),
             bytes: AtomicUsize::new(0),
+            has_log: AtomicBool::new(false),
             people: Mutex::default(),
             shares: Mutex::default(),
             is_leaving: AtomicBool::new(false),
@@ -382,6 +404,10 @@ pub(super) struct Seat {
 impl Seat {
     pub(super) fn bytes(&self) -> usize {
         self.handle.bytes()
+    }
+
+    pub(super) fn has_log(&self) -> bool {
+        self.handle.has_log()
     }
 
     pub(super) fn rooms(&self) -> &Rooms {

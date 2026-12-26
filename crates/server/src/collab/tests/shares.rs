@@ -305,34 +305,63 @@ async fn a_page_that_is_larger_than_expected_waits_for_its_memory() -> Result<()
     Ok(())
 }
 
+/// A machine on which no page may take more than some 12 MiB, or 3 MiB to be sent.
+const TINY: Memory = Memory::from_mib(64);
+
 /// A server that has moved to a smaller machine. Trying again would never help.
 #[tokio::test]
 async fn a_page_that_would_not_fit_an_empty_server_says_so_at_once() -> Result<()> {
-    let rig = Rig::with_memory(2, Memory::from_mib(256)).await?;
-    let mut ana = rig.open(0, 1).await?;
-    fill(&mut ana, 1).await?;
-    drop(ana);
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    // The same again and again, which nobody ever loads.
-    rig.store.page(rig.bodies[0].page_id(), |page| {
-        let (last, row) = page.rows.last_key_value().unwrap();
-        let (last, row) = (*last, row.clone());
-        for seq in 1..15 {
-            page.rows.insert(last + seq, row.clone());
-        }
-    });
+    let rig = Rig::new(1).await?;
+    store(&rig, [0], 4).await?;
+    let rig = rig.next_server_with(TINY);
     let before = tokio::time::Instant::now();
     let refused = why(rig.open(0, 2).await.err());
     assert_eq!(refused, "the room is over: TooLargeHere");
     assert!(before.elapsed() < ms(100), "{:?}", before.elapsed());
-    // Its long lines look too large by the bytes, and are not.
-    let mut ben = rig.open(1, 1).await?;
+    Ok(())
+}
+
+/// Its long lines look too large by the bytes.
+#[tokio::test]
+async fn a_page_that_only_looks_too_large_opens() -> Result<()> {
+    let rig = Rig::with_memory(1, Memory::from_mib(256)).await?;
+    let mut ben = rig.open(0, 1).await?;
     ben.write(&"x".repeat(7 * MIB)).await?;
     ben.saved().await?;
     drop(ben);
     tokio::time::sleep(Duration::from_secs(120)).await;
-    let ben = rig.open(1, 2).await?;
+    let ben = rig.open(0, 2).await?;
     assert_eq!(ben.lines()[0].len(), 7 * MIB);
+    Ok(())
+}
+
+/// Somebody has written a lot and deleted it, and then the server was killed. The log says how much it was, and not
+/// that nothing of it is left.
+#[tokio::test]
+async fn a_page_of_which_most_was_deleted_is_not_too_large() -> Result<()> {
+    let rig = Rig::new(3).await?;
+    let mut many = rig.open(0, 1).await?;
+    fill(&mut many, 4).await?;
+    let mut long = rig.open(1, 1).await?;
+    long.write(&"x".repeat(4 * MIB)).await?;
+    let mut unknown = rig.open(2, 1).await?;
+    fill(&mut unknown, 4).await?;
+    for tab in [&mut many, &mut long, &mut unknown] {
+        tab.browser.clear()?;
+        tab.send_all().await?;
+        tab.saved().await?;
+    }
+    let rig = rig.next_server_with(TINY);
+    for page in 0..2 {
+        let tab = rig.open(page, 2).await?;
+        assert_eq!(tab.lines().concat(), "");
+        let room = room(&rig, page).context("no room")?;
+        assert!(room.bytes() < MIB, "{}", room.bytes());
+    }
+    // As long as nobody knows, it is worth trying again.
+    rig.store.keep_logs();
+    let refused = why(rig.open(2, 2).await.err());
+    assert_eq!(refused, "the room is over: Busy");
     Ok(())
 }
 
@@ -359,6 +388,27 @@ async fn too_much_open_is_said_to_whom_it_is_about() -> Result<()> {
     assert_eq!(ben.end().await?, CloseReason::Busy);
     drop((hers, ben));
     rig.open(0, 3).await?;
+    Ok(())
+}
+
+/// She stays on it, and others want to come.
+#[tokio::test]
+async fn an_open_page_of_which_most_was_deleted_gets_small_when_it_is_settled() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write(&"x".repeat(4 * MIB)).await?;
+    ana.saved().await?;
+    let room = room(&rig, 0).context("no room")?;
+    assert!(room.bytes() > 4 * MIB && room.has_log());
+    ana.browser.clear()?;
+    ana.send_all().await?;
+    ana.saved().await?;
+    ana.listen(Duration::from_secs(30)).await?;
+    assert!(room.bytes() < MIB && !room.has_log(), "{}", room.bytes());
+    // What comes after that counts again.
+    ana.write("a word").await?;
+    ana.saved().await?;
+    assert!(room.has_log());
     Ok(())
 }
 

@@ -26,7 +26,7 @@ use crate::collab::outbox::Outbox;
 use crate::collab::registry::{Handle, Stage};
 use crate::collab::saver::{Page, SavedRoom};
 use crate::collab::unread::Unread;
-use crate::collab::{Rooms, now, sleep_until, stored_bytes};
+use crate::collab::{Rooms, now, sleep_until};
 
 /// The ends of saves that may wait. There is one batch out at a time, and one more if one was given up.
 const OUTCOMES: usize = 4;
@@ -229,7 +229,7 @@ impl Live {
         let input = match done {
             Ok(Done::Reloaded(body, weight)) => {
                 self.footprint.weighed(weight);
-                self.handle.resize(stored_bytes(&body.content));
+                self.handle.resize(&body.content);
                 Input::Reloaded {
                     body: *body,
                     client: ClientId::random(),
