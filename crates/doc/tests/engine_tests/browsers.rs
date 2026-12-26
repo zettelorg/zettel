@@ -1,10 +1,8 @@
 //! Documents that real Yjs and y-tiptap wrote.
 
-use zettel_doc::engine::{
-    Anchor, Applied, ApplyError, DocEngine, Edit, Mark, MarkName, Refusal, TextRange,
-};
+use zettel_doc::engine::{Anchor, ApplyError, DocEngine, Edit, Mark, MarkName, Refusal, TextRange};
 
-use crate::documents::{apply, empty, loaded, writer};
+use crate::documents::{apply, empty, is_unchanged, loaded, writer};
 use crate::fixtures::{Fixture, tree_json};
 use crate::peers::Random;
 
@@ -184,7 +182,7 @@ fn what_a_browser_repeats_is_nothing_new() {
         for (index, update) in updates.iter().enumerate() {
             let _ = apply(&mut engine, update);
             for again in [&updates[index / 2], update] {
-                assert_eq!(apply(&mut engine, again), Applied::Unchanged, "{name}");
+                assert!(is_unchanged(&apply(&mut engine, again)), "{name}");
             }
         }
         assert_eq!(tree_json(&engine.tree().unwrap()), fixture.tree());

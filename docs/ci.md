@@ -55,13 +55,17 @@ miss and never a stale hit.
 | `web/node_modules`  | `web/node_modules`                                            | `ci:web:restore`, `ci:web:save`    |
 | `buildx/`           | the layers of the image build, per branch                     | `build:image`                      |
 
-**The cache may make a job faster and never makes one fail.** The first step that wants it checks that
+**The cache may make a job faster and is not to make one fail.** The first step that wants it checks that
 the server answers and accepts the credentials. If not, it warns, and the job goes on without a cache:
 tools, crates and packages are downloaded, and everything is compiled in the job that needs it. The
 same happens without the secrets, on a fork's pull request and in a local run. An object that does not
-unpack is deleted and rebuilt. One case is only slower to a point: if the server accepts connections
-and then stops answering in the middle of a compile, sccache waits up to a minute for each crate, and
-the job can run into its time limit.
+unpack is deleted and rebuilt.
+
+A server that stalls, or is very slow, costs time before that. An object gets 90 seconds, and the first
+that takes longer turns the cache off for the rest of the job. The image build gets 15 minutes with the
+layer cache before it starts again without, and 5 minutes to write it. **sccache has no such limit.**
+When the server stalls in the middle of a compile, sccache waits up to a minute for each crate, and
+the job can run into its time limit and fail. Run it again: its first step then finds the server down.
 
 `mise-action`'s own cache is off. It lives on a disk that all repositories on the runner share.
 
@@ -73,14 +77,19 @@ compiled.
 
 ### Trust
 
-Every job that gets the secrets can write to the whole bucket. That is every push to `main` and every
-pull request from a branch of this repository, so from someone with write access. A pull request from a
-fork gets no secrets, and can neither read nor write the cache. Someone with write access could
-therefore plant an object that a later run on `main` uses. Those runs only test: they publish nothing.
+**Whoever can push a branch to this repository can read all its secrets.** A pull request runs the
+workflow files of its own branch, so one that edits them can print or send away every secret that the
+repository has, those it inherits from its owner included, before anyone has reviewed it. Masking in the
+log does not prevent that. So give write access only to people who may have the secrets, and give each
+token the narrowest scopes that work ([Settings](#settings)). A pull request from a fork gets no
+secrets.
+
+For the cache this means that someone with write access can also plant an object that a later run on
+`main` uses. Those runs only test: they publish nothing.
 
 - Crates are safe regardless, because cargo checks each against `Cargo.lock`. The other objects are not
   checked again after they are restored.
-- Nothing that runs code from npm sees the credentials. It runs in the `web` job, where only the steps
+- Nothing that runs code from npm sees the cache credentials. It runs in the `web` job, where only the steps
   that talk to the bucket get them, and inside the image build, which never does.
 - **Nothing that is published may be built from this cache.** A release workflow has to install its
   tools cold, compile without sccache, build the image with `--no-cache`, and never see the cache
@@ -102,10 +111,20 @@ account `claude`. It keeps one summary comment up to date and posts its findings
 to the pull request is reviewed incrementally. It skips drafts, Renovate's pull requests, changes to
 generated files only, and any pull request with `[skip-review]` in its title or body.
 
-Its instructions are in `.gitea/prompts/` and are read from the pull request's base branch, so a pull
-request cannot change the rules it is judged by. To try a new rubric, start the workflow by hand with
-`pr_number` and `rubric_ref`; the comments it posts are real. The model can read the checkout and the
-pull request, and every write is a step of the workflow.
+Its instructions are in `.gitea/prompts/` and are read from the pull request's base branch, so an edit of
+those files does not change how that pull request is judged. **That protects the prompts and nothing
+else.** The workflow itself runs as the branch has it: a pull request that edits
+`claude-code-review.yaml` can drop the review, change its rules or post a verdict of its own. The review
+is advice, and a change to `.gitea/` needs a human to read it. To try a new rubric, start the workflow by
+hand with `pr_number` and `rubric_ref`; the comments it posts are real.
+
+The model reads the checkout and nothing else. It has the tools Read, Grep, Glob and Task, and no shell,
+because text in a pull request could make it publish a token it can reach:
+
+- The diff and its own earlier findings are put into the checkout, in `.review-input/`, by a step that
+  runs before it, and every write to the forge is a step that runs after it. It needs no forge command.
+- The action writes the bot's token into the URL of git's `origin`. A step moves the git directory to
+  the runner's temporary directory first, where the model may not read, so the checkout has no token.
 
 ## Settings
 
@@ -120,8 +139,16 @@ Under Settings → Actions, of the repository or of its owner:
 | `CLAUDE_BOT_TOKEN`                                | secret           | the review: an access token of the `claude` account              |
 | `CLAUDE_CODE_OAUTH_TOKEN`                         | secret           | the review: a `claude setup-token` token                         |
 
-Only the last two are needed for something to work at all, and only for the review. `CLAUDE_BOT_TOKEN`
-needs `write:issue`, `read:repository`, `read:user` and `read:organization`; with `write:repository`
-the findings appear on their lines, and without it in the summary. The review's actions come from a
-private repository of the same owner, which has to be listed under the owner's Settings → Actions →
-General → Cross-Repository Access.
+Only the last two are needed for something to work at all, and only for the review.
+
+`CLAUDE_BOT_TOKEN` is readable by everyone with write access ([Trust](#trust)), so keep it small:
+
+- **Scopes:** `write:issue` (the summary comment), `read:repository` and `read:user`. No others. Without
+  `write:repository` Gitea refuses the comments on single lines, and the findings are listed in the
+  summary instead. That scope would let whoever holds the token push to every repository that the
+  account can write to.
+- **Account:** a token reaches every repository that its account reaches. Make `claude` a collaborator
+  of the repositories it reviews and of nothing else, and not an administrator.
+
+The review's actions come from a private repository of the same owner, which has to be listed under the
+owner's Settings → Actions → General → Cross-Repository Access.

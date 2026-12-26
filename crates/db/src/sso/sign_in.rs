@@ -1,0 +1,199 @@
+//! Signing in as somebody the provider knows.
+
+use std::time::{Duration, SystemTime};
+
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{SessionId, SsoFailure, UserId};
+
+use super::person::{Known, ProviderPerson};
+use crate::identity::sessions::insert_session;
+use crate::write::{WriteTx, retry};
+use crate::{
+    AccountSignal, Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash,
+    SessionSecret, SetupState,
+};
+
+/// What this server makes of what the provider says.
+#[derive(Debug, Clone)]
+pub struct SsoRules {
+    /// Members of this group are admins of the server.
+    pub admin_group: Option<String>,
+    /// How long a session that begins at the provider lasts, at most as long as any other. In whole
+    /// seconds.
+    pub session_lasts: Duration,
+}
+
+/// Who gets in without an account that is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admit {
+    /// Nobody.
+    Known,
+    /// Everyone the provider lets through. They get an account.
+    Anyone,
+}
+
+/// A session about to begin at the provider.
+#[derive(Debug, Clone, Copy)]
+pub struct SsoSession<'a> {
+    pub new: NewSession<'a>,
+    /// When the person logged in at the provider, if that was asked for and proven.
+    pub logged_in_at: Option<SystemTime>,
+    /// The session that the browser had. It ends.
+    pub replaces: Option<&'a SecretHash<SessionSecret>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SsoOutcome {
+    Done(UserId),
+    Refused(SsoFailure),
+}
+
+impl Db {
+    /// Signs somebody in through the provider, in one transaction. A refusal changes nothing.
+    ///
+    /// The provider's group makes them an admin in this session, or no longer does. Nothing else about
+    /// a known account follows the provider.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn sso_sign_in(
+        &self,
+        person: &ProviderPerson<'_>,
+        rules: &SsoRules,
+        admit: Admit,
+        session: SsoSession<'_>,
+    ) -> Result<SsoOutcome, DbError> {
+        if self.setup_state().await? == SetupState::Unclaimed {
+            return Ok(SsoOutcome::Refused(SsoFailure::SetupRequired));
+        }
+        retry(|| self.sso_sign_in_once(person, rules, admit, session)).await
+    }
+
+    async fn sso_sign_in_once(
+        &self,
+        person: &ProviderPerson<'_>,
+        rules: &SsoRules,
+        admit: Admit,
+        session: SsoSession<'_>,
+    ) -> Result<SsoOutcome, DbError> {
+        let mut tx = self.write().await?;
+        let user = match account_of(tx.conn(), person, admit).await? {
+            Ok(user) => user,
+            Err(why) => return Ok(SsoOutcome::Refused(why)),
+        };
+        end_replaced(&mut tx, session.replaces).await?;
+        person
+            .update(tx.conn(), user, rules.admin_group.as_deref())
+            .await?;
+        begin_session(&mut tx, person, user, rules, session).await?;
+        tx.commit().await?;
+        Ok(SsoOutcome::Done(user))
+    }
+}
+
+/// The person's account, locked, or a new one.
+async fn account_of(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+    admit: Admit,
+) -> Result<Result<UserId, SsoFailure>, DbError> {
+    match person.find(conn).await? {
+        Known::As(user) => Ok(Ok(user)),
+        Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
+        Known::Unknown => match admit {
+            Admit::Known => Ok(Err(SsoFailure::NoAccount)),
+            Admit::Anyone => create_account(conn, person).await,
+        },
+    }
+}
+
+/// Makes an account without a password.
+///
+/// An address that an account has already is never connected by itself, even if the provider vouches
+/// for it: whoever can change it there would get into the account here.
+async fn create_account(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+) -> Result<Result<UserId, SsoFailure>, DbError> {
+    let (Some(email), Some(name)) = (person.email, person.display_name) else {
+        return Ok(Err(SsoFailure::EmailMissing));
+    };
+    let user = UserId::generate();
+    // Waits for somebody else who takes the address at this moment.
+    let added = sqlx::query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, $3)
+         ON CONFLICT (email) DO NOTHING",
+    )
+    .bind(user.0)
+    .bind(email.as_str())
+    .bind(name.as_str())
+    .execute(&mut *conn)
+    .await?;
+    if added.rows_affected() == 0 {
+        // It may have been this very person, in another tab.
+        return Ok(match person.find(conn).await? {
+            Known::As(user) => Ok(user),
+            Known::Disabled => Err(SsoFailure::AccountDisabled),
+            Known::Unknown => Err(SsoFailure::EmailTaken),
+        });
+    }
+    if !person.connect(conn, user).await? {
+        // The other tab was first, and the provider has changed the address in between.
+        return Ok(Err(SsoFailure::Expired));
+    }
+    InstanceAudit::SsoAccountCreated { user }
+        .record(conn, Actor::Account(user))
+        .await?;
+    Ok(Ok(user))
+}
+
+/// Ends the session that the browser had, if it is still there.
+pub(super) async fn end_replaced(
+    tx: &mut WriteTx,
+    replaced: Option<&SecretHash<SessionSecret>>,
+) -> Result<(), DbError> {
+    let Some(replaced) = replaced else {
+        return Ok(());
+    };
+    let ended: Option<Uuid> =
+        sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
+            .bind(replaced.as_bytes())
+            .fetch_optional(tx.conn())
+            .await?;
+    if let Some(id) = ended {
+        tx.signal(AccountSignal::SessionEnded(SessionId(id)));
+    }
+    Ok(())
+}
+
+/// Starts a session that belongs to the provider's. The caller has locked the account, and ended the
+/// session that this one replaces.
+pub(super) async fn begin_session(
+    tx: &mut WriteTx,
+    person: &ProviderPerson<'_>,
+    user: UserId,
+    rules: &SsoRules,
+    session: SsoSession<'_>,
+) -> Result<(), DbError> {
+    let id = insert_session(tx.conn(), user, session.new).await?;
+    sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(rules.session_lasts.min(SESSION_LIFETIME))
+        .execute(tx.conn())
+        .await?;
+    sqlx::query(
+        "INSERT INTO sso_sessions (session_id, issuer, subject, sid, auth_time)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id.0)
+    .bind(person.issuer)
+    .bind(person.subject)
+    .bind(person.sid)
+    .bind(session.logged_in_at.map(OffsetDateTime::from))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}

@@ -16,12 +16,11 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::Value as Json;
 use zettel_doc::engine::{
-    Applied, AttrValue, DocEngine, Edit, MarkValue, Node, NodePath, OctoEngine, Stored, TextRun,
-    UnseenText, unseen_text,
+    Applied, AttrValue, DocEngine, Edit, MarkValue, Node, NodePath, OctoEngine, TextRun,
 };
 
-use crate::crafted::{Bytes, HAS_LEFT, HAS_RIGHT, STRING, hex};
-use crate::documents::{apply, block, client, config, empty, insert, loaded};
+use crate::crafted::hex;
+use crate::documents::{block, client, config, loaded};
 use crate::fixtures::{DIRECTORY, Fixture, tree_json, write};
 use crate::peers::Random;
 
@@ -320,149 +319,4 @@ fn live() {
         println!("seed {seed}");
         duel(seed, &mut Live::start(seed));
     }
-}
-
-/// Ana has typed into three blocks. Bob, who has not seen that, deletes one, moves one, or turns
-/// one into code, and his update names only what he saw.
-struct AnaAndBob {
-    fixture: Fixture,
-    log: Vec<Vec<u8>>,
-}
-
-const ANA: u64 = 11;
-
-impl AnaAndBob {
-    fn new() -> Self {
-        let fixture = Fixture::load("unseen");
-        let log = fixture.all("update").into_iter().map(<[u8]>::to_vec);
-        let log = log.collect();
-        Self { fixture, log }
-    }
-
-    /// Applies an update to the page, stores it, and gives the text that it killed.
-    fn apply(&mut self, name: &str) -> Vec<UnseenText> {
-        let update = self.fixture.one(name);
-        let mut room = loaded(None, &self.log);
-        let Applied::Changed { unseen, .. } = apply(&mut room, update) else {
-            panic!("{name} is new");
-        };
-        let before = Stored {
-            snapshot: None,
-            log: self.log.iter().map(Vec::as_slice).collect(),
-        };
-        let found = if unseen.is_empty() {
-            Vec::new()
-        } else {
-            assert!(unseen.clients().eq([client(ANA)]));
-            unseen_text(&before, update, &unseen, config()).unwrap()
-        };
-        self.log.push(update.to_vec());
-        found
-    }
-}
-
-fn from_ana(clock: u64, text: &str, block: &str, after: Option<&str>) -> UnseenText {
-    UnseenText {
-        client: client(ANA),
-        clock,
-        text: text.to_owned(),
-        element: Some("textBlock".to_owned()),
-        block: Some(block.to_owned()),
-        after: after.map(str::to_owned),
-    }
-}
-
-#[test]
-fn text_that_dies_unseen_is_found() {
-    for (deed, block, after) in [
-        ("deleted", "first", None),
-        ("moved", "second", Some("first")),
-        ("coded", "third", Some("second")),
-    ] {
-        let mut page = AnaAndBob::new();
-        let found = page.apply(deed);
-        let text = format!("🔥 to {block}");
-        assert_eq!(found, [from_ana(found[0].clock, &text, block, after)]);
-
-        // Ana goes on in all three before she hears of it, and one of the updates comes too late.
-        for name in ["first", "second", "third"] {
-            let found = page.apply(&format!("late-{name}"));
-            if name == block {
-                assert_eq!(found, [from_ana(found[0].clock, "late", block, after)]);
-            } else {
-                assert_eq!(found, []);
-            }
-        }
-    }
-}
-
-/// Once a snapshot has replaced the log, nothing tells where a block was that is gone.
-#[test]
-fn text_for_a_block_long_gone_is_found_without_its_place() {
-    let mut page = AnaAndBob::new();
-    page.apply("deleted");
-    let snapshot = loaded(None, &page.log).encode_snapshot().unwrap();
-    page.log = vec![snapshot.into_bytes()];
-    let found = page.apply("late-first");
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].text, "late");
-    let UnseenText {
-        element,
-        block,
-        after,
-        ..
-    } = &found[0];
-    assert_eq!((element, block, after), (&None, &None, &None));
-}
-
-/// Whoever deletes what they have seen has decided so.
-#[test]
-fn text_that_somebody_deleted_is_not_unseen() {
-    assert_eq!(AnaAndBob::new().apply("seen"), []);
-}
-
-/// The browser of the author puts the text back itself. That shows as characters that are new,
-/// which an old update that comes again has none of.
-#[test]
-fn only_what_is_new_counts_as_put_back() {
-    let page = AnaAndBob::new();
-    let room = loaded(None, &page.log);
-    assert_eq!(room.new_text(page.fixture.one("late-first")), "late");
-    assert_eq!(room.new_text(page.log.last().unwrap()), "");
-    assert_eq!(room.new_text(&[1, 2, 3]), "");
-    // Two letters after one that is known, of which the second is deleted again.
-    let known = Bytes::default().uints([1, 1, 5, 0]).item(STRING);
-    let typed = known.in_root().text("abc").uints([1, 5, 1, 2, 1]).0;
-    let mut room = empty(1_000);
-    assert_eq!(room.new_text(&typed), "ab");
-    let first = Bytes::default().uints([1, 1, 5, 0]).item(STRING);
-    let first = first.in_root().text("a").uint(0).0;
-    let _ = apply(&mut room, &first);
-    assert_eq!(room.new_text(&typed), "b");
-}
-
-/// Ana corrects a word, so its letters are not in the order of their clocks.
-#[test]
-fn unseen_text_reads_as_it_did() {
-    let block = insert(&mut empty(ANA), 0, vec![block("wrd").into()]);
-    // An "o" after the "w", which is at clock 2.
-    let correction = Bytes::default().uints([1, 1, ANA, 5]);
-    let correction = correction.item(HAS_LEFT | HAS_RIGHT | STRING);
-    let correction = correction.uints([ANA, 2, ANA, 3]).text("o").uint(0).0;
-    let log = vec![block, correction];
-    let mut room = loaded(None, &log);
-    assert_eq!(room.tree().unwrap().plain_text(), "word");
-
-    // Somebody deletes the block, the text node and the "w", and knows of nothing else.
-    let deletes = Bytes::default().uints([0, 1, ANA, 1, 0, 3]).0;
-    let Applied::Changed { unseen, .. } = apply(&mut room, &deletes) else {
-        panic!("it deletes something");
-    };
-    let before = Stored {
-        snapshot: None,
-        log: log.iter().map(Vec::as_slice).collect(),
-    };
-    let found = unseen_text(&before, &deletes, &unseen, config()).unwrap();
-    let texts = found.iter().map(|found| (found.clock, found.text.as_str()));
-    assert_eq!(texts.collect::<Vec<_>>(), [(5, "ord")]);
 }

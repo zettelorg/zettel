@@ -276,6 +276,31 @@ impl InstanceAudit<'_> {
     }
 }
 
+/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. The only
+/// line there that does not come from `WorkspaceTx::audit`: a reset holds no lock of a workspace, for
+/// the reason that is given at `end_all_invites_of`.
+pub(crate) async fn record_invite_ended_by_reset(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    invite: InviteId,
+    user: UserId,
+) -> Result<(), DbError> {
+    let line = WorkspaceAudit::InviteRevoked { invite }.line(workspace);
+    sqlx::query(
+        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(workspace.0)
+    .bind(AuditEntryId::generate().0)
+    .bind(user.0)
+    .bind(line.action.as_str())
+    .bind(line.subject)
+    .bind(line.detail)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// A line of either log, with the name of whoever did it.
 #[derive(sqlx::FromRow)]
 pub(crate) struct EntryRow {

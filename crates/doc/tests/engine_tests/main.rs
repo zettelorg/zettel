@@ -26,4 +26,6 @@ mod properties;
 #[cfg(test)]
 mod timing;
 #[cfg(test)]
+mod unseen;
+#[cfg(test)]
 mod yjs;

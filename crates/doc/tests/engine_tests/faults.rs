@@ -12,7 +12,7 @@ use zettel_doc::engine::{
 
 use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, STRING, TEXT, TYPE, hex, marked, nonsense};
 use crate::documents::{
-    apply, block, changed, client, config, elements, empty, insert, loaded, refusal, writer,
+    apply, block, changed, client, config, elements, empty, insert, loaded, refusal,
 };
 use crate::fixtures::{Fixture, tree_json};
 use crate::peers::{Letters, Peer, Random};
@@ -168,7 +168,8 @@ fn a_cleanup_brings_others_to_the_same_document() {
     assert!(cleanups > 0);
 }
 
-/// Updates that are accepted and leave a document that loads as another one.
+/// Updates that leave a document which loads as another one. From a peer the engine refuses them,
+/// but nobody knows what a database has.
 #[test]
 fn a_document_that_does_not_survive_storage_has_no_snapshot() {
     for (update, differs) in [
@@ -181,9 +182,12 @@ fn a_document_that_does_not_survive_storage_has_no_snapshot() {
             "set of deletions",
         ),
     ] {
-        let mut engine = empty(9);
         let update = hex(update);
-        let _ = apply(&mut engine, &update);
+        assert!(matches!(
+            refusal(&mut empty(9), &update),
+            Refusal::Unsupported(_)
+        ));
+        let engine = loaded(None, std::slice::from_ref(&update));
         let error = engine.encode_snapshot().unwrap_err();
         assert_eq!(error, SnapshotError::Differs(differs));
         // The log still brings the document back.
@@ -289,18 +293,21 @@ fn a_refused_edit_leaves_no_trace() {
 }
 
 /// A panic in y-octo makes the document panic again when it is dropped. In a debug build, some
-/// crafted updates run into one when something is deleted after them.
+/// crafted updates run into one when something is deleted after them. A peer gets none of these
+/// past the engine, but they could be in a database.
 #[test]
 fn a_panic_stays_inside_the_engine() {
     let mut random = Random::new(1);
     let mut panics = 0;
     for _ in 0..3_000 {
-        let mut engine = empty(9);
-        for update in nonsense(&mut random) {
-            let applied = engine.apply_update(&update, writer(&update));
-            let is_panic = matches!(applied, Err(ApplyError::Fault(Fault::Panicked(_))));
-            panics += usize::from(is_panic);
-        }
+        let updates = nonsense(&mut random);
+        let stored = Stored {
+            snapshot: None,
+            log: updates.iter().map(Vec::as_slice).collect(),
+        };
+        let Ok(mut engine) = OctoEngine::load(client(9), &stored, Config::new([])) else {
+            continue;
+        };
         let edit = Edit::ReplaceAll { nodes: vec![] };
         let edited = engine.edit(engine.revision(), &edit);
         if let Err(EditError::Fault(fault)) = edited {

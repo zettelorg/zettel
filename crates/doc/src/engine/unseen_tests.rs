@@ -1,29 +1,50 @@
-use std::ops::Range;
+use super::{Erased, UnseenText};
+use crate::engine::client::ClientId;
+use crate::engine::clocks::Clocks;
+use crate::engine::ranges::{Ranges, union};
 
-use super::without;
+fn piece() -> UnseenText {
+    UnseenText {
+        client: ClientId::new(7).unwrap(),
+        clocks: vec![4..7, 20..22, 8..9],
+        text: "abc\u{1f600}d".to_owned(),
+        element: None,
+        block: None,
+        after: None,
+    }
+}
 
-fn ranges(ends: &[(u64, u64)]) -> Vec<Range<u64>> {
-    ends.iter().map(|(start, end)| *start..*end).collect()
+fn erased(ranges: &Ranges) -> Erased {
+    let mut clocks = Clocks::default();
+    clocks.raise(7, 100);
+    clocks.raise(8, 100);
+    Erased::find(ranges, &Ranges::new(), &clocks)
 }
 
 #[test]
-fn ranges_are_taken_from_each_other() {
-    let three = [(2, 6), (8, 12), (20, 21)];
-    let check = |from: &[_], others: &[_], left: &[_]| {
-        assert_eq!(without(&ranges(from), &ranges(others)), ranges(left));
-    };
-    check(&three, &[], &three);
-    check(&three, &[(0, 30)], &[]);
-    check(
-        &three,
-        &[(3, 4), (5, 9), (20, 21)],
-        &[(2, 3), (4, 5), (9, 12)],
-    );
-    check(&three, &[(0, 2), (6, 8), (12, 20)], &three);
-    check(
-        &[(0, 10)],
-        &[(2, 3), (4, 5), (9, 12)],
-        &[(0, 2), (3, 4), (5, 9)],
-    );
-    check(&[(0, 3), (4, 6)], &[(1, 9)], &[(0, 1)]);
+fn what_its_author_erases_is_taken_out_of_a_piece() {
+    let mut text = piece();
+    assert_eq!(text.clock(), 4);
+    assert!(!text.erase(&Erased::default()));
+    assert!(!text.erase(&erased(&union([(8, 0..100), (7, 7..8), (7, 22..90)]))));
+    assert_eq!(text, piece());
+
+    assert!(text.erase(&erased(&union([(7, 4..5), (7, 6..7), (7, 20..22)]))));
+    assert_eq!((text.text.as_str(), text.clock()), ("bd", 5));
+    assert_eq!(text.clocks, [5..6, 8..9]);
+
+    assert!(text.erase(&erased(&union([(7, 0..100)]))));
+    assert_eq!((text.text.as_str(), text.clocks.len()), ("", 0));
+}
+
+#[test]
+fn only_what_was_there_and_dead_is_erased() {
+    let named = union([(7, 2..6), (8, 0..3), (9, 0..4)]);
+    let mut clocks = Clocks::default();
+    clocks.raise(7, 5);
+    clocks.raise(8, 3);
+    let erased = Erased::find(&named, &union([(7, 3..4), (8, 0..9)]), &clocks);
+    assert_eq!(erased, Erased(union([(7, 2..3), (7, 4..5)])));
+    let has = |client, clock| erased.contains(ClientId::new(client).unwrap(), clock);
+    assert!(has(7, 4) && !has(7, 3) && !has(7, 5) && !has(8, 0) && !has(9, 0));
 }

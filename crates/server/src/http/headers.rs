@@ -7,12 +7,15 @@ use axum::response::Response;
 
 use super::is_api;
 
-/// Only the UI's own files run, connect or frame anything. Styles are the exception: the editor
-/// and the components write some into the page.
+/// Only the UI's own files run, connect or frame anything, with two exceptions:
+///
+/// - The browser may compile WebAssembly, for our own code that matches titles in the quick switcher.
+///   `eval` and scripts written into the page stay forbidden.
+/// - The editor and the components write some styles into the page.
 const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
-     connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; \
-     frame-ancestors 'none'",
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
+     style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
+     form-action 'self'; frame-ancestors 'none'",
 );
 
 /// Adds them to every answer, whether it is a success or not.

@@ -6,7 +6,7 @@ use zettel_api::{PasswordSignIn, UnlinkedAccount, UserId};
 
 use crate::codec::decode;
 use crate::write::retry;
-use crate::{Actor, Db, DbError, InstanceAudit};
+use crate::{Actor, Db, DbError, InstanceAdmin, InstanceAudit};
 
 /// The provider as the server is set up with it.
 #[derive(Debug, Clone, Copy)]
@@ -69,7 +69,6 @@ impl Db {
     ) -> Result<Vec<UnlinkedAccount>, DbError> {
         let issuer = provider.map(|provider| provider.issuer);
         let mut tx = self.write().await?;
-        revoke_old_grants(tx.conn(), provider).await?;
         sqlx::query(
             "DELETE FROM sessions s USING sso_sessions o
               WHERE o.session_id = s.id AND o.issuer IS DISTINCT FROM $1",
@@ -84,8 +83,26 @@ impl Db {
                 unlinked(tx.conn(), issuer).await?
             }
         };
+        revoke_old_grants(tx.conn(), provider).await?;
         tx.commit().await?;
         Ok(stranded)
+    }
+}
+
+impl Db {
+    /// The enabled accounts that are not connected to the provider, without those whom another admin
+    /// made an admin, by email address.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn unlinked_accounts(
+        &self,
+        _admin: &InstanceAdmin,
+        issuer: &str,
+    ) -> Result<Vec<UnlinkedAccount>, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        unlinked(&mut conn, Some(issuer)).await
     }
 }
 
