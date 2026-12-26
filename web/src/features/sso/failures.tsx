@@ -1,5 +1,6 @@
+import { request } from "@/api/request";
 import type { ProviderName, SsoFailure } from "@/api/types";
-import { Callout, type CalloutTone } from "@/ui";
+import { Callout, showToast, type CalloutTone, type ToastTone } from "@/ui";
 
 import { inviteOver } from "./use-sign-in-methods";
 
@@ -126,4 +127,40 @@ export function FailureNotice({ words, provider }: FailureNoticeProps) {
       <Callout tone={words.tone}>{words.say(provider)}</Callout>
     </div>
   );
+}
+
+/** A toast has no tone for "somebody has to do something first", and says it as a failure. */
+const toastTones = {
+  neutral: "neutral",
+  ok: "success",
+  warn: "danger",
+  danger: "danger",
+} as const satisfies Record<CalloutTone, ToastTone>;
+
+/** What the provider is called, asked of the server here because no screen is drawn yet. */
+async function providerName(): Promise<ProviderName> {
+  try {
+    const { providers } = await request("GET /api/auth/methods", {});
+    return providers[0]?.name ?? "the sign-in provider";
+  } catch {
+    // The sentence is worth saying without the name.
+    return "the sign-in provider";
+  }
+}
+
+/**
+ * Tells somebody who is still signed in why signing in again failed. The server sends every
+ * failure to the sign-in page, which sends whoever is signed in on to the app, so the page itself
+ * never gets to say it. `word` is what the address had after `sso=`. The message stays until it is
+ * dismissed: it answers something the person just did, on a page they did not expect.
+ */
+export async function announceFailure(word: string): Promise<void> {
+  const { tone, say } = failureWords(word);
+  const description = say(await providerName());
+  showToast({
+    title: "Signing in again did not work",
+    description,
+    tone: toastTones[tone],
+    timeout: 0,
+  });
 }
