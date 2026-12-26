@@ -1,10 +1,14 @@
 //! Bodies that cannot be read any more.
 
+use anyhow::anyhow;
+use sqlx::FromRow;
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
 use zettel_api::LastGoodBody;
 use zettel_collab::Generation;
 
+use super::column::{blocks_from_column, generation_column, in_time, point};
 use super::{BodyRef, Writer};
-use crate::stub::not_built;
 use crate::{Db, DbError};
 
 /// What is wrong with a stored body.
@@ -42,6 +46,11 @@ impl Damage {
             Self::Schema => "schema",
         }
     }
+
+    pub(super) fn from_column(word: &str) -> Result<Self, DbError> {
+        let known = Self::ALL.into_iter().find(|damage| damage.as_str() == word);
+        known.ok_or_else(|| DbError::Internal(anyhow!("{word:?} is no kind of damage")))
+    }
 }
 
 /// A page whose body cannot be read.
@@ -53,19 +62,35 @@ pub struct DamagedBody {
 }
 
 impl Db {
-    /// Stores that a body cannot be read. Nothing of it is changed or deleted. `false`: the page has another
-    /// document by now.
+    /// Stores that a body cannot be read. Nothing of it is changed or deleted, and what was found first
+    /// stays. `false`: the page has another document by now.
     ///
     /// # Errors
     ///
     /// Fails if a query fails, or `writer` is not the newest.
     pub async fn mark_damaged(
         &self,
-        _writer: &Writer,
-        _body: &BodyRef,
-        _damaged: DamagedBody,
+        writer: &Writer,
+        body: &BodyRef,
+        damaged: DamagedBody,
     ) -> Result<bool, DbError> {
-        not_built()
+        in_time(async {
+            let mut tx = self.body_pool.begin().await?;
+            writer.hold(&mut tx).await?;
+            let marked = sqlx::query(
+                "UPDATE page_doc SET damage = COALESCE(damage, $4)
+                  WHERE workspace_id = $1 AND page_id = $2 AND generation = $3",
+            )
+            .bind(body.workspace.0)
+            .bind(body.page.0)
+            .bind(generation_column(damaged.generation)?)
+            .bind(damaged.damage.as_str())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(marked.rows_affected() == 1)
+        })
+        .await
     }
 
     /// The newest content of a page that can still be read: the projection or the newest revision, whichever
@@ -74,7 +99,51 @@ impl Db {
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn last_good(&self, _body: &BodyRef) -> Result<Option<LastGoodBody>, DbError> {
-        not_built()
+    pub async fn last_good(&self, body: &BodyRef) -> Result<Option<LastGoodBody>, DbError> {
+        in_time(async {
+            // The projection first if both are of the same entry. The newest that this version can read wins.
+            let found: Vec<GoodRow> = sqlx::query_as(
+                "SELECT generation, seq, writer, blocks::text AS blocks, at FROM (
+                    (SELECT generation, seq, writer, blocks, projected_at AS at, 1 AS rank
+                       FROM page_projection WHERE workspace_id = $1 AND page_id = $2)
+                    UNION ALL
+                    (SELECT generation, seq, writer, blocks, created_at, 2 FROM page_revision
+                      WHERE workspace_id = $1 AND page_id = $2
+                      ORDER BY generation DESC, seq DESC LIMIT 1)) AS kept
+                  ORDER BY generation DESC, seq DESC, rank",
+            )
+            .bind(body.workspace.0)
+            .bind(body.page.0)
+            .fetch_all(&self.pool)
+            .await?;
+            let mut unreadable = None;
+            for row in found {
+                match row.decode() {
+                    Ok(good) => return Ok(Some(good)),
+                    Err(error) => unreadable = unreadable.or(Some(error)),
+                }
+            }
+            unreadable.map_or(Ok(None), Err)
+        })
+        .await
+    }
+}
+
+#[derive(FromRow)]
+struct GoodRow {
+    generation: i32,
+    seq: i64,
+    writer: Uuid,
+    blocks: String,
+    at: OffsetDateTime,
+}
+
+impl GoodRow {
+    fn decode(self) -> Result<LastGoodBody, DbError> {
+        Ok(LastGoodBody {
+            version: point(self.generation, self.seq, self.writer)?,
+            at: self.at.into(),
+            blocks: blocks_from_column(&self.blocks)?,
+        })
     }
 }

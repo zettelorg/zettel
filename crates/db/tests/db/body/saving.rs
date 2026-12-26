@@ -1,0 +1,321 @@
+//! Several pages in one save, and each with an end of its own.
+
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use tokio::time::timeout;
+use uuid::Uuid;
+use zettel_api::PageId;
+use zettel_collab::{Batch, Output, SaveResult};
+use zettel_db::DbError;
+use zettel_db::body::{BodyRef, Damage, DamagedBody, SaveError, start};
+use zettel_test_support::open_page::OpenPage;
+
+use super::support::{Server, batch, fresh_client};
+
+/// Long enough for a statement to reach a lock and wait for it.
+const A_MOMENT: Duration = Duration::from_millis(150);
+
+/// Pages of the fixtures that have a body or none, and that everybody can type on.
+async fn three(server: &Server) -> Result<[(OpenPage, Arc<Batch>); 3]> {
+    let pages = &server.pages;
+    Ok([
+        typed(server, pages.restricted).await?,
+        typed(server, pages.child).await?,
+        typed(server, pages.extended).await?,
+    ])
+}
+
+async fn typed(server: &Server, page: PageId) -> Result<(OpenPage, Arc<Batch>)> {
+    let (mut open, mut tab) = server.typist(page, fresh_client()).await?;
+    open.type_line(&mut tab, "New")?;
+    let batch = batch(&open)?;
+    Ok((open, batch))
+}
+
+#[tokio::test]
+async fn several_pages_are_saved_together() -> Result<()> {
+    let server = Server::start().await?;
+    let [(mut a, one), (_, two), (_, three)] = three(&server).await?;
+    let saved = server.save(&[&one, &two, &three]).await?;
+    assert_eq!(saved, [SaveResult::Saved; 3]);
+    let pages = &server.pages;
+    assert_eq!(server.lines(pages.restricted).await?, ["New"]);
+    let expected = ["New", "The first line", "The second line"];
+    assert_eq!(server.lines(pages.child).await?, expected);
+    assert_eq!(server.lines(pages.extended).await?[0], "New");
+    assert_eq!(server.read(pages.child).await?.last.seq.get(), 3);
+
+    // Who wrote it, and which server.
+    let stored: Vec<(Option<Uuid>, Uuid)> =
+        sqlx::query_as("SELECT author_id, writer FROM page_doc_update WHERE page_id = $1")
+            .bind(pages.restricted.0)
+            .fetch_all(server.test_db.pool())
+            .await?;
+    let epoch = server.writer().epoch().0;
+    assert_eq!(stored, [(Some(server.member().0), epoch)]);
+    a.ended(one.ended(SaveResult::Saved));
+    assert!(a.is_saved());
+    server.close().await
+}
+
+#[tokio::test]
+async fn nothing_to_save_is_no_error() -> Result<()> {
+    let server = Server::start().await?;
+    assert_eq!(server.save(&[]).await?, []);
+    server.close().await
+}
+
+/// Whoever holds the lock keeps it until the end of the test: a save that waited for it would fail.
+#[tokio::test]
+async fn a_locked_page_is_skipped_and_the_others_are_saved() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), (_, two), (_, three)] = three(&server).await?;
+    let mut other = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM page_doc WHERE page_id = $1 FOR NO KEY UPDATE")
+        .bind(server.pages.child.0)
+        .execute(&mut *other)
+        .await?;
+    let saved = server.save(&[&one, &two, &three]).await?;
+    let expected = [SaveResult::Saved, SaveResult::Locked, SaveResult::Saved];
+    assert_eq!(saved, expected);
+    assert_eq!(server.save(&[&two]).await?, [SaveResult::Locked]);
+    other.rollback().await?;
+    assert_eq!(server.save(&[&two]).await?, [SaveResult::Saved]);
+    server.close().await
+}
+
+/// An import holds the lock of the workspace, and a move the rows of its pages.
+#[tokio::test]
+async fn a_save_waits_for_nobody_who_works_on_the_tree() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), (_, two), (_, three)] = three(&server).await?;
+    let mut other = server.test_db.pool().begin().await?;
+    for sql in [
+        "SELECT 1 FROM workspaces FOR NO KEY UPDATE",
+        "UPDATE pages SET position = position || 'a', updated_at = now()",
+    ] {
+        sqlx::query(sql).execute(&mut *other).await?;
+    }
+    let saved = server.save(&[&one, &two, &three]).await?;
+    assert_eq!(saved, [SaveResult::Saved; 3]);
+    other.rollback().await?;
+    server.close().await
+}
+
+#[tokio::test]
+async fn a_page_that_is_gone_or_has_another_document_ends_alone() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), (_, two), (_, three)] = three(&server).await?;
+    let pages = &server.pages;
+    server
+        .run("DELETE FROM page_doc WHERE page_id = $1", pages.restricted)
+        .await?;
+    server
+        .run(
+            "UPDATE page_doc SET generation = 2 WHERE page_id = $1",
+            pages.child,
+        )
+        .await?;
+    let saved = server.save(&[&one, &two, &three]).await?;
+    let expected = [SaveResult::Gone, SaveResult::Replaced, SaveResult::Saved];
+    assert_eq!(saved, expected);
+    assert_eq!(server.log(pages.child).await?, [(1, 1), (1, 2)]);
+    server.close().await
+}
+
+#[tokio::test]
+async fn nothing_is_added_to_a_body_that_cannot_be_read() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), (_, two), _] = three(&server).await?;
+    let body = server.body(server.pages.child).await?;
+    let damaged = DamagedBody {
+        generation: two.body().generation,
+        damage: Damage::Log,
+    };
+    let marked = server.db().mark_damaged(server.writer(), &body, damaged);
+    assert!(marked.await?);
+    let saved = server.save(&[&one, &two]).await?;
+    assert_eq!(saved, [SaveResult::Saved, SaveResult::Damaged]);
+    assert_eq!(server.log(server.pages.child).await?.len(), 2);
+    server.close().await
+}
+
+/// The answer to the first save was lost, and the room sends the same batch again.
+#[tokio::test]
+async fn the_same_bytes_again_are_saved_once() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), (_, two), _] = three(&server).await?;
+    assert_eq!(server.save(&[&two]).await?, [SaveResult::Saved]);
+    let again = server.save(&[&one, &two]).await?;
+    assert_eq!(again, [SaveResult::Saved; 2]);
+    let entries = server.log(server.pages.child).await?;
+    assert_eq!(entries, [(1, 1), (1, 2), (1, 3)]);
+    server.close().await
+}
+
+/// Two rooms that do not know of each other give the same numbers to different edits.
+#[tokio::test]
+async fn other_bytes_under_the_same_numbers_are_a_conflict_and_leave_nothing() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let (mut first, mut ana) = server.typist(page, 11).await?;
+    let (mut second, mut bob) = server.typist(page, 12).await?;
+    let [(_, other), ..] = three(&server).await?;
+    first.type_line(&mut ana, "Of Ana")?;
+    second.type_line(&mut bob, "Of Bob")?;
+    second.type_line(&mut bob, "Of Bob, too")?;
+    server.save_all(&mut first).await?;
+
+    let refused = batch(&second)?;
+    assert_eq!(refused.rows().count(), 2);
+    let saved = server.save(&[&refused, &other]).await?;
+    assert_eq!(saved, [SaveResult::Conflict, SaveResult::Saved]);
+    assert_eq!(
+        server.log(page).await?.len(),
+        3,
+        "the second row is not there"
+    );
+    let body = server.body(page).await?;
+    let generation = refused.body().generation;
+    let owner = server.db().client_owner(&body, generation, bob.client);
+    assert_eq!(owner.await?, None);
+
+    // The room reads the page again, and nothing is lost.
+    second.ended(refused.ended(SaveResult::Conflict));
+    assert!(
+        matches!(second.said.last(), Some(Output::Reload(_))),
+        "{:?}",
+        second.said
+    );
+    second.reload(server.read_for_room(page).await?);
+    server.save_all(&mut second).await?;
+    let lines = server.lines(page).await?;
+    for line in ["Of Ana", "Of Bob", "Of Bob, too", "The first line"] {
+        assert!(lines.iter().any(|found| found == line), "{lines:?}");
+    }
+    server.close().await
+}
+
+/// A hole would make the page unreadable, and everything after it.
+#[tokio::test]
+async fn an_entry_whose_predecessor_is_missing_is_not_stored() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let (mut open, mut tab) = server.typist(page, 11).await?;
+    open.type_line(&mut tab, "New")?;
+    let batch = batch(&open)?;
+    server
+        .run(
+            "DELETE FROM page_doc_update WHERE page_id = $1 AND seq = 2",
+            page,
+        )
+        .await?;
+    assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
+    assert_eq!(server.log(page).await?, [(1, 1)]);
+    server.close().await
+}
+
+/// While the room waits for an answer that was lost, the page is settled.
+#[tokio::test]
+async fn rows_that_a_snapshot_has_by_now_are_still_found() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let (mut open, mut tab) = server.typist(page, 11).await?;
+    open.type_line(&mut tab, "New")?;
+    let batch = batch(&open)?;
+    server.save(&[&batch]).await?;
+    server
+        .run(
+            "UPDATE page_doc SET snapshot_seq = 3 WHERE page_id = $1",
+            page,
+        )
+        .await?;
+    assert_eq!(server.save(&[&batch]).await?, [SaveResult::Saved]);
+    // And if they are not among the entries, nothing is written behind the snapshot.
+    server
+        .run("DELETE FROM page_doc_update WHERE page_id = $1", page)
+        .await?;
+    assert_eq!(server.save(&[&batch]).await?, [SaveResult::Conflict]);
+    assert_eq!(server.log(page).await?, []);
+    server.close().await
+}
+
+#[tokio::test]
+async fn a_page_that_is_twice_in_one_save_is_written_once() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), _, _] = three(&server).await?;
+    let saved = server.save(&[&one, &one]).await?;
+    assert_eq!(saved, [SaveResult::Saved, SaveResult::Locked]);
+    assert_eq!(server.save(&[&one]).await?, [SaveResult::Saved]);
+    assert_eq!(server.log(server.pages.restricted).await?, [(1, 1)]);
+    server.close().await
+}
+
+#[tokio::test]
+async fn the_first_update_under_a_client_id_says_whose_it_is() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.restricted;
+    let body: BodyRef = server.body(page).await?;
+    let (mut open, mut tab) = server.typist(page, u32::MAX).await?;
+    open.type_line(&mut tab, "One")?;
+    let batch = batch(&open)?;
+    let generation = batch.body().generation;
+    let owner = || server.db().client_owner(&body, generation, tab.client);
+    assert_eq!(owner().await?, None);
+    server.save(&[&batch]).await?;
+    assert_eq!(owner().await?, Some(server.member()));
+    server.close().await
+}
+
+/// Only the newest server writes, and the ones before it hear so from their first save.
+#[tokio::test]
+async fn a_server_that_was_replaced_saves_nothing() -> Result<()> {
+    let server = Server::start().await?;
+    let [(_, one), _, _] = three(&server).await?;
+    // Its lock is gone, and it does not know.
+    server
+        .test_db
+        .run(
+            "SELECT pg_terminate_backend(pid) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+              WHERE l.locktype = 'advisory' AND d.datname = current_database()",
+            &[],
+        )
+        .await?;
+    let newer = start(&server.test_db.url()).await?;
+    let refused = server
+        .db()
+        .save_bodies(server.writer(), std::slice::from_ref(&one));
+    let refused = refused.await;
+    assert!(matches!(refused, Err(SaveError::Fenced)), "{refused:?}");
+    let body = server.body(server.pages.child).await?;
+    let refused = server.db().open_body(server.writer(), &body).await;
+    assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
+    assert_eq!(server.log(server.pages.restricted).await?, []);
+    newer.db.close().await;
+    server.close().await
+}
+
+/// What a server is storing at the moment another one takes over is stored, or it is not. It is not stored
+/// after the other one has begun.
+#[tokio::test]
+async fn a_new_server_waits_for_a_save_that_is_being_stored() -> Result<()> {
+    let server = Server::start().await?;
+    let mut saving = server.test_db.pool().begin().await?;
+    sqlx::query("SELECT 1 FROM server_writer FOR SHARE")
+        .execute(&mut *saving)
+        .await?;
+    let Server {
+        started, test_db, ..
+    } = server;
+    drop(started);
+    let url = test_db.url();
+    let mut newer = pin!(start(&url));
+    let early = timeout(A_MOMENT, &mut newer).await;
+    assert!(early.is_err(), "it did not wait");
+    saving.commit().await?;
+    newer.await?.db.close().await;
+    test_db.close().await
+}

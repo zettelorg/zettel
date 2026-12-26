@@ -208,6 +208,26 @@ impl From<sqlx::Error> for DbError {
 }
 
 impl DbError {
+    /// Whether Postgres could not read what it had stored, see [`is_corrupted`].
+    pub(crate) fn is_corruption(&self) -> bool {
+        self.internal().is_some_and(is_corrupted)
+    }
+
+    pub(crate) fn is_caused_by<E: std::error::Error + Send + Sync + 'static>(&self) -> bool {
+        self.internal::<E>().is_some()
+    }
+
+    /// The error of this type that an internal one was made from.
+    fn internal<E: std::error::Error + Send + Sync + 'static>(&self) -> Option<&E> {
+        match self {
+            Self::Internal(cause) => cause.downcast_ref(),
+            Self::Unavailable(_)
+            | Self::OutcomeUnknown(_)
+            | Self::Constraint { .. }
+            | Self::Refused(_) => None,
+        }
+    }
+
     /// Whether Postgres undid the transaction only because of what others were doing at the same
     /// time, so that the same work can succeed at once.
     pub(crate) fn is_retryable(&self) -> bool {
@@ -233,6 +253,12 @@ const RETRYABLE: [&str; 2] = ["40P01", "40001"];
 const TEMPORARY: [&str; 7] = [
     "53300", "55P03", "57014", "25P03", "57P01", "57P02", "57P03",
 ];
+
+/// Whether Postgres could not read what it had stored: `data_corrupted`. A part of a long value is missing,
+/// or a page of a table is not what was written.
+pub(crate) fn is_corrupted(error: &sqlx::Error) -> bool {
+    sql_state(error).is_some_and(|state| state == "XX001")
+}
 
 fn sql_state(error: &sqlx::Error) -> Option<Cow<'_, str>> {
     error.as_database_error().and_then(|db| db.code())

@@ -54,6 +54,7 @@ use sqlx::PgPool;
 use tokio::sync::broadcast;
 use tokio_util::task::TaskTracker;
 
+use crate::body::Told;
 use crate::last_used::LastUsed;
 use crate::queue::Queue;
 use crate::signal::Hub;
@@ -65,12 +66,13 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(15);
 #[derive(Debug, Clone)]
 pub struct Db {
     pool: PgPool,
-    /// For saving what people type, and what is made from it in the background: requests that take every
+    /// For writing what people type, and what is made from it in the background: requests that take every
     /// connection of the other pool must not keep it waiting, nor the other way round.
     body_pool: PgPool,
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
+    told: Told,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
     commits: TaskTracker,
@@ -92,6 +94,7 @@ impl Db {
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),
+            told: Told::default(),
             commits: TaskTracker::new(),
         }
     }

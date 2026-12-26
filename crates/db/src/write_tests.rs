@@ -334,7 +334,7 @@ async fn commits_of_one_workspace_are_announced_in_order() -> Result<()> {
 }
 
 /// What happens at `COMMIT` of a transaction that renamed a workspace.
-pub(super) enum Trigger {
+pub(crate) enum Trigger {
     Fail,
     /// For half a second.
     Slow,
@@ -343,7 +343,7 @@ pub(super) enum Trigger {
 }
 
 /// Adds a deferred trigger, which runs inside `COMMIT`.
-pub(super) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
+pub(crate) async fn on_commit(db: &TestDb, what: Trigger) -> Result<()> {
     let function = match what {
         Trigger::Fail => {
             "CREATE FUNCTION on_commit() RETURNS trigger LANGUAGE plpgsql AS
