@@ -102,8 +102,8 @@ impl Db {
                 .await?;
         forget_links_made_by(tx.conn(), user).await?;
         forget_identities(tx.conn(), user).await?;
-        for (workspace, invite) in end_all_invites_of(tx.conn(), user).await? {
-            record_invite_ended_by_reset(tx.conn(), workspace, invite, user).await?;
+        for (workspace, ended) in end_all_invites_of(tx.conn(), user).await? {
+            record_invite_ended_by_reset(tx.conn(), workspace, &ended, user).await?;
         }
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))

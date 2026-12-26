@@ -10,9 +10,9 @@ use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode};
-use zettel_db::{Channel, Db};
+use zettel_db::{Channel, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
-use zettel_server::{AppState, Config, NotBuilt};
+use zettel_server::{AppState, Config};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 

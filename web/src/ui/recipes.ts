@@ -55,3 +55,10 @@ export const overlayTitle = "text-lg leading-tight font-semibold text-balance";
 /** The bar of actions at the bottom of a dialog. */
 export const overlayFooter =
   "flex flex-wrap items-center justify-end gap-2 bg-sunken px-4.5 py-2.5";
+
+/**
+ * One row of the sidebar: a link of the shell, "New page", and whatever else stands there as a
+ * row of its own. The router marks the link of the open screen as `data-status="active"`.
+ */
+export const sidebarRow =
+  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-ink";

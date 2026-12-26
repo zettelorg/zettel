@@ -23,6 +23,7 @@ import type {
   StorageState,
   ThreadId,
   Timestamp,
+  TrashCursor,
   UserId,
   WorkspaceEvent,
   WorkspaceId,
@@ -82,6 +83,7 @@ interface WireTexts {
   ResetToken: ResetToken;
   SetupToken: SetupToken;
   ThreadId: ThreadId;
+  TrashCursor: TrashCursor;
   WorkspaceSlug: WorkspaceSlug;
 }
 
@@ -96,6 +98,8 @@ const shapes = {
   ResetToken: token,
   SetupToken: token,
   ThreadId: nameInDocument,
+  // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
+  TrashCursor: /^\d{1,19}_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,
 } as const satisfies Record<keyof WireTexts, RegExp>;
 

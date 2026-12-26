@@ -1,8 +1,8 @@
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
-import { blockId } from "./blocks";
+import { blockId, elementIn, rescuedBy } from "./blocks";
 import { units } from "./inlineContent";
-import { type InlinePiece, sizeOfAll } from "./inlinePieces";
+import { everythingIn, type InlinePiece, itemsOf, lastAttribute, sizeOfAll } from "./inlinePieces";
 import type { LostPiece, LostText } from "./lostContent";
 
 /** A character of a run, or an inline node. An emoji is one character of two units. */
@@ -27,9 +27,15 @@ function* partsOf(pieces: readonly LostPiece[]): Generator<Part> {
   }
 }
 
-/** The characters of a block, each with the unit it ends at. */
-function charactersOf(units: readonly string[]): { char: string; end: number }[] {
-  const chars: { char: string; end: number }[] = [];
+/** A character with the unit at which it ends in its block. */
+interface Placed {
+  char: string;
+  end: number;
+}
+
+/** The characters of a block. */
+function charactersOf(units: readonly string[]): Placed[] {
+  const chars: Placed[] = [];
   for (const [index, unit] of units.entries()) {
     const last = chars.at(-1);
     if (last && /^[\ud800-\udbff]$/.test(last.char))
@@ -37,6 +43,51 @@ function charactersOf(units: readonly string[]): { char: string; end: number }[]
     else chars.push({ char: unit, end: index + 1 });
   }
   return chars;
+}
+
+/** What whoever made the block wrote in it, also what is deleted since. */
+function writtenByMaker(block: Y.XmlElement): Placed[] {
+  const maker = block._item?.id.client;
+  let live = 0;
+  return [...everythingIn(block)].flatMap((written) => {
+    const { id, deleted } = written.item;
+    const characters = written.node ? [] : Array.from(written.text);
+    const from = live;
+    if (!deleted) live += written.node ? 1 : written.text.length;
+    if (id.client !== maker) return [];
+    let end = from;
+    return characters.map((char) => {
+      if (!deleted) end += char.length;
+      return { char, end };
+    });
+  });
+}
+
+/**
+ * What the server wrote in the block, and not what others have added since. When somebody has moved
+ * the block, all of it is theirs, and the block they copied it from has less text.
+ */
+function writtenByServer(home: Y.XmlElement): Placed[] {
+  const { parent } = home;
+  const named = parent instanceof Y.XmlFragment ? [...itemsOf(parent)] : [];
+  const others = named.flatMap((item) => {
+    const block = elementIn(item);
+    if (!block || block === home) return [];
+    return lastAttribute(block, "id") === blockId(home) ? [writtenByMaker(block)] : [];
+  });
+  const [least] = others
+    .filter(({ length }) => length > 0)
+    .toSorted((one, other) => one.length - other.length);
+  const own = writtenByMaker(home);
+  if (!least || least.length >= own.length) return own;
+  // Where that is now has to be looked for.
+  const present = charactersOf(units(home));
+  let next = 0;
+  return least.map(({ char }) => {
+    const found = present.findIndex((other, index) => index >= next && other.char === char);
+    if (found !== -1) next = found + 1;
+    return { char, end: present[next - 1]?.end ?? 0 };
+  });
 }
 
 /** Whether the characters are all in the block, in this order. */
@@ -49,7 +100,7 @@ function areIn(chars: readonly string[], block: readonly { char: string }[]): bo
 /**
  * The clock up to which the server had the text it put back. What somebody types is stored in the
  * order they typed it, so the server had the first characters by clock, wherever they are in the
- * text. The block may hold more than this run: its author can have erased some of it meanwhile.
+ * text. The server may have had more than this run: its author can have erased some of it meanwhile.
  */
 function storedUpTo(parts: readonly Part[], block: readonly { char: string }[]): number {
   const text = parts.filter(({ char }) => char !== null);
@@ -80,7 +131,7 @@ export interface Insertion {
  */
 function missingFrom(home: Y.XmlElement, pieces: readonly LostPiece[]): Insertion[] {
   const parts = [...partsOf(pieces)];
-  const block = charactersOf(units(home));
+  const block = writtenByServer(home);
   const limit = storedUpTo(parts, block);
   const missing: Insertion[] = [];
   let next = 0;
@@ -113,10 +164,8 @@ const isAmong = (clock: number, ranges: readonly (readonly [number, number])[]):
 /** The blocks that the server made for text of that client, by the clock each is named after. */
 function madeByServer(blocks: readonly Y.XmlElement[], client: number | null) {
   return blocks.flatMap((home) => {
-    const [, author, clock] = /^r(\d+)-(\d+)/.exec(blockId(home) ?? "") ?? [];
-    return author !== undefined && Number(author) === client
-      ? [{ home, clock: Number(clock) }]
-      : [];
+    const rescued = rescuedBy(blockId(home) ?? "");
+    return rescued?.client === client ? [{ home, clock: rescued.clock }] : [];
   });
 }
 

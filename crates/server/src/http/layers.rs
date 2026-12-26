@@ -19,6 +19,8 @@ use crate::openapi::takes_a_file;
 /// database connection, a turn in a workspace. An open WebSocket has been answered long ago, and so has
 /// a download. An upload is not limited here: whoever reads the file looks after how fast it comes.
 const TIME_LIMIT: Duration = Duration::from_secs(30);
+// Whoever gives up on a write before its outcome is known would call a change refused that is stored.
+const _: () = assert!(TIME_LIMIT.as_secs() > zettel_db::WRITE_LIMIT.as_secs());
 
 /// Names the request in the answer, as the log does.
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");

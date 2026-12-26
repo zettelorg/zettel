@@ -8,7 +8,7 @@ use std::time::Duration;
 use zettel_api::{UserId, WorkspaceId};
 
 use crate::app_error::AppError;
-use crate::http::turns::{Line, Places, Turns};
+use crate::http::lines::{Line, Lines, Places};
 use crate::http::{Share, Shares};
 
 /// In all.
@@ -35,14 +35,14 @@ pub(crate) enum Counted {
 #[derive(Debug, Clone)]
 pub(crate) struct SocketLimits {
     open: Shares<Counted>,
-    loads: Turns<WorkspaceId>,
+    loads: Lines<WorkspaceId>,
 }
 
 impl Default for SocketLimits {
     fn default() -> Self {
         Self {
             open: Shares::default(),
-            loads: Turns::new(LOADS),
+            loads: Lines::new(LOADS),
         }
     }
 }

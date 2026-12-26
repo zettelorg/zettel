@@ -1,28 +1,31 @@
-import { FileText, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { PageId, ParentRef, RestorePage, TrashedPage } from "@/api/types";
-import { useWorkspace } from "@/app/session";
+import { useMe, useWorkspace } from "@/app/session";
 import {
   Confirm,
   Failures,
   ListSection,
   onSingleClick,
   RowMenu,
-  RowTitle,
   SettingsPage,
-  When,
   type Column,
 } from "@/features/settings";
-import { atLeastLevel, isOutOfDate, OutOfDate } from "@/features/sharing";
+import {
+  atLeastLevel,
+  isOutOfDate,
+  OutOfDate,
+  pageAccessQuery,
+  shownName,
+} from "@/features/sharing";
 import { AccessChangeConfirm } from "@/features/tree";
-import { Button, Icon, MenuItem } from "@/ui";
+import { Button, MenuItem } from "@/ui";
 
 import { ChoosePlace, type NoWayBack } from "./restore";
+import { shownTitle, TrashRows } from "./rows";
 import { called, useDeleteForGood, useRestore, useTrash, type RestoreQuestion } from "./use-trash";
-
-/** The most pages the server lists. */
-const mostListed = 500;
 
 type Asking =
   | { kind: "nothing" }
@@ -43,30 +46,42 @@ function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage):
   }
 }
 
-const shownTitle = ({ title }: TrashedPage) => (title === "" ? "Untitled" : title);
+interface ConsentProps {
+  page: TrashedPage;
+  parent: ParentRef;
+  onConfirm: () => Promise<unknown>;
+  onClose: () => void;
+}
 
-function PageCell({ page }: { page: TrashedPage }) {
+/**
+ * The question before a page leaves the trash for a place that changes who can open it. Whoever
+ * the page itself is shared with keeps it there, so they are asked for and named. When the
+ * server does not say, the question says that there may be such people.
+ */
+function RestoreConsent({ page, parent, onConfirm, onClose }: ConsentProps) {
+  const { id } = useWorkspace();
+  const me = useMe().user_id;
+  const access = useQuery(pageAccessQuery(id, page.id));
+  const sharedWith = access.data?.entries
+    .filter(
+      ({ grantee, direct }) =>
+        direct !== null && !(grantee.kind === "user" && grantee.user_id === me),
+    )
+    .map(shownName);
   return (
-    <span className="flex min-w-0 items-center gap-3">
-      <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center text-ink-muted">
-        {page.icon ?? <Icon icon={FileText} />}
-      </span>
-      <RowTitle
-        title={shownTitle(page)}
-        detail={
-          <>
-            Moved to the trash <When at={page.at} form="relative" /> by{" "}
-            {page.by === null ? "an account that was deleted" : <bdi>{page.by.display_name}</bdi>}
-          </>
-        }
-      />
-    </span>
+    <AccessChangeConfirm
+      action="restore"
+      title={page.title}
+      destination={parent}
+      sharedWith={access.error === null ? sharedWith : undefined}
+      onConfirm={onConfirm}
+      onClose={onClose}
+    />
   );
 }
 
-const columns: Column<TrashedPage>[] = [
-  { id: "page", header: "Page", cell: (page) => <PageCell page={page} /> },
-];
+/** While the trash is empty, loading or could not be loaded, there are no rows to give columns to. */
+const noColumns: Column<TrashedPage>[] = [{ id: "page", header: "Page", cell: () => null }];
 
 /** The pages in the trash that the reader can see: restore them, or delete them for good. */
 export function TrashPage() {
@@ -81,6 +96,10 @@ export function TrashPage() {
       setAsking((now) => ("page" in now && now.page === page.id ? nothing : now)),
   });
   const pages = trash.data ?? [];
+  const caption = `Pages in the trash of ${workspace.name}`;
+  // A next part that did not come leaves what is loaded as the server last said it: that is no
+  // reason to lock it. Only a failed reload of what is shown is.
+  const reloaded = { ...trash, error: trash.isFetchNextPageError ? null : trash.error };
   // The page a dialog is about, as the list has it now. Gone from the trash, its dialog goes too.
   const asked = "page" in asking ? pages.find(({ id }) => id === asking.page) : undefined;
   const close = () => setAsking(nothing);
@@ -106,7 +125,7 @@ export function TrashPage() {
         {page.restore === "not_allowed" && (
           // In the place of the button, so that it is not cut off where a row is narrow.
           <span className="w-36 text-right text-xs text-pretty whitespace-normal text-ink-muted">
-            Only somebody who can edit this page can restore it.
+            Only an editor of this page can restore it.
           </span>
         )}
         {page.restore === "choose" && (
@@ -138,38 +157,46 @@ export function TrashPage() {
         title="Trash"
         description={`Pages of ${workspace.name} that were moved to the trash, with the pages under them. Nothing here is deleted until somebody deletes it for good.`}
       >
-        <OutOfDate query={trash} what="The trash" />
+        <OutOfDate query={reloaded} what="The trash" />
         <Failures of={failed} />
-        <ListSection
-          query={trash}
-          what="the trash"
-          caption={`Pages in the trash of ${workspace.name}`}
-          columns={columns}
-          rowKey={(page) => page.id}
-          // Nothing is restored or deleted on the strength of a list that may be out of date.
-          actions={isOutOfDate(trash) ? undefined : actions}
-          empty={{
-            icon: Trash2,
-            title: "The trash is empty",
-            description:
-              "A page you move to the trash stays here, with the pages under it, until somebody restores it or deletes it for good.",
-          }}
-        />
-        {pages.length >= mostListed && (
-          <p className="mt-4 text-sm text-ink-muted">
-            These are the {mostListed} pages that went to the trash last. Older ones show when these
-            are restored or deleted.
-          </p>
+        {trash.data === undefined || pages.length === 0 ? (
+          <ListSection
+            query={trash}
+            what="the trash"
+            caption={caption}
+            columns={noColumns}
+            rowKey={(page) => page.id}
+            empty={{
+              icon: Trash2,
+              title: "The trash is empty",
+              description:
+                "A page you move to the trash stays here, with the pages under it, until somebody restores it or deletes it for good.",
+            }}
+          />
+        ) : (
+          <TrashRows
+            caption={caption}
+            pages={pages}
+            // Nothing is restored or deleted on the strength of a list that may be out of date.
+            actions={isOutOfDate(reloaded) ? undefined : actions}
+            more={{
+              has: trash.hasNextPage,
+              loading: trash.isFetchingNextPage,
+              failed: trash.isFetchNextPageError ? trash.error : null,
+              onMore: () => {
+                if (!trash.isFetchingNextPage) void trash.fetchNextPage();
+              },
+            }}
+          />
         )}
       </SettingsPage>
       {asked !== undefined && asking.kind === "place" && (
         <ChoosePlace page={asked} why={asking.why} restore={restore} onClose={close} />
       )}
       {asked !== undefined && asking.kind === "consent" && (
-        <AccessChangeConfirm
-          action="restore"
-          title={asked.title}
-          destination={asking.parent}
+        <RestoreConsent
+          page={asked}
+          parent={asking.parent}
           onConfirm={() =>
             restore.confirmed({
               page: asked,

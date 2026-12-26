@@ -70,7 +70,7 @@ export function generateTrace(seed: number, mix: MixName, length: number): Trace
   return {
     seed,
     mix,
-    clientIds: Array.from({ length: clients }, (_, index) => 10 + index + 10 * rng.int(1000)),
+    clientIds: Array.from({ length: clients }, (_, index) => 1000 + index + 10 * rng.int(1000)),
     blocks: randomBlocks(rng, mix),
     steps: [...randomSteps(rng, clients, mix, length)],
   };

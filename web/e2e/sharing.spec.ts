@@ -65,9 +65,11 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   const inBobsBrowser = row(bobs, "Budget");
   await expect(inBobsBrowser).toHaveCount(0);
 
-  // Ana shares it with Bob. He is on the list only once the server has put him there.
-  await expect(row(page, "Budget")).toBeVisible();
-  const dialog = await shareFromTree(page, "Budget");
+  // Ana shares it with Bob, from the page itself. He is on the list only once the server has put
+  // him there.
+  await page.goto(`/w/family/p/budget-${page_id.replaceAll("-", "")}`);
+  await page.getByRole("button", { name: "Share" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share “Budget”" });
   const list = dialog.getByRole("list", { name: "Who can open this page" });
   await expect(list).toContainText("Ana");
   await expect(list).not.toContainText("Bob");
@@ -85,7 +87,11 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   const seen = await call(bobs, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
   expect(seen.status).toBe(200);
 
-  // He may see who it is shared with, and change nothing.
+  await expect(
+    bobs.getByRole("main").getByRole("heading", { level: 1, name: "Budget" }),
+  ).toBeVisible();
+
+  // He may see who it is shared with, from the menu of the page in the tree, and change nothing.
   const bobsDialog = await shareFromTree(bobs, "Budget");
   await expect(
     bobsDialog.getByText("Only people with full access can change who this page is shared with."),
@@ -105,9 +111,15 @@ test("Ana shares a page with Bob and restricts it again, and Bob's open browser 
   await expect(list).not.toContainText("Bob");
   await expectAccessible(page);
 
-  // Bob loses the page without a reload: it leaves his tree, and the server refuses him. That
-  // the open page itself turns into "Not found" is the page screen's to show, and its to prove.
+  // Bob loses the page where he is, without a reload: the open page turns into "Not found", it
+  // leaves his tree, nothing in his window names it any more, and the server refuses him.
+  await expect(
+    bobs.getByRole("main").getByRole("heading", { level: 1, name: "Not found" }),
+  ).toBeVisible();
   await expect(inBobsBrowser).toHaveCount(0);
+  await expect(bobs).toHaveTitle("Not found · Zettel");
+  await expect(bobs).toHaveURL(new RegExp(`/p/${page_id.replaceAll("-", "")}$`));
+  await expect(bobs.locator("body")).not.toContainText("Budget");
   const gone = await call(bobs, `GET ${W}/pages/{page_id}`, { path: { workspace_id, page_id } });
   expect(gone.status).toBe(404);
 });

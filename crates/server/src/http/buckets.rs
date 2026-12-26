@@ -64,7 +64,7 @@ impl<K: Clone + Eq + Hash> Buckets<K> {
     }
 
     /// Nothing that holds the lock can leave the map half changed, so a panic does not spoil it.
-    fn lock(&self) -> MutexGuard<'_, HashMap<K, Instant>> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, HashMap<K, Instant>> {
         self.full_at.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

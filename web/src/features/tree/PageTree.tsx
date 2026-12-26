@@ -12,10 +12,10 @@ import {
 import type { PageId, Space } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { useMediaQuery } from "@/lib/useMediaQuery";
-import { ContextMenu } from "@/ui";
+import { ContextMenu, showToast } from "@/ui";
 
 import { DropLine } from "./DropLine";
-import { stepMove, type RowList, type Step } from "./drop-target";
+import { stepMove, stillThere, type RowList, type Step } from "./drop-target";
 import { parentKey, parentOf, type Tree } from "./model";
 import { pageIdOf } from "./page-ref";
 import { useSpaces } from "./places";
@@ -58,7 +58,13 @@ function useUnfoldTo(tree: Tree, current: PageId | null, unfold: TreeUi["unfold"
 }
 
 /** The menu of the row that was last asked for one. One menu serves every row. */
-function useRowMenu(list: RowList, focus: (key: string) => void) {
+function useRowMenu(
+  list: RowList,
+  focus: (key: string) => void,
+  take: (key: string) => void,
+  /** Whether the row is of a page the server has not made yet. */
+  unmade: (row: ItemRow) => boolean,
+) {
   const [state, setState] = useState<{ key: string | null; open: boolean }>({
     key: null,
     open: false,
@@ -69,14 +75,26 @@ function useRowMenu(list: RowList, focus: (key: string) => void) {
   const onContextMenu = (event: MouseEvent) => {
     const element = event.target instanceof Element ? event.target.closest("[data-row]") : null;
     const asked = itemAt(list, element?.getAttribute("data-row") ?? "");
-    if (asked === null || !hasMenu(asked)) {
+    if (asked === null || !hasMenu(asked) || unmade(asked)) {
       event.stopPropagation();
       return;
     }
     focus(asked.key);
     setState({ key: asked.key, open: true });
   };
-  const onOpenChange = (open: boolean) => setState((was) => ({ ...was, open }));
+  const onOpenChange = (open: boolean) => {
+    setState((was) => ({ ...was, open }));
+    const { key } = state;
+    if (open || key === null) return;
+    // A menu that closes gives focus back to what it was opened on, which is not always the row.
+    // Unless a field or a dialog has taken it by then, the row gets it.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body || active.querySelector("[role=tree]")) {
+        take(key);
+      }
+    });
+  };
   /** The button on a row opens the same menu, below itself. */
   const openAt = useCallback((_key: string, button: HTMLElement) => {
     const { left, bottom } = button.getBoundingClientRect();
@@ -107,10 +125,14 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const me = useMe().user_id;
   const { role } = useWorkspace();
   const { tree, pending } = view;
-  const list = useMemo<RowList>(() => {
+  const rowsNow = useMemo<RowList>(() => {
     const rows = flatten(tree, { spaces, me }, ui.toggled);
     return { tree, rows, index: indexRows(rows) };
   }, [tree, spaces, me, ui.toggled]);
+  // While a row is dragged the rows stand still: the page under the pointer stays the page that
+  // was aimed at, whatever others change meanwhile. What they changed shows when it is let go.
+  const [held, setHeld] = useState<RowList | null>(null);
+  const list = held ?? rowsNow;
   const current = useCurrentPage();
   useUnfoldTo(tree, current, ui.unfold);
 
@@ -121,15 +143,40 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const step = (row: PageRow, by: Step) => {
     commands.move(row, stepMove(list, row, by));
   };
-  const menu = useRowMenu(list, ui.focus);
+  const menu = useRowMenu(
+    list,
+    ui.focus,
+    ui.take,
+    (row) => row.kind === "page" && pending.get(row.node.id) === "create",
+  );
+  // A name field belongs to the row it was opened on. When that page is taken away the field
+  // goes for good, also if the page comes back.
+  const { renaming, rename } = ui;
+  useEffect(() => {
+    if (renaming !== null && !rowsNow.index.has(renaming)) rename(null);
+  }, [renaming, rename, rowsNow]);
   const drag = useTreeDrag(
     list,
     useCallback(
       () => frame.current?.querySelector<HTMLElement>("[role=tree]")?.parentElement ?? null,
       [],
     ),
-    commands.move,
-    ui.focus,
+    {
+      onStart: (key) => {
+        ui.focus(key);
+        setHeld(rowsNow);
+      },
+      onDrop: (row, drop) => {
+        // The drop was aimed at the rows as they stood. It is made in the tree as it is now.
+        if (stillThere(rowsNow, row, drop)) commands.move(row, drop);
+        else
+          showToast({
+            title: "That place is no longer there.",
+            description: "The page was not moved.",
+          });
+      },
+      onEnd: () => setHeld(null),
+    },
   );
   const on = useMemo<RowEvents>(
     () => ({ ...commands.rows, menu: menu.openAt, attach: drag.attach }),
@@ -189,6 +236,7 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
           label="Pages"
           list={list}
           focused={ui.focused ?? currentKey}
+          take={ui.taking}
           onFocus={ui.focus}
           onToggle={ui.toggle}
           onIntent={(intent) => {

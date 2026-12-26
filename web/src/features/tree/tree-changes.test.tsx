@@ -26,6 +26,47 @@ function held<Answer>() {
   return { promise, release };
 }
 
+describe("two moves that both change who can open a page", () => {
+  it("are asked about one after the other, each for its own page", async () => {
+    const replies = [held<ReturnType<typeof apiFailure>>(), held<ReturnType<typeof apiFailure>>()];
+    const { user, api } = await openTree({ pages: family });
+    api.mock({
+      [`POST ${P}/{page_id}/move`]: ({ body }) =>
+        body.access_change === "accept"
+          ? aPage(aNode(1, { title: "Plan", ...inPrivate }))
+          : (replies[api.calls(`POST ${P}/{page_id}/move`).length - 1]?.promise ??
+            apiFailure("access_would_change")),
+    });
+    const moveToPrivate = async (name: string) => {
+      fireEvent.contextMenu(row(name));
+      await user.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+      const places = await screen.findByRole("tree", { name: "Where to" });
+      await user.click(within(places).getByRole("treeitem", { name: "Private" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    // Both are on their way, the second behind the first, when the first is refused.
+    await moveToPrivate("Plan");
+    await moveToPrivate("Notes");
+    replies[0]?.release(apiFailure("access_would_change"));
+    const first = await screen.findByRole("alertdialog", { name: /^Move “Plan” to/ });
+    replies[1]?.release(apiFailure("access_would_change"));
+    await waitFor(() => expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The question on screen is still the first one, whatever was refused after it.
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(/^Move “Plan” to/);
+
+    await user.click(within(first).getByRole("button", { name: "Move" }));
+    const second = await screen.findByRole("alertdialog", { name: /^Move “Notes” to/ });
+    expect(api.calls(`POST ${P}/{page_id}/move`)[2]).toMatchObject({
+      path: { page_id: page(1) },
+      body: { access_change: "accept" },
+    });
+    await user.click(within(second).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(api.calls(`POST ${P}/{page_id}/move`)).toHaveLength(3);
+  });
+});
+
 describe("changing pages from the tree", () => {
   it("renames with F2: Enter keeps the title, and the server is told", async () => {
     const reply = held<Page>();
@@ -78,6 +119,47 @@ describe("changing pages from the tree", () => {
     expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
   });
 
+  it("keeps what is being typed while other pages change", async () => {
+    const { user, say } = await openTree({
+      pages: family,
+      more: { [`GET ${P}`]: () => [aNode(1, { title: "Plan B" })] },
+    });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Shop");
+    say({ type: "pages_changed", page_ids: [page(1)] });
+    expect(await screen.findByRole("treeitem", { name: "Plan B" })).toBeInTheDocument();
+    await user.keyboard("ping");
+    act(() => say({ type: "pages_removed", page_ids: [page(5)] }));
+    await user.keyboard(" list");
+    expect(screen.getByRole("textbox", { name: "Title of the page" })).toHaveValue("Shopping list");
+  });
+
+  it.each(["{Enter}", "{Tab}"])(
+    "leaves somebody else's new title alone when the field is left untouched with %s",
+    async (key) => {
+      const { user, say, api } = await openTree({
+        pages: family,
+        more: { [`GET ${P}`]: () => [aNode(4, { title: "Minutes" })] },
+      });
+      act(() => row("Notes").focus());
+      await user.keyboard("{F2}");
+      say({ type: "pages_changed", page_ids: [page(4)] });
+      expect(await screen.findByRole("treeitem", { name: "Minutes" })).toBeInTheDocument();
+      await user.keyboard(key);
+      await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+      expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
+      expect(row("Minutes")).toBeInTheDocument();
+    },
+  );
+
+  it("sends nothing when the title that was typed is the one the field opened with", async () => {
+    const { user, api } = await openTree({ pages: family });
+    act(() => row("Notes").focus());
+    await user.keyboard("{F2}Notes{Enter}");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(api.calls(`PATCH ${P}/{page_id}`)).toHaveLength(0);
+  });
+
   it("makes a page in the private space from “New page”, and opens it", async () => {
     const made = aNode(9, { title: "", ...inPrivate });
     const { user, api, router } = await openTree({
@@ -92,10 +174,8 @@ describe("changing pages from the tree", () => {
       title: "",
       icon: null,
     });
-    expect(await screen.findByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    // The address changes first, and the row follows when the page has been opened.
+    await screen.findByRole("treeitem", { name: "Untitled", current: "page" });
   });
 
   it("has a menu on every page: by the right mouse button, and by the button on the row", async () => {
@@ -196,7 +276,7 @@ describe("changing pages from the tree", () => {
       name: "Move “Diary” to Engineering?",
     });
     expect(question).toHaveTextContent(
-      "Everyone who can open Engineering will be able to open this page.",
+      "Everyone who can open Engineering will be able to open this page, and so will the people this page is shared with separately.",
     );
     // Refused: the page is where it was.
     const diary = screen.getByRole("treeitem", { name: "Diary", hidden: true });

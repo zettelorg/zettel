@@ -30,7 +30,7 @@ fn back(after: AccessListId, page_ids: &[PageId]) -> WorkspaceSignal {
 
 /// The line of the trash for `page`, as `reader` sees it.
 async fn line(stage: &Stage, reader: &Scope, page: PageId) -> Result<Option<TrashedPage>> {
-    let trash = stage.db.trash(reader).await?;
+    let trash = stage.db.trash(reader, None).await?.pages;
     Ok(trash.into_iter().find(|line| line.id == page))
 }
 
@@ -58,8 +58,9 @@ async fn everything_below_goes_along_and_its_readers_are_told() -> Result<()> {
     let shown = line(&stage, &stage.member, pages.root).await?;
     let shown = shown.context("it is in the trash")?;
     assert_eq!((shown.level, shown.restore), (EDIT, RestorePlace::Original));
-    let by = shown.by.map(|person| person.user_id);
-    assert_eq!(by, Some(stage.member.user_id()));
+    let by = shown.by.context("the account is there")?;
+    assert_eq!(by.user_id, stage.member.user_id());
+    assert_eq!(by.display_name.as_str(), "member-a");
     // It went along with one that they see.
     assert_eq!(line(&stage, &stage.member, pages.child).await?, None);
     let again = db.trash_page(&stage.member, pages.child).await;
@@ -345,11 +346,55 @@ async fn a_program_for_one_space_restores_nothing_out_of_it() -> Result<()> {
     db.trash_page(&stage.member, pages.diary).await?;
     let elsewhere = db.restore_page(&program, pages.diary, &ORIGINAL).await;
     assert_eq!(refused_as(elsewhere), Some(ApiErrorCode::NotFound));
-    let trash = db.trash(&program).await?;
+    let trash = db.trash(&program, None).await?.pages;
     assert_eq!(
         trash.iter().map(|page| page.id).collect::<Vec<_>>(),
         [pages.trashed]
     );
     db.restore_page(&program, pages.trashed, &ORIGINAL).await?;
+    stage.close().await
+}
+
+/// Two people put things there at the same moment, and it goes on in the middle of that.
+#[tokio::test]
+async fn a_long_trash_comes_in_parts_without_gaps() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    let many = "INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, trashed_at,
+                                   trash_root_id)
+                SELECT l.workspace_id, new.id, l.space_id, 'd' || lpad(i::text, 6, '0') || '1', l.id,
+                       now() - make_interval(mins => i % 3), new.id
+                  FROM access_lists l, generate_series(1, 1001) i, LATERAL (SELECT uuidv7() AS id WHERE i > 0) new
+                 WHERE l.id = $1";
+    let many = sqlx::query(many).bind(pages.empty.list.0);
+    many.execute(stage.test_db.pool()).await?;
+
+    let first = db.trash(owner, None).await?;
+    let place = first.next.context("there is more")?;
+    let last = first.pages.last().context("it has pages")?;
+    assert_eq!((place.at(), place.page_id()), (last.at, last.id));
+    // It goes on there, also when that page is gone by then.
+    db.delete_page(owner, last.id).await?;
+    let second = db.trash(owner, first.next).await?;
+    let third = db.trash(owner, second.next).await?;
+    assert_eq!((first.pages.len(), second.pages.len()), (500, 500));
+    // `Old plan` is there as well.
+    assert_eq!((third.pages.len(), third.next), (2, None));
+    let all = [first.pages, second.pages, third.pages].concat();
+    let order = |page: &TrashedPage| (std::cmp::Reverse(page.at), page.id);
+    assert!(all.is_sorted_by(|a, b| order(a) < order(b)));
+
+    // Exactly one part.
+    let rest = "DELETE FROM pages WHERE id = ANY($1)";
+    let rest = sqlx::query(rest).bind(all[500..].iter().map(|page| page.id.0).collect::<Vec<_>>());
+    rest.execute(stage.test_db.pool()).await?;
+    let only = "INSERT INTO pages (workspace_id, id, space_id, position, access_list_id, trashed_at, trash_root_id)
+                SELECT l.workspace_id, $2, l.space_id, 'zz', l.id, now(), $2 FROM access_lists l WHERE l.id = $1";
+    let only = sqlx::query(only)
+        .bind(pages.empty.list.0)
+        .bind(PageId::generate().0);
+    only.execute(stage.test_db.pool()).await?;
+    let only = db.trash(owner, None).await?;
+    assert_eq!((only.pages.len(), only.next), (500, None));
     stage.close().await
 }

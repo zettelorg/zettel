@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { testId } from "@/test/ids";
-import { aWorkspace } from "@/test/people";
+import { aWorkspace, signedIn } from "@/test/people";
 
 import { aChild, aDetached, aNode, aPart, manyNodes } from "./testing";
 import { addressOf, mine, openTree, P, row, rowNames, showRows, W } from "./view-testing";
@@ -88,7 +88,8 @@ describe("the tree in the sidebar", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(addressOf(family[3] ?? aNode(4))),
     );
-    expect(row("Notes")).toHaveAttribute("aria-current", "page");
+    // The address changes first, and the row follows when the page has been opened.
+    await waitFor(() => expect(row("Notes")).toHaveAttribute("aria-current", "page"));
     await user.click(within(row("Diary")).getByRole("link"));
     await waitFor(() => expect(row("Diary")).toHaveAttribute("aria-current", "page"));
     expect(row("Notes")).not.toHaveAttribute("aria-current");
@@ -190,6 +191,18 @@ describe("what others change", () => {
     say({ type: "access_changed" });
     await waitFor(() => expect(rowNames()).toEqual(["Private", "Diary"]));
     expect(api.calls(`GET ${W}/spaces`)).toHaveLength(2);
+  });
+
+  it("asks who the person is now when access changed, and shows what their new role may do", async () => {
+    const { say, api } = await openTree({ pages: family });
+    expect(screen.getByRole("link", { name: "Settings and members" })).toBeInTheDocument();
+    const asked = api.calls("GET /api/session").length;
+    api.mock({
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace({ role: "guest" })] }),
+    });
+    say({ type: "access_changed" });
+    expect(await screen.findByRole("link", { name: "Settings" })).toBeInTheDocument();
+    expect(api.calls("GET /api/session")).toHaveLength(asked + 1);
   });
 
   it("keeps focus in the tree when the page that had it is removed", async () => {

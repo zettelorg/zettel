@@ -30,5 +30,6 @@ export const errorStatuses = {
   quota_exceeded: 413,
   rate_limited: 429,
   internal: 500,
+  outcome_unknown: 504,
   unavailable: 503,
 } as const satisfies Record<ApiErrorCode, number>;

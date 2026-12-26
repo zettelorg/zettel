@@ -2,11 +2,11 @@ import * as Y from "yjs";
 
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
+import { Lineage } from "./lineage";
 import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent";
 import { blockId, blocksOf } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
-import { collectOverreach } from "./overreach";
-import { collectUnrestored, type Undone } from "./unrestored";
+import { collectTaken, type Undone } from "./undone";
 
 /** Marks the guard's own changes. They are ordinary edits, and have to be sent like any other. */
 export const mergeGuardOrigin = { name: "mergeGuard" };
@@ -38,6 +38,7 @@ export class MergeGuard {
   private readonly listeners = new Set<(putBack: readonly PutBack[]) => void>();
   private readonly watchers = new Set<() => () => void>();
   private readonly copies: Copies;
+  private readonly lineage = new Lineage();
 
   constructor(fragment: Y.XmlFragment, { createId = createRandomId }: MergeGuardOptions = {}) {
     if (!fragment.doc) throw new Error("The fragment must belong to a document");
@@ -45,6 +46,12 @@ export class MergeGuard {
     this.fragment = fragment;
     this.createId = createId;
     this.copies = new Copies(fragment);
+    // An undo of Yjs 13.6 fails when it comes to a block it has restored before and that Yjs has cleared
+    // since somebody else deleted it. This keeps only what is deleted while the page is open.
+    this.doc.gc = false;
+    this.doc.on("afterTransaction", (transaction: Y.Transaction) => {
+      if (!(transaction.origin instanceof Y.UndoManager)) this.lineage.observe(transaction);
+    });
   }
 
   /** Use this instead of `Y.applyUpdate` for everything that comes from the network. */
@@ -108,21 +115,35 @@ export class MergeGuard {
   }
 
   /**
-   * After an undo or a redo, with the transaction of it. It can remove text of others, or text whose
-   * original is gone meanwhile, restore a block that somebody else has moved, and leave a block
-   * without an id for what others put into it. Returns the text of others that is back.
+   * After an undo or a redo, with the transaction of it. It can remove text that somebody else still
+   * needs, restore a block that they have moved, and leave a block without an id for what they put
+   * into it. Returns the text that is back.
    */
   afterUndo(undone: Undone, undoing: Y.Transaction): LostRun[] {
-    const overreach = collectOverreach(undoing, this.fragment, undone);
-    this.doc.transact((transaction) => {
-      const unrestored = collectUnrestored(transaction, this.fragment, undone, undoing);
-      placeRuns(this.fragment, [...overreach, ...unrestored], this.createId);
+    const taken = collectTaken(undoing, this.fragment, undone, this.lineage);
+    this.doc.transact(() => {
+      // Nobody but this client knows of them, so there is nothing of the server's to look for.
+      for (const run of taken) this.place([{ ...run, client: null }], run.client);
       for (const block of blocksOf(this.fragment)) {
         if (blockId(block) === null) block.setAttribute("id", this.createId());
       }
       this.copies.resolve();
     }, mergeGuardOrigin);
-    return overreach;
+    return taken;
+  }
+
+  /** Puts text back, and remembers of what `author` typed it is the copy. */
+  private place(runs: readonly LostRun[], author: number | null): PutBack[] {
+    const putBack = placeRuns(this.fragment, runs, this.createId);
+    if (author === null) return putBack;
+    for (const { original, written } of putBack.flatMap(({ copies }) => copies)) {
+      const [[from, len], [to]] = [original, written];
+      this.lineage.add(
+        { client: author, clock: from, len },
+        { client: this.doc.clientID, clock: to, len },
+      );
+    }
+    return putBack;
   }
 
   /** To be called when everything this client changed so far is stored, its repairs included. */
@@ -153,7 +174,7 @@ export class MergeGuard {
       runs.filter((run) => !isOwn(run)),
       this.createId,
     );
-    const putBack = placeRuns(this.fragment, runs.filter(isOwn), this.createId);
+    const putBack = this.place(runs.filter(isOwn), this.doc.clientID);
     if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
   }
 

@@ -69,7 +69,7 @@ describe("pages without an owner", () => {
     serve("admin");
     renderApp(path);
     expect(
-      await screen.findByText(/Titles are not shown, because you cannot open these pages yet\./),
+      await screen.findByText(/An admin can take it over here\. Titles are not shown\./),
     ).toBeInTheDocument();
   });
 
@@ -157,6 +157,16 @@ describe("taking over", () => {
     );
   });
 
+  it("asks to take over a space as a space, however many pages it holds", async () => {
+    const user = userEvent.setup();
+    serve("admin", [{ ...ofSpace, page_count: 0 }]);
+    renderApp(path);
+    await user.click(within(await row(/^A space/)).getByRole("button", { name: /^Take over/ }));
+    expect(
+      await screen.findByRole("dialog", { name: "Take over this space?" }),
+    ).toBeInTheDocument();
+  });
+
   it("says that it is not known whether the takeover happened when no answer came", async () => {
     const user = userEvent.setup();
     serve("admin", [ofPage], {
@@ -171,6 +181,7 @@ describe("taking over", () => {
     const alert = await within(form).findByRole("alert");
     expect(alert).toHaveTextContent("We don't know if this went through.");
     expect(alert).not.toHaveTextContent("Nothing was taken over");
+    expect(alert).not.toHaveTextContent(/try again|connection/i);
   });
 
   it("keeps the reason and says what is wrong with it when the server refuses it", async () => {

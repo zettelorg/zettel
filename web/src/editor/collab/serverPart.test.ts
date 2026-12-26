@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
 import { deleteBlocks, moveUp } from "../flat/moving";
-import { type Client, select, type } from "../fuzz/client";
-import { closeClientsAfterEach, outline } from "../fuzz/pair";
-import { blockBy, typistAndMover } from "../fuzz/typist";
+import { type Client, onLocalUpdate, select, type } from "../fuzz/client";
+import { closeClientsAfterEach, openClient, outline, runAt } from "../fuzz/pair";
+import { seedPage } from "../fuzz/seed";
+import { blockBy, threeLines, typistAndMover } from "../fuzz/typist";
 import type { PutBack } from "./rescue";
 
 closeClientsAfterEach();
@@ -103,6 +104,32 @@ describe("what the guard tells about the text it puts back", () => {
       { type: "text", text: "!" },
       { type: "pageLink", attrs: { pageId: "p1" } },
     ]);
+  });
+});
+
+describe("the server's block, in which somebody else has written since", () => {
+  /** Ana typed "The plan" and, not stored yet, " is not ok". Bob wrote behind what the server put back. */
+  function continued(isMoved: boolean): string {
+    const { typist, moves } = typistAndMover(moveUp);
+    type(typist, 0, 4, "The plan is not ok");
+    const [page, log]: [Y.Doc, Uint8Array[]] = [new Y.Doc(), []];
+    for (const bytes of [seedPage(threeLines), ...blockBy(500, "r200-0", "!The plan")]) {
+      Y.applyUpdate(page, bytes);
+    }
+    const bob = openClient(Y.encodeStateAsUpdate(page), { index: 3, clientId: 300 });
+    onLocalUpdate(bob, (bytes) => log.push(bytes));
+    type(bob, 2, 9, " is to meet on Monday");
+    if (isMoved) runAt(bob, 2, 0, moveUp);
+    typist.receive([...moves, ...blockBy(500, "r200-0", "!The plan"), ...log]);
+    return outline(typist);
+  }
+
+  it("gets what it lacks in one piece, right behind what the server had", () => {
+    expect(continued(false)).toContain("!The plan is not ok is to meet on Monday");
+  });
+
+  it("does so when they have moved it, too", () => {
+    expect(continued(true)).toContain("!The plan is not ok is to meet on Monday");
   });
 });
 

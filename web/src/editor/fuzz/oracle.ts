@@ -28,11 +28,6 @@ export interface Excused {
   links: string;
   /** Text the server put back, which has no marks any more. */
   plain: string;
-  /**
-   * Set where changes overtake each other. Then somebody can see a copy before its original has gone,
-   * and delete the only one that will be left.
-   */
-  hasHalfMoves?: boolean;
 }
 
 /** The image that has each character in its description. */
@@ -60,7 +55,8 @@ export interface Verdict {
  * it disappear, and the operation is a deletion, or an undo or redo of that client's own typing or
  * deletion. Splitting, joining, moving, turning into something and pasting write text again; they
  * never excuse a loss. Text that nobody saw deleted must be there at the end. Where people saw two
- * copies, each may have deleted another one.
+ * copies, each may have deleted another one. And who deletes one of two decides about the character:
+ * the other one can be on its way out, because a page or the server has made one copy of two.
  *
  * The description of an image is an attribute, and Yjs lets a move win over a change to one. So it
  * has to be there only when the image was moved together with it.
@@ -70,6 +66,8 @@ export class Oracle {
   private readonly deleted = new Set<string>();
   /** How many copies of a character anybody ever saw, and how many were deleted on purpose. */
   private readonly copies = new Map<string, { seen: number; deleted: number }>();
+  /** Characters of which somebody saw several copies and deleted only some. */
+  private readonly halved = new Set<string>();
   private readonly deletedBy = new Map<number, Set<string>>();
   private readonly typedIn = new Map<string, string>();
   private readonly history = new History();
@@ -173,7 +171,10 @@ export class Oracle {
       seen: Math.max(count.seen, seen),
       deleted: count.deleted + (isAllowed ? deleted : 0),
     });
-    if (left > 0) return false;
+    if (left > 0) {
+      if (isAllowed) this.halved.add(char);
+      return false;
+    }
     if (isAllowed) this.deleted.add(char);
     return !isAllowed;
   }
@@ -188,12 +189,12 @@ export class Oracle {
     return true;
   }
 
-  private mayBeMissing(char: string, { links, hasHalfMoves = false }: Excused): boolean {
+  private mayBeMissing(char: string, { links }: Excused): boolean {
     const { seen, deleted } = this.copies.get(char) ?? { seen: 1, deleted: 0 };
     return (
       this.deleted.has(char) ||
       deleted >= seen ||
-      (hasHalfMoves && deleted > 0) ||
+      this.halved.has(char) ||
       this.loose.has(char) ||
       links.includes(char)
     );
@@ -224,7 +225,8 @@ export class Oracle {
     return this.order.scrambled(view).flatMap(([first, second]) => {
       if ([first, second].some((char) => onlyPlace(view, char)?.isLink)) return [];
       // It came back in somebody else's copy. Its neighbours knew it as gone.
-      if (this.deleted.has(first) || this.deleted.has(second)) return [];
+      if ([first, second].some((char) => this.deleted.has(char) || this.halved.has(char)))
+        return [];
       const authors = [this.author.get(first), this.author.get(second)];
       const isShared =
         (!authors.includes(-1) && authors[0] !== authors[1]) ||

@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { hasAllOf } from "./inlineContent";
 import { type Attributes, lastAttributes, setAttributes } from "./inlinePieces";
 import { liveBlockBefore } from "./lostContent";
-import { blockId, blocksOf, copyId, insertBelow } from "./blocks";
+import { blockId, blocksOf, copyId, insertBelow, rescuedBy } from "./blocks";
 
 /** A copy this client deleted because another one had everything it held. */
 interface Yielded {
@@ -48,9 +48,10 @@ function addsNothing(copy: Y.XmlElement, keep: Y.XmlElement): boolean {
 }
 
 /**
- * Two people who move a block, or turn it into code, leave two blocks with one id. A copy that adds
- * nothing to the oldest one is deleted, and what only the copy says about the block, such as that it
- * is done, is written into the other. Every client does the same, and doing it twice is harmless.
+ * Two people who move a block, or turn it into code, leave two blocks with one id. One stays: the
+ * oldest, or of blocks made for lost text the one its author made. A copy that adds nothing to it is
+ * deleted, and what only the copy says about the block, such as that it is done, is written into the
+ * one that stays. Every client does the same, and doing it twice is harmless.
  *
  * One client may delete copy 1 because of copy 2 while another deletes copy 2 because of copy 3, and
  * somebody moves copy 3. So whoever deleted a copy keeps what was in it until the deletion is stored,
@@ -82,7 +83,12 @@ export class Copies {
   }
 
   private resolveOne(id: string, blocks: Y.XmlElement[]): void {
-    const [keep, ...rest] = blocks.toSorted(compareAge);
+    // The page of whoever wrote the text knows best. The server may yet take something out of its own.
+    const author = rescuedBy(id)?.client;
+    const isForeign = (block: Y.XmlElement) => Number(clockOf(block).client !== author);
+    const [keep, ...rest] = blocks.toSorted(
+      (a, b) => isForeign(a) - isForeign(b) || compareAge(a, b),
+    );
     if (!keep) return;
     for (const copy of rest) {
       if (addsNothing(copy, keep)) {

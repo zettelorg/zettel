@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { WorkspaceId } from "@/api/types";
+import type { WorkspaceEvent, WorkspaceId } from "@/api/types";
 
 import type { MoveInput } from "./actions";
-import { forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
+import { askPersonal, forgetPages, watchWorkspace, type WorkspaceEnd } from "./events";
 import { treeSource } from "./load";
 import { savedTree, spacesQuery } from "./queries";
 import { Slot } from "./slot";
@@ -13,13 +13,21 @@ import { TreeStore } from "./store";
 export interface Live {
   workspace: WorkspaceId;
   store: TreeStore;
-  /** A move that waits for the person to agree, because it changes who can open the page. */
-  asking: Slot<MoveInput | null>;
+  /**
+   * The moves that wait for the person to agree, because they change who can open the page, in
+   * the order they were refused. Each is asked about by itself.
+   */
+  asking: Slot<readonly MoveInput[]>;
   /**
    * Opens the socket and keeps the tree current until the result is called. `onEnd` says that
    * the workspace is over for the person.
    */
   connect: (onEnd: (why: WorkspaceEnd) => void) => () => void;
+  /**
+   * Tells `on` about every event of the workspace until the result is called. There is one
+   * connection for a workspace in a tab, this one: whoever else needs its events listens here.
+   */
+  listen: (on: (event: WorkspaceEvent) => void) => () => void;
 }
 
 /** How long the tree may be newer than its saved copy. */
@@ -39,7 +47,12 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
   const spaces = spacesQuery(workspace);
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let saving: ReturnType<typeof setTimeout> | undefined;
+  let asking: ReturnType<typeof setTimeout> | undefined;
   let connected = false;
+  const listeners = new Set<(event: WorkspaceEvent) => void>();
+  const heard = (event: WorkspaceEvent) => {
+    for (const on of [...listeners]) on(event);
+  };
 
   const later = (run: () => void, wait: number) => {
     const timer = setTimeout(() => {
@@ -54,6 +67,14 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     treeSource(workspace),
     {
       gone: (ids) => forgetPages(client, workspace, ids),
+      // A page that is back, from the trash or by a share, may be a favourite or a recent page
+      // again, and nothing else says so. Pages come in bursts, so the lists are asked for once.
+      appeared: () => {
+        asking ??= later(() => {
+          asking = undefined;
+          askPersonal(client, workspace);
+        }, SAVE_AFTER);
+      },
       // For every other screen that shows the spaces: they are in the cache as they are on screen.
       spaces: (list) => client.setQueryData(spaces.queryKey, [...list]),
       // Copying the tree costs time with its size, so a burst of changes is saved once.
@@ -80,7 +101,7 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
     const stopSeeding = client.getQueryCache().subscribe(({ type }) => {
       if (type === "added" || type === "updated") seed();
     });
-    const stopWatching = watchWorkspace(client, workspace, store, onEnd);
+    const stopWatching = watchWorkspace(client, workspace, store, onEnd, heard);
     return () => {
       connected = false;
       stopWatching();
@@ -89,8 +110,16 @@ export function createLive(client: QueryClient, workspace: WorkspaceId): Live {
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       saving = undefined;
+      asking = undefined;
     };
   };
 
-  return { workspace, store, asking: new Slot<MoveInput | null>(null), connect };
+  const listen: Live["listen"] = (on) => {
+    listeners.add(on);
+    return () => {
+      listeners.delete(on);
+    };
+  };
+
+  return { workspace, store, asking: new Slot<readonly MoveInput[]>([]), connect, listen };
 }

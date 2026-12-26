@@ -1,10 +1,21 @@
 //! What is on a page, as programs read and write it.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Timestamp};
+
+/// Reads a value that may be `null` and may not be left out. Everywhere else the two mean the same. Here
+/// `null` gives up what is on a page, so somebody has to have said it: a person or a program that forgets
+/// the version must not overwrite anything.
+fn decided<'de, D, T>(json: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(json)
+}
 
 /// The content of a page at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -22,9 +33,11 @@ pub enum WriteBody {
     /// Adds them at the end.
     Append { blocks: Vec<Block> },
     /// Makes them all there is. `expected` is the version that was read, and nothing is written if the
-    /// page has another one by now; `null` replaces whatever is there.
+    /// page has another one by now. `null` replaces whatever is there, and has to be said.
     Replace {
         blocks: Vec<Block>,
+        #[serde(deserialize_with = "decided")]
+        #[schema(required = true)]
         expected: Option<BodyPoint>,
     },
 }
@@ -88,9 +101,11 @@ pub enum WriteMarkdown {
     Append { markdown: String },
     /// Makes it all there is. What is as before keeps all it has, also what Markdown cannot say.
     /// `expected` is the version that was read, and nothing is written if the page or a name in it has
-    /// changed since; `null` replaces whatever is there.
+    /// changed since. `null` replaces whatever is there, and has to be said.
     Replace {
         markdown: String,
+        #[serde(deserialize_with = "decided")]
+        #[schema(required = true)]
         expected: Option<MarkdownVersion>,
     },
     /// Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once
@@ -119,7 +134,9 @@ pub struct LastGoodBody {
 /// What a damaged page starts again with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RecoverBody {
-    /// The version that was offered, or `null` to start with an empty page.
+    /// The version that was offered, or `null` to start with an empty page, which has to be said.
+    #[serde(deserialize_with = "decided")]
+    #[schema(required = true)]
     pub from: Option<BodyPoint>,
 }
 
@@ -190,10 +207,38 @@ mod tests {
         );
     }
 
-    /// Whoever leaves it out may not know that they replace what somebody else has written.
     #[test]
     fn the_pieces_of_a_text_need_the_version_they_are_from() {
         let pieces = json!({ "mode": "exchange", "pieces": [], "expected": null });
         assert!(serde_json::from_value::<WriteMarkdown>(pieces).is_err());
+    }
+
+    /// Whoever leaves it out may not know that they replace what somebody else has written.
+    #[test]
+    fn whatever_is_there_is_replaced_only_for_somebody_who_says_so() {
+        fn is_asked_for<T: serde::de::DeserializeOwned + ToSchema>(
+            field: &str,
+            whole: &serde_json::Value,
+        ) {
+            assert!(
+                serde_json::from_value::<T>(whole.clone()).is_ok(),
+                "{whole}"
+            );
+            let mut without = whole.clone();
+            without.as_object_mut().unwrap().remove(field);
+            let refused = serde_json::from_value::<T>(without).err().unwrap();
+            assert!(refused.to_string().contains(field), "{refused}");
+            // An AI client knows only the document.
+            let schema = serde_json::to_string(&T::schema()).unwrap();
+            let required = schema.split("\"required\":[").skip(1);
+            let mut required = required.filter_map(|rest| rest.split(']').next());
+            let name = format!("\"{field}\"");
+            assert!(required.any(|names| names.contains(&name)), "{schema}");
+        }
+        let blocks = json!({ "mode": "replace", "blocks": [], "expected": null });
+        is_asked_for::<WriteBody>("expected", &blocks);
+        let markdown = json!({ "mode": "replace", "markdown": "", "expected": null });
+        is_asked_for::<WriteMarkdown>("expected", &markdown);
+        is_asked_for::<RecoverBody>("from", &json!({ "from": null }));
     }
 }

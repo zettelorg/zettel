@@ -1,0 +1,44 @@
+[package]
+name = "zettel-cli"
+description = "`ztl`: every route of the API as a command, made from the OpenAPI document."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ztl"
+path = "src/main.rs"
+
+[dependencies]
+base64 = { workspace = true }
+# `string`: names that are known only when the document has been read.
+clap = { workspace = true, features = ["string"] }
+clap_complete = { workspace = true }
+reqwest = { workspace = true, features = ["rustls-no-provider"] }
+# `process`: whose files these are.
+rustix = { workspace = true, features = ["process"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-std", "io-util", "sync", "time"] }
+toml_edit = { workspace = true }
+unicode-width = { workspace = true }
+zettel-api = { workspace = true }
+zettel-ops = { workspace = true }
+zettel-tls = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+# `pty`: some tests sit at a terminal.
+rustix = { workspace = true, features = ["pty"] }
+tokio = { workspace = true, features = ["process"] }
+utoipa = { workspace = true }
+# The real server, for tests/cli/real.rs.
+zettel-server = { workspace = true }
+zettel-test-support = { workspace = true }

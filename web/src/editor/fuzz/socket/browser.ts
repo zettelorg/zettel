@@ -47,8 +47,15 @@ export class Browser {
     this.recent.push(update);
   }
 
-  /** Merges the edits of a short while into one update, and sends it if it can. */
+  /**
+   * Merges the edits of a short while into one update, and sends it if it can. Not in the middle of a
+   * word that is composed: nobody else needs its reading, and they could move or copy it.
+   */
   flush(): void {
+    this.client.gate.whenIdle(() => this.sendRecent());
+  }
+
+  private sendRecent(): void {
     if (this.recent.length === 0) return;
     const update = Y.mergeUpdates(this.recent);
     this.unsettled.push({ update, putBack: this.putBack, number: null });
@@ -98,6 +105,10 @@ export class Browser {
   }
 
   receive(message: ToBrowser): void {
+    this.client.gate.whenIdle(() => this.take(message));
+  }
+
+  private take(message: ToBrowser): void {
     switch (message.type) {
       case "log":
         if (message.updates.length > 0) this.client.receive(message.updates);

@@ -99,6 +99,7 @@ describe("the menu of a page", () => {
           mine: { level: "full", source: { from: "here" } },
           entries: [],
         }),
+        [`GET ${P}/{page_id}/guest-invites`]: () => [],
         [`GET ${W}/members`]: () => [],
         [`GET ${W}/groups`]: () => [],
       },
@@ -157,7 +158,10 @@ describe("“Move to…”", () => {
     const question = await screen.findByRole("alertdialog", {
       name: "Move “Plan” to your private space?",
     });
-    expect(question).toHaveTextContent("Only you will be able to open this page.");
+    // Whoever the page itself is shared with comes along: the tree does not know who that is.
+    expect(question).toHaveTextContent(
+      "Only you and the people this page is shared with separately will be able to open it.",
+    );
     await user.click(within(question).getByRole("button", { name: "Move" }));
     await waitFor(() =>
       expect(rowNames()).toEqual(["Engineering", "Notes", "Private", "Plan", "Diary"]),

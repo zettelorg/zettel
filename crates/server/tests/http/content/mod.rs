@@ -1,1 +1,53 @@
 //! Reading and writing what is on a page, as programs do.
+
+use anyhow::Result;
+use axum::http::Method;
+use serde_json::json;
+use zettel_api::ApiErrorCode;
+use zettel_test_support::TestDb;
+use zettel_test_support::fixtures::{PageWorld, World};
+
+use crate::support::App;
+
+/// Nobody overwrites a page because they forgot to say which version they have read.
+#[tokio::test]
+async fn replacing_a_page_without_a_word_about_its_version_is_refused() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    let app = App::new(&db);
+    let (workspace, page) = (world.a.id.0, pages.root.0);
+    for (method, route, body, field) in [
+        (
+            Method::PUT,
+            "body",
+            json!({ "mode": "replace", "blocks": [] }),
+            "expected",
+        ),
+        (
+            Method::PUT,
+            "markdown",
+            json!({ "mode": "replace", "markdown": "" }),
+            "expected",
+        ),
+        (
+            Method::PUT,
+            "markdown",
+            json!({ "mode": "exchange", "pieces": [] }),
+            "expected",
+        ),
+        (Method::POST, "body/recover", json!({}), "from"),
+    ] {
+        let uri = format!("/api/workspaces/{workspace}/pages/{page}/{route}");
+        let call = app.call(method, &uri).cookie(&world.a.member);
+        let answer = call.json(body.to_string()).send().await?;
+        assert_eq!(
+            answer.refused_as()?,
+            (400, ApiErrorCode::BadRequest),
+            "{body}"
+        );
+        let message = answer.error()?.message;
+        assert!(message.contains(field), "{message}");
+    }
+    db.close().await
+}

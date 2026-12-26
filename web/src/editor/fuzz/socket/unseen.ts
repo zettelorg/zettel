@@ -109,7 +109,10 @@ export function correct(
   const corrected = { ...placed, units };
   if (units.length === placed.units.length) return placed;
   const body = bodyOf(doc);
-  const block = blocksOf(body).find((one) => blockId(one) === placed.id);
+  // A page can have made one of the same name for what its author wrote since.
+  const block = blocksOf(body).find(
+    (one) => blockId(one) === placed.id && one._item?.id.client === doc.clientID,
+  );
   const content = block?.get(0);
   if (!block || !(content instanceof Y.XmlText)) return corrected;
   if (unitsOf(block).join("") !== textOf(placed)) return corrected;
