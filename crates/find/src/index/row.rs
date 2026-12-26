@@ -14,8 +14,7 @@ use crate::title::Title;
 pub(super) struct Row {
     pub(super) number: u32,
     age: Days,
-    pub(super) standing: Standing,
-    /// What the standing adds to the score.
+    /// What the standing of the page adds to its score.
     pub(super) worth: f64,
     title: Named,
     names: Box<[Named]>,
@@ -35,14 +34,12 @@ impl Row {
         personal: &Personal,
         intern: &mut dyn FnMut(&str) -> WordId,
     ) -> Self {
-        let standing = personal.standing(row.number, row.age);
         let title = Named::new(row.title, intern);
         let names = row.names.into_iter().map(|name| Named::new(name, intern));
         Self {
             number: row.number,
             age: row.age,
-            worth: standing.worth(),
-            standing,
+            worth: personal.standing(row.number, row.age).worth(),
             title,
             names: names.collect(),
         }
@@ -50,8 +47,11 @@ impl Row {
 
     /// Takes what the person has to do with the page now.
     pub(super) fn stands(&mut self, personal: &Personal) {
-        self.standing = personal.standing(self.number, self.age);
-        self.worth = self.standing.worth();
+        self.worth = self.standing(personal).worth();
+    }
+
+    pub(super) fn standing(&self, personal: &Personal) -> Standing {
+        personal.standing(self.number, self.age)
     }
 
     /// Everything the page is called.

@@ -72,6 +72,8 @@ impl TitleIndex {
             ..Self::default()
         };
         let mut known = Known::default();
+        let rows = rows.into_iter();
+        self.rows.reserve_exact(rows.size_hint().0);
         for row in rows {
             self.add(row, &mut |lexicon, word| {
                 lexicon.add_unsorted(word, &mut known)

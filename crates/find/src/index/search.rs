@@ -118,7 +118,7 @@ impl TitleIndex {
                 let signals = Signals {
                     title,
                     body: None,
-                    standing: row.standing,
+                    standing: row.standing(&self.personal),
                     whole,
                 };
                 (score(&signals, terms), by)
