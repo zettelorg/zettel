@@ -24,6 +24,8 @@ const endings: Partial<Record<number, EventsEnd>> = {
 const longestWait = 30_000;
 /** A connection that held this long was a good one, so the next failure is a first one again. */
 const goodConnection = 60_000;
+const wasGood = (openedAt: number | null) =>
+  openedAt !== null && Date.now() - openedAt >= goodConnection;
 
 /** 1, 2, 4, 8, 16, 30 s, each times a random 0.5 to 1.5, so that clients do not return as one. */
 function backoff(failures: number): number {
@@ -80,11 +82,48 @@ async function whyRefused(workspace: WorkspaceId): Promise<EventsEnd | null> {
   }
 }
 
+/** Calls `wake` when the network is back, and when someone looks at the tab again. */
+function onWake(wake: () => void, signal: AbortSignal): void {
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") wake();
+  };
+  window.addEventListener("online", wake, { signal });
+  document.addEventListener("visibilitychange", onVisibility, { signal });
+}
+
+/** How to open the sockets again that ended with their session. */
+const waitingForSignIn = new Set<() => void>();
+/** How often someone has signed in again under this page. */
+let signIns = 0;
+
+/** The same person has a session again, so every socket that ended for want of one goes on. */
+export function resumeWorkspaceEvents(): void {
+  signIns += 1;
+  const waiting = [...waitingForSignIn];
+  waitingForSignIn.clear();
+  for (const connect of waiting) connect();
+}
+
+/**
+ * Connects once the person has signed in again, and `true` until then. If they have since the
+ * socket was opened, it ended with the session before that, and the new one is tried at once.
+ */
+function waitForSignIn(connect: () => void, signInsBefore: number): boolean {
+  if (signIns === signInsBefore) {
+    waitingForSignIn.add(connect);
+    return true;
+  }
+  connect();
+  return false;
+}
+
 /**
  * Listens to what changes in a workspace, and reconnects by itself until `close()` or one of the
  * reasons in `closed`. A message it cannot read counts as `resync`: something changed, and only a
  * full refetch is sure to include it. Load data on `ready`, not before, so that no change is lost
- * in between. It also ends, without a word, when the person's data is erased from this browser.
+ * in between. After `closed("signed_out")` it goes on by itself, with a new `ready`, once the same
+ * person has signed in again. It ends without a word when the person's data is erased from this
+ * browser.
  */
 export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): { close(): void } {
   const stop = new AbortController();
@@ -92,16 +131,16 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
 
-  const ended = async (code: number, openedAt: number | null) => {
-    if (openedAt !== null && Date.now() - openedAt >= goodConnection) failures = 0;
+  const ended = async (code: number, openedAt: number | null, signInsBefore: number) => {
+    if (wasGood(openedAt)) failures = 0;
     const why = endings[code] ?? (openedAt === null ? await whyRefused(workspace) : null);
     if (stop.signal.aborted) return;
-    if (why !== null) {
+    if (why === null) {
+      timer = setTimeout(connect, backoff(failures));
+      failures += 1;
+    } else if (why !== "signed_out" || waitForSignIn(connect, signInsBefore)) {
       on.closed(why);
-      return;
     }
-    timer = setTimeout(connect, backoff(failures));
-    failures += 1;
   };
 
   /** The wait is for a server that is down. A network or a person that is back ends it. */
@@ -110,12 +149,10 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
     clearTimeout(timer);
     connect();
   };
-  const onVisibility = () => {
-    if (document.visibilityState === "visible") stopWaiting();
-  };
 
   function connect(): void {
     let openedAt: number | null = null;
+    const signInsBefore = signIns;
     timer = undefined;
     socket = openSocket(`/api/workspaces/${encodeURIComponent(workspace)}/events`);
     const { signal } = stop;
@@ -125,19 +162,21 @@ export function openWorkspaceEvents(workspace: WorkspaceId, on: EventHandlers): 
       ({ data }: MessageEvent<unknown>) => dispatch(on, socketEvent(data) ?? { type: "resync" }),
       { signal },
     );
-    socket.addEventListener("close", ({ code }) => void ended(code, openedAt), { signal });
+    socket.addEventListener("close", ({ code }) => void ended(code, openedAt, signInsBefore), {
+      signal,
+    });
   }
 
   const close = () => {
     stop.abort();
     clearTimeout(timer);
+    waitingForSignIn.delete(connect);
     socket?.close(1000);
     forget();
   };
   const forget = onErase(close);
 
-  window.addEventListener("online", stopWaiting, { signal: stop.signal });
-  document.addEventListener("visibilitychange", onVisibility, { signal: stop.signal });
+  onWake(stopWaiting, stop.signal);
   connect();
   return { close };
 }

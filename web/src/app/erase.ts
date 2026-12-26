@@ -9,6 +9,24 @@ import { queryClient } from "./query-client";
 /** Whose data is on this browser's disk. */
 const owner = "person";
 
+/** The account whose data is on this browser's disk, or `null` while it is nobody's. */
+export function diskOwner(): string | null {
+  return readStored(owner);
+}
+
+/**
+ * How a page and its browser stand to each other. A page is drawn for one person (`mine`, `null`
+ * on the login page), and the browser can meanwhile belong to another (`now`), in another tab or
+ * after a visit to a provider. Every rule about a change of person starts from one of these.
+ */
+export type Standing = "nobody" | "arrived" | "same" | "gone" | "replaced";
+
+export function comparePerson(mine: string | null, now: string | null): Standing {
+  if (mine === null) return now === null ? "nobody" : "arrived";
+  if (now === null) return "gone";
+  return mine === now ? "same" : "replaced";
+}
+
 /** What opening a database fails with where the browser offers none, as in some private windows. */
 const unavailable = ["InvalidStateError", "SecurityError"];
 
@@ -41,7 +59,7 @@ async function eraseDisk(): Promise<void> {
 
 /** Erases what is on disk for someone who is still signed in. */
 export async function eraseSavedData(): Promise<void> {
-  const person = readStored(owner);
+  const person = diskOwner();
   await eraseDisk();
   writeStored(owner, person);
 }
@@ -64,14 +82,13 @@ export async function eraseLocalData(): Promise<void> {
 /**
  * Makes the disk this person's. What someone else left there is erased first, so nothing may read
  * it before this is done. It covers every way to sign in, also one that never ran code here.
- * `true` when the disk was not theirs before.
+ * Also what is there while the disk is nobody's: a tab that was slow to go can have written it after
+ * the last person's data was erased.
  */
-export async function claimBrowser({ user_id }: Me): Promise<boolean> {
-  const person = readStored(owner);
-  if (person !== null && person !== user_id) await eraseDisk();
+export async function claimBrowser({ user_id }: Me): Promise<void> {
+  if (diskOwner() !== user_id) await eraseDisk();
   writeStored(owner, user_id);
   writeStored(signedOut, null, "sessionStorage");
-  return person !== user_id && readStored(owner) === user_id;
 }
 
 const signedOut = "signed-out";
@@ -83,11 +100,4 @@ export function rememberSignOut(): void {
 
 export function wasSignedOut(): boolean {
   return readStored(signedOut, "sessionStorage") !== null;
-}
-
-/** Whose the disk is: this person's, someone else's, or nobody's. */
-export function browserOwner({ user_id }: Me): "me" | "other" | "nobody" {
-  const person = readStored(owner);
-  if (person === null) return "nobody";
-  return person === user_id ? "me" : "other";
 }
