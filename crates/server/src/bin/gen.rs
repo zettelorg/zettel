@@ -1,7 +1,8 @@
 //! Regenerates the committed API artifacts from the Rust types:
 //!
 //! - `api/openapi.json` — the OpenAPI document the server serves;
-//! - `web/src/api/generated/*.ts` — TypeScript twins of the `zettel-api` types.
+//! - `web/src/api/generated/*.ts` — TypeScript twins of the `zettel-api` types, and `ApiRoutes.ts`,
+//!   which says what each route takes and answers with.
 //!
 //! `cargo run -p zettel-server --bin gen` rewrites them. With `--check` nothing is
 //! written; it exits 1 and lists the stale files if the committed copies differ
@@ -16,6 +17,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, bail};
+use utoipa::OpenApi as _;
+use zettel_server::ApiDoc;
+
+// A sibling file in `src/bin/` would be a binary of its own.
+#[path = "gen/route_table.rs"]
+mod route_table;
 
 const OPENAPI_PATH: &str = "api/openapi.json";
 /// Owned entirely by this tool: files in here that it did not generate are stale.
@@ -86,6 +93,9 @@ fn render() -> anyhow::Result<BTreeMap<PathBuf, String>> {
         files.insert(Path::new(TS_DIR).join(entry.file_name()), contents);
     }
     fs::remove_dir_all(&scratch)?;
+
+    let routes = route_table::render(&ApiDoc::openapi()).context("writing the route table")?;
+    files.insert(Path::new(TS_DIR).join("ApiRoutes.ts"), routes);
     Ok(files)
 }
 
