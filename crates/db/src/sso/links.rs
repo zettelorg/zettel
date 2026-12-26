@@ -14,6 +14,7 @@ use super::proof::{Connecting, Proof};
 use super::sign_in::{SsoOutcome, SsoRules, SsoSession, begin_session};
 use crate::codec::decode;
 use crate::identity::sessions::end_replaced;
+use crate::once::{By, Unnamed};
 use crate::write::{WriteTx, retry};
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Secret, SecretHash, SessionPrincipal};
 
@@ -73,6 +74,15 @@ pub enum ConfirmedBy<'a> {
     },
 }
 
+impl From<ConfirmedBy<'_>> for By {
+    fn from(by: ConfirmedBy<'_>) -> Self {
+        match by {
+            ConfirmedBy::Session(principal) => principal.into(),
+            ConfirmedBy::Password { .. } => Unnamed::SigningIn.into(),
+        }
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct HeldRow {
     user_id: Uuid,
@@ -111,7 +121,7 @@ impl Db {
         person: &ProviderPerson<'_>,
         logged_in_at: SystemTime,
     ) -> Result<SsoOutcome, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::SigningIn).await?;
         if !connecting.still_holds(tx.conn()).await? {
             return Ok(SsoOutcome::Refused(SsoFailure::Expired));
         }
@@ -202,7 +212,7 @@ impl Db {
         question: ConnectionId,
         by: ConfirmedBy<'_>,
     ) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(by).await?;
         let row = read_held(tx.conn(), secret, issuer, question).await?;
         let user = UserId(row.user_id);
         let proof = Proof::read(row.session_id, row.password_sha256)?;

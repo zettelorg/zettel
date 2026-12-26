@@ -6,6 +6,7 @@ use zettel_api::{ApiTokenId, EmailAddress, ResetAccount, ResetToken, UserId};
 
 use super::admin::has_admin_grant;
 use crate::audit::record_invite_ended_by_reset;
+use crate::once::{By, Unnamed};
 use crate::sso::accounts::forget_identities;
 use crate::tenancy::end_all_invites_of;
 use crate::write::retry;
@@ -20,6 +21,15 @@ pub enum ResetIssuer<'a> {
     Admin(&'a InstanceAdmin, UserId),
     /// Someone with access to the machine, for an admin who is locked out.
     CommandLine(&'a EmailAddress),
+}
+
+impl From<ResetIssuer<'_>> for By {
+    fn from(by: ResetIssuer<'_>) -> Self {
+        match by {
+            ResetIssuer::Admin(admin, _) => admin.into(),
+            ResetIssuer::CommandLine(_) => Unnamed::Machine.into(),
+        }
+    }
 }
 
 /// Links that work now: not expired, and made on the command line, or by somebody who could still make
@@ -85,7 +95,7 @@ impl Db {
         token: &SecretHash<ResetToken>,
         new: &PasswordHash,
     ) -> Result<ResetAccount, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::Link).await?;
         let user = claim_link(tx.conn(), token).await?;
         let account = account_state(tx.conn(), user).await?;
         // The sessions go before the API tokens, each in a statement of its own. Somebody who is making

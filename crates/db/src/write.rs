@@ -19,6 +19,10 @@
 //!    together, as `tree::relabel` does. A write without that lock, such as a visit, therefore changes
 //!    none of the three.
 //!
+//! Before all of these comes the row with the name of the change (see `once`), for which nobody waits but the
+//! same request that arrives a second time. It refers to the account's row, which therefore cannot be deleted
+//! meanwhile. Nobody who changes that row waits for this.
+//!
 //! One transaction breaks the order on purpose. A password reset takes no lock of a workspace (see
 //! `end_all_invites_of`), but the line it writes to a workspace's log refers to the workspace's row,
 //! and so asks for that row after the reset has deleted invites. Deleting the workspace holds the row
@@ -26,6 +30,7 @@
 //! `reset_password` and `delete_workspace` need it.
 
 mod attempts;
+mod open;
 
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,20 +40,21 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use zettel_api::{
-    AccessListId, AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessListId, AuditEntryId, Made, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    WorkspaceSlug,
 };
 
 use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
 use crate::connect::STATEMENT_LIMIT;
+use crate::once::{Claim, Unnamed};
 use crate::queue::Turn;
 use crate::{
     AccountSignal, Actor, Committed, Db, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
 };
 
-use attempts::began;
 pub(crate) use attempts::retry;
 
 /// How long a write may take before its `COMMIT`, waiting included. After that it is undone.
@@ -73,6 +79,10 @@ struct Open {
     /// The turn in the workspace that this writes in. It ends when the change is announced.
     turn: Option<Turn>,
     row: Row,
+    /// The name of the change, if whoever asked for it gave it one.
+    claim: Option<Claim>,
+    /// What is new, and in which workspace.
+    made: Option<(Made, WorkspaceId)>,
     /// When the caller began to wait for this transaction.
     began: Instant,
 }
@@ -153,9 +163,19 @@ impl Open {
             let error = anyhow::anyhow!("a write took too long before its COMMIT, and is undone");
             return Err(DbError::Unavailable(error));
         }
-        let probe = sqlx::query("SELECT 1").execute(&mut *self.tx);
+        let probe = async {
+            match (self.claim, self.made) {
+                (Some(claim), Some((made, workspace))) => {
+                    claim.note(&mut self.tx, made, workspace).await
+                }
+                (Some(_) | None, _) => sqlx::query("SELECT 1")
+                    .execute(&mut *self.tx)
+                    .await
+                    .map(drop),
+            }
+        };
         match tokio::time::timeout(PROBE_LIMIT, probe).await {
-            Ok(answer) => answer.map(drop).map_err(DbError::from),
+            Ok(answer) => answer.map_err(DbError::from),
             Err(elapsed) => {
                 let error = anyhow::Error::from(elapsed);
                 Err(DbError::Unavailable(error.context("nothing was committed")))
@@ -201,7 +221,9 @@ async fn settle(db: &Db, locked: Option<WorkspaceId>) {
         return;
     };
     // The commit holds the workspace's lock until it is over.
-    while let Err(DbError::Unavailable(_)) = db.write_as_invitee(workspace_id).await {
+    while let Err(DbError::Unavailable(_)) =
+        db.write_as_invitee(workspace_id, Unnamed::Machine).await
+    {
         if db.pool.is_closed() {
             return;
         }
@@ -454,7 +476,8 @@ impl WorkspaceTx {
 
     /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
-        approval::conclude(&mut self).await?;
+        let made = approval::conclude(&mut self).await?;
+        self.locked.open.made = made.map(|made| (made, self.locked.workspace));
         self.locked.commit().await
     }
 
@@ -504,66 +527,6 @@ impl WorkspaceTx {
         .execute(self.conn())
         .await?;
         Ok(())
-    }
-}
-
-impl Db {
-    async fn open(&self, turn: Option<Turn>, began: Instant) -> Result<Open, DbError> {
-        Ok(Open {
-            tx: self.pool.begin().await?,
-            db: self.clone(),
-            turn,
-            row: Row::Shared,
-            began,
-        })
-    }
-
-    /// A transaction outside any workspace.
-    pub(crate) async fn write(&self) -> Result<WriteTx, DbError> {
-        Ok(WriteTx {
-            open: self.open(None, began()).await?,
-            signals: Vec::new(),
-        })
-    }
-
-    /// A transaction that holds the workspace's lock, for someone who is no member yet.
-    pub(crate) async fn write_as_invitee(
-        &self,
-        workspace: WorkspaceId,
-    ) -> Result<LockedTx, DbError> {
-        let began = began();
-        // Before a connection is taken: see `queue.rs`.
-        let turn = self.queue.turn(workspace).await?;
-        let mut open = self.open(Some(turn), began).await?;
-        // A statement of its own: everything else is read by later ones, and so sees what was
-        // committed while this one waited. One statement that locks and reads sees old rows.
-        let found: Option<i32> =
-            sqlx::query_scalar("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE")
-                .bind(workspace.0)
-                .fetch_optional(&mut *open.tx)
-                .await?;
-        found.ok_or(Refusal::NO_WORKSPACE)?;
-        Ok(LockedTx {
-            open,
-            workspace,
-            signals: Vec::new(),
-            general: None,
-        })
-    }
-
-    /// A transaction for a member. Someone who has left since `scope` was made is refused like a
-    /// stranger, someone whose session or token has ended like someone who is not signed in, and an
-    /// API token that can only read is refused at once.
-    pub(crate) async fn write_in(&self, scope: &Scope) -> Result<WorkspaceTx, DbError> {
-        scope.may_write()?;
-        let mut locked = self.write_as_invitee(scope.workspace_id()).await?;
-        let scope = scope.hold(locked.conn()).await?;
-        Ok(WorkspaceTx {
-            id: TxId::next(),
-            locked,
-            scope,
-            told: Told::default(),
-        })
     }
 }
 

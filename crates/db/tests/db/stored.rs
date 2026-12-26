@@ -8,8 +8,8 @@ use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
     AccessLevel, DisplayName, EmailAddress, GroupName, GuestLevel, Icon, InstanceRole, InviteLabel,
-    InviteRole, PageTitle, Position, ReturnPath, SpaceName, TokenName, TokenScope, WorkspaceName,
-    WorkspaceRole, WorkspaceSlug,
+    InviteRole, Made, PageTitle, Position, ReturnPath, SpaceName, TokenName, TokenScope,
+    WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
 use zettel_test_support::fixtures::PageWorld;
@@ -218,6 +218,11 @@ async fn levels_have_the_same_numbers_in_both_places() -> Result<()> {
         words(db.pool(), "spaces_kind_check").await?,
         BTreeSet::from(["private".to_owned(), "team".to_owned()]),
         "read by `space_kind` in codec.rs"
+    );
+    let made = Made::KINDS.iter().map(|kind| (*kind).to_owned());
+    assert_eq!(
+        words(db.pool(), "done_changes_made_kind_check").await?,
+        made.collect::<BTreeSet<_>>()
     );
     db.close().await
 }

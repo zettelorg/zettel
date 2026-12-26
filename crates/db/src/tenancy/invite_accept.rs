@@ -5,7 +5,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, InstanceRole, InviteGrant, InviteId, InvitePreview, InviteToken, InviteViewer,
-    UserId, WorkspaceId, WorkspaceRole, WorkspaceSummary,
+    Made, UserId, WorkspaceId, WorkspaceRole, WorkspaceSummary,
 };
 
 use super::invites::invite_grant;
@@ -14,6 +14,7 @@ use crate::access::{can_be_accepted, share_at_least};
 use crate::codec::decode;
 use crate::identity::insert_account;
 use crate::identity::sessions::insert_session;
+use crate::once::{By, Unnamed};
 use crate::scope::hold_session;
 use crate::write::{LockedTx, WorkspaceTx, retry};
 use crate::{Db, DbError, NewAccount, NewSession, Refusal, SecretHash, SessionPrincipal};
@@ -260,6 +261,7 @@ impl Db {
     pub(crate) async fn open_invite(
         &self,
         token: &SecretHash<InviteToken>,
+        by: impl Into<By>,
     ) -> Result<(LockedTx, OpenInvite), DbError> {
         // Before the lock, so that a link that does not work holds nobody up. The connection goes
         // back at once: waiting for the lock must not take one.
@@ -267,7 +269,7 @@ impl Db {
             let mut conn = self.pool.acquire().await?;
             OpenInvite::find(&mut conn, LOOK, token).await?
         };
-        let mut tx = match self.write_as_invitee(seen.workspace).await {
+        let mut tx = match self.write_as_invitee(seen.workspace, by).await {
             // Deleted just now, and its invites with it.
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => {
                 return Err(Refusal::LINK_INVALID.into());
@@ -302,7 +304,11 @@ impl Db {
         token: &SecretHash<InviteToken>,
         invitee: Invitee<'_>,
     ) -> Result<WorkspaceSummary, DbError> {
-        let (mut tx, invite) = self.open_invite(token).await?;
+        let by = match invitee {
+            Invitee::Current(session) => By::from(session),
+            Invitee::New { .. } => Unnamed::Link.into(),
+        };
+        let (mut tx, invite) = self.open_invite(token, by).await?;
         let mut tx = match invitee {
             Invitee::Current(session) => {
                 hold_session(tx.conn(), invite.workspace, session.session_id()).await?;
@@ -317,6 +323,9 @@ impl Db {
         };
         let scope = tx.scope().clone();
         let joined = summary(tx.conn(), &scope).await?;
+        tx.tell_made(Made::Workspace {
+            workspace_id: joined.id,
+        });
         tx.commit().await?;
         Ok(joined)
     }

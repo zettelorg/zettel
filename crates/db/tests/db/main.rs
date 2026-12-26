@@ -6,6 +6,7 @@ mod cleanup;
 mod connect;
 mod errors;
 mod identity;
+mod once;
 mod personal;
 mod principal;
 mod sso;

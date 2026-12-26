@@ -6,6 +6,7 @@ mod connections;
 mod extract;
 mod headers;
 mod layers;
+mod once;
 mod origin;
 mod rate_limit;
 mod shares;
@@ -43,6 +44,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
     let app = app
+        .layer(from_fn_with_state(state.clone(), once::name_change))
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))

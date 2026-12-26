@@ -15,7 +15,7 @@ mod tell;
 
 use std::fmt::Debug;
 
-use zettel_api::ApiErrorCode;
+use zettel_api::{ApiErrorCode, Made};
 
 pub use deed::{
     Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned, Shift,
@@ -46,8 +46,9 @@ pub trait Approver: Debug + Send + Sync {
 #[derive(Debug, Default)]
 pub(crate) struct Told {
     deed: Option<Deed>,
-    /// The id of what is new.
-    made: Option<Uuid>,
+    made: Option<Made>,
+    /// What the change is about, where its address does not name it.
+    subject: Option<Uuid>,
 }
 
 impl WorkspaceTx {
@@ -59,17 +60,25 @@ impl WorkspaceTx {
         self.told().deed = Some(deed);
     }
 
-    /// Says what the id of something new is, for the line about a change by a program.
-    pub(crate) fn tell_made(&mut self, id: Uuid) {
-        self.told().made = Some(id);
+    /// Says what is new, for the line about a change by a program, and for whoever asks for the same change
+    /// a second time.
+    pub(crate) fn tell_made(&mut self, made: Made) {
+        self.told().made = Some(made);
+    }
+
+    /// Says what the change is about, for the line about a change by a program.
+    pub(crate) fn tell_subject(&mut self, id: Uuid) {
+        self.told().subject = Some(id);
     }
 }
 
 /// The last thing before a commit: asks whether it may be, and writes down that it was.
-pub(crate) async fn conclude(tx: &mut WorkspaceTx) -> Result<(), DbError> {
-    let Told { deed, made } = std::mem::take(tx.told());
-    tx.scope().approves(deed.as_ref())?;
-    note_done(tx, made).await
+/// Returns what is new.
+pub(crate) async fn conclude(tx: &mut WorkspaceTx) -> Result<Option<Made>, DbError> {
+    let told = std::mem::take(tx.told());
+    tx.scope().approves(told.deed.as_ref())?;
+    note_done(tx, told.made.map(Made::id).or(told.subject)).await?;
+    Ok(told.made)
 }
 
 impl Refusal {

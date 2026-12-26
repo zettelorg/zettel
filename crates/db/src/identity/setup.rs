@@ -7,6 +7,7 @@ use zettel_api::{
 
 use super::sessions::insert_session;
 use super::{NewAccount, NewSession, insert_account};
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{Actor, Db, DbError, InstanceAudit, Refusal, SecretHash};
 
@@ -109,7 +110,7 @@ impl Db {
         workspace: &WorkspaceName,
         session: NewSession<'_>,
     ) -> Result<Me, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(Unnamed::Link).await?;
         claim(tx.conn(), token).await?;
         let user = insert_account(tx.conn(), account, InstanceRole::Admin).await?;
         InstanceAudit::InstanceClaimed { by: user }

@@ -86,7 +86,7 @@ impl Db {
         issuer: &str,
         policy: PasswordSignIn,
     ) -> Result<(), DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(principal).await?;
         require_leave(tx.conn(), principal, issuer, policy).await?;
         let user = principal.user_id();
         let ended: Vec<Uuid> = sqlx::query_scalar(

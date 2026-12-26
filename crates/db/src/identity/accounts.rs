@@ -116,7 +116,7 @@ impl Db {
         principal: &SessionPrincipal,
         name: &DisplayName,
     ) -> Result<Me, DbError> {
-        let mut tx = self.write().await?;
+        let mut tx = self.write(principal).await?;
         lock_own_account(tx.conn(), principal).await?;
         sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
             .bind(principal.user_id().0)

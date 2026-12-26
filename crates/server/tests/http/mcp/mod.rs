@@ -5,12 +5,13 @@ mod activity;
 mod carry;
 mod endpoint;
 mod lines;
+mod once;
 mod readers;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::TokenScope;
+use zettel_api::{ChangeKey, TokenScope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture};
 
@@ -25,6 +26,8 @@ pub(crate) struct Assistant {
     token: String,
     /// Of the address, with their `?`.
     options: &'static str,
+    /// The `Change-Key` of each message, as `ztl mcp` sends one.
+    key: Option<ChangeKey>,
 }
 
 /// What a tool answered.
@@ -58,12 +61,18 @@ impl Assistant {
             app: app.clone(),
             token: token.into(),
             options: "",
+            key: None,
         }
     }
 
     /// The same, connected to an address with other options.
     pub(crate) fn with_options(self, options: &'static str) -> Self {
         Self { options, ..self }
+    }
+
+    pub(crate) fn with_key(self, key: ChangeKey) -> Self {
+        let key = Some(key);
+        Self { key, ..self }
     }
 
     pub(crate) async fn call(&self, tool: &str, arguments: Value) -> Result<Told> {
@@ -111,7 +120,12 @@ impl Assistant {
     async fn send(&self, message: Value) -> Result<Answer> {
         let call = post(&self.app, self.options, &message);
         let bearer = format!("Bearer {}", self.token);
-        call.header(header::AUTHORIZATION, bearer).send().await
+        let call = call.header(header::AUTHORIZATION, bearer);
+        let call = match self.key {
+            Some(key) => call.key(key),
+            None => call,
+        };
+        call.send().await
     }
 }
 

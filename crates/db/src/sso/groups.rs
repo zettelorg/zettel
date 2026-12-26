@@ -6,6 +6,7 @@ use uuid::Uuid;
 use zettel_api::{InviteRole, UserId, WorkspaceId, WorkspaceSlug};
 
 use crate::identity::locks::lock_enabled;
+use crate::once::Unnamed;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal};
 
@@ -59,7 +60,7 @@ impl Db {
         workspace: WorkspaceId,
         role: InviteRole,
     ) -> Result<(), DbError> {
-        let mut tx = match self.write_as_invitee(workspace).await {
+        let mut tx = match self.write_as_invitee(workspace, Unnamed::SigningIn).await {
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(()),
             tx => tx?,
         };
