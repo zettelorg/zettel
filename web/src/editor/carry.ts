@@ -1,10 +1,12 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
+import type { Key } from "./session/late";
+
 /**
  * What goes from the editor of a document that was given up to the editor of the one after it, so
  * that somebody who is typing notices no more than a caret that jumps: where the caret was, and the
- * keys that were pressed while there was no document to type into.
+ * keys that were pressed in the text meanwhile.
  */
 
 /** A place in the text: which block of the page, and how far into it. */
@@ -18,22 +20,18 @@ export interface Caret {
   head: Place;
 }
 
-/** A key that was pressed, with what was held down with it. */
-export interface Key {
-  key: string;
-  code: string;
-  shiftKey: boolean;
-  altKey: boolean;
-}
-
-const ONLY_HELD = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Process", "Dead"]);
+const WRITES = new Set(["Enter", "Backspace", "Delete"]);
+const ONLY_HELD = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "AltGraph"]);
 
 /**
- * The key to keep for the next document, or `null` for one that is not typing: a key that is only
- * held, one of a word that is being composed, and a shortcut, which is the browser's or the app's.
+ * What a key that was pressed in the text means for the document after this one: a key that writes
+ * can be typed again there. `other` is one that cannot, as an arrow or a key of a word that is being
+ * composed. `null` is one that does nothing to the text: a key that is only held, and a shortcut,
+ * which is the browser's or the app's.
  */
-export function typedKey(event: KeyboardEvent): Key | null {
-  if (event.ctrlKey || event.metaKey || event.isComposing || ONLY_HELD.has(event.key)) return null;
+export function readKey(event: KeyboardEvent): Key | "other" | null {
+  if (event.ctrlKey || event.metaKey || ONLY_HELD.has(event.key)) return null;
+  if (event.isComposing || !(event.key.length === 1 || WRITES.has(event.key))) return "other";
   const { key, code, shiftKey, altKey } = event;
   return { key, code, shiftKey, altKey };
 }
@@ -93,7 +91,7 @@ export function replay(editor: Editor, keys: readonly Key[]): void {
       typeLetter(editor, pressed.key);
       continue;
     }
-    // Enter, Backspace, arrows: the editor's own keys, which it reads from the event.
+    // Enter, Backspace, Delete: the editor's own keys, which it reads from the event.
     const event = new KeyboardEvent("keydown", { ...pressed, bubbles: true, cancelable: true });
     editor.view.dom.dispatchEvent(event);
   }

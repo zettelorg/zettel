@@ -23,7 +23,11 @@ function isHandled(session: Session): boolean {
   return board.putAway(session.page, session.document.clientID) === phase.why;
 }
 
-const hasUnsent = (session: Session): boolean => session.hasUnsent && !isHandled(session);
+/** What was typed late is in a document that will never send it, and in no offer yet. */
+const typedLate = (session: Session): boolean => session.late.unsent !== null;
+
+const hasUnsent = (session: Session): boolean =>
+  typedLate(session) || (session.hasUnsent && !isHandled(session));
 
 const uploading = (session: Session): number => uploadsOf(session.document).pending();
 
@@ -36,7 +40,7 @@ const kept = () => board.offers().filter(isKept);
 /** Everything unsent of the tab in words, for copying: of its documents, then of its kept offers. */
 export function unsentOf(sessions: readonly Session[]): UnsentPage[] {
   const open = sessions.flatMap((session) => {
-    const unsent = hasUnsent(session) ? session.unsent : null;
+    const unsent = session.late.unsent ?? (hasUnsent(session) ? session.unsent : null);
     return unsent === null ? [] : [{ page: session.page, ...unsent }];
   });
   return [...open, ...kept().map(({ page, text, others }) => ({ page, text, others }))];

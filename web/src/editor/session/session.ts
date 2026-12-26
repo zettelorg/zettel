@@ -1,4 +1,4 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 
 import type {
   AccessLevel,
@@ -11,17 +11,17 @@ import { backoff } from "@/lib/backoff";
 import { elapsed } from "@/lib/elapsed";
 import { sessionOver, signInCount } from "@/lib/session-end";
 
-import { DOC_SCHEMA_VERSION } from "../schema/nodes";
-import { type CatchUp, encodeAwareness, encodeJoin, hear, type Point, updatesIn } from "./codec";
+import { type CatchUp, encodeAwareness, hear, type Point, updatesIn } from "./codec";
 import type { UnsentText } from "./copy-offer";
 import { Bodies } from "./bodies";
-import { applyStored, type Body, isRestored, makeBody, mayWrite } from "./document";
+import { applyStored, type Body, isRestored, joinOf, makeBody, mayWrite } from "./document";
 import { type Effect, type Event, initial, step } from "./machine";
-import { KEEP_ALIVE_MS, Link } from "./link";
+import { Late } from "./late";
+import { Link } from "./link";
 import { Offering } from "./offering";
 import { Outbox } from "./outbox";
 import { type SaveState, saveStateOf } from "./save-state";
-import type { SessionHooks, View } from "./view";
+import type { SessionHooks, Typing, View } from "./view";
 
 export type { Body } from "./document";
 export type { Connect, SessionHooks, View } from "./view";
@@ -52,6 +52,8 @@ export class Session {
   /** Changes that a reader's editor made by itself. The server never got them. */
   private stray = 0;
   private readonly offering: Offering;
+  /** What is typed into a document that was given up a moment ago. */
+  readonly late: Late;
   private readonly stopWatching: () => void;
   private isClosed = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -94,6 +96,12 @@ export class Session {
       revision: () => this.outbox.revision,
       offer: hooks.offer,
     });
+    this.late = new Late({
+      offerOf: (late) => this.offering.withLate(late),
+      show: hooks.offer,
+      unsent: () => this.unsent?.text ?? "",
+      changed: () => this.changed(),
+    });
     this.stopWatching = sessionOver.subscribe(() => this.sessionChanged());
     this.run({ do: "connect" });
   }
@@ -113,8 +121,7 @@ export class Session {
   get view(): View {
     this.snapshot ??= {
       body: this.bodies.onScreen,
-      editable: this.takesTyping,
-      renewing: this.bodies.isRenewing,
+      typing: this.typing,
       level: this.level,
       save: this.saveState(),
       phase: this.state.phase,
@@ -130,9 +137,10 @@ export class Session {
   }
 
   /** After the session has ended the page is to read and copy: what is typed could never be saved. */
-  private get takesTyping(): boolean {
-    const isOpen = this.bodies.hasText && this.state.phase.is !== "stopped";
-    return isOpen && mayWrite(this.level) && !this.isSignedOut;
+  private get typing(): Typing {
+    const may = mayWrite(this.level) && !this.isSignedOut && this.state.phase.is !== "stopped";
+    if (!may || !(this.bodies.hasText || this.late.isOpen)) return "closed";
+    return this.bodies.hasText ? "open" : "held";
   }
 
   /** Whether it has changes that the server has not stored. */
@@ -163,13 +171,8 @@ export class Session {
   /** The network is back, or somebody looks at the tab again. */
   wake(): void {
     this.handle({ type: "wake" });
-    this.doubt();
-  }
-
-  /** A socket that is open may be dead without a word, after a sleep or on another network. */
-  private doubt(): void {
-    const { is } = this.state.phase;
-    if (is === "live" || is === "joining") this.link.doubt(this.hasUnsent);
+    // A socket that is open may be dead without a word, after a sleep or on another network.
+    this.link.doubt(this.hasUnsent);
   }
 
   /** The app has heard that the session ended, or that somebody signed in again. */
@@ -187,6 +190,7 @@ export class Session {
     this.dropped();
     clearTimeout(this.retryTimer);
     this.outbox.close();
+    this.late.close();
     this.stopWatching();
     this.bodies.destroy();
     this.listeners.clear();
@@ -198,6 +202,7 @@ export class Session {
     const body: Body = makeBody(former, {
       edited: (update) => {
         if (body === this.body) this.edited(update);
+        else this.late.edit(body.doc, update);
       },
       putBack: (clocks) => this.outbox.putBack(clocks),
       presence: (update) => {
@@ -215,9 +220,11 @@ export class Session {
   private giveUp(): void {
     if (this.hasUnsent && !this.offering.isKept) this.offering.make("started_over");
     this.offering.givenUp();
+    const [took, { doc }] = [this.typing === "open", this.body];
     this.outbox.list.clear();
     this.outbox.settled();
     this.bodies.renew();
+    if (took && this.bodies.isRenewing) this.late.begin(doc);
     this.point = null;
     this.caught = [];
     this.stray = 0;
@@ -229,8 +236,7 @@ export class Session {
       return;
     }
     this.outbox.edited(update);
-    // Typed after a sleep that nothing told of: the confirmation is not waited for in vain.
-    if (this.link.quietFor > KEEP_ALIVE_MS) this.doubt();
+    this.link.typed();
   }
 
   private saveState(): SaveState {
@@ -320,14 +326,7 @@ export class Session {
     const { doc } = this.body;
     this.outbox.list.rejoin();
     this.link.joined();
-    this.link.send(
-      encodeJoin({
-        schemaVersion: DOC_SCHEMA_VERSION,
-        clientId: doc.clientID,
-        point: this.point,
-        stateVector: Y.encodeStateVector(doc),
-      }),
-    );
+    this.link.send(joinOf(doc, this.point));
   }
 
   // What the server says.
@@ -383,6 +382,7 @@ export class Session {
     const caught = this.caught;
     this.caught = [];
     this.take(caught);
+    this.late.ready();
     this.bodies.ready();
     this.handle({ type: "ready" });
     this.bodies.announce();

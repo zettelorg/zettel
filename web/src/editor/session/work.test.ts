@@ -205,7 +205,7 @@ const THEN: Record<keyof typeof STATES, (made: Made) => Promise<void>> = {
     await back(made);
     made.site.server(P).refuseNext("paused");
     const session = made.pool.get(P);
-    if (session?.view.editable === true) typeInto(session, "!");
+    if (session?.view.typing === "open") typeInto(session, "!");
     await made.site.quiet(false);
   },
   "the session ended": async (made) => {

@@ -47,9 +47,10 @@ describe("a client id that is somebody else's (4409)", () => {
     expect(ana.offers).toEqual([
       expect.objectContaining({ why: "id_taken", text: " unsent", others: 0 }),
     ]);
-    // What was typed stays to be read until the new document has its text, and takes no typing.
+    // What was typed stays to be read until the new document has its text. For a moment it still
+    // takes typing, which is for the new one.
     expect(ana.lines()).toEqual(["first unsent", "second"]);
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("held");
     // And nothing says "Saved" next to words that are saved nowhere.
     expect(ana.save()).toEqual({ is: "opening" });
     // The connection had failed before, so the next try waits. Here the network says it is back.
@@ -271,7 +272,7 @@ describe("a session that ended (4401)", () => {
     const { server, ana } = await opened();
     server.closeAll(4401);
     await server.quiet();
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("closed");
     expect(ana.save()).toEqual({ is: "signed_out" });
     expect(ana.offers).toEqual([]);
   });
@@ -281,7 +282,7 @@ describe("a session that ended (4401)", () => {
     ana.type(0, 5, " mine");
     await server.quiet();
     sessionOver.set(true);
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("closed");
     expect(ana.save()).toEqual({ is: "signed_out" });
     expect(ana.offers.map(({ why, text }) => [why, text])).toEqual([["signed_out", " mine"]]);
     // The socket hears it later: the same words are not offered a second time.
@@ -341,7 +342,7 @@ describe("a page view that has to stop", () => {
     await server.quiet();
     expect(ana.offers.map((offer) => [offer.why, offer.text])).toEqual([[why, " mine"]]);
     expect(ana.lines()).toEqual(["first mine", "second"]);
-    expect(ana.session.view.editable).toBe(false);
+    expect(ana.session.view.typing).toBe("closed");
     expect(ana.save()).toEqual({ is: "stopped", why, unsent: { text: " mine", others: 0 } });
   });
 

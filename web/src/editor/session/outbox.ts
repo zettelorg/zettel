@@ -28,9 +28,11 @@ export class Outbox {
   private readonly host: OutboxHost;
   private sealTimer: ReturnType<typeof setTimeout> | undefined;
   private unsavedTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Whether what was collected waits for the end of a composed word. */
-  private isAtGate = false;
-  private gateOpenedAt = 0;
+  /**
+   * Whether what was collected waits for the end of a composed word, or when something last got
+   * through after such a wait.
+   */
+  private gate: { is: "holding" } | { is: "passed"; at: number } = { is: "passed", at: 0 };
   private apartSince: number | null = null;
   /** Counts up whenever the list, or the text it is about, may be another. */
   revision = 0;
@@ -47,7 +49,7 @@ export class Outbox {
   get since(): number | null {
     const { since } = this.list;
     if (since === null) return null;
-    return this.isAtGate ? elapsed() : Math.max(since, this.gateOpenedAt);
+    return this.gate.is === "holding" ? elapsed() : Math.max(since, this.gate.at);
   }
 
   /**
@@ -87,14 +89,17 @@ export class Outbox {
     if (due === null || this.sealTimer !== undefined) return;
     const send = () => {
       this.sealTimer = undefined;
-      this.isAtGate = true;
+      const went = { through: false };
       this.host.gate().whenIdle(() => {
-        this.isAtGate = false;
-        this.gateOpenedAt = elapsed();
+        went.through = true;
         this.send();
+        if (this.gate.is !== "holding") return;
         // The two seconds begin now: until here the text only waited for the end of a word.
+        this.gate = { is: "passed", at: elapsed() };
         this.settled();
       });
+      // Without a word that is being composed it went out at once, and nothing begins anew.
+      if (!went.through) this.gate = { is: "holding" };
     };
     const wait = due - elapsed();
     if (wait <= 0) send();

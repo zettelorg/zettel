@@ -59,7 +59,8 @@ export function openView(
   let editor: Editor | null = null;
   let mounted: Body | null = null;
   const draw = () => {
-    const { body, editable } = session.view;
+    const { body, typing } = session.view;
+    const editable = typing !== "closed";
     if (body !== mounted) {
       editor?.destroy();
       mounted = body;

@@ -25,7 +25,7 @@ describe("a session", () => {
     const [join] = server.last.joins;
     expect(join).toMatchObject({ schemaVersion: DOC_SCHEMA_VERSION, point: null });
     expect(ana.lines()).toEqual(["first", "second"]);
-    expect(ana.session.view.editable).toBe(true);
+    expect(ana.session.view.typing).toBe("open");
     expect(ana.save()).toEqual({ is: "saved" });
     expect(server.complaints).toEqual([]);
   });

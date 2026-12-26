@@ -199,52 +199,6 @@ describe("a page that stopped", () => {
   });
 });
 
-describe("a document that takes the place of another while somebody types", () => {
-  it("has the caret where it was, the focus, and the keys that were pressed in between", async () => {
-    const app = await openApp();
-    await pageText();
-    await settle(app);
-    const first = await shownEditor();
-    act(() => {
-      select({ editor: first }, 1, 3);
-      first.view.focus();
-    });
-    // The page starts over, and the server takes its time with the new document.
-    app.server.isAnswering = false;
-    app.server.startOver();
-    await settle(app);
-    expect(await pageText()).toHaveAttribute("contenteditable", "false");
-    for (const key of ["x", "y", "Shift", "Enter", "z"]) {
-      fireEvent.keyDown(document.activeElement ?? document.body, { key });
-    }
-    // A shortcut is the app's, and none of the page's letters.
-    fireEvent.keyDown(document.body, { key: "r", ctrlKey: true });
-    app.server.isAnswering = true;
-    app.server.closeAll(1012);
-    window.dispatchEvent(new Event("online"));
-    await settle(app);
-    await waitFor(async () => expect(await shownEditor()).not.toBe(first));
-    const next = await shownEditor();
-    const lines: string[] = [];
-    next.state.doc.forEach((node) => lines.push(node.textContent));
-    expect(lines).toEqual(["first", "secxy", "zond"]);
-    expect(document.activeElement).toBe(next.view.dom);
-    expect(next.state.selection.$head.parentOffset).toBe(1);
-    expect(saveState()).not.toBe("These edits were not saved");
-  });
-
-  it("leaves the focus where it is when the text did not have it", async () => {
-    const app = await openApp();
-    await pageText();
-    await settle(app);
-    const first = await shownEditor();
-    app.server.startOver();
-    await settle(app);
-    await waitFor(async () => expect(await shownEditor()).not.toBe(first));
-    expect(document.activeElement).not.toBe((await shownEditor()).view.dom);
-  });
-});
-
 describe("a page that could not be read, and can be again", () => {
   it("is opened anew, with its text", async () => {
     const app = await openApp();

@@ -25,8 +25,8 @@ export interface OfferHost {
  */
 export class Offering {
   private readonly host: OfferHost;
-  /** The document whose unsent changes are in an offer that outlives it. */
-  private keptAt: Y.Doc | null = null;
+  /** The document that was given up last, why, and which of its changes were not stored then. */
+  private given: { doc: Y.Doc; why: OfferReason; updates: Uint8Array[] } | null = null;
   /** Why the unsent changes of the document are on offer while it stays, if they are. */
   private following: OfferReason | null = null;
   /** The revision that the offer was last made at: reading a long page at every key is too much. */
@@ -44,12 +44,17 @@ export class Offering {
 
   /** Whether the document that is about to go has its unsent changes in an offer that stays. */
   get isKept(): boolean {
-    return this.keptAt === this.host.doc();
+    return this.given?.doc === this.host.doc();
   }
 
   /** Whether an offer follows what the document has unsent. */
   get isFollowing(): boolean {
     return this.following !== null;
+  }
+
+  private offerOf(doc: Y.Doc, why: OfferReason, updates: readonly Uint8Array[]) {
+    const unsent = textToOffer(bodyOf(doc), why, updates);
+    return { page: this.host.page, document: doc.clientID, why, ...unsent };
   }
 
   /**
@@ -58,12 +63,12 @@ export class Offering {
    */
   make(why: OfferReason): void {
     const doc = this.host.doc();
+    const updates = this.host.updates();
     const kept = givesUp(why);
-    if (kept) this.keptAt = doc;
+    if (kept) this.given = { doc, why, updates };
     this.following = kept ? null : why;
     this.madeAt = this.host.revision();
-    const unsent = textToOffer(bodyOf(doc), why, this.host.updates());
-    this.host.offer({ page: this.host.page, document: doc.clientID, why, ...unsent });
+    this.host.offer(this.offerOf(doc, why, updates));
   }
 
   /** Keeps an offer for a document that stays at what is unsent now: more, less, or nothing. */
@@ -73,8 +78,18 @@ export class Offering {
     else this.make(this.following);
   }
 
-  /** The document was given up. Whatever was offered of it stays as it is. */
+  /** The document is given up. Whatever was offered of it stays as it is. */
   givenUp(): void {
     this.following = null;
+    const doc = this.host.doc();
+    // Nothing of it was unsent. What is typed into it from now on would be.
+    if (this.given?.doc !== doc) this.given = { doc, why: "started_over", updates: [] };
+  }
+
+  /** The offer for the document that was given up last, with what was changed in it after that. */
+  withLate(late: readonly Uint8Array[]): Omit<CopyOffer, "id"> | null {
+    if (this.given === null) return null;
+    const { doc, why, updates } = this.given;
+    return this.offerOf(doc, why, [...updates, ...late]);
   }
 }

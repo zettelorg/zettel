@@ -85,6 +85,80 @@ describe("a socket that may be dead without a word", () => {
     expect(server.sockets[0]?.ended).toBe("browser");
   });
 
+  /** Ana with everything stored, and a server that takes what she sends and says nothing more. */
+  async function dead() {
+    vi.useFakeTimers();
+    const server = new FakeServer();
+    const ana = openView(server);
+    await server.quiet(false);
+    server.isSwallowing = true;
+    return { server, ana };
+  }
+
+  /** Types a letter every 300 ms for so long, and says after how long the socket was replaced. */
+  function typeUntilReplaced(server: FakeServer, ana: ReturnType<typeof openView>, ms: number) {
+    for (let at = 0; at < ms; at += 300) {
+      if (server.sockets[0]?.ended !== null) return at;
+      ana.type(0, 5, "x");
+      vi.advanceTimersByTime(300);
+    }
+    return null;
+  }
+
+  it("is not kept alive by steady typing: three seconds after the first doubt it is replaced", async () => {
+    const { server, ana } = await dead();
+    vi.advanceTimersByTime(KEEP_ALIVE_MS + 1);
+    const after = typeUntilReplaced(server, ana, 30_000);
+    expect(after).toBeGreaterThanOrEqual(DOUBT_MS);
+    expect(after).toBeLessThan(DOUBT_MS + 600);
+  });
+
+  it("is doubted by the first letter after a waking, though nothing was unsent then", async () => {
+    const { server, ana } = await dead();
+    ana.session.wake();
+    vi.advanceTimersByTime(5000);
+    expect(server.sockets[0]?.ended).toBeNull();
+    ana.type(0, 5, "x");
+    vi.advanceTimersByTime(DOUBT_MS - 1);
+    expect(server.sockets[0]?.ended).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(server.sockets[0]?.ended).toBe("browser");
+  });
+
+  it("is trusted again once the server has spoken after the waking", async () => {
+    vi.useFakeTimers();
+    const server = new FakeServer({ autosave: false });
+    const ana = openView(server);
+    await server.quiet(false);
+    ana.session.wake();
+    server.ping();
+    await server.quiet(false);
+    ana.type(0, 5, "x");
+    vi.advanceTimersByTime(DOUBT_MS * 2);
+    expect(server.sockets[0]?.ended).toBeNull();
+  });
+
+  it("is doubted when the clock of the day says that the computer slept, though the page's clock stood still", async () => {
+    const { server, ana } = await dead();
+    // Eight hours, of which the clock that runs with the page counted none.
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + 8 * 3_600_000);
+    ana.type(0, 5, "x");
+    vi.advanceTimersByTime(DOUBT_MS);
+    expect(server.sockets[0]?.ended).toBe("browser");
+  });
+
+  it("never has its end moved further away by a doubt", async () => {
+    const { server, ana } = await dead();
+    ana.session.wake();
+    ana.type(0, 5, "x");
+    vi.advanceTimersByTime(DOUBT_MS - 100);
+    ana.session.wake();
+    ana.type(0, 5, "y");
+    vi.advanceTimersByTime(100);
+    expect(server.sockets[0]?.ended).toBe("browser");
+  });
+
   it("is replaced at once while it is still opening", async () => {
     vi.useFakeTimers();
     const server = new FakeServer();
@@ -96,6 +170,28 @@ describe("a socket that may be dead without a word", () => {
     await server.quiet(false);
     expect(server.sockets.map(({ ended }) => ended)).toEqual(["browser", null]);
     expect(ana.lines()).toEqual(["first", "second"]);
+  });
+});
+
+describe("somebody who goes on typing without a connection", () => {
+  it("is told that nothing is saved two seconds after the first letter, not after the last", async () => {
+    vi.useFakeTimers();
+    const server = new FakeServer();
+    const ana = openView(server);
+    await server.quiet(false);
+    server.isUp = false;
+    server.closeAll(1006);
+    await server.quiet(false);
+    const said: string[] = [];
+    for (let at = 0; at < 6000; at += 300) {
+      ana.type(0, 5, "x");
+      await vi.advanceTimersByTimeAsync(300);
+      said.push(ana.save().is);
+    }
+    // Seven letters in two seconds, and from then on the truth.
+    expect(said.indexOf("unsaved")).toBe(6);
+    expect(said.slice(6)).not.toContain("saving");
+    expect(ana.save()).toMatchObject({ is: "unsaved", why: "offline" });
   });
 });
 

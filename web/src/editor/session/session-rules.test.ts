@@ -99,7 +99,7 @@ describe("somebody who may only read", () => {
     const writer = openView(server);
     await server.quiet();
     expect(reader.lines()).toEqual(["first", "second"]);
-    expect(reader.session.view.editable).toBe(false);
+    expect(reader.session.view.typing).toBe("closed");
     writer.type(0, 5, "!");
     await server.quiet();
     expect(reader.lines()).toEqual(["first!", "second"]);
@@ -129,13 +129,13 @@ describe("somebody who may only read", () => {
     await server.quiet();
     server.setLevel("edit", ben);
     await server.quiet();
-    expect(reader.session.view.editable).toBe(true);
+    expect(reader.session.view.typing).toBe("open");
     reader.type(0, 5, "?");
     await server.quiet();
     expect(server.text()).toEqual(["first?", "second"]);
     server.setLevel("comment", ben);
     await server.quiet();
-    expect(reader.session.view.editable).toBe(false);
+    expect(reader.session.view.typing).toBe("closed");
   });
 });
 
