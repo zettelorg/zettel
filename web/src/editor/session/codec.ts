@@ -73,6 +73,13 @@ export type ServerFrame =
   /** A message of a kind this build does not know can be passed over. A broken frame cannot. */
   | { type: "unreadable"; of: "message" | "frame" };
 
+/** A frame with stored changes of the page: entries of its log, or all that a browser lacks. */
+export type CatchUp = Extract<ServerFrame, { type: "log" | "document" }>;
+
+/** The changes in such frames, in the order they are to be applied. */
+export const updatesIn = (frames: readonly CatchUp[]): Uint8Array[] =>
+  frames.flatMap((frame) => (frame.type === "log" ? frame.updates : [frame.update]));
+
 export function varuint(value: number): number[] {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new RangeError(`${value} is not a number a frame can hold`);

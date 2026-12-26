@@ -66,6 +66,7 @@ export function applyStored(
   updates: readonly Uint8Array[],
   writes: boolean,
 ): void {
+  if (updates.length === 0) return;
   if (writes) {
     guard.applyBatch(updates, FROM_SERVER);
     return;

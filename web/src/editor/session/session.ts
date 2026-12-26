@@ -12,13 +12,14 @@ import { backoff } from "@/lib/backoff";
 import { bodyOf } from "../collab/body";
 import { DOC_SCHEMA_VERSION } from "../schema/nodes";
 import {
+  type CatchUp,
   decodeServerFrame,
   encodeAwareness,
   encodeJoin,
   type Point,
-  type ServerFrame,
+  updatesIn,
 } from "./codec";
-import { unsentIn, type UnsentText, wholeText } from "./copy-offer";
+import { textToOffer, unsentIn, type UnsentText } from "./copy-offer";
 import { Bodies } from "./bodies";
 import { applyStored, type Body, isRestored, makeBody, mayWrite } from "./document";
 import { type Effect, type Event, initial, type OfferReason, step } from "./machine";
@@ -29,8 +30,6 @@ import type { SessionHooks, View } from "./view";
 
 export type { Body } from "./document";
 export type { Connect, SessionHooks, View } from "./view";
-
-type CatchUp = Extract<ServerFrame, { type: "log" | "document" }>;
 
 /**
  * One page, open in this tab: its document, its socket, and its own changes until they are stored.
@@ -193,8 +192,7 @@ export class Session {
 
   private offer(why: OfferReason): void {
     if (why === "signed_out" && this.hasOfferedSignOut) return;
-    const all = { text: wholeText(bodyOf(this.body.doc)), others: 0 };
-    const unsent = why === "restored" ? all : (this.unsent ?? { text: "", others: 0 });
+    const unsent = textToOffer(bodyOf(this.body.doc), why, this.outbox.list.updates());
     this.offeredAt = this.body;
     if (why === "signed_out") this.hasOfferedSignOut = true;
     this.hooks.offer({ page: this.page, document: this.body.doc.clientID, why, ...unsent });
@@ -203,12 +201,6 @@ export class Session {
   private edited(update: Uint8Array): void {
     if (mayWrite(this.level)) this.outbox.edited(update);
     else this.stray += 1;
-  }
-
-  private settled(): void {
-    this.outbox.settled();
-    if (!this.hasUnsent) this.body.guard.allStored();
-    this.changed();
   }
 
   private saveState(): SaveState {
@@ -350,15 +342,14 @@ export class Session {
    * point that moved before its update was applied would make the next Join skip that update.
    */
   private take(frames: readonly CatchUp[]): void {
-    const updates = frames.flatMap((frame) =>
-      frame.type === "log" ? frame.updates : [frame.update],
-    );
-    if (updates.length > 0) applyStored(this.body, updates, mayWrite(this.level));
+    applyStored(this.body, updatesIn(frames), mayWrite(this.level));
     for (const frame of frames) {
       this.point = frame.point;
       if (frame.type === "log") this.outbox.list.received(frame.received);
     }
-    this.settled();
+    this.outbox.settled();
+    if (!this.hasUnsent) this.body.guard.allStored();
+    this.changed();
   }
 
   private told(message: PageServerMessage): void {

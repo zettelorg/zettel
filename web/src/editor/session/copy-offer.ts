@@ -85,7 +85,7 @@ export function unsentIn(body: Y.XmlFragment, updates: readonly Uint8Array[]): U
 }
 
 /** Everything that reads as text on the page, whoever typed it. */
-export function wholeText(body: Y.XmlFragment): string {
+function wholeText(body: Y.XmlFragment): string {
   const lines: string[] = [];
   const walk = (type: Listed): void => {
     let line = "";
@@ -98,4 +98,16 @@ export function wholeText(body: Y.XmlFragment): string {
   };
   walk(body);
   return lines.join("\n");
+}
+
+/**
+ * What is shown for copying: of a page that the server was put back under, all of it, since stored
+ * text is missing there too. Else what `updates`, the changes that are not stored, would have brought.
+ */
+export function textToOffer(
+  body: Y.XmlFragment,
+  why: OfferReason,
+  updates: readonly Uint8Array[],
+): UnsentText {
+  return why === "restored" ? { text: wholeText(body), others: 0 } : unsentIn(body, updates);
 }
