@@ -95,6 +95,13 @@ const stops = {
   },
   document_full: FULL,
   too_large: FULL,
+  too_large_here: {
+    title: "This page is too large for this server",
+    // Not "nothing is lost": words that were on their way are shown above, for copying.
+    text: () =>
+      "It takes more memory than the server has for one page. What is stored stays: the page opens again when the server has more. Whoever runs the server can change that.",
+    again: null,
+  },
   unreadable: {
     title: "The text of this page cannot be read",
     text: () => "It is damaged on the server. Nothing you did here caused that.",

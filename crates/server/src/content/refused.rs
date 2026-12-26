@@ -109,6 +109,7 @@ fn ended(why: CloseReason) -> AppError {
                 "you have so many pages open that there is no room for this one: close some";
             AppError::refused(ApiErrorCode::PageBusy, message)
         }
+        CloseReason::TooLargeHere => TOO_LARGE.into(),
         // Another room opens as soon as somebody asks for it. The rest is about sockets.
         CloseReason::Restarting
         | CloseReason::Busy
