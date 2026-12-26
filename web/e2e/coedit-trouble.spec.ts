@@ -9,6 +9,7 @@ import {
   overlapsInTheTopBar,
   said,
   settled,
+  shown,
   text,
   twoOnAPage,
   words,
@@ -245,7 +246,52 @@ test("9. the server has no room for a page of somebody who has too much open: th
   await settled(here());
 });
 
-test("10. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
+test("10. while a new document is on its way, what is typed into the search box and into a password field stays there", async () => {
+  const { anas, bobs, anasLine } = here();
+  const before = await settled(here());
+  await caretAtEndOf(anas, 1);
+  await anas.keyboard.type("?");
+  await expectSaved(anas);
+
+  // The page starts over and the server is away. She looks for another page meanwhile.
+  await anasLine.break(4412);
+  await anas.keyboard.press("Control+k");
+  const search = anas.getByRole("combobox", { name: "Find a page" });
+  await expect(search).toBeFocused();
+  await anas.keyboard.type("private-search");
+  await expect(search).toHaveValue("private-search");
+  // A key of the browser's own is the browser's.
+  const reloaded = anas.waitForEvent("load");
+  await anas.keyboard.press("F5");
+  await reloaded;
+  await anasLine.mend();
+  await expect(text(anas)).toBeVisible({ timeout: 15_000 });
+  await expectSaved(anas);
+
+  // The same with a session that has ended: the password goes into its field, and nowhere else.
+  await caretAtEndOf(anas, 1);
+  await anasLine.break(4412);
+  const ended = await call(anas, "POST /api/auth/logout");
+  expect(ended.status).toBeLessThan(300);
+  const dialog = anas.getByRole("dialog", { name: "Sign in again" });
+  await dialog.getByLabel("Email address").fill(ana.email);
+  const password = dialog.getByRole("textbox", { name: "Password", exact: true });
+  await password.focus();
+  await anas.keyboard.type(ana.password);
+  await expect(password).toHaveValue(ana.password);
+  await anasLine.mend();
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  // Bob reads what was on the page before, and the one sign she typed into it.
+  const after = await settled(here());
+  expect(after.join("\n")).toBe(before.join("\n").replace(/\|two([^\n]*)/, "|two$1?"));
+  const his = (await shown(bobs)).join("\n");
+  expect(his).not.toContain("private");
+  expect(his).not.toContain(ana.password);
+});
+
+test("11. signing out waits for another tab with unsaved words, says so, and goes on when they are saved", async () => {
   const { anas, bobs, anasLine } = here();
   await settled(here());
   const second = await anas.context().newPage();
