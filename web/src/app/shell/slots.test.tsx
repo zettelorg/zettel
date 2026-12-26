@@ -43,7 +43,8 @@ vi.mock("@/features/trash", () => ({ TrashPage: BrokenScreen }));
 const openIn = async (path: string) => {
   mockApi({ "GET /api/session": () => signedIn() });
   const app = renderApp(`/w/family/${path}`);
-  await screen.findByRole("main");
+  // Not "main": the loading screen has one too, before the shell is there.
+  await screen.findByRole("banner");
   return { ...app, user: userEvent.setup() };
 };
 const openPage = () => openIn("p/budget-0190000000007000800000000000000a");
@@ -56,7 +57,7 @@ describe("what a screen draws in the shell", () => {
       "General / Budget",
     );
     const sidebar = within(screen.getByRole("complementary", { name: "Workspace" }));
-    await user.click(sidebar.getByRole("button", { name: "New page" }));
+    await user.click(await sidebar.findByRole("button", { name: "New page" }));
     expect(sidebar.getByText("pages made: 1")).toBeInTheDocument();
     // The screen itself is in the main area, and what it put elsewhere is not.
     const main = within(screen.getByRole("main"));
