@@ -161,6 +161,11 @@ impl Constraint {
             .map(|(_, _, constraint)| constraint)
     }
 
+    /// The same answer as for a violation, for whoever finds out before Postgres does.
+    pub(crate) fn refusal(self) -> Refusal {
+        Refusal::new(self.code(), self.message())
+    }
+
     /// The field of the request that has to change, where there is one.
     #[must_use]
     pub fn field(self) -> Option<&'static str> {

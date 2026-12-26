@@ -306,7 +306,7 @@ impl<'a> Tree<'a> {
 
 /// The position of item `index` in a list that only ever grew at its end: `a0` to `az`, then `b00` to
 /// `bzz`, and so on, one digit more each time.
-fn position(index: usize) -> String {
+pub(super) fn position(index: usize) -> String {
     const DIGITS: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let (mut head, mut count, mut rest) = (b'a', DIGITS.len(), index);
     while rest >= count {

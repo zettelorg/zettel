@@ -167,6 +167,11 @@ fn line(deed: &Deed) -> String {
             pages(*opens),
             returned.map(no_longer_in).unwrap_or_default()
         ),
+        Deed::RenameTag { tag, seen_by } => format!(
+            "Rename a tag. The name is seen by {}. Now: {}",
+            count(*seen_by),
+            tag_name(tag)
+        ),
         Deed::ColorTag { tag, seen_by } => format!(
             "Change the color of a tag. It is seen by {}: {}",
             count(*seen_by),
@@ -438,7 +443,6 @@ fn named(of: &Named) -> (&'static str, String) {
         Named::Workspace(name) => ("Rename the workspace", now(words::title(name.as_str()))),
         Named::Group(name) => ("Rename a group", now(group_name(name))),
         Named::NewGroup => ("New group", String::new()),
-        Named::Tag(name) => ("Rename a tag", now(tag_name(name))),
         Named::NewTag => ("New tag", String::new()),
     }
 }

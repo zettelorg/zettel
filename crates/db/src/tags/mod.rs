@@ -7,4 +7,5 @@
 mod read;
 mod write;
 
+pub(crate) use read::seen_tags;
 pub use write::ensure_tags;
