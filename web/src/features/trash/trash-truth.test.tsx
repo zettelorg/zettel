@@ -7,7 +7,7 @@ import { deferred } from "@/test/deferred";
 import { renderApp } from "@/test/render-app";
 import { aPage } from "@/test/sharing";
 
-import { budget, P, path, plan, restore, row, serve, W } from "./testing";
+import { budget, P, path, picker, plan, restore, row, serve, show, W } from "./testing";
 
 describe("what the trash does not know", () => {
   const unknown = "We don't know if this went through.";
@@ -58,6 +58,28 @@ describe("what the trash does not know", () => {
     expect(
       await within(await row("Plan")).findByRole("button", { name: "Restore Plan" }),
     ).toBeInTheDocument();
+  });
+
+  it("does not say that a page was not restored when the answer to the consent never came", async () => {
+    serve([budget], {
+      [`POST ${P}/restore`]: ({ body }) => {
+        if (body.to === "into" && body.access_change === "accept") {
+          throw new TypeError("Failed to fetch");
+        }
+        return apiFailure("access_would_change");
+      },
+    });
+    const user = userEvent.setup();
+    await show();
+    await restore(user, "Budget");
+    const dialog = await screen.findByRole("dialog", { name: "Restore “Budget”" });
+    await user.click(await (await picker(dialog)).findByRole("treeitem", { name: "General" }));
+    await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
+    const confirm = await screen.findByRole("alertdialog");
+    await user.click(within(confirm).getByRole("button", { name: "Restore" }));
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("We don't know if this went through.");
+    expect(alert).not.toHaveTextContent("was not restored");
   });
 
   it("says that a page was not restored when its question arrives after the trash was left", async () => {

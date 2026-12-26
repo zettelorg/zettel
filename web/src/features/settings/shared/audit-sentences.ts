@@ -13,6 +13,8 @@ interface Told {
   actor: string;
   subject: string;
   detail: string;
+  /** The name of the space an entry is about, or `null` for one the reader cannot open. */
+  space: string | null;
 }
 
 /** "a member", "an admin". */
@@ -66,12 +68,17 @@ export const sentences = {
   invite_revoked: ({ actor }) => `${actor} revoked an invite.`,
   token_created: ({ actor, detail }) => `${actor} made an API token with the scope ${detail}.`,
   token_revoked: ({ actor }) => `${actor} revoked an API token.`,
-  space_created: ({ actor, detail }) => `${actor} created the space ${detail}.`,
-  space_deleted: ({ actor, detail }) => `${actor} deleted the space ${detail}.`,
+  space_created: ({ actor, space }) => `${actor} created ${theSpace(space)}.`,
+  space_deleted: ({ actor, space }) => `${actor} deleted ${theSpace(space)}.`,
   space_access_changed: ({ actor }) => `${actor} changed who can open a space.`,
   access_taken_over: ({ actor, detail }) =>
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
 } satisfies Record<AuditAction, (told: Told) => string>;
+
+/** A space by its name. The server leaves the name out of an entry about one the reader cannot open. */
+function theSpace(name: string | null): string {
+  return name === null ? "a space you cannot open" : `the space ${name}`;
+}
 
 /**
  * What happened, in one sentence. The entry brings the name of whom it is about as they are
@@ -82,6 +89,7 @@ export function sentence(entry: AuditEntry, names: AuditNames): string {
     actor: entry.actor?.display_name ?? names.nobody,
     subject: entry.subject_name ?? names.unknownPerson,
     detail: entry.detail ?? "(no name)",
+    space: entry.detail,
   });
   // Some sentences start with whom they are about, who may be "someone who has left".
   return text.charAt(0).toUpperCase() + text.slice(1);

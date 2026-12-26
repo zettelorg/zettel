@@ -101,5 +101,8 @@ describe("what the audit log says", () => {
 
   it("stays a sentence when a detail is missing", () => {
     expect(told("group_created", { detail: null })).toBe("Ana created the group (no name).");
+    // Not a missing name: the server leaves out the name of a space the reader cannot open.
+    expect(told("space_created", { detail: null })).toBe("Ana created a space you cannot open.");
+    expect(told("space_deleted", { detail: null })).toBe("Ana deleted a space you cannot open.");
   });
 });

@@ -1,4 +1,5 @@
 import { errorMessage } from "@/api/errors";
+import { unknownOutcome } from "@/api/outcome";
 import type { ParentRef } from "@/api/types";
 import { AlertDialog } from "@/ui";
 
@@ -49,7 +50,8 @@ export function AccessChangeConfirm({
       description={`${who} People who can open it only because of where it is now will lose it.`}
       confirmLabel={verb}
       onConfirm={onConfirm}
-      failureMessage={(error) => `${failed} ${errorMessage(error)}`}
+      // An answer that never came is not a refusal: the page may be where it was to go.
+      failureMessage={(error) => unknownOutcome(error) ?? `${failed} ${errorMessage(error)}`}
     />
   );
 }
