@@ -1,6 +1,7 @@
 //! What surrounds every request: its name in the log, its time limit, and what becomes of a panic.
 
 use std::any::Any;
+use std::pin::pin;
 use std::time::Duration;
 
 use axum::extract::{MatchedPath, Request, State};
@@ -11,6 +12,8 @@ use tracing::Span;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
 
+use super::arrival::Arrival;
+use super::speed::Stopped;
 use crate::ApiError;
 use crate::app_error::AppError;
 use crate::openapi::takes_a_file;
@@ -51,7 +54,8 @@ pub(crate) fn span(request: &Request) -> Span {
 }
 
 /// Gives up on a request that takes too long. If it was to change something, that may be stored all the same:
-/// a `COMMIT` goes on by itself, and one that began late, because the body came late, has no answer yet.
+/// a `COMMIT` goes on by itself, and one that began late, because the body came late, has no answer yet. Only if the
+/// body has not come in whole, nothing can have been changed.
 pub(crate) async fn limit_time(
     State(limit): State<Duration>,
     request: Request,
@@ -63,19 +67,23 @@ pub(crate) async fn limit_time(
         return Ok(next.run(request).await);
     }
     let only_reads = matches!(*request.method(), Method::GET | Method::HEAD);
-    let answer = tokio::time::timeout(limit, next.run(request))
-        .await
-        .unwrap_or_else(|_elapsed| {
-            tracing::error!("the request took too long and was given up");
-            let error = if only_reads {
-                let message = "this took too long, try again later";
-                ApiError::new(ApiErrorCode::Unavailable, message)
-            } else {
-                ApiError::outcome_unknown()
-            };
-            error.into_response()
-        });
-    Ok(answer)
+    let arrival = Arrival::default();
+    let mut work = pin!(next.run(request.map(|body| arrival.of(body))));
+    // It is not dropped before it is known what it waits for.
+    if let Ok(answer) = tokio::time::timeout(limit, work.as_mut()).await {
+        return Ok(answer);
+    }
+    if only_reads {
+        tracing::error!("the request took too long and was given up");
+        let message = "this took too long, try again later";
+        Err(AppError::refused(ApiErrorCode::Unavailable, message))
+    } else if arrival.is_awaited() {
+        tracing::info!("the request did not come in whole in time");
+        Err(Stopped::TooSlow.into())
+    } else {
+        tracing::error!("the request took too long and was given up");
+        Ok(ApiError::outcome_unknown().into_response())
+    }
 }
 
 /// The panic itself is on stderr already: that is what the standard library does with one.
@@ -93,6 +101,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::routing::{get, post};
+    use futures_util::{StreamExt as _, stream};
     use tower::ServiceExt as _;
     use zettel_api::ApiErrorBody;
     use zettel_db::Db;
@@ -106,6 +115,11 @@ mod tests {
     }
 
     async fn never() {
+        std::future::pending().await
+    }
+
+    /// Has the whole request, and does something with it for ever.
+    async fn after_reading(_: axum::body::Bytes) {
         std::future::pending().await
     }
 
@@ -138,6 +152,7 @@ mod tests {
             .route("/api/panic", get(panic))
             .route("/api/never", get(never).post(never))
             .route("/api/fail", get(fail))
+            .route("/api/after-reading", post(after_reading))
             .route("/api/own", get(describe_itself))
             .route(FILES, get(never).post(upload))
             .route("/api/docs/x", get(|| async {}))
@@ -222,6 +237,42 @@ mod tests {
         // Reading changes nothing, whether or not there is a body.
         let head = call_with(Method::HEAD, "/api/never").await;
         assert_eq!(head.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Whoever hears that something may be changed looks for it, and does not dare to send it again.
+    #[tokio::test(start_paused = true)]
+    async fn a_request_that_never_came_in_whole_has_changed_nothing() {
+        let half = || stream::iter([Ok::<_, io::Error>("half")]);
+        let bodies = [
+            (Body::from_stream(half().chain(stream::pending())), false),
+            (Body::from_stream(half()), true),
+            (Body::empty(), true),
+        ];
+        for (body, is_whole) in bodies {
+            let request =
+                Request::post("/api/after-reading").header("sec-fetch-site", "same-origin");
+            let request = request.body(body).unwrap();
+            let response = app().oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let ApiErrorBody { code, message, .. } = serde_json::from_slice(&body).unwrap();
+            if is_whole {
+                assert_eq!((status.as_u16(), code), (504, ApiErrorCode::OutcomeUnknown));
+            } else {
+                assert_eq!((status.as_u16(), code), (400, ApiErrorCode::BadRequest));
+                assert!(message.contains("nothing was changed"), "{message}");
+            }
+        }
+    }
+
+    /// The handler that has not asked for the body may have done anything.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_knows_what_was_done_without_reading_the_request() {
+        let request = Request::post("/api/never").header("sec-fetch-site", "same-origin");
+        let body = Body::from_stream(stream::pending::<Result<&str, io::Error>>());
+        let response = app().oneshot(request.body(body).unwrap()).await.unwrap();
+        let (_, _, code) = failure_of(response).await;
+        assert_eq!(code, ApiErrorCode::OutcomeUnknown);
     }
 
     #[tokio::test]

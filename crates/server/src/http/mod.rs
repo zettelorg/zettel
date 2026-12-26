@@ -1,5 +1,6 @@
 //! What happens to every request and response, whatever the route.
 
+mod arrival;
 pub(crate) mod buckets;
 mod callers;
 mod client_ip;
