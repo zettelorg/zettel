@@ -130,6 +130,29 @@ describe("what a token did", () => {
     );
   });
 
+  // No call can do this with a token that may not share, and this one tried.
+  it("says of a move that it was to let other people read the page", async () => {
+    const forbidden = { kind: "refused", code: "forbidden" } as const;
+    await open({
+      entries: [
+        did(2, { operation: "move_page_changing_access", outcome: forbidden, attempts: 3 }),
+        did(1, { operation: "restore_page_changing_access", outcome: forbidden }),
+      ],
+    });
+    const moving = await line(
+      /^Backup script tried to move the page “Soups”, and let whoever reads that place read it, as an AI client\./,
+    );
+    expect(moving).toHaveTextContent(
+      "It was not done: the token, or your own role, does not allow it.",
+    );
+    expect(moving).toHaveTextContent("It tried this 3 times within an hour.");
+    expect(
+      await line(
+        /tried to take the page “Soups” out of the trash, and let whoever reads that place read it/,
+      ),
+    ).toBeVisible();
+  });
+
   it("says nothing of trying again about a change that was tried once", async () => {
     await open({ entries: [did(1, { outcome: { kind: "refused", code: "forbidden" } })] });
     expect(await line(/tried to make/)).not.toHaveTextContent("It tried this");

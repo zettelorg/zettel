@@ -107,6 +107,13 @@ const bearer = (secret: string) => `Authorization: Bearer ${secret}`;
 /** The whole header, for whatever asks for one. claude.ai does not: it takes the token alone. */
 export const header = (token: string | null): Line => withToken("Header", bearer, token);
 
+/**
+ * The value of the header alone, for a form that asks for the name and the value apart, as
+ * claude.ai's does under "Request headers": it sends the value as it is, so "Bearer" is part of it.
+ */
+export const bearerValue = (token: string | null): Line =>
+  withToken("Value of the header “authorization”", (secret) => `Bearer ${secret}`, token);
+
 /** What a program is given that reaches the server by itself, without `ztl`. */
 export const direct = {
   /** One command. The address is quoted, because zsh takes `?` for a pattern. */

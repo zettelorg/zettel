@@ -42,6 +42,17 @@ const moved = deed("moved {page}", "move {page}", "move_back");
 const restored = deed("took {page} out of the trash", "take {page} out of the trash");
 
 /**
+ * The same by the tool that agrees that other people can read the page where it then is. An attempt
+ * at that with a token that may not share is what its owner has most reason to look at.
+ */
+const letRead = "and let whoever reads that place read it";
+const movedToReaders = deed(`moved {page}, ${letRead}`, `move {page}, ${letRead}`, "move_back");
+const restoredToReaders = deed(
+  `took {page} out of the trash, ${letRead}`,
+  `take {page} out of the trash, ${letRead}`,
+);
+
+/**
  * Every operation that an API token can use to change something, by its name in the API
  * document, and the two that AI clients call by another name when a move changes who can see
  * the page.
@@ -60,10 +71,10 @@ export const deeds: Record<string, Deed> = {
     "not_kept",
   ),
   move_page: moved,
-  move_page_changing_access: moved,
+  move_page_changing_access: movedToReaders,
   trash_page: deed("put {page} in the trash", "put {page} in the trash", "restore_it"),
   restore_page: restored,
-  restore_page_changing_access: restored,
+  restore_page_changing_access: restoredToReaders,
   delete_page: deed("deleted {page} for good", "delete {page} for good", "from_backup"),
   set_page_access: deed("changed who can open {page}", "change who can open {page}", "by_hand"),
   inherit_page_access: deed(

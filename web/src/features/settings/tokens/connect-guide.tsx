@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useWorkspace } from "@/app/session";
 import { Button, Callout, Select } from "@/ui";
 
-import { address, header, viaZtl, type Target } from "./connect-lines";
+import { address, bearerValue, header, viaZtl, type Target } from "./connect-lines";
 import {
   aboutTokenIn,
   Copyable,
@@ -55,7 +55,9 @@ interface ClaudeAiProps extends Connecting {
 
 /**
  * claude.ai connects from Anthropic's computers, so it needs a server that the internet reaches.
- * It takes the token alone, as a key, and adds "Authorization: Bearer" itself.
+ * Its dialog has more than one form. Where it offers "API key", it takes the token alone and adds
+ * "Authorization: Bearer" itself. Where it does not, the header is entered by name and value, and
+ * the value is sent as it is.
  */
 function ClaudeAi({ target, token, onChoose }: ClaudeAiProps) {
   const reach = reachOf(target.origin);
@@ -77,25 +79,36 @@ function ClaudeAi({ target, token, onChoose }: ClaudeAiProps) {
   }
   return (
     <Steps>
-      <Step title="On claude.ai, open Settings, then Connectors, and choose “Add custom connector”.">
+      <Step title="On claude.ai, open the connectors, press “Add”, and then “Add custom connector”.">
         <Remark>
-          <Outside to="https://claude.ai/settings/connectors">
+          <Outside to="https://claude.ai/customize/connectors">
             Open the connectors of claude.ai
           </Outside>
           . It connects from Anthropic's computers, so this server has to be reachable from the
           internet.
         </Remark>
       </Step>
-      <Step title="Give it a name, and paste this as its address.">
+      <Step title="Paste this as the address of the server, and press “Continue”.">
         <Copyable line={address(target.origin, "all")} hideLabel />
       </Step>
-      <Step title="Choose “API key”, and paste the token as the key.">
+      <Step title="Say how it signs in: with the token, in one of two ways.">
         <Remark>
-          The token alone, {tokenFrom(token)}, with nothing before it. Have it sent as
-          “Authorization: Bearer”: claude.ai writes those words itself.
+          <strong className="font-medium text-ink">If the dialog offers “API key”:</strong> choose
+          it, and paste the token alone, {tokenFrom(token)}, with nothing before it. Under “Send
+          as”, choose “Authorization: Bearer”: claude.ai writes those words itself.
+        </Remark>
+        <Remark>
+          <strong className="font-medium text-ink">If it offers no “API key”:</strong> choose “No
+          sign-in”, open “Request headers” (under “Advanced” if you do not see it), choose the name
+          “authorization”, and paste this as its value. Here the word Bearer is part of it.
+        </Remark>
+        <Copyable line={bearerValue(token)} description={aboutTokenIn(token)} />
+        <Remark>
+          The dialog has more than one form. If yours looks different again, what counts is that
+          claude.ai sends the header Authorization with the value Bearer, a space, and the token.
         </Remark>
       </Step>
-      <Step title="Add the connector.">
+      <Step title="Press “Add”, and then “Connect” if the connector shows it.">
         <Remark>
           These settings cannot be changed afterwards: to correct one, remove the connector and add
           it again.{" "}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   address,
+  bearerValue,
   direct,
   header,
   installLine,
@@ -116,6 +117,13 @@ describe("the lines without ztl", () => {
       direct.codexVariable(reader, token),
     ];
     for (const line of lines) expect(line.shown).not.toContain(token);
+  });
+
+  // claude.ai sends a value under "Request headers" as it is, and adds nothing.
+  it("give the value of the header alone, with Bearer in it, for a form that asks for name and value", () => {
+    expect(bearerValue(token).copied).toBe(`Bearer ${token}`);
+    expect(bearerValue(token).shown).toBe(`Bearer ${MASK}`);
+    expect(bearerValue(null).copied).toBe(`Bearer ${MASK}`);
   });
 
   it("tell Codex where the server is and which variable holds the token, and not the token", () => {

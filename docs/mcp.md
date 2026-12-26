@@ -86,9 +86,11 @@ Codex reads the token from a variable that you set where it starts:
 codex mcp add zettel --url "https://notes.example.org/api/mcp" --bearer-token-env-var ZETTEL_TOKEN
 ```
 
-On claude.ai, add a custom connector with this address, choose _API key_, and paste the token alone as the key, sent as
-_Authorization: Bearer_: claude.ai writes those words itself. A connector cannot be changed afterwards, only removed and
-added again. **claude.ai and the connectors of Claude Desktop connect from Anthropic's servers, not from your
+On claude.ai, open the connectors (claude.ai/customize/connectors), press _Add_ and _Add custom connector_, and give it
+this address. Its dialog has more than one form. If it offers _API key_, choose it, paste the token alone, and have it
+sent as _Authorization: Bearer_: claude.ai writes those words itself. If it does not, choose _No sign-in_ and add the
+header `authorization` under _Request headers_, with the whole value `Bearer ztl_pat_…`. A connector cannot be changed
+afterwards, only removed and added again. **claude.ai and the connectors of Claude Desktop connect from Anthropic's servers, not from your
 computer**, so your server needs a public address with HTTPS on port 443. Signing in with OAuth is not possible, so
 services that offer nothing else (ChatGPT) cannot connect.
 
