@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use zettel_api::{InstanceRole, ResetToken, SetupToken};
 use zettel_db::{Db, SecretHash};
 use zettel_test_support::TestDb;
@@ -178,6 +178,14 @@ async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<
     test_db.close().await
 }
 
+#[cfg(unix)]
+async fn terminate(server: &Child) -> Result<()> {
+    let pid = server.id().context("it has ended")?.to_string();
+    let told = Command::new("kill").args(["-TERM", &pid]).status().await?;
+    assert!(told.success());
+    Ok(())
+}
+
 /// Somebody has sent half a request, and nothing since. Whoever runs the server kills it if it does not
 /// stop within 10 seconds, and that could cut off a commit.
 #[cfg(unix)]
@@ -208,10 +216,34 @@ async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
     let _ = tokio::time::timeout(Duration::from_secs(5), closed)
         .await
         .context("it speaks HTTP/2")?;
-    let pid = server.id().context("it has ended")?.to_string();
-    let told = Command::new("kill").args(["-TERM", &pid]).status().await?;
-    assert!(told.success());
+    terminate(&server).await?;
     let ended = tokio::time::timeout(Duration::from_secs(10), server.wait()).await;
     assert!(ended.context("it did not stop")??.success());
+    test_db.close().await
+}
+
+/// The server is told to stop before it listens, while it waits for the database.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_that_is_still_starting_stops_as_cleanly() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let hold = "WITH held AS MATERIALIZED (SELECT 1 FROM instance_settings FOR UPDATE)
+                SELECT pg_sleep(6)::text FROM held";
+    let waiting = "SELECT pid::text FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut server = command(&test_db, "127.0.0.1:0").spawn()?;
+        while test_db.texts(waiting, &[]).await?.is_empty() {
+            assert_eq!(server.try_wait()?, None, "it did not wait");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        terminate(&server).await?;
+        let ended = tokio::time::timeout(Duration::from_secs(3), server.wait()).await;
+        anyhow::Ok(ended.context("it did not stop")??)
+    };
+    let (held, ended) = tokio::join!(test_db.texts(hold, &[]), stop);
+    held?;
+    assert!(ended?.success(), "it was killed");
     test_db.close().await
 }
