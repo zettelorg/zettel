@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{SessionId, SsoFailure, UserId, WorkspaceSlug};
+use zettel_api::{EmailAddress, SessionId, SsoFailure, UserId, WorkspaceSlug};
 
 use super::person::{Known, ProviderPerson};
 use crate::identity::sessions::insert_session;
@@ -106,10 +106,27 @@ pub(super) async fn account_of(
         Known::As(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
         Known::Unknown => match admit {
-            Admit::Known => Ok(Err(SsoFailure::NoAccount)),
+            Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
             Admit::Anyone => create_account(conn, person).await,
         },
     }
+}
+
+/// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
+/// address is in use here is told to somebody who has it at the provider.
+async fn why_unknown(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+) -> Result<SsoFailure, DbError> {
+    let is_taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)")
+        .bind(person.email.map(EmailAddress::as_str))
+        .fetch_one(conn)
+        .await?;
+    Ok(if is_taken {
+        SsoFailure::EmailTaken
+    } else {
+        SsoFailure::NoAccount
+    })
 }
 
 /// Makes an account without a password.

@@ -89,7 +89,12 @@ async fn an_email_address_never_opens_an_account() -> Result<()> {
     let mut claims = server.claims()?;
     let refused = server.sign_in(&claims, Admit::Anyone, 1).await?;
     assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
+    // Where nobody new gets in, it still says what to do: sign in with the password, then connect.
+    let refused = server.sign_in(&claims, Admit::Known, 1).await?;
+    assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
     claims.email = None;
+    let refused = server.sign_in(&claims, Admit::Known, 1).await?;
+    assert_eq!(why(refused), Some(SsoFailure::NoAccount));
     let refused = server.sign_in(&claims, Admit::Anyone, 1).await?;
     assert_eq!(why(refused), Some(SsoFailure::EmailMissing));
     assert_eq!(server.count(ACCOUNTS).await?, 2);
@@ -168,7 +173,7 @@ async fn a_connection_that_goes_meanwhile_opens_nothing() -> Result<()> {
     assert!(signing_in.try_join_next().is_none(), "it did not wait");
     ending.commit().await?;
     let refused = signing_in.join_next().await.context("no task")???;
-    assert_eq!(why(refused), Some(SsoFailure::NoAccount));
+    assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
     assert_eq!(server.count(PROVIDER_SESSIONS).await?, 0);
     server.test.close().await
 }

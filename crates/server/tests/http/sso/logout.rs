@@ -9,7 +9,7 @@ use zettel_api::ApiErrorCode;
 use zettel_oidc_mock::{Ended, Endpoint, Misbehaviour, Persona, Trouble};
 use zettel_test_support::fixtures::Actor;
 
-use super::rig::{Browser, Rig, landed, sign_in};
+use super::rig::{Browser, Rig, again, landed, link, sign_in};
 use crate::support::{Answer, App};
 
 const LOGOUT: &str = "/api/auth/sso/oidc/logout";
@@ -92,6 +92,56 @@ async fn only_a_token_that_holds_ends_anything() -> Result<()> {
     assert_eq!(answer.status, StatusCode::NO_CONTENT);
     assert!(!answer.headers.contains_key(header::SET_COOKIE));
     assert!(rig.me(&mut browser).await?.is_none());
+    rig.db.close().await
+}
+
+/// Whoever proves again who they are gets a new session at authentik, which then says that the old one is
+/// over. That arrives during the sign-in and is about the same person, but not about this session.
+#[tokio::test]
+async fn the_end_of_the_session_before_does_not_disturb_a_sign_in() -> Result<()> {
+    let rig = Rig::new().await?;
+    rig.connect(&rig.ana, &rig.who).await?;
+    for (purpose, page, who) in [
+        (link(), "/connect", Persona::new("root")),
+        (again(), "/account/security", rig.who.clone()),
+    ] {
+        let mut before = who.clone();
+        before.session = "the-one-before".to_owned();
+        let mut browser = Browser::of(&rig.root);
+        let back = rig.at_provider(&mut browser, purpose, &who).await?;
+        rig.provider
+            .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+        let follow = browser.follow(&rig.app, &back);
+        let over = async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            logout(&rig, Ended::SessionOf(&before)).await
+        };
+        let (answer, over) = tokio::join!(follow, over);
+        assert_eq!(over?.status, StatusCode::NO_CONTENT);
+        assert_eq!(landed(&answer?)?, page);
+        assert!(rig.me(&mut browser).await?.is_some());
+        rig.provider.behave();
+    }
+    rig.db.close().await
+}
+
+/// A question is ended as well: its login is over.
+#[tokio::test]
+async fn a_logout_before_the_question_ends_it() -> Result<()> {
+    let rig = Rig::new().await?;
+    let mut browser = Browser::of(&rig.ana);
+    let back = rig.at_provider(&mut browser, link(), &rig.who).await?;
+    rig.provider
+        .misbehave(Misbehaviour::At(Endpoint::Token, Trouble::Late(1)));
+    let follow = browser.follow(&rig.app, &back);
+    let over = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        logout(&rig, Ended::SessionOf(&rig.who)).await
+    };
+    let (answer, over) = tokio::join!(follow, over);
+    assert_eq!(over?.status, StatusCode::NO_CONTENT);
+    assert_eq!(landed(&answer?)?, "/account/security?sso=expired");
+    assert_eq!(rig.count("SELECT 1::text FROM sso_pending_links").await?, 0);
     rig.db.close().await
 }
 

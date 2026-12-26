@@ -210,11 +210,16 @@ impl Finish<'_> {
             return Ok((user, slug));
         }
         let issuer = &self.provider.config().issuer;
+        let mut count = 0;
         for logout in missed {
             let ended = logouts::ended(&logout.ended);
             let db = self.state.db();
             let again = db.end_provider_sessions(issuer, ended, logout.issued_at);
-            again.await.map_err(server_trouble)?;
+            count += again.await.map_err(server_trouble)?;
+        }
+        if count == 0 {
+            // They were written before this session began, and only arrived late.
+            return Ok((user, slug));
         }
         tracing::info!(user = %user.0, "the session at the provider ended during the sign-in");
         Err(SsoFailure::Expired)

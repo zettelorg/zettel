@@ -62,7 +62,7 @@ async fn a_logout_ends_the_sessions_it_names_and_no_other() -> Result<()> {
         let count = db
             .end_provider_sessions(ISSUER, ended, SystemTime::now())
             .await?;
-        assert_eq!(count, expected.len(), "{ended:?}");
+        assert_eq!(usize::try_from(count)?, expected.len(), "{ended:?}");
         for (name, actor) in [
             ("named", &named),
             ("nameless", &nameless),
