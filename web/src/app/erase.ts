@@ -2,7 +2,7 @@ import { clear } from "idb-keyval";
 
 import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
-import { clearSignedOut, clearStay } from "@/lib/signed-out";
+import { clearSignedOut, clearStay, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
 import { queryClient } from "./query-client";
@@ -52,10 +52,19 @@ async function hasDatabase(): Promise<boolean> {
   }
 }
 
-/** The owner's name goes last: if the database fails, the next page still sees whose it is. */
+/**
+ * The owner's name goes last: if the database fails, the next page still sees whose it is.
+ *
+ * The note that the server is owed the news of a sign-out stays. It is nobody's data, and another
+ * tab may have written it a moment ago, on its way out: without it nobody would tell the server,
+ * and the session would bring every tab back in. Read and written back in one go, so no tab can
+ * write it in between.
+ */
 async function eraseDisk(): Promise<void> {
   if (await hasDatabase()) await clear();
+  const isOwed = signOutOwed();
   eraseStored();
+  if (isOwed) markSignOutOwed();
 }
 
 /** Erases the person's data from this page, and not from the disk. */
