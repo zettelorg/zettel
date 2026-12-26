@@ -1,3 +1,4 @@
+use super::super::pin_parsers::*;
 use super::*;
 
 fn good() -> Pins {

@@ -12,6 +12,7 @@ pub(crate) mod complexity;
 pub(crate) mod frozen;
 mod lang;
 pub(crate) mod lines;
+mod pin_parsers;
 pub(crate) mod pins;
 mod script_seams;
 pub(crate) mod seams;
