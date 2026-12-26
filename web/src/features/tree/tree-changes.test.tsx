@@ -92,9 +92,12 @@ describe("changing pages from the tree", () => {
       title: "",
       icon: null,
     });
-    expect(await screen.findByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
-      "aria-current",
-      "page",
+    // The row is marked once the screen of the page is there, a moment after the address.
+    await waitFor(() =>
+      expect(screen.getByRole("treeitem", { name: "Untitled" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
     );
   });
 
