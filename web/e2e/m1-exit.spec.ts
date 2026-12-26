@@ -5,6 +5,7 @@ import {
   call,
   entriesOf,
   everythingHeard,
+  expectWorkspaces,
   fillAccount,
   fillSignIn,
   listen,
@@ -14,7 +15,6 @@ import {
   read,
   setupLink,
   signIn,
-  switcherNames,
   whoAmI,
   workspaceId,
 } from "./support/app.ts";
@@ -76,7 +76,7 @@ test("2. Ana makes a second workspace, and an invite for Bob whose link is shown
   await expectAccessible(page);
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${other.slug}$`));
-  expect(await switcherNames(page)).toEqual(["Family", other.name]);
+  await expectWorkspaces(page, ["Family", other.name]);
 
   known.family = await workspaceId(page, "family");
   known.other = await workspaceId(page, other.slug);
@@ -112,13 +112,18 @@ test("3 to 5. Bob joins Family by the invite, and learns nothing of the other wo
   await expect(
     page.getByRole("main").getByRole("heading", { level: 1, name: "Family" }),
   ).toBeVisible();
-  expect(await switcherNames(page)).toEqual(["Family"]);
+  await expectWorkspaces(page, ["Family"]);
   known.bob = (await whoAmI(page)).id;
 
+  // Both are members now. The list is the server's; the screen that shows it has tests of its own.
+  const members = await call(page, `GET ${W}/members`, { path: { workspace_id: known.family } });
+  expect(members.status).toBe(200);
+  const names = (Array.isArray(members.body) ? members.body : []).map((one: unknown) =>
+    read(one, "display_name"),
+  );
+  expect(names).toEqual(["Ana", "Bob"]);
   await page.goto("/w/family/settings/members");
-  const main = page.getByRole("main");
-  await expect(main.getByText("Ana", { exact: true })).toBeVisible();
-  await expect(main.getByText("Bob", { exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
 
   // A workspace he is not in looks exactly like one that does not exist.
   const missing = await expectNotFound(page, "/w/nonexistent");
@@ -192,7 +197,7 @@ test("6. Bob becomes an admin and then an owner, and only then can Ana leave", a
   await expectNotFound(page, "/w/family");
   await page.goto("/");
   await expect(page).toHaveURL(new RegExp(`/w/${other.slug}$`));
-  expect(await switcherNames(page)).toEqual([other.name]);
+  await expectWorkspaces(page, [other.name]);
 });
 
 test("7. A new password signs Bob's other browser out, and a reset link every browser", async ({

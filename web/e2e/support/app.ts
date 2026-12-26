@@ -182,16 +182,16 @@ export async function fillSignIn(page: Page, { email, password }: Person): Promi
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-/** The names in the workspace switcher of the shell, which it then closes again. */
-export async function switcherNames(page: Page): Promise<string[]> {
+/** Opens the workspace switcher of the shell, expects exactly these workspaces in it, and closes it. */
+export async function expectWorkspaces(page: Page, names: readonly string[]): Promise<void> {
   await page.getByRole("button", { name: /switch workspace$/ }).click();
-  const group = page.getByRole("group", { name: "Workspaces" });
-  await expect(group).toBeVisible();
-  const names = await group.getByRole("menuitem").allInnerTexts();
+  const listed = page.getByRole("group", { name: "Workspaces" }).getByRole("menuitem");
+  await expect(listed).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    await expect(listed.nth(index)).toHaveAccessibleName(name);
+  }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
-  // Each begins with the letter in the square before the name.
-  return names.map((name) => name.split("\n").at(-1)?.trim() ?? "");
 }
 
 /**
