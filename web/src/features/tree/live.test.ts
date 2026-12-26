@@ -9,6 +9,7 @@ import { signedIn } from "@/test/people";
 import { mockSockets, type MockSocket } from "@/test/socket-mock";
 
 import { createLive, type Live } from "./live";
+import { PATIENCE } from "./load";
 import { inSpace, aNode, aPart, aSpace, settled } from "./testing";
 
 const workspace = testId("WorkspaceId", 1);
@@ -119,6 +120,8 @@ describe("the pages of a workspace, live", () => {
     client.setQueryData(keys.groups(workspace), []);
     await say({ type: "resync" });
     expect(client.getQueryState(keys.groups(workspace))?.isInvalidated).toBe(true);
+    // The role may be among what was missed. The first time the page had only just asked.
+    expect(client.getQueryState(keys.session)?.isInvalidated).toBe(true);
   });
 
   it("asks for the pages that changed, and marks their open pages as out of date", async () => {
@@ -268,6 +271,36 @@ describe("the pages of a workspace, live", () => {
     last().drop(code);
     await settled();
     expect(ended).toHaveBeenCalledExactlyOnceWith(why);
+  });
+
+  it("gives a reading up that is not answered in time, and reads again", async () => {
+    let answers = false;
+    const api = server(() =>
+      answers ? aPart([aNode(1)]) : new Promise<TreePage>(() => undefined),
+    );
+    await say({ type: "ready" });
+    await vi.advanceTimersByTimeAsync(PATIENCE - 1);
+    expect(live.store.view().failed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(live.store.view()).toMatchObject({ loaded: false, failed: true });
+
+    answers = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    await settled();
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
+    expect(titles()).toEqual(["Page 1"]);
+  });
+
+  it("reads again at once when access changes while an answer is still awaited", async () => {
+    let answers = false;
+    const api = server(() =>
+      answers ? aPart([aNode(1)]) : new Promise<TreePage>(() => undefined),
+    );
+    await say({ type: "ready" });
+    answers = true;
+    await say({ type: "access_changed" });
+    expect(api.calls(`GET ${W}/tree`)).toHaveLength(2);
+    expect(titles()).toEqual(["Page 1"]);
   });
 
   it("tries again later when the tree cannot be read", async () => {

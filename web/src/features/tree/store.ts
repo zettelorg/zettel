@@ -159,20 +159,36 @@ export class TreeStore {
     this.#tickets.touchAll(null);
     this.#spacesAsked += 1;
     this.#loading?.stop.abort();
+    this.#loading = null;
   }
 
   /**
-   * Reads the whole tree again: after `ready` and `resync`, and after a change too large to list.
-   * Whatever is on its way was asked before this, so it is not believed any more.
+   * Reads the whole tree and the spaces again, now: after `ready` and `resync`, and when what the
+   * reader may open has changed. Whatever is on its way was asked before this, so it is not
+   * believed any more, and a reading that is on its way is given up: it must never be waited for,
+   * or pages that were taken away would stay on screen for as long as it takes. What is read
+   * `alongside` is waited for too, so that it changes on screen in the same step.
    */
-  reload = (): void => {
+  reload = (alongside: Promise<unknown> | null = null): void => {
     this.#halted = false;
-    this.#tickets.touchAll(this.#loading?.ticket ?? null);
-    if (this.#loading === null) void this.#load();
-    // The parts that were read already may lack what just changed. They are still newer than
-    // what is shown, so they are shown, and the tree is read once more.
-    else this.#loading.dirty = true;
+    this.#loading?.stop.abort();
+    this.#tickets.touchAll(null);
+    void this.#load(alongside);
   };
+
+  /**
+   * A change too large to list. A reading that is on its way is not given up for it, or a row of
+   * such changes would keep the tree from ever being read: its parts are still newer than what is
+   * shown, so they are shown, and the tree is read once more.
+   */
+  treeChanged(): void {
+    if (this.#loading === null) {
+      this.reload();
+      return;
+    }
+    this.#tickets.touchAll(this.#loading.ticket);
+    this.#loading.dirty = true;
+  }
 
   /** The spaces changed, and nothing else: asks for them. */
   spacesChanged(): void {
@@ -306,7 +322,7 @@ export class TreeStore {
     );
   }
 
-  async #load(): Promise<void> {
+  async #load(alongside: Promise<unknown> | null): Promise<void> {
     const loading: Loading = {
       ticket: this.#tickets.open(),
       dirty: false,
@@ -323,18 +339,16 @@ export class TreeStore {
       const [tree, spaces] = await Promise.all([
         readTree(this.#source, loading.stop.signal),
         this.#readSpaces(),
+        alongside,
       ]);
       read = { tree, spaces };
     } catch (error) {
       failure = error;
     }
     this.#tickets.close(loading.ticket);
+    // Given up for a newer reading, or halted: the newer one, or the next `ready`, has the word.
+    if (loading.stop.signal.aborted) return;
     this.#loading = null;
-    // Halted while it was read: the next `ready` reads it again.
-    if (loading.stop.signal.aborted) {
-      if (!this.#halted) this.reload();
-      return;
-    }
     if (read === null) this.#recover(failure);
     else {
       if (read.spaces !== null) this.#showSpaces(read.spaces);

@@ -128,9 +128,12 @@ class World {
     switch (event.type) {
       case "ready":
       case "resync":
-      case "tree_changed":
       case "access_changed": {
         this.store.reload();
+        return;
+      }
+      case "tree_changed": {
+        this.store.treeChanged();
         return;
       }
       case "pages_changed": {
