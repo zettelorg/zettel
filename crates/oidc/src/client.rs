@@ -11,7 +11,7 @@ use crate::Error;
 use crate::address::Reach;
 use crate::attempt::{AttemptSecret, Returned};
 use crate::cache::{Cache, Need, Seen};
-use crate::http::{Http, fetch, send};
+use crate::http::{Http, fetch, is_there, send};
 use crate::id_token::IdToken;
 use crate::jwt::{NotSigned, Unverified, Verified};
 use crate::keys::{Key, read_keys};
@@ -42,6 +42,8 @@ pub struct Client {
     settings: Arc<Settings>,
     http: Arc<OnceCell<Http>>,
     cache: Cache<Provider>,
+    /// Whether anything answers for the provider. See [`Client::authorization`].
+    presence: Cache<()>,
 }
 
 /// Where to send the browser, and what to remember.
@@ -82,6 +84,7 @@ impl Client {
             settings: Arc::new(settings),
             http: Arc::default(),
             cache: Cache::new(),
+            presence: Cache::new(),
         }
     }
 
@@ -97,6 +100,10 @@ impl Client {
 
     /// Where to send the browser for a new attempt.
     ///
+    /// What is known from before would be enough for that. But if the provider is away, the browser
+    /// would end on an error page that leads nowhere. So this asks whether it is there, at most every
+    /// ten seconds.
+    ///
     /// # Errors
     ///
     /// Fails if the provider cannot be reached or is set up wrongly.
@@ -105,7 +112,14 @@ impl Client {
         attempt: &AttemptSecret,
         login: L,
     ) -> Result<Authorization, Error> {
-        let provider = within_deadline(self.provider(Need::Fresh)).await?;
+        let provider = within_deadline(async {
+            let provider = self.provider(Need::Fresh).await?;
+            if !provider.is_recent() {
+                self.require_presence().await?;
+            }
+            Ok(provider)
+        });
+        let provider = provider.await?;
         let mut url = provider.value.metadata.authorization_endpoint.clone();
         let state = attempt.state::<L>();
         let max_age = login.max_age();
@@ -239,6 +253,21 @@ impl Client {
     async fn provider(&self, need: Need) -> Result<Seen<Provider>, Error> {
         let read = || read_provider(Arc::clone(&self.http), Arc::clone(&self.settings));
         self.cache.get(need, read).await.map_err(Error::for_now)
+    }
+
+    /// Fails if nothing answers for the provider, or only a proxy that says so. A document that is
+    /// there but wrong is no reason, nor are keys that cannot be read: people still get in with what
+    /// is known.
+    async fn require_presence(&self) -> Result<(), Error> {
+        let read = || {
+            let (made, settings) = (Arc::clone(&self.http), Arc::clone(&self.settings));
+            async move {
+                let http = http(&made, settings.reach).await?;
+                is_there(http.get(&settings.discovery)).await
+            }
+        };
+        let seen = self.presence.get(Need::Renewed, read).await;
+        seen.map(drop).map_err(Error::for_now)
     }
 
     async fn http(&self) -> Result<&Http, Error> {
