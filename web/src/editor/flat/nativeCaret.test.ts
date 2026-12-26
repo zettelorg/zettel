@@ -1,4 +1,4 @@
-import { type Transaction, Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { afterEach, expect, it } from "vitest";
 
@@ -57,14 +57,20 @@ it("a letter lands where a key has put the caret, although something was drawn r
   expect(outline(client)).toBe("one | Ztwo words");
 });
 
-it("a letter that was marked bold before it was typed stays bold when something is drawn", () => {
-  const client = openBlocks([block("x", "one")]);
-  const { editor } = client;
-  editor.registerPlugin(drawn());
-  select(client, 0, 3);
-  editor.commands.toggleBold();
-  const draw: Transaction = editor.state.tr.setMeta(key, true);
-  editor.view.dispatch(draw);
+it("a letter is bold where a key has put the caret, when bold was chosen right after it", () => {
+  const client = movedByBrowser();
+  client.editor.commands.toggleBold();
   type(client);
-  expect(editor.getHTML()).toContain("<strong>Z</strong>");
+  expect(outline(client)).toBe("one | Ztwo words");
+  expect(client.editor.getHTML()).toContain("<strong>Z</strong>");
+});
+
+it("nothing asks the browser for the caret while a word is composed", () => {
+  const client = movedByBrowser();
+  const { view } = client.editor;
+  view.dom.dispatchEvent(new CompositionEvent("compositionstart"));
+  expect(view.composing).toBe(true);
+  const before = view.state.selection.from;
+  view.dispatch(view.state.tr.setMeta(key, true));
+  expect(view.state.selection.from).toBe(before);
 });

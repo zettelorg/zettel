@@ -35,16 +35,17 @@ function placeOf(doc: Node, pos: number, former: number, isWhole: boolean): numb
   return pos < former ? before : after;
 }
 
-/** Letters that the change of somebody else can put together, or an undo. */
+/** The change of somebody else, or an undo. */
 const isFromOutside = (tr: Transaction): boolean => {
   const meta: unknown = tr.getMeta(ySyncPluginKey);
   return typeof meta === "object" && meta !== null && Reflect.get(meta, "isChangeOrigin") === true;
 };
 
 /**
- * Takes the ends of the selection out of the characters they are in. Where somebody types, only an emoji
- * counts: in Hindi the sign they have just typed can join the letter in front of the caret to the one
- * behind it, and the next one belongs in between.
+ * Takes the ends of the selection out of the characters they are in. Where the text has just changed only
+ * an emoji counts: in Hindi the sign that somebody has typed can join the letter in front of the caret to
+ * the one behind it, and the next one belongs in between. After a change of others `CaretKeeper` puts the
+ * caret, and that is a move.
  */
 function straighten(
   transactions: readonly Transaction[],
@@ -52,9 +53,8 @@ function straighten(
   { doc, selection, tr }: EditorState,
 ): Transaction | null {
   if (!(selection instanceof TextSelection)) return null;
-  const isTyping = transactions.some((one) => one.docChanged && !isFromOutside(one));
-  const isMoved = !transactions.some(({ docChanged }) => docChanged);
-  const place = (pos: number, was: number) => placeOf(doc, pos, isMoved ? was : pos, !isTyping);
+  const isMove = !transactions.some(({ docChanged }) => docChanged);
+  const place = (pos: number, was: number) => placeOf(doc, pos, isMove ? was : pos, isMove);
   const { anchor, head } = selection;
   const to = place(head, former.head);
   // A caret has one place, wherever each end of what was selected before has been.

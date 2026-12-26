@@ -63,6 +63,23 @@ describe("no caret stands inside a character", () => {
     expect(caretOf(pair.a)).toBe("cafe\u0301^");
   });
 
+  it("also where the line above goes at the same moment", () => {
+    const pair = new Pair([block("w", "a longer line"), block("x", "caf"), block("y", "end")]);
+    type(pair.a, 1, 3, "e");
+    pair.sync();
+    type(pair.b, 1, 4, "\u0301");
+    runAt(pair.b, 0, 0, deleteBlocks);
+    pair.sync({ asOne: true });
+    expect(caretOf(pair.a)).toBe("cafe\u0301^");
+  });
+
+  it("but the browser may put it there while a word is composed", () => {
+    const client = openBlocks([block("x", `ab${FACE}cd`)]);
+    client.editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart"));
+    select(client, 0, 3);
+    expect(client.editor.state.selection.$from.parentOffset).toBe(3);
+  });
+
   it("but the letter that somebody types next goes where they are", () => {
     // The sign that has been typed joins the letter in front of it to the one behind it.
     const client = openBlocks([block("x", "\u0915\u0937")]);

@@ -30,7 +30,7 @@ function forgetFocus(view: EditorView): void {
  */
 function onlyDraws(tr: Transaction): boolean {
   const isFocus = tr.getMeta("focus") !== undefined || tr.getMeta("blur") !== undefined;
-  return !tr.docChanged && !tr.selectionSet && !tr.storedMarksSet && !isFocus;
+  return !tr.docChanged && !tr.selectionSet && !isFocus;
 }
 
 export const NativeCaret = Extension.create({
@@ -44,7 +44,10 @@ export const NativeCaret = Extension.create({
     if (onlyDraws(transaction) && !view.composing) {
       readCaret(view);
       const { selection } = view.state;
-      if (!selection.eq(transaction.selection)) transaction.setSelection(selection);
+      const { storedMarks } = transaction;
+      if (!selection.eq(transaction.selection)) {
+        transaction.setSelection(selection).setStoredMarks(storedMarks);
+      }
     }
     next(transaction);
   },
