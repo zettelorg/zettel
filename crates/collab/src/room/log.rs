@@ -203,6 +203,12 @@ impl Log {
         self.head = self.slot.renumber(last.seq);
     }
 
+    /// Whether the table has entries that this room cannot know: they have numbers that it has not given yet.
+    pub(crate) fn is_passed_by(&self, point: BodyPoint) -> bool {
+        let has = Position::from(point);
+        has.generation == self.base.generation && has.seq > self.head
+    }
+
     /// The entries for somebody who has everything up to `point`. `None` if some are missing here,
     /// or if the point is from another timeline: then the table has to answer.
     pub(crate) fn since(&self, point: BodyPoint) -> Option<Vec<StoredRow>> {

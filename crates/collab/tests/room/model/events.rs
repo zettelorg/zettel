@@ -7,7 +7,7 @@ use bytes::Bytes;
 use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, ServerFrame};
 use zettel_collab::{
-    CloseReason, EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
+    EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
 };
 use zettel_doc::engine::{DocEngine, Edit, Element, MessageLimits, NodePath, TextRun};
 
@@ -140,14 +140,6 @@ impl World {
     pub(crate) fn down(&mut self, who: usize) -> Checked {
         let Some(down) = self.browsers[who].down.pop_front() else {
             return Ok(());
-        };
-        let down = match down {
-            // The table is ahead of a room that was passed, so nobody can join until it finds out, or goes.
-            Down::Close(CloseReason::Busy) if self.was_passed => {
-                self.count("could not join");
-                Down::Close(CloseReason::Restarting)
-            }
-            Down::Close(_) | Down::Frame(_) => down,
         };
         let fresh = self.fresh_client();
         let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
@@ -337,8 +329,31 @@ impl World {
         self.browsers.iter_mut().for_each(Browser::disconnect);
     }
 
+    /// Everybody joins, and the server does what the room asks for meanwhile. After some tries whoever is not
+    /// there yet stays away.
+    pub(crate) fn everybody_comes(&mut self) -> Checked {
+        for _ in 0..10 {
+            for who in 0..self.browsers.len() {
+                self.join(who)?;
+                while !self.browsers[who].down.is_empty() {
+                    self.down(who)?;
+                }
+            }
+            while self.work()? {}
+        }
+        Ok(())
+    }
+
     /// The same server opens the page again before the last commit of the room has ended.
-    pub(crate) fn room_dies(&mut self) {
+    pub(crate) fn room_dies(&mut self) -> Checked {
+        for who in 0..self.browsers.len() {
+            self.browsers[who].flush();
+            self.bury(who)?;
+            while self.can_send(who) {
+                self.up(who)?;
+            }
+        }
+        self.take();
         let saving = self.saving.take().filter(|saving| saving.ended.is_none());
         let batch = saving.map(|saving| saving.batch);
         self.leave_room();
@@ -347,6 +362,7 @@ impl World {
         }
         self.of_the_dead = batch;
         self.browsers.iter_mut().for_each(Browser::disconnect);
+        Ok(())
     }
 
     pub(crate) fn set_down(&mut self, is_down: bool) {
@@ -439,6 +455,11 @@ impl World {
     pub(crate) fn finish(&mut self) -> Checked {
         self.set_down(false);
         self.allow_everybody()?;
+        self.commit_of_the_dead()?;
+        if self.was_passed {
+            // A room that was passed finds out with the next edit, whoever makes it.
+            self.api(0, true)?;
+        }
         for _ in 0..200 {
             for who in 0..self.browsers.len() {
                 self.join(who)?;

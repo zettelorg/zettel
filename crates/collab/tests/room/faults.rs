@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
-use zettel_collab::{CloseReason, Input, Output, Policy, ReloadReason, SaveResult, SettleNews};
+use zettel_collab::{
+    CloseReason, Entering, Have, Input, Output, Policy, ReloadReason, SaveResult, SettleNews,
+};
 use zettel_doc::engine::DocEngine as _;
 
 use crate::support::account;
@@ -209,6 +211,34 @@ fn text_that_dies_unseen_in_a_conflict_is_put_back() {
         assert_eq!(rig.text(), [" NEW", "second"]);
         assert!(rig.db.notes.is_empty());
     }
+}
+
+/// The table has an entry that the room has not heard of, and somebody has read it. The room has nothing to save,
+/// so it would never find out, and turn away everybody who comes.
+#[test]
+fn a_room_that_was_passed_reads_the_page_again() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    rig.send(&ana, ana.editor.add_block(0, "a", "Ana"));
+    rig.save_all();
+    let other = crate::support::editor::Editor::new(50);
+    let row = Row {
+        data: other.add_block(0, "z", "somebody else").into(),
+        author: None,
+        writer: rig.db.epoch,
+    };
+    rig.db.rows.insert(2, row);
+    let bob = Tab::new(2, 2);
+    rig.reserve(&bob);
+    let have = Have::Through(rig.db.point(2));
+    let (peer, level) = (bob.peer, AccessLevel::Edit);
+    rig.input(Input::Enter(Entering { peer, level, have }));
+    for tab in [&ana, &bob] {
+        assert_eq!(rig.why_closed(tab), Some(CloseReason::Restarting));
+    }
+    assert_eq!(rig.room.stored(), rig.db.point(2));
+    let cleo = rig.join(3, 3);
+    assert_eq!(cleo.editor.blocks().len(), 2);
 }
 
 /// What the room has noted or put back already is not noted again.

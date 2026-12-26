@@ -33,7 +33,9 @@ impl<E: DocEngine> Room<E> {
             | ReloadReason::Undo
             | ReloadReason::Diverged
             | ReloadReason::Late => Trust::Room,
-            ReloadReason::Conflict | ReloadReason::LeftOut(_) => Trust::Database,
+            ReloadReason::Conflict | ReloadReason::Passed | ReloadReason::LeftOut(_) => {
+                Trust::Database
+            }
         };
         self.awaits_batch = false;
         self.log.slot().hold(true);

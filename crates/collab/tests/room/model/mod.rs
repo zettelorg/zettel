@@ -31,7 +31,8 @@ use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunne
 
 use browser::Guard;
 use steps::{
-    Spot, Step, a_hostile_step, a_step, a_step_of_honest_people, a_step_of_those_who_undo,
+    Spot, Step, a_hostile_step, a_step, a_step_of_a_dying_room, a_step_of_honest_people,
+    a_step_of_those_who_undo,
 };
 use world::{Checked, World};
 use zettel_api::AccessLevel;
@@ -76,7 +77,10 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Api { at, is_possible } => return world.api(at, is_possible),
         Step::Wait { ms } => return world.wait(Duration::from_millis(ms)),
         Step::Crash => world.crash(),
-        Step::RoomDies => world.room_dies(),
+        Step::RoomDies => {
+            world.room_dies()?;
+            return world.everybody_comes();
+        }
         Step::CommitOfTheDead => return world.commit_of_the_dead(),
         Step::Outage { on } => world.set_down(on),
         Step::Compact => world.compact(),
@@ -314,6 +318,13 @@ fn whoever_undoes_and_does_it_again_keeps_the_last() {
         }
         run(world, steps)
     });
+}
+
+/// The database and the server see to it that no room is opened past a save. If they did not, the text of both
+/// rooms would still be there.
+#[test]
+fn nothing_is_lost_when_a_room_dies_in_a_save() {
+    check(a_step_of_a_dying_room(), run);
 }
 
 /// When everybody is there, their own pages put back what others have deleted unseen, and say so in
