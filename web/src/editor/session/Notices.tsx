@@ -210,11 +210,12 @@ function LeavingDialog({ leaving }: { leaving: Leaving }) {
         {leaving.unsent.map((unsent) => (
           <Unsent key={unsent.page} unsent={unsent} label="Text that is not saved" />
         ))}
-        <ul role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
+        {/* Said anew when it changes: a file arrives, another tab is done. */}
+        <div role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
           {waitingFor(leaving).map((line) => (
-            <li key={line}>{line}</li>
+            <p key={line}>{line}</p>
           ))}
-        </ul>
+        </div>
       </div>
     </Dialog>
   );
