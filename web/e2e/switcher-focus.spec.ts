@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { claim, newPerson, signIn } from "./support/app.ts";
 import { heading, makePage, ownSpace, row, titleField, tree } from "./support/pages.ts";
+import { answer } from "./support/search.ts";
 import { comeToRest } from "./support/rest.ts";
 
 /**
@@ -233,6 +234,8 @@ test("a new page is offered where she is, and made by an arrow key and Enter, no
   await expect(tree(page)).toBeVisible();
   await row(page, "Apple pie").click();
   await expect(heading(page, "Apple pie")).toBeFocused();
+  // The server finds nothing in the text of pages either.
+  await answer(page, () => []);
   const sent = writes(page);
   await page.waitForLoadState("networkidle");
   sent.length = 0;

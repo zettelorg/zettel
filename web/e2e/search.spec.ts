@@ -112,10 +112,13 @@ test.describe("with answers that the test gives", () => {
       expect((place?.x ?? 0) + (place?.width ?? 0)).toBeLessThanOrEqual(390);
       expect(place?.x).toBeGreaterThanOrEqual(0);
     }
-    // And the box says all of what it is for.
-    const cut: unknown = await box(page).evaluate(
-      "(input) => { input.value = ''; return input.scrollWidth > input.clientWidth; }",
-    );
+    // And the box says all of what it is for: its hint is no wider than the box.
+    const cut: unknown = await page.evaluate(`(() => {
+      const input = document.querySelector('[role="combobox"]');
+      const pen = document.createElement("canvas").getContext("2d");
+      pen.font = getComputedStyle(input).font;
+      return pen.measureText(input.placeholder).width > input.clientWidth;
+    })()`);
     expect(cut).toBe(false);
     // Nothing of a row is wider than the list, in either direction of writing.
     const overflow: unknown = await page.evaluate(

@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { row, tree } from "./support/pages.ts";
+import { answer } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const titles = [
@@ -139,6 +140,8 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
 test("a text that finds nothing keeps the last rows, and then says so", async ({ page }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
+  // The server finds nothing in the text of pages either: nothing found means that both looked.
+  await answer(page, () => []);
   await openSwitcher(page);
   await page.keyboard.type("apple");
   const option = group(page, "Pages").getByRole("option");
@@ -183,6 +186,7 @@ test("it can be used with a screen reader, in both themes, and fits a narrow scr
 }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
+  await answer(page, () => []);
   await openSwitcher(page);
   await page.keyboard.type("budget");
   await expect(group(page, "Pages").getByRole("option")).toHaveCount(2);
