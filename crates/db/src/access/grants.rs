@@ -1,20 +1,28 @@
-//! Who is on an access list, and with which level.
+//! Who is on an access list, and with which level. A list belongs to a space or to a page; what is only
+//! for spaces is in `spaces.rs`.
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, SetGrant, UserId, WorkspaceId,
-    WorkspaceRole,
+    AccessLevel, AccessListId, ApiErrorCode, GrantChange, Grantee, PageId, SetGrant, SharingMode,
+    UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::orphans::require_held;
-use super::prune_page_invites;
+use super::{PageList, as_person, chain_cte, prune_page_invites, readable_cte};
+use crate::codec::decode;
 use crate::tenancy::{NO_GROUP, NO_MEMBER};
-use crate::write::WorkspaceTx;
-use crate::{DbError, Refusal, WorkspaceSignal};
+use crate::tree::{LivePage, relabel};
+use crate::write::{WorkspaceTx, retry};
+use crate::{Db, DbError, PageSet, Refusal, Scope, WorkspaceSignal};
 
 const GUEST_WITH_FULL_ACCESS: Refusal =
     Refusal::new(ApiErrorCode::Conflict, "a guest cannot have full access");
+
+const WIDER_ABOVE: Refusal = Refusal::new(
+    ApiErrorCode::InheritedAccessIsWider,
+    "they would keep more than this from what is above the page",
+);
 
 /// The two columns that say who a grant is for.
 fn columns(to: Grantee) -> (Option<Uuid>, Option<Uuid>) {
@@ -119,6 +127,161 @@ pub(super) async fn check_grantee(tx: &mut WorkspaceTx, wish: SetGrant) -> Resul
                     .await?;
             found.map(drop).ok_or(NO_GROUP.into())
         }
+    }
+}
+
+/// The list that a page adds to, or that it has without one of its own. `None` for one that stands alone.
+pub(super) fn list_above(list: PageList) -> Option<AccessListId> {
+    match list {
+        PageList::Inherited(above) | PageList::Extended { parent: above, .. } => Some(above),
+        PageList::Restricted(_) => None,
+    }
+}
+
+/// Gives a page another kind of list, and announces the pages that get another list with it.
+pub(super) async fn change_mode(
+    tx: &mut WorkspaceTx,
+    page: &mut LivePage,
+    to: SharingMode,
+) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    let before = page.list().effective();
+    let page_ids = relabel(tx, page, to).await?;
+    if !page_ids.is_empty() {
+        tx.signal(WorkspaceSignal::Pages(PageSet::Changed {
+            before,
+            after: page.list().effective(),
+            page_ids,
+        }));
+    }
+    Ok(())
+}
+
+/// Puts somebody on the list of a page, which gets one of its own for that.
+async fn share(
+    tx: &mut WorkspaceTx,
+    page: &mut LivePage,
+    to: Grantee,
+    level: AccessLevel,
+) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    match page.list() {
+        PageList::Inherited(_) => change_mode(tx, page, SharingMode::Extended).await?,
+        PageList::Extended { .. } | PageList::Restricted(_) => {}
+    }
+    grant(tx, page.list().effective(), to, level).await
+}
+
+/// Takes somebody off the page's own list. One that only added people and has none left is dropped.
+async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    match page.list() {
+        PageList::Inherited(_) => Ok(()),
+        PageList::Restricted(own) => ungrant(tx, own, from).await,
+        PageList::Extended { own, .. } => {
+            ungrant(tx, own, from).await?;
+            if has_grants(tx, own).await? {
+                Ok(())
+            } else {
+                change_mode(tx, page, SharingMode::Inherited).await
+            }
+        }
+    }
+}
+
+async fn has_grants(tx: &mut WorkspaceTx, list: AccessListId) -> Result<bool, DbError> {
+    let sql = "SELECT EXISTS (
+                 SELECT 1 FROM access_grants WHERE workspace_id = $1 AND access_list_id = $2)";
+    Ok(sqlx::query_scalar(sql)
+        .bind(tx.scope().workspace_id().0)
+        .bind(list.0)
+        .fetch_one(tx.conn())
+        .await?)
+}
+
+/// What somebody may do where `list` decides, whatever a page below adds: a person in every way there is,
+/// a group by itself or as a part of everyone.
+///
+/// Everyone does not include guests. So a group in which there are only guests has nothing from a grant
+/// to everyone, and can be given less than that.
+async fn level_on(
+    tx: &mut WorkspaceTx,
+    list: AccessListId,
+    who: Grantee,
+) -> Result<Option<AccessLevel>, DbError> {
+    let workspace = tx.scope().workspace_id();
+    let level: Option<i16> = match who {
+        Grantee::User { user_id } => {
+            let sql = concat!(readable_cte!(), "SELECT level FROM readable WHERE id = $5");
+            let found: Option<(i16,)> = as_person(sql, workspace, user_id, AccessLevel::Full)
+                .bind(list.0)
+                .fetch_optional(tx.conn())
+                .await?;
+            found.map(|(level,)| level)
+        }
+        Grantee::Everyone | Grantee::Group { .. } => {
+            let (_, group) = columns(who);
+            sqlx::query_scalar(concat!(
+                "WITH RECURSIVE ",
+                chain_cte!("$2"),
+                " SELECT max(g.level) FROM chain c
+                    JOIN access_grants g ON g.workspace_id = $1 AND g.access_list_id = c.id
+                   WHERE g.user_id IS NULL AND (g.group_id = $3 OR g.group_id IS NULL AND (
+                     $3::uuid IS NULL OR EXISTS (
+                       SELECT 1 FROM group_members gm
+                         JOIN memberships m ON m.workspace_id = $1 AND m.user_id = gm.user_id
+                        WHERE gm.workspace_id = $1 AND gm.group_id = $3 AND m.role <> 'guest')))"
+            ))
+            .bind(workspace.0)
+            .bind(list.0)
+            .bind(group)
+            .fetch_one(tx.conn())
+            .await?
+        }
+    };
+    level.map(decode).transpose()
+}
+
+impl Db {
+    /// Shares a page with somebody, changes their level, or stops sharing it with them. It counts for the
+    /// pages below that do not stand alone.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_PAGE`], [`Refusal::LEVEL_TOO_LOW`] below full access, [`Refusal::PAGE_TRASHED`].
+    /// `not_found` for somebody who is not in the workspace, `conflict` for full access for a guest,
+    /// `inherited_access_is_wider` if they would keep more than this from what is above, and
+    /// `last_full_access` if nobody would have full access. Otherwise fails if a query fails.
+    pub async fn set_page_grant(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        wish: SetGrant,
+    ) -> Result<(), DbError> {
+        retry(|| self.set_page_grant_once(scope, page, wish)).await
+    }
+
+    async fn set_page_grant_once(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        wish: SetGrant,
+    ) -> Result<(), DbError> {
+        let mut tx = self.write_in(scope).await?;
+        let mut page = tx.live_page(page, AccessLevel::Full).await?;
+        check_grantee(&mut tx, wish).await?;
+        match wish.change {
+            GrantChange::Set { level } => {
+                if let Some(above) = list_above(page.list())
+                    && level_on(&mut tx, above, wish.grantee).await? > Some(level)
+                {
+                    return Err(WIDER_ABOVE.into());
+                }
+                share(&mut tx, &mut page, wish.grantee, level).await?;
+            }
+            GrantChange::Remove => unshare(&mut tx, &mut page, wish.grantee).await?,
+        }
+        commit_access(tx, page.list().effective()).await
     }
 }
 

@@ -1,10 +1,13 @@
 //! Who can read and change which page.
 
 mod backfill;
+mod entries;
 mod forest;
+mod grants;
 mod matrix;
 mod nearest;
 mod page;
+mod restrict;
 mod space_access;
 mod space_order;
 mod spaces;
