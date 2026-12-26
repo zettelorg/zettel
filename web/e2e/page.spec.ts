@@ -56,6 +56,8 @@ test("Ana names a new page where its title stands, gives it an icon, and a reloa
   await page.getByRole("button", { name: "Add icon" }).click();
   const picker = page.getByRole("dialog", { name: "Choose an icon" });
   await picker.getByRole("searchbox", { name: "Search emoji" }).fill("rocket");
+  // The keyboard alone: the first emoji that is found is marked, and Enter takes it.
+  await expect(picker.getByRole("gridcell").first()).toHaveAccessibleName("Rocket");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Change icon, 🚀" })).toBeVisible();
   await expect(picker).toBeHidden();

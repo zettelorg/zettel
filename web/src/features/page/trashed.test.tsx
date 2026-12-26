@@ -31,6 +31,8 @@ describe("a page in the trash", () => {
     expect(screen.queryByRole("button", { name: "Page actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New page inside/ })).not.toBeInTheDocument();
     expect(document.title).toBe("Plan · Zettel");
+    // What they may do with it is the banner's to say.
+    expect(screen.queryByText(/You full access/)).not.toBeInTheDocument();
   });
 
   it("offers restoring to whoever may edit it, and deleting only with full access", async () => {

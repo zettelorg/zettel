@@ -67,6 +67,36 @@ function skinsIn(text: string): Record<Tone, string> | undefined {
   return { light, "medium-light": mediumLight, medium, "medium-dark": mediumDark, dark };
 }
 
+/** One emoji as the picker reads it, from the fields of its line. */
+function emojiIn(fields: readonly string[]): EmojiData["emojis"][number] {
+  const [emoji = "", category = "", version = "", label = "", tags = "", skins = ""] = fields;
+  return {
+    emoji,
+    category: Number(category),
+    version: Number(version),
+    label,
+    tags: tags === "" ? [] : tags.split(" "),
+    ...(skins !== "" && { skins: skinsIn(skins) }),
+  };
+}
+
+/** Takes one line of the table into `data`: a category, the name of a skin tone, or an emoji. */
+function readLine(data: EmojiData, line: string): void {
+  const fields = line.split("\t");
+  const [first = "", second = "", third = ""] = fields;
+  if (first === "") return;
+  if (first === "group") {
+    data.categories.push({ index: Number(second), label: third });
+    return;
+  }
+  if (first !== "tone") {
+    data.emojis.push(emojiIn(fields));
+    return;
+  }
+  const tone = tones.find((one) => one === second);
+  if (tone !== undefined) data.skinTones[tone] = third;
+}
+
 /** The picker's data, from the text of the table. */
 export function readTable(text: string): EmojiData {
   const data: EmojiData = {
@@ -75,25 +105,7 @@ export function readTable(text: string): EmojiData {
     categories: [],
     skinTones: { light: "", "medium-light": "", medium: "", "medium-dark": "", dark: "" },
   };
-  for (const line of text.split("\n")) {
-    const [first = "", second = "", third = "", label = "", tags = "", skins = ""] =
-      line.split("\t");
-    if (first === "") continue;
-    if (first === "group") data.categories.push({ index: Number(second), label: third });
-    else if (first === "tone") {
-      const tone = tones.find((one) => one === second);
-      if (tone !== undefined) data.skinTones[tone] = third;
-    } else {
-      data.emojis.push({
-        emoji: first,
-        category: Number(second),
-        version: Number(third),
-        label,
-        tags: tags === "" ? [] : tags.split(" "),
-        ...(skins !== "" && { skins: skinsIn(skins) }),
-      });
-    }
-  }
+  for (const line of text.split("\n")) readLine(data, line);
   return data;
 }
 

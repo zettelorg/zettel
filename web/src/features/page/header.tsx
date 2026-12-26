@@ -1,6 +1,6 @@
 import type { PageNode } from "@/api/types";
 import { When } from "@/features/settings";
-import { levelNames } from "@/features/sharing";
+import { atLeastLevel, levelNames } from "@/features/sharing";
 import { PageHeading } from "@/lib/page-heading";
 
 import { PageIcon } from "./icon/page-icon";
@@ -32,7 +32,8 @@ export function PageHeader({ node, editable }: PageHeaderProps) {
       )}
       <p className="mt-2.5 text-sm text-ink-muted">
         Edited <When at={node.updated_at} form="relative" />
-        {!editable && ` · You ${levelNames[node.level].toLowerCase()}`}
+        {/* Why the title cannot be typed over, for a reader who may never do that. */}
+        {!atLeastLevel(node.level, "edit") && ` · You ${levelNames[node.level].toLowerCase()}`}
       </p>
     </header>
   );

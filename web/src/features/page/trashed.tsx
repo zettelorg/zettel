@@ -90,7 +90,7 @@ export function TrashedBanner({ node, state, asked }: TrashedBannerProps) {
       {/* While a dialog is open about the page, it says itself what became of it. */}
       {asking.kind === "nothing" && <Failures of={restore.failures} />}
       <Callout tone="warn" title="This page is in the trash">
-        <p className="text-ink-muted">
+        <p>
           It was moved there <When at={state.at} form="relative" /> by{" "}
           {state.by === null ? "an account that was deleted" : <bdi>{state.by.display_name}</bdi>},
           with the pages inside it.{" "}

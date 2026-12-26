@@ -141,3 +141,18 @@ export function edited(page: Page, body: { edit: string; title?: string; icon?: 
       return { ...page, node: { ...node, icon: null } };
   }
 }
+
+/** A server that takes changes to the icon and the title of `page`, and keeps what it was sent. */
+export function iconServer(page: Page) {
+  const served = serve({ pages: [roadmap, page] });
+  const sent: unknown[] = [];
+  served.api.mock({
+    [`PATCH ${P}`]: ({ body }) => {
+      sent.push(body);
+      const next = edited(page, body);
+      served.change(next);
+      return next;
+    },
+  });
+  return { ...served, sent };
+}
