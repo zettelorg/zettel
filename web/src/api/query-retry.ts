@@ -6,12 +6,15 @@ const maxRetries = 1;
 /** As many seconds as somebody who waits for a screen can be left waiting. */
 const longestWait = 5;
 
-/** The server had no turn for this now, and will in a moment. It was not looked at, so it may be sent again. */
-const saysSoon = (error: Error): error is ApiError & { retryAfter: number } =>
-  error instanceof ApiError &&
-  error.status === 429 &&
-  error.retryAfter !== null &&
-  error.retryAfter <= longestWait;
+/**
+ * After how many seconds the server has a turn for this, if that is soon. It was not looked at, so it may be sent
+ * again.
+ */
+function soon(error: Error): number | null {
+  if (!(error instanceof ApiError) || error.status !== 429 || error.retryAfter === null)
+    return null;
+  return error.retryAfter <= longestWait ? error.retryAfter : null;
+}
 
 /**
  * TanStack Query's `retry` option. A 4xx answer means the request itself was
@@ -21,9 +24,9 @@ const saysSoon = (error: Error): error is ApiError & { retryAfter: number } =>
  */
 export function shouldRetryQuery(failureCount: number, error: Error): boolean {
   const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-  return (!refused || saysSoon(error)) && failureCount < maxRetries;
+  return (!refused || soon(error) !== null) && failureCount < maxRetries;
 }
 
 /** Its `retryDelay`: as long as the server says, or a second, as usual. */
 export const queryRetryDelay = (_failures: number, error: Error): number =>
-  1000 * (saysSoon(error) ? error.retryAfter : 1);
+  1000 * (soon(error) ?? 1);

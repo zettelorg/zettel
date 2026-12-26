@@ -1,5 +1,5 @@
-//! The task of one open page. It gives its [`Room`](zettel_collab::Room) what happens, one thing after
-//! another, and does what that answers. Nothing here waits for a socket, and nothing for the database.
+//! The task of one open page. It gives its [`Room`] what happens, one thing after another,
+//! and does what that answers. Nothing here waits for a socket, and nothing for the database.
 
 mod accounts;
 mod footprint;
