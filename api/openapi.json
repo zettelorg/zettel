@@ -11845,7 +11845,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover": {
       "post": {
-        "description": "What could not be read is kept in the database, and what could is a version of the page, also if it begins empty. `conflict`: the page is not damaged, or another version\nis offered by now. `page_trashed`: the page is in the trash.",
+        "description": "Whatever it begins with, the bytes that could not be read stay stored, and so does the text that could. There is\nno way to look at either here yet. `conflict`: the page is not damaged, or another version is offered by now.\n`page_trashed`: the page is in the trash.",
         "operationId": "recover_page",
         "parameters": [
           {
@@ -13146,7 +13146,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/recovery": {
       "get": {
-        "description": "`conflict`: the page is not damaged. `not_found`: also when nothing readable is left, and the page can\nonly start empty.",
+        "description": "`conflict`: the page is not damaged. `not_found`: also when nothing readable is left. Then the page can only\nbegin again without text, by `null` as `from` in `recover`.",
         "operationId": "get_page_recovery",
         "parameters": [
           {

@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result};
 use axum::http::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, BodyPoint, PageVersion, WIRE_LIMITS};
+use zettel_api::{ApiErrorCode, BodyPoint, ChangeKey, PageVersion, WIRE_LIMITS};
 use zettel_test_support::fixtures::{Tree, paragraph};
 
 use super::support::{Stage, append, exchange, refused, replace, version_of};
@@ -222,7 +222,7 @@ async fn a_page_has_a_limit_of_blocks_and_of_what_is_in_them() -> Result<()> {
         ("blocks", vec![empty.clone(); max], "20,000 blocks"),
         // More than a page may weigh here, and than what is read at all.
         ("letters", vec![letters(50_000)], "page would"),
-        ("more letters", vec![letters(150_000)], "page would"),
+        ("more letters", vec![letters(150_000)], "smaller parts"),
     ] {
         let body = json!({ "mode": "append", "blocks": blocks });
         let answer = stage.write_blocks(page, body).await?;
@@ -300,5 +300,36 @@ async fn nothing_is_written_on_a_server_that_keeps_no_rooms() -> Result<()> {
     let call = app.call(Method::PUT, &uri).cookie(stage.member());
     let answer = call.json(append("x").to_string()).send().await?;
     assert_eq!(answer.refused_as()?, (503, ApiErrorCode::Unavailable));
+    stage.close().await
+}
+
+/// Eight megabytes of blocks are some hundred in memory. Nobody makes the server do that for a page that they cannot
+/// write on, so whoever cannot hears that, and nothing of what is wrong with the text.
+#[tokio::test]
+async fn a_text_is_not_read_before_the_page_and_the_right_to_write_there() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, pages) = (&stage.world.a, &stage.pages);
+    let nowhere = zettel_api::PageId(Uuid::now_v7());
+    let no_json = "x".repeat(3 << 20);
+    for (who, page, expected) in [
+        (&a.guest, nowhere, (404, ApiErrorCode::NotFound)),
+        (&a.guest, pages.child, (404, ApiErrorCode::NotFound)),
+        (&a.guest, pages.extended, (403, ApiErrorCode::Forbidden)),
+        (&a.owner, pages.trashed, (409, ApiErrorCode::PageTrashed)),
+        (&a.member, pages.child, (400, ApiErrorCode::BadRequest)),
+    ] {
+        for rest in ["/body", "/markdown"] {
+            for key in [None, Some(ChangeKey::generate())] {
+                let call = stage.app.call(Method::PUT, &stage.uri(page, rest));
+                let call = call.cookie(who).json(no_json.clone());
+                let call = match key {
+                    Some(key) => call.key(key),
+                    None => call,
+                };
+                let told = call.send().await?.refused_as()?;
+                assert_eq!(told, expected, "{} {rest} {key:?}", who.email);
+            }
+        }
+    }
     stage.close().await
 }

@@ -118,7 +118,10 @@ async fn without_its_settings_no_server_starts() -> Result<()> {
     let db = TestDb::new().await?;
     let mut one = db.pool().acquire().await?;
     let mut other = db.pool().acquire().await?;
-    // The Postgres of the tests has it off, and these connections do not ask for anything else.
+    // Another one than that of the tests may have it on.
+    sqlx::raw_sql("SET synchronous_commit = off")
+        .execute(&mut *other)
+        .await?;
     let refused = require_sessions(&mut one, &mut other).await.err();
     let refused = format!("{:#}", refused.context("it was let in")?);
     assert!(refused.contains("synchronous_commit"), "{refused}");

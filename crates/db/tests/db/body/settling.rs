@@ -395,10 +395,8 @@ async fn the_newest_content_that_can_be_read_is_offered() -> Result<()> {
             damaged,
         )
         .await?;
-    assert!(
-        last_good(damaged).await.is_err(),
-        "there is something, and nobody can read it"
-    );
+    let none = last_good(damaged).await?;
+    assert_eq!(none, None, "there is something, and nobody can read it");
     server.close().await
 }
 

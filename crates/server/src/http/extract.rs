@@ -16,10 +16,12 @@ use zettel_api::{AuditEntryId, PageId, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
+use super::values::check_values;
 use crate::AppState;
 use crate::app_error::AppError;
 
-/// The JSON body. It has to be sent as `application/json`, which a form on another site cannot do.
+/// The JSON body, of 1 MiB at most. It has to be sent as `application/json`, which a form on another site cannot do.
+/// The text of a page can be larger, and has an extractor of its own: `content::PageText`.
 #[derive(Debug)]
 pub(crate) struct Body<T>(pub(crate) T);
 
@@ -32,16 +34,15 @@ where
 
     async fn from_request(request: Request, state: &S) -> Result<Self, AppError> {
         if !is_json(request.headers()) {
-            return Err(AppError::bad_request(
-                "expected a JSON body with `Content-Type: application/json`",
-            ));
+            return Err(AppError::no_json());
         }
         let bytes = Bytes::from_request(request, state).await?;
+        check_values(&bytes)?;
         parse(&bytes).map(Self)
     }
 }
 
-fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
+pub(crate) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
     let mut json = serde_json::Deserializer::from_slice(bytes);
     let body = serde_path_to_error::deserialize(&mut json)?;
     json.end()
@@ -49,7 +50,7 @@ fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, AppError> {
     Ok(body)
 }
 
-pub(super) fn is_json(headers: &HeaderMap) -> bool {
+pub(crate) fn is_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
