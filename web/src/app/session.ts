@@ -2,26 +2,20 @@ import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-
 import { notFound, useParams } from "@tanstack/react-router";
 
 import { resumeWorkspaceEvents } from "@/api/events";
+import { behaviourOf } from "@/api/errors";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
-import { markSignedOut } from "@/lib/signed-out";
+import { clearSignOutOwed, markSignedOut, markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { leaveFor, reload, type Destination } from "@/lib/leave";
 import { patiently } from "@/lib/patience";
 
-import {
-  claimBrowser,
-  comparePerson,
-  diskOwner,
-  eraseLocalData,
-  eraseMemory,
-  eraseSavedData,
-} from "./erase";
+import { claimBrowser, comparePerson, diskOwner, eraseLocalData, eraseMemory } from "./erase";
 import { queryClient } from "./query-client";
-import { signInPrompt } from "./sign-in-prompt";
+import { signInPrompt, useSessionEnded } from "./sign-in-prompt";
 import { announcePerson, onPersonChange } from "./tabs";
 
-export { eraseLocalData };
+export { eraseLocalData, useSessionEnded };
 
 /** The person this page is drawn for, or `null` when it is for nobody in particular. */
 function currentPerson(): Me | null {
@@ -69,14 +63,23 @@ const signedOut = "/login?signed_out";
 /** A database can hang. The next page then finds whose the disk is, and erases it before use. */
 const longestErase = 3000;
 
-/** Drops everything of this page's person and starts the app again as a new document. */
-async function startAgain(at: Destination): Promise<void> {
+/**
+ * Erases what this page holds of its person, and what the disk holds unless it is somebody else's
+ * by now. Whether the disk was the person's is the answer.
+ */
+async function eraseMine(): Promise<boolean> {
   leaving = true;
   // Someone who signed in in another tab may have saved something already.
   const keepDisk = comparePerson(idOf(currentPerson()), diskOwner()) === "replaced";
   const timeout = new Promise((resolve) => setTimeout(resolve, longestErase));
+  await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
+  return !keepDisk;
+}
+
+/** Drops everything of this page's person and starts the app again as a new document. */
+async function startAgain(at: Destination): Promise<void> {
   try {
-    await Promise.race([keepDisk ? eraseMemory() : eraseLocalData(), timeout]);
+    await eraseMine();
   } finally {
     // After the erasing, which would take the note with it. Every tab of the browser reads it,
     // those that are opened later included, until somebody signs in.
@@ -85,10 +88,42 @@ async function startAgain(at: Destination): Promise<void> {
   }
 }
 
+/** How long the server gets to end a session. The person is signed out here without it. */
+const SIGN_OUT_PATIENCE = 5000;
+
+/**
+ * Tells the server to end the session, and whether it has none of it any more. An answer that
+ * nobody is signed in is as good as the one that it was ended.
+ */
+async function endSession(): Promise<boolean> {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve(false);
+    }, SIGN_OUT_PATIENCE);
+  });
+  const told = request("POST /api/auth/logout", {}, stop.signal).then(
+    () => true,
+    (error: unknown) => behaviourOf(error) === "sign_in",
+  );
+  const ended = await Promise.race([told, tooLate]);
+  clearTimeout(timer);
+  return ended;
+}
+
 /** For a page that is about to go: nothing it could still learn may be drawn or saved. */
 const never = () => new Promise<never>(() => undefined);
 
 async function loadSession(signal: AbortSignal): Promise<SessionState> {
+  // Somebody signed out here, and the server has not heard of it: it is told first. Until it
+  // has, nobody is signed in in this browser, whatever cookie it still holds. The page that is
+  // signing out tells the server itself.
+  if (!leaving && signOutOwed()) {
+    if (!(await endSession())) return { state: "anonymous" };
+    clearSignOutOwed();
+  }
   const isOutdated = watchForNews();
   // With a time limit: a question that gets no answer would stay on its way for ever, and
   // nothing asks again while one is.
@@ -219,7 +254,7 @@ async function askAnew(): Promise<void> {
 
 /** The same person is back. What failed meanwhile is loaded again, and the page stays. */
 function welcomeBack(): void {
-  signInPrompt.close();
+  signInPrompt.signedIn();
   resumeWorkspaceEvents();
   void queryClient.invalidateQueries();
 }
@@ -261,19 +296,22 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 }
 
 /**
- * Ends the session, erases this browser's copy of the data and loads the login page, in every tab.
- * When the server cannot be told, the person is still signed in: this throws and the page stays,
- * but nothing remains on disk. Call it through `useMutation`, which then shows the error.
+ * Signs the person out of this browser: erases its copy of their data first, then tells the
+ * server, and loads the login page, in every tab. The person is signed out here whatever the
+ * server does. When it could not be told in time, a note says so: the login page shows it, and
+ * the next page that loads tells the server before it asks anything else.
  */
 export async function signOut(): Promise<void> {
-  try {
-    await request("POST /api/auth/logout", {});
-  } catch (error) {
-    await eraseSavedData();
-    throw error;
-  }
   announcePerson(null);
-  await startAgain(signedOut);
+  try {
+    // A disk that is somebody else's by now is theirs, and so is the session behind the cookie.
+    if (!(await eraseMine())) return;
+    markSignOutOwed();
+    if (await endSession()) clearSignOutOwed();
+  } finally {
+    markSignedOut();
+    leaveFor(signedOut);
+  }
 }
 
 function followOtherTab(person: string | null): void {
@@ -286,7 +324,7 @@ function followOtherTab(person: string | null): void {
       break;
     case "same":
       // Every page that loads says this, so it means a sign-in only to a page that waits for one.
-      if (signInPrompt.isOpen()) welcomeBack();
+      if (signInPrompt.isOpen() || signInPrompt.hasEnded()) welcomeBack();
       // The dialog may have been dismissed. Without a socket that waits this does nothing.
       else resumeWorkspaceEvents();
       break;

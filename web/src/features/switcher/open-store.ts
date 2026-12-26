@@ -1,62 +1,43 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-/**
- * Whether the switcher is open, for whatever opens it: its key, the row in the sidebar, a button
- * anywhere else. `since` is when it was opened, for the times its rows show.
- */
-interface Opening {
-  open: boolean;
-  since: string;
-}
+import { listenForSwitcherKey, quickOpen, type Opening } from "@/lib/quick-open";
 
-let state: Opening = { open: false, since: "" };
-const listeners = new Set<() => void>();
+/** Opens the switcher, from a button anywhere. */
+export const openSwitcher = quickOpen.open;
+export const closeSwitcher = quickOpen.close;
 
-function set(open: boolean): void {
-  if (open === state.open) return;
-  state = { open, since: open ? new Date().toISOString() : state.since };
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export const openSwitcher = () => {
-  set(true);
-};
-export const closeSwitcher = () => {
-  set(false);
-};
-
+/** Whether the switcher is asked for, and since when. */
 export function useSwitcherOpening(): Opening {
-  return useSyncExternalStore(subscribe, () => state);
+  return useSyncExternalStore(quickOpen.subscribe, quickOpen.get);
 }
 
-/** Ctrl or Cmd + K, and nothing else held. Pressed again, it closes. */
-function onKey(event: KeyboardEvent): void {
-  if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
-  if (event.altKey || event.shiftKey || event.isComposing) return;
-  event.preventDefault();
-  set(!state.open);
-}
-
-let users = 0;
+const always = () => true;
 
 /**
  * Opens the switcher on Ctrl or Cmd + K, from anywhere in the window, for as long as the caller is
- * mounted. However many call it, the key is heard once.
+ * mounted. The app listens from its first code already; this is for a screen outside it.
  */
 export function useSwitcherHotkey(): void {
+  useEffect(() => listenForSwitcherKey(always), []);
+}
+
+/** How many switchers are drawn. A request stands only while one can show it, or is on its way. */
+let drawn = 0;
+
+/**
+ * For the switcher itself: when the last one goes, as on leaving the workspace, what was asked of
+ * it goes with it, and does not come back on the next screen. A request that came before any
+ * switcher was drawn stays, for the one that is about to be.
+ */
+export function useSwitcherDrawn(): void {
   useEffect(() => {
-    users += 1;
-    if (users === 1) window.addEventListener("keydown", onKey);
+    drawn += 1;
     return () => {
-      users -= 1;
-      if (users === 0) window.removeEventListener("keydown", onKey);
+      drawn -= 1;
+      // Not at once: in development React takes every component away once and puts it back.
+      queueMicrotask(() => {
+        if (drawn === 0) quickOpen.close();
+      });
     };
   }, []);
 }

@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { markSignOutOwed } from "@/lib/signed-out";
 import { readStored } from "@/lib/storage";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
@@ -309,6 +310,19 @@ describe("the sign-in page", () => {
     });
     await open("/login?signed_out=true");
     expect(screen.getByText("You are signed out of Zettel.")).toBeInTheDocument();
+  });
+
+  it("says so when the server could not be told of the sign-out, and asks it nothing else", async () => {
+    markSignOutOwed();
+    const api = mockApi({
+      "GET /api/auth/methods": passwordOnly,
+      "POST /api/auth/logout": () => apiFailure("unavailable"),
+    });
+    await open("/login?signed_out=true");
+    expect(screen.getByText("You are signed out in this browser")).toBeInTheDocument();
+    expect(screen.getByText(/may still hold your session/)).toBeInTheDocument();
+    expect(screen.queryByText("You are signed out of Zettel.")).not.toBeInTheDocument();
+    expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
   });
 
   it("says how to get a new password and an account, since nobody can make their own", async () => {

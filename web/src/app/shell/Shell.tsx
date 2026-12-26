@@ -11,6 +11,7 @@ import { TopbarSlotTarget } from "../topbar-slot";
 import { AccountMenu } from "./AccountMenu";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
+import { useSwitcherAnywhere } from "./switcher-anywhere";
 
 // With the other screens that come before a workspace, and loaded when somebody asks for it.
 const NewWorkspaceDialog = lazy(async () => ({
@@ -45,7 +46,9 @@ export function Shell() {
   const me = useMe();
   const { slug } = useParams({ strict: false });
   const open = me.workspaces.find((one) => one.slug === slug);
-  const workspace = open ?? homeWorkspace(me);
+  const home = homeWorkspace(me);
+  const workspace = open ?? home;
+  useSwitcherAnywhere(home, open !== undefined);
   const [drawer, setDrawer] = useDrawer();
   const [topbar, setTopbar] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);

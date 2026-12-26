@@ -15,9 +15,31 @@ export function markSignedOut(): void {
   writeStored(mark, "yes");
 }
 
-/** Somebody signed in: the note has done its work. */
+/** Somebody signed in: the notes have done their work. */
 export function clearSignedOut(): void {
   writeStored(mark, null);
+  writeStored(owed, null);
+}
+
+const owed = "sign-out-owed";
+
+/**
+ * Notes that the person signed out here and the server has not confirmed it: it may still hold
+ * the session, and the browser its cookie. Until the server was told, this browser asks it nothing
+ * else in that person's name. Call it after `eraseLocalData()`, like the note above.
+ */
+export function markSignOutOwed(): void {
+  writeStored(owed, "yes");
+}
+
+/** The server has ended the session, or says that there is none. */
+export function clearSignOutOwed(): void {
+  writeStored(owed, null);
+}
+
+/** Whether a sign-out here still has to reach the server. */
+export function signOutOwed(): boolean {
+  return readStored(owed) !== null;
 }
 
 /** Whether somebody signed out in this browser and nobody has signed in since. */

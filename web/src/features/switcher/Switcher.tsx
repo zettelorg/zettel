@@ -3,15 +3,16 @@ import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { Favorite, PageId, RecentPage } from "@/api/types";
-import { useMe, useWorkspace } from "@/app/session";
+import { useMe, useSessionEnded, useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
+import { TopbarSlot } from "@/app/topbar-slot";
 import { useFavourites, useRecent } from "@/features/home";
 import { pageIdOf, useSpaces, useTree } from "@/features/tree";
 import { modKey } from "@/lib/platform";
-import { Icon, Kbd, sidebarRow } from "@/ui";
+import { Icon, IconButton, Kbd, sidebarRow } from "@/ui";
 
 import { SwitcherModel, type Lists } from "./model";
-import { closeSwitcher, openSwitcher, useSwitcherHotkey, useSwitcherOpening } from "./open-store";
+import { closeSwitcher, openSwitcher, useSwitcherDrawn, useSwitcherOpening } from "./open-store";
 import { openTitles } from "./open-titles";
 import { SwitcherDialog } from "./SwitcherDialog";
 import { Titles } from "./titles";
@@ -51,19 +52,35 @@ function useLists(): Lists {
   );
 }
 
-/** "Search" in the sidebar, for whoever does not know the key, and for a screen without keys. */
-function SearchRow() {
+/**
+ * "Search" in the sidebar, for whoever does not know the key, and on a narrow screen in the top
+ * bar as well, where the sidebar is a drawer that would take a tap of its own.
+ */
+function SearchButtons({ disabled }: { disabled: boolean }) {
   return (
-    <button type="button" className={sidebarRow} onClick={openSwitcher}>
-      <Icon icon={Search} />
-      <span className="min-w-0 flex-1 truncate">Search</span>
-      <Kbd className="pointer-coarse:hidden">{modKey()} K</Kbd>
-    </button>
+    <>
+      <SidebarSlot place="actions">
+        <button type="button" className={sidebarRow} disabled={disabled} onClick={openSwitcher}>
+          <Icon icon={Search} />
+          <span className="min-w-0 flex-1 truncate">Search</span>
+          <Kbd className="pointer-coarse:hidden">{modKey()} K</Kbd>
+        </button>
+      </SidebarSlot>
+      <TopbarSlot>
+        <IconButton
+          icon={Search}
+          label="Search"
+          className="shell:hidden"
+          disabled={disabled}
+          onClick={openSwitcher}
+        />
+      </TopbarSlot>
+    </>
   );
 }
 
 function SwitcherOf() {
-  useSwitcherHotkey();
+  useSwitcherDrawn();
   const { open, since } = useSwitcherOpening();
   const [titles] = useState(() => new Titles(openTitles));
   const [model] = useState(() => new SwitcherModel(titles));
@@ -82,15 +99,17 @@ function SwitcherOf() {
   useEffect(() => {
     model.setLists(lists);
   }, [model, lists]);
-  // It belongs to the screen it was opened on.
-  useEffect(() => closeSwitcher, []);
+  // Without a session that the server accepts nothing is searched: what the page still shows
+  // is to read, and the dialog that asks to sign in is the only thing to use.
+  const ended = useSessionEnded();
+  useEffect(() => {
+    if (ended && open) closeSwitcher();
+  }, [ended, open]);
 
   return (
     <>
-      <SidebarSlot place="actions">
-        <SearchRow />
-      </SidebarSlot>
-      <SwitcherDialog model={model} open={open} since={since} onClose={closeSwitcher} />
+      <SearchButtons disabled={ended} />
+      <SwitcherDialog model={model} open={open && !ended} since={since} onClose={closeSwitcher} />
     </>
   );
 }

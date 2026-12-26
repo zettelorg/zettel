@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { onErase } from "@/lib/erasers";
 import { leaveFor, reload } from "@/lib/leave";
+import { markSignOutOwed, signOutOwed } from "@/lib/signed-out";
 import { readStored, writeStored } from "@/lib/storage";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId } from "@/test/ids";
@@ -178,17 +179,21 @@ describe("signOut", () => {
     writeStored("last-workspace", "family");
   });
 
-  it("tells the server, then erases this browser's copy, then leaves for the login page", async () => {
-    vi.mocked(leaveFor).mockImplementation(() => {
-      expect(readStored("last-workspace")).toBeNull();
-      expect(queryClient.getQueryData(keys.session)).toBeUndefined();
+  it("erases this browser's copy first, then tells the server, then leaves for the login page", async () => {
+    const api = mockApi({
+      "POST /api/auth/logout": () => {
+        // Nothing of the person is left when the server is asked.
+        expect(readStored("last-workspace")).toBeNull();
+        expect(queryClient.getQueryData(keys.session)).toBeUndefined();
+        return null;
+      },
     });
-    const api = mockApi({ "POST /api/auth/logout": () => null });
 
     await signOut();
 
     expect(api.calls("POST /api/auth/logout")).toHaveLength(1);
     expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out");
+    expect(signOutOwed()).toBe(false);
   });
 
   it("leaves the note that every tab reads, after the erasing that would take it along", async () => {
@@ -199,14 +204,69 @@ describe("signOut", () => {
     expect(readStored("signed-out")).toBe("yes");
   });
 
-  it("does not pretend when the server was not reached, but leaves nothing stored", async () => {
+  it("signs the person out here when the server cannot be told, and notes what it is owed", async () => {
     mockApi({ "POST /api/auth/logout": () => apiFailure("unavailable") });
 
-    await expect(signOut()).rejects.toMatchObject({ code: "unavailable" });
+    await signOut();
 
     expect(readStored("last-workspace")).toBeNull();
-    expect(leaveFor).not.toHaveBeenCalled();
-    // Still signed in, so the page on screen keeps working.
-    expect(queryClient.getQueryData(keys.session)).toEqual(signedIn());
+    expect(queryClient.getQueryData(keys.session)).toBeUndefined();
+    expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out");
+    expect(signOutOwed()).toBe(true);
+  });
+
+  it("does not wait for a server that says nothing", async () => {
+    vi.useFakeTimers();
+    mockApi({ "POST /api/auth/logout": () => new Promise<null>(() => undefined) });
+    const done = signOut();
+    await vi.advanceTimersByTimeAsync(6000);
+    await done;
+    vi.useRealTimers();
+    expect(readStored("last-workspace")).toBeNull();
+    expect(leaveFor).toHaveBeenCalledExactlyOnceWith("/login?signed_out");
+    expect(signOutOwed()).toBe(true);
+  });
+});
+
+describe("a sign-out that the server has not heard of", () => {
+  beforeEach(() => {
+    markSignOutOwed();
+  });
+
+  it("is told to the server before the next page asks who is signed in", async () => {
+    const asked: string[] = [];
+    mockApi({
+      "POST /api/auth/logout": () => {
+        asked.push("sign out");
+        return null;
+      },
+      "GET /api/session": () => {
+        asked.push("who");
+        return { state: "anonymous" };
+      },
+    });
+    await expect(queryClient.query(sessionQuery)).resolves.toEqual({ state: "anonymous" });
+    expect(asked).toEqual(["sign out", "who"]);
+    expect(signOutOwed()).toBe(false);
+  });
+
+  it("counts as told when the server says that nobody is signed in", async () => {
+    mockApi({
+      "POST /api/auth/logout": () => apiFailure("unauthenticated"),
+      "GET /api/session": () => ({ state: "anonymous" }),
+    });
+    await queryClient.query(sessionQuery);
+    expect(signOutOwed()).toBe(false);
+  });
+
+  it("keeps the person signed out here while the server cannot be told, whatever cookie is left", async () => {
+    const api = mockApi({
+      "POST /api/auth/logout": () => apiFailure("unavailable"),
+      // The server would still take the cookie for a session.
+      "GET /api/session": () => signedIn(),
+    });
+    await expect(queryClient.query(sessionQuery)).resolves.toEqual({ state: "anonymous" });
+    expect(api.calls("GET /api/session")).toHaveLength(0);
+    expect(signOutOwed()).toBe(true);
   });
 });

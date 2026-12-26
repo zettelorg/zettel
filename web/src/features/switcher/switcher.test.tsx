@@ -31,7 +31,7 @@ const visit = (page: PageNode, daysAgo: number): RecentPage => ({
 /** Opens the workspace, waits for its pages, and opens the switcher with its key. */
 async function openSwitcher(opening: Partial<Opening> = {}) {
   const app = await openApp({ pages, ...opening });
-  await screen.findByRole("button", { name: /Search/ });
+  await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
   await waitFor(() => expect(app.api.calls(`GET ${W}/tree`)).not.toHaveLength(0));
   // The answers of the first questions are on their way: let them land before anything is counted.
   await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
@@ -58,7 +58,7 @@ describe("the quick switcher, opened", () => {
         ],
       },
     });
-    await screen.findByRole("button", { name: /Search/ });
+    await screen.findByRole("button", { name: /^Search ?Ctrl K$/ });
     await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
     await waitFor(() => expect(app.api.calls(`GET ${W}/recent`)).toHaveLength(1));
     // Every route the workspace may ask. A request to any other fails the test by itself.
@@ -82,7 +82,7 @@ describe("the quick switcher, opened", () => {
 
   it("opens from the sidebar too, and its key closes it again", async () => {
     const app = await openApp({ pages });
-    await app.user.click(await screen.findByRole("button", { name: /Search/ }));
+    await app.user.click(await screen.findByRole("button", { name: /^Search ?Ctrl K$/ }));
     const box = await screen.findByRole("combobox", { name: "Find a page" });
     await waitFor(() => expect(box).toHaveFocus());
     await app.user.keyboard("{Control>}k{/Control}");
