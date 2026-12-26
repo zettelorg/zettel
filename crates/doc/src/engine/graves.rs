@@ -153,9 +153,13 @@ impl Graves {
             without(&dead, &within(of(&named, client), clocks))
         };
         let letters = Letters::read(update, |id, len| {
-            !within(of(dead, id.client), &(id.clock..id.clock + len)).is_empty()
+            !late(id.client, &(id.clock..id.clock + len)).is_empty()
         });
         let mut found = Vec::new();
+        if letters.is_empty() {
+            // Nearly always, and then nobody has to know how the rest reads.
+            return found;
+        }
         for row in Rows::read(update, clocks).all() {
             let mut piece: Option<UnseenText> = None;
             for (client, clocks) in row {

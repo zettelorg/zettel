@@ -170,6 +170,10 @@ impl Letters {
         Self(letters.collect())
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Those with these clocks, in pieces.
     pub(super) fn get(
         &self,
