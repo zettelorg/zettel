@@ -17,11 +17,12 @@ experimental = ["setup-scripts"]
 # The container outlives this script and is removed when the nextest process exits: see
 # crates/test-support/src/container.rs for the mechanism and why it was chosen.
 #
-# `cargo run` rather than a prebuilt path: nextest only builds test targets, so a path into
-# target/ could be missing or stale. On Unix `cargo run` execs the binary in place, which is what
-# lets it find the nextest process (its parent) to watch.
+# The script goes through `cargo run` rather than a prebuilt path: nextest only builds test targets,
+# so a path into target/ could be missing or stale. On Unix `cargo run` execs the binary in place,
+# which is what lets it find the nextest process (its parent) to watch. In CI, where the tests come
+# prebuilt, it execs the binary that was built with them.
 [scripts.setup.postgres]
-command = "cargo run --quiet --locked -p zettel-test-support --bin nextest-postgres"
+command = "bash scripts/ci/nextest-postgres.sh"
 # The first run compiles the script and may pull the Postgres image.
 slow-timeout = { period = "60s", terminate-after = 10 }
 
