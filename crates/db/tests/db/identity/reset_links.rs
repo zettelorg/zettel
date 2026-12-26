@@ -10,6 +10,7 @@ use zettel_db::{Db, InstanceAdmin, ResetIssuer, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
+use super::own_reset;
 use crate::support::{refused_as, run, session, world};
 
 const DISABLE: &str = "UPDATE users SET disabled_at = now() WHERE id = $1";
@@ -122,6 +123,69 @@ async fn a_link_waits_for_an_account_that_is_being_disabled() -> Result<()> {
     disabling.commit().await?;
     let refused = making.join_next().await.context("no task")??;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
+    assert_eq!(links(&test_db, user).await?, [""; 0]);
+    test_db.close().await
+}
+
+/// An admin sends the request, and is removed before it gets its turn.
+#[tokio::test]
+async fn somebody_who_is_no_admin_any_more_makes_no_link() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let user = world.a.member.id;
+    for change in [
+        "UPDATE users SET instance_role = 'user' WHERE id = $1",
+        "UPDATE users SET instance_role = 'admin', disabled_at = now() WHERE id = $1",
+    ] {
+        let enable = "UPDATE users SET instance_role = 'admin', disabled_at = NULL WHERE id = $1";
+        run(test_db.pool(), enable, &world.instance_admin).await?;
+        let root = admin(&db, &world.instance_admin).await?;
+        let mut removing = test_db.pool().begin().await?;
+        sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
+            .execute(&mut *removing)
+            .await?;
+        sqlx::query(change)
+            .bind(world.instance_admin.id.0)
+            .execute(&mut *removing)
+            .await?;
+        let mut making = JoinSet::new();
+        let handle = db.clone();
+        making.spawn(async move {
+            let by = ResetIssuer::Admin(&root, user);
+            handle.create_reset(by, &token(1)).await
+        });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(making.try_join_next().is_none(), "it did not wait");
+        removing.commit().await?;
+        let refused = making.join_next().await.context("no task")??;
+        assert_eq!(
+            refused_as(refused),
+            Some(ApiErrorCode::Forbidden),
+            "{change}"
+        );
+        assert_eq!(links(&test_db, user).await?, [""; 0]);
+    }
+    test_db.close().await
+}
+
+/// An intruder holds an admin's session, and the admin takes the account back meanwhile. A link that
+/// is stored after that would give it to the intruder again.
+#[tokio::test]
+async fn an_admin_whose_own_password_is_being_reset_makes_no_link() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ana = &world.instance_admin;
+    let intruder = admin(&db, ana).await?;
+    let resetting = own_reset(&test_db, ana).await?;
+    let mut making = JoinSet::new();
+    let (handle, user) = (db.clone(), ana.id);
+    making.spawn(async move {
+        let by = ResetIssuer::Admin(&intruder, user);
+        handle.create_reset(by, &token(1)).await
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(making.try_join_next().is_none(), "it did not wait");
+    resetting.commit().await?;
+    let refused = making.join_next().await.context("no task")??;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
     assert_eq!(links(&test_db, user).await?, [""; 0]);
     test_db.close().await
 }
