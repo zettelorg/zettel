@@ -10,7 +10,7 @@ use zettel_db::Db;
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// When what was deleted is still there, because the database was gone.
-const AGAIN: Duration = Duration::from_secs(60);
+const AGAIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
 
 /// Goes on until `stop` is cancelled. A clean-up that is under way then is given up, which leaves nothing
 /// half done.
@@ -36,9 +36,41 @@ mod tests {
     use anyhow::Result;
     use tokio::task::JoinSet;
     use zettel_test_support::TestDb;
-    use zettel_test_support::fixtures::World;
+    use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
     use super::*;
+
+    /// What was deleted goes, also if it could not be removed at first, and nobody deletes anything else.
+    #[tokio::test]
+    async fn what_was_deleted_is_tried_again() -> Result<()> {
+        let test_db = TestDb::new().await?;
+        let world = World::create(&test_db).await?;
+        PageWorld::create(&test_db, &world.a).await?;
+        let tree = Tree::new(&test_db, &world.a);
+        tree.stop_removing().await?;
+        let mark = "UPDATE workspaces SET deleted_at = now() WHERE slug = 'a'";
+        assert_eq!(test_db.run(mark, &[]).await?, 1);
+        let stop = CancellationToken::new();
+        let mut jobs = JoinSet::new();
+        jobs.spawn(run(Db::from_pool(test_db.pool().clone()), stop.clone()));
+        let left = async || {
+            let left = "SELECT id::text FROM workspaces WHERE deleted_at IS NOT NULL";
+            test_db.texts(left, &[]).await
+        };
+        tokio::time::sleep(AGAIN / 2).await;
+        assert_eq!(left().await?.len(), 1);
+        tree.go_on_removing().await?;
+        let gone = async {
+            while !left().await?.is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            anyhow::Ok(())
+        };
+        tokio::time::timeout(10 * AGAIN, gone).await??;
+        stop.cancel();
+        while jobs.join_next().await.is_some() {}
+        test_db.close().await
+    }
 
     #[tokio::test]
     async fn it_begins_at_once_and_ends_when_the_server_does() -> Result<()> {

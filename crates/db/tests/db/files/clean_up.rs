@@ -229,7 +229,7 @@ async fn a_workspace_goes_at_once_and_its_bytes_later() -> Result<()> {
     let slug = WorkspaceSlug::try_from(stage.world.a.slug.clone())?;
     let deleted = stage.db.delete_workspace(&stage.owner, &slug);
     tokio::time::timeout(Duration::from_secs(5), deleted).await??;
-    let gone = "SELECT id::text FROM workspaces WHERE slug = $1";
+    let gone = "SELECT id::text FROM workspaces WHERE slug = $1 AND deleted_at IS NULL";
     assert!(
         stage
             .test_db

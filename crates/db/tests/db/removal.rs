@@ -8,11 +8,13 @@ use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, InviteRole, NewWorkspace, Placement,
     RestorePage, TokenScope, WorkspaceName, WorkspaceSlug,
 };
+use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, Db, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
 
+use crate::approver::Always;
 use crate::support::{handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{tenant_rows, until_waiting};
 
@@ -230,10 +232,12 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
     let member = scope(&db, &a.member, a.id).await?;
     let admin = scope(&db, &a.admin, a.id).await?;
     let spaces = db.orphans(&admin).await?;
-    db.trash_page(&owner, pages.root).await?;
     let invites = "SELECT count(*)::text FROM invites WHERE page_id IS NOT NULL";
     let others = count(&test_db, invites).await?;
-    let tag = db.tags(&owner).await?.first().context("no tag")?.id;
+    let new = serde_json::from_value(serde_json::json!({ "name": "Only below" }))?;
+    let tag = db.create_tag(&owner, &new).await?.id;
+    db.tag_page(&owner, pages.child, tag).await?;
+    db.trash_page(&owner, pages.root).await?;
     let started = start(&test_db.url()).await?;
     let projections = "UPDATE page_projection SET projector_version = 0";
     test_db.run(projections, &[]).await?;
@@ -257,6 +261,15 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
             }
         }
         assert_eq!(db.orphans(&admin).await?, spaces, "{when}");
+        // Whoever has to agree that a program deletes the tag is not told of a page that they cannot see.
+        let approver = Always::new(false);
+        let asking = owner.clone().asking(approver.clone());
+        let refused = db.delete_tag(&asking, tag).await;
+        assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict), "{when}");
+        let [Deed::DeleteTag { pages: on, .. }] = &approver.asked()[..] else {
+            anyhow::bail!("{when}: {approver:?}");
+        };
+        assert_eq!((on.seen, on.hidden), (0, Hidden::Nothing), "{when}");
         for behind in started.db.bodies_behind(None, 1000).await? {
             ensure!(behind.body.page_id() != pages.child, "{when}");
         }
@@ -309,7 +322,6 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
     assert_eq!(count(&test_db, marks).await?, 0);
     let wrong = "SELECT count(*)::text FROM pages_with_wrong_list";
     assert_eq!(count(&test_db, wrong).await?, 0);
-    db.delete_tag(&owner, tag).await?;
     started.db.close().await;
     test_db.close().await
 }
