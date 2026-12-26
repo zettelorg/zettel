@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::de::{Error as _, IntoDeserializer as _};
 use serde::{Deserialize, Deserializer};
-use zettel_api::{Page, PageId, PageNode, TreePage, WorkspaceId};
+use zettel_api::{AccessLevel, Page, PageId, PageNode, TreePage, WorkspaceId};
 use zettel_db::PageIds;
 
 use crate::AppState;
@@ -13,7 +13,6 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{PathParams, Query};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 
 /// `?after=`, for the next part of the tree.
 #[derive(Debug, Deserialize)]
@@ -59,11 +58,11 @@ fn comma_separated<'de, D: Deserializer<'de>>(text: D) -> Result<PageIds, D::Err
     )
 )]
 pub(crate) async fn list_page_tree(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    Query(After { after: _after }): Query<After>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(After { after }): Query<After>,
 ) -> Result<Json<TreePage>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().tree_page(&scope, after).await?))
 }
 
 /// Gets up to 100 pages by their ids, without their content.
@@ -89,11 +88,11 @@ pub(crate) async fn list_page_tree(
     )
 )]
 pub(crate) async fn list_pages(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    Query(Wanted { ids: _ids }): Query<Wanted>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    Query(Wanted { ids }): Query<Wanted>,
 ) -> Result<Json<Vec<PageNode>>, AppError> {
-    Err(not_built())
+    Ok(Json(state.db().pages_by_id(&scope, &ids).await?))
 }
 
 /// Gets a page without its content, also when it is in the trash.
@@ -117,11 +116,15 @@ pub(crate) async fn list_pages(
     )
 )]
 pub(crate) async fn get_page(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<Page>, AppError> {
-    Err(not_built())
+    let access = state
+        .db()
+        .page_access(&scope, page_id, AccessLevel::View)
+        .await?;
+    Ok(Json(state.db().page(&access).await?))
 }
 
 #[cfg(test)]
