@@ -7,6 +7,7 @@ mod read;
 mod text;
 mod unseen;
 mod write;
+mod writing;
 
 use std::any::Any as Payload;
 use std::panic::{AssertUnwindSafe, catch_unwind};

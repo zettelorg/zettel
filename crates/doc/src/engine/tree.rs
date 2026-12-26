@@ -207,7 +207,7 @@ pub(super) fn weight(nodes: &[Node]) -> usize {
     nodes.iter().map(node).sum()
 }
 
-pub(super) fn runs_weight(runs: &[TextRun]) -> usize {
+fn runs_weight(runs: &[TextRun]) -> usize {
     let mark = |(name, value): (&MarkName, &MarkValue)| {
         // A format marker where it starts and one where it ends.
         2 * (name.as_str().len() + STRUCT) + value.weight()
