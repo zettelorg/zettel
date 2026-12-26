@@ -11,6 +11,7 @@ use zettel_test_support::fixtures::{Actor, ISSUER};
 
 use super::support::{Server, by_secret, pending, rules, secret, session as begun, user};
 use crate::identity::sessions::verified;
+use crate::identity::still_waits;
 use crate::support::session;
 
 const SID: &str = "sid-1";
@@ -120,6 +121,12 @@ async fn a_logout_ends_a_question_that_waits() -> Result<()> {
     let question = server.db.pending_connection(&pending(1), ISSUER).await?;
     assert!(question.is_some());
     let ended = ProviderLogout::Session(SID);
+    // One that was written before this login is about an earlier session.
+    let earlier = SystemTime::now() - Duration::from_secs(100);
+    let count = server.db.end_provider_sessions(ISSUER, ended, earlier);
+    assert_eq!(count.await?, 0);
+    let question = server.db.pending_connection(&pending(1), ISSUER).await?;
+    assert!(question.is_some());
     server
         .db
         .end_provider_sessions(ISSUER, ended, SystemTime::now())
@@ -173,7 +180,7 @@ async fn a_logout_waits_for_a_session_that_is_just_beginning() -> Result<()> {
                 Ok(())
             }
         });
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        still_waits(&server.test, &mut tasks, 1).await?;
         tasks.spawn({
             let db = db.clone();
             async move {
@@ -187,8 +194,7 @@ async fn a_logout_waits_for_a_session_that_is_just_beginning() -> Result<()> {
                 Ok(())
             }
         });
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(tasks.try_join_next().is_none(), "somebody did not wait");
+        still_waits(&server.test, &mut tasks, 2).await?;
         stop.rollback().await?;
         while let Some(done) = tasks.join_next().await {
             done??;

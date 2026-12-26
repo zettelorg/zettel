@@ -11,6 +11,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER, World};
 
 use super::support::{Claims, by_secret, rules, secret, session, state, user, why};
+use crate::identity::still_waits;
 use crate::support::{run, session_hash, world};
 
 const MEMBERS: &str = "SELECT u.display_name || ' ' || m.role FROM memberships m
@@ -215,8 +216,7 @@ async fn an_invite_that_a_reset_ends_meanwhile_leaves_no_account() -> Result<()>
         let (db, world, cy) = (db.clone(), world.clone(), Claims::of("Cy")?);
         async move { accept(&db, &cy, &world, 1).await }
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(accepting.try_join_next().is_none(), "it did not wait");
+    still_waits(&test_db, &mut accepting, 1).await?;
     reset.commit().await?;
     let refused = accepting.join_next().await.context("no task")???;
     assert_eq!(why(refused), Some(SsoFailure::InviteInvalid));
