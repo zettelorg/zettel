@@ -40,6 +40,7 @@ export const errorBehaviour = {
   payload_too_large: "toast",
   quota_exceeded: "toast",
   rate_limited: "inline",
+  page_busy: "toast",
   internal: "toast",
   outcome_unknown: "toast",
   unavailable: "toast",

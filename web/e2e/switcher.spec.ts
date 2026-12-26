@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { row, tree } from "./support/pages.ts";
+import { answer, line } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const titles = [
@@ -124,9 +125,11 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
   const recent = group(page, "Recent").getByRole("option");
   // The page on screen is left out: the first row is the one before it.
   await expect(recent.first()).toHaveText(/^Apple pie/);
+  expect(sent).toEqual([]);
   await page.keyboard.type("budget");
   await expect(group(page, "Pages").getByRole("option")).toHaveCount(2);
-  expect(sent).toEqual([]);
+  // Titles are found without the server. Only the text of pages is asked of it.
+  expect(sent.filter((request) => !request.endsWith("/search"))).toEqual([]);
 
   await page.keyboard.press("Escape");
   await expect(box(page)).toHaveValue("");
@@ -137,12 +140,14 @@ test("opening it asks the server nothing, and it lists where she was", async ({ 
 test("a text that finds nothing keeps the last rows, and then says so", async ({ page }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
+  // The server finds nothing in the text of pages either: nothing found means that both looked.
+  await answer(page, () => []);
   await openSwitcher(page);
   await page.keyboard.type("apple");
   const option = group(page, "Pages").getByRole("option");
   await expect(option).toHaveCount(1);
   await page.keyboard.type("qqq");
-  await expect(page.getByText("Nothing found for “appleqqq”.")).toBeVisible();
+  await expect(line(page, "Nothing found for “appleqqq”.")).toBeVisible();
   // What is left is the offer to make that page.
   await expect(page.getByRole("option")).toHaveText(["New page “appleqqq” in Private"]);
   await page.keyboard.press("Control+a");
@@ -181,6 +186,7 @@ test("it can be used with a screen reader, in both themes, and fits a narrow scr
 }) => {
   await signIn(page, ana);
   await expect(tree(page)).toBeVisible();
+  await answer(page, () => []);
   await openSwitcher(page);
   await page.keyboard.type("budget");
   await expect(group(page, "Pages").getByRole("option")).toHaveCount(2);

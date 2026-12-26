@@ -4,7 +4,10 @@ use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, Block, PageId};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
 use zettel_db::approval::Deed;
-use zettel_db::body::{NewBody, Opened, PageContent, Restart};
+use zettel_db::body::{
+    Beginning, NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart,
+    RevisionCause,
+};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
 use zettel_test_support::fixtures::paragraph;
@@ -28,6 +31,14 @@ fn room(from: Position) -> Restart {
     }
 }
 
+fn empty(damaged: Generation) -> Recovery {
+    Recovery {
+        damaged,
+        with: Beginning::Empty,
+        kept: None,
+    }
+}
+
 /// Recovers a page in the name of the member.
 async fn recover(
     server: &Server,
@@ -35,10 +46,9 @@ async fn recover(
     damaged: Generation,
     lines: &[&str],
 ) -> Result<Option<Position>> {
-    let new = new_body(lines)?;
-    let recovered = server
-        .db()
-        .recover_body(server.writer(), &server.scope, page, damaged, &new);
+    let (new, recovery) = (new_body(lines)?, empty(damaged));
+    let (db, writer) = (server.db(), server.writer());
+    let recovered = db.recover_body(writer, &server.scope, page, &recovery, &new);
     Ok(recovered.await?)
 }
 
@@ -245,6 +255,57 @@ async fn a_recovered_page_keeps_what_could_not_be_read() -> Result<()> {
     server.close().await
 }
 
+/// Only the projection has the text that can still be read, and it is overwritten. So whoever begins with an
+/// empty page does not throw it away.
+#[tokio::test]
+async fn what_could_still_be_read_stays_as_a_version() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Eggs"]).await?;
+    let body = server.body(page).await?;
+    let projection = Projection {
+        at: end(&server.read(page).await?),
+        content: PageContent::new(vec![paragraph("Eggs")]),
+    };
+    let (db, writer) = (server.db(), server.writer());
+    assert!(db.store_projection(writer, &body, &projection).await?);
+    for sql in [
+        "UPDATE page_doc SET snapshot = 'broken', damage = 'snapshot' WHERE page_id = $1",
+        "UPDATE page_doc_update SET data = 'broken' WHERE page_id = $1",
+    ] {
+        server.run(sql, page).await?;
+    }
+    let good = db.last_good(&body).await?.context("nothing is left")?;
+    let kept = NewRevision {
+        at: Position::from(good.version),
+        cause: RevisionCause::BeforeRestart,
+        content: PageContent::new(good.blocks),
+    };
+    let id = page.0.to_string();
+    let versions = async || {
+        let versions = "SELECT generation || ' ' || seq || ' ' || cause || ' ' || blocks::text
+                          FROM page_revision WHERE page_id = $1::uuid";
+        server.test_db.texts(versions, &[&id]).await
+    };
+    let new = new_body(&[])?;
+    // One that does not happen keeps nothing.
+    for (damaged, is_done) in [(Generation::new(2), false), (FIRST, true)] {
+        let recovery = Recovery {
+            kept: Some(kept.clone()),
+            ..empty(damaged)
+        };
+        let begun = db.recover_body(writer, &server.scope, page, &recovery, &new);
+        assert_eq!(begun.await?.is_some(), is_done);
+        assert_eq!(versions().await?.len(), usize::from(is_done));
+    }
+    assert!(server.lines(page).await?.is_empty());
+    let version = versions().await?.remove(0).context("no text")?;
+    let begins = format!("1 {} before_restart ", projection.at.seq.get());
+    assert!(version.starts_with(&begins), "{version}");
+    assert!(version.contains("Eggs"), "{version}");
+    server.close().await
+}
+
 /// It takes what every other change of the page does: the right to edit, and somebody who agrees if a program
 /// asks for it.
 #[tokio::test]
@@ -254,6 +315,11 @@ async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
     let (db, writer) = (server.db(), server.writer());
     let new = new_body(&["Kept"])?;
     let a = &server.world.a;
+    let recovery = Recovery {
+        damaged: FIRST,
+        with: Beginning::AsItWas(serde_json::from_value("2026-12-25T15:04:05Z".into())?),
+        kept: None,
+    };
     let approver = Always::new(false);
     let guest = scope(db, &a.guest, a.id).await?;
     let stranger = scope(db, &server.world.b.member, server.world.b.id).await?;
@@ -263,20 +329,28 @@ async fn a_page_is_recovered_only_by_those_who_may_change_it() -> Result<()> {
         (&stranger, ApiErrorCode::NotFound),
         (&asking, ApiErrorCode::Conflict),
     ] {
-        let refused = db.recover_body(writer, who, page, FIRST, &new).await;
+        let refused = db.recover_body(writer, who, page, &recovery, &new).await;
         assert_eq!(refused_as(refused), Some(code));
     }
-    let [Deed::Write { to, .. }] = &approver.asked()[..] else {
+    let [
+        Deed::Recover {
+            page: told, with, ..
+        },
+    ] = &approver.asked()[..]
+    else {
         anyhow::bail!("{approver:?}");
     };
-    let title = to.titles.last().context("no title")?;
+    assert_eq!(*with, recovery.with);
+    let title = told.titles.last().context("no title")?;
     assert_eq!(title.name.as_str(), "Broken");
     let body = server.body(page).await?;
     let read = db.read_body(&body).await?;
     assert!(matches!(read, Opened::Damaged(_)), "{read:?}");
 
     let asking = server.scope.clone().asking(Always::new(true));
-    let recovered = db.recover_body(writer, &asking, page, FIRST, &new).await?;
+    let recovered = db
+        .recover_body(writer, &asking, page, &recovery, &new)
+        .await?;
     assert!(recovered.is_some());
     assert_eq!(server.lines(page).await?, ["Kept"]);
     server.close().await

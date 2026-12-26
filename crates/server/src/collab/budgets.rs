@@ -197,7 +197,12 @@ impl Budgets {
 
     /// Counts what an account sends to pages, of which most ends in their logs. `false`: it was too much.
     pub(super) fn log(&self, user: UserId, kib: u32, now: Instant) -> bool {
-        self.over_time.logged.take_many(&user, kib, now).is_ok()
+        self.store(user, kib, now).is_ok()
+    }
+
+    /// The same, or how long it takes until there is room for so much again.
+    pub(super) fn store(&self, user: UserId, kib: u32, now: Instant) -> Result<(), Duration> {
+        self.over_time.logged.take_many(&user, kib, now)
     }
 
     /// Counts what an account made the server do for nothing. `false`: it was too much.

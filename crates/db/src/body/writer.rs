@@ -162,7 +162,7 @@ pub enum TakenBack {
 /// # Errors
 ///
 /// Fails as [`connect_and_migrate`](crate::connect_and_migrate) does, if another server does not make way, and
-/// if a connection is not a session of its own: see [`require_sessions`](super::sessions::require_sessions).
+/// if a connection is not a session of its own, as behind a pooler in transaction mode.
 pub async fn start(database_url: &str) -> anyhow::Result<Started> {
     start_with(database_url, PATIENCE).await
 }

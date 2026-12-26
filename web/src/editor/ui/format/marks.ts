@@ -1,6 +1,12 @@
 import { type Editor, getMarkType } from "@tiptap/core";
 import type { MarkType, Node } from "@tiptap/pm/model";
-import type { Command, EditorState } from "@tiptap/pm/state";
+import {
+  type Command,
+  type EditorState,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 
 import type { BlockColor } from "@/api/types";
 import { modKey } from "@/lib/platform";
@@ -24,7 +30,7 @@ export const SIMPLE_MARKS = [
 export type SimpleMark = (typeof SIMPLE_MARKS)[number]["name"];
 
 export function toggleMark(editor: Editor, name: SimpleMark): void {
-  asOneStep(editor, () => editor.chain().focus().toggleMark(name).run());
+  asOneStep(editor, "mark", () => editor.chain().focus().toggleMark(name).run());
 }
 
 /** Which of the two colours of text: its own, or the one behind it. */
@@ -82,7 +88,7 @@ export const paint =
   };
 
 export function paintText(editor: Editor, part: ColourPart, color: BlockColor | null): void {
-  runAsStep(editor, paint(part, color));
+  runAsStep(editor, "textColour", paint(part, color));
   editor.view.focus();
 }
 
@@ -102,10 +108,37 @@ export const removeLink =
     return true;
   };
 
-/** Sets or takes away the link of a stretch of text as it is now, and goes back to the text. */
+/**
+ * Gives the keyboard back to the text after a field was open. Others may have written meanwhile, and
+ * what is marked in the text by now need not be the words the field was for. Only those words stay
+ * marked. Anything else becomes a caret, so that the next letter replaces nothing.
+ */
+export function backToText(editor: Editor, words: Range | null): void {
+  const { state, view } = editor;
+  const { selection } = state;
+  const isWords = words !== null && selection.from === words.from && selection.to === words.to;
+  if (!selection.empty && !isWords) {
+    const caret = Selection.near(state.doc.resolve(words?.to ?? selection.to), -1);
+    view.dispatch(state.tr.setSelection(caret));
+  }
+  view.focus();
+}
+
+/** The caret behind a stretch of text: where somebody goes on writing who has just linked it. */
+export const behind = (tr: Transaction, { to }: Range): Transaction =>
+  tr.setSelection(TextSelection.create(tr.doc, to));
+
+/**
+ * Sets or takes away the link of a stretch of text as it is now, and goes back to the text. Behind
+ * a new link the writing goes on: the caret stands there, and the next letter is no part of it.
+ */
 export const applyLink = (editor: Editor, range: Range, href: string | null): void => {
-  runAsStep(editor, href === null ? removeLink(range) : setLink(range, href));
-  editor.view.focus();
+  const linked: Command = (state, dispatch) =>
+    href === null
+      ? removeLink(range)(state, dispatch)
+      : setLink(range, href)(state, dispatch && ((tr) => dispatch(behind(tr, range))));
+  runAsStep(editor, "link", linked);
+  backToText(editor, range);
 };
 
 /**

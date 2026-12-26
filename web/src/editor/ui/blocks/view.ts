@@ -3,7 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 
 import { readIndent } from "../../schema/attributes";
-import { asOneStep } from "../steps";
+import { asOneStep, type StepName } from "../steps";
 
 export interface BlockViewProps {
   node: Node;
@@ -98,8 +98,8 @@ export abstract class BlockView implements NodeView {
    * Changes an attribute of this block, which never touches its text: as a step of its own for undo,
    * and not at all on a page that may only be read.
    */
-  protected setAttribute(name: string, value: unknown): void {
-    asOneStep(this.editor, () => {
+  protected setAttribute(step: StepName, name: string, value: unknown): void {
+    asOneStep(this.editor, step, () => {
       const pos = this.getPos();
       if (pos === undefined) return;
       const { state, view } = this.editor;

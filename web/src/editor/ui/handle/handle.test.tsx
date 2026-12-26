@@ -13,9 +13,9 @@ import {
   press,
   run,
   shown,
-  type OpenPage,
 } from "../testing";
 import { beforeAt, landing } from "./drop";
+import { grip, hover, item } from "./testing";
 
 closePagesAfterEach();
 afterEach(() => vi.restoreAllMocks());
@@ -47,23 +47,6 @@ describe("where a dragged block would land", () => {
     expect(moved).toEqual(["a", ">d", ">b", "c"]);
   });
 });
-
-/** Moves the pointer onto the block at `index`, as far as a page without a layout can say so. */
-async function hover(page: OpenPage, index: number): Promise<void> {
-  const block = page.editor.view.dom.children.item(index);
-  Object.assign(document, { elementFromPoint: () => block });
-  Object.assign(page.editor.view.dom, {
-    getBoundingClientRect: () => ({ left: 100, right: 700, top: 0, bottom: 500 }),
-  });
-  await act(async () => {
-    document.dispatchEvent(
-      new MouseEvent("mousemove", { clientX: 120, clientY: 10, bubbles: true }),
-    );
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-  });
-}
-
-const item = (name: string) => screen.findByRole("menuitem", { name: new RegExp(`^${name}`) });
 
 describe("the handle beside a block", () => {
   it("stands at the block under the pointer, and goes when somebody writes", async () => {
@@ -102,7 +85,6 @@ describe("the handle beside a block", () => {
   it("opens a menu that duplicates, moves, turns and deletes the block with its children", async () => {
     const page = openPage(["a", "b", ">c"]);
     await hover(page, 1);
-    const grip = () => screen.getByRole("button", { name: "Block actions" });
     await userEvent.click(grip());
     await userEvent.click(await item("Duplicate"));
     expect(shown(page)).toEqual(["a", "b", ">c", "b", ">c"]);
@@ -142,6 +124,24 @@ describe("the handle beside a block", () => {
     await userEvent.click(await item("Rose"));
     expect(page.editor.state.doc.firstChild?.attrs["color"]).toBe("rose");
     expect(shown(page)).toEqual(["callout:note"]);
+  });
+
+  it("goes when the page scrolls, unless its menu is open: the menu stays, and still works", async () => {
+    const page = openPage(["a", "b"]);
+    const scroll = () => {
+      act(() => {
+        document.dispatchEvent(new Event("scroll"));
+      });
+    };
+    await hover(page, 1);
+    scroll();
+    expect(screen.queryByRole("button", { name: "Block actions" })).toBeNull();
+    await hover(page, 1);
+    await userEvent.click(grip());
+    expect(await item("Duplicate")).toBeInTheDocument();
+    scroll();
+    await userEvent.click(await item("Duplicate"));
+    expect(shown(page)).toEqual(["a", "b", "b"]);
   });
 
   it("opens the same menu from the keyboard, and Escape gives the focus back to the text", async () => {

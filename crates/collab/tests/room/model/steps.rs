@@ -51,6 +51,22 @@ pub(crate) enum Attack {
     Changes,
 }
 
+/// What a program does. It remembers what it has read last, and thinks for as long as it likes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deed {
+    Read,
+    /// Adds a block at the end.
+    Append,
+    /// Puts another word in the place of one that it has read.
+    Correct,
+    /// Replaces all that it has read by a block of its own.
+    Rewrite,
+    /// The same with one block that it has read and leaves out, in another order.
+    Rearrange,
+    /// Replaces whatever is there: it reads the page right before that.
+    Overwrite,
+}
+
 /// `who` is a browser and `at` a place on the page. Both wrap around.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Step {
@@ -159,6 +175,11 @@ pub(crate) enum Step {
         at: usize,
         is_possible: bool,
     },
+    /// A program does something with the text of the page.
+    Program {
+        at: usize,
+        deed: Deed,
+    },
     Wait {
         ms: u64,
     },
@@ -204,6 +225,31 @@ fn at() -> impl Strategy<Value = usize> {
     0..6_usize
 }
 
+fn a_program() -> impl Strategy<Value = Step> {
+    let deed = prop_oneof![
+        4 => Just(Deed::Read),
+        2 => Just(Deed::Append),
+        3 => Just(Deed::Correct),
+        1 => Just(Deed::Rewrite),
+        2 => Just(Deed::Rearrange),
+        1 => Just(Deed::Overwrite),
+    ];
+    (at(), deed).prop_map(|(at, deed)| Step::Program { at, deed })
+}
+
+/// A few programs beside the people, and all the rest that can happen.
+pub(crate) fn a_step_among_programs() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        6 => a_program(),
+        4 => an_edit(),
+        4 => who().prop_map(|who| Step::Sync { who }),
+        2 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Up { who, frames }),
+        2 => (who(), 1..5_usize).prop_map(|(who, frames)| Step::Down { who, frames }),
+        4 => Just(Step::Save),
+        3 => a_step(),
+    ]
+}
+
 pub(crate) fn a_step() -> impl Strategy<Value = Step> {
     let commit = prop_oneof![
         4 => Just(Commit::Stored),
@@ -225,6 +271,7 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (at(), prop::bool::weighted(0.7))
             .prop_map(|(at, is_possible)| Step::Api { at, is_possible }),
         3 => (attack, at()).prop_map(|(attack, at)| Step::Attack { attack, at }),
+        3 => a_program(),
     ];
     let guard = prop_oneof![
         Just(Guard::Works),
@@ -259,8 +306,6 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => Just(Step::Crash),
-        2 => Just(Step::RoomDies),
-        3 => Just(Step::CommitOfTheDead),
         1 => any::<bool>().prop_map(|on| Step::Outage { on }),
         1 => Just(Step::Compact),
         1 => Just(Step::Clean),
@@ -317,7 +362,8 @@ pub(crate) fn a_step_of_those_who_undo() -> impl Strategy<Value = Step> {
 }
 
 /// The room dies again and again in the middle of a save, and people type and delete in the next one before that
-/// save lands.
+/// save lands. No program writes there: a room that was passed takes the page for the version that it knows, so a
+/// program could replace what it has not read.
 pub(crate) fn a_step_of_a_dying_room() -> impl Strategy<Value = Step> {
     prop_oneof![
         10 => an_edit(),
@@ -330,6 +376,14 @@ pub(crate) fn a_step_of_a_dying_room() -> impl Strategy<Value = Step> {
         2 => Just(Step::Work),
         1 => (0..12_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => who().prop_map(|who| Step::Reload { who }),
+        1 => who().prop_map(|who| Step::Join { who }),
+        1 => at().prop_map(|at| Step::Api { at, is_possible: true }),
+        1 => prop_oneof![
+            Just(Step::Take),
+            Just(Step::Compact),
+            Just(Step::EverybodyLeaves),
+            at().prop_map(|at| Step::Attack { attack: Attack::Kill, at }),
+        ],
     ]
 }
 

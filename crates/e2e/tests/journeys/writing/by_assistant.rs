@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zettel_api::ParentRef;
 use zettel_e2e::{Assistant, CallError, Told};
 
-use super::book::{Book, Change, Made, TagChange};
+use super::book::{Book, Change, Made, TagChange, line_of};
 
 /// The tool for a change, and what it is called with. `top` is the space of the writer. `None` for a file, whose
 /// bytes a tool cannot send.
@@ -59,6 +59,13 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
         }
         Change::Tag(TagChange::Put { page, tag }) => ("tag_page", on_page(page, tag)),
         Change::Tag(TagChange::TakeOff { page, tag }) => ("untag_page", on_page(page, tag)),
+        Change::Text(page) => {
+            let text = json!({ "mode": "append", "markdown": line_of(&title) });
+            (
+                "write_page",
+                json!({ "page_id": book.id(page), "body": text }),
+            )
+        }
         Change::Upload(_) => return None,
     })
 }

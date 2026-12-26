@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type KeyboardEvent,
   type MouseEvent,
@@ -32,7 +33,13 @@ export interface PaletteProps<Row> {
   label: string;
   placeholder: string;
   text: string;
-  onTextChange: (text: string) => void;
+  /** With where the caret is in it, when that is known. */
+  onTextChange: (text: string, caret: number | null) => void;
+  /**
+   * Where to put the caret, when the owner made the text another one than was typed: a text
+   * that is set from outside would have it at its end. `null` leaves it where it is.
+   */
+  caret?: number | null;
   /** What to list, as it is: the palette neither filters nor orders. */
   groups: readonly PaletteGroup<Row>[];
   /** One text per row. */
@@ -42,6 +49,17 @@ export interface PaletteProps<Row> {
   renderRow: (row: Row) => ReactNode;
   /** The rows are those of an earlier text. They are shown dimmed and cannot be chosen. */
   dimmed?: boolean;
+  /** The same for one row, among others that can be chosen. */
+  rowDimmed?: (row: Row) => boolean;
+  /** Something between the box and the list that belongs to what is asked, such as filters. */
+  below?: ReactNode;
+  /** An input method begins to put a word together, or has finished one. */
+  onComposing?: (now: boolean) => void;
+  /**
+   * Escape. Whoever has something of their own to take back first, as a filter, does so and
+   * answers `true`. Otherwise the palette empties the box, and closes when that is empty.
+   */
+  onEscape?: () => boolean;
   /**
    * The key of the selected row, or `null` while none is. The owner holds it: which row Enter
    * opens is too important to be decided by how a list was drawn.
@@ -119,6 +137,11 @@ export function Palette<Row>({
   rowHref,
   renderRow,
   dimmed = false,
+  rowDimmed,
+  below,
+  onComposing,
+  onEscape,
+  caret = null,
   selected,
   onSelect,
   onMove,
@@ -130,7 +153,11 @@ export function Palette<Row>({
   footer,
 }: PaletteProps<Row>) {
   const id = useId();
-  const [takeFocus, giveFocusBack] = usePaletteFocus(open);
+  const [takeFocus, giveFocusBack, toBox, caretTo] = usePaletteFocus(open);
+  // After the text was drawn, which would leave the caret at its end.
+  useLayoutEffect(() => {
+    if (caret !== null) caretTo(caret);
+  }, [caret, text, caretTo]);
   const list = useRef<HTMLDivElement>(null);
   /** When the last composition of an input method ended. */
   const composedAt = useRef(-Infinity);
@@ -164,16 +191,20 @@ export function Palette<Row>({
 
   const click = (event: MouseEvent, row: Row) => {
     // The browser follows the link, to where the person asked for.
-    if (opensElsewhere(event) && !dimmed) return;
+    const off = dimmed || rowDimmed?.(row) === true;
+    if (opensElsewhere(event) && !off) return;
     event.preventDefault();
-    if (!dimmed) onChoose(row);
+    if (!off) onChoose(row);
   };
 
   return (
     <BaseDialog.Root
       open={open}
       onOpenChange={(next, { reason }) => {
-        if (!next && reason === "escape-key" && text !== "") onTextChange("");
+        const escaped = !next && reason === "escape-key";
+        if (!escaped) onOpenChange(next);
+        else if (onEscape?.() === true) return;
+        else if (text !== "") onTextChange("", 0);
         else onOpenChange(next);
       }}
     >
@@ -186,6 +217,7 @@ export function Palette<Row>({
             finalFocus={giveFocusBack}
             onBlur={open ? keepFocus : undefined}
             onMouseDown={stayInBox}
+            onClick={toBox}
             className={cx(
               overlayPopup,
               "h-full max-w-[40rem] rounded-none border-0 shell:h-auto shell:max-h-full shell:rounded-lg shell:border",
@@ -209,9 +241,11 @@ export function Palette<Row>({
                 // What is typed runs the way of its script. The placeholder is in English.
                 dir={text === "" ? "ltr" : "auto"}
                 value={text}
-                onChange={(event) => onTextChange(event.target.value)}
+                onChange={(event) => onTextChange(event.target.value, event.target.selectionStart)}
+                onCompositionStart={() => onComposing?.(true)}
                 onCompositionEnd={(event) => {
                   composedAt.current = event.timeStamp;
+                  onComposing?.(false);
                 }}
                 onKeyDown={keyDown}
                 className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-faint"
@@ -223,6 +257,12 @@ export function Palette<Row>({
                 <span className="hidden pointer-coarse:inline">Close</span>
               </BaseDialog.Close>
             </div>
+            {/* A press on one of its buttons leaves the focus with the box, or brings it back. */}
+            {below != null && (
+              <div className="contents" data-palette-part="below">
+                {below}
+              </div>
+            )}
             <div role="status" aria-live="polite" className="sr-only">
               {announcement}
             </div>
@@ -245,6 +285,7 @@ export function Palette<Row>({
                     </div>
                     {group.rows.map((row) => {
                       const key = rowKey(row);
+                      const off = dimmed || rowDimmed?.(row) === true;
                       const href = rowHref?.(row);
                       const Row = href === undefined ? "div" : "a";
                       return (
@@ -252,10 +293,10 @@ export function Palette<Row>({
                           key={key}
                           id={optionId(key)}
                           role="option"
-                          aria-selected={key === selected && !dimmed}
-                          aria-disabled={dimmed || undefined}
+                          aria-selected={key === selected && !off}
+                          aria-disabled={off || undefined}
                           {...(href !== undefined && { href, tabIndex: -1, draggable: false })}
-                          className={option}
+                          className={cx(option, off && !dimmed && "opacity-45")}
                           onPointerMove={() => {
                             if (key !== selected) onSelect(row);
                           }}
@@ -270,7 +311,11 @@ export function Palette<Row>({
                   </div>
                 ))}
               </div>
-              {note != null && <div className="px-2 py-2.5 text-sm text-ink-muted">{note}</div>}
+              {note != null && (
+                <div className="px-2 py-2.5 text-sm text-ink-muted" data-palette-part="note">
+                  {note}
+                </div>
+              )}
             </div>
             {footer != null && (
               <footer className="flex shrink-0 flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-line px-3 py-2 text-xs text-ink-muted">

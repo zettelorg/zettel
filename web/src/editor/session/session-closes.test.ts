@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView, type PageView } from "./testing/view";
+import { DOC_SCHEMA_VERSION } from "../schema/nodes";
 
 async function opened(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
   const server = new FakeServer(options);
@@ -304,7 +305,7 @@ describe("a page view that has to stop", () => {
 
   it("joins a server of another schema version no further (4426)", async () => {
     const server = new FakeServer();
-    server.schemaVersion = 2;
+    server.schemaVersion = DOC_SCHEMA_VERSION + 1;
     const ana = openView(server);
     await server.quiet();
     expect(ana.save()).toEqual({ is: "stopped", why: "other_schema", unsent: null });

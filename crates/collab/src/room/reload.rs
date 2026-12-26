@@ -84,6 +84,15 @@ impl<E: DocEngine> Room<E> {
         self.document_bytes = body.content.bytes() + self.log.slot().unsaved().bytes;
         self.body = Body::Open(document);
         self.log.slot().hold(false);
+        self.separate_notes();
+    }
+
+    /// What waits must be complete first: the steps are saved with it, or alone.
+    fn separate_notes(&mut self) {
+        let steps = self.notes.separate();
+        if !steps.is_empty() {
+            self.log.add_notes(self.log.head(), steps, self.now);
+        }
     }
 
     /// The texts that were found to be lost before, and are noted or back on the page.

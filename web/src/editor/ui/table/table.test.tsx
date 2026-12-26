@@ -96,6 +96,25 @@ describe("a table", () => {
     expect(page.editor.state.doc.children.map((node) => node.type.name)).toEqual(["textBlock"]);
   });
 
+  it("is still drawn as a block after somebody else wrote in it", () => {
+    const { a, b, sync } = openPair(["", "below"]);
+    caretAt(a, [0, 0]);
+    typeText(a, "/table");
+    press(a, "Enter");
+    sync();
+    const drawn = () => a.editor.view.dom.firstElementChild;
+    expect(drawn()?.classList.contains("blk-table")).toBe(true);
+    // The other person's caret is in the first cell: in the table, its row, the cell.
+    run(b, (state, dispatch) => {
+      dispatch?.(state.tr.insertText("theirs", 3));
+      return true;
+    });
+    sync();
+    expect(cells(a)[0]).toEqual(["#theirs", "#", "#"]);
+    expect(drawn()?.classList.contains("blk-table")).toBe(true);
+    expect(drawn()?.getAttribute("data-block")).toBe("table");
+  });
+
   it("is changed from a menu that stayed open while somebody put a line above it", async () => {
     const { a, b, sync } = openPair([""]);
     caretAt(a, [0, 0]);

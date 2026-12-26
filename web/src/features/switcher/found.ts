@@ -10,7 +10,7 @@ export const RECENT_SHOWN = 8;
 export const FAVOURITES_SHOWN = 20;
 
 function found(from: Sources, page: PageNode, more: Partial<Found> = {}): Found {
-  return { page, marks: [], path: pathOf(from, page), visited: null, ...more };
+  return { page, marks: [], also: null, path: pathOf(from, page), visited: null, ...more };
 }
 
 /**
@@ -43,8 +43,11 @@ export function resting(
  * and how often the person opened each, and their favourites. Nothing here orders them again.
  */
 export function foundByTitle(from: Sources, hits: readonly TitleHit<PageId>[]): Found[] {
-  return hits.flatMap(({ id, marks }) => {
+  return hits.flatMap(({ id, name, marks }) => {
     const page = from.tree.byId.get(id);
-    return page === undefined ? [] : [found(from, page, { marks })];
+    if (page === undefined) return [];
+    // Found by another of its names: that name is shown next to the title, with the marks in it.
+    const other = name === null ? undefined : page.other_names[name];
+    return [found(from, page, other === undefined ? { marks } : { also: { name: other, marks } })];
   });
 }

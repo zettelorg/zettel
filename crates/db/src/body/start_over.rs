@@ -10,7 +10,8 @@ use zettel_doc::schema::DOC_SCHEMA_VERSION;
 use super::column::{generation, generation_column, in_time, seq_column};
 use super::json::ContentColumns;
 use super::projection::{LockedPage, date_page, lock_page, store_content};
-use super::{BodyRef, PageContent, Writer, notes};
+use super::revisions::store_revision;
+use super::{Beginning, BodyRef, NewRevision, PageContent, TextChange, Writer, notes};
 use crate::codec::decode;
 use crate::error::is_corrupted;
 use crate::write::retry;
@@ -31,13 +32,26 @@ pub struct Restart {
     pub from: Position,
 }
 
+/// Which document cannot be read any more, and what the page begins again with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovery {
+    pub damaged: Generation,
+    pub with: Beginning,
+    /// The last content that can still be read, see [`Db::last_good`], if there is any. It stays as a version of
+    /// the page, whatever that begins again with: what it was made from may be overwritten now.
+    pub kept: Option<NewRevision>,
+}
+
 /// Which document a new one takes the place of.
-#[derive(Debug, Clone, Copy)]
-enum Old {
+#[derive(Debug)]
+enum Old<'a> {
     /// The one that ends with this entry.
     Whole { last: Position },
     /// One that cannot be read. What is stored of it is kept, its log too.
-    Damaged(Generation),
+    Damaged {
+        generation: Generation,
+        kept: Option<(&'a NewRevision, ContentColumns)>,
+    },
 }
 
 /// The document that is stored now, with its row locked.
@@ -81,7 +95,7 @@ impl Db {
     }
 
     /// Gives a page whose document cannot be read a new one, because somebody has decided so. What is stored
-    /// of the old one is kept, its log too, and text that waits to be put back goes along to the new one,
+    /// of the old one is kept, its log too, and so is `recovery.kept`. Text that waits to be put back goes along to the new one,
     /// whose room does that. `None`: the page does not have this damaged document any more.
     ///
     /// It is a change like any other of a page: it takes the right to edit, and whoever has to approve what
@@ -96,19 +110,27 @@ impl Db {
         writer: &Writer,
         scope: &Scope,
         page: PageId,
-        damaged: Generation,
+        recovery: &Recovery,
         new: &NewBody,
     ) -> Result<Option<Position>, DbError> {
         in_time(retry(|| async {
             let columns = ContentColumns::of(&new.content).await?;
+            let kept = match &recovery.kept {
+                Some(kept) => Some((kept, ContentColumns::of(&kept.content).await?)),
+                None => None,
+            };
             let mut tx = self.write_in(scope).await?;
             let live = tx.live_page(page, AccessLevel::Edit).await?;
-            tx.tell_writing(live.space_id(), Some(page)).await?;
+            let change = TextChange::BeginAgain(recovery.with);
+            tx.tell_text(&live, change).await?;
             let body = BodyRef {
                 workspace: scope.workspace_id(),
                 page,
             };
-            let old = Old::Damaged(damaged);
+            let old = Old::Damaged {
+                generation: recovery.damaged,
+                kept,
+            };
             let replaced = replace(tx.conn(), (writer, &body, old), new, columns).await?;
             let Some((at, page)) = replaced else {
                 return Ok(None);
@@ -125,7 +147,7 @@ impl Db {
 /// `None`: the page is gone, or not in that state any more.
 async fn replace(
     conn: &mut PgConnection,
-    (writer, body, old): (&Writer, &BodyRef, Old),
+    (writer, body, old): (&Writer, &BodyRef, Old<'_>),
     new: &NewBody,
     columns: ContentColumns,
 ) -> Result<Option<(Position, LockedPage)>, DbError> {
@@ -136,13 +158,16 @@ async fn replace(
     let Some(current) = current(conn, body).await? else {
         return Ok(None);
     };
-    if !current.is(conn, body, old).await? {
+    if !current.is(conn, body, &old).await? {
         return Ok(None);
     }
     let next = current.generation + 1;
     match old {
         Old::Whole { .. } => {}
-        Old::Damaged(_) => {
+        Old::Damaged { kept, .. } => {
+            if let Some((revision, columns)) = kept {
+                store_revision(conn, body, revision, columns).await?;
+            }
             keep_damaged(conn, body).await?;
             notes::carry_over(conn, (body, current.generation, next)).await?;
         }
@@ -167,12 +192,17 @@ async fn current(conn: &mut PgConnection, body: &BodyRef) -> Result<Option<Curre
 
 impl CurrentRow {
     /// Whether this is the state that the new document was made from.
-    async fn is(&self, conn: &mut PgConnection, body: &BodyRef, old: Old) -> Result<bool, DbError> {
+    async fn is(
+        &self,
+        conn: &mut PgConnection,
+        body: &BodyRef,
+        old: &Old<'_>,
+    ) -> Result<bool, DbError> {
         let from = match old {
-            Old::Damaged(generation) => {
-                return Ok(self.is_damaged && self.generation == generation_column(generation)?);
+            Old::Damaged { generation, .. } => {
+                return Ok(self.is_damaged && self.generation == generation_column(*generation)?);
             }
-            Old::Whole { last } => last,
+            Old::Whole { last } => *last,
         };
         if self.is_damaged || self.generation != generation_column(from.generation)? {
             return Ok(false);

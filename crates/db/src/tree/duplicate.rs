@@ -8,79 +8,24 @@
 //! - such a page below the original is left out, with everything below it;
 //! - if the original is one, the copy gets a restricted list as well, with the caller alone on it.
 
-use sqlx::FromRow;
-use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, ApiErrorCode, DuplicatedPage, PageId, PageOrder, PageTitle,
-    ParentRef, SharingMode, SubpageCopy, WorkspaceRole,
+    AccessLevel, AccessListId, DuplicatedPage, PageId, PageOrder, PageTitle, ParentRef,
+    SharingMode, WorkspaceRole,
 };
 
 use super::announce::announce_new;
+use super::copies::{CopiedText, CopyPlan};
 use super::create::{Draft, insert};
 use super::order::position_in;
 use super::read::read_page;
 use super::{Container, LivePage, relabel};
-use crate::access::{as_reader, list_in, readable_cte};
+use crate::access::list_in;
+use crate::body::Writer;
 use crate::codec::decode;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
 
-/// How many pages one call copies.
-const MOST: usize = 1000;
-
 const SUFFIX: &str = " (copy)";
-
-impl Refusal {
-    pub(crate) const TOO_MANY_PAGES: Self = Self::new(
-        ApiErrorCode::Conflict,
-        "this is more than 1,000 pages: copy a part of them",
-    );
-}
-
-/// The live pages below `$5` that the caller can read: those to copy, and those with a list that stands
-/// alone, which are left out. Of what is below one that is left out, only such pages are returned, so that
-/// the caller learns how many are missing.
-const BELOW: &str = concat!(
-    readable_cte!(),
-    ", sub AS (
-       SELECT $5::uuid AS id, NULL::uuid AS access_list_id, FALSE AS is_restricted, FALSE AS is_left_out
-       UNION ALL
-       SELECT c.id, c.access_list_id, l.id IS NOT NULL, s.is_left_out OR l.id IS NOT NULL
-         FROM sub s
-         JOIN pages c ON c.workspace_id = $1 AND c.parent_id = s.id AND c.trashed_at IS NULL
-         LEFT JOIN access_lists l
-           ON l.workspace_id = $1 AND l.page_id = c.id AND l.inherits_from IS NULL
-     )
-     SELECT sub.id, sub.is_left_out FROM sub
-      WHERE sub.access_list_id IN (SELECT id FROM readable)
-        AND (sub.is_restricted OR NOT sub.is_left_out)"
-);
-
-#[derive(FromRow)]
-struct BelowRow {
-    id: Uuid,
-    is_left_out: bool,
-}
-
-/// What a copy takes along from below the original.
-#[derive(Debug, Default)]
-struct Below {
-    copied: Vec<PageId>,
-    skipped_restricted: usize,
-}
-
-async fn below(tx: &mut WorkspaceTx, source: &LivePage) -> Result<Below, DbError> {
-    let rows = as_reader::<BelowRow>(BELOW, tx.scope()).bind(source.page_id().0);
-    let rows = rows.fetch_all(tx.conn()).await?;
-    let (left_out, copied): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row.is_left_out);
-    if copied.len() >= MOST {
-        return Err(Refusal::TOO_MANY_PAGES.into());
-    }
-    Ok(Below {
-        copied: copied.into_iter().map(|row| PageId(row.id)).collect(),
-        skipped_restricted: left_out.len(),
-    })
-}
 
 /// `title` with " (copy)" after it, cut so that the two fit.
 fn title_of_copy(title: &PageTitle) -> Result<PageTitle, DbError> {
@@ -128,24 +73,22 @@ async fn keep_to_the_caller(tx: &mut WorkspaceTx, copy: PageId) -> Result<Access
     Ok(list)
 }
 
-/// Copies `pages`, which are below `source`, to below its `copy`, where they get the list that applies
-/// there.
+/// Copies the pages below `source` to below its copy, where they get the list that applies there.
 async fn copy_below(
     tx: &mut WorkspaceTx,
     source: &LivePage,
-    copy: PageId,
-    pages: &[PageId],
-) -> Result<Vec<PageId>, DbError> {
+    plan: &CopyPlan,
+) -> Result<(), DbError> {
     source.belongs_to(tx)?;
-    let copies: Vec<PageId> = pages.iter().map(|_| PageId::generate()).collect();
-    let page_id = copy;
+    let page_id = plan.copy_of_root()?;
     let place = tx.container(ParentRef::Page { page_id }, AccessLevel::Edit);
     let place = place.await?;
     let list = list_in(tx, &place).await?;
-    let sources = [source.page_id()];
-    let sources = sources.iter().chain(pages).map(|page| page.0);
-    let targets = [copy];
-    let targets = targets.iter().chain(&copies).map(|page| page.0);
+    let (sources, copies): (Vec<_>, Vec<_>) = plan
+        .pages()
+        .into_iter()
+        .map(|(source, copy)| (source.0, copy.0))
+        .unzip();
     let made = sqlx::query(
         "WITH copy AS (SELECT * FROM unnest($2::uuid[], $3::uuid[]) AS pair (source, id))
          INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
@@ -153,26 +96,31 @@ async fn copy_below(
          SELECT $1, copy.id, $4, above.id, p.position, $5, p.title, p.icon, $6
            FROM copy
            JOIN pages p ON p.workspace_id = $1 AND p.id = copy.source
-           JOIN copy above ON above.source = p.parent_id",
+           JOIN copy above ON above.source = p.parent_id
+          WHERE copy.source <> $7",
     )
     .bind(tx.scope().workspace_id().0)
-    .bind(sources.collect::<Vec<_>>())
-    .bind(targets.collect::<Vec<_>>())
+    .bind(sources)
+    .bind(copies)
     .bind(place.space_id().0)
     .bind(list.0)
     .bind(tx.scope().user_id().0)
+    .bind(source.page_id().0)
     .execute(tx.conn())
     .await?;
-    if usize::try_from(made.rows_affected()).ok() != Some(copies.len()) {
+    if usize::try_from(made.rows_affected()).ok() != Some(plan.below().len()) {
         let error = anyhow::anyhow!("a page to copy has a parent that is not copied");
         return Err(DbError::Internal(error));
     }
-    Ok(copies)
+    Ok(())
 }
 
 impl Db {
-    /// Copies a page next to itself, alone or with the pages below it. The copy starts anew: with the
-    /// caller as its creator, now as its date, and nobody's favourite.
+    /// Copies a page next to itself, as it was planned, with what is on it. The copy starts anew: with the
+    /// caller as its creator, now as its date, and nobody's favourite. `None`: other pages are below the
+    /// original by now, or a file is gone, so that it has to be planned again.
+    ///
+    /// Only for pages without any text no `writer` is needed.
     ///
     /// # Errors
     ///
@@ -182,18 +130,21 @@ impl Db {
     pub async fn duplicate_page(
         &self,
         scope: &Scope,
-        page: PageId,
-        subpages: SubpageCopy,
-    ) -> Result<DuplicatedPage, DbError> {
-        retry(|| self.duplicate_page_once(scope, page, subpages)).await
+        plan: &CopyPlan,
+        writer: Option<&Writer>,
+        text: &CopiedText,
+    ) -> Result<Option<DuplicatedPage>, DbError> {
+        retry(|| self.duplicate_page_once(scope, plan, writer, text)).await
     }
 
     async fn duplicate_page_once(
         &self,
         scope: &Scope,
-        page: PageId,
-        subpages: SubpageCopy,
-    ) -> Result<DuplicatedPage, DbError> {
+        plan: &CopyPlan,
+        writer: Option<&Writer>,
+        text: &CopiedText,
+    ) -> Result<Option<DuplicatedPage>, DbError> {
+        let page = plan.root();
         let mut tx = self.write_in(scope).await?;
         let source = tx.live_page(page, AccessLevel::View).await?;
         let place = beside(&mut tx, &source).await?;
@@ -202,26 +153,18 @@ impl Db {
         if is_restricted {
             tx.require(WorkspaceRole::Member)?;
         }
-        let below = match subpages {
-            SubpageCopy::None => Below::default(),
-            SubpageCopy::All => below(&mut tx, &source).await?,
+        let Some(below) = plan.still_holds(&mut tx, &source).await? else {
+            return Ok(None);
         };
-        let original = read_page(tx.conn(), scope, page).await?.node;
-        let order = PageOrder::After { page_id: page };
-        let draft = Draft {
-            position: &position_in(&mut tx, &place, order, None).await?,
-            title: &title_of_copy(&original.title)?,
-            icon: original.icon.as_ref(),
-        };
-        let (copy, mut list) = insert(&mut tx, &place, draft).await?;
-        if is_restricted {
-            list = keep_to_the_caller(&mut tx, copy).await?;
+        let copy = plan.copy_of_root()?;
+        let list = copy_root(&mut tx, (&source, copy), &place).await?;
+        if !plan.below().is_empty() {
+            copy_below(&mut tx, &source, plan).await?;
         }
-        let mut copies = vec![copy];
-        if !below.copied.is_empty() {
-            copies.extend(copy_below(&mut tx, &source, copy, &below.copied).await?);
+        if !plan.fill(&mut tx, writer, text).await? {
+            return Ok(None);
         }
-        announce_new(&mut tx, copies.into_iter().map(|copy| (copy, list)));
+        announce_new(&mut tx, plan.pages().into_values().map(|copy| (copy, list)));
         let skipped = u32::try_from(below.skipped_restricted);
         let duplicated = DuplicatedPage {
             page: read_page(tx.conn(), scope, copy).await?,
@@ -231,8 +174,30 @@ impl Db {
         let counts = (below.copied.len(), below.skipped_restricted);
         tx.tell_copy(copy, before, counts).await?;
         tx.commit().await?;
-        Ok(duplicated)
+        Ok(Some(duplicated))
     }
+}
+
+/// Makes the copy of the page itself, with the list that decides about it.
+async fn copy_root(
+    tx: &mut WorkspaceTx,
+    (source, copy): (&LivePage, PageId),
+    place: &Container,
+) -> Result<AccessListId, DbError> {
+    source.belongs_to(tx)?;
+    let (page_id, scope) = (source.page_id(), tx.scope().clone());
+    let original = read_page(tx.conn(), &scope, page_id).await?.node;
+    let draft = Draft {
+        id: copy,
+        position: &position_in(tx, place, PageOrder::After { page_id }, None).await?,
+        title: &title_of_copy(&original.title)?,
+        icon: original.icon.as_ref(),
+    };
+    let list = insert(tx, place, draft).await?;
+    if source.list().mode() == SharingMode::Restricted {
+        return keep_to_the_caller(tx, copy).await;
+    }
+    Ok(list)
 }
 
 #[cfg(test)]

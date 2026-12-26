@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use zettel_collab::{Batch, LogSeq, SaveResult, StartOverReason};
 use zettel_db::body::{
     BodyRef, NewBody, NewRevision, NewSnapshot, PageContent, Projection, ReadBody, Restart,
@@ -42,6 +42,26 @@ pub(super) async fn save(
         Ok(Err(SaveError::Unclear(_))) => all(Some(SaveResult::Unclear)),
     };
     batches.into_iter().zip(results).collect()
+}
+
+/// Whether the rows of this batch are gone because a snapshot has them, or some are. Then nobody can see any more
+/// that they were stored. That takes a week in which nobody hears of the save, and here it is only said to have
+/// passed. If the page has got a new document since, nobody can tell, and only the words say whether all is well.
+pub(super) async fn was_cleaned(test_db: &TestDb, batch: &Batch) -> Result<bool> {
+    let sql = "SELECT 'yes' FROM page_doc d
+                WHERE d.page_id = $1::uuid AND (d.generation > $2::int OR d.snapshot_seq >= $3::bigint
+                  AND (SELECT count(*) FROM page_doc_update u
+                        WHERE u.page_id = d.page_id AND u.generation = d.generation
+                          AND u.seq >= $3::bigint AND u.seq < $3::bigint + $4::bigint) < $4::bigint)";
+    let body = batch.body();
+    let values = [
+        body.page.0.to_string(),
+        body.generation.get().to_string(),
+        batch.first().get().to_string(),
+        batch.rows().count().to_string(),
+    ];
+    let values: Vec<_> = values.iter().map(String::as_str).collect();
+    Ok(!test_db.texts(sql, &values).await?.is_empty())
 }
 
 /// Work in the background.
@@ -166,19 +186,4 @@ const WRONG: &str = "a projection has another text than its version:";
 /// Whether this is no failure of the moment.
 pub(super) fn is_a_fault(error: &anyhow::Error) -> bool {
     error.to_string().starts_with(WRONG)
-}
-
-pub(super) async fn docker(arguments: &[&str]) -> Result<()> {
-    let arguments: Vec<_> = arguments.iter().map(|&it| it.to_owned()).collect();
-    let run = move || {
-        let mut docker = std::process::Command::new("docker");
-        docker.args(arguments).output()
-    };
-    let output = tokio::task::spawn_blocking(run).await??;
-    let said = String::from_utf8_lossy(&output.stderr);
-    output
-        .status
-        .success()
-        .then_some(())
-        .context(said.into_owned())
 }

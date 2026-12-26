@@ -51,6 +51,8 @@ stage.end().await                                        // it stops cleanly, an
 - **`Assistant`** is an AI client, made of the protocol's own SDK, directly at the server or by way of `ztl mcp`. Its
   answer is `Told`: done, refused, or nothing, which is never the same as refused.
 - **`Wire`** stands between two programs. It cuts connections, delays them, or loses exactly one answer or one `COMMIT`.
+- **`OwnPostgres`** is a Postgres that a test kills and starts again. It writes to its disk like a real one, and needs
+  Docker even if `ZETTEL_TEST_DATABASE_URL` is set.
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
   happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part. Two of the
   five let an AI assistant do it (`by_assistant.rs`).

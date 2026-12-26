@@ -389,11 +389,11 @@ async fn a_change_by_the_server_has_the_same_limit() -> Result<()> {
     fill(&mut ana, 1).await?;
     let max = rig.rooms().pools.most_of_page();
     let large = Plan::new(max, |_, _| Ok(Vec::new()));
-    let answer = rig.collab.edit(rig.bodies[0], ana.account, large).await;
+    let answer = rig.edit(rig.bodies[0], ana.account, large).await;
     let why = EditRefusal::DocumentTooLarge { max };
     assert_eq!(answer, Err(EditRefused::Refused(why)));
     let small = Plan::new(100, |_, _| Ok(Vec::new()));
-    let answer = rig.collab.edit(rig.bodies[0], ana.account, small).await;
+    let answer = rig.edit(rig.bodies[0], ana.account, small).await;
     assert!(answer.is_ok(), "{answer:?}");
     Ok(())
 }

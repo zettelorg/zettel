@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use tokio::sync::{Notify, mpsc, oneshot, watch};
-use zettel_api::{BodyPoint, UserId};
+use zettel_api::{BodyPoint, UserId, WorkspaceId};
 use zettel_collab::{CloseReason, Generation, PeerId, StateVector};
 use zettel_db::body::BodyRef;
 
@@ -286,6 +286,14 @@ pub(super) struct Seat {
 impl Seat {
     pub(super) fn bytes(&self) -> usize {
         self.handle.bytes()
+    }
+
+    pub(super) fn rooms(&self) -> &Rooms {
+        &self.rooms
+    }
+
+    pub(super) fn workspace(&self) -> WorkspaceId {
+        self.handle.body.workspace_id()
     }
 
     /// Waits until the page is loaded, and says which of its documents it is.

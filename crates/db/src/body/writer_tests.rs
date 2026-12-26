@@ -10,7 +10,6 @@ use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 use zettel_test_support::{Proxy, TestDb};
 
 use super::*;
-use crate::connect::DURABLE;
 
 const A_MOMENT: Duration = Duration::from_millis(300);
 
@@ -368,9 +367,13 @@ async fn a_lock_behind_a_silent_connection_is_missed_and_not_given_away() -> Res
 async fn the_connection_of_the_lock_has_its_settings() -> Result<()> {
     let test_db = TestDb::new().await?;
     let mut started = start(&test_db.url()).await?;
-    let vanished = VANISHED.map(|(name, wanted)| (name, wanted.to_string()));
-    let (durable, on) = DURABLE;
-    for (name, wanted) in vanished.into_iter().chain([(durable, on.to_owned())]) {
+    for (name, wanted) in [
+        ("tcp_keepalives_idle", "5"),
+        ("tcp_keepalives_interval", "5"),
+        ("tcp_keepalives_count", "3"),
+        ("tcp_user_timeout", "20000"),
+        ("synchronous_commit", "on"),
+    ] {
         let set: String = sqlx::query_scalar("SELECT setting FROM pg_settings WHERE name = $1")
             .bind(name)
             .fetch_one(&mut started.lock.conn)
@@ -392,12 +395,13 @@ async fn pages_of_a_newer_server_are_damaged_only_until_one_knows_them() -> Resu
     let world = World::create(&test_db).await?;
     let pages = PageWorld::create(&test_db, &world.a).await?;
     BodyWorld::create(&test_db, &world.a, &pages).await?;
-    for (page, version) in [(pages.child, "1"), (pages.extended, "2")] {
-        let page = page.0.to_string();
+    let (known, newer) = (DOC_SCHEMA_VERSION, DOC_SCHEMA_VERSION + 1);
+    for (page, version) in [(pages.child, known), (pages.extended, newer)] {
+        let (page, version) = (page.0.to_string(), version.to_string());
         let marked = test_db
             .run(
                 "UPDATE page_doc SET damage = 'schema', schema_version = $2::int WHERE page_id = $1::uuid",
-                &[&page, version],
+                &[&page, &version],
             )
             .await?;
         assert_eq!(marked, 1);

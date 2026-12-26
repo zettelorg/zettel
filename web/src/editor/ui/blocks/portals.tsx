@@ -2,6 +2,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import type { StepName } from "../steps";
 import { createStore, type Store, useStore } from "../store";
 import { BlockView, type BlockViewProps } from "./view";
 
@@ -9,7 +10,7 @@ import { BlockView, type BlockViewProps } from "./view";
 export interface BlockPartProps {
   node: Node;
   /** Changes one attribute of the block, which never touches anybody's text. */
-  setAttribute: (name: string, value: unknown) => void;
+  setAttribute: (step: StepName, name: string, value: unknown) => void;
   /** Where the block is now, or `undefined` once it is gone. */
   getPos: () => number | undefined;
 }
@@ -72,7 +73,7 @@ export class ReactBlockView extends BlockView {
   private partProps(): BlockPartProps {
     return {
       node: this.node,
-      setAttribute: (name, value) => this.setAttribute(name, value),
+      setAttribute: (step, name, value) => this.setAttribute(step, name, value),
       getPos: this.getPos,
     };
   }

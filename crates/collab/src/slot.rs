@@ -165,6 +165,11 @@ impl SaveSlot {
         content.out.is_none() && content.pending.is_empty()
     }
 
+    /// Whether there is a batch whose numbers are fixed: it is being saved, or has to be tried again.
+    pub(crate) fn is_out(&self) -> bool {
+        self.content().out.is_some()
+    }
+
     /// Whether [`SaveSlot::freeze`] would give something.
     pub(crate) fn is_ready(&self) -> bool {
         let content = self.content();

@@ -29,6 +29,8 @@ export type RowsEvent<Row> =
   | { type: "found"; rows: readonly Row[] }
   /** What is typed now finds nothing. */
   | { type: "none"; at: number }
+  /** It finds nothing here, and somebody else is still looking: too early to say so. */
+  | { type: "waiting" }
   | { type: "tick"; at: number }
   | { type: "closed" };
 
@@ -55,6 +57,9 @@ export function lastRows<Row>(state: LastRows<Row>, event: RowsEvent<Row>): Last
       return { ...state, rows: event.rows, dimmed: false, nothing: false, wakeAt: null };
     case "none":
       return dimmedAt(state, event.at);
+    case "waiting":
+      // The last rows stay dimmed for as long as it takes. No clock ends the waiting.
+      return { ...state, dimmed: true, nothing: false, wakeAt: null };
     case "tick":
       return state.dimmed && !state.nothing ? dimmedAt(state, event.at) : state;
     case "closed":

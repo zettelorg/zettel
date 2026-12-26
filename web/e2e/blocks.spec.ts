@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { blocks, lines, menu, openPage, paste, shown } from "./blocks-page.ts";
+import { addPicture, blocks, lines, menu, openPage, paste, shown } from "./blocks-page.ts";
 import { expectFits } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
@@ -222,21 +222,11 @@ test("what is pasted from another program arrives as blocks", async ({ page }) =
   await expect(blocks(page).nth(2).locator("em")).toHaveText("soon");
 });
 
-/** A picture of one red dot. */
-const DOT = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-  "base64",
-);
-
 test("a picture is added from a file, and gets a description that is read instead of it", async ({
   page,
 }) => {
   await openPage(page);
-  await page.keyboard.type("/image");
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Enter");
-  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
-  const picture = page.locator('[data-block="image"]');
+  const picture = await addPicture(page);
   await expect(picture.getByRole("img")).toBeVisible();
   // There is a line below it to go on writing in, and the page is the same after the upload.
   expect(await shown(page)).toEqual(["image:", ""]);
@@ -254,11 +244,7 @@ test("undo goes on working after a picture, and redo brings the picture back wit
   await openPage(page);
   await page.keyboard.type("important text");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("/image");
-  const chooser = page.waitForEvent("filechooser");
-  await page.keyboard.press("Enter");
-  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
-  const picture = page.locator('[data-block="image"]');
+  const picture = await addPicture(page);
   await expect(picture.getByRole("img")).toBeVisible();
   await blocks(page).last().click();
   await page.keyboard.type("after");
@@ -329,6 +315,13 @@ test("on a phone nothing is wider than the screen, and a block reads from its ow
   ]);
   // The box stands where the line begins: on the right.
   expect(check && words && check.x > words.x).toBe(true);
+  // Code that is wider than the screen scrolls in its own block, and the keyboard reaches it.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("```");
+  await page.keyboard.type(
+    "const a_long_line_of_code = that_does_not_fit_on_a_phone(at_all, in_any_way);",
+  );
   await expectFits(page);
   await expectAccessible(page);
 });

@@ -21,7 +21,9 @@ pub enum Damage {
     Gap,
     /// The engine cannot read the snapshot, or can make none.
     Snapshot,
-    /// The engine cannot read an entry of the log.
+    /// The engine cannot read an entry of the log. An entry has no checksum, unlike a snapshot: one that was changed
+    /// and can still be read opens without a word. Postgres checks its own pages, by default since version 18, so
+    /// that takes somebody who writes in the table, or a cluster that was made with `--no-data-checksums`.
     Log,
     /// It was written by a newer version of the server.
     Schema,

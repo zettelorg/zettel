@@ -13,6 +13,7 @@ mod attacks;
 mod browser;
 mod events;
 mod oracle;
+mod programs;
 mod sockets;
 mod steps;
 mod store;
@@ -31,8 +32,8 @@ use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunne
 
 use browser::Guard;
 use steps::{
-    Spot, Step, a_hostile_step, a_step, a_step_of_a_dying_room, a_step_of_honest_people,
-    a_step_of_those_who_undo,
+    Spot, Step, a_hostile_step, a_step, a_step_among_programs, a_step_of_a_dying_room,
+    a_step_of_honest_people, a_step_of_those_who_undo,
 };
 use world::{Checked, World};
 use zettel_api::AccessLevel;
@@ -75,6 +76,7 @@ fn step(world: &mut World, step: Step) -> Checked {
         Step::Flood { updates } => return world.flood(updates),
         Step::Work => return world.work().map(|_| ()),
         Step::Api { at, is_possible } => return world.api(at, is_possible),
+        Step::Program { at, deed } => return world.program(at, deed),
         Step::Wait { ms } => return world.wait(Duration::from_millis(ms)),
         Step::Crash => world.crash(),
         Step::RoomDies => {
@@ -297,6 +299,13 @@ fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) 
 #[test]
 fn whatever_happens_saved_text_is_stored_and_no_text_is_lost() {
     check(a_step(), run);
+}
+
+/// Programs read the page, and add to it, correct it and replace it, while people type, also into what a program
+/// is about to remove. Whatever a program removes, it has read.
+#[test]
+fn whatever_programs_write_nobody_loses_a_word_that_they_have_not_read() {
+    check(a_step_among_programs(), run);
 }
 
 /// The same on pages that have room for a few words more at most.

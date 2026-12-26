@@ -64,13 +64,13 @@ impl World {
     }
 
     pub(crate) fn commit_of_the_dead(&mut self) -> Checked {
-        let Some(batch) = self.of_the_dead.take().filter(|_| !self.is_down) else {
-            return Ok(());
-        };
-        if self.db.save(&batch, self.db.epoch) == SaveResult::Saved && self.room.is_some() {
+        let batch = self.of_the_dead.take().filter(|_| !self.is_down);
+        let saved = batch.map(|batch| self.db.save(&batch, self.db.epoch));
+        if saved == Some(SaveResult::Saved) && self.room.is_some() {
             self.count("stored past a room");
             self.was_passed = true;
         }
+        self.forget_programs_of_the_dead();
         self.oracle.check_saved(&self.stored_text())
     }
 
@@ -164,7 +164,8 @@ impl World {
     }
 
     pub(super) fn start_over(&mut self, from: BodyPoint) -> Checked {
-        if self.was_passed && self.db.point(self.db.last()) != from {
+        let has_moved_on = self.was_passed && self.db.point(self.db.last()) != from;
+        if has_moved_on || !self.db.notes.is_empty() {
             return self.input(Input::StartedOver(StartOverResult::NotNow));
         }
         self.forget_the_room();

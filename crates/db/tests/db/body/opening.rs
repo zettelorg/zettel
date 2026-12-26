@@ -4,7 +4,8 @@ use anyhow::{Context as _, Result};
 use zettel_api::PageId;
 use zettel_collab::{LogSeq, SettledSoFar};
 use zettel_db::body::{
-    Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Projection, RevisionCause,
+    Beginning, Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Projection,
+    Recovery, RevisionCause,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -362,9 +363,14 @@ async fn a_snapshot_that_postgres_cannot_read_is_damaged_and_can_be_replaced() -
         snapshot: seed(&content)?,
         content: PageContent::new(content),
     };
+    let recovery = Recovery {
+        damaged: FIRST,
+        with: Beginning::Empty,
+        kept: None,
+    };
     let at = server
         .db()
-        .recover_body(server.writer(), &server.scope, page, FIRST, &new)
+        .recover_body(server.writer(), &server.scope, page, &recovery, &new)
         .await?;
     assert_eq!(at.context("not recovered")?.generation.get(), 2);
     assert_eq!(server.lines(page).await?, ["Recovered"]);

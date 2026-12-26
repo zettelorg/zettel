@@ -1,4 +1,4 @@
-import { expect, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, type Browser, type FileChooser, type Locator, type Page } from "@playwright/test";
 
 import {
   call,
@@ -36,8 +36,25 @@ async function arrive(page: Page): Promise<void> {
   else await signIn(page, ana);
 }
 
+const pickers = new WeakMap<Page, FileChooser[]>();
+
+/**
+ * The file pickers a page has opened and no test has answered yet. They are listened for from the
+ * moment the page is opened: the browser is told to hand its pickers over only when somebody
+ * listens, and a listener that is added just before the key that opens one misses it now and then.
+ */
+function pickersOf(page: Page): FileChooser[] {
+  const known = pickers.get(page);
+  if (known) return known;
+  const opened: FileChooser[] = [];
+  pickers.set(page, opened);
+  page.on("filechooser", (picker) => opened.push(picker));
+  return opened;
+}
+
 /** Opens an empty page and puts the caret in it. `room` lets a second tab edit the same page. */
 export async function openPage(page: Page, room?: string): Promise<Locator> {
+  pickersOf(page);
   if (TEST_PAGE !== undefined) {
     await page.goto(room === undefined ? TEST_PAGE : `${TEST_PAGE}&room=${room}`);
   } else {
@@ -45,7 +62,8 @@ export async function openPage(page: Page, room?: string): Promise<Locator> {
     await page.getByRole("button", { name: "New page", exact: true }).click();
   }
   const text = page.getByRole("textbox", { name: "Page text" });
-  await expect(text).toBeVisible();
+  // The part of the app that holds the editor is fetched when a page is first opened.
+  await expect(text).toBeVisible({ timeout: 20_000 });
   await text.click();
   return text;
 }
@@ -80,6 +98,8 @@ export async function openAsReader(browser: Browser, first: Page, room: string):
   await reader.goto(pathOf(read(invite.body, "link", "url")));
   await fillAccount(reader, bob);
   await reader.getByRole("button", { name: "Create account and join" }).click();
+  // Only somebody who has joined can be found in the dialog.
+  await expect(reader).toHaveURL(/\/w\/family$/);
   await first.getByRole("button", { name: "Share" }).click();
   const dialog = first.getByRole("dialog", { name: /^Share/ });
   await dialog.getByRole("textbox", { name: "Add people or groups" }).fill("bob");
@@ -133,4 +153,63 @@ export async function lines(page: Page, ...texts: string[]): Promise<void> {
     if (index > 0) await page.keyboard.press("Enter");
     await page.keyboard.type(text);
   }
+}
+
+/** A picture of one red dot. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** Asks for a picture in the line with the caret, which has to be empty, and gives it a file. */
+export async function addPicture(page: Page): Promise<Locator> {
+  const pickers = pickersOf(page);
+  await page.keyboard.type("/image");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => pickers.length).toBeGreaterThan(0);
+  await pickers.pop()?.setFiles({ name: "dot.png", mimeType: "image/png", buffer: DOT });
+  return page.locator('[data-block="image"]').last();
+}
+
+/** Makes the server refuse every upload from now on, for good: the file is too large for it. */
+export async function refuseUploads(page: Page): Promise<void> {
+  if (TEST_PAGE !== undefined) {
+    await page.evaluate("window.zettelFiles.refuse()");
+    return;
+  }
+  const body = { code: "payload_too_large", message: "The file is too large", field: null };
+  await page.route(/\/files\?name=/, (route) =>
+    route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify(body) }),
+  );
+}
+
+/** Marks so many letters before the caret. */
+export async function markBack(page: Page, letters: number): Promise<void> {
+  for (let step = 0; step < letters; step++) await page.keyboard.press("Shift+ArrowLeft");
+  // The editor hears of a caret that the browser moved a moment after the key.
+  await page.evaluate("new Promise(requestAnimationFrame)");
+}
+
+/** Chooses from the menu of the block with the caret, which the keyboard opens. */
+export async function fromBlockMenu(page: Page, ...entries: string[]): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+/");
+  for (const entry of entries) {
+    await page.getByRole("menuitem", { name: new RegExp(`^${entry}`) }).click();
+  }
+}
+
+/** Takes the block at `index` by its grip and lets it go at the top of the block at `above`. */
+export async function dragBlock(page: Page, index: number, above: number): Promise<void> {
+  await blocks(page).nth(index).hover();
+  const grip = await page.getByRole("button", { name: "Block actions" }).boundingBox();
+  const target = await blocks(page).nth(above).boundingBox();
+  if (!grip || !target) throw new Error("The blocks are not drawn");
+  // Straight up or down, beside the text: the pointer never has to be over the words.
+  const x = grip.x + grip.width / 2;
+  await page.mouse.move(x, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, grip.y + grip.height / 2 + 12, { steps: 3 });
+  await page.mouse.move(x, target.y + 2, { steps: 8 });
+  await expect(page.locator("[data-drop-line]")).toBeVisible();
+  await page.mouse.up();
 }

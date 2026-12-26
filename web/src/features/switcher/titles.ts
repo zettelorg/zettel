@@ -12,6 +12,7 @@ export const titled = (page: PageNode): Titled<PageId> => ({
   title: page.title === "" ? UNTITLED : page.title,
   updated_at: page.updated_at,
   above: aboveOf(page),
+  names: page.other_names,
 });
 
 /** Whether the index knows the same about two states of a page. Most changes are of neither. */
@@ -19,7 +20,8 @@ const sameToIndex = (old: PageNode | undefined, page: PageNode) =>
   old === page ||
   (old?.title === page.title &&
     old.updated_at === page.updated_at &&
-    aboveOf(old) === aboveOf(page));
+    aboveOf(old) === aboveOf(page) &&
+    old.other_names.join("\n") === page.other_names.join("\n"));
 
 /** What changed between two trees that the index of titles has to know. */
 export function titleChanges(before: Tree, after: Tree) {

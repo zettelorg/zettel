@@ -1,13 +1,22 @@
 import { vi } from "vitest";
 
-import type { Favorite, PageId, PageNode, RecentPage } from "@/api/types";
+import { parseText } from "@/api/boundary";
+import type { Favorite, PageId, PageNode, RecentPage, SearchCursor, SearchHit } from "@/api/types";
+import {
+  nothingKnown,
+  questionKey,
+  type TextAnswer,
+  type TextFailure,
+  type TextQuestion,
+  type TextState,
+} from "@/features/search";
 import { buildTree } from "@/features/tree";
 import type { IndexState, TitleHit } from "@/lib/title-index";
 import { testId, testTime } from "@/test/ids";
 import { aNode, aSpace, testPosition } from "@/test/pages";
 
 import { effects, foundBy, type Action, type ActionId } from "./actions";
-import { SwitcherModel, type Clock, type Lists } from "./model";
+import { SwitcherModel, type Clock, type Lists, type TextSource } from "./model";
 
 /** What the tests of the switcher's model share: three pages, and a model with a clock to turn. */
 
@@ -45,12 +54,82 @@ export function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] =
     offers: [],
     onScreen: null,
     complete: true,
+    known: nothingKnown,
     ...changes,
   };
 }
 
+/** The search in the text of pages, with a server whose answers the test gives. */
+export function textSource() {
+  let state: TextState = {
+    status: "idle",
+    answer: null,
+    failure: null,
+    more: false,
+    moreFailed: false,
+  };
+  /** Every answer that was given since the last `forget`, as the real one keeps them. */
+  const answers: TextAnswer[] = [];
+  let asked: TextQuestion | null = null;
+  const listeners = new Set<() => void>();
+  const set = (change: Partial<TextState>) => {
+    state = { ...state, ...change };
+    for (const listener of listeners) listener();
+  };
+  const source = {
+    // As the real one: asked at once, with the answer to the question before still there.
+    ask: vi.fn((question: TextQuestion | null) => {
+      asked = question;
+      set(question === null ? { status: "idle", answer: null } : { status: "waiting" });
+    }),
+    composing: vi.fn<(now: boolean) => void>(),
+    forget: vi.fn(() => {
+      answers.length = 0;
+    }),
+    kept: () => new Set(answers.flatMap(({ hits }) => hits.map(({ page }) => page.id))),
+    // As the real one: busy at once, until the test gives the part or lets it fail.
+    more: vi.fn(() => {
+      set({ more: true, moreFailed: false });
+      return Promise.resolve();
+    }),
+    state: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  /** The server answers the question that was asked last. */
+  const found = (hits: SearchHit[], changes: Partial<TextAnswer> = {}) => {
+    if (asked === null) throw new Error("nothing was asked");
+    const answer = {
+      question: questionKey(asked),
+      hits,
+      readAs: [],
+      index: { index: "ready" as const },
+      next: null,
+      ...changes,
+    };
+    answers.push(answer);
+    set({ status: "answered", answer, failure: null, more: false });
+  };
+  const fail = (failure: TextFailure) => {
+    set({ status: "failed", answer: null, failure });
+  };
+  /** The next part of the answer arrives, with `next` saying whether more follow. */
+  const part = (hits: SearchHit[], next: SearchCursor | null = null) => {
+    const before = state.answer;
+    if (before === null) throw new Error("there is no answer to add to");
+    set({ answer: { ...before, hits: [...before.hits, ...hits], next }, more: false });
+  };
+  /** The next part does not come. */
+  const partFailed = () => {
+    set({ more: false, moreFailed: true });
+  };
+  return { source, found, fail, part, partFailed, set, asked: () => asked };
+}
+
 /** A clock the test turns, and an index whose answers the test gives. */
-export function setUp(first: Lists = lists()) {
+export function setUp(first: Lists = lists(), texts: TextSource | null = null) {
   let now = 1000;
   const timers = new Set<{ at: number; run: () => void }>();
   const clock: Clock = {
@@ -84,12 +163,26 @@ export function setUp(first: Lists = lists()) {
     for (const listener of listeners) listener();
   };
   const answer = (text: string, ...pages: PageNode[]) => {
-    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, marks: [0, 3] }));
+    const hits: TitleHit<PageId>[] = pages.map(({ id }) => ({ id, name: null, marks: [0, 3] }));
     say({ answer: { text, hits } });
   };
-  const model = new SwitcherModel(titles, clock);
+  const model = new SwitcherModel(titles, clock, texts);
   model.connect();
   model.setLists(first);
   const keys = () => model.view().rows.map((row) => `${row.group}:${row.key.slice(-2)}`);
-  return { model, titles, say, answer, pass, keys };
+  /** The rows as they are drawn: its group, then the end of its key, with `~` before a stale one. */
+  const drawn = () =>
+    model
+      .view()
+      .rows.map(
+        (row) => `${row.kind === "text" && row.stale ? "~" : ""}${row.group}:${row.key.slice(-2)}`,
+      );
+  return { model, titles, say, answer, pass, keys, drawn };
+}
+
+/** A place in the results, as the server gives one when more follow. */
+export function moreFollow(): SearchCursor {
+  const next = parseText("SearchCursor", "more");
+  if (next === null) throw new Error("no cursor");
+  return next;
 }

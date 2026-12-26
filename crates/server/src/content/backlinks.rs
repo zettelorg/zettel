@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use zettel_api::{PageId, PageList, WorkspaceId};
+use zettel_api::{AccessLevel, PageId, PageList, WorkspaceId};
 
 use crate::AppState;
 use crate::app_error::AppError;
@@ -10,7 +10,6 @@ use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
 use crate::http::{After, PathParams, Query};
 use crate::pages::PagePath;
-use crate::stub::not_built;
 
 /// Lists the pages that link to a page, by id and 100 at a time.
 ///
@@ -37,10 +36,11 @@ use crate::stub::not_built;
     )
 )]
 pub(crate) async fn list_page_backlinks(
-    State(_state): State<AppState>,
-    PageScoped(_scope, _): PageScoped<AnyMember>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Query(After { after: _after }): Query<After>,
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Query(After { after }): Query<After>,
 ) -> Result<Json<PageList>, AppError> {
-    Err(not_built())
+    let page = state.db().page_access(&scope, page_id, AccessLevel::View);
+    Ok(Json(state.db().backlinks(&page.await?, after).await?))
 }

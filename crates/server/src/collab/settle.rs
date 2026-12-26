@@ -220,7 +220,8 @@ fn snapshot_end(content: &StoredBody, last: LogEntry) -> LogSeq {
     LogSeq::new(last.seq.get().saturating_sub(entries))
 }
 
-pub(super) fn load(content: &StoredBody) -> Result<OctoEngine, LoadError> {
+/// The document that is stored like this, to read it.
+pub(crate) fn load(content: &StoredBody) -> Result<OctoEngine, LoadError> {
     let stored = Stored {
         snapshot: content.snapshot.as_deref(),
         log: content.log.iter().map(StoredUpdate::as_bytes).collect(),

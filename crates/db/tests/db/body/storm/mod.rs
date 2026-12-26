@@ -3,7 +3,7 @@
 //! are killed, callers give up, and servers are replaced and go on.
 //!
 //! What was called saved is known by the bytes of the rows that were, whoever wrote them. Each word of it is on
-//! the page or in a note, once.
+//! the page or in a note, once. And no page is ever opened past a save that is still under way.
 //!
 //! The steps of a case are the same every time, and what they meet is not. So a failure prints all that
 //! happened. For a long run, or to run one case again:
@@ -13,8 +13,12 @@
 //! ZETTEL_STORM_FIRST=1234 ZETTEL_STORM_CASES=1 cargo nextest run -p zettel-db --no-capture body::storm
 //! ```
 //!
+//! Opening a page while a save of it is in its commit is rare with a fast disk. A Postgres with
+//! `-c commit_delay=20000 -c commit_siblings=0` makes it frequent, if `fsync` is on.
+//!
 //! With `ZETTEL_STORM_CONTAINER` it kills Postgres as well, and starts it again. That is the name of the container
 //! behind `ZETTEL_TEST_DATABASE_URL`, which needs a port of its own that stays the same: `-p 127.0.0.1:55432:5432`.
+//! `--no-capture` runs one test after the other, so that none of them stops the Postgres of another.
 
 mod case;
 mod known;
@@ -193,9 +197,9 @@ async fn run(part: u64, mix: Mix) -> Result<()> {
         }
     }
     println!("{cases} cases from {first}: {tally:?}");
-    for what in ["saved", "unclear", "conflict", "taken over", "died unseen"] {
+    for what in ["saved", "unclear", "taken over", "died unseen"] {
         ensure!(
-            cases < 5 || what == "conflict" || tally.contains_key(what),
+            cases < 5 || tally.contains_key(what),
             "too little was tried: {tally:?}"
         );
     }

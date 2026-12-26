@@ -10,11 +10,11 @@ use tokio::time::{sleep, timeout};
 use zettel_collab::{Batch, Output, SaveResult};
 use zettel_db::Db;
 use zettel_db::body::BodyRef;
-use zettel_test_support::TestDb;
+use zettel_test_support::{TestDb, docker};
 
-use super::known::Page;
+use super::known::{Page, name};
 use super::trace::Trace;
-use super::work::{Ended, Work, docker, is_a_fault, save};
+use super::work::{Ended, Work, is_a_fault, save, was_cleaned};
 use super::{Dice, Mix, ROUNDS, Server, again};
 
 /// Half of the sessions that have done something, but that of the lock.
@@ -101,7 +101,7 @@ impl Case<'_> {
         );
         for (batch, result) in ended {
             if let Some(result) = result {
-                self.ended(&batch, result)?;
+                self.ended(&batch, result).await?;
             }
         }
         if let Some(newer) = newer {
@@ -255,7 +255,9 @@ impl Case<'_> {
                 self.count(what);
             }
         }
-        for done in work {
+        for ((work, body, _), done) in beside.work.iter().zip(work) {
+            let page = name(*body);
+            self.trace.say(format!("{page}: {work:?} beside: {done:?}"));
             match done {
                 Ok(what) => self.count(what),
                 Err(error) if is_a_fault(&error) => return Err(error),
@@ -276,19 +278,23 @@ impl Case<'_> {
         Ok((ended, newer?))
     }
 
-    fn ended(&mut self, batch: &Arc<Batch>, result: SaveResult) -> Result<()> {
+    async fn ended(&mut self, batch: &Arc<Batch>, result: SaveResult) -> Result<()> {
+        let of_it = |page: &&mut Page| page.body.page_id() == batch.body().page;
+        let page = self.pages.iter_mut().find(of_it).context("no such page")?;
+        page.ended(batch, result, self.trace);
         self.count(match result {
             SaveResult::Saved => "saved",
             SaveResult::Locked => "locked",
             SaveResult::Failed => "failed",
             SaveResult::Unclear => "unclear",
-            SaveResult::Conflict => "conflict",
             SaveResult::Replaced => "replaced",
+            SaveResult::Conflict => {
+                let was_cleaned = again(async || was_cleaned(self.test_db, batch).await).await?;
+                ensure!(was_cleaned, "a page was opened past a save");
+                "saved and cleaned before anybody heard"
+            }
             SaveResult::Gone | SaveResult::Damaged => bail!("a save has ended as {result:?}"),
         });
-        let of_it = |page: &&mut Page| page.body.page_id() == batch.body().page;
-        let page = self.pages.iter_mut().find(of_it).context("no such page")?;
-        page.ended(batch, result, self.trace);
         Ok(())
     }
 
@@ -356,7 +362,7 @@ impl Case<'_> {
             );
             for (batch, result) in save(server, vec![batch], None).await {
                 let result = result.context("another server writes")?;
-                self.ended(&batch, result)?;
+                self.ended(&batch, result).await?;
                 if result != SaveResult::Saved {
                     sleep(Duration::from_millis(50)).await;
                 }

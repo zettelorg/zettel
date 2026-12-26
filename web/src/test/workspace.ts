@@ -62,6 +62,8 @@ export async function openApp({ pages, spaces = [engineering, mine], at, me, mor
       return node === undefined ? apiFailure("not_found") : aPage(node);
     },
     [`PUT ${P}/{page_id}/visit`]: () => null,
+    // The quick switcher asks for the text of pages too, whatever a test types into it.
+    [`POST ${W}/search`]: () => ({ hits: [], read_as: [], index: { index: "ready" }, next: null }),
     ...more,
   });
   const app = renderApp(at ?? "/w/family");

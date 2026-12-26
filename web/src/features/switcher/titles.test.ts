@@ -34,6 +34,15 @@ describe("what the index of titles is told about a change of the tree", () => {
     expect(titleChanges(before, after)).toEqual({ changed: [moved], removed: [] });
   });
 
+  it("another name for a page, and one that was taken away", () => {
+    const named = aNode(2, { other_names: ["Vacation"] });
+    expect(titleChanges(before, buildTree([aNode(1), named, aNode(3)]))).toEqual({
+      changed: [named],
+      removed: [],
+    });
+    expect(titled(named).names).toEqual(["Vacation"]);
+  });
+
   it("nothing about a page that only got an icon, or another place among its siblings", () => {
     const after = buildTree([aNode(1), aNode(2, { icon: "🌱" }), aNode(3, { position: null })]);
     expect(titleChanges(before, after)).toEqual({ changed: [], removed: [] });
@@ -45,6 +54,7 @@ describe("what the index of titles is told about a change of the tree", () => {
       title: "Untitled",
       updated_at: aNode(2).updated_at,
       above: aNode(1).id,
+      names: [],
     });
     expect(titled(aNode(1)).above).toBeNull();
   });

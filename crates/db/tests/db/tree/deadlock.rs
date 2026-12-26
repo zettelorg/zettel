@@ -5,6 +5,7 @@ use zettel_api::{AccessChangeConsent, MovePage, PageEdit, PageOrder, RestorePage
 use zettel_test_support::TestDb;
 
 use super::support::{Stage, below, new};
+use crate::support::copy_pages;
 
 /// The next statement that changes pages fails like one that is in a deadlock, and the ones after it work.
 /// A sequence, because that is not undone with the transaction.
@@ -50,8 +51,7 @@ async fn a_change_that_a_deadlock_undid_is_made_again() -> Result<()> {
     };
     db.move_page(owner, pages.child, &to).await?;
     tried("move").await?;
-    db.duplicate_page(owner, pages.child, SubpageCopy::None)
-        .await?;
+    copy_pages(db, owner, pages.child, SubpageCopy::None).await?;
     tried("duplicate").await?;
     db.trash_page(owner, pages.child).await?;
     tried("trash").await?;

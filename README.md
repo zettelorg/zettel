@@ -80,6 +80,9 @@ need part of that, such as Postgres on the same machine. Without the container i
 the image does. 1 GiB is enough for a small team. When there is no room for
 another page, those that nobody has open any more are closed first.
 
+The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
+with PgBouncer's `pool_mode = transaction` it does not start.
+
 **AI assistants** connect at `/api/mcp`: [docs/mcp.md](docs/mcp.md).
 
 **Single sign-on.** [docs/authentik.md](docs/authentik.md) is the guide for authentik, with what it does

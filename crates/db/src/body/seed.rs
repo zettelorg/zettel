@@ -1,16 +1,52 @@
 //! Pages that begin with content.
 
-use zettel_collab::{LogEntry, LogSeq, Position};
+use uuid::Uuid;
+use zettel_api::PageId;
+use zettel_collab::LogSeq;
+use zettel_doc::engine::Snapshot;
 use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
+use super::column::{generation_column, seq_column};
 use super::json::ContentColumns;
 use super::open::FIRST;
-use super::projection::store_content;
-use super::{BodyRef, NewBody, Writer};
+use super::projection::PROJECTOR_VERSION;
+use super::{NewBody, PageContent, Writer};
 use crate::DbError;
 use crate::codec::decode;
 use crate::tree::LivePage;
 use crate::write::WorkspaceTx;
+
+/// How much one statement sends to the database at most, unless a single page is larger.
+const MOST_AT_ONCE: usize = 8 << 20;
+
+/// The first content of a page, as it is stored.
+#[derive(Debug)]
+pub struct FirstBody {
+    snapshot: Snapshot,
+    columns: ContentColumns,
+    text: String,
+}
+
+impl FirstBody {
+    /// This takes a while for a large page.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the content cannot be written as JSON, which would be a bug.
+    pub fn new(snapshot: Snapshot, content: &PageContent) -> Result<Self, DbError> {
+        Ok(Self {
+            snapshot,
+            columns: ContentColumns::now(content)?,
+            text: content.text().to_stored().to_owned(),
+        })
+    }
+
+    /// What is sent to the database.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.snapshot.as_bytes().len() + self.columns.blocks.len() + self.text.len()
+    }
+}
 
 /// Stores the first document of a page that was made in the same transaction, with its projection and its
 /// links to pages that are there. The page announces itself.
@@ -26,30 +62,113 @@ pub async fn seed_body(
     new: &NewBody,
 ) -> Result<(), DbError> {
     page.belongs_to(tx)?;
-    let body = BodyRef {
-        workspace: tx.scope().workspace_id(),
-        page: page.page_id(),
-    };
-    let start = LogEntry {
-        seq: LogSeq::START,
-        writer: writer.epoch(),
-    };
+    let first = FirstBody::new(new.snapshot.clone(), &new.content)?;
+    seed_bodies(tx, writer, &[(page.page_id(), &first)]).await
+}
+
+/// The same for many pages that were made in this transaction. All of them have to be there already, or links
+/// between them would be left out.
+pub(crate) async fn seed_bodies(
+    tx: &mut WorkspaceTx,
+    writer: &Writer,
+    bodies: &[(PageId, &FirstBody)],
+) -> Result<(), DbError> {
+    if bodies.is_empty() {
+        return Ok(());
+    }
     writer.hold(tx.conn()).await?;
+    let mut rest = bodies;
+    while !rest.is_empty() {
+        let mut bytes = 0;
+        let fits = rest.iter().take_while(|(_, body)| {
+            bytes += body.bytes();
+            bytes <= MOST_AT_ONCE
+        });
+        let (now, later) = rest.split_at(fits.count().max(1));
+        store_documents(tx, writer, now).await?;
+        store_first_content(tx, writer, now).await?;
+        rest = later;
+    }
+    store_first_links(tx, bodies).await
+}
+
+async fn store_documents(
+    tx: &mut WorkspaceTx,
+    writer: &Writer,
+    bodies: &[(PageId, &FirstBody)],
+) -> Result<(), DbError> {
+    let snapshots = bodies.iter().map(|(_, body)| body.snapshot.as_bytes());
     sqlx::query(
         "INSERT INTO page_doc (workspace_id, page_id, snapshot, snapshot_writer, schema_version)
-         VALUES ($1, $2, $3, $4, $5)",
+         SELECT $1, body.page_id, body.snapshot, $4, $5
+           FROM unnest($2::uuid[], $3::bytea[]) AS body (page_id, snapshot)",
     )
-    .bind(body.workspace.0)
-    .bind(body.page.0)
-    .bind(new.snapshot.as_bytes())
-    .bind(start.writer.0)
+    .bind(tx.scope().workspace_id().0)
+    .bind(ids(bodies))
+    .bind(snapshots.collect::<Vec<_>>())
+    .bind(writer.epoch().0)
     .bind(decode::<_, i32>(DOC_SCHEMA_VERSION)?)
     .execute(tx.conn())
     .await?;
-    let columns = ContentColumns::now(&new.content)?;
-    let at = Position::new(FIRST, start);
-    store_content(tx.conn(), (&body, at), &new.content, columns).await?;
     Ok(())
+}
+
+/// The projection, of the state before the first entry of the first document.
+async fn store_first_content(
+    tx: &mut WorkspaceTx,
+    writer: &Writer,
+    bodies: &[(PageId, &FirstBody)],
+) -> Result<(), DbError> {
+    let blocks = bodies.iter().map(|(_, body)| body.columns.blocks.as_str());
+    let texts = bodies.iter().map(|(_, body)| body.text.as_str());
+    sqlx::query(
+        "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version,
+                                      blocks, search_text)
+         SELECT $1, body.page_id, $7, $8, $2, $3, body.blocks::jsonb, body.search_text
+           FROM unnest($4::uuid[], $5::text[], $6::text[]) AS body (page_id, blocks, search_text)",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(writer.epoch().0)
+    .bind(PROJECTOR_VERSION)
+    .bind(ids(bodies))
+    .bind(blocks.collect::<Vec<_>>())
+    .bind(texts.collect::<Vec<_>>())
+    .bind(generation_column(FIRST)?)
+    .bind(seq_column(LogSeq::START))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Nobody deletes a page meanwhile, because the transaction has the lock of the workspace.
+async fn store_first_links(
+    tx: &mut WorkspaceTx,
+    bodies: &[(PageId, &FirstBody)],
+) -> Result<(), DbError> {
+    let links = bodies.iter().flat_map(|(page, body)| {
+        let targets = body.columns.links.iter();
+        targets.map(|target| (page.0, *target))
+    });
+    let (sources, targets): (Vec<Uuid>, Vec<Uuid>) = links.unzip();
+    if sources.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO page_link (workspace_id, source_page_id, target_page_id)
+         SELECT $1, link.source, target.id
+           FROM unnest($2::uuid[], $3::uuid[]) AS link (source, target)
+           JOIN pages target ON target.workspace_id = $1 AND target.id = link.target",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(sources)
+    .bind(targets)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+fn ids(bodies: &[(PageId, &FirstBody)]) -> Vec<Uuid> {
+    bodies.iter().map(|(page, _)| page.0).collect()
 }
 
 #[cfg(test)]
