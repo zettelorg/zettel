@@ -1,13 +1,16 @@
 //! Puts changed Markdown into a block that has more than Markdown can say.
 
-use std::ptr;
+use std::collections::HashMap;
+use std::ops::Range;
 
 use zettel_api::{BlockContent, Inline, Mark, MarkdownLoss, TableCell, TableRow};
 
 use super::Losses;
 use super::spans::expressible;
 use super::table::{Layout, MAX_FILLERS, has_header_row};
-use crate::blocks::{Line, Pair, between, canonical_marks, common_sequence, lines_mut};
+use crate::blocks::{
+    Line, Pair, Unit, between, canonical_marks, common_sequence, difference, lines_mut,
+};
 
 /// `new` with what `old` has besides: the marks around the part of a line that is different, the
 /// width of an image, the merged cells of a table. `plain` is `old` as Markdown shows it.
@@ -56,60 +59,6 @@ pub(super) fn merge(
     merged
 }
 
-/// One character with its marks, or something else in a line.
-#[derive(Clone, Copy)]
-enum Unit<'a> {
-    Char(char, &'a [Mark]),
-    Other(&'a Inline),
-}
-
-impl<'a> Unit<'a> {
-    /// Those of a line, one by one: it can have millions.
-    fn all_of(line: &'a [Inline]) -> impl DoubleEndedIterator<Item = Self> + Clone {
-        line.iter().flat_map(|inline| {
-            let (text, marks, other) = match inline {
-                Inline::Text { text, marks } => (text.as_str(), marks.as_slice(), None),
-                Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => {
-                    ("", &[][..], Some(Self::Other(inline)))
-                }
-            };
-            text.chars().map(|c| Self::Char(c, marks)).chain(other)
-        })
-    }
-
-    fn marks(self) -> &'a [Mark] {
-        match self {
-            Self::Char(_, marks) => marks,
-            Self::Other(_) => &[],
-        }
-    }
-
-    /// Whether both are the same in Markdown.
-    fn looks_like(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::Char(a, a_marks), Self::Char(b, b_marks)) => {
-                let shown = |mark: &&Mark| !is_extra(mark);
-                a == b
-                    && a_marks
-                        .iter()
-                        .filter(shown)
-                        .eq(b_marks.iter().filter(shown))
-            }
-            (
-                Self::Other(Inline::Mention { user_id: a, .. }),
-                Self::Other(Inline::Mention { user_id: b, .. }),
-            ) => a == b,
-            (Self::Other(a), Self::Other(b)) => a == b,
-            (Self::Char(..), Self::Other(_)) | (Self::Other(_), Self::Char(..)) => false,
-        }
-    }
-}
-
-/// Whether Markdown has no such mark.
-fn is_extra(mark: &Mark) -> bool {
-    loss_of(mark).is_some()
-}
-
 pub(super) fn loss_of(mark: &Mark) -> Option<MarkdownLoss> {
     match mark {
         Mark::Color { .. } => Some(MarkdownLoss::Color),
@@ -123,68 +72,137 @@ pub(super) fn loss_of(mark: &Mark) -> Option<MarkdownLoss> {
     }
 }
 
-/// The beginning and the end that both lines have stay as they are. What is new between them gets
-/// the colours and comments that go on from one side of it to the other.
+/// What is the same in both lines stays as it is. What is new gets the colours and comments that go on
+/// from one side of it to the other.
 fn merge_lines(old: &[Inline], new: &[Inline], lost: &mut Losses) -> Vec<Inline> {
-    let (old, new) = (Unit::all_of(old), Unit::all_of(new));
-    let (old_length, new_length) = (old.clone().count(), new.clone().count());
-    let looks_like = |(old, new): &(Unit<'_>, Unit<'_>)| old.looks_like(*new);
-    let top = old.clone().zip(new.clone()).take_while(looks_like).count();
-    let room = old_length.min(new_length) - top;
-    let from_bottom = old.clone().rev().zip(new.clone().rev()).take(room);
-    let bottom = from_bottom.take_while(looks_like).count();
-
-    let mut before = old.clone().take(top);
-    let mut after = old.clone().skip(old_length - bottom);
-    let gone = old.clone().skip(top).take(old_length - bottom - top);
-    let mut going_on: Vec<&Mark> = Vec::new();
-    if let (Some(before), Some(after)) = (before.clone().last(), after.clone().next()) {
-        let extras = before.marks().iter().filter(|mark| is_extra(mark));
-        going_on.extend(extras.filter(|mark| after.marks().contains(mark)));
-    }
-    for unit in gone.clone().filter(|unit| matches!(unit, Unit::Char(..))) {
-        going_on.retain(|mark| unit.marks().contains(mark));
-    }
-    for mark in gone.flat_map(Unit::marks) {
-        if !going_on.contains(&mark) {
-            lost.extend(loss_of(mark));
-        }
-    }
-
+    let mut looks = Looks::default();
+    let (old, new) = (Units::of(old, &mut looks), Units::of(new, &mut looks));
     let mut line = Line::default();
-    push(&mut line, &mut before, &[]);
-    let changed = new_length - bottom - top;
-    push(&mut line, &mut new.skip(top).take(changed), &going_on);
-    push(&mut line, &mut after, &[]);
+    let mut end = 0;
+    for gap in difference(&old.units, &new.units) {
+        old.copy(end..gap.have.start, &[], &mut line);
+        let going_on = old.going_on(&gap.have);
+        for mark in old.runs_in(&gap.have).flat_map(Run::extras) {
+            if !going_on.contains(&mark) {
+                lost.extend(loss_of(mark));
+            }
+        }
+        new.copy(gap.want, &going_on, &mut line);
+        end = gap.have.end;
+    }
+    old.copy(end..old.units.len(), &[], &mut line);
     line.finish()
 }
 
-/// Adds units to a line, with `further` marks on all characters.
-fn push<'a>(line: &mut Line, units: &mut dyn Iterator<Item = Unit<'a>>, further: &[&Mark]) {
-    // Characters that have the same marks go in together.
-    let mut text = String::new();
-    let mut marks: &[Mark] = &[];
-    let flush = |line: &mut Line, text: &mut String, marks: &[Mark]| {
-        let marks = marks.iter().chain(further.iter().copied()).cloned();
-        line.push_text(text, &canonical_marks(marks.collect()));
-        text.clear();
-    };
-    for unit in units {
-        match unit {
-            Unit::Char(c, of_char) => {
-                if !ptr::eq(marks, of_char) {
-                    flush(line, &mut text, marks);
-                    marks = of_char;
-                }
-                text.push(c);
+/// Gives a number to everything that looks the same in Markdown.
+#[derive(Default)]
+struct Looks(HashMap<Inline, u32>);
+
+impl Looks {
+    fn number(&mut self, inline: &Inline) -> u32 {
+        let mut look = inline.clone();
+        match &mut look {
+            Inline::Text { text, marks } => {
+                text.clear();
+                marks.retain(|mark| loss_of(mark).is_none());
             }
-            Unit::Other(inline) => {
-                flush(line, &mut text, marks);
-                line.push(inline.clone());
-            }
+            Inline::Mention { id, .. } => *id = None,
+            Inline::LineBreak | Inline::PageLink { .. } => {}
+        }
+        let next = u32::try_from(self.0.len()).unwrap_or(u32::MAX);
+        *self.0.entry(look).or_insert(next)
+    }
+}
+
+/// A piece of a line and where it is.
+struct Run<'a> {
+    place: Range<usize>,
+    inline: &'a Inline,
+}
+
+impl<'a> Run<'a> {
+    fn marks(&self) -> &'a [Mark] {
+        match self.inline {
+            Inline::Text { marks, .. } => marks,
+            Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => &[],
         }
     }
-    flush(line, &mut text, marks);
+
+    /// The marks that Markdown does not have.
+    fn extras(&self) -> impl Iterator<Item = &'a Mark> + use<'a> {
+        let marks = self.marks().iter();
+        marks.filter(|mark| loss_of(mark).is_some())
+    }
+
+    fn is_text(&self) -> bool {
+        matches!(self.inline, Inline::Text { .. })
+    }
+}
+
+/// A line by its characters. Everything else in it counts as one.
+struct Units<'a> {
+    units: Vec<Unit>,
+    runs: Vec<Run<'a>>,
+}
+
+impl<'a> Units<'a> {
+    fn of(line: &'a [Inline], looks: &mut Looks) -> Self {
+        let (mut units, mut runs) = (Vec::new(), Vec::new());
+        for inline in line {
+            let start = units.len();
+            let look = looks.number(inline);
+            match inline {
+                Inline::Text { text, .. } => units.extend(text.chars().map(|c| (c, look))),
+                Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => {
+                    units.push(('\u{fffc}', look));
+                }
+            }
+            runs.push(Run {
+                place: start..units.len(),
+                inline,
+            });
+        }
+        Self { units, runs }
+    }
+
+    fn runs_in(&self, range: &Range<usize>) -> impl Iterator<Item = &Run<'a>> {
+        let first = self
+            .runs
+            .partition_point(|run| run.place.end <= range.start);
+        let end = range.end;
+        let runs = self.runs.get(first..).unwrap_or_default().iter();
+        runs.take_while(move |run| run.place.start < end)
+    }
+
+    /// The marks that Markdown does not have and that are on both sides of a part and all over it.
+    fn going_on(&self, part: &Range<usize>) -> Vec<&'a Mark> {
+        let at = |place: usize| self.runs_in(&(place..place + 1)).next();
+        let before = part.start.checked_sub(1).and_then(at);
+        let (Some(before), Some(after)) = (before, at(part.end)) else {
+            return Vec::new();
+        };
+        // They are in order.
+        let has = |run: &Run<'_>, mark: &Mark| run.marks().binary_search(mark).is_ok();
+        let mut marks: Vec<_> = before.extras().filter(|mark| has(after, mark)).collect();
+        for run in self.runs_in(part).filter(|run| run.is_text()) {
+            marks.retain(|mark| has(run, mark));
+        }
+        marks
+    }
+
+    /// Adds a part to another line, with `further` marks on its text.
+    fn copy(&self, part: Range<usize>, further: &[&Mark], line: &mut Line) {
+        for run in self.runs_in(&part) {
+            if !run.is_text() {
+                line.push(run.inline.clone());
+                continue;
+            }
+            let place = run.place.start.max(part.start)..run.place.end.min(part.end);
+            let text: String = self.units[place].iter().map(|(c, _)| c).collect();
+            let marks = run.marks().iter().chain(further.iter().copied());
+            line.push_text(&text, &canonical_marks(marks.cloned().collect()));
+        }
+    }
 }
 
 /// The text of a line as Markdown shows it.

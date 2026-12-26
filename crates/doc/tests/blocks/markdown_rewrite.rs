@@ -78,6 +78,61 @@ fn a_word_inside_a_colored_stretch_gets_its_color() {
     assert_rewritten(rewritten, &wanted, &[]);
 }
 
+/// What lies between two corrections keeps what it has.
+#[test]
+fn two_words_far_apart_are_changed_one_by_one() {
+    let with = |first: &str, last: &str| {
+        one(sentence(vec![
+            text(&format!("{first} saw the ")),
+            marked("red", &[colored()]),
+            text(" fox near the "),
+            marked("river", &[comment("t")]),
+            text(&format!(" on {last}")),
+        ]))
+    };
+    let of = [("Ana", "Eva"), ("Monday", "Friday")];
+    let rewritten = exchange(&with("Ana", "Monday"), &of).unwrap();
+    assert_rewritten(rewritten, &with("Eva", "Friday"), &[]);
+}
+
+/// The color is on one side only, so it does not go on.
+#[test]
+fn a_replaced_end_of_a_colored_stretch_loses_its_color() {
+    let current = one(sentence(vec![
+        marked("one two", &[colored()]),
+        text(" three"),
+    ]));
+    let rewritten = exchange(&current, &[("two", "2")]).unwrap();
+    let wanted = one(sentence(vec![
+        marked("one ", &[colored()]),
+        text("2 three"),
+    ]));
+    assert_rewritten(rewritten, &wanted, &[MarkdownLoss::Color]);
+}
+
+/// Every comment thread that ever touched a paragraph is a mark of its own on it.
+#[test]
+fn many_comments_on_a_long_paragraph_cost_little() {
+    let threads: Vec<_> = (0..1_000).map(|n| comment(&format!("t{n:04}"))).collect();
+    let line = |word: &str| {
+        let words = (0..200).map(|n| {
+            let marks: Vec<_> = threads.iter().skip(n * 2).cloned().collect();
+            marked(
+                &format!("word{n} and so on, a hundred characters in all or so, {word} "),
+                &marks,
+            )
+        });
+        one(sentence(words.collect()))
+    };
+    let start = Instant::now();
+    let rewritten = whole(
+        &line("this"),
+        &render(&line("that"), &names()).unwrap().markdown,
+    );
+    println!("{:?}", start.elapsed());
+    assert_rewritten(rewritten, &line("that"), &[]);
+}
+
 /// The colour stops before the word and begins again behind it.
 #[test]
 fn a_word_between_colored_ones_gets_no_color() {
