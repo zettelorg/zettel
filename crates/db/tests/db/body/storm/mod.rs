@@ -18,6 +18,7 @@
 //!
 //! With `ZETTEL_STORM_CONTAINER` it kills Postgres as well, and starts it again. That is the name of the container
 //! behind `ZETTEL_TEST_DATABASE_URL`, which needs a port of its own that stays the same: `-p 127.0.0.1:55432:5432`.
+//! `--no-capture` runs one test after the other, so that none of them stops the Postgres of another.
 
 mod case;
 mod known;

@@ -305,7 +305,8 @@ fn a_letter_that_two_notes_have_comes_back_once() {
             NoteChange::Forget(_) => None,
         })
         .unwrap();
-    end.text.take_out(&[0..end.key.clock + 3]);
+    end.text
+        .take_out(std::slice::from_ref(&(0..end.key.clock + 3)));
     end.key.clock += 3;
     assert_eq!(end.text.text, "SEEN");
     rig.db.notes.insert(end.key, end);

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint, PageServerMessage};
+use zettel_api::{AccessLevel, BodyPoint, EditRefusal, PageServerMessage};
 use zettel_collab::frames::{ClientFrame, ServerFrame};
 use zettel_collab::{
     CloseReason, EditRefused, EditTicket, Entering, Have, Input, OriginalUpdate, PeerId, Plan, Room,
@@ -137,16 +137,36 @@ impl World {
         Ok(())
     }
 
+    /// A room that was passed cannot know whose a client id is, nor what somebody has read whom it did not send
+    /// it. Until it notices, it may turn away an honest browser, which then offers what is not saved.
+    fn excused(&self, down: Down) -> Option<Down> {
+        if !self.was_passed {
+            return Some(down);
+        }
+        match down {
+            Down::Close(CloseReason::ClientIdTaken | CloseReason::Invalid) => {
+                Some(Down::Close(CloseReason::StartedOver))
+            }
+            Down::Frame(frame) => {
+                let is_refused = matches!(
+                    ServerFrame::decode(&frame),
+                    Ok(ServerFrame::Message(PageServerMessage::Refused {
+                        reason: EditRefusal::Invalid,
+                        ..
+                    }))
+                );
+                (!is_refused).then_some(Down::Frame(frame))
+            }
+            Down::Close(_) => Some(down),
+        }
+    }
+
     pub(crate) fn down(&mut self, who: usize) -> Checked {
         let Some(down) = self.browsers[who].down.pop_front() else {
             return Ok(());
         };
-        let down = match down {
-            // The room was opened before the rows were stored that say whose the id is.
-            Down::Close(CloseReason::ClientIdTaken) if self.was_passed => {
-                Down::Close(CloseReason::StartedOver)
-            }
-            Down::Close(_) | Down::Frame(_) => down,
+        let Some(down) = self.excused(down) else {
+            return Ok(());
         };
         let fresh = self.fresh_client();
         let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
