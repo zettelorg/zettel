@@ -10,8 +10,11 @@
 //! ```
 
 mod browser;
+mod events;
 mod oracle;
+mod sockets;
 mod steps;
+mod store;
 mod world;
 
 use std::cell::RefCell;

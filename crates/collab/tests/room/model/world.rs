@@ -1,41 +1,36 @@
 //! A server that is made of the real room, a made-up database and a made-up network.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bytes::Bytes;
-use zettel_api::{AccessLevel, BodyPoint, UserId};
+use zettel_api::{AccessLevel, BodyPoint};
 use zettel_collab::frames::{ClientFrame, LogFrame, ServerFrame};
 use zettel_collab::{
-    Batch, CatchUp, CloseReason, EditRefused, EditTicket, Entering, Have, History, Input,
-    OriginalUpdate, Output, PeerId, Plan, Policy, Position, Reserve, Room, SaveResult, SettleNews,
-    SettleWish, SnapshotNews, StartOverResult, StateVector, StoredUpdate, UnseenQuestion,
-    fresh_document,
+    Batch, EditTicket, Input, Output, PeerId, Policy, Position, Room, SaveResult, SettleWish,
+    StoredUpdate, UnseenQuestion,
 };
-use zettel_doc::engine::{
-    ClientId, DocEngine, Edit, Element, MessageLimits, NodePath, OctoEngine, TextRun,
-};
+use zettel_doc::engine::{ClientId, DocEngine, MessageLimits};
 
 use super::browser::{Browser, Down, Link};
 use super::oracle::Oracle;
-use super::steps::Commit;
 use crate::support::db::Db;
 use crate::support::editor::Editor;
 use crate::support::fragile::Fragile;
-use crate::support::{account, client, config, lines, person, settings};
+use crate::support::{account, client, lines, settings};
 
 /// Whoever attacks. The browsers belong to accounts 0 and 1, two each.
 pub(crate) const MALLORY: u128 = 66;
 const BROWSERS: usize = 4;
 /// Entries in one frame of a catch-up.
-const LOG_PAGE: usize = 3;
+pub(super) const LOG_PAGE: usize = 3;
 
 pub(crate) type Checked = Result<(), String>;
 
 /// Something the room has asked for and that takes time.
 #[derive(Debug)]
-enum Work {
+pub(super) enum Work {
     Reload,
     FindUnseen(UnseenQuestion),
     Settle(SettleWish),
@@ -43,15 +38,15 @@ enum Work {
 }
 
 /// A batch on its way through the database.
-struct Saving {
-    batch: Arc<Batch>,
+pub(super) struct Saving {
+    pub(super) batch: Arc<Batch>,
     /// What the room will hear, once the commit has ended.
-    ended: Option<SaveResult>,
+    pub(super) ended: Option<SaveResult>,
 }
 
 /// A socket on the server's side, before the room sends to it.
 #[derive(Debug, Clone, Copy)]
-enum Joining {
+pub(super) enum Joining {
     /// It has a place. Its access is checked next.
     Reserved,
     /// It has got the log up to here.
@@ -61,23 +56,23 @@ enum Joining {
 pub(crate) struct World {
     pub(crate) now: Instant,
     pub(crate) db: Db,
-    backup: Option<Db>,
-    lives: u128,
-    is_down: bool,
-    room: Option<Room<Fragile>>,
+    pub(super) backup: Option<Db>,
+    pub(super) lives: u128,
+    pub(super) is_down: bool,
+    pub(super) room: Option<Room<Fragile>>,
     pub(crate) browsers: Vec<Browser>,
     /// What each account may do.
-    levels: BTreeMap<u128, AccessLevel>,
-    joining: BTreeMap<PeerId, Joining>,
+    pub(super) levels: BTreeMap<u128, AccessLevel>,
+    pub(super) joining: BTreeMap<PeerId, Joining>,
     /// Sockets that are broken without the server knowing.
-    broken: VecDeque<PeerId>,
-    saving: Option<Saving>,
-    work: VecDeque<Work>,
+    pub(super) broken: VecDeque<PeerId>,
+    pub(super) saving: Option<Saving>,
+    pub(super) work: VecDeque<Work>,
     /// Words that the API writes, by the ticket that is not answered yet.
-    api: BTreeMap<EditTicket, String>,
+    pub(super) api: BTreeMap<EditTicket, String>,
     pub(crate) oracle: Oracle,
-    next_peer: u64,
-    next_client: u64,
+    pub(super) next_peer: u64,
+    pub(super) next_client: u64,
     /// How often what happened. A test that never gets anywhere finds nothing.
     pub(crate) counts: BTreeMap<&'static str, u32>,
     /// What went in and out of the room, to read after a failure.
@@ -137,12 +132,12 @@ impl World {
         PeerId(self.next_peer)
     }
 
-    fn level_of(&self, who: u128) -> AccessLevel {
+    pub(super) fn level_of(&self, who: u128) -> AccessLevel {
         self.levels.get(&who).copied().unwrap_or(AccessLevel::Edit)
     }
 
     /// Everything that the database keeps, on the page or in a note.
-    fn stored_text(&self) -> String {
+    pub(super) fn stored_text(&self) -> String {
         let page = lines(&self.db.document().tree().unwrap()).join("\n");
         let notes = self.db.notes.values().map(|note| note.text.as_str());
         [page.as_str()]
@@ -151,8 +146,6 @@ impl World {
             .collect::<Vec<_>>()
             .join("\n")
     }
-
-    // ── The room ────────────────────────────────────────────────────────────────────────────
 
     /// Opens the page if it is not. `false` while the database does not answer.
     pub(crate) fn open(&mut self) -> bool {
@@ -186,7 +179,7 @@ impl World {
         Ok(())
     }
 
-    fn output(&mut self, output: Output) -> Checked {
+    pub(super) fn output(&mut self, output: Output) -> Checked {
         self.count(match &output {
             Output::Send { .. } => "frames",
             Output::Close { .. } => "closed",
@@ -239,7 +232,7 @@ impl World {
         }
     }
 
-    fn evict(&mut self) -> Checked {
+    pub(super) fn evict(&mut self) -> Checked {
         let is_unsaved = self
             .room
             .as_ref()
@@ -253,12 +246,12 @@ impl World {
 
     /// Whether the server has a socket that the browser still uses. One that is about to be closed
     /// does not count.
-    fn is_known(&self, browser: &Browser) -> bool {
+    pub(super) fn is_known(&self, browser: &Browser) -> bool {
         let closing = |down: &Down| matches!(down, Down::Close(_));
         browser.peer().is_some() && !browser.down.iter().any(closing)
     }
 
-    fn leave_room(&mut self) {
+    pub(super) fn leave_room(&mut self) {
         self.room = None;
         self.work.clear();
         self.saving = None;
@@ -268,7 +261,7 @@ impl World {
     }
 
     /// The rule that everything follows from: whatever is sent is stored.
-    fn send(&mut self, to: &[PeerId], bytes: &Bytes) -> Checked {
+    pub(super) fn send(&mut self, to: &[PeerId], bytes: &Bytes) -> Checked {
         let frame = ServerFrame::decode(bytes).map_err(|error| error.to_string())?;
         match &frame {
             ServerFrame::Log(log) => self.check_log(to, log)?,
@@ -290,7 +283,7 @@ impl World {
         Ok(())
     }
 
-    fn check_log(&self, to: &[PeerId], log: &LogFrame) -> Checked {
+    pub(super) fn check_log(&self, to: &[PeerId], log: &LogFrame) -> Checked {
         if !self.db.has_point(log.through) {
             return Err(format!(
                 "nothing is stored at {:?}",
@@ -329,542 +322,11 @@ impl World {
         Ok(())
     }
 
-    fn push(&mut self, peer: PeerId, down: Down) {
+    pub(super) fn push(&mut self, peer: PeerId, down: Down) {
         let mut browsers = self.browsers.iter_mut();
         if let Some(browser) = browsers.find(|browser| browser.peer() == Some(peer)) {
             browser.down.push_back(down);
         }
-    }
-
-    // ── Joining ─────────────────────────────────────────────────────────────────────────────
-
-    /// A browser connects, or its join gets one step further.
-    pub(crate) fn join(&mut self, who: usize) -> Checked {
-        match self.browsers[who].link {
-            Link::Down => self.reserve(who),
-            Link::Joining(peer) => self.go_on(who, peer),
-            Link::Live(_) => Ok(()),
-        }
-    }
-
-    fn reserve(&mut self, who: usize) -> Checked {
-        if !self.open() {
-            return Ok(());
-        }
-        let peer = self.fresh_peer();
-        let browser = &mut self.browsers[who];
-        browser.flush();
-        browser.link = Link::Joining(peer);
-        let (id, account) = (client(browser.client), browser.who);
-        self.joining.insert(peer, Joining::Reserved);
-        self.reserve_as(peer, id, account)
-    }
-
-    pub(crate) fn reserve_as(&mut self, peer: PeerId, id: ClientId, who: u128) -> Checked {
-        let stored_owner: Option<UserId> = self.db.owners.get(&id).copied();
-        self.input(Input::Reserve(Reserve {
-            peer,
-            client: id,
-            person: person(who),
-            stored_owner,
-        }))
-    }
-
-    fn go_on(&mut self, who: usize, peer: PeerId) -> Checked {
-        if self.is_down {
-            return Ok(());
-        }
-        match self.joining.get(&peer) {
-            Some(Joining::Reserved) => self.start_catch_up(who, peer),
-            Some(Joining::Reading(at)) => {
-                let (at, level) = (*at, self.level_of(self.browsers[who].who));
-                self.joining.remove(&peer);
-                // It stays known, in case that the room sends it back to the table.
-                let have = Have::Through(at);
-                self.input(Input::Enter(Entering { peer, level, have }))
-            }
-            None => Ok(()),
-        }
-    }
-
-    fn start_catch_up(&mut self, who: usize, peer: PeerId) -> Checked {
-        let point = self.browsers[who].point;
-        let any = point.unwrap_or_else(|| self.db.point(self.db.last()));
-        match self.db.view(any).catch_up(point) {
-            CatchUp::After(_) => {
-                self.joining.insert(peer, Joining::Reading(any));
-                self.read_log(peer)
-            }
-            CatchUp::Document(history) => {
-                self.count(match history {
-                    History::NothingToSay => "documents",
-                    History::Restored => "documents, restored",
-                    History::NotKnown => "documents, not known",
-                });
-                self.enter_with_document(who, peer, history)
-            }
-            CatchUp::OtherGeneration => {
-                self.push(peer, Down::Close(CloseReason::StartedOver));
-                self.joining.remove(&peer);
-                self.input(Input::Leave(peer))
-            }
-        }
-    }
-
-    fn enter_with_document(&mut self, who: usize, peer: PeerId, history: History) -> Checked {
-        self.joining.remove(&peer);
-        let level = self.level_of(self.browsers[who].who);
-        let state_vector = StateVector::new(self.browsers[who].editor.state_vector().into());
-        let have = Have::Document {
-            state_vector,
-            history,
-        };
-        self.input(Input::Enter(Entering { peer, level, have }))
-    }
-
-    /// Sends a page of the log straight from the table.
-    fn read_log(&mut self, peer: PeerId) -> Checked {
-        let mut browsers = self.browsers.iter();
-        let Some(who) = browsers.position(|browser| browser.peer() == Some(peer)) else {
-            return Ok(());
-        };
-        let at = match self.joining.get(&peer) {
-            Some(Joining::Reading(at)) => *at,
-            Some(Joining::Reserved) | None => self.sent_through(who),
-        };
-        let from = Position::from(at).seq.get() + 1;
-        if from <= self.db.last() && !self.db.rows.contains_key(&from) {
-            // It was cleaned away in the meantime.
-            return self.enter_with_document(who, peer, History::NotKnown);
-        }
-        let rows: Vec<_> = self.db.rows.range(from..).take(LOG_PAGE).collect();
-        let entries = rows
-            .iter()
-            .map(|(_, row)| StoredUpdate::from_log(row.data.clone()));
-        let entries: Vec<_> = entries.collect();
-        let through = rows.last().map_or(at, |(seq, _)| self.db.point(**seq));
-        self.joining.insert(peer, Joining::Reading(through));
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let received = 0;
-        let frame = ServerFrame::Log(LogFrame {
-            through,
-            received,
-            entries,
-        });
-        self.send(&[peer], &frame.encode())
-    }
-
-    /// Up to where a socket has been sent the log, counting what is still on its way.
-    fn sent_through(&self, who: usize) -> BodyPoint {
-        let browser = &self.browsers[who];
-        let on_its_way = browser.down.iter().rev().find_map(|down| match down {
-            Down::Frame(frame) => match ServerFrame::decode(frame) {
-                Ok(ServerFrame::Log(log)) => Some(log.through),
-                Ok(_) | Err(_) => None,
-            },
-            Down::Close(_) => None,
-        });
-        on_its_way
-            .or(browser.point)
-            .expect("it entered with a point")
-    }
-
-    // ── Saving ──────────────────────────────────────────────────────────────────────────────
-
-    pub(crate) fn take(&mut self) {
-        let slot = self.room.as_ref().map(Room::slot);
-        if let (None, Some(batch)) = (&self.saving, slot.and_then(|slot| slot.freeze())) {
-            self.saving = Some(Saving { batch, ended: None });
-        }
-    }
-
-    pub(crate) fn commit(&mut self, commit: Commit) -> Checked {
-        let Some(saving) = self.saving.as_mut().filter(|saving| saving.ended.is_none()) else {
-            return Ok(());
-        };
-        let commit = if self.is_down { Commit::Failed } else { commit };
-        saving.ended = Some(match commit {
-            Commit::Stored => self.db.save(&saving.batch, self.db.epoch),
-            Commit::StoredUnheard => {
-                self.db.save(&saving.batch, self.db.epoch);
-                SaveResult::Unclear
-            }
-            Commit::LostUnheard => SaveResult::Unclear,
-            Commit::Failed => SaveResult::Failed,
-            Commit::Locked => SaveResult::Locked,
-        });
-        let is_stored = saving.ended == Some(SaveResult::Saved);
-        self.count(if is_stored {
-            "saves"
-        } else {
-            "saves that failed"
-        });
-        if self.saving.as_ref().and_then(|saving| saving.ended) == Some(SaveResult::Conflict) {
-            return Err("two entries with one number".to_owned());
-        }
-        self.oracle.check_saved(&self.stored_text())
-    }
-
-    pub(crate) fn hear(&mut self) -> Checked {
-        let Some(result) = self.saving.as_ref().and_then(|saving| saving.ended) else {
-            return Ok(());
-        };
-        let saving = self.saving.take();
-        saving.map_or(Ok(()), |saving| {
-            self.input(Input::Saved(saving.batch.ended(result)))
-        })
-    }
-
-    pub(crate) fn save(&mut self) -> Checked {
-        self.take();
-        self.commit(Commit::Stored)?;
-        self.hear()
-    }
-
-    // ── What the room asks for ──────────────────────────────────────────────────────────────
-
-    /// Does the next piece of work. `false` if there is none, or if the database is away.
-    pub(crate) fn work(&mut self) -> Result<bool, String> {
-        if self.is_down {
-            return Ok(false);
-        }
-        let Some(work) = self.work.pop_front() else {
-            return Ok(false);
-        };
-        match work {
-            Work::Reload => {
-                let (body, client) = (self.db.open_body(), ClientId::random());
-                self.input(Input::Reloaded { body, client })?;
-            }
-            Work::FindUnseen(question) => {
-                let found = question.answer(&self.db.content());
-                self.input(Input::UnseenFound(found))?;
-            }
-            Work::Settle(wish) => self.settle(wish)?,
-            Work::StartOver(from) => self.start_over(from)?,
-        }
-        Ok(true)
-    }
-
-    fn settle(&mut self, wish: SettleWish) -> Checked {
-        let news = if wish.snapshot {
-            self.db.compact();
-            let bytes = self.db.snapshot.as_ref().map_or(0, Bytes::len);
-            SnapshotNews::Stored { bytes }
-        } else {
-            SnapshotNews::None
-        };
-        self.db.projected = wish.through.get();
-        if wish.revision {
-            self.db.revised = Some(wish.through.get());
-        }
-        let ours = self
-            .room
-            .as_ref()
-            .and_then(|room| room.state_vector_at(room.stored()));
-        let stored = self.db.document().state_vector().unwrap();
-        if ours.is_some_and(|ours| ours.as_bytes() != stored) {
-            return Err("the room's document is not what is stored".to_owned());
-        }
-        self.input(Input::Settled(SettleNews::Done(news)))
-    }
-
-    fn start_over(&mut self, from: BodyPoint) -> Checked {
-        let tree = self.db.document().tree().unwrap();
-        let fresh = fresh_document::<OctoEngine>(&tree, ClientId::random(), config());
-        let is_done = self
-            .db
-            .start_over(from, fresh.map_err(|error| error.to_string())?);
-        if !is_done {
-            return Err("an entry was stored while the page started over".to_owned());
-        }
-        self.oracle.check_saved(&self.stored_text())?;
-        self.input(Input::StartedOver(StartOverResult::Done))
-    }
-
-    // ── Everybody else ──────────────────────────────────────────────────────────────────────
-
-    pub(crate) fn api(&mut self, at: usize, is_possible: bool) -> Checked {
-        if !self.open() {
-            return Ok(());
-        }
-        let word = self.oracle.word();
-        // Until it is answered, nothing is promised.
-        self.oracle.given_up.insert(word.clone());
-        let ticket = EditTicket(self.next_peer * 1_000 + self.api.len() as u64);
-        self.next_peer += 1;
-        self.api.insert(ticket, word.clone());
-        let plan = Plan::new(move |tree, _| {
-            let insert = |index, text: &str| Edit::Insert {
-                parent: NodePath::ROOT,
-                index,
-                nodes: vec![
-                    Element::new("textBlock")
-                        .with_child(TextRun::new(text))
-                        .into(),
-                ],
-            };
-            let index = at.min(tree.children.len());
-            let last = if is_possible { index } else { 1_000 };
-            Ok(vec![insert(index, &word), insert(last, "-")])
-        });
-        let author = account(9);
-        self.input(Input::Edit {
-            plan,
-            author,
-            ticket,
-        })
-    }
-
-    fn answered(&mut self, ticket: EditTicket, result: Result<BodyPoint, EditRefused>) -> Checked {
-        let Some(word) = self.api.remove(&ticket) else {
-            return Err("an edit was answered twice".to_owned());
-        };
-        if let Ok(point) = result {
-            if !self.db.has_point(point) {
-                return Err("an edit was answered before it was stored".to_owned());
-            }
-            self.oracle.given_up.remove(&word);
-            self.oracle.saved.insert(word);
-            return self.oracle.check_saved(&self.stored_text());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn set_level(&mut self, who: usize, level: AccessLevel) -> Checked {
-        let who = self.browsers[who].who;
-        self.levels.insert(who, level);
-        let theirs = self.browsers.iter().filter(|browser| browser.who == who);
-        let peers: Vec<_> = theirs.filter_map(Browser::peer).collect();
-        for peer in peers {
-            self.input(Input::Level { peer, level })?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn allow_everybody(&mut self) -> Checked {
-        for who in 0..self.browsers.len() {
-            self.set_level(who, AccessLevel::Edit)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn up(&mut self, who: usize) -> Checked {
-        let Some(peer) = self.browsers[who].peer() else {
-            return Ok(());
-        };
-        let Some(frame) = self.browsers[who].up.pop_front() else {
-            return Ok(());
-        };
-        self.input(Input::Frame { peer, frame })
-    }
-
-    pub(crate) fn down(&mut self, who: usize) -> Checked {
-        let Some(down) = self.browsers[who].down.pop_front() else {
-            return Ok(());
-        };
-        let fresh = self.fresh_client();
-        let was_joining = matches!(self.browsers[who].link, Link::Joining(_));
-        let before = self.browsers[who].peer();
-        let effects = self.browsers[who].receive(down, fresh, &self.oracle.deleted)?;
-        self.oracle.note(&effects);
-        if effects.was_restored {
-            self.count("told of a restored page");
-        }
-        for (what, words) in [
-            ("offered", &effects.offered),
-            ("confirmed", &effects.confirmed),
-        ] {
-            words.iter().for_each(|_| self.count(what));
-        }
-        let browser = &self.browsers[who];
-        if browser.peer().is_none() {
-            self.broken.extend(before);
-        }
-        if was_joining && matches!(browser.link, Link::Live(_)) {
-            self.check_nothing_forgotten(who)?;
-        }
-        Ok(())
-    }
-
-    /// From `ready` on, a browser shows nothing that the server lacks without knowing it.
-    fn check_nothing_forgotten(&self, who: usize) -> Checked {
-        let browser = &self.browsers[who];
-        let unsaved: BTreeSet<_> = browser.unsaved_words().collect();
-        let stored = self.stored_text();
-        let shown = browser.editor.text();
-        let mut settled = self
-            .oracle
-            .typed
-            .iter()
-            .filter(|word| !unsaved.contains(word));
-        let forgotten = settled.find(|word| {
-            shown.contains(word.as_str())
-                && !stored.contains(word.as_str())
-                && !self.oracle.deleted.contains(*word)
-        });
-        forgotten.map_or(Ok(()), |word| {
-            Err(format!("{word} is gone and nobody was told"))
-        })
-    }
-
-    pub(crate) fn disconnect(&mut self, who: usize) {
-        self.broken.extend(self.browsers[who].peer());
-        self.browsers[who].disconnect();
-    }
-
-    pub(crate) fn everybody_leaves(&mut self) -> Checked {
-        (0..self.browsers.len()).for_each(|who| self.disconnect(who));
-        while !self.broken.is_empty() {
-            self.notice()?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn sync(&mut self, who: usize) -> Checked {
-        self.browsers[who].flush();
-        while !self.browsers[who].up.is_empty() {
-            self.up(who)?;
-        }
-        self.save()?;
-        while !self.browsers[who].down.is_empty() {
-            self.down(who)?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn notice(&mut self) -> Checked {
-        let peer = self.broken.pop_front();
-        peer.map_or(Ok(()), |peer| {
-            self.joining.remove(&peer);
-            self.input(Input::Leave(peer))
-        })
-    }
-
-    pub(crate) fn wait(&mut self, time: Duration) -> Checked {
-        let end = self.now + time;
-        for _ in 0..1_000 {
-            let deadline = self.room.as_ref().and_then(Room::next_deadline);
-            let Some(deadline) = deadline.filter(|deadline| *deadline <= end) else {
-                self.now = end;
-                return Ok(());
-            };
-            self.now = self.now.max(deadline);
-            self.input(Input::Deadline)?;
-        }
-        Err("the room wakes up all the time".to_owned())
-    }
-
-    /// The process is gone, at whatever point it was. A commit that had not ended never does: the next
-    /// server takes the epoch first.
-    pub(crate) fn crash(&mut self) {
-        self.count("crashes");
-        self.lives += 1;
-        self.db.take_over(self.lives);
-        self.leave_room();
-        self.browsers.iter_mut().for_each(Browser::disconnect);
-    }
-
-    pub(crate) fn set_down(&mut self, is_down: bool) {
-        self.is_down = is_down;
-    }
-
-    pub(crate) fn compact(&mut self) {
-        if !self.is_down {
-            self.db.compact();
-        }
-    }
-
-    pub(crate) fn clean(&mut self) {
-        if !self.is_down {
-            self.db.clean();
-        }
-    }
-
-    pub(crate) fn back_up(&mut self) {
-        self.backup = Some(self.db.clone());
-    }
-
-    /// Somebody puts an earlier state back, and starts the server again.
-    pub(crate) fn restore(&mut self) {
-        let Some(backup) = self.backup.clone() else {
-            return;
-        };
-        self.db = backup;
-        self.crash();
-        let browsers = self.browsers.iter();
-        let unsaved = browsers.flat_map(Browser::unsaved_words).cloned().collect();
-        self.oracle.restored(&self.stored_text(), &unsaved);
-    }
-
-    /// A socket of an attacker, who has the right to edit. It has gone right after its frame.
-    pub(crate) fn attack(&mut self, id: u64, update: Vec<u8>) -> Checked {
-        if !self.open() || self.is_down {
-            return Ok(());
-        }
-        let peer = self.fresh_peer();
-        self.reserve_as(peer, client(id), MALLORY)?;
-        let have = Have::Through(self.db.point(self.db.last()));
-        let level = AccessLevel::Edit;
-        self.input(Input::Enter(Entering { peer, level, have }))?;
-        let update = OriginalUpdate::new(update.into());
-        let frame = ClientFrame::Update(update).encode();
-        self.input(Input::Frame { peer, frame })?;
-        self.broken.push_back(peer);
-        Ok(())
-    }
-
-    // ── The end ─────────────────────────────────────────────────────────────────────────────
-
-    fn is_quiet(&self) -> bool {
-        let is_settled = |browser: &Browser| {
-            matches!(browser.link, Link::Live(_))
-                && browser.unsettled.is_empty()
-                && browser.up.is_empty()
-                && browser.down.is_empty()
-        };
-        let room = self.room.as_ref();
-        self.browsers.iter().all(is_settled)
-            && self.work.is_empty()
-            && self.broken.is_empty()
-            && self.db.notes.is_empty()
-            && room.is_some_and(|room| room.slot().is_empty() && !room.is_waiting())
-    }
-
-    /// Everything works again, and everybody stays until nothing is left to do.
-    pub(crate) fn finish(&mut self) -> Checked {
-        self.set_down(false);
-        self.allow_everybody()?;
-        for _ in 0..200 {
-            for who in 0..self.browsers.len() {
-                self.join(who)?;
-                self.sync(who)?;
-            }
-            self.commit(Commit::LostUnheard)?;
-            self.hear()?;
-            self.save()?;
-            while self.work()? {}
-            self.notice()?;
-            if self.is_quiet() {
-                return self.check_end();
-            }
-            self.wait(Duration::from_secs(1))?;
-        }
-        Err("it never comes to rest".to_owned())
-    }
-
-    fn check_end(&self) -> Checked {
-        let tree = self.db.document().tree().unwrap();
-        let stored = lines(&tree).join("\n");
-        for browser in &self.browsers {
-            let shown = browser.editor.text();
-            if shown != stored {
-                return Err(format!("shown {shown:?}, stored {stored:?}"));
-            }
-        }
-        self.oracle.check_all(&stored)
     }
 }
 
