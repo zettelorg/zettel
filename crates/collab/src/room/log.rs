@@ -8,7 +8,7 @@ use zettel_api::{BodyPoint, UserId};
 use zettel_doc::engine::UnseenText;
 
 use crate::policy::Policy;
-use crate::position::{LogSeq, Position, WriterEpoch};
+use crate::position::{LogEntry, LogSeq, Position, WriterEpoch};
 use crate::slot::{
     BatchOutcome, BodyId, ClientRow, EditTicket, Group, NoteKey, Origin, Row, SaveSlot, Settled,
     StoredBatch, StoredRow,
@@ -91,22 +91,12 @@ pub(crate) struct Log {
 }
 
 impl Log {
-    pub(crate) fn new(
-        body: BodyId,
-        writer: WriterEpoch,
-        last: (LogSeq, WriterEpoch),
-        policy: &Policy,
-    ) -> Self {
-        let (seq, last_writer) = last;
+    pub(crate) fn new(body: BodyId, writer: WriterEpoch, last: LogEntry, policy: &Policy) -> Self {
         Self {
             writer,
-            base: Position {
-                generation: body.generation,
-                seq,
-                writer: last_writer,
-            },
-            stored: Stored(seq),
-            head: seq,
+            base: Position::new(body.generation, last),
+            stored: Stored(last.seq),
+            head: last.seq,
             slot: Arc::new(SaveSlot::new(body, policy)),
             tail: Tail::default(),
         }
@@ -186,16 +176,11 @@ impl Log {
 
     /// Goes on after what the database really has. What is not saved gets new numbers, which nobody
     /// has heard of yet.
-    pub(crate) fn rebase(&mut self, last: (LogSeq, WriterEpoch)) {
-        let (seq, writer) = last;
-        self.base = Position {
-            seq,
-            writer,
-            ..self.base
-        };
-        self.stored = Stored(seq);
+    pub(crate) fn rebase(&mut self, last: LogEntry) {
+        self.base = Position::new(self.base.generation, last);
+        self.stored = Stored(last.seq);
         self.tail = Tail::default();
-        self.head = self.slot.renumber(seq);
+        self.head = self.slot.renumber(last.seq);
     }
 
     /// The entries for somebody who has everything up to `point`. `None` if some are missing here,

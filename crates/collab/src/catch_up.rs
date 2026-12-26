@@ -2,7 +2,7 @@
 
 use zettel_api::BodyPoint;
 
-use crate::position::{Generation, LogSeq, Position, WriterEpoch};
+use crate::position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 
 /// What a Document says about the point the browser came with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,8 +49,8 @@ pub struct LogView {
     pub generation: Generation,
     /// The last entry there is, whether in the log or in the snapshot.
     pub last: LogSeq,
-    /// Up to where the snapshot goes, and who wrote that entry.
-    pub snapshot: (LogSeq, WriterEpoch),
+    /// The last entry that is in the snapshot.
+    pub snapshot: LogEntry,
     /// Who wrote the entry the point names, if its row is there.
     pub entry: Option<WriterEpoch>,
     /// Whether all rows after that entry are there.
@@ -71,8 +71,8 @@ impl LogView {
         if point.generation != self.generation {
             return CatchUp::OtherGeneration;
         }
-        let (snapshot_seq, snapshot_writer) = self.snapshot;
-        let at_snapshot = (point.seq == snapshot_seq).then_some(snapshot_writer);
+        let is_snapshot = point.seq == self.snapshot.seq;
+        let at_snapshot = is_snapshot.then_some(self.snapshot.writer);
         match self.entry.or(at_snapshot) {
             Some(writer) if writer != point.writer => CatchUp::Document(History::Restored),
             Some(_) if self.rest_is_there => CatchUp::After(point.seq),
@@ -95,7 +95,10 @@ mod tests {
         LogView {
             generation: Generation::new(3),
             last: LogSeq::new(20),
-            snapshot: (LogSeq::new(10), OURS),
+            snapshot: LogEntry {
+                seq: LogSeq::new(10),
+                writer: OURS,
+            },
             entry: None,
             rest_is_there: true,
         }

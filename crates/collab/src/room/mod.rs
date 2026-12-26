@@ -400,7 +400,7 @@ impl<E: DocEngine> Room<E> {
 fn settling(body: &OpenBody, now: Instant) -> Settling {
     let snapshot_bytes = body.content.snapshot.as_ref().map_or(0, Bytes::len);
     let log = body.content.log.iter().map(|entry| entry.as_bytes().len());
-    Settling::new(body.last.0, body.settled, snapshot_bytes, log, now)
+    Settling::new(body.last.seq, body.settled, snapshot_bytes, log, now)
 }
 
 /// What people are told about storage when nothing is wrong.

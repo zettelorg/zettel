@@ -55,10 +55,7 @@ impl<E: DocEngine> Room<E> {
         };
         let texts: Vec<UnseenText> = match found {
             Ok(texts) => texts,
-            Err(fault) => {
-                self.refuse(taken.peer, EditRefusal::Invalid);
-                return self.reload(ReloadReason::Fault(fault));
-            }
+            Err(fault) => return self.broken_by(taken.peer, taken.account, fault),
         };
         // What went into a block that is gone is on nobody's page, so it has rescued nothing.
         for dead in texts.iter().filter(|text| text.client == taken.client) {

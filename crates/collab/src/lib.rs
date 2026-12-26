@@ -26,8 +26,20 @@
 //! Frame ─▶ Room ─▶ SaveSlot ─▶ Batch ─▶ the database ─▶ BatchOutcome ─▶ Room ─▶ everybody
 //! ```
 //!
-//! [`Output::Ready`] says that [`SaveSlot::freeze`] has a batch. Whoever takes one always sends back
-//! how it ended, with [`Batch::ended`] and [`Input::Saved`].
+//! # What the server around it has to do
+//!
+//! - Carry out the outputs in their order, and give a room its inputs one after the other.
+//! - **Join in this order:** [`Input::Reserve`]; then check what the person may see, even if that was
+//!   checked before; then ask the log ([`LogView::catch_up`]) and send what is missing straight from
+//!   the table; then [`Input::Enter`]. In any other order a change of access can get lost.
+//! - [`Output::Ready`] says that [`SaveSlot::freeze`] has a batch. Whoever takes one always sends back
+//!   how it ended, with [`Batch::ended`] and [`Input::Saved`], or the page is never saved again. When
+//!   nobody knows whether it was stored, that is [`SaveResult::Unclear`], and never a guess.
+//! - Answer [`Output::Reload`], [`Output::FindUnseen`] and [`Output::StartOver`], however long it
+//!   takes. The room waits, and until then everybody sees that their edits are not saved.
+//! - Count what [`Output::Strike`], [`Output::NewClient`] and [`Output::PutBack`] say against the
+//!   account, and send [`Input::Allow`] to all its rooms when a budget is used up.
+//! - Move the whole room to another thread for an input that [`Room::is_costly`].
 
 mod catch_up;
 mod close;
@@ -44,7 +56,7 @@ pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};
 pub use document::{StoredBody, UnseenQuestion};
 pub use policy::Policy;
-pub use position::{Generation, LogSeq, Position, WriterEpoch};
+pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{
     Allowance, EditRefused, Entering, FreshDocumentError, Have, Input, OpenBody, Output, Plan,
     ReloadReason, Reserve, Room, Settings, SettleNews, SettleWish, SettledSoFar, SnapshotNews,

@@ -54,6 +54,13 @@ impl LogSeq {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WriterEpoch(pub Uuid);
 
+/// One entry of the log of a generation: its number, and who wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogEntry {
+    pub seq: LogSeq,
+    pub writer: WriterEpoch,
+}
+
 /// A [`BodyPoint`], taken apart.
 ///
 /// Two of them are equal or they are not. There is no order on purpose: after a backup was restored
@@ -65,6 +72,18 @@ pub struct Position {
     pub seq: LogSeq,
     /// Who wrote the entry `seq`.
     pub writer: WriterEpoch,
+}
+
+impl Position {
+    #[must_use]
+    pub fn new(generation: Generation, entry: LogEntry) -> Self {
+        let LogEntry { seq, writer } = entry;
+        Self {
+            generation,
+            seq,
+            writer,
+        }
+    }
 }
 
 impl From<BodyPoint> for Position {

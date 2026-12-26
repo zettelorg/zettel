@@ -7,7 +7,7 @@ use bytes::Bytes;
 use uuid::Uuid;
 use zettel_api::{BodyPoint, PageId, UserId, WorkspaceId};
 use zettel_collab::{
-    Batch, BodyId, Generation, LogSeq, LogView, NoteKey, OpenBody, Position, SaveResult,
+    Batch, BodyId, Generation, LogEntry, LogSeq, LogView, NoteKey, OpenBody, Position, SaveResult,
     SettledSoFar, StoredBody, StoredUpdate, WriterEpoch,
 };
 use zettel_doc::engine::{ClientId, DocEngine, OctoEngine, Snapshot, UnseenText};
@@ -121,7 +121,10 @@ impl Db {
         OpenBody {
             body: self.body_id(),
             content: self.content(),
-            last: (LogSeq::new(last), self.writer_of(last).unwrap()),
+            last: LogEntry {
+                seq: LogSeq::new(last),
+                writer: self.writer_of(last).unwrap(),
+            },
             writer: self.epoch,
             settled: SettledSoFar {
                 projected: LogSeq::new(self.projected),
@@ -177,7 +180,10 @@ impl Db {
         LogView {
             generation: self.generation,
             last: LogSeq::new(self.last()),
-            snapshot: (LogSeq::new(self.snapshot_seq), self.snapshot_writer),
+            snapshot: LogEntry {
+                seq: LogSeq::new(self.snapshot_seq),
+                writer: self.snapshot_writer,
+            },
             entry: self.rows.get(&seq).map(|row| row.writer),
             rest_is_there: (seq + 1..=self.last()).all(|seq| self.rows.contains_key(&seq)),
         }

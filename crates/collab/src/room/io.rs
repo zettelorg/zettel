@@ -13,7 +13,7 @@ use crate::catch_up::History;
 use crate::close::CloseReason;
 use crate::document::{StoredBody, UnseenQuestion};
 use crate::policy::Policy;
-use crate::position::{LogSeq, WriterEpoch};
+use crate::position::{LogEntry, LogSeq, WriterEpoch};
 use crate::slot::{BatchOutcome, BodyId, EditTicket, PeerId};
 use crate::update::StateVector;
 
@@ -30,8 +30,8 @@ pub struct Settings {
 pub struct OpenBody {
     pub body: BodyId,
     pub content: StoredBody,
-    /// The last entry, in the log or in the snapshot, and who wrote it.
-    pub last: (LogSeq, WriterEpoch),
+    /// The last entry, in the log or in the snapshot.
+    pub last: LogEntry,
     /// This start of the server, which writes what comes now.
     pub writer: WriterEpoch,
     pub settled: SettledSoFar,

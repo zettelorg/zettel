@@ -22,7 +22,7 @@ struct Share {
 
 impl Share {
     fn has(&self, row: &StoredRow) -> bool {
-        row.seq > self.after && (row.peer.is_none() || row.peer != self.skip)
+        row.seq > self.after && row.peer.is_none_or(|peer| self.skip != Some(peer))
     }
 }
 

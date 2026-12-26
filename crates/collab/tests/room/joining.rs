@@ -176,6 +176,26 @@ fn a_catch_up_has_the_entries_of_the_same_client_too() {
 }
 
 #[test]
+fn an_edit_that_is_sent_again_is_confirmed_only_when_it_is_stored() {
+    let mut rig = Rig::new();
+    let ana = with_blocks(&mut rig, 1);
+    let update = ana.editor.add_block(1, "b", "taken, and not saved");
+    rig.send(&ana, update.clone());
+    let again = Tab {
+        peer: PeerId(9),
+        ..Tab::new(1, 1)
+    };
+    rig.reserve(&again);
+    enter_through(&mut rig, &again, 1);
+    rig.take(again.peer);
+    // It brings nothing new, and what it repeats is not stored.
+    rig.send(&again, update);
+    assert!(rig.take(again.peer).is_empty());
+    rig.save();
+    assert_eq!(logs(&rig.take(again.peer))[0].received, 1);
+}
+
+#[test]
 fn a_reader_of_the_table_can_be_ahead_of_the_room() {
     let mut rig = Rig::new();
     let ana = with_blocks(&mut rig, 1);

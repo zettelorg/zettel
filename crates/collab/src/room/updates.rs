@@ -1,7 +1,9 @@
 //! Taking an update, or not.
 
-use zettel_api::{AccessLevel, EditRefusal, PageServerMessage};
-use zettel_doc::engine::{Applied, ApplyError, AwarenessUpdate, DocEngine, Fault, Refusal};
+use zettel_api::{AccessLevel, EditRefusal, PageServerMessage, UserId};
+use zettel_doc::engine::{
+    Applied, ApplyError, AwarenessUpdate, ClientId, DocEngine, Fault, Refusal,
+};
 
 use super::io::{Allowance, Output, ReloadReason};
 use super::unseen::Taken;
@@ -125,13 +127,17 @@ impl<E: DocEngine> Room<E> {
             }
             Err(ApplyError::Refused(refusal)) => self.refuse(id, reason_for(&refusal)),
             Err(ApplyError::Fault(fault)) => {
-                self.refuse(id, reason_for_fault(&fault));
-                // Whatever the fault, this update is the one that broke the document.
-                self.close(id, CloseReason::Invalid);
-                self.out.push(Output::Strike(account));
-                self.reload(ReloadReason::Fault(fault));
+                self.broken_by(id, account, fault);
             }
         }
+    }
+
+    /// Whatever the fault, this update is the one that broke the document. Only its sender goes.
+    pub(super) fn broken_by(&mut self, id: PeerId, account: UserId, fault: Fault) {
+        self.refuse(id, reason_for_fault(&fault));
+        self.close(id, CloseReason::Invalid);
+        self.out.push(Output::Strike(account));
+        self.reload(ReloadReason::Fault(fault));
     }
 
     /// The update brought nothing new. It is stored when all that the document holds now is.
@@ -177,7 +183,7 @@ impl<E: DocEngine> Room<E> {
     }
 
     /// Whether the editor of this client is there to put back its own text.
-    pub(super) fn can_rescue(&self, client: zettel_doc::engine::ClientId) -> bool {
+    pub(super) fn can_rescue(&self, client: ClientId) -> bool {
         let mut live = self.peers.all_live();
         live.any(|(_, peer, live)| {
             peer.client == client && self.shown_level(live.level) >= AccessLevel::Edit
