@@ -4494,6 +4494,7 @@ dependencies = [
  "zettel-db",
  "zettel-oidc",
  "zettel-oidc-mock",
+ "zettel-ops",
  "zettel-test-support",
 ]
 

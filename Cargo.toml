@@ -67,6 +67,7 @@ zettel-api = { path = "crates/api" }
 zettel-db = { path = "crates/db" }
 zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
+zettel-ops = { path = "crates/ops" }
 zettel-test-support = { path = "crates/test-support" }
 
 # --- runtime + http ---
