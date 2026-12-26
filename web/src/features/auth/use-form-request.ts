@@ -31,7 +31,7 @@ export function useFormRequest<Input extends string, Body, Answer>({
   ...words
 }: FormRequestOptions<Input, Body, Answer>) {
   const [found, setFound] = useState<Problem<Input> | null>(null);
-  const { mutate, reset, error, variables, isPending, isSuccess } = useMutation({
+  const { mutate, reset, data, error, variables, isPending, isSuccess } = useMutation({
     mutationFn: send,
     onSuccess: async (answer, body) => {
       await done(answer, body);
@@ -79,6 +79,8 @@ export function useFormRequest<Input extends string, Body, Answer>({
     pending: isPending,
     /** The server said yes, and `done` is through. Never true before that. */
     succeeded: isSuccess,
+    /** What the server answered with, once it has succeeded. */
+    answer: isSuccess ? data : undefined,
     waiting: wait !== null,
     send: (body: Body): void => {
       if (isPending || wait !== null) return;

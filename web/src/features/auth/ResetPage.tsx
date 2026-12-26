@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { messageAt } from "@/api/form-problem";
-import type { ResetToken } from "@/api/types";
+import type { ResetAccount, ResetToken } from "@/api/types";
 import { newPasswordRule } from "@/lib/new-password";
 import { FormError, PasswordField } from "@/ui";
 
@@ -48,21 +48,44 @@ function ResetForm({ attach, submit, problem, pending, waiting }: Reset) {
   );
 }
 
-function Changed() {
-  return (
-    <AuthPage
-      title="Your password is changed"
-      lead={
-        <p>
-          You were signed out everywhere, your API tokens were deleted too, and the invites you had
-          made that were still open were cancelled. Sign in with the new password, and make new
-          tokens and invites where you need them.
-        </p>
-      }
-    >
-      <ActionLink to="/login">Sign in</ActionLink>
-    </AuthPage>
-  );
+/** What else the reset did, which nobody would guess. */
+const alsoDone =
+  "You were signed out everywhere, your API tokens were deleted too, and the invites you had made that were still open were cancelled.";
+
+/** The password is set. Whether that is a way in depends on the account. */
+function Changed({ account }: { account: ResetAccount }) {
+  switch (account) {
+    case "enabled":
+      return (
+        <AuthPage
+          title="Your password is changed"
+          lead={
+            <p>
+              {alsoDone} Sign in with the new password, and make new tokens and invites where you
+              need them.
+            </p>
+          }
+        >
+          <ActionLink to="/login">Sign in</ActionLink>
+        </AuthPage>
+      );
+    case "disabled":
+      // No button to sign in: it would only fail.
+      return (
+        <AuthPage
+          title="Your new password is set"
+          lead={
+            <>
+              <p>
+                Your account is disabled, so an admin of this server has to enable it before you can
+                sign in. Ask one of them: the new password works from then on.
+              </p>
+              <p>{alsoDone}</p>
+            </>
+          }
+        />
+      );
+  }
 }
 
 function UnusableLink({ title, children }: { title: string; children: string }) {
@@ -72,7 +95,7 @@ function UnusableLink({ title, children }: { title: string; children: string }) 
 function Reset({ link }: { link: LinkToken<ResetToken> }) {
   const reset = useReset(link.status === "present" ? link.token : null);
 
-  if (reset.succeeded) return <Changed />;
+  if (reset.answer !== undefined) return <Changed account={reset.answer.account} />;
   if (reset.failure === "link_invalid") {
     return (
       <UnusableLink title="This reset link no longer works">

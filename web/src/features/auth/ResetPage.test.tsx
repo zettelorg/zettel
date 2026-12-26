@@ -17,6 +17,7 @@ afterEach(() => {
   resetLink.forget();
 });
 const anonymous = () => ({ state: "anonymous" }) as const;
+/** The password is set, for an account that can be signed in to. */
 const done = () => ({ account: "enabled" }) as const;
 
 async function open(path = `/reset#${token}`) {
@@ -149,6 +150,29 @@ describe("choosing a new password", () => {
     await user.click(screen.getByRole("link", { name: "Sign in" }));
     expect(await screen.findByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
     expect(api.calls("GET /api/session")).toHaveLength(2);
+  });
+});
+
+describe("a new password for an account that is disabled", () => {
+  it("says that it is set and who has to enable the account, and offers no sign-in that would fail", async () => {
+    mockApi({
+      "GET /api/session": anonymous,
+      "POST /api/auth/password-reset": () => ({ account: "disabled" }),
+    });
+    const { user } = await open();
+    await user.type(password(), "correct horse battery");
+    await user.click(button());
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Your new password is set",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(
+      screen.getByText(/an admin of this server has to enable it before you can sign in/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign in with the new password/)).not.toBeInTheDocument();
   });
 });
 
