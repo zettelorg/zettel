@@ -1,21 +1,21 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 
-import { keys } from "@/api/keys";
-import { request } from "@/api/request";
 import type { PageNode, SubpageCopy } from "@/api/types";
 import { useWorkspace } from "@/app/session";
-import { useChange } from "@/features/settings";
+import { useFavouriteChange } from "@/features/home";
 import { atLeastLevel } from "@/features/sharing";
-import { favoritesQuery, pageRef, spacesQuery, useTree, useTreeActions } from "@/features/tree";
+import {
+  copyPageLink,
+  favoritesQuery,
+  pageRef,
+  spacesQuery,
+  useTree,
+  useTreeActions,
+} from "@/features/tree";
 import { showToast } from "@/ui";
 
 import { called } from "./names";
-
-const P = "/api/workspaces/{workspace_id}/pages/{page_id}";
-
-/** A sentence starts with a capital letter, also when it starts with how a page is called. */
-const sentence = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 /** What a copy left out, in words. */
 function leftOut(skipped: number): { description: string } | null {
@@ -33,26 +33,15 @@ function leftOut(skipped: number): { description: string } | null {
  */
 function useFavorite(node: PageNode) {
   const { id } = useWorkspace();
-  const client = useQueryClient();
-  const path = { workspace_id: id, page_id: node.id };
   const favorites = useQuery(favoritesQuery(id));
-  const change = useChange({
-    send: (on: boolean) =>
-      on
-        ? request(`PUT ${P}/favorite`, { path, body: { order: { to: "last" } } })
-        : request(`DELETE ${P}/favorite`, { path }),
-    row: () => "favorite",
-    notDone: (on) =>
-      on
-        ? `${sentence(called(node))} was not added to your favourites.`
-        : `${sentence(called(node))} was not removed from your favourites.`,
-    settled: () => client.invalidateQueries({ queryKey: keys.favorites(id) }),
-    done: (_nothing, on) =>
-      showToast({ title: on ? "Added to your favourites" : "Removed from your favourites" }),
-  });
+  const change = useFavouriteChange();
   // `undefined` until the list is there: the menu then offers neither.
   const is = favorites.data?.some(({ page_id }) => page_id === node.id);
-  return { is, change };
+  return {
+    is,
+    failures: change.failures,
+    toggle: () => change.mutate({ change: is === true ? "remove" : "add", page: node }),
+  };
 }
 
 /** Whether the reader may put a page next to this one, which is where a copy of it goes. */
@@ -100,15 +89,6 @@ export function usePageMenu(node: PageNode) {
     await router.navigate({ href: address(copy.page.node).href });
   };
 
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(new URL(address(node).href, window.location.href).href);
-      showToast({ title: "Link copied" });
-    } catch {
-      showToast({ title: "The link could not be copied.", tone: "danger" });
-    }
-  };
-
   return {
     mayEdit,
     mayCopy,
@@ -116,7 +96,7 @@ export function usePageMenu(node: PageNode) {
     favorite,
     // A failure of these is said by whoever shows failed requests: here it must not go unheard.
     duplicate: (subpages: SubpageCopy) => void duplicate(subpages).catch(() => undefined),
-    copyLink: () => void copyLink(),
+    copyLink: () => void copyPageLink(slug, node),
     trash: () => actions.trash.mutate({ page: node.id }),
     move: actions.move,
   };

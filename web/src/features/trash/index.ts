@@ -4,6 +4,7 @@ export { TrashPage } from "./pages";
 export { ChoosePlace, type ChoosePlaceProps, type NoWayBack } from "./restore";
 export {
   called,
+  restoreAsk,
   useDeleteForGood,
   useRestore,
   type Restore,

@@ -25,7 +25,14 @@ import { Button, MenuItem } from "@/ui";
 
 import { ChoosePlace, type NoWayBack } from "./restore";
 import { shownTitle, TrashRows } from "./rows";
-import { called, useDeleteForGood, useRestore, useTrash, type RestoreQuestion } from "./use-trash";
+import {
+  called,
+  restoreAsk,
+  useDeleteForGood,
+  useRestore,
+  useTrash,
+  type RestoreQuestion,
+} from "./use-trash";
 
 type Asking =
   | { kind: "nothing" }
@@ -35,15 +42,13 @@ type Asking =
 
 const nothing: Asking = { kind: "nothing" };
 
-/** What to ask the person after the server asked for more. */
+/** What to ask the person about `page` after the server asked for more. */
 function nextQuestion(question: RestoreQuestion, page: PageId, to: RestorePage): Asking {
-  switch (question) {
-    case "parent_trashed":
-      return { kind: "place", page, why: "parent_trashed" };
-    case "access_would_change":
-      // Only a restore with a place can change who opens the page.
-      return to.to === "into" ? { kind: "consent", page, parent: to.parent } : nothing;
-  }
+  const next = restoreAsk(question, to);
+  if (next === null) return nothing;
+  return next.ask === "place"
+    ? { kind: "place", page, why: "parent_trashed" }
+    : { kind: "consent", page, parent: next.parent };
 }
 
 interface ConsentProps {

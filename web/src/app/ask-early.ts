@@ -12,6 +12,8 @@ export interface EarlyCode {
   shell: () => Promise<unknown>;
   tree: () => Promise<unknown>;
   page: () => Promise<unknown>;
+  /** The quick switcher, which is over every screen of a workspace. */
+  finder: () => Promise<unknown>;
 }
 
 const entrance = ["/login", ...linkPaths];
@@ -29,19 +31,24 @@ const unseen = () => undefined;
  *
  * - The code: the entrance for its own addresses and for a browser that belongs to nobody, which
  *   is about to be sent there; else the shell, and with it the tree of pages for an address in a
- *   workspace, and the page screen for the address of a page. The sign-in page loads none of them.
+ *   workspace with the quick switcher, and the page screen for the address of a page. The
+ *   sign-in page loads none of them.
  * - The ways to sign in, for a browser that belongs to nobody: whatever address it opens, the
  *   start page first of all, it nearly always ends at the sign-in page. Setting the server up and
  *   choosing a new password offer no sign-in.
  * - What an invite offers, as soon as its token is taken from the address. It is asked as whom
  *   the browser belongs to, which is who the session will most likely name.
  */
-export function askEarly(pathname: string, { auth, shell, tree, page }: EarlyCode): void {
+export function askEarly(pathname: string, code: EarlyCode): void {
+  const { auth, shell, tree, page, finder } = code;
   const owner = diskOwner();
-  const code = owner === null || entrance.includes(pathname) ? auth : shell;
-  void code().catch(unseen);
-  if (code === shell && pathname.startsWith("/w/")) void tree().catch(unseen);
-  if (code === shell && isPage.test(pathname)) void page().catch(unseen);
+  const first = owner === null || entrance.includes(pathname) ? auth : shell;
+  void first().catch(unseen);
+  if (first === shell && pathname.startsWith("/w/")) {
+    void tree().catch(unseen);
+    void finder().catch(unseen);
+  }
+  if (first === shell && isPage.test(pathname)) void page().catch(unseen);
   if (owner === null && !withoutSignIn.includes(pathname)) {
     void queryClient.query(signInMethodsQuery).catch(unseen);
   }
