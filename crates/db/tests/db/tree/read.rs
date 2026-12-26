@@ -1,7 +1,10 @@
 //! What a reader gets of the tree, and what it never tells them.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, Grantee, Page, PageId, PageState, ParentRef, Placement, Position};
+use zettel_api::{
+    AccessLevel, Grantee, OtherName, Page, PageId, PageNode, PageState, ParentRef, Placement,
+    Position, SubpageCopy,
+};
 use zettel_db::PageIds;
 use zettel_test_support::fixtures::{PageWorld, Tree};
 
@@ -131,6 +134,35 @@ async fn trashed_pages_are_in_no_list_but_can_be_opened() -> Result<()> {
         let owner = Some(world.a.owner.id);
         assert_eq!(created_by.map(|person| person.user_id), owner);
     }
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn the_other_names_of_a_page_come_wherever_its_title_does() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let sql = "UPDATE pages SET other_names = ARRAY['Vacation', 'PTO'] WHERE id = $1::uuid";
+    let page = pages.extended;
+    test_db.run(sql, &[&page.0.to_string()]).await?;
+    let names = |node: &PageNode| -> Vec<String> {
+        let names = node.other_names.iter().map(OtherName::as_str);
+        names.map(str::to_owned).collect()
+    };
+    let guest = scope(&db, &world.a.guest, world.a.id).await?;
+    let access = db.page_access(&guest, page, AccessLevel::View).await?;
+    let opened = db.page(&access).await?.node;
+    let tree = db.tree_page(&guest, None).await?.pages;
+    let asked = db.pages_by_id(&guest, &ids(&[page])?).await?;
+    for node in [&opened, &tree[0], &asked[0]] {
+        assert_eq!(
+            (node.id, names(node)),
+            (page, vec!["Vacation".into(), "PTO".into()])
+        );
+    }
+    // They lead to one page, so a copy does not have them.
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let copy = db.duplicate_page(&member, page, SubpageCopy::None).await?;
+    assert_eq!(names(&copy.page.node), [""; 0]);
     test_db.close().await
 }
 

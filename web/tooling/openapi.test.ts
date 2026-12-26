@@ -14,12 +14,13 @@ const all = [...openapi.matchAll(/"pattern": ("(?:[^"\\]|\\.)*")/g)]
   .map(([, quoted]): unknown => JSON.parse(quoted ?? ""))
   .map((pattern) => new RegExp(String(pattern), "u"));
 /** A version of a page is written in hex digits. All others are for names, or for a line. */
-const isOfVersion = ({ source }: RegExp) => source.startsWith("^[0-9a-f]{");
-const patterns = all.filter((pattern) => !isOfVersion(pattern) && !lines.test(pattern.source));
+const isOfBytes = ({ source }: RegExp) => source.startsWith("^[0-9a-f]{");
+const patterns = all.filter((pattern) => !isOfBytes(pattern) && !lines.test(pattern.source));
 
-it("documents the version of a page as hex digits, a fixed number of them", () => {
-  const versions = all.filter(isOfVersion);
+it("documents versions of a page, and a place in the results of a search, as a fixed number of hex digits", () => {
+  const versions = all.filter(isOfBytes);
   expect(versions.map(({ source }) => source).toSorted()).toEqual([
+    "^[0-9a-f]{48}$",
     "^[0-9a-f]{48}$",
     "^[0-9a-f]{64}$",
   ]);

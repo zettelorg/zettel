@@ -13,4 +13,8 @@ export const limits = {
   file_name_chars: 255,
   link_chars: 2048,
   tag_name_chars: 100,
+  other_names: 10,
+  other_name_chars: 200,
+  search_text_chars: 500,
+  search_filters: 20,
 } as const satisfies WireLimits;

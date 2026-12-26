@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::{FileName, Indent, LinkHref};
+use crate::{FileName, Indent, LinkHref, OtherName, PageEdit, SearchRequest, SearchText, TagName};
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
 /// its types are generated.
@@ -23,6 +23,11 @@ pub struct WireLimits {
     pub file_name_chars: usize,
     pub link_chars: usize,
     pub tag_name_chars: usize,
+    /// How many other names a page has at most.
+    pub other_names: usize,
+    pub other_name_chars: usize,
+    pub search_text_chars: usize,
+    pub search_filters: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -37,7 +42,11 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     body_request_bytes: 8 * MIB,
     file_name_chars: FileName::MAX_CHARS,
     link_chars: LinkHref::MAX_CHARS,
-    tag_name_chars: 100,
+    tag_name_chars: TagName::MAX_CHARS,
+    other_names: PageEdit::MAX_OTHER_NAMES,
+    other_name_chars: OtherName::MAX_CHARS,
+    search_text_chars: SearchText::MAX_CHARS,
+    search_filters: SearchRequest::MAX_FILTERS,
 };
 
 #[cfg(test)]
@@ -55,6 +64,10 @@ mod tests {
             "file_name_chars": 255,
             "link_chars": 2048,
             "tag_name_chars": 100,
+            "other_names": 10,
+            "other_name_chars": 200,
+            "search_text_chars": 500,
+            "search_filters": 20,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

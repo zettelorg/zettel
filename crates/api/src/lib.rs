@@ -63,16 +63,20 @@ mod event;
 mod files;
 mod href;
 mod ids;
+mod import;
 mod invite;
 mod limits;
+mod lists;
 mod member;
 mod newtypes;
 mod page;
 mod personal;
+mod search;
 mod secret;
 mod sharing;
 mod space;
 mod sso;
+mod tags;
 mod text;
 mod time;
 mod token;
@@ -109,8 +113,13 @@ pub use event::WorkspaceEvent;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, InviteId, PageId,
-    SessionId, SpaceId, TokenActivityId, UserId, WorkspaceId,
+    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
+    PageId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
+};
+pub use import::{
+    Import, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportOutcome,
+    ImportProblem, ImportReport, ImportSkip, ImportStatus, ImportWarning, ItemOrdinal, StartImport,
+    TagCandidate, TypeCount, UnlinkedChoice, WarningCount,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,
@@ -126,6 +135,11 @@ pub use page::{
     TrashCursorError, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
+pub use search::{
+    DateRange, Edge, Emphasis, IndexState, PathStep, ReadAs, SearchCursor, SearchFilter, SearchHit,
+    SearchIndexInfo, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort,
+    SearchText, TextPart, Typing,
+};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
@@ -139,10 +153,12 @@ pub use sso::{
     SignInMethods, SsoFailure, SsoOverview, SsoProvider, SsoRedirect, SsoSettings, StartSso,
     UnlinkedAccount,
 };
+pub use tags::{NewTag, Tag, TagEdit, TagName};
 pub use text::{
-    DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, PageTitle, PasswordInput,
-    Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE, SINGLE_LINE_PATTERN, SpaceName,
-    TakeoverReason, TextError, TokenName, WorkspaceName, WorkspaceSlug,
+    DisplayName, EmailAddress, GroupName, Icon, InviteLabel, NewPassword, OtherName, PageTitle,
+    PasswordInput, Position, ProviderKey, ProviderName, ReturnPath, SINGLE_LINE,
+    SINGLE_LINE_PATTERN, SpaceName, TakeoverReason, TextError, TokenName, WorkspaceName,
+    WorkspaceSlug,
 };
 pub use time::{Day, Timestamp};
 pub use token::{
@@ -220,5 +236,8 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     body::export(&config)?;
     collab::export(&config)?;
     files::export(&config)?;
+    tags::export(&config)?;
+    import::export(&config)?;
+    search::export(&config)?;
     event::export(&config)
 }

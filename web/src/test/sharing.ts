@@ -81,6 +81,7 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
       placement: { at: "child", parent_id: testId("PageId", 9) },
       position: null,
       title: "Plan",
+      other_names: [],
       icon: null,
       level: "full",
       updated_at: testTime("2026-12-20T10:00:00Z"),

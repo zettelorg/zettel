@@ -142,6 +142,8 @@ export function edited(page: Page, edit: PageEdit): Page {
       return { ...page, node: { ...node, icon: edit.icon } };
     case "clear_icon":
       return { ...page, node: { ...node, icon: null } };
+    case "set_other_names":
+      return { ...page, node: { ...node, other_names: edit.names } };
   }
 }
 

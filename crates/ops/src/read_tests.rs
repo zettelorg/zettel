@@ -272,6 +272,38 @@ fn a_next_that_nobody_can_follow_is_refused() {
     }
 }
 
+/// A search has more lists than one, and its body says where to go on.
+#[test]
+fn a_next_that_goes_back_in_the_body_is_no_part() {
+    let list = json!({ "type": "array", "items": reference("Page") });
+    let place = |of: &str| json!({ "oneOf": [{ "type": "null" }, reference(of)] });
+    let search = |after: &Value| {
+        let types = json!({
+            "Found": { "type": "object", "properties": {
+                "pages": list, "words": list, "next": place("Place"),
+            } },
+            "Search": { "type": "object", "properties": { "after": after } },
+            "Place": { "type": "string" },
+            "Title": { "type": "string" },
+        });
+        let operation = with(
+            good(),
+            &json!({
+                "operationId": "search_pages", "x-effect": "read", "x-token": "read", "parameters": null,
+                "requestBody": { "content": content(&reference("Search")), "required": true },
+                "responses": answers(&reference("Found")),
+            }),
+        );
+        read("post /api/search", operation, &types).map_err(|it| it.to_string())
+    };
+    let found = search(&place("Place")).unwrap();
+    let answer = &found.operations()[0].answer;
+    let is_whole = matches!(answer, Answer::Json(Shape::One(whole)) if whole.name() == "Found");
+    assert!(is_whole, "{answer:?}");
+    let refused = search(&place("Title")).unwrap_err();
+    assert!(refused.contains("its answer has a `next`"), "{refused}");
+}
+
 /// What several methods of a path have in common may be written on the path.
 #[test]
 fn parameters_of_the_path_belong_to_each_route() {
