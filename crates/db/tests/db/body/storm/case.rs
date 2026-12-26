@@ -282,8 +282,8 @@ impl Case<'_> {
             SaveResult::Locked => "locked",
             SaveResult::Failed => "failed",
             SaveResult::Unclear => "unclear",
-            SaveResult::Conflict => "conflict",
             SaveResult::Replaced => "replaced",
+            SaveResult::Conflict => bail!("a page was opened past a save"),
             SaveResult::Gone | SaveResult::Damaged => bail!("a save has ended as {result:?}"),
         });
         let of_it = |page: &&mut Page| page.body.page_id() == batch.body().page;
