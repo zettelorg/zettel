@@ -108,8 +108,6 @@ export interface Copy {
 
 /** Lost text that is back. */
 export interface PutBack {
-  /** Whose text it is. */
-  client: number | null;
   /**
    * The characters that are back, as they were first typed. Not those that the server had put back
    * already, nor those their author had deleted. Page links and the like are not among them. In the
@@ -167,7 +165,7 @@ function insertPiece(
   return { copies, around: around.map((part) => ({ original: [clock, 1], written: part })) };
 }
 
-type Planned = Insertion & Pick<PutBack, "client" | "block"> & { made: Copy[] };
+type Planned = Insertion & Pick<PutBack, "block"> & { made: Copy[] };
 
 /**
  * Inserts in the order the text reads, each part at once: the server looks for it like that in what
@@ -178,13 +176,12 @@ function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
   const before = size();
   return planned
     .toSorted((a, b) => a.at - b.at)
-    .map(({ at, pieces, client, block, made }) => {
+    .map(({ at, pieces, block, made }) => {
       const hasNodes = pieces.some(({ piece }) => piece.type === "node");
       // Before anything is recorded: what others typed there does not belong to this text.
       if (hasNodes && home.nodeName !== "codeBlock") splitAt(home, at + size() - before);
       const done = pieces.map((piece) => insertPiece(home, at + size() - before, piece));
       return {
-        client,
         block,
         clocks: clocksOf(pieces),
         copies: done.flatMap(({ copies }) => copies),
@@ -193,17 +190,11 @@ function insertAll(home: Y.XmlElement, planned: readonly Planned[]): PutBack[] {
     });
 }
 
-export interface PlaceOptions {
-  createId: CreateId;
-  /** Whether the server knows of the loss too, and may have put back some of the text. */
-  isKnown: boolean;
-}
-
 /** Puts back all of the text, in new blocks where nothing is left of the old ones. */
 export function placeRuns(
   body: Y.XmlFragment,
   runs: readonly LostRun[],
-  { createId, isKnown }: PlaceOptions,
+  createId: CreateId,
 ): PutBack[] {
   const homes = new Homes(body);
   const planned = new Map<Y.XmlElement, Planned[]>();
@@ -214,19 +205,19 @@ export function placeRuns(
     else planned.set(home, all);
   };
   for (const run of runs) {
-    const { client, pieces } = run;
-    const beside = isKnown ? placesBesideServer(homes.rescued, run) : [];
+    const { pieces } = run;
+    const beside = placesBesideServer(homes.rescued, run);
     const places = beside.length > 0 ? beside : placesIn(homes, run);
-    for (const place of places) plan(place, { client, block: null, made: [] });
+    for (const place of places) plan(place, { block: null, made: [] });
     if (places.length > 0) continue;
     const home = new Y.XmlElement("textBlock");
-    const block = (isKnown ? rescueId(run) : null) ?? createId();
+    const block = rescueId(run) ?? createId();
     const written = recordClocks(body, () => insertBlock(body, run, home, block));
     homes.add(home);
     // An undo reverts that last.
     const first = Math.min(...pieces.map(({ clock }) => clock));
     const made = [{ original: [first, 1], written } as const];
-    plan({ home, insertions: [{ at: 0, pieces }] }, { client, block, made });
+    plan({ home, insertions: [{ at: 0, pieces }] }, { block, made });
   }
   return Array.from(planned).flatMap(([home, insertions]) => insertAll(home, insertions));
 }

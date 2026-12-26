@@ -2,7 +2,7 @@ import type * as Y from "yjs";
 
 import { deletedItems, isAddedBy, isAlive, isContent } from "./changes";
 import type { DeleteSet } from "./lostContent";
-import { common, firstNot, itemsIn, partOf, sideBySide, type Span, SpanSet } from "./spans";
+import { common, firstNot, itemsIn, type Span, SpanSet } from "./spans";
 
 /** Characters that were written again, with those they were first typed as. As long as each other. */
 export interface Copied {
@@ -41,13 +41,6 @@ export class Lineage {
     for (const { span, root } of [...this.rootsOf(from)]) {
       const clock = to.clock + span.clock - from.clock;
       this.insert({ span: { client: to.client, clock, len: span.len }, root });
-    }
-  }
-
-  /** The same for texts in several parts, whichever these are. */
-  addAll(from: readonly Span[], to: readonly Span[]): void {
-    for (const { one, at, other, otherAt, len } of sideBySide(from, to)) {
-      this.add(partOf(one, at, len), partOf(other, otherAt, len));
     }
   }
 

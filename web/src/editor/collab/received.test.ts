@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
-import { moveBlock, moveUp } from "../flat/moving";
+import { moveBlock } from "../flat/moving";
+import { splitBlock } from "../flat/text";
 import { turnInto } from "../flat/turnInto";
 import { type Client, select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, Pair, runAt } from "../fuzz/pair";
@@ -52,11 +53,14 @@ it("finds the letters between two page links in code, and the links in their add
   expect(found(pair, code)).toEqual([1, 1, 2, 1, 1]);
 });
 
-it("finds the letters in a block that was moved twice before anybody heard of it", () => {
-  const pair = new Pair([block("x", "abcd"), block("y", "a longer line")]);
+it("finds the letters in a block that was written again twice before anybody heard of it", () => {
+  const pair = new Pair([block("y", "a longer line")]);
+  runAt(pair.b, 0, 0, splitBlock);
+  type(pair.b, 0, 0, "abcd");
+  pair.sync();
   const twice = (bob: Client) => {
-    move(bob);
-    runAt(bob, 1, 0, moveUp);
+    runAt(bob, 0, 0, turnInto({ kind: "code" }));
+    runAt(bob, 0, 0, turnInto({ kind: "paragraph" }));
   };
   expect(found(pair, twice)).toEqual([4]);
 });

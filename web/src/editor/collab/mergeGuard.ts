@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { createRandomId, type CreateId } from "../schema/ids";
 import { Copies } from "./copies";
 import { type Parts, readAdded, type Write } from "./edits";
-import { hasChanged, isAlive, spansIn, wasThereBefore } from "./changes";
+import { hasChanged, wasThereBefore } from "./changes";
 import { units } from "./inlineContent";
 import { lastAttribute, nameOf } from "./inlinePieces";
 import { type Joined, joinTexts } from "./joinTexts";
@@ -167,13 +167,13 @@ export class MergeGuard {
     const { blocks, runs } = outcome;
     const wasThere = (item: Y.Item) => wasThereBefore(step.transaction, item);
     this.doc.transact(() => {
-      restoreBlocks(this.fragment, blocks, wasThere, (dead, block) => {
-        this.lineage.addAll(spansIn(dead, wasThere), spansIn(block, isAlive));
-      });
+      restoreBlocks(this.fragment, blocks, wasThere);
       // The cells of a table are back with it.
       const back = new Set<unknown>(blocks);
       const missing = runs.filter(({ container }) => !isInside(container, back));
-      this.note(placeRuns(this.fragment, missing, { createId: this.createId, isKnown: false }));
+      // The server does not know of these, and has put back nothing of them.
+      const unknown = missing.map((run) => ({ ...run, client: null }));
+      placeRuns(this.fragment, unknown, this.createId);
       for (const block of blocksOf(this.fragment)) this.name(block);
       this.dropUnasked();
       this.copies.resolve();
@@ -201,15 +201,10 @@ export class MergeGuard {
 
   /** Remembers of what the text that was put back is a copy. */
   private note(putBack: readonly PutBack[]): void {
-    for (const { client, copies } of putBack) {
-      if (client === null) continue;
-      for (const { original, written } of copies) {
-        const [[from, len], [to]] = [original, written];
-        this.lineage.add(
-          { client, clock: from, len },
-          { client: this.doc.clientID, clock: to, len },
-        );
-      }
+    const client = this.doc.clientID;
+    for (const { original, written } of putBack.flatMap(({ copies }) => copies)) {
+      const [[from, len], [to]] = [original, written];
+      this.lineage.add({ client, clock: from, len }, { client, clock: to, len });
     }
   }
 
@@ -241,14 +236,13 @@ export class MergeGuard {
 
   private rescue(runs: readonly LostRun[]): void {
     const isOwn = ({ client }: LostRun) => client === this.doc.clientID;
-    const options = { createId: this.createId, isKnown: true };
     // Text of a document that this one replaced has clocks of another client.
     placeRuns(
       this.fragment,
       runs.filter((run) => !isOwn(run)),
-      options,
+      this.createId,
     );
-    const putBack = placeRuns(this.fragment, runs.filter(isOwn), options);
+    const putBack = placeRuns(this.fragment, runs.filter(isOwn), this.createId);
     this.note(putBack);
     if (putBack.length > 0) for (const tell of this.listeners) tell(putBack);
   }

@@ -1,5 +1,6 @@
 import { TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 
 import { deleteBlocks, moveBlock, moveUp } from "../flat/moving";
 import { joinForward, splitBlock } from "../flat/text";
@@ -7,6 +8,10 @@ import { turnInto } from "../flat/turnInto";
 import { type Client, linesOf, select, stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
+import { blockBy, typistAndMover } from "../fuzz/typist";
+import { blocksOf } from "./blocks";
+import { bodyOf } from "./body";
+import { nothing } from "./edits";
 
 closeClientsAfterEach();
 
@@ -288,24 +293,43 @@ it("undoing words that were put back takes the block with it that was made for t
   expect(after(pair, pair.a, ["undo", "redo"])).toEqual(["one", "one |  words"]);
 });
 
-it("of a block that somebody else has moved on there is one at once after an undo", () => {
-  const pair = new Pair([block("x", "one"), block("y", "two"), block("z", "three")]);
-  runAt(pair.a, 2, 0, moveUp);
+it("of a block that somebody else has turned back there is one at once after an undo", () => {
+  const pair = new Pair([block("x", "one"), block("y", "two")]);
+  runAt(pair.a, 1, 0, turnInto({ kind: "code" }));
   settled(pair);
-  runAt(pair.b, 1, 0, moveUp);
+  runAt(pair.b, 1, 0, turnInto({ kind: "paragraph" }));
   settled(pair);
   pair.a.editor.commands.undo();
   // Before anybody hears of it.
-  expect(outline(pair.a).split(" | ").toSorted()).toEqual(["one", "three", "two"]);
+  expect(outline(pair.a)).toBe("one | two");
 });
 
-it("the block for text that an undo has to leave has a name that the server does not use", () => {
-  const pair = new Pair([block("x", "one two"), block("y", "three")]);
-  runAt(pair.a, 0, 4, splitBlock);
+it.each(["table", "line"])("an undo after a redo that had to leave a %s writes nothing", (kind) => {
+  const moved = { ...block("t", "abcd"), table: kind === "table" };
+  const pair = new Pair([block("x", "one"), block("y", "two"), moved]);
+  runAt(pair.a, 2, 0, moveBlock(2, { before: 0, indent: 0 }));
   settled(pair);
   runAt(pair.b, 0, 0, deleteBlocks);
   settled(pair);
-  expect(after(pair, pair.a, ["undo"])).toEqual(["two | three"]);
-  const [first] = pair.a.editor.state.doc.children;
-  expect(first?.attrs["id"]).not.toMatch(/^r\d/);
+  after(pair, pair.b, ["undo"]);
+  after(pair, pair.a, ["undo", "redo"]);
+  const written = () => Y.getState(pair.a.doc.store, pair.a.doc.clientID);
+  const before = written();
+  after(pair, pair.a, ["undo"]);
+  expect(written()).toBe(before);
+});
+
+it("text that an undo has to leave is put back although the server once had it", () => {
+  const { typist: ana } = typistAndMover(moveUp);
+  // The server put " words" back once, and somebody has deleted that.
+  for (const update of blockBy(500, "r200-1", " words")) ana.receive([update]);
+  type(ana, 1, 3, " words");
+  select(ana, 2, 0, 6);
+  ana.editor.commands.deleteSelection();
+  expect(outline(ana)).toBe("one! | two words |  | three");
+  const { doc, guard } = ana;
+  doc.once("afterTransaction", (transaction) => guard.afterUndo({ meant: nothing(), transaction }));
+  const holder = blocksOf(bodyOf(doc))[1]?.get(0);
+  if (holder instanceof Y.XmlText) doc.transact(() => holder.delete(3, 6), "an undo");
+  expect(outline(ana)).toBe("one! | two words |  | three");
 });
