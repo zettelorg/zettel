@@ -68,7 +68,7 @@ export function HitRow({ hit }: { hit: SearchHit }) {
           {snippet.end === "cut" && " …"}
         </span>
       )}
-      {why !== null && <span className="col-span-2 col-start-2 text-xs text-ink-faint">{why}</span>}
+      {why !== null && <span className="col-span-2 col-start-2 text-xs text-ink-muted">{why}</span>}
     </>
   );
 }
