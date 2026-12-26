@@ -309,6 +309,16 @@ async fn deleted_pages_are_there_for_nobody() -> Result<()> {
         "{soon:?}"
     );
 
+    // The page that they were in has nothing below it that anybody would have to be told of.
+    let approver = Always::new(false);
+    let asking = owner.clone().asking(approver.clone());
+    let refused = db.delete_page(&asking, pages.root).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Conflict));
+    let [Deed::DeletePage { keeps_some, .. }] = &approver.asked()[..] else {
+        anyhow::bail!("{approver:?}");
+    };
+    assert!(!keeps_some, "{approver:?}");
+
     // What they were in goes for good, or comes back, as if they were gone.
     db.restore_page(&owner, pages.root, &RestorePage::Original)
         .await?;
