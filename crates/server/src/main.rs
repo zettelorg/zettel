@@ -22,15 +22,18 @@
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
+mod cleanup;
 mod serve;
 mod stall;
 
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::pin::pin;
+use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
 use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 use zettel_api::{EmailAddress, ResetToken, SetupToken};
 use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
@@ -41,6 +44,10 @@ use crate::serve::Patience;
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
                      or zettel sso-move-issuer <old> <new>";
+
+/// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
+/// that is less than the 10 seconds that Docker waits.
+const CLOSE_LIMIT: Duration = Duration::from_millis(1500);
 
 /// What the binary is asked to do.
 enum Command {
@@ -168,8 +175,16 @@ async fn run_server() -> anyhow::Result<()> {
     let (listener, db, config) = started;
     let state = AppState::new(db.clone(), config);
     let app = zettel_server::router(state.clone());
+    let mut jobs = JoinSet::new();
+    jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
     serve::serve(listener, app, &state, Patience::DEFAULT, stop).await?;
-    db.close().await;
+    let the_rest = async {
+        while jobs.join_next().await.is_some() {}
+        db.close().await;
+    };
+    if tokio::time::timeout(CLOSE_LIMIT, the_rest).await.is_err() {
+        tracing::warn!("the database did not finish in time and is cut off");
+    }
     Ok(())
 }
 
