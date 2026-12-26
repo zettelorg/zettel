@@ -11,23 +11,19 @@ import { blockUi, type BlockUiOptions } from "./ui";
 const colorClass = (user: unknown): string => `caret-${caretTone(user)}`;
 
 /**
- * Somebody else's caret: a thin line in their colour, and their name above it. The name is there for
- * whoever looks at the text. A screen reader hears who is on the page from the head of the page, and
- * would otherwise read a name in the middle of every sentence somebody else is in.
+ * Somebody else's caret: a thin line in their colour, and their name above it. Both are drawn by the
+ * stylesheet, the name from an attribute: the element itself holds no text and takes no room, so the
+ * words of the line read, copy and join their letters as if nobody were there. The name is for
+ * whoever looks at the text. A screen reader hears who is on the page from the head of the page.
  */
 function caret(user: { name: string }): HTMLElement {
   const line = document.createElement("span");
   line.className = `caret ${colorClass(user)}`;
   line.setAttribute("aria-hidden", "true");
-  // The label follows the direction of the text it stands in, and opens away from the caret. The
-  // name inside keeps its own direction.
   const name = document.createElement("span");
   name.className = "caret-name";
-  const written = document.createElement("bdi");
-  written.textContent = user.name;
-  name.append(written);
-  // Without these the browser may break the line at the caret, as y-tiptap's own caret notes.
-  line.append("\u2060", name, "\u2060");
+  name.dataset["name"] = user.name;
+  line.append(name);
   return line;
 }
 

@@ -27,7 +27,9 @@ describe("the caret of somebody else", () => {
     await server.quiet();
     const [caret] = caretsIn(ana);
     expect(caret).toHaveClass("caret-3");
-    expect(caret?.querySelector(".caret-name")).toHaveTextContent("Ben");
+    expect(caret?.querySelector(".caret-name")).toHaveAttribute("data-name", "Ben");
+    // It adds no letter to the line: what is read, copied or compared is the text alone.
+    expect(ana.editor.view.dom.textContent).toBe("firstsecond");
     // Between "sec" and "ond".
     expect(caret?.previousSibling?.textContent).toBe("sec");
     // The name is for the eye. A screen reader hears who is here from the head of the page.
