@@ -2,7 +2,7 @@ import { CancelledError, queryOptions, useSuspenseQuery } from "@tanstack/react-
 import { notFound, useParams } from "@tanstack/react-router";
 
 import { resumeWorkspaceEvents } from "@/api/events";
-import { closeAllBodies, KeptOpen, resumeBodies } from "@/editor";
+import { closeAllBodies, KeptOpen, resumeBodies, unsavedWork } from "@/editor";
 import { keys } from "@/api/keys";
 import type { Me, SessionState, WorkspaceSummary } from "@/api/types";
 import { request } from "@/api/request";
@@ -20,7 +20,7 @@ import {
 } from "./erase";
 import { queryClient } from "./query-client";
 import { signInPrompt } from "./sign-in-prompt";
-import { announcePerson, onPersonChange } from "./tabs";
+import { announcePerson, askTabs, joinTabs } from "./tabs";
 
 export { eraseLocalData };
 
@@ -273,12 +273,13 @@ export function addWorkspace(workspace: WorkspaceSummary): void {
 }
 
 /**
- * Closes the pages that are open. `false` when the person, shown what is not saved on them, chose to
- * stay: then nothing has happened, and nothing is to be said.
+ * Closes the pages that are open, once nothing is unsaved on them or in another tab of this browser:
+ * after the sign-out all of that is gone from the browser, in every tab. `false` when the person,
+ * shown what is not saved, chose to stay: then nothing has happened, and nothing is to be said.
  */
 async function pagesClosed(): Promise<boolean> {
   try {
-    await closeAllBodies();
+    await closeAllBodies(askTabs);
     return true;
   } catch (error) {
     if (error instanceof KeptOpen) return false;
@@ -365,7 +366,7 @@ function checkRestored({ persisted }: PageTransitionEvent): void {
 /** Keeps this page in step with who the browser is signed in as, until the result is called. */
 export function watchPerson(): () => void {
   leaving = false;
-  const stop = onPersonChange(followOtherTab);
+  const stop = joinTabs({ person: followOtherTab, work: unsavedWork });
   // The socket of a page hears of the end of a session as the workspace's does.
   const stopHearing = onSessionEnd(sessionEnded);
   window.addEventListener("pageshow", checkRestored);

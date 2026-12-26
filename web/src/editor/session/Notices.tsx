@@ -162,7 +162,28 @@ function Offer({ offer }: { offer: CopyOffer }) {
   );
 }
 
-/** The question before the pages are closed over what is not saved, as when signing out. */
+const files = (count: number): string => (count === 1 ? "1 file is" : `${count} files are`);
+
+/** What is not saved and has no words to show: files on their way, and whatever other tabs have. */
+export function waitingFor({
+  uploads,
+  elsewhere,
+}: Pick<Leaving, "uploads" | "elsewhere">): string[] {
+  const lines: string[] = [];
+  if (uploads > 0) lines.push(`${files(uploads)} still on the way to the server.`);
+  if (elsewhere.pages > 0) {
+    lines.push("Another tab of this browser has changes that are not saved yet.");
+  }
+  if (elsewhere.uploads > 0) {
+    lines.push(`In another tab, ${files(elsewhere.uploads)} still on the way to the server.`);
+  }
+  return lines;
+}
+
+/**
+ * The wait before the pages are closed, as when signing out, while something is not saved here or in
+ * another tab. It ends by itself when everything is. Until then the person can go all the same, or stay.
+ */
 function LeavingDialog({ leaving }: { leaving: Leaving }) {
   const stay = useRef<HTMLButtonElement>(null);
   return (
@@ -171,8 +192,8 @@ function LeavingDialog({ leaving }: { leaving: Leaving }) {
       onOpenChange={(open) => {
         if (!open) leaving.decide(false);
       }}
-      title="Sign out without these changes?"
-      description="They are not saved, and cannot be saved now. After signing out they are gone. Copy what you need first."
+      title="Not everything is saved yet"
+      description="You are signed out as soon as it is. If you sign out now, what is not saved is gone from this browser."
       initialFocus={stay}
       footer={
         <>
@@ -180,7 +201,7 @@ function LeavingDialog({ leaving }: { leaving: Leaving }) {
             <Button ref={stay}>Stay signed in</Button>
           </DialogClose>
           <Button variant="danger" onClick={() => leaving.decide(true)}>
-            Sign out anyway
+            Sign out now
           </Button>
         </>
       }
@@ -189,6 +210,11 @@ function LeavingDialog({ leaving }: { leaving: Leaving }) {
         {leaving.unsent.map((unsent) => (
           <Unsent key={unsent.page} unsent={unsent} label="Text that is not saved" />
         ))}
+        <ul role="status" className="flex flex-col gap-1 text-sm text-ink empty:hidden">
+          {waitingFor(leaving).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       </div>
     </Dialog>
   );

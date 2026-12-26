@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { board, KeptOpen } from "./board";
-import { PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
+import { board, KeptOpen, type UnsavedWork } from "./board";
+import { LOOK_AGAIN_MS, PREFETCH_MS, SETTLE_MS, WARM_PAGES } from "./pool";
 import { openPool as open, page, typeInto, W } from "./testing/pool";
 
 afterEach(() => vi.useRealTimers());
@@ -150,15 +150,15 @@ describe("closing all pages, as before signing out", () => {
     expect(board.leaving()).toBeNull();
   });
 
-  /** A page with changes that the server does not store, and the question about them on screen. */
-  async function asked() {
+  /** A page with changes that the server does not store, and the wait for them on screen. */
+  async function asked(elsewhere?: () => Promise<UnsavedWork>) {
     vi.useFakeTimers();
     const { site, pool } = open();
     site.options = { autosave: false };
     const held = pool.hold(W, page(1));
     await site.quiet(false);
     typeInto(held.session, " unsent");
-    const closed = pool.closeAll();
+    const closed = pool.closeAll(elsewhere);
     const outcome = closed.then(
       () => "closed",
       (error: unknown) => error,
@@ -167,9 +167,13 @@ describe("closing all pages, as before signing out", () => {
     return { site, pool, outcome };
   }
 
-  it("asks when something is not stored, with the words for copying", async () => {
+  it("waits when something is not stored, and shows the words for copying", async () => {
     const { pool } = await asked();
-    expect(board.leaving()?.unsent).toEqual([{ page: page(1), text: " unsent", others: 0 }]);
+    expect(board.leaving()).toMatchObject({
+      unsent: [{ page: page(1), text: " unsent", others: 0 }],
+      uploads: 0,
+      elsewhere: { pages: 0, uploads: 0 },
+    });
     expect(pool.size).toBe(1);
   });
 
@@ -180,6 +184,9 @@ describe("closing all pages, as before signing out", () => {
     expect(pool.size).toBe(1);
     expect(pool.hasUnsent).toBe(true);
     expect(board.leaving()).toBeNull();
+    // And nothing looks again later.
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 3);
+    expect(board.leaving()).toBeNull();
   });
 
   it("closes them when the person has decided to lose the changes", async () => {
@@ -187,6 +194,46 @@ describe("closing all pages, as before signing out", () => {
     board.leaving()?.decide(true);
     expect(await outcome).toBe("closed");
     expect(pool.size).toBe(0);
+  });
+
+  it("goes on by itself as soon as everything is stored", async () => {
+    const { site, pool, outcome } = await asked();
+    site.server(page(1)).save();
+    await site.quiet(false);
+    expect(pool.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+    expect(await outcome).toBe("closed");
+    expect(board.leaving()).toBeNull();
+    expect(pool.size).toBe(0);
+  });
+
+  it("waits for another tab that has something, and says so, though this one has nothing", async () => {
+    vi.useFakeTimers();
+    const { site, pool } = open();
+    pool.hold(W, page(1));
+    await site.quiet(false);
+    let there: UnsavedWork = { pages: 1, uploads: 2 };
+    const closed = pool.closeAll(() => Promise.resolve(there));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(board.leaving()).toMatchObject({ unsent: [], uploads: 0, elsewhere: there });
+    expect(pool.size).toBe(1);
+    // The other tab is still at it a second later, and done after two.
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+    expect(board.leaving()).not.toBeNull();
+    there = { pages: 0, uploads: 0 };
+    await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+    await closed;
+    expect(pool.size).toBe(0);
+  });
+
+  it("says how much this tab has, for a tab that asks", async () => {
+    const { site, pool } = open();
+    site.options = { autosave: false };
+    expect(pool.work()).toEqual({ pages: 0, uploads: 0 });
+    const held = pool.hold(W, page(1));
+    await site.quiet();
+    typeInto(held.session, " unsent");
+    expect(pool.work()).toEqual({ pages: 1, uploads: 0 });
   });
 });
 

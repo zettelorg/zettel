@@ -81,6 +81,20 @@ describe("text for copying", () => {
     expect(board.offers().map(({ text }) => text)).toEqual(["words", "typed later"]);
   });
 
+  it("goes by itself when the text was stored after all, if the tab still had it", () => {
+    board.offer(offer({ why: "refused" }));
+    board.offer(offer({ why: "started_over", document: 6 }));
+    board.offer(offer({ why: "refused", page: other }));
+    board.stored(page, 7);
+    expect(board.offers().map(({ why, page: of }) => [why, of])).toEqual([
+      ["started_over", page],
+      ["refused", other],
+    ]);
+    // Text of a document that was given up is nowhere else: it stays, whatever is stored later.
+    board.stored(page, 6);
+    expect(board.offers()).toHaveLength(2);
+  });
+
   it("is gone when somebody else is at the browser", () => {
     board.offer(offer());
     board.erase();
@@ -88,20 +102,29 @@ describe("text for copying", () => {
   });
 });
 
-describe("the question before the pages are closed", () => {
-  it("is answered once, by whoever decides", async () => {
-    const asked = board.askToLeave([{ page, text: "words", others: 0 }]);
-    expect(board.leaving()?.unsent).toHaveLength(1);
-    board.leaving()?.decide(true);
-    expect(await asked).toBe(true);
-    expect(board.leaving()).toBeNull();
+describe("the wait before the pages are closed", () => {
+  const waiting = (decide: (leave: boolean) => void) => ({
+    unsent: [{ page, text: "words", others: 0 }],
+    uploads: 1,
+    elsewhere: { pages: 0, uploads: 0 },
+    decide,
   });
 
-  it("counts as staying when it is asked again, or when the person changes", async () => {
-    const first = board.askToLeave([]);
-    const second = board.askToLeave([]);
-    expect(await first).toBe(false);
+  it("is shown as it is now, and no more when it is over", () => {
+    const heard = vi.fn();
+    const stop = board.subscribe(heard);
+    board.setLeaving(waiting(() => undefined));
+    expect(board.leaving()?.uploads).toBe(1);
+    board.setLeaving(null);
+    expect(board.leaving()).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("counts as staying when somebody else is at the browser", () => {
+    const decide = vi.fn(() => board.setLeaving(null));
+    board.setLeaving(waiting(decide));
     board.erase();
-    expect(await second).toBe(false);
+    expect(decide).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

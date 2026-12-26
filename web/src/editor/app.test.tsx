@@ -239,7 +239,7 @@ describe("signing out", () => {
     await typeAt(0, 5, " unsent");
     await app.user.click(screen.getByRole("button", { name: /Account/ }));
     await app.user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
-    const dialog = await screen.findByRole("dialog", { name: "Sign out without these changes?" });
+    const dialog = await screen.findByRole("dialog", { name: "Not everything is saved yet" });
     return { app, dialog };
   }
 
@@ -268,7 +268,7 @@ describe("signing out", () => {
 
   it("signs out when they say so", async () => {
     const { app, dialog } = await leaving();
-    await app.user.click(within(dialog).getByRole("button", { name: "Sign out anyway" }));
+    await app.user.click(within(dialog).getByRole("button", { name: "Sign out now" }));
     await waitFor(() => expect(app.api.calls("POST /api/auth/logout")).toHaveLength(1));
   });
 

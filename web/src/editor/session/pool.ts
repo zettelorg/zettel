@@ -5,7 +5,7 @@ import { sessionHasEnded } from "@/lib/session-end";
 
 import { uploadsOf } from "../ui/files/uploads";
 import { askPage } from "./ask";
-import { board, KeptOpen, type UnsentPage } from "./board";
+import { board, isNoWork, KeptOpen, NO_WORK, type UnsavedWork, type UnsentPage } from "./board";
 import type { PageAnswer } from "./machine";
 import { type Connect, Session } from "./session";
 
@@ -13,6 +13,8 @@ import { type Connect, Session } from "./session";
 export const WARM_PAGES = 5;
 /** How long a page stays open that was opened because somebody pointed at a link to it. */
 export const PREFETCH_MS = 15_000;
+/** How often the wait before closing the pages looks whether everything is saved by now. */
+export const LOOK_AGAIN_MS = 1000;
 /** How long changes on their way get to arrive before closing the pages is asked about. */
 export const SETTLE_MS = 2000;
 
@@ -159,6 +161,7 @@ export class Pool {
     const tell = () => {
       const { save, present } = session.view;
       board.tell(page, { save, present });
+      if (!session.hasUnsent) board.stored(page, session.document.clientID);
     };
     const entry: Entry = { session, holders: 0, usedAt: this.use(), stop: session.subscribe(tell) };
     this.entries.set(page, entry);
@@ -227,7 +230,17 @@ export class Pool {
     });
   }
 
-  /** Resolves when nothing is unsent any more, or after a while. */
+  private uploads(): number {
+    const pending = ({ session }: Entry) => uploadsOf(session.document).pending();
+    return [...this.entries.values()].reduce((sum, entry) => sum + pending(entry), 0);
+  }
+
+  /** How much this tab has that would be gone with its pages. */
+  work(): UnsavedWork {
+    return { pages: this.unsent().length, uploads: this.uploads() };
+  }
+
+  /** Resolves when nothing of this tab is unsent any more, or after a while. */
   private settle(): Promise<void> {
     return new Promise((resolve) => {
       const stops: (() => void)[] = [];
@@ -246,14 +259,52 @@ export class Pool {
   }
 
   /**
-   * Closes every page, as before signing out. Changes on their way get a moment. If some are still
-   * unsent then, they are shown for copying and the person decides: this rejects with `KeptOpen`
-   * when they stay.
+   * Shows what is not saved, here and in the other tabs, and looks again every second. Resolves with
+   * `true` when everything is saved or the person says to go all the same, `false` when they stay.
    */
-  async closeAll(): Promise<void> {
+  private waitToLeave(first: UnsavedWork, elsewhere: () => Promise<UnsavedWork>): Promise<boolean> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let isOver = false;
+      const decide = (leave: boolean) => {
+        if (isOver) return;
+        isOver = true;
+        clearTimeout(timer);
+        board.setLeaving(null);
+        resolve(leave);
+      };
+      const show = (there: UnsavedWork) => {
+        board.setLeaving({
+          unsent: this.unsent(),
+          uploads: this.uploads(),
+          elsewhere: there,
+          decide,
+        });
+        timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
+      };
+      const look = async () => {
+        const there = await elsewhere();
+        if (isOver) return;
+        if (isNoWork(this.work()) && isNoWork(there)) decide(true);
+        else show(there);
+      };
+      show(first);
+    });
+  }
+
+  /**
+   * Closes every page, as before signing out, once nothing is unsaved: neither here nor where
+   * `elsewhere` looks, which is the other tabs of the browser. Changes on their way get a moment.
+   * What is not saved then is shown, with the wait for it, and the person decides: this rejects
+   * with `KeptOpen` when they stay.
+   */
+  async closeAll(
+    elsewhere: () => Promise<UnsavedWork> = () => Promise.resolve(NO_WORK),
+  ): Promise<void> {
     if (this.hasUnsent) await this.settle();
-    const unsent = this.unsent();
-    if (unsent.length > 0 && !(await board.askToLeave(unsent))) throw new KeptOpen();
+    const there = await elsewhere();
+    const isSaved = isNoWork(this.work()) && isNoWork(there);
+    if (!isSaved && !(await this.waitToLeave(there, elsewhere))) throw new KeptOpen();
     this.drop();
   }
 

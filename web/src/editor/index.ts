@@ -3,7 +3,7 @@ import { createElement, lazy, type ReactNode, Suspense, useSyncExternalStore } f
 import type { PageId, PresentPerson, WorkspaceId } from "@/api/types";
 
 import type * as Code from "./editor";
-import { board } from "./session/board";
+import { board, isNoWork, NO_WORK, type UnsavedWork } from "./session/board";
 import type { SaveState } from "./session/save-state";
 
 /**
@@ -11,7 +11,7 @@ import type { SaveState } from "./session/save-state";
  * page is first asked for, so nothing here may import it but through `load`.
  */
 
-export { KeptOpen } from "./session/board";
+export { KeptOpen, type UnsavedWork } from "./session/board";
 export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
 export type { SaveState } from "./session/save-state";
@@ -79,11 +79,21 @@ export function prefetchBody(workspace: WorkspaceId, page: PageId): void {
 }
 
 /**
- * Closes every page, as before signing out. Changes on their way get a moment. If some are still not
- * saved then, the person is shown them and asked: this rejects with `KeptOpen` when they stay.
+ * Closes every page, as before signing out, once nothing is unsaved here or where `elsewhere` looks
+ * (the other tabs). What is not saved is shown, with the wait for it, and the person may go all the
+ * same or stay: this rejects with `KeptOpen` when they stay.
  */
-export async function closeAllBodies(): Promise<void> {
-  await loaded?.pool.closeAll();
+export async function closeAllBodies(
+  elsewhere: () => Promise<UnsavedWork> = () => Promise.resolve(NO_WORK),
+): Promise<void> {
+  // Without the editor this tab has nothing. Another tab may, and the question is drawn by the editor.
+  if (loaded === null && isNoWork(await elsewhere())) return;
+  await (await load()).pool.closeAll(elsewhere);
+}
+
+/** What this tab has that would be gone with a sign-out, for another tab that is about to sign out. */
+export function unsavedWork(): UnsavedWork {
+  return loaded?.pool.work() ?? NO_WORK;
 }
 
 /** The same person has signed in again: every page that waited for that goes on. */
