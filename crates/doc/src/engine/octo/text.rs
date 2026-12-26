@@ -2,12 +2,14 @@
 
 use std::ops::Range;
 
-use y_octo::{TextDeltaOp, XMLText};
+use y_octo::XMLText;
 
-use super::convert::{append_delta, append_run, delta_from_run};
+use super::convert::{append_delta, append_run};
 use super::range::{boundaries, content};
 use super::write::TextPart;
+use super::writing::{Change, Writing, delta};
 use crate::engine::error::EditRefusal;
+use crate::engine::mark::Marks;
 use crate::engine::tree::TextRun;
 
 /// One text of the tree, which can be several in the document.
@@ -58,97 +60,114 @@ impl Line {
         }
     }
 
-    /// The changes, one after the other, that put `runs` in the place of `range`.
+    /// The changes, one after the other, that put `runs` in the place of `range`, and roughly the
+    /// bytes that they add. `None` if the text is like that already.
     pub(super) fn replace(
         &self,
         range: &Range<usize>,
         runs: &[TextRun],
-    ) -> Result<Vec<(XMLText, Vec<TextDeltaOp>)>, EditRefusal> {
+    ) -> Result<Option<(Vec<Change>, usize)>, EditRefusal> {
         let parts = self.part(range)?;
-        if self.runs_in(range) == joined(runs) {
-            return Ok(Vec::new());
+        let has = self.runs();
+        if is_same(&cut(&has, range), runs) {
+            return Ok(None);
         }
+        let new = Writing::new(runs);
         let mut parts = parts.into_iter();
-        let mut changes = match parts.next() {
-            Some(first) => self.replace_part(range.start, first, runs),
-            None => self.insert(range.start as u64, runs),
+        let (mut changes, at) = match parts.next() {
+            Some(first) => self.replace_part(range.start, first, &new),
+            None => (self.insert(range.start as u64, &new), range.start),
         };
-        changes.extend(parts.map(|part| (part.text, delta(part.start, &[], part.len))));
-        Ok(changes)
+        changes.extend(parts.map(|part| (part.text, delta(part.start, None, part.len))));
+        let around = marks_before(&has, at);
+        Ok(Some((changes, new.weight(around))))
     }
 
-    fn insert(&self, at: u64, runs: &[TextRun]) -> Vec<(XMLText, Vec<TextDeltaOp>)> {
+    fn insert(&self, at: u64, new: &Writing) -> Vec<Change> {
         let mut before = 0;
         for text in &self.texts {
             let len = text.len();
             if at <= before + len {
-                return vec![(text.clone(), delta(at - before, runs, 0))];
+                return new.changes(text, at - before, 0);
             }
             before += len;
         }
         Vec::new()
     }
 
-    /// `at` is where `part` begins in the whole line.
-    fn replace_part(
-        &self,
-        at: usize,
-        part: TextPart,
-        runs: &[TextRun],
-    ) -> Vec<(XMLText, Vec<TextDeltaOp>)> {
+    /// `at` is where `part` begins in the whole line. Returns where the new text is put as well.
+    fn replace_part(&self, at: usize, part: TextPart, new: &Writing) -> (Vec<Change>, usize) {
         let first = self.first_character(at);
-        if first >= part.len || runs.is_empty() {
-            return vec![(part.text, delta(part.start, runs, part.len))];
+        if first as u64 >= part.len || new.is_empty() {
+            return (new.changes(&part.text, part.start, part.len), at);
         }
         // What is new goes behind the first character that is deleted and before the others. So
         // whatever somebody else types at either end of them at the same time stays on its side.
-        let rest = delta(part.start + first, runs, part.len - first);
-        let first = delta(part.start, &[], first);
-        vec![(part.text.clone(), rest), (part.text, first)]
+        let end = at + first;
+        let first = first as u64;
+        let mut changes = new.changes(&part.text, part.start + first, part.len - first);
+        changes.push((part.text, delta(part.start, None, first)));
+        (changes, end)
     }
 
     /// The length of the character that begins there.
-    fn first_character(&self, at: usize) -> u64 {
-        let at = at as u64;
-        let next = boundaries(&self.content).find(|boundary| *boundary > at);
-        next.map_or(0, |next| next - at)
+    fn first_character(&self, at: usize) -> usize {
+        let mut before = 0;
+        for character in self.content.chars() {
+            if before == at {
+                return character.len_utf16();
+            }
+            before += character.len_utf16();
+        }
+        0
     }
 
-    fn runs_in(&self, range: &Range<usize>) -> Vec<TextRun> {
+    fn runs(&self) -> Vec<TextRun> {
         let mut runs = Vec::new();
         for text in &self.texts {
             append_delta(&mut runs, text.to_delta());
         }
-        let mut found = Vec::new();
-        let mut at = 0;
-        for run in &runs {
-            for character in run.text.chars() {
-                if range.contains(&at) {
-                    append_run(&mut found, character.encode_utf8(&mut [0; 4]), &run.marks);
-                }
-                at += character.len_utf16();
-            }
-        }
-        found
+        runs
     }
 }
 
-/// The same with no two neighbours that have the same marks.
-fn joined(runs: &[TextRun]) -> Vec<TextRun> {
-    let mut joined = Vec::new();
+/// What `runs` have in a range that does not cut a character.
+fn cut(runs: &[TextRun], range: &Range<usize>) -> Vec<TextRun> {
+    let mut at = 0;
+    let mut found = Vec::new();
     for run in runs {
-        append_run(&mut joined, &run.text, &run.marks);
+        let is_in_it = |character: &char| {
+            let is_in_it = range.contains(&at);
+            at += character.len_utf16();
+            is_in_it
+        };
+        let text: String = run.text.chars().filter(is_in_it).collect();
+        append_run(&mut found, &text, &run.marks);
     }
-    joined
+    found
 }
 
-fn delta(retain: u64, runs: &[TextRun], delete: u64) -> Vec<TextDeltaOp> {
-    let retain = (retain > 0).then_some(TextDeltaOp::Retain {
-        retain,
-        format: None,
+/// The marks of the character that ends there.
+fn marks_before(runs: &[TextRun], at: usize) -> Option<&Marks> {
+    let mut end = 0;
+    let run = runs.iter().find(|run| {
+        let start = end;
+        end += run.text.encode_utf16().count();
+        start < at && at <= end
     });
-    let delete = (delete > 0).then_some(TextDeltaOp::Delete { delete });
-    let runs = runs.iter().filter(|run| !run.text.is_empty());
-    let inserts = runs.map(delta_from_run);
-    retain.into_iter().chain(inserts).chain(delete).collect()
+    run.map(|run| &run.marks)
+}
+
+/// Whether `runs` say the same as `joined`, in which no two neighbours have the same marks.
+fn is_same(joined: &[TextRun], runs: &[TextRun]) -> bool {
+    let characters =
+        |runs: &[TextRun]| runs.iter().map(|run| run.text.as_str()).collect::<String>();
+    if characters(joined) != characters(runs) {
+        return false;
+    }
+    let mut new = Vec::new();
+    for run in runs {
+        append_run(&mut new, &run.text, &run.marks);
+    }
+    new == joined
 }

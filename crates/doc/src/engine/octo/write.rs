@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use y_octo::{
-    Any, Doc, JwstCodecResult, Origin, TextAttributes, TextDeltaOp, TransactionMut, Value,
-    XMLElement, XMLFragment, XMLText,
+    Any, Doc, JwstCodecResult, Origin, TextAttributes, TransactionMut, Value, XMLElement,
+    XMLFragment, XMLText,
 };
 
 use super::convert::{
@@ -18,13 +18,14 @@ use super::convert::{
 use super::range::texts_in;
 use super::read::id_of;
 use super::text::Line;
+use super::writing::Change;
 use crate::engine::config::{Config, TextHolders};
 use crate::engine::edit::{Edit, NodePath};
 use crate::engine::error::EditRefusal;
 use crate::engine::limits::Limits;
 use crate::engine::mark::{Mark, MarkName, MarkValue, attributes_weight};
 use crate::engine::ranges::{Ranges, union};
-use crate::engine::tree::{Node, TextRun, depth, runs_weight, weight};
+use crate::engine::tree::{Node, TextRun, depth, weight};
 use crate::engine::value::{AttrValue, OpaqueValue};
 
 /// What has children: the document or an element.
@@ -162,7 +163,7 @@ pub(super) enum Plan<'e> {
     },
     Text {
         /// One after the other.
-        changes: Vec<(XMLText, Vec<TextDeltaOp>)>,
+        changes: Vec<Change>,
         weight: usize,
     },
 }
@@ -210,12 +211,13 @@ pub(super) fn plan<'e>(
         }),
         Edit::ReplaceText { text, range, runs } => {
             check_runs(runs)?;
-            let changes = line(root, text)?.replace(range, runs)?;
-            let weight = runs_weight(runs);
-            Ok(match changes.is_empty() {
-                true => Plan::Nothing,
-                false => Plan::Text { changes, weight },
-            })
+            let changed = line(root, text)?.replace(range, runs)?;
+            Ok(
+                changed.map_or(Plan::Nothing, |(changes, weight)| Plan::Text {
+                    changes,
+                    weight,
+                }),
+            )
         }
         Edit::FormatText { text, range, marks } => {
             let parts = line(root, text)?.part(range)?;
