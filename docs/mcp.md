@@ -26,8 +26,8 @@ About the last choice, and it is meant as it is written:
 > An AI client with this token can copy anything you can read into any page you can write, also one that guests read. A
 > page it reads can talk it into that. Choose one space unless you need this.
 
-The form does not offer one space yet. Until then such a token is made with `ztl tokens create`, after
-`ztl login --password`.
+The form asks "Where may it go?", and says for each space how many people read it. `ztl tokens create` makes the same
+tokens, after `ztl login --password`.
 
 Two tokens in one assistant, one that reads everything and one that writes in a space, are the same as the last choice.
 
@@ -127,7 +127,8 @@ that. Only reading less helps: a token for one space, also for an assistant that
 ## 4. Afterwards
 
 Zettel keeps a list of every change that your tokens made or tried, over MCP and otherwise, and how many pages each read
-per day. Only you can see it, and it goes back 90 days. The screen for it is not built yet; the API has it as
+per day. Only you can see it, and it goes back 90 days. It is under your tokens, in **Settings → API tokens**, as "What
+your tokens did", with a button that moves a page back where it was. The API has it as
 `GET /api/workspaces/{workspace_id}/token-activity` and `…/token-reads`, for a browser that is signed in and for
 `ztl login --password`. What administers the workspace is also in its log, with the name of the token.
 
