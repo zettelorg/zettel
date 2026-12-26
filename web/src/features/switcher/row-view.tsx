@@ -26,7 +26,7 @@ function Title({ title, marks }: Pick<PageRow["page"], "title"> & Pick<PageRow, 
   return (
     <span
       dir="auto"
-      className={cx("min-w-0 truncate text-start font-medium", title === "" && "text-ink-faint")}
+      className={cx("min-w-0 truncate text-left font-medium", title === "" && "text-ink-faint")}
     >
       {title === ""
         ? UNTITLED

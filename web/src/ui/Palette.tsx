@@ -192,16 +192,17 @@ export function Palette<Row>({
                 <Autocomplete.Input
                   aria-label={label}
                   placeholder={placeholder}
+                  // What is typed runs the way of its script. The placeholder is in English.
+                  dir={text === "" ? "ltr" : "auto"}
                   onKeyDown={(event) => {
                     if (keyDown(event)) event.preventBaseUIHandler();
                   }}
                   className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-faint"
                 />
-                <BaseDialog.Close
-                  aria-label="Close"
-                  className="shrink-0 rounded-xs focus-visible:outline-2 focus-visible:outline-accent-text"
-                >
+                {/* Named by what it shows, so that saying its key presses it. */}
+                <BaseDialog.Close className="shrink-0 rounded-xs focus-visible:outline-2 focus-visible:outline-accent-text">
                   <Kbd>Esc</Kbd>
+                  <span className="sr-only"> to close</span>
                 </BaseDialog.Close>
               </div>
               <Autocomplete.Status className="sr-only">{announcement}</Autocomplete.Status>
