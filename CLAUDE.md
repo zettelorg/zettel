@@ -24,6 +24,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
+- `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
+  their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
@@ -123,6 +125,11 @@ membership. Take locks in this order: the workspace, then `users`.
    `public`, `session`, `instance_admin`, `member` (guests included), `full_member`,
    `workspace_admin`, `workspace_owner`; and the least token scope, or `none`. The code that enforces it
    is the extractor, and the sweep compares the two.
+   Every method but GET also has `x-effect`: `read`, `add`, `change`, `share` (somebody can see or do more
+   or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
+   page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
+   `PageScoped`. The handler is called `<verb>_<object>`, and its comment begins with one sentence. The
+   rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
    `AsInstanceAdmin` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and `Body` last. Use these

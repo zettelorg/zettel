@@ -154,6 +154,7 @@ crates/find-wasm     zettel-find-wasm     the same for the browser, as WebAssemb
 crates/doc           zettel-doc           page content, pure (empty so far)
 crates/oidc          zettel-oidc          the OpenID Connect client
 crates/oidc-mock     zettel-oidc-mock     a provider for tests to sign in at
+crates/ops           zettel-ops           the OpenAPI document as typed operations, and their rules
 crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
