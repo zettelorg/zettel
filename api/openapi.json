@@ -630,6 +630,7 @@
           "space_deleted",
           "space_access_changed",
           "private_space_returned",
+          "tag_deleted",
           "access_taken_over"
         ],
         "type": "string"
@@ -6572,7 +6573,7 @@
             "type": "object"
           },
           {
-            "description": "A tag that the reader knows of was made, changed or deleted. A page that gets or loses one is in `pages_changed`.",
+            "description": "A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no\npage is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.",
             "properties": {
               "type": {
                 "enum": [

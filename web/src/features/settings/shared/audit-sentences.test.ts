@@ -68,6 +68,7 @@ describe("what the audit log says", () => {
       null,
       "Ana gave Cy their private space back. Nobody else can open it any more.",
     ],
+    ["tag_deleted", "Recipes", "Ana deleted the tag Recipes."],
     ["page_invite_created", null, "Ana invited a guest to a page."],
     ["page_invite_link_renewed", null, "Ana made a new link for an invite to a page."],
     ["page_invite_revoked", null, "Ana revoked an invite to a page."],

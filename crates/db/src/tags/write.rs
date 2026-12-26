@@ -1,9 +1,9 @@
 //! Making and changing tags, and putting them on pages.
 //!
-//! Search has the ids of the tags of each page, so whoever changes which pages have a tag calls
-//! [`touch_search`] for them in the same transaction. A new name or colour changes nothing there.
-
-use std::collections::BTreeSet;
+//! Search has the ids of the tags of each page, so whoever puts a tag on a page or takes it off calls
+//! [`touch_search`] for the page in the same transaction. A new name or colour changes nothing there. Neither
+//! does the end of a tag: its id stays in the index until the page is read again, but Postgres has the last
+//! word on which pages have a tag, and no other one ever gets that id.
 
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -17,7 +17,7 @@ use crate::codec::decode;
 use crate::search::touch_search;
 use crate::tree::{LivePage, announce_changed, position};
 use crate::write::{WorkspaceTx, retry};
-use crate::{Constraint, Db, DbError, Scope, WorkspaceSignal};
+use crate::{Constraint, Db, DbError, Scope, WorkspaceAudit, WorkspaceSignal};
 
 /// The property that holds the tags. A workspace gets it with its first tag. Nobody else makes it meanwhile,
 /// because the transaction has the lock of the workspace.
@@ -226,9 +226,7 @@ impl Db {
         .bind(after.color.as_str())
         .execute(tx.conn())
         .await?;
-        let lists = lists_with_tag(tx.conn(), scope.workspace_id(), tag).await?;
-        let lists = lists.into_iter().map(AccessListId).collect();
-        tx.signal(WorkspaceSignal::TagsChanged(lists));
+        announce(&mut tx, tag).await?;
         tx.commit().await?;
         Ok(after)
     }
@@ -245,34 +243,19 @@ impl Db {
     async fn delete_tag_once(&self, scope: &Scope, tag: TagId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
-        if stored(&mut tx, tag).await?.is_none() {
+        let Some(gone) = stored(&mut tx, tag).await? else {
             return Ok(());
-        }
+        };
         tx.tell_tag_gone(tag).await?;
-        let pages: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-            "SELECT p.id, p.access_list_id, p.trashed_at IS NULL FROM property_values v
-               JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
-              WHERE v.workspace_id = $1 AND v.option_id = $2",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(tag.0)
-        .fetch_all(tx.conn())
-        .await?;
-        let all: Vec<PageId> = pages.iter().map(|(page, _, _)| PageId(*page)).collect();
-        touch_search(&mut tx, &all).await?;
+        announce(&mut tx, tag).await?;
+        // The tag goes off the pages with it.
         sqlx::query("DELETE FROM property_options WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(tag.0)
             .execute(tx.conn())
             .await?;
-        let lists: BTreeSet<_> = pages
-            .iter()
-            .map(|(_, list, _)| AccessListId(*list))
-            .collect();
-        let live = pages.into_iter().filter(|(_, _, is_live)| *is_live);
-        let live = live.map(|(page, list, _)| (PageId(page), AccessListId(list)));
-        announce_changed(&mut tx, live);
-        tx.signal(WorkspaceSignal::TagsChanged(lists.into_iter().collect()));
+        let name = &gone.name;
+        tx.audit(&WorkspaceAudit::TagDeleted { tag, name }).await?;
         tx.commit().await
     }
 
@@ -357,6 +340,15 @@ impl Db {
         let live = tx.live_page(page, AccessLevel::Edit).await?;
         Ok((tx, live))
     }
+}
+
+/// Tells everybody who knows of a tag that something is new about it, while it is still on its pages.
+async fn announce(tx: &mut WorkspaceTx, tag: TagId) -> Result<(), DbError> {
+    let workspace = tx.scope().workspace_id();
+    let lists = lists_with_tag(tx.conn(), workspace, tag).await?;
+    let lists = lists.into_iter().map(AccessListId).collect();
+    tx.signal(WorkspaceSignal::TagsChanged(lists));
+    Ok(())
 }
 
 async fn is_on(tx: &mut WorkspaceTx, page: PageId, tag: TagId) -> Result<bool, DbError> {

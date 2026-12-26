@@ -1,6 +1,7 @@
 //! Tags of a workspace, and on its pages.
 
 mod approval;
+mod deleted;
 mod manage;
 mod pages;
 mod reads;
@@ -8,13 +9,16 @@ mod schema;
 mod speed;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, bail, ensure};
+use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
-use zettel_api::{BlockColor, NewTag, PageId, TagEdit, TagName};
+use zettel_api::{AccessListId, BlockColor, NewTag, PageId, TagEdit, TagName};
+use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::fixtures::TagWorld;
 
-use crate::tree::support::Stage;
+use crate::tree::support::{Stage, announced};
 
 /// Pages with tags on them.
 async fn tagged() -> Result<(Stage, TagWorld)> {
@@ -37,6 +41,17 @@ fn new(text: &str) -> Result<NewTag> {
 
 fn rename(text: &str) -> Result<TagEdit> {
     Ok(TagEdit::Rename { name: name(text)? })
+}
+
+/// The lists that go with the last change of a tag, about which nothing else was said.
+fn told_of_a_tag(signals: &mut Receiver<Arc<Committed>>) -> Result<Vec<AccessListId>> {
+    let mut told = announced(signals)?;
+    let Some(WorkspaceSignal::TagsChanged(mut lists)) = told.pop() else {
+        bail!("nothing about tags");
+    };
+    ensure!(told.is_empty(), "{told:?}");
+    lists.sort_unstable();
+    Ok(lists)
 }
 
 /// Of which pages search has to read something again, since the last call. `known` has the versions then.

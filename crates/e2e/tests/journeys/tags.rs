@@ -196,13 +196,7 @@ async fn from_beginning_to_end(stage: &Stage, hand: &Hand) -> Result<()> {
     family.have_heard("back", [&only, &only, &only]).await?;
     let says = "For good: a tag, which goes off 2 of the pages that you can see: Stew";
     hand.delete(tag, says).await?;
-    let mut both = [budget, notes];
-    both.sort_by_key(|page| page.0);
-    let (both, one) = (
-        [changed(&both), TagsChanged],
-        [changed(&[notes]), TagsChanged],
-    );
-    family.have_heard("deleted", [&both, &both, &one]).await?;
+    family.have_heard("deleted", to_all).await?;
     known(&family, [&[], &[], &[]]).await
 }
 

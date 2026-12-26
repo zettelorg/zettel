@@ -31,7 +31,8 @@ pub enum WorkspaceEvent {
     MembersChanged,
     WorkspaceChanged,
     FavoritesChanged,
-    /// A tag that the reader knows of was made, changed or deleted. A page that gets or loses one is in `pages_changed`.
+    /// A tag that the reader knows of was made, changed or deleted. A deleted one is on no page any more, and no
+    /// page is named for that. A page that somebody puts a tag on or takes it off is in `pages_changed`.
     TagsChanged,
 }
 

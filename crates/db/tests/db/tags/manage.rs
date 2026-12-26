@@ -8,10 +8,10 @@ use zettel_api::{ApiErrorCode, BlockColor, Tag, TagEdit, TagId, TokenScope};
 use zettel_db::{Constraint, DbError, WorkspaceSignal};
 use zettel_test_support::fixtures::{PageWorld, TagWorld};
 
-use super::{name, new, rename, tagged, touched};
+use super::{name, new, rename, tagged, told_of_a_tag, touched};
 use crate::support::{refused_as, scope, token_scope};
 use crate::tenancy::{code, tenant_rows};
-use crate::tree::support::{Stage, announced, same_list};
+use crate::tree::support::{Stage, announced};
 
 fn names(tags: &[Tag]) -> Vec<&str> {
     tags.iter().map(|tag| tag.name.as_str()).collect()
@@ -151,11 +151,9 @@ async fn guests_make_no_tags_and_only_admins_delete_them() -> Result<()> {
 
 /// Search holds the ids of tags, so it does not care about their names.
 #[tokio::test]
-async fn a_deleted_tag_goes_off_every_page() -> Result<()> {
+async fn search_reads_nothing_again_for_a_new_name() -> Result<()> {
     let (stage, tags) = tagged().await?;
-    let Stage {
-        db, pages, admin, ..
-    } = &stage;
+    let Stage { db, pages, .. } = &stage;
     let mut known = BTreeSet::new();
     touched(&stage, &mut known).await?;
     let color = BlockColor::Violet;
@@ -170,28 +168,7 @@ async fn a_deleted_tag_goes_off_every_page() -> Result<()> {
         .await?;
     let mut lists = vec![pages.team.list, pages.extended_list];
     lists.sort_unstable();
-    let mut told = announced(&mut signals)?;
-    for signal in &mut told {
-        if let WorkspaceSignal::TagsChanged(lists) = signal {
-            lists.sort_unstable();
-        }
-    }
-    assert_eq!(told, [WorkspaceSignal::TagsChanged(lists)]);
-    db.delete_tag(admin, tags.internal).await?;
-    let both = BTreeSet::from([pages.child, pages.trashed]);
-    assert_eq!(touched(&stage, &mut known).await?, both);
-    // Nobody shows the tags of a page in the trash.
-    let told = same_list(pages.team.list, &[pages.child]);
-    assert_eq!(
-        announced(&mut signals)?,
-        [told, WorkspaceSignal::TagsChanged(vec![pages.team.list])]
-    );
-    // The admin cannot see the page with this one.
-    db.delete_tag(admin, tags.personnel).await?;
-    let hidden = BTreeSet::from([pages.restricted]);
-    assert_eq!(touched(&stage, &mut known).await?, hidden);
-    let access = db.page_access(&stage.member, pages.restricted, crate::tree::support::VIEW);
-    assert_eq!(db.tags_on_page(&access.await?).await?, []);
+    assert_eq!(told_of_a_tag(&mut signals)?, lists);
     stage.close().await
 }
 
