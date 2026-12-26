@@ -13,7 +13,12 @@ const idle = new TreeStore(
     pages: () => Promise.resolve([]),
     spaces: () => new Promise(() => undefined),
   },
-  { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
+  {
+    gone: () => undefined,
+    saved: () => undefined,
+    spaces: () => undefined,
+    appeared: () => undefined,
+  },
   () => undefined,
 );
 
