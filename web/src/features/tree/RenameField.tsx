@@ -2,8 +2,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 
 import type { PageTitle } from "@/api/types";
 
-/** The longest title the server takes. */
-const LONGEST_TITLE = 500;
+import { LONGEST_TITLE } from "./names";
 
 export interface RenameFieldProps {
   title: PageTitle;

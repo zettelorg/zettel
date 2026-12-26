@@ -2,7 +2,7 @@ import type { Favorite, PageId, RecentPage } from "@/api/types";
 import type { Sources } from "@/features/home";
 import type { IndexState } from "@/lib/title-index";
 
-import { matchingActions, readText, type Action, type Typed } from "./actions";
+import { matchingActions, newNamed, readText, type Action, type Typed } from "./actions";
 import { foundByTitle, resting } from "./found";
 import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
 import { switcherRows, withoutGone, type Groups, type Row } from "./rows";
@@ -37,6 +37,8 @@ export interface Lists {
   recent: readonly RecentPage[];
   favourites: readonly Favorite[];
   actions: readonly Action[];
+  /** Makes a page with this title, or `null` for a reader who may write nowhere. */
+  makeNamed: ((title: string) => void) | null;
   /** The page that is open behind the switcher. */
   onScreen: PageId | null;
   /** False when the workspace has more pages than the browser holds. */
@@ -82,6 +84,7 @@ const noLists: Lists = {
   recent: [],
   favourites: [],
   actions: [],
+  makeNamed: null,
   onScreen: null,
   complete: true,
 };
@@ -180,7 +183,8 @@ export class SwitcherModel {
       this.#held = target;
       return;
     }
-    const row = this.#choosable().find(({ key }) => key === this.#selected);
+    const { rows, selected } = this.view();
+    const row = rows.find(({ key }) => key === selected);
     if (row !== undefined) this.#chosen(row, target);
   }
 
@@ -188,7 +192,7 @@ export class SwitcherModel {
   move(by: number): void {
     const rows = this.#choosable();
     if (rows.length === 0) return;
-    const at = rows.findIndex(({ key }) => key === this.#selected);
+    const at = rows.findIndex(({ key }) => key === this.view().selected);
     const to = Math.abs(by) === 1 ? (at + by + rows.length) % rows.length : at + by;
     this.#selected = rows[Math.min(Math.max(to, 0), rows.length - 1)]?.key ?? null;
     this.#changed();
@@ -255,32 +259,44 @@ export class SwitcherModel {
     else this.#announcement = described(rows);
   }
 
-  /** The rows for the text as it is, or `null` while the index has not answered it. */
-  #rowsNow(typed: Typed): readonly Row[] | null {
-    const { sources, recent, favourites, actions, onScreen } = this.#lists;
+  /**
+   * The rows for the text as it is, and whether anything was found for it, or `null` while the
+   * index has not answered. The entry that makes a page of the text is no find: it is always there.
+   */
+  #rowsNow(typed: Typed): { rows: readonly Row[]; found: boolean } | null {
+    const { sources, recent, favourites, actions, makeNamed, onScreen } = this.#lists;
     if (!typed.any && typed.only === "pages") {
-      if (sources === null) return [];
-      return switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
+      if (sources === null) return { rows: [], found: true };
+      const rows = switcherRows({ ...noGroups, ...resting(sources, recent, favourites, onScreen) });
+      return { rows, found: true };
     }
     const matching = matchingActions(typed, actions);
-    if (typed.only === "actions") return switcherRows({ ...noGroups, actions: matching });
+    if (typed.only === "actions") {
+      return { rows: switcherRows({ ...noGroups, actions: matching }), found: matching.length > 0 };
+    }
     const { status, answer } = this.#titles.state();
-    if (status === "unavailable") return switcherRows({ ...noGroups, actions: matching });
+    const withNew = [...matching, ...newNamed(typed, makeNamed)];
+    // Without titles the actions are all there is to show, and the note says why.
+    if (status === "unavailable") {
+      return { rows: switcherRows({ ...noGroups, actions: withNew }), found: true };
+    }
     if (sources === null || answer?.text !== typed.words) return null;
     const pages = foundByTitle(sources, answer.hits);
-    return switcherRows({ ...noGroups, pages, actions: matching });
+    return {
+      rows: switcherRows({ ...noGroups, pages, actions: withNew }),
+      found: pages.length + matching.length > 0,
+    };
   }
 
   /** Something the rows are made of has changed. */
   readonly #refresh = (): void => {
     const typed = readText(this.#text);
-    const rows = this.#rowsNow(typed);
-    this.#pending = rows === null;
-    if (rows !== null) {
-      // Without titles an empty list is all there is to show, and the note says why.
-      const answered = rows.length > 0 || !typed.any || this.#withoutTitles(typed);
-      this.#apply(answered ? { type: "found", rows } : { type: "none", at: this.#clock.now() });
-      this.#settle(answered ? rows : []);
+    const now = this.#rowsNow(typed);
+    this.#pending = now === null;
+    if (now !== null) {
+      const { rows, found } = now;
+      this.#apply(found ? { type: "found", rows } : { type: "none", at: this.#clock.now() });
+      this.#settle(found ? rows : []);
     }
     this.#say();
     this.#changed();
@@ -298,10 +314,6 @@ export class SwitcherModel {
     this.#held = null;
     const row = rows.find(({ key }) => key === this.#selected);
     if (held !== null && row !== undefined) this.#chosen(row, held);
-  }
-
-  #withoutTitles(typed: Typed): boolean {
-    return typed.only === "pages" && this.#titles.state().status === "unavailable";
   }
 
   #apply(event: RowsEvent<Row>): void {
@@ -338,18 +350,21 @@ export class SwitcherModel {
 
   #draw(): SwitcherView {
     const { rows, dimmed, nothing } = this.#memory;
+    const typed = readText(this.#text);
     const tree = this.#lists.sources?.tree;
     const left = tree === undefined ? rows : withoutGone(rows, (id) => tree.byId.has(id));
-    const shown = nothing ? [] : left;
-    const choosable = !dimmed && !nothing && !this.#pending;
+    // Nothing was found, and the typing has rested: what is left to do is to make the page.
+    const toMake = switcherRows({ ...noGroups, actions: newNamed(typed, this.#lists.makeNamed) });
+    const shown = nothing ? toMake : left;
+    const choosable = !(dimmed && !nothing) && !this.#pending;
+    const kept = shown.some(({ key }) => key === this.#selected) ? this.#selected : null;
     return {
       text: this.#text,
       rows: shown,
       dimmed: dimmed && !nothing,
-      selected:
-        choosable && shown.some(({ key }) => key === this.#selected) ? this.#selected : null,
+      selected: choosable ? (nothing ? (toMake[0]?.key ?? null) : kept) : null,
       pending: this.#pending,
-      note: this.#note(readText(this.#text), shown),
+      note: this.#note(typed, shown),
       announcement: this.#announcement,
     };
   }

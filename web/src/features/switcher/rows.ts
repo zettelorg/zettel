@@ -1,6 +1,6 @@
 import type { PageId, PageNode, Timestamp } from "@/api/types";
 
-import type { Action, ActionId } from "./actions";
+import type { Action, ActionKey } from "./actions";
 
 /**
  * The list of the switcher: named groups, always in this order. One more kind of result is one
@@ -37,7 +37,7 @@ export interface PageRow extends Found {
 export interface ActionRow {
   kind: "action";
   group: "actions";
-  key: `action:${ActionId}`;
+  key: `action:${ActionKey}`;
   action: Action;
 }
 

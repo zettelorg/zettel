@@ -16,7 +16,7 @@ import { closeSwitcher, openSwitcher, useSwitcherDrawn, useSwitcherOpening } fro
 import { openTitles } from "./open-titles";
 import { SwitcherDialog } from "./SwitcherDialog";
 import { Titles } from "./titles";
-import { useActions } from "./use-actions";
+import { useActions, useMakeNamed } from "./use-actions";
 
 const noVisits: readonly RecentPage[] = [];
 const noFavourites: readonly Favorite[] = [];
@@ -36,6 +36,7 @@ function useLists(): Lists {
   const recent = useRecent().list ?? noVisits;
   const favourites = useFavourites().list ?? noFavourites;
   const actions = useActions();
+  const makeNamed = useMakeNamed();
   const tree = state.status === "ready" ? state.tree : null;
   const complete = state.status === "ready" ? state.complete : true;
   const onScreen = usePageOnScreen((id) => tree?.byId.has(id) ?? false);
@@ -45,10 +46,11 @@ function useLists(): Lists {
       recent,
       favourites,
       actions,
+      makeNamed,
       onScreen,
       complete,
     }),
-    [tree, spaces, me, recent, favourites, actions, onScreen, complete],
+    [tree, spaces, me, recent, favourites, actions, makeNamed, onScreen, complete],
   );
 }
 

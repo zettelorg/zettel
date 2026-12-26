@@ -6,7 +6,7 @@ import type { IndexState, TitleHit } from "@/lib/title-index";
 import { testId, testTime } from "@/test/ids";
 import { aNode, aSpace, testPosition } from "@/test/pages";
 
-import type { Action } from "./actions";
+import { otherWords, type Action } from "./actions";
 import { REST_MS } from "./last-rows";
 import { ANNOUNCE_MS, SwitcherModel, type Clock, type Lists } from "./model";
 
@@ -26,8 +26,8 @@ const favourite = (page: PageNode): Favorite => ({
   position: testPosition("a0"),
 });
 const actions: Action[] = [
-  { id: "new_page", label: "New page", run: () => undefined },
-  { id: "theme", label: "Dark theme", run: () => undefined },
+  { id: "new_page", label: "New page", words: otherWords.new_page, run: () => undefined },
+  { id: "theme", label: "Dark theme", words: otherWords.theme, run: () => undefined },
 ];
 
 function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] = all): Lists {
@@ -36,6 +36,7 @@ function lists(changes: Partial<Lists> = {}, pages: readonly PageNode[] = all): 
     recent: [],
     favourites: [],
     actions,
+    makeNamed: null,
     onScreen: null,
     complete: true,
     ...changes,
@@ -470,5 +471,89 @@ describe("Enter", () => {
     expect(opened).toEqual([]);
     answer("bud", budget);
     expect(opened).toEqual(["01 here"]);
+  });
+});
+
+describe("making a page of what was typed", () => {
+  function writer() {
+    const made: string[] = [];
+    const set = setUp(lists({ makeNamed: (title) => made.push(title) }));
+    const opened: string[] = [];
+    set.model.onChosen((row) => {
+      opened.push(row.key);
+      if (row.kind === "action") row.action.run();
+    });
+    return { ...set, made, opened };
+  }
+
+  it("is the last entry, after the pages and the actions that were found", () => {
+    const { model, answer, keys } = writer();
+    model.type("new budget");
+    answer("new budget", budget);
+    expect(keys()).toEqual(["pages:01", "actions:ed"]);
+    expect(model.view().selected).toBe(budget.id);
+    expect(model.view().rows.at(-1)).toMatchObject({
+      kind: "action",
+      action: { label: "New page “new budget”" },
+    });
+  });
+
+  it("is no find: a text that finds nothing else still keeps the last rows dimmed first", () => {
+    const { model, answer, pass, keys } = writer();
+    model.type("bud");
+    answer("bud", budget);
+    model.type("budx");
+    answer("budx");
+    expect(keys()).toEqual(["pages:01", "actions:ed"]);
+    expect(model.view()).toMatchObject({ dimmed: true, selected: null });
+    // Once the typing has rested it is what is left, and Enter makes the page.
+    pass(REST_MS);
+    expect(keys()).toEqual(["actions:ed"]);
+    expect(model.view()).toMatchObject({
+      dimmed: false,
+      note: "nothing",
+      selected: "action:new_named",
+    });
+    model.enter("here");
+  });
+
+  it("makes the page with the title as it was typed", () => {
+    const { model, answer, pass, made } = writer();
+    model.type("  Budget 2027 ");
+    answer("Budget 2027");
+    pass(REST_MS);
+    model.enter("here");
+    expect(made).toEqual(["Budget 2027"]);
+  });
+
+  it("is not offered after a >, nor before anything is typed", () => {
+    const { model, keys } = writer();
+    expect(keys()).toEqual([]);
+    model.type("> dark");
+    expect(keys()).toEqual(["actions:me"]);
+  });
+});
+
+describe("what a screen reader is told while the titles are still read", () => {
+  it("is nothing, and then what was found", () => {
+    const { model, say, answer, pass } = setUp();
+    say({ status: "loading" });
+    model.type("bud");
+    pass(ANNOUNCE_MS);
+    // Not "nothing found": nothing is known yet.
+    expect(model.view().announcement).toBe("");
+    say({ status: "ready" });
+    answer("bud", budget, plan);
+    expect(model.view().announcement).toBe("2 pages");
+  });
+
+  it("is said again when the rows change under the same text", () => {
+    const { model, answer, pass } = setUp();
+    model.type("bud");
+    answer("bud");
+    pass(ANNOUNCE_MS);
+    expect(model.view().announcement).toBe("Nothing found");
+    answer("bud", budget);
+    expect(model.view().announcement).toBe("1 page");
   });
 });

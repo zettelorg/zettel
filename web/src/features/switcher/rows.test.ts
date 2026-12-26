@@ -12,7 +12,12 @@ const found = (n: number, changes: Partial<Found> = {}): Found => ({
   visited: null,
   ...changes,
 });
-const action = (id: Action["id"]): Action => ({ id, label: id, run: () => undefined });
+const action = (id: Action["id"]): Action => ({
+  id,
+  label: id,
+  words: "",
+  run: () => undefined,
+});
 const none: Groups = { recent: [], favourites: [], pages: [], actions: [] };
 
 const listed = (groups: Partial<Groups>) =>

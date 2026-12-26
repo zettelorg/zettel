@@ -1,7 +1,7 @@
 import type { Space, UserId } from "@/api/types";
 import { useMe } from "@/app/session";
 
-import { canEdit, isOwnSpace } from "./names";
+import { canEdit, isOwnSpace, LONGEST_TITLE } from "./names";
 import { useSpaces } from "./places";
 import { useTreeActions } from "./use-tree-actions";
 
@@ -12,15 +12,15 @@ function homeFor(spaces: readonly Space[], me: UserId): Space | undefined {
 }
 
 /**
- * Makes a page without a title where the person keeps their own, and opens it. `null` for a
- * reader who may write nowhere, and until the spaces are known.
+ * Makes a page where the person keeps their own, and opens it: without a title, or called `title`.
+ * `null` for a reader who may write nowhere, and until the spaces are known.
  */
-export function useNewPage(): (() => void) | null {
+export function useNewPage(): ((title?: string) => void) | null {
   const home = homeFor(useSpaces() ?? [], useMe().user_id);
   const { create } = useTreeActions();
   if (home === undefined) return null;
   const parent = { in: "space", space_id: home.id } as const;
-  return () => {
-    create.mutate({ parent, order: { to: "last" } });
+  return (title) => {
+    create.mutate({ parent, order: { to: "last" }, title: title?.trim().slice(0, LONGEST_TITLE) });
   };
 }

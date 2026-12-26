@@ -8,6 +8,9 @@ export const canEdit = {
   full: true,
 } as const satisfies Record<AccessLevel, boolean>;
 
+/** The longest title the server takes. */
+export const LONGEST_TITLE = 500;
+
 /** What a page without a title is called wherever it is listed. */
 export const UNTITLED = "Untitled";
 

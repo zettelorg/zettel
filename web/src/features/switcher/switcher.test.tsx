@@ -4,7 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageNode, RecentPage } from "@/api/types";
 import { daysFromNow, testId } from "@/test/ids";
 import { aChild, aDetached, aNode } from "@/test/pages";
-import { addressOf, openApp, P, W, type Opening } from "@/test/workspace";
+import {
+  addressOf,
+  engineering as engineeringSpace,
+  openApp,
+  P,
+  W,
+  type Opening,
+} from "@/test/workspace";
 
 import { openTitles } from "./open-titles";
 import { fakeTitleIndex, noTitleIndex, slowTitleIndex } from "./testing";
@@ -41,7 +48,12 @@ async function openSwitcher(opening: Partial<Opening> = {}) {
   return { ...app, box };
 }
 
-const options = () => screen.queryAllByRole("option").map((option) => option.textContent);
+/** What is listed, but for the entry that makes a page of the text, which is always the last. */
+const options = () =>
+  screen
+    .queryAllByRole("option")
+    .map((option) => option.textContent)
+    .filter((text) => !text.startsWith("New page “"));
 const highlighted = () =>
   document.querySelector("[role=option][aria-selected=true]")?.textContent ?? "";
 const group = (name: string) => screen.getByRole("group", { name });
@@ -217,7 +229,15 @@ describe("actions in the switcher", () => {
     });
     await user.keyboard(">");
     await screen.findByRole("group", { name: "Actions" });
-    expect(options()).toEqual(["New page", "Settings", "Trash", "Dark theme"]);
+    expect(options()).toEqual([
+      "New page",
+      "Home",
+      "Settings",
+      "Trash",
+      "Your account",
+      "Dark theme",
+      "Sign out",
+    ]);
     await user.keyboard("tr{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
   });
@@ -247,6 +267,35 @@ function pageOf(node: PageNode) {
     created_at: node.updated_at,
   };
 }
+
+describe("a page that is not there yet", () => {
+  it("is made from the last entry, called what was typed", async () => {
+    const { user, api } = await openSwitcher({
+      more: { [`POST ${P}`]: ({ body }) => pageOf(aNode(9, { title: body.title })) },
+    });
+    await user.keyboard("pack");
+    const entry = await screen.findByRole("option", { name: "New page “pack”" });
+    expect(screen.getAllByRole("option").at(-1)).toBe(entry);
+    // The page that was found is the one Enter opens: the entry is an offer, not the answer.
+    expect(highlighted()).toContain("Packing list");
+
+    await user.keyboard("ing for the sea");
+    expect(await screen.findByText("Nothing found for “packing for the sea”.")).toBeVisible();
+    await waitFor(() => expect(highlighted()).toBe("New page “packing for the sea”"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(api.calls(`POST ${P}`)).toHaveLength(1));
+    expect(api.calls(`POST ${P}`)[0]?.body).toMatchObject({ title: "packing for the sea" });
+  });
+
+  it("is not offered to a reader who may write nowhere", async () => {
+    const { user } = await openSwitcher({
+      spaces: [{ ...engineeringSpace, level: "view" }],
+    });
+    await user.keyboard("pack");
+    await screen.findByRole("option", { name: /Packing list/ });
+    expect(screen.queryByRole("option", { name: /^New page/ })).not.toBeInTheDocument();
+  });
+});
 
 describe("a text that finds nothing", () => {
   it("keeps the last rows dimmed, where Enter does nothing, and then says so", async () => {
