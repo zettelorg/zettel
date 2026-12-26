@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use tantivy::DocId;
 use zettel_find::constants::BY_PERSON;
-use zettel_find::{InText, Outlook, Share, Term, Terms, strength};
+use zettel_find::{InText, Mean, Outlook, Share, Tally, Term, Terms, strength};
 
 use crate::answers::{Answers, TermAnswers};
 use crate::segment::Segment;
@@ -22,13 +22,12 @@ struct Best {
     text: Share,
 }
 
-/// The answers of one page to all terms, each times the weight of the term.
+/// The answers of one page to all terms.
 #[derive(Debug, Clone, Copy, Default)]
 struct Sum {
-    title: f64,
-    text: f64,
-    present: f64,
-    words: usize,
+    title: Tally,
+    text: Mean,
+    present: Mean,
     /// The best run of typed words. This one is no sum.
     verbatim: Share,
 }
@@ -40,7 +39,6 @@ pub(crate) fn each_outlook(
     terms: &Terms,
     mut visit: impl FnMut(DocId, Outlook),
 ) {
-    let all: f64 = terms.terms.iter().map(Term::weight).sum();
     let end = answers.docs.room();
     for start in (0..end).step_by(TOGETHER) {
         let range = doc(start)..doc(end.min(start + TOGETHER));
@@ -52,10 +50,7 @@ pub(crate) fn each_outlook(
         let sums = answers.sums(&range, terms);
         for doc in docs {
             if let Some(sum) = place(doc, &range).and_then(|at| sums.get(at)) {
-                visit(
-                    doc,
-                    sum.outlook(all, segment, doc, (answers.look_in, terms)),
-                );
+                visit(doc, sum.outlook(segment, doc, (answers.look_in, terms)));
             }
         }
     }
@@ -86,11 +81,11 @@ impl Answers {
     fn sums(&self, range: &Range<DocId>, terms: &Terms) -> Vec<Sum> {
         let mut sums = vec![Sum::default(); range.len()];
         let mut best = vec![Best::default(); range.len()];
-        for (answers, term) in self.terms.iter().zip(&terms.terms) {
+        for (number, (answers, term)) in (1..).zip(self.terms.iter().zip(&terms.terms)) {
             best.fill(Best::default());
             answers.best(range, &mut best);
             for (sum, best) in sums.iter_mut().zip(&best) {
-                sum.add(*best, term.weight());
+                sum.add(number, term, *best);
             }
         }
         for (doc, share) in within(&self.runs, range) {
@@ -165,39 +160,32 @@ impl Best {
 }
 
 impl Sum {
-    fn add(&mut self, best: Best, weight: f64) {
-        self.title += best.title.get() * weight;
-        self.text += best.text.get() * weight;
-        self.words = self.words.saturating_add(best.words);
+    fn add(&mut self, number: usize, term: &Term, best: Best) {
+        self.title.add(number, term, (best.title, best.words));
+        self.text.add(best.text.get(), term);
         if !(best.title.is_none() && best.text.is_none()) {
-            self.present += weight;
+            self.present.add(Share::ALL.get(), term);
         }
     }
 
-    /// `all` is the weight of all terms.
     fn outlook(
         &self,
-        all: f64,
         segment: &Segment,
         doc: DocId,
         (look_in, terms): (LookIn, &Terms),
     ) -> Outlook {
-        let part = |sum: f64| if all > 0.0 { sum / all } else { 0.0 };
-        let named = segment.columns.named(doc).max(terms.terms.len());
         let body = InText {
-            answered: part(self.text),
+            answered: self.text.get(terms),
             nearness: Share::NONE,
             verbatim: self.verbatim,
             words: segment.columns.words(doc),
         };
-        Outlook {
-            title: part(self.title),
-            coverage: Share::of(self.words, named),
-            body: match look_in {
-                LookIn::Everything => Some(body),
-                LookIn::Titles => None,
-            },
-            present: Share::new(part(self.present)),
-        }
+        let body = match look_in {
+            LookIn::Everything => Some(body),
+            LookIn::Titles => None,
+        };
+        let present = self.present.of_required(terms);
+        let named = segment.columns.named(doc);
+        self.title.outlook(terms, named, body, present)
     }
 }

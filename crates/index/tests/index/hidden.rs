@@ -13,14 +13,16 @@ use zettel_search_eval::titles::all;
 /// Pages of all workspaces.
 const PAGES: u32 = 1_800;
 /// Words that are on a hidden page and nowhere else, and words that look like them.
-const SECRETS: &str = "Marigold quellbrook xylotrope marigolds Lisbon-Vienna getMarigoldBudget";
-const GUESSES: [&str; 14] = [
+const SECRETS: &str = "Marigold quellbrook xylotrope marigolds Lisbon-Vienna getMarigoldBudget \
+                       hinterquellbrook";
+const GUESSES: [&str; 15] = [
     "marigold",
     "marigolt",
     "marigo ",
     "quellbrook",
     "quelbrook",
     "quell brook",
+    "uellbrook",
     "xylotrop",
     "xylotropes",
     "lisbon vienna",

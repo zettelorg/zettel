@@ -16,12 +16,25 @@ pub enum Stage {
     Typed,
     /// The parts of a compound need not be side by side.
     InParts,
+    /// A word may be the end of a longer one, in texts too.
+    Inside,
     /// Also in other spellings.
     Respelled,
     /// One word may be missing.
     OneDropped,
     /// Two may.
     TwoDropped,
+    /// Only the rarest of the words that any page has is asked for.
+    Rarest,
+}
+
+/// Whether a page has all that was typed. The surer comes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Certainty {
+    /// It has every word as typed, or in a form that is certainly the same word.
+    Complete,
+    /// Something is taken for what was typed, or missing.
+    Guessed,
 }
 
 impl Stage {
@@ -32,10 +45,12 @@ impl Stage {
             Self::Title => Some(Self::InTitle),
             Self::InTitle => Some(Self::Typed),
             Self::Typed => Some(Self::InParts),
-            Self::InParts => Some(Self::Respelled),
+            Self::InParts => Some(Self::Inside),
+            Self::Inside => Some(Self::Respelled),
             Self::Respelled => Some(Self::OneDropped),
             Self::OneDropped => Some(Self::TwoDropped),
-            Self::TwoDropped => None,
+            Self::TwoDropped => Some(Self::Rarest),
+            Self::Rarest => None,
         }
     }
 
@@ -43,7 +58,13 @@ impl Stage {
     #[must_use]
     pub const fn missing(self) -> usize {
         match self {
-            Self::Title | Self::InTitle | Self::Typed | Self::InParts | Self::Respelled => 0,
+            Self::Title
+            | Self::InTitle
+            | Self::Typed
+            | Self::InParts
+            | Self::Inside
+            | Self::Respelled
+            | Self::Rarest => 0,
             Self::OneDropped => 1,
             Self::TwoDropped => 2,
         }
@@ -54,7 +75,12 @@ impl Stage {
     pub(crate) const fn looks_again(self) -> bool {
         match self {
             Self::Title | Self::InTitle | Self::Typed => true,
-            Self::InParts | Self::Respelled | Self::OneDropped | Self::TwoDropped => false,
+            Self::InParts
+            | Self::Inside
+            | Self::Respelled
+            | Self::OneDropped
+            | Self::TwoDropped
+            | Self::Rarest => false,
         }
     }
 
@@ -64,9 +90,10 @@ impl Stage {
         let required = terms.required().count();
         match self {
             Self::Title | Self::InTitle | Self::Typed | Self::Respelled => true,
-            Self::InParts => found < ENOUGH,
+            Self::InParts | Self::Inside => found < ENOUGH,
             Self::OneDropped => found < ENOUGH && required >= 2,
             Self::TwoDropped => found < ENOUGH && required >= 4,
+            Self::Rarest => found == 0 && required >= 2,
         }
     }
 
@@ -78,8 +105,20 @@ impl Stage {
             (Self::InTitle, _) => Whole::AsTyped,
             (Self::Typed, Reading::AsTyped) if is_known => Whole::AsTyped,
             (Self::Typed, Reading::AsTyped | Reading::OtherLayout(_))
-            | (Self::InParts | Self::Respelled, _) => Whole::Respelled,
-            (Self::OneDropped | Self::TwoDropped, _) => Whole::WordMissing,
+            | (Self::InParts | Self::Inside | Self::Respelled, _) => Whole::Respelled,
+            (Self::OneDropped | Self::TwoDropped | Self::Rarest, _) => Whole::WordMissing,
+        }
+    }
+
+    /// How sure it is that the pages of this step are what was asked for.
+    pub(crate) const fn certainty(self, reading: &Reading) -> Certainty {
+        match (self, reading) {
+            (Self::Title | Self::InTitle, _)
+            | (Self::Typed | Self::InParts | Self::Inside, Reading::AsTyped) => Certainty::Complete,
+            (Self::Typed | Self::InParts | Self::Inside, Reading::OtherLayout(_))
+            | (Self::Respelled | Self::OneDropped | Self::TwoDropped | Self::Rarest, _) => {
+                Certainty::Guessed
+            }
         }
     }
 }

@@ -12,25 +12,45 @@ pub struct Speller {
     typed: Vec<char>,
     most: u16,
     end: WordEnd,
+    direction: Direction,
     /// The errors between each beginning of the typed word and the beginning of the other word that
     /// was read so far; then the same for the beginnings one and two letters shorter.
     rows: [Vec<u16>; 3],
 }
 
+/// From where words are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Forwards,
+    Backwards,
+}
+
 impl Speller {
     #[must_use]
     pub fn new(typed: &str, most: Errors, end: WordEnd) -> Self {
-        let typed: Vec<char> = typed.chars().collect();
+        Self::reading(typed.chars().collect(), most, end, Direction::Forwards)
+    }
+
+    /// Compares the typed word with the best end of each other word.
+    #[must_use]
+    pub fn of_ends(typed: &str, most: Errors) -> Self {
+        let typed = typed.chars().rev().collect();
+        Self::reading(typed, most, WordEnd::Open, Direction::Backwards)
+    }
+
+    fn reading(typed: Vec<char>, most: Errors, end: WordEnd, direction: Direction) -> Self {
         let row = vec![0; typed.len() + 1];
         Self {
             typed,
             most: u16::from(most.count()),
             end,
+            direction,
             rows: [row.clone(), row.clone(), row],
         }
     }
 
-    /// The errors between the typed word and `word`, or for [`WordEnd::Open`] its best beginning.
+    /// The errors between the typed word and `word`, or for [`WordEnd::Open`] its best beginning,
+    /// or its best end.
     /// `None` if there are none or too many.
     pub fn errors(&mut self, word: &str) -> Option<Errors> {
         let most = usize::from(self.most);
@@ -42,20 +62,24 @@ impl Speller {
         if self.end == WordEnd::Whole && word.len() > (self.typed.len() + most) * 4 {
             return None;
         }
-        match self.distance(word)? {
+        let errors = match self.direction {
+            Direction::Forwards => self.distance(word.chars()),
+            Direction::Backwards => self.distance(word.chars().rev()),
+        };
+        match errors? {
             1 => Some(Errors::One),
             2 => Some(Errors::Two),
             _ => None,
         }
     }
 
-    fn distance(&mut self, word: &str) -> Option<u16> {
+    fn distance(&mut self, word: impl Iterator<Item = char>) -> Option<u16> {
         for (count, errors) in (0..).zip(&mut self.rows[0]) {
             *errors = count;
         }
         let mut best = self.last();
         let mut before = None;
-        for (at, letter) in (1..).zip(word.chars()) {
+        for (at, letter) in (1..).zip(word) {
             let least = self.read(at, letter, before);
             before = Some(letter);
             best = best.min(self.last());

@@ -63,9 +63,11 @@ impl Answers {
                 Stage::InTitle
                 | Stage::Typed
                 | Stage::InParts
+                | Stage::Inside
                 | Stage::Respelled
                 | Stage::OneDropped
-                | Stage::TwoDropped => {
+                | Stage::TwoDropped
+                | Stage::Rarest => {
                     TermAnswers::new(view, segment, (term, step.terms.likeness), &people, look_in)
                 }
             }
@@ -144,18 +146,20 @@ impl TermAnswers {
 
     /// The pages that are called just what the term is, a sequence of whole words.
     fn called(view: &ReadableView, segment: &Segment, term: &Term) -> tantivy::Result<Self> {
-        let mut docs = segment.no_docs();
-        for Alternative { form, .. } in &term.alternatives {
+        let mut in_titles = Vec::new();
+        for Alternative { form, credit } in &term.alternatives {
             if let Form::Phrase(words) = form {
                 let name = whole_name(words.iter().map(|word| word.pattern.text.as_str()));
                 let name = IndexTerm::from_field_bytes(view.fields.called, &name);
+                let mut docs = segment.no_docs();
                 segment.add_term(&name, &mut docs)?;
+                let times: Times = docs.iter().map(|doc| (doc, 1)).collect();
+                in_titles.push((Arc::new(times), *credit, words.len()));
             }
         }
-        let times: Times = docs.iter().map(|doc| (doc, 1)).collect();
         Ok(Self {
             words: Arc::default(),
-            in_titles: vec![(Arc::new(times), Share::ALL, usize::MAX)],
+            in_titles,
             in_texts: Vec::new(),
             by_person: segment.no_docs(),
         })

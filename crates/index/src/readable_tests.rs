@@ -95,7 +95,9 @@ const TITLES: [&str; 6] = [
     "Wintre",
     "Gardener",
 ];
-const TEXTS: [&str; 5] = [
+const TEXTS: [&str; 7] = [
+    "arden",
+    "winter garden mary winter \"garden pl",
     "garden",
     "win",
     "marigolt ",
@@ -154,10 +156,7 @@ proptest! {
                     other.commit().unwrap();
                     let ask = |index: &Index| {
                         let view = index.view(&lists(of_person(person)), People::default()).unwrap();
-                        let found = everything(&view, TEXTS[asked]).unwrap();
-                        // With little room words are read again, so only the work differs.
-                        let end = if is_tight { found.rfind(' ') } else { None };
-                        found[..end.unwrap_or(found.len())].to_owned()
+                        everything(&view, TEXTS[asked]).unwrap()
                     };
                     let (found, alone) = (ask(&index), ask(&own));
                     let same = found.bytes().zip(alone.bytes()).take_while(|(a, b)| a == b).count();
@@ -319,6 +318,23 @@ fn a_search_gives_up_only_because_of_what_the_person_can_read() {
         }
     }
     assert!((9..45).contains(&given_up), "{given_up}");
+}
+
+/// One page can have a word so often that reading its places is all the work there is.
+#[test]
+fn places_on_a_page_are_work_too() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    let often = "ab cd ".repeat(5_000);
+    writer.put(&page(1, 1, "Log", &text(&often))).unwrap();
+    writer.commit().unwrap();
+    let work = |asked| {
+        let view = index.view(&lists([1]), People::default()).unwrap();
+        everything(&view, asked).unwrap();
+        view.effort()
+    };
+    assert!(work("log ") < 100, "{}", work("log "));
+    assert!(work("\"ab cd\"") > 10_000, "{}", work("\"ab cd\""));
 }
 
 /// Of a page that is far too long only the beginning is indexed, and a search says so.

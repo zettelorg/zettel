@@ -81,7 +81,7 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds
         numbers::add(term, typed);
         compounds::add(term);
     }
-    dates::add(&mut terms, &typed);
+    dates::add(&mut terms, &typed, text);
     joined::add(&mut terms, words);
     for term in &mut terms {
         weigh(term, words);
@@ -91,7 +91,7 @@ fn read(text: &str, typing: Typing, words: &dyn Vocabulary, compounds: Compounds
         terms,
         excluded: query.excluded().iter().map(as_typed).collect(),
         reading: Reading::AsTyped,
-        likeness: Likeness::Guessed,
+        likeness: Likeness::Certain,
     })
 }
 

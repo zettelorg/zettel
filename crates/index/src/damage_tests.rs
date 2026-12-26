@@ -69,6 +69,20 @@ fn files_that_took_each_others_place_are_noticed() {
     assert!(open(folder.path()).is_some());
 }
 
+#[test]
+fn a_list_says_which_one_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path());
+    let read = |name: &str| {
+        let files = Files::open(folder.path()).unwrap();
+        files.atomic_read(Path::new(name)).is_ok()
+    };
+    assert!(read("meta.json") && read(".managed.json"));
+    let path = |name| folder.path().join(name);
+    fs::copy(path("meta.json"), path(".managed.json")).unwrap();
+    assert!(read("meta.json") && !read(".managed.json"));
+}
+
 /// The name of a file is the same, but it is that of another commit.
 #[test]
 fn a_file_from_another_time_is_noticed() {
@@ -224,7 +238,17 @@ fn change(index: &Index) -> Result<(), Broken> {
 /// Whatever step of a commit fails, the index is as it was or as it should be, and the same change can be
 /// made again: with another writer at once, and after a new start.
 #[test]
-fn a_commit_that_fails_anywhere_does_not_stop_the_next_one() {
+fn a_commit_that_fails_once_does_not_stop_the_next_one() {
+    fail_at_each_step(Then::WorksAgain);
+}
+
+/// The disk is full, or the server ends there.
+#[test]
+fn a_commit_that_is_never_finished_does_not_stop_the_next_one() {
+    fail_at_each_step(Then::Never);
+}
+
+fn fail_at_each_step(then: Then) {
     let start = tempfile::tempdir().unwrap();
     write(start.path());
     let before = versions(&open(start.path()).unwrap()).unwrap();
@@ -232,53 +256,51 @@ fn a_commit_that_fails_anywhere_does_not_stop_the_next_one() {
     after.retain(|(page, _)| ![7, 25, 40, 8].contains(page));
     after.extend([7, 25, 40].map(|page| (page, 900)));
 
-    for then in [Then::WorksAgain, Then::Never] {
-        let mut steps = 0;
-        loop {
-            let folder = tempfile::tempdir().unwrap();
-            copy(start.path(), folder.path());
-            let faulty = Faulty {
-                inner: MmapDirectory::open(folder.path()).unwrap(),
-                left: Arc::new(AtomicUsize::new(steps)),
-                then,
-            };
-            let left = Arc::clone(&faulty.left);
-            let files = Files::open(folder.path())
-                .unwrap()
-                .written_by(Box::new(faulty));
-            let index = from_files(files).unwrap();
-            let changed = change(&index);
-            // Nothing failed any more: this was the last step.
-            let is_through = (1..usize::MAX / 2).contains(&left.load(Ordering::SeqCst));
-            left.store(usize::MAX, Ordering::SeqCst);
-            assert!(
-                !matches!(changed, Err(Broken::Damaged(_))),
-                "{then:?} {steps}: {changed:?}"
-            );
-            if then == Then::WorksAgain {
-                change(&index).unwrap_or_else(|error| panic!("{steps}: {error:?}"));
-                assert_eq!(versions(&index).unwrap(), after, "{steps}");
-            }
-            drop(index);
-
-            let index = open(folder.path()).unwrap_or_else(|| panic!("{then:?} {steps}"));
-            let found = versions(&index).unwrap();
-            assert!(
-                found == before || found == after,
-                "{then:?} {steps}: {found:?}"
-            );
-            assert!(changed.is_err() || found == after, "{then:?} {steps}");
-            for _ in 0..2 {
-                change(&index).unwrap_or_else(|error| panic!("{then:?} {steps}: {error:?}"));
-            }
-            assert_eq!(versions(&index).unwrap(), after);
-            steps += 1;
-            if is_through || steps == 80 {
-                break;
-            }
+    let mut steps = 0;
+    loop {
+        let folder = tempfile::tempdir().unwrap();
+        copy(start.path(), folder.path());
+        let faulty = Faulty {
+            inner: MmapDirectory::open(folder.path()).unwrap(),
+            left: Arc::new(AtomicUsize::new(steps)),
+            then,
+        };
+        let left = Arc::clone(&faulty.left);
+        let files = Files::open(folder.path())
+            .unwrap()
+            .written_by(Box::new(faulty));
+        let index = from_files(files).unwrap();
+        let changed = change(&index);
+        // Nothing failed any more: this was the last step.
+        let is_through = (1..usize::MAX / 2).contains(&left.load(Ordering::SeqCst));
+        left.store(usize::MAX, Ordering::SeqCst);
+        assert!(
+            !matches!(changed, Err(Broken::Damaged(_))),
+            "{then:?} {steps}: {changed:?}"
+        );
+        if then == Then::WorksAgain {
+            change(&index).unwrap_or_else(|error| panic!("{steps}: {error:?}"));
+            assert_eq!(versions(&index).unwrap(), after, "{steps}");
         }
-        assert!(steps > 30, "{steps}");
+        drop(index);
+
+        let index = open(folder.path()).unwrap_or_else(|| panic!("{then:?} {steps}"));
+        let found = versions(&index).unwrap();
+        assert!(
+            found == before || found == after,
+            "{then:?} {steps}: {found:?}"
+        );
+        assert!(changed.is_err() || found == after, "{then:?} {steps}");
+        for _ in 0..2 {
+            change(&index).unwrap_or_else(|error| panic!("{then:?} {steps}: {error:?}"));
+        }
+        assert_eq!(versions(&index).unwrap(), after);
+        steps += 1;
+        if is_through || steps == 80 {
+            break;
+        }
     }
+    assert!(steps > 30, "{steps}");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! each of the words is on very many pages.
 
 use tantivy::DocId;
-use zettel_find::constants::VERBATIM_LEAST;
+use zettel_find::constants::{SHORTEST_PART, VERBATIM_LEAST};
 use zettel_find::{Pattern, Share, WordEnd, Wording};
 
 use crate::docs::Docs;
@@ -10,9 +10,6 @@ use crate::forms::Shares;
 use crate::places::Places;
 use crate::segment::{Part, Segment};
 use crate::view::ReadableView;
-
-/// The shortest beginning of a last word that counts, in letters. Shorter ones begin too many words.
-const SHORTEST: usize = 3;
 
 /// A run of typed words that a page has, up to some word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,8 +63,9 @@ pub(crate) fn runs(
     Ok(found)
 }
 
+/// Shorter beginnings begin too many words.
 fn goes_on(last: &Pattern) -> bool {
-    last.end == WordEnd::Open && last.text.chars().nth(SHORTEST - 1).is_some()
+    last.end == WordEnd::Open && last.text.chars().nth(SHORTEST_PART - 1).is_some()
 }
 
 /// The pages that have enough neighbours among the words for a run, wherever they are. If the last word

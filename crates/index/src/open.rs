@@ -76,7 +76,8 @@ fn opened(folder: &Path) -> Result<Index, RebuildReason> {
     if !folder.join(META).exists() {
         return Err(RebuildReason::Missing);
     }
-    let files = reading(|| Files::open(folder)).map_err(|_: Broken| RebuildReason::Unreadable)?;
+    let files =
+        reading(|| Files::open(folder)).map_err(|_broken: Broken| RebuildReason::Unreadable)?;
     from_files(files)
 }
 

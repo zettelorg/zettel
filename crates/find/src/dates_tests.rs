@@ -69,6 +69,13 @@ fn a_date_without_its_year_counts_a_little_less() {
         ("14 march ", "Notes 2026-03-14", 85.0),
         ("14 march 2026 ", "Party March 14", 85.0),
         ("2026-03-14 ", "14 March", 85.0),
+        ("14 march ", "Party 14.03.2026", 85.0),
+        ("14 march ", "Party 14.3.", 85.0),
+        ("14.3.", "Party 14.3.", 100.0),
+        ("14.3.", "14. März 2026", 100.0),
+        ("14.03. ", "14 March", 100.0),
+        ("14.3.", "Notes 14.03.2026", 85.0),
+        ("14.3.", "Notes 2026-03-14", 85.0),
     ] {
         assert_eq!(answered(typed, title), expected, "{typed:?} in {title:?}");
     }
@@ -88,6 +95,11 @@ fn other_words_and_numbers_are_no_dates() {
         "014.03.2026",
         "\"14 march\"",
         "1.2.3 ",
+        "14.3 ",
+        "14/3",
+        "14-3.",
+        "14.13.",
+        "\"14.3.\"",
     ] {
         let alternatives = show(&typing(typed, &words())).concat();
         assert!(

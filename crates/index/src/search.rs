@@ -116,9 +116,11 @@ impl Search<'_> {
             Stage::Title | Stage::InTitle => LookIn::Titles,
             Stage::Typed
             | Stage::InParts
+            | Stage::Inside
             | Stage::Respelled
             | Stage::OneDropped
-            | Stage::TwoDropped => self.look_in,
+            | Stage::TwoDropped
+            | Stage::Rarest => self.look_in,
         };
         let segments = self.view.segments.iter().zip(&self.within);
         segments

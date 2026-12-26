@@ -73,6 +73,11 @@ fn coverage_and_order_say_how_the_title_is_used() {
         (
             "Release the checklist",
             &["release", "checklist"],
+            (vec![100.0, 100.0], 67.0, 100.0),
+        ),
+        (
+            "Release new checklist",
+            &["release", "checklist"],
             (vec![100.0, 100.0], 67.0, 50.0),
         ),
         ("Release notes", &["release"], (vec![100.0], 50.0, 50.0)),
@@ -162,4 +167,13 @@ fn a_phrase_is_looked_for_as_a_sequence() {
     assert!(!with_title("Machine for espresso", |title| has_form(
         &form, title
     )));
+}
+
+#[test]
+fn common_words_between_the_answers_are_no_gap() {
+    let query = terms(vec![whole("watering"), whole("plants")]);
+    let of = |title| with_title(title, |title| match_title(&query, title).order);
+    assert_eq!(of("Who waters the plants"), Share::ALL);
+    assert_eq!(of("Water new plants"), ORDER_WITH_GAPS);
+    assert_eq!(of("Plants and the water"), Share::NONE);
 }

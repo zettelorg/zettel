@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tantivy::index::SegmentId;
 use tantivy::{InvertedIndexReader, SegmentReader};
-use zettel_find::constants::SAME_LETTERS;
+use zettel_find::constants::SHORTEST_PART;
 
 use crate::listed::{ListCode, split};
 use crate::schema::Fields;
@@ -81,7 +81,7 @@ impl TitleWords {
     /// [`zettel_find::quality`] needs the first letters of a word to be the same, or the typed one to be
     /// inside it.
     pub(crate) fn like(&self, lists: &[ListCode], typed: &str) -> BTreeSet<&str> {
-        let first = typed.char_indices().nth(SAME_LETTERS);
+        let first = typed.char_indices().nth(SHORTEST_PART);
         let beginning = first.map_or(typed, |(end, _)| typed.get(..end).unwrap_or(typed));
         let all = self.of(lists).flat_map(|words| {
             let same = self.places_beginning_with(&words, beginning);

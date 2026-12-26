@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use zettel_text::{Pattern, WordEnd, is_symbol};
+use zettel_text::{Pattern, WordEnd, is_filler, is_symbol};
 
 use crate::constants::ORDER_WITH_GAPS;
 use crate::quality::{Likeness, quality};
@@ -62,7 +62,7 @@ impl TitleMatch {
         Self {
             per_term: answers.iter().map(share).collect(),
             coverage: Share::of(used, counted.count().max(answers.len())),
-            order: order(answers, decorated),
+            order: order(answers, decorated, title.words),
         }
     }
 }
@@ -165,8 +165,13 @@ fn is_match(pattern: &Pattern, word: &str) -> bool {
     }
 }
 
-/// All of it if the answers follow each other without a gap, some if they are only in order.
-fn order(answers: &[Option<Answer<'_>>], decorated: usize) -> Share {
+/// All of it if the answers follow each other without a gap, some if they are only in order. Common words
+/// between them are no gap: "Who waters the plants" is about watering plants.
+fn order(answers: &[Option<Answer<'_>>], decorated: usize, words: &[&str]) -> Share {
+    let is_next = |a: &(usize, usize), b: &(usize, usize)| {
+        let between = words.get(a.1 + 1..b.0);
+        between.is_some_and(|between| between.iter().all(|word| is_filler(word)))
+    };
     let is_sequence = |answer: &Answer<'_>| {
         let is_next = |a: &Place<'_>, b: &Place<'_>| b.at == a.at + 1;
         answer.places.len() > 1 && answer.places.is_sorted_by(is_next)
@@ -186,7 +191,7 @@ fn order(answers: &[Option<Answer<'_>>], decorated: usize) -> Share {
         [_] if answers.iter().flatten().any(is_sequence) => Share::ALL,
         [(start, _)] if *start <= decorated => ORDER_WITH_GAPS,
         [_] => Share::NONE,
-        spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 == a.1 + 1) => Share::ALL,
+        spans if spans.is_sorted_by(|a, b| is_same(a, b) || is_next(a, b)) => Share::ALL,
         spans if spans.is_sorted_by(|a, b| is_same(a, b) || b.0 > a.0) => ORDER_WITH_GAPS,
         _ => Share::NONE,
     }

@@ -60,6 +60,10 @@ pub const MISSING_POWER: f64 = 1.5;
 pub const SCORE_STEPS: f64 = 1e9;
 /// The least rarity of a word that was understood only by spelling it otherwise.
 pub const LEAST_RARITY: f64 = 0.1;
+/// What a word that a page need not have adds, next to one of the same rarity that it must have. Also the
+/// most that all of them add. "war" in "war diary" is a common German word, but a page that has it is the
+/// better answer.
+pub const OPTIONAL: f64 = 0.25;
 /// The typed text is a title, and nothing but that. More than all that a page can have going for it
 /// otherwise, so that a pasted title always finds its page first.
 pub const WHOLE_TITLE: f64 = 14.0;
@@ -113,10 +117,10 @@ pub const MUCH_COMMONER: u32 = 5;
 
 // ── Lengths of words, in characters ────────────────────────────────────────────────────────────────
 
-/// The shortest beginning of a word that counts although another word follows it, and the shortest
-/// text that is looked for inside words.
+/// The shortest beginning that counts of a word that another one follows, of the last word of a wording, and
+/// of somebody's name. Also the shortest text that is looked for inside words.
 pub const SHORTEST_PART: usize = 3;
-/// What two forms of a word have in common at least.
+/// What two words that may be forms of one have in common at least, if no stem says so.
 pub const SAME_LETTERS: usize = 4;
 /// The most letters in which each of two forms differs from the other, at the end.
 pub const OTHER_LETTERS: usize = 3;
@@ -128,6 +132,10 @@ pub const TWO_ERRORS_IF_NEEDED: usize = 5;
 pub const TWO_ERRORS: usize = 8;
 /// The shortest word that is split in two.
 pub const SPLIT_WORD: usize = 6;
+/// The shortest word of a text that is looked at for another one at its end.
+pub const COMPOUND_WORD: usize = 8;
+/// The shortest word that is looked for at the end of those.
+pub const INSIDE_WORD: usize = 5;
 /// The fewest letters of each half.
 pub const SPLIT_LETTERS: usize = 3;
 /// The fewest digits of each half of a number.
@@ -139,6 +147,8 @@ pub const SPLIT_DIGITS: usize = 2;
 pub const TERMS: usize = 16;
 /// The most other spellings tried for one word.
 pub const SPELLINGS: usize = 6;
+/// The most longer words tried for one that may be at their end.
+pub const COMPOUNDS: usize = 32;
 /// The most candidates that a search in texts looks at in one go.
 pub const CANDIDATES: usize = 200;
 /// How often it may go on with the next ones.
@@ -149,6 +159,9 @@ pub const WORDS_OF_A_BEGINNING: usize = 64;
 pub const VERBATIM_LEAST: usize = 3;
 /// More of them do not count for more.
 pub const VERBATIM_MOST: usize = 5;
+/// How much they need of what the page has to have, by rarity. Just less than a half, so that one of two
+/// equal words is enough.
+pub const VERBATIM_ASKED: f64 = 0.499;
 /// The most places of a word that are compared to see how near the typed words are.
 pub const PLACES: usize = 32;
 /// The most titles that the browser scores for one key.

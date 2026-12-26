@@ -83,7 +83,8 @@ fn a_text_counts_less_the_longer_it_is() {
 #[test]
 fn three_words_as_typed_do_as_much_as_a_title() {
     let wording = |words| {
-        let text = Wording::new("one of them was there", Typing::Finished).expect("five words");
+        let text = Wording::new("one of them was there", Typing::Finished, &terms(&[1]))
+            .expect("five words");
         Signals {
             body: Some(BodyMatch {
                 per_term: shares(&[0.0]),
@@ -229,11 +230,13 @@ fn nothing_comes_before_the_title_itself() {
 }
 
 #[test]
-fn an_optional_term_neither_helps_nor_harms_by_itself() {
-    let mut terms = terms(&[1, 1]);
-    terms.terms[1].need = Need::Optional;
-    let [with, without] = [[1.0, 1.0], [1.0, 0.0]].map(|shares| score(&page(&shares, 0.5), &terms));
-    assert_eq!(with, without);
+fn an_optional_term_helps_a_little_and_its_lack_does_no_harm() {
+    let mut two = terms(&[1, 1]);
+    two.terms[1].need = Need::Optional;
+    let of = |shares: &[f64], terms: &Terms| score(&page(shares, 0.5), terms);
+    let [with, without] = [[1.0, 1.0], [1.0, 0.0]].map(|shares| of(&shares, &two));
+    assert!(with > without && with.get() < without.get() * 1.25);
+    assert_eq!(without, of(&[1.0], &terms(&[1])));
 }
 
 proptest! {

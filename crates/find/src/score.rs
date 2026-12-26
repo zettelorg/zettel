@@ -8,7 +8,8 @@ use crate::constants::{
     VISITS, VISITS_FULL, VISITS_HALF_LIFE, WHOLE, WHOLE_RESPELLED, WHOLE_TITLE,
 };
 use crate::share::Share;
-use crate::terms::{Term, Terms};
+use crate::tally::Mean;
+use crate::terms::Terms;
 use crate::title::TitleMatch;
 
 /// Everything that decides where a page stands among the results of one person.
@@ -200,16 +201,16 @@ fn relevance(signals: &Signals, terms: &Terms) -> f64 {
         })
         .collect();
     let answered = Answered {
-        title: by_rarity(&title.per_term, terms),
+        title: by_rarity(&title.per_term, terms).get(terms),
         coverage: title.coverage,
         order: title.order,
         body: body.map(|body| InText {
-            answered: by_rarity(&body.per_term, terms),
+            answered: by_rarity(&body.per_term, terms).get(terms),
             nearness: body.nearness,
             verbatim: body.verbatim,
             words: body.words,
         }),
-        present: by_rarity(&present, terms),
+        present: by_rarity(&present, terms).of_required(terms).get(),
     };
     answered.points()
 }
@@ -227,7 +228,7 @@ struct Answered {
 /// How well the text of a page answers a query, all terms taken together.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InText {
-    /// The average strength of the terms, in which a rare one counts for more.
+    /// The strength of the terms, as [`Mean`] has it.
     pub answered: f64,
     /// See [`BodyMatch::nearness`].
     pub nearness: Share,
@@ -260,7 +261,7 @@ impl Answered {
 /// What is known of a page before its title is read, to tell which ones to read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outlook {
-    /// How well its names answer the terms on average, in which a rare one counts for more.
+    /// How well its names answer the terms, as [`Mean`] has it.
     pub title: f64,
     /// About how much of its title is part of an answer.
     pub coverage: Share,
@@ -282,16 +283,12 @@ pub fn estimate(outlook: &Outlook, worth: f64) -> Score {
     Score::new(answered.points() + worth)
 }
 
-/// The average over the terms, in which a rare one counts for more.
-fn by_rarity(shares: &[Share], terms: &Terms) -> f64 {
-    let weights = terms.terms.iter().map(Term::weight);
-    let all: f64 = weights.clone().sum();
-    let sum: f64 = shares
-        .iter()
-        .zip(weights)
-        .map(|(share, weight)| share.get() * weight)
-        .sum();
-    if all > 0.0 { sum / all } else { 0.0 }
+fn by_rarity(shares: &[Share], terms: &Terms) -> Mean {
+    let mut mean = Mean::default();
+    for (share, term) in shares.iter().zip(&terms.terms) {
+        mean.add(share.get(), term);
+    }
+    mean
 }
 
 #[cfg(test)]

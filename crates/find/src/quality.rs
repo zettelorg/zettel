@@ -18,18 +18,6 @@ pub enum Likeness {
     Certain,
 }
 
-impl Likeness {
-    fn allows(self, typed: &str, word: &str) -> bool {
-        match self {
-            Self::Guessed => true,
-            Self::Certain => {
-                let own = stem(typed);
-                own.is_some() && own == stem(word)
-            }
-        }
-    }
-}
-
 /// How well `word`, of a title, answers `typed`. `None` if it does not. Both are folded.
 ///
 /// This is the only place that decides it. Only the word itself gets [`Share::ALL`].
@@ -46,7 +34,7 @@ pub fn quality(typed: &str, word: &str, end: WordEnd, likeness: Likeness) -> Opt
     {
         return Some(with_typed(share, typed, word));
     }
-    if is_other_form(typed, word) && likeness.allows(typed, word) {
+    if is_other_form(typed, word, likeness) {
         return Some(OTHER_FORM);
     }
     let is_inside = !is_number(typed) && is_long_enough(typed) && word.contains(typed);
@@ -78,21 +66,31 @@ fn with_typed(share: Share, typed: &str, word: &str) -> Share {
     Share::new(share.get() + TYPED_SHARE * typed.get())
 }
 
-/// Whether two words are likely forms of one, judged by how they begin: `restoring` and `restore`.
-fn is_other_form(typed: &str, word: &str) -> bool {
+/// Whether two words are forms of one: `watering` and `waters`.
+fn is_other_form(typed: &str, word: &str, likeness: Likeness) -> bool {
     if is_number(typed) {
         return false;
     }
-    let same = typed
-        .chars()
-        .zip(word.chars())
-        .take_while(|(a, b)| a == b)
-        .count();
-    if same < SAME_LETTERS {
+    let pairs = typed.chars().zip(word.chars());
+    let same = pairs.take_while(|(a, b)| a == b).count();
+    // Finding a stem takes longer than this look, which rules out almost every word.
+    if same < SHORTEST_PART {
         return false;
     }
+    let is_guess = match likeness {
+        Likeness::Guessed => begins_alike(typed, word, same),
+        Likeness::Certain => false,
+    };
+    is_guess || stem(typed).is_some_and(|own| stem(word) == Some(own))
+}
+
+/// Whether two words that begin with so many same letters end in few others.
+fn begins_alike(typed: &str, word: &str, same: usize) -> bool {
     let [typed, word] = [typed, word].map(|text| text.chars().count());
-    same * 3 >= typed * 2 && typed - same <= OTHER_LETTERS && word - same <= OTHER_LETTERS
+    same >= SAME_LETTERS
+        && same * 3 >= typed * 2
+        && typed - same <= OTHER_LETTERS
+        && word - same <= OTHER_LETTERS
 }
 
 #[cfg(test)]

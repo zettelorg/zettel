@@ -59,8 +59,8 @@ impl Month {
 }
 
 /// Lets the terms that make up a date also mean its other spellings. Optional words between them, as
-/// in "14th of March", are no obstacle.
-pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm]) {
+/// in "14th of March", are no obstacle. `text` is all that was typed.
+pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm], text: &str) {
     let required = terms
         .iter_mut()
         .zip(typed)
@@ -68,7 +68,7 @@ pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm]) {
     let (mut terms, typed): (Vec<&mut Term>, Vec<&QueryTerm>) = required.unzip();
     let mut start = 0;
     while let Some(rest) = typed.get(start..).filter(|rest| !rest.is_empty()) {
-        let Some((date, length)) = read(rest) else {
+        let Some((date, length)) = read(rest, text) else {
             start += 1;
             continue;
         };
@@ -83,8 +83,14 @@ pub(crate) fn add(terms: &mut [Term], typed: &[QueryTerm]) {
 }
 
 /// The date at the beginning of `typed`, and how many terms it takes.
-fn read(typed: &[&QueryTerm]) -> Option<(Date, usize)> {
+fn read(typed: &[&QueryTerm], text: &str) -> Option<(Date, usize)> {
     let first = typed.first()?;
+    if first.quoting == Quoting::Plain
+        && let [day, month] = first.words.as_slice()
+    {
+        let [day, month] = [day, month].map(|word| word.pattern.text.as_str());
+        return Some((day_and_month(day, month, text)?, 1));
+    }
     if first.quoting == Quoting::Plain
         && let [a, b, c] = first.words.as_slice()
     {
@@ -124,12 +130,29 @@ fn day_first(day: &str, month: &str, year: &str) -> Option<Date> {
     (month.len() <= 2 && day.len() <= 2).then(|| in_digits(day, month, year))?
 }
 
+/// `31.7.`, as Germans write a date of this year. Without the second dot it is any number, such as a
+/// version.
+fn day_and_month(day: &str, month: &str, text: &str) -> Option<Date> {
+    let written = format!("{day}.{month}.");
+    let is_written = text.split_whitespace().any(|word| word == written);
+    let is_short = is_written && day.len() <= 2 && month.len() <= 2;
+    is_short.then_some(Date {
+        day: day_number(day)?,
+        month: month_number(month)?,
+        year: None,
+    })
+}
+
 fn in_digits(day: &str, month: &str, year: &str) -> Option<Date> {
     Some(Date {
         day: day_number(day)?,
-        month: Month::new(month.parse().ok().filter(|_| is_number(month))?)?,
+        month: month_number(month)?,
         year: Some(is_year(year).then(|| year.to_owned())?),
     })
+}
+
+fn month_number(digits: &str) -> Option<Month> {
+    Month::new(digits.parse().ok().filter(|_| is_number(digits))?)
 }
 
 fn is_year(word: &str) -> bool {
@@ -161,8 +184,15 @@ impl Date {
             both.map(move |words| Alternative::phrase(&words, credit))
         };
         let Some(year) = self.year.as_deref() else {
-            let of_any_year = Alternative::phrase(&[&month2, &day2], DATE_IN_PART);
-            return without_year(Share::ALL).chain([of_any_year]).collect();
+            // In digits it is only a part of `2026-03-14` and `14.03.2026`.
+            let in_digits = [
+                [&month2, &day2],
+                [&day2, &month2],
+                [&day, &month],
+                [&day, &month2],
+            ];
+            let of_any_year = in_digits.map(|[a, b]| Alternative::phrase(&[a, b], DATE_IN_PART));
+            return without_year(Share::ALL).chain(of_any_year).collect();
         };
         let day = day.as_str();
         let named = names

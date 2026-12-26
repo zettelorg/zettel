@@ -3,10 +3,12 @@
 use zettel_text::WordEnd;
 
 use crate::as_title::{AsTitle, Language};
+use crate::constants::ENOUGH;
+use crate::inside;
 use crate::quality::Likeness;
 use crate::respell::{Respelled, respell};
 use crate::score::{BodyMatch, Score, Signals, Standing, score};
-use crate::stage::Stage;
+use crate::stage::{Certainty, Stage};
 use crate::terms::{Form, Reading, Terms, Typing};
 use crate::title::{Title, match_title};
 use crate::understand::{understand, understand_in_parts};
@@ -102,6 +104,11 @@ impl Steps {
                 self.terms = Some(understand_in_parts(&self.text, self.typing, words)?);
                 self.query(stage)
             }
+            Stage::Inside => {
+                self.needed(stage, found)?;
+                let is_changed = inside::add(self.terms.as_mut()?, words);
+                self.query(stage).filter(|_| is_changed)
+            }
             Stage::Respelled => {
                 self.as_typed = found;
                 let terms = self.terms.take()?;
@@ -111,7 +118,7 @@ impl Steps {
                     Respelled::Changed(terms) => (terms, true),
                 };
                 self.terms = Some(terms);
-                self.query(stage).filter(|_| is_changed)
+                self.query(stage).filter(|_| is_changed || found < ENOUGH)
             }
             Stage::OneDropped => {
                 self.needed(stage, self.as_typed)?;
@@ -119,6 +126,11 @@ impl Steps {
             }
             Stage::TwoDropped => {
                 self.needed(stage, found)?;
+                self.query(stage)
+            }
+            Stage::Rarest => {
+                self.needed(stage, found)?;
+                self.terms.as_mut()?.ask_for_rarest()?;
                 self.query(stage)
             }
         }
@@ -142,10 +154,19 @@ impl Steps {
 
     fn query(&self, stage: Stage) -> Option<Step> {
         let mut terms = self.terms.clone()?;
-        if stage.missing() > 0 {
-            // It gives up a word already. With a guess at the others too, any page would do.
-            terms.likeness = Likeness::Certain;
-        }
+        // Only this step guesses at words. Those before are for what was typed, and those after give up a
+        // word already: with a guess at the others too, any page would do.
+        terms.likeness = match stage {
+            Stage::Respelled => Likeness::Guessed,
+            Stage::Title
+            | Stage::InTitle
+            | Stage::Typed
+            | Stage::InParts
+            | Stage::Inside
+            | Stage::OneDropped
+            | Stage::TwoDropped
+            | Stage::Rarest => Likeness::Certain,
+        };
         let text = match &terms.reading {
             Reading::AsTyped => &self.text,
             Reading::OtherLayout(text) => text,
@@ -153,7 +174,7 @@ impl Steps {
         Some(Step {
             stage,
             wording: match (stage, self.language) {
-                (Stage::Typed, Language::ReadsAll) => Wording::new(text, self.typing),
+                (Stage::Typed, Language::ReadsAll) => Wording::new(text, self.typing, &terms),
                 // Later steps guess, and a run in a page that was guessed says little.
                 (_, Language::ReadsAll | Language::LeavesOut) => None,
             },
@@ -176,6 +197,12 @@ impl Step {
             missing => known.count().min(required.count().saturating_sub(missing)),
         };
         least.max(1)
+    }
+
+    /// How sure it is that the pages of this step are what was asked for.
+    #[must_use]
+    pub const fn certainty(&self) -> Certainty {
+        self.stage.certainty(&self.terms.reading)
     }
 
     /// The score of a page by one of its names and its text. `None` if it is no result of this step.

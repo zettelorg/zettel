@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::best::best;
 use crate::score::Score;
+use crate::stage::Certainty;
 use crate::steps::Step;
 
 /// What a page is called there.
@@ -15,8 +16,8 @@ pub enum FoundBy {
     Name(usize),
 }
 
-/// The pages that the steps of a search have found, each by a key. Of two pages with the same score the
-/// lower key comes first.
+/// The pages that the steps of a search have found, each by a key. A page that has all that was typed
+/// comes before every guess, whatever their scores. Of two pages that are equal the lower key comes first.
 #[derive(Debug)]
 pub struct Found<K> {
     hits: Vec<Hit<K>>,
@@ -31,8 +32,18 @@ pub struct Hit<K> {
     pub key: K,
     pub score: Score,
     pub by: FoundBy,
+    pub certainty: Certainty,
     /// The place of its step in [`Found::steps`].
     step: usize,
+}
+
+/// Where a page stands but for its key. A lower one comes first.
+type Rank = (Certainty, Reverse<Score>);
+
+impl<K> Hit<K> {
+    const fn rank(&self) -> Rank {
+        (self.certainty, Reverse(self.score))
+    }
 }
 
 /// The best of all names of a page, the first of equal ones: so the title before the others.
@@ -79,18 +90,19 @@ impl<K: Copy + Ord> Found<K> {
 
     /// Adds a page to the current step, or if it is there already keeps the better of the two.
     pub fn add(&mut self, key: K, score: Score, by: FoundBy) {
-        if !self.wants(key) {
+        let Some(step) = self.steps.last().filter(|_| self.wants(key)) else {
             return;
-        }
+        };
         let hit = Hit {
             key,
             score,
             by,
+            certainty: step.certainty(),
             step: self.steps.len().saturating_sub(1),
         };
         let at = self.places.get(&key);
         if let Some(before) = at.and_then(|at| self.hits.get_mut(*at)) {
-            if hit.score > before.score {
+            if hit.rank() < before.rank() {
                 *before = hit;
             }
             return;
@@ -109,7 +121,7 @@ impl<K: Copy + Ord> Found<K> {
         self.best_by(most, is_wanted, |_, _, _| 0)
     }
 
-    /// The same, where `above` decides between pages with one score, and only between those. It is
+    /// The same, where `above` decides between pages that are equal, and only between those. It is
     /// asked, with the number of the step that found the page and the step, how much the pages above it
     /// have of what was typed, and the page with more comes first. It is asked about nothing when no
     /// two of the best are equal.
@@ -121,17 +133,17 @@ impl<K: Copy + Ord> Found<K> {
     ) -> impl Iterator<Item = (Hit<K>, &Step)> {
         let hits = self.hits.iter().copied().filter(|hit| is_wanted(hit));
         let hits: Vec<Hit<K>> = hits.collect();
-        let place = |hit: &Hit<K>| (Reverse(hit.score), hit.key);
+        let place = |hit: &Hit<K>| (hit.rank(), hit.key);
         let first: Vec<Hit<K>> = best(hits.clone(), most, place).collect();
-        let chosen = match first.last().map(|hit| hit.score) {
+        let chosen = match first.last().map(Hit::rank) {
             Some(last) if has_equals(&first, &hits, last) => {
                 // Everything that is not worse than the last of the best could take its place.
-                let level = hits.into_iter().filter(|hit| hit.score >= last);
+                let level = hits.into_iter().filter(|hit| hit.rank() <= last);
                 let weighed = level.map(|hit| {
                     let step = self.steps.get(hit.step);
                     (hit, step.map_or(0, |step| above(&hit, hit.step, step)))
                 });
-                let key = |(hit, has): &(Hit<K>, u32)| (Reverse(hit.score), Reverse(*has), hit.key);
+                let key = |(hit, has): &(Hit<K>, u32)| (hit.rank(), Reverse(*has), hit.key);
                 let chosen = best(weighed.collect(), most, key);
                 chosen.map(|(hit, _)| hit).collect()
             }
@@ -142,10 +154,10 @@ impl<K: Copy + Ord> Found<K> {
     }
 }
 
-/// Whether two of the best have the same score, or one of them has the score of a page that was left
-/// out: only then is there anything to decide.
-fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Score) -> bool {
+/// Whether two of the best are equal, or one of them and a page that was left out: only then is there
+/// anything to decide.
+fn has_equals<K>(first: &[Hit<K>], all: &[Hit<K>], last: Rank) -> bool {
     let mut among = first.iter().zip(first.iter().skip(1));
-    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.score == last).count();
-    among.any(|(one, next)| one.score == next.score) || scored(all) > scored(first)
+    let scored = |hits: &[Hit<K>]| hits.iter().filter(|hit| hit.rank() == last).count();
+    among.any(|(one, next)| one.rank() == next.rank()) || scored(all) > scored(first)
 }

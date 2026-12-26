@@ -13,7 +13,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use tantivy::postings::{BlockSegmentPostings, TermInfo};
-use tantivy::query::DfaWrapper;
 use tantivy::schema::{Field, IndexRecordOption};
 use tantivy::{DocId, InvertedIndexReader, SegmentReader, Term};
 use tantivy_fst::Automaton;
@@ -47,6 +46,17 @@ pub(crate) struct Segment {
     starts: Words,
     /// Words by list. No other field is searched for a beginning or for something similar.
     vocabulary: Words,
+    /// Long ones backwards, likewise.
+    endings: Words,
+}
+
+/// From where words are looked through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Look {
+    /// They are written as they are.
+    FromStart,
+    /// They are written from the last letter to the first, and only long ones.
+    FromEnd,
 }
 
 /// Where words are.
@@ -85,6 +95,7 @@ impl Segment {
             text: words(fields.text)?,
             starts: words(fields.starts)?,
             vocabulary: words(fields.vocabulary)?,
+            endings: words(fields.endings)?,
             lists,
             effort,
             reader: reader.clone(),
@@ -140,9 +151,11 @@ impl Segment {
             (Part::Text, WordEnd::Open) if is_stored(token) => {
                 self.each_with(&self.starts, token, &mut visit)
             }
-            (Part::Text, WordEnd::Open) => self.each_word(Beginning(token), |_, info, pages| {
-                self.visit(info, pages, &mut visit)
-            }),
+            (Part::Text, WordEnd::Open) => {
+                self.each_word(Look::FromStart, Beginning(token), |_, info, pages| {
+                    self.visit(info, pages, &mut visit)
+                })
+            }
             (Part::Title, WordEnd::Open) => {
                 let words = self.title_words.beginning_with(&self.lists, token);
                 let mut words = words.into_iter();
@@ -183,6 +196,7 @@ impl Segment {
     /// with a way to its pages. It comes once for each list, and may only be on pages that were deleted.
     fn each_word(
         &self,
+        look: Look,
         automaton: impl Automaton<State: Clone>,
         mut visit: impl FnMut(&str, &TermInfo, &mut PagesWith<'_>) -> tantivy::Result<()>,
     ) -> tantivy::Result<()> {
@@ -190,7 +204,11 @@ impl Segment {
             lists: &self.lists,
             word: automaton,
         };
-        let index = &self.vocabulary.index;
+        let words = match look {
+            Look::FromStart => &self.vocabulary,
+            Look::FromEnd => &self.endings,
+        };
+        let index = &words.index;
         let mut pages = PagesWith::new(index);
         let mut tokens = index.terms().search(among).into_stream()?;
         while let Some((token, info)) = tokens.next() {
@@ -226,7 +244,7 @@ impl Segment {
         most: usize,
         found: &mut BTreeSet<String>,
     ) -> tantivy::Result<()> {
-        self.each_word(Beginning(start), |word, info, pages| {
+        self.each_word(Look::FromStart, Beginning(start), |word, info, pages| {
             let is_late = found.last().is_some_and(|last| *word >= **last);
             let is_readable = self.is_on_any(info, pages, |_| true)?;
             if is_readable && (found.len() < most || !is_late) {
@@ -239,27 +257,31 @@ impl Segment {
         })
     }
 
-    /// Whether a word is on a readable page that is wanted. All its pages are read, so that the work is the
-    /// same however they are spread over the files.
+    /// Whether a word is on a readable page that is wanted. Those pages are what is counted as work: how many
+    /// others are read depends on how the pages are spread over the files.
     fn is_on_any(
         &self,
         word: &TermInfo,
         pages: &mut PagesWith<'_>,
         is_wanted: impl Fn(DocId) -> bool,
     ) -> tantivy::Result<bool> {
-        let mut is_on_any = false;
-        self.visit(word, pages, &mut |doc, _| is_on_any |= is_wanted(doc))?;
-        Ok(is_on_any)
+        let mut count = 0;
+        pages.each(word, |doc, _| {
+            count += usize::from(self.readable.has(doc) && is_wanted(doc));
+        })?;
+        self.effort.spend(count)?;
+        Ok(count > 0)
     }
 
     /// Passes on the words that `automaton` accepts and that a readable page has, with the number of those
     /// pages. A word can come several times.
     pub(crate) fn each_like(
         &self,
-        automaton: &DfaWrapper,
+        look: Look,
+        automaton: impl Automaton<State: Clone>,
         mut visit: impl FnMut(&str, u32),
     ) -> tantivy::Result<()> {
-        self.each_word(automaton, |word, info, pages| {
+        self.each_word(look, automaton, |word, info, pages| {
             let mut count = 0;
             self.visit(info, pages, &mut |_, _| count += 1)?;
             if count > 0 {
@@ -289,7 +311,7 @@ impl Segment {
                 tokens.extend(words.into_iter().map(str::to_owned));
             }
             (Part::Text, WordEnd::Open) => {
-                self.each_word(Beginning(token), |word, info, pages| {
+                self.each_word(Look::FromStart, Beginning(token), |word, info, pages| {
                     if self.is_on_any(info, pages, |doc| docs.has(doc))? {
                         tokens.insert(word.to_owned());
                     }

@@ -54,6 +54,25 @@ impl Vocabulary for Words {
         });
         similar.collect()
     }
+
+    fn ending_with(&self, part: &str) -> Vec<(String, u32)> {
+        let longer = self.words.iter().filter(|(word, _)| word.ends_with(part));
+        longer
+            .map(|(word, pages)| ((*word).to_owned(), *pages))
+            .collect()
+    }
+
+    fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar> {
+        let mut speller = Speller::of_ends(word, most);
+        let similar = self.words.iter().filter_map(|(word, pages)| {
+            Some(Similar {
+                word: (*word).to_owned(),
+                errors: speller.errors(word)?,
+                pages: *pages,
+            })
+        });
+        similar.collect()
+    }
 }
 
 pub(crate) fn typing(text: &str, words: &Words) -> Terms {

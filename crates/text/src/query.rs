@@ -197,8 +197,10 @@ fn is_lone_jamo(c: char) -> bool {
     matches!(c, '\u{3131}'..='\u{318E}' | '\u{FFA1}'..='\u{FFDC}')
 }
 
-/// The lines that explain a list have more than one word, or none.
-fn is_filler(word: &str) -> bool {
+/// Whether a folded word is a common one, such as "the" or "ist", that says little about what is wanted.
+#[must_use]
+pub fn is_filler(word: &str) -> bool {
+    // The lines that explain a list have more than one word, or none.
     let mut lines = FILLER_WORDS.iter().flat_map(|list| list.lines());
     lines.any(|line| line == word)
 }

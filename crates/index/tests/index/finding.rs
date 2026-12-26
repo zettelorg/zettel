@@ -152,8 +152,15 @@ fn a_page_is_not_lost_behind_thousands_of_others() {
     let index = index(&sheets, 3);
     assert_eq!(typed(&index, "\"butter only\""), [5_000]);
     assert_eq!(typed(&index, "bread butter -and "), [5_001, 5_000, 5_002]);
-    // An unfinished word of a title, which others have in another form.
-    let found = typed(&index, "the bread buttersc");
+    // An unfinished word of a title, which others have in what may be another form.
+    let text = "the bread buttersc";
+    assert_eq!(typed(&index, text), [5_001]);
+    let found = pages(&candidates(
+        &view(&index),
+        &asker(0),
+        text,
+        Stage::Respelled,
+    ));
     assert_eq!((found[0], found.len()), (5_001, CANDIDATES * ROUNDS));
 }
 
@@ -410,6 +417,63 @@ fn a_word_that_no_page_has_is_not_asked_for() {
     // Of the words that are known, only one may be missing.
     let text = "deposit parking space quellbrook ";
     assert_eq!(found(text, Stage::OneDropped), BTreeSet::from([2]));
+}
+
+#[test]
+fn a_word_inside_a_longer_one_is_found_in_texts_too() {
+    let sheets = [
+        with_text(1, "Emergency", "Der Hauptwasserhahn ist im Keller"),
+        with_text(2, "Workshop", "Die Tischkreissäge ist neu"),
+        with_text(3, "Kitchen", "Ein Hahn und Wasser"),
+        Sheet {
+            list: 1,
+            ..with_text(4, "Secret", "Wasserhahnschlüssel und Wandkreissäge")
+        },
+    ];
+    let index = index(&sheets, 2);
+    let found = |text, stage| pages(&candidates(&view(&index), &asker(0), text, stage));
+    assert_eq!(found("wasserhahn", Stage::Typed), [0; 0]);
+    assert_eq!(found("wasserhahn", Stage::Inside), [1]);
+    assert_eq!(found("kreisäge", Stage::Inside), [0; 0]);
+    assert_eq!(found("kreisäge", Stage::Respelled), [2]);
+}
+
+/// "how to use the" is in the first text, and says nothing of what was asked for.
+#[test]
+fn a_run_of_common_words_is_no_wording() {
+    let sheets = [
+        with_text(
+            1,
+            "Kitchen",
+            "A note on how to use the coffee machine is next to the printer",
+        ),
+        with_text(
+            2,
+            "Printer",
+            "How to change the paper, and what use the red button has",
+        ),
+        with_text(3, "Office", "We use paper"),
+        with_text(4, "Hall", "The use of the hall"),
+    ];
+    let index = index(&sheets, 1);
+    assert_eq!(typed(&index, "how to use the printer ")[0], 2);
+    assert_eq!(typed(&index, "how to use the coffee ")[0], 1);
+}
+
+#[test]
+fn a_date_is_found_however_it_is_written() {
+    let sheets = [
+        with_text(1, "Party", "Oma wird am 21. Juni 80"),
+        with_text(2, "Tax", "Abgabe bis 31.07.2025"),
+        with_text(3, "Version", "Build 21.6 is out"),
+        with_text(4, "Shot", "Impfung am 12.04.2024"),
+    ];
+    let index = index(&sheets, 1);
+    let found = |text| BTreeSet::from_iter(typed(&index, text));
+    assert_eq!(found("21.6."), BTreeSet::from([1, 3]));
+    assert_eq!(found("21.6"), BTreeSet::from([3]));
+    assert_eq!(found("31.7."), BTreeSet::from([2]));
+    assert_eq!(found("12. april"), BTreeSet::from([4]));
 }
 
 /// Whatever somebody pastes takes a moment and some memory, and no more.

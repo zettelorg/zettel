@@ -25,6 +25,13 @@ pub trait Vocabulary {
     /// not the word itself. For [`WordEnd::Open`] it is compared with the best beginning of each,
     /// and those that do begin with it are left out.
     fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar>;
+
+    /// The words of at least [`COMPOUND_WORD`](crate::constants::COMPOUND_WORD) letters that end with `part`,
+    /// in any order, each with the number of its pages.
+    fn ending_with(&self, part: &str) -> Vec<(String, u32)>;
+
+    /// The same for a misspelling of `word`, within `most` errors.
+    fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar>;
 }
 
 /// The number of typing errors between two words: letters left out, added or replaced, and

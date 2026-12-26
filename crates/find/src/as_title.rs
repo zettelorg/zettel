@@ -77,7 +77,7 @@ fn in_sequence(words: &[TitleWord], end: WordEnd) -> Option<Terms> {
         terms: vec![term],
         excluded: Vec::new(),
         reading: Reading::AsTyped,
-        likeness: Likeness::Guessed,
+        likeness: Likeness::Certain,
     })
 }
 

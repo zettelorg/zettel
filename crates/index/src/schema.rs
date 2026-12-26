@@ -9,6 +9,7 @@ use tantivy::schema::{
     TextOptions,
 };
 use uuid::Uuid;
+use zettel_find::constants::COMPOUND_WORD;
 use zettel_text::{Place, TitleWord, is_word_token, page_tokens, title_words};
 
 use crate::bounds::{Counted, Coverage, within};
@@ -42,6 +43,9 @@ pub(crate) struct Fields {
     pub(crate) starts: Field,
     /// The words of the text, and those inside names, by list, see [`crate::listed`].
     pub(crate) vocabulary: Field,
+    /// Its long words, each from its last letter to its first, by list. In a language such as German most long
+    /// words end with the one that says what they are.
+    pub(crate) endings: Field,
     /// The words of the titles, likewise.
     pub(crate) title_vocabulary: Field,
     numbers: Numbers<Field>,
@@ -100,6 +104,8 @@ pub(crate) fn schema() -> (Schema, Fields) {
             "vocabulary",
             words_with(BY_LIST, IndexRecordOption::WithFreqs),
         ),
+        endings: schema
+            .add_text_field("endings", words_with(BY_LIST, IndexRecordOption::WithFreqs)),
         title_vocabulary: schema.add_text_field(
             "title_vocabulary",
             words_with(BY_LIST, IndexRecordOption::Basic),
@@ -197,10 +203,26 @@ impl Fields {
             .times()
             .filter(|(token, _)| starts(token).next().is_some());
         document.add_text(self.vocabulary, by_list(list, words_and_parts));
+        let long = counted.times().filter(|(token, _)| is_long(token));
+        let long: Vec<String> = long.map(|(word, _)| reversed(word)).collect();
+        let long = long.iter().map(|word| (word.as_str(), 1));
+        document.add_text(self.endings, by_list(list, long));
         let in_title = in_title.iter().map(|word| (word.as_str(), 1));
         document.add_text(self.title_vocabulary, by_list(list, in_title));
         (words, counted.coverage)
     }
+}
+
+/// Whether another word may be inside this one, with some letters left.
+fn is_long(word: &str) -> bool {
+    is_word_token(word)
+        && word.chars().nth(COMPOUND_WORD - 1).is_some()
+        && word.chars().all(char::is_alphabetic)
+}
+
+/// A word from its last letter to its first.
+pub(crate) fn reversed(word: &str) -> String {
+    word.chars().rev().collect()
 }
 
 /// Everything a page is called.

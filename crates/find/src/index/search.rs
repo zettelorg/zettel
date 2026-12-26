@@ -56,9 +56,11 @@ impl TitleIndex {
             }
             Stage::Typed
             | Stage::InParts
+            | Stage::Inside
             | Stage::Respelled
             | Stage::OneDropped
-            | Stage::TwoDropped => {
+            | Stage::TwoDropped
+            | Stage::Rarest => {
                 let rows = self.candidates(&step.terms, step.least());
                 rows.into_iter().for_each(offer);
             }
@@ -98,6 +100,7 @@ impl TitleIndex {
                 number: hit.key.number,
                 by: hit.by,
                 marks,
+                certainty: hit.certainty,
             })
         });
         hits.collect()

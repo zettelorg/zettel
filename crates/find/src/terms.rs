@@ -75,6 +75,26 @@ impl Terms {
     pub fn required(&self) -> impl Iterator<Item = &Term> {
         self.terms.iter().filter(|term| term.is_required())
     }
+
+    /// Leaves only the rarest of the required terms that any page has. The others may still help. `None` if
+    /// no page has any.
+    pub(crate) fn ask_for_rarest(&mut self) -> Option<()> {
+        let required = self.terms.iter_mut().filter(|term| term.is_required());
+        let mut required: Vec<&mut Term> = required.collect();
+        let known = required
+            .iter()
+            .enumerate()
+            .filter(|(_, term)| term.pages > 0);
+        let (rarest, _) = known.min_by_key(|(_, term)| term.pages)?;
+        for (_, term) in required
+            .iter_mut()
+            .enumerate()
+            .filter(|(at, _)| *at != rarest)
+        {
+            term.need = Need::Optional;
+        }
+        Some(())
+    }
 }
 
 impl Alternative {
@@ -106,16 +126,6 @@ impl Term {
     #[must_use]
     pub fn is_required(&self) -> bool {
         self.need == Need::Required
-    }
-
-    /// How much the term counts among the others. A page is no worse without an optional one, and
-    /// better with it only because it covers the page and stands in its order.
-    #[must_use]
-    pub fn weight(&self) -> f64 {
-        match self.need {
-            Need::Required => self.rarity.get(),
-            Need::Optional => 0.0,
-        }
     }
 
     pub(crate) fn offer(&mut self, alternative: Alternative) {

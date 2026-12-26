@@ -8,6 +8,7 @@ use crate::constants::{
     ONLY_BEGINNING, OTHER_FIRST_LETTER, PER_ERROR, SPELLINGS, STARTS, TWO_ERRORS,
     TWO_ERRORS_IF_NEEDED,
 };
+use crate::inside;
 use crate::quality::is_long_enough;
 use crate::share::Share;
 use crate::split::split;
@@ -87,6 +88,9 @@ fn spellings(term: &Term, words: &dyn Vocabulary) -> Vec<Alternative> {
     if is_word {
         let guesses = guesses(typed, doubt, words);
         found.extend(guesses.iter().flat_map(Guess::alternatives));
+        if found.is_empty() && doubt == Doubt::Unknown {
+            found = inside::respelled(typed, words);
+        }
     }
     found
 }

@@ -356,7 +356,7 @@ proptest! {
         while let Some(step) = search.next(0).unwrap() {
             let is_title = match step.stage {
                 Stage::Title | Stage::InTitle => true,
-                Stage::Typed | Stage::InParts | Stage::Respelled | Stage::OneDropped | Stage::TwoDropped => false,
+                Stage::Typed | Stage::InParts | Stage::Inside | Stage::Respelled | Stage::OneDropped | Stage::TwoDropped | Stage::Rarest => false,
             };
             let mut expected = BTreeMap::new();
             for sheet in &sheets {

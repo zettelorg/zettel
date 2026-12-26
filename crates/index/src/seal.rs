@@ -80,10 +80,11 @@ impl Parts {
             return Err(NotWhole::OtherFile.into());
         }
         let checksums = end.get(..after_checksums - length).unwrap_or_default();
-        let checksums = checksums.chunks_exact(4).map(number);
+        let (checksums, _) = checksums.as_chunks();
+        let checksums = checksums.iter().map(|bytes| u32::from_le_bytes(*bytes));
         Ok(Self {
             length,
-            checksums: checksums.collect::<Result<_, _>>()?,
+            checksums: checksums.collect(),
             seal: Seal(seal),
         })
     }

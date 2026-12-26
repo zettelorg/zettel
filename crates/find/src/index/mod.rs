@@ -13,6 +13,8 @@ use zettel_text::WordEnd;
 
 use crate::found::FoundBy;
 use crate::score::{Days, Visits};
+use crate::spelling::Speller;
+use crate::stage::Certainty;
 use crate::vocabulary::{Errors, Similar, Vocabulary};
 
 pub use marks::Mark;
@@ -46,6 +48,9 @@ pub struct TitleHit {
     pub by: FoundBy,
     /// What to highlight in that title or name, in order. Neither overlap nor touch.
     pub marks: Vec<Mark>,
+    /// Whether the title has all that was typed. A word that is only in the texts looks misspelled here, so
+    /// a guess should give way to pages that have it.
+    pub certainty: Certainty,
 }
 
 /// A row while searching. No two have the same number.
@@ -177,11 +182,22 @@ impl Vocabulary for TitleIndex {
     }
 
     fn similar(&self, word: &str, most: Errors, end: WordEnd) -> Vec<Similar> {
-        self.lexicon.similar(word, most, end)
+        self.lexicon.similar(Speller::new(word, most, end))
+    }
+
+    /// None. Each word of a title is compared with what was typed, and all with it inside are found.
+    fn ending_with(&self, _part: &str) -> Vec<(String, u32)> {
+        Vec::new()
+    }
+
+    fn ending_like(&self, word: &str, most: Errors) -> Vec<Similar> {
+        self.lexicon.similar(Speller::of_ends(word, most))
     }
 }
 
 #[cfg(test)]
 mod above_tests;
+#[cfg(test)]
+mod guess_tests;
 #[cfg(test)]
 mod tests;
