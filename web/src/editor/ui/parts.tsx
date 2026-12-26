@@ -8,6 +8,10 @@ import { BlockViews } from "./blocks/views";
 import { codeBlockView } from "./code/CodeBlockView";
 import { CodeHighlight } from "./code/highlight";
 import { CodeKeys } from "./code/keys";
+import { createFiles } from "./files/context";
+import { FileBlocks } from "./files/fileBlocks";
+import { pickFiles } from "./files/insert";
+import type { FileStore } from "./files/store";
 import { FormatBar } from "./format/FormatBar";
 import { LinkEditor } from "./format/LinkEditor";
 import { createFormatState, Formatting } from "./format/range";
@@ -30,13 +34,20 @@ import { TableLook } from "./table/tableLook";
 export interface BlockUiOptions {
   /** The pages of the workspace, for links to them. Without it, none are offered. */
   pages?: PageDirectory | null;
+  /** The files of the page. Without it, pictures and files show their text and none can be added. */
+  files?: FileStore | null;
 }
 
 type Part = LayerPart["Part"];
 
 /** Every extension of this folder, and what each of them draws over the page. */
-export function assemble({ pages = null }: BlockUiOptions = {}): AnyExtension[] {
+export function assemble({ pages = null, files = null }: BlockUiOptions = {}): AnyExtension[] {
+  const uploads = createFiles(files);
   const makers: BlockMakers = {
+    ...(files && {
+      image: (editor: Editor) => pickFiles(editor, uploads, "image"),
+      file: (editor: Editor) => pickFiles(editor, uploads, "file"),
+    }),
     ...(pages && {
       pageLink: askForPage,
       subpage: (editor: Editor) => void addSubpage(editor, pages),
@@ -66,7 +77,8 @@ export function assemble({ pages = null }: BlockUiOptions = {}): AnyExtension[] 
     CodeKeys,
     MarkdownShortcuts,
     BlockSelecting,
-    PasteCleaning.configure({ files: null }),
+    FileBlocks.configure({ context: uploads, portals }),
+    PasteCleaning.configure({ files }),
     HandleHover.configure({ state: handle }),
     Formatting.configure({ state: format }),
     Suggest.configure({ sources }),

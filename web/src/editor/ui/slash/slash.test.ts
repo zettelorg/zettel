@@ -133,7 +133,8 @@ describe("the menu behind /", () => {
     press(page, "Tab");
     expect(shown(page)).toEqual(["heading:"]);
     expect(page.editor.state.doc.firstChild?.attrs["level"]).toBe(3);
-    expect(page.editor.view.dom.getAttribute("aria-expanded")).toBe("false");
+    expect(page.editor.view.dom.hasAttribute("aria-controls")).toBe(false);
+    expect(page.editor.view.dom.hasAttribute("aria-activedescendant")).toBe(false);
   });
 
   it("closes on Escape and leaves what was typed", () => {

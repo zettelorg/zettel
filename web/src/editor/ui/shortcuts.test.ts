@@ -47,10 +47,14 @@ describe("Markdown at the start of a line", () => {
     expect(caret(page)).toEqual([2, 0]);
   });
 
-  it("is plain text in the middle of a line, and in a block that is no paragraph", () => {
+  it("is plain text in the middle of a line, and in code", () => {
     expect(shown(typed("# ", ["ab"], [0, 1]))).toEqual(["a# b"]);
-    expect(shown(typed("- ", ["heading:"]))).toEqual(["heading:- "]);
     expect(shown(typed("# ", ["codeBlock:"]))).toEqual(["codeBlock:# "]);
+  });
+
+  it("turns a line of any kind: an item of a list becomes a to-do", () => {
+    expect(shown(typed("[] ", ["bulleted:milk"]))).toEqual(["todo:milk"]);
+    expect(shown(typed("- ", ["heading:"]))).toEqual(["bulleted:"]);
   });
 
   it("is taken back by one undo, which leaves what was typed, and by Backspace, which leaves none", () => {

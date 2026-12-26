@@ -14,10 +14,15 @@ export interface LayerPart {
 /** Where a test finds what the editor draws outside its text. */
 export const LAYER_NAME = "data-editor-layer";
 
+/**
+ * Beside the text, so that a bar over it belongs to the same part of the page as the text itself for
+ * whoever moves through the page by its landmarks. Everything in it has a fixed place on the screen,
+ * so no element around the text may be transformed.
+ */
 function mount(editor: Editor, parts: readonly LayerPart[]) {
   const host = document.createElement("div");
   host.setAttribute(LAYER_NAME, "");
-  document.body.append(host);
+  (editor.view.dom.parentElement ?? document.body).append(host);
   const root = createRoot(host);
   root.render(
     <TooltipProvider>

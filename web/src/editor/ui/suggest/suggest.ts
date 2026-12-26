@@ -187,12 +187,15 @@ const KEYS: Record<string, Key> = {
 export const MENU_ID = "editor-suggestions";
 export const optionId = (index: number): string => `${MENU_ID}-${index}`;
 
-/** What tells a screen reader that a list belongs to the text, and which line of it is meant. */
+/**
+ * What tells a screen reader that a list belongs to the text, and which line of it is meant. Only
+ * while the list is there: a text box may not say that it is "collapsed".
+ */
 function attributes(state: EditorState): Record<string, string> {
   const open = openMenu(state);
-  if (!open) return { "aria-expanded": "false" };
+  if (!open) return {};
   return {
-    "aria-expanded": "true",
+    "aria-haspopup": "listbox",
     "aria-controls": MENU_ID,
     "aria-autocomplete": "list",
     ...(open.entries.length > 0 && { "aria-activedescendant": optionId(open.index) }),

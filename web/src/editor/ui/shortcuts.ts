@@ -43,11 +43,8 @@ const RULES: readonly (readonly [RegExp, Read])[] = [
   [/^(?:---|—-|\*\*\*)$/, () => null],
 ];
 
-/** Only a plain paragraph of the page reads Markdown: in a heading, "- " is a dash and a space. */
-const isPlainLine = (state: EditorState): boolean => {
-  const block = caretBlock(state);
-  return block?.node.type.name === "textBlock" && block.node.attrs["kind"] === "paragraph";
-};
+/** A line of text of the page reads Markdown, whatever kind it is: code and table cells do not. */
+const isLine = (state: EditorState): boolean => caretBlock(state)?.node.type.name === "textBlock";
 
 /** The line changes its kind by its attributes: its text is not written again. */
 function turn(state: EditorState, { target, more }: Made): void {
@@ -62,7 +59,7 @@ function rule(editor: Editor, find: RegExp, read: Read): InputRule {
   return new InputRule({
     find,
     handler: ({ state, range, match }) => {
-      if (!isPlainLine(state)) return null;
+      if (!isLine(state)) return null;
       // A step of its own: one undo gives the signs back.
       yUndoPluginKey.getState(editor.state)?.undoManager.stopCapturing();
       state.tr.delete(range.from, range.to);

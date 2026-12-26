@@ -14,6 +14,7 @@ import { readOutline } from "../../flat/outline";
 import { closedToggles } from "../../flat/outlinePlugin";
 import { deleteBlocks, duplicateBlocks } from "../../flat/moving";
 import { causedByYjs } from "../../schema/origin";
+import { runAsStep } from "../steps";
 import { BlockSelection, blockSelection } from "./blockSelection";
 
 const chosen = ({ selection }: EditorState): BlockSelection | null =>
@@ -84,9 +85,13 @@ const KEYS: Record<string, Command> = {
   ArrowDown: step(1, false),
   "Shift-ArrowUp": step(-1, true),
   "Shift-ArrowDown": step(1, true),
+  "Mod-a": selectAll,
+};
+
+/** What changes the page. Each is a step of its own for undo, however fast it follows the last key. */
+const CHANGES: Record<string, Command> = {
   Backspace: whileChosen(deleteBlocks),
   Delete: whileChosen(deleteBlocks),
-  "Mod-a": selectAll,
   "Mod-d": duplicateBlocks,
 };
 
@@ -130,12 +135,17 @@ export const BlockSelecting = Extension.create({
   priority: 960,
   addKeyboardShortcuts() {
     const { editor } = this;
-    return Object.fromEntries(
-      Object.entries(KEYS).map(([name, command]) => [
-        name,
-        () => command(editor.state, (tr) => editor.view.dispatch(tr), editor.view),
-      ]),
-    );
+    const plainly = (command: Command) => () =>
+      command(editor.state, (tr) => editor.view.dispatch(tr), editor.view);
+    const asStep = (command: Command) => () => runAsStep(editor, command);
+    return {
+      ...Object.fromEntries(
+        Object.entries(KEYS).map(([name, command]) => [name, plainly(command)]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(CHANGES).map(([name, command]) => [name, asStep(command)]),
+      ),
+    };
   },
   addProseMirrorPlugins: () => [
     new Plugin<DecorationSet>({

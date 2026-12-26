@@ -3,10 +3,12 @@ import { useEffect, useRef } from "react";
 import * as Y from "yjs";
 
 import { createBody, openBody, pageBodyOptions } from "../editor/collab/body";
+import type { MergeGuard } from "../editor/collab/mergeGuard";
 import { storedPage } from "../editor/fuzz/seed";
 import { blockUi } from "../editor/ui";
-import { galleryParam } from "./parts";
+import { demoFiles, demoPages } from "./editor-host";
 import { longPage, samplePage } from "./editor-pages";
+import { galleryParam } from "./parts";
 
 /** The page to begin with: `?page=long&blocks=2000`, `?page=empty`, or one with every block. */
 function firstPage(): Uint8Array {
@@ -16,18 +18,45 @@ function firstPage(): Uint8Array {
   return storedPage(samplePage);
 }
 
-function open(element: HTMLElement): Editor {
+/**
+ * `?room=name`: every tab of this browser with the same room edits the same page, each through its
+ * own guard, as people on a server would. A tab that opens later asks the others for what it missed.
+ */
+function share(doc: Y.Doc, guard: MergeGuard, room: string): () => void {
+  const channel = new BroadcastChannel(`zettel-editor-${room}`);
+  const send = (update: Uint8Array) => channel.postMessage(update);
+  doc.on("update", (update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction) => {
+    if (tr.local) send(update);
+  });
+  channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (data === "hello") send(Y.encodeStateAsUpdate(doc));
+    else if (data instanceof Uint8Array) guard.applyBatch([data], channel);
+  };
+  channel.postMessage("hello");
+  return () => channel.close();
+}
+
+function open(element: HTMLElement): () => void {
   const doc = createBody(null);
   Y.applyUpdate(doc, firstPage());
-  const { extensions } = openBody(doc);
+  const { guard, extensions } = openBody(doc);
   const editor = new Editor({
     ...pageBodyOptions,
     element,
-    extensions: [...extensions, ...blockUi()],
+    // `?fail=1`: the first upload fails, to see what that looks like.
+    extensions: [
+      ...extensions,
+      ...blockUi({ pages: demoPages(), files: demoFiles(Number(galleryParam("fail") ?? 0)) }),
+    ],
   });
   // Browser tests and the console reach the editor through this.
   Object.assign(window, { zettelEditor: editor });
-  return editor;
+  const room = galleryParam("room");
+  const leave = room === null ? () => undefined : share(doc, guard, room);
+  return () => {
+    leave();
+    editor.destroy();
+  };
 }
 
 /**
@@ -36,11 +65,7 @@ function open(element: HTMLElement): Editor {
  */
 export function EditorDemo() {
   const place = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!place.current) return;
-    const editor = open(place.current);
-    return () => editor.destroy();
-  }, []);
+  useEffect(() => (place.current ? open(place.current) : undefined), []);
   return (
     <main className="h-full overflow-y-auto" dir={galleryParam("dir") === "rtl" ? "rtl" : "ltr"}>
       <div className="mx-auto max-w-measure px-gutter pt-12 pb-40">

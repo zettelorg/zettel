@@ -77,8 +77,9 @@ const responseBodyImports = {
 /** @type {ImportBan} */
 const networkImports = {
   regex: "(?:^|/)client(?:\\.\\w+)?$",
-  importNames: ["createRequest", "openSocket"],
-  message: "Use `request` or `openWorkspaceEvents` from src/api/, which know the server's routes.",
+  importNames: ["createRequest", "createUpload", "openSocket"],
+  message:
+    "Use `request`, `uploadFile` or `openWorkspaceEvents` from src/api/, which know the server's routes.",
 };
 /**
  * Into a folder and out of it again, which would hide the other end from the rules below.
@@ -308,7 +309,7 @@ export default defineConfig(
   },
   {
     // The page for trying the editor, which only a development server shows: it builds one itself.
-    files: ["src/gallery/Editor.tsx", "src/gallery/editor-pages.ts"],
+    files: ["src/gallery/Editor.tsx", "src/gallery/editor-pages.ts", "src/gallery/editor-host.ts"],
     rules: restrict(everywhereBut(editorLibraries, editorInternals), claims),
   },
   ...[1, 2, 3, 4].map((depth) => ({
