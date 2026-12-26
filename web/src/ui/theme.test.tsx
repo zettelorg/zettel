@@ -84,18 +84,54 @@ describe("theme", () => {
     expect(readThemePreference()).toBe("system");
   });
 
-  it("still switches when storage is blocked", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+  it("keeps a choice for the page when storage is blocked", () => {
+    const blocked = () => {
       throw new DOMException("blocked", "SecurityError");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked);
+    const stop = startThemeSync();
+    render(<Probe />);
+    expect(screen.getByRole("status")).toHaveTextContent("system/light");
+
+    act(() => {
+      setThemePreference("dark");
     });
+    expect(readThemePreference()).toBe("dark");
+    expect(screen.getByRole("status")).toHaveTextContent("dark/dark");
+    expect(shownTheme()).toBe("dark");
+
+    // The choice outlives a change of the system's theme, which re-reads it.
+    act(() => {
+      setMediaQuery(DARK, false);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("dark/dark");
+
+    act(() => {
+      setThemePreference("system");
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("system/light");
+
+    // Once storage works again it is the truth, and nothing is left over from before.
+    stop();
+    vi.restoreAllMocks();
+    setThemePreference("system");
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    expect(readThemePreference()).toBe("dark");
+  });
+
+  it("keeps the choice in memory when only saving fails", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError");
+      throw new DOMException("full", "QuotaExceededError");
     });
 
     setThemePreference("dark");
 
-    expect(readThemePreference()).toBe("system");
+    expect(readThemePreference()).toBe("dark");
     expect(shownTheme()).toBe("dark");
+    vi.restoreAllMocks();
+    setThemePreference("system");
   });
 
   it("stops following once sync is stopped", () => {

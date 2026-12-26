@@ -24,16 +24,22 @@ const sizes: Record<ButtonSize, string> = {
 export const buttonBase =
   "inline-flex shrink-0 items-center justify-center rounded-sm font-medium whitespace-nowrap transition-colors select-none data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
-export interface ButtonProps extends Omit<BaseButton.Props, "className"> {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  /** Shows a spinner and stops clicks. The button keeps its place in the tab order. */
-  loading?: boolean;
-  /** An `<Icon>` before or after the label. */
-  iconStart?: ReactNode;
-  iconEnd?: ReactNode;
-  className?: string | undefined;
-}
+/** A button has a name: its text, or `aria-label` when it shows only an icon. */
+type ButtonNaming =
+  | { children: ReactNode; "aria-label"?: string | undefined }
+  | { children?: undefined; "aria-label": string };
+
+export type ButtonProps = Omit<BaseButton.Props, "className" | "children" | "aria-label"> &
+  ButtonNaming & {
+    variant?: ButtonVariant;
+    size?: ButtonSize;
+    /** Shows a spinner and stops clicks. The button keeps its place in the tab order. */
+    loading?: boolean;
+    /** An `<Icon>` before or after the label. */
+    iconStart?: ReactNode;
+    iconEnd?: ReactNode;
+    className?: string | undefined;
+  };
 
 export function Button({
   variant = "outline",

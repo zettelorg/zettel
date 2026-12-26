@@ -73,6 +73,29 @@ describe("SplitPane", () => {
     expect(handle()).toHaveAttribute("aria-valuenow", "400");
   });
 
+  it("ends the drag when the browser cancels the pointer", () => {
+    render(<Split />);
+
+    fireEvent.pointerDown(handle(), { button: 0, clientX: 260, pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 300, pointerId: 1 });
+    fireEvent.pointerCancel(handle(), { pointerId: 1 });
+    fireEvent.pointerMove(handle(), { clientX: 380, pointerId: 1 });
+
+    expect(handle()).toHaveAttribute("aria-valuenow", "300");
+    expect(handle()).not.toHaveAttribute("data-dragging");
+  });
+
+  it("takes Up and Down as a slider does", async () => {
+    const user = userEvent.setup();
+    render(<Split />);
+    await user.tab();
+
+    await user.keyboard("{ArrowUp}");
+    expect(handle()).toHaveAttribute("aria-valuenow", "276");
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(handle()).toHaveAttribute("aria-valuenow", "244");
+  });
+
   it("ignores a press that is not the main button", () => {
     render(<Split />);
 

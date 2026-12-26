@@ -4,19 +4,25 @@ import type { ComponentProps, ReactNode } from "react";
 import { cx } from "./cx";
 import { controlField, fieldHint, fieldLabel } from "./recipes";
 
+/** What every field shares: `TextField`, `TextArea` and `Select` take exactly these. */
 export interface FieldChromeProps {
   /** Always given. `hideLabel` keeps it for screen readers when the design shows none. */
   label: string;
-  hideLabel?: boolean;
+  hideLabel?: boolean | undefined;
   /** Help shown under the control and read after its label. */
   description?: ReactNode;
-  /** A validation message. Giving one marks the control invalid and announces the message. */
+  /**
+   * A validation message. Giving one marks the control invalid. It is read with the control when
+   * focus arrives, and announced once if it appears while the field is in use.
+   */
   error?: string | null | undefined;
   disabled?: boolean | undefined;
   className?: string | undefined;
 }
 
 interface FieldFrameProps extends FieldChromeProps {
+  /** `text` when the control is a button, as a select's is: a native label would click it. */
+  labelFor?: "input" | "button";
   children: ReactNode;
 }
 
@@ -28,25 +34,37 @@ export function FieldFrame({
   error,
   disabled,
   className,
+  labelFor = "input",
   children,
 }: FieldFrameProps) {
   const message = error == null || error === "" ? null : error;
+  const labelClass = hideLabel ? "sr-only" : cx(fieldLabel, "mb-1.5");
   return (
     <Field.Root
       invalid={message !== null}
       disabled={disabled}
-      className={cx("flex min-w-0 flex-col gap-1.5", className)}
+      className={cx("flex min-w-0 flex-col", className)}
     >
-      <Field.Label className={hideLabel ? "sr-only" : fieldLabel}>{label}</Field.Label>
+      {labelFor === "input" ? (
+        <Field.Label className={labelClass}>{label}</Field.Label>
+      ) : (
+        <Field.Label nativeLabel={false} render={<div />} className={labelClass}>
+          {label}
+        </Field.Label>
+      )}
       {children}
       {description != null && (
-        <Field.Description className={fieldHint}>{description}</Field.Description>
+        <Field.Description className={cx(fieldHint, "mt-1.5")}>{description}</Field.Description>
       )}
-      {message !== null && (
-        <Field.Error match className="text-xs font-medium text-danger">
-          {message}
-        </Field.Error>
-      )}
+      {/* Always in the page, so that a message arriving in it is announced, once. The control
+          is described by the message too, which is read only when focus arrives. */}
+      <div aria-live="polite" aria-atomic="true">
+        {message !== null && (
+          <Field.Error match className="mt-1.5 text-xs font-medium text-danger">
+            {message}
+          </Field.Error>
+        )}
+      </div>
     </Field.Root>
   );
 }
@@ -57,6 +75,7 @@ export interface TextFieldProps
   iconStart?: ReactNode;
 }
 
+/** `onValueChange` gives the text; `onChange` the event. */
 export function TextField({
   label,
   hideLabel,
@@ -70,7 +89,7 @@ export function TextField({
   return (
     <FieldFrame
       label={label}
-      hideLabel={hideLabel ?? false}
+      hideLabel={hideLabel}
       description={description}
       error={error}
       disabled={disabled}

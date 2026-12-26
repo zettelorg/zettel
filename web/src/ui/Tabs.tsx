@@ -33,9 +33,16 @@ export function Tabs({ variant = "underline", className, ...props }: TabsProps) 
   );
 }
 
-export interface TabListProps extends Omit<BaseTabs.List.Props, "className"> {
-  className?: string | undefined;
-}
+/** A list of tabs has a name, so a screen reader can say which set of tabs it is in. */
+type TabListNaming =
+  | { "aria-label": string; "aria-labelledby"?: undefined }
+  | { "aria-label"?: undefined; "aria-labelledby": string };
+
+export type TabListProps = Omit<
+  BaseTabs.List.Props,
+  "className" | "aria-label" | "aria-labelledby"
+> &
+  TabListNaming & { className?: string | undefined };
 
 /** Arrow keys move between tabs, and Home and End jump to the first and last. */
 export function TabList({ className, ...props }: TabListProps) {

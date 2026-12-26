@@ -21,10 +21,15 @@ function clampSize(size: number, limits: Limits): number {
   return Math.round(Math.min(Math.max(size, limits.min), limits.max));
 }
 
-/** What each key does to the width. Any other key is left alone. */
+/**
+ * What each key does to the width. Any other key is left alone. Up and Down act as on any
+ * slider: up is more.
+ */
 const keySizes: Record<string, (size: number, limits: Limits) => number> = {
   ArrowLeft: (size) => size - KEY_STEP,
+  ArrowDown: (size) => size - KEY_STEP,
   ArrowRight: (size) => size + KEY_STEP,
+  ArrowUp: (size) => size + KEY_STEP,
   Home: (_size, limits) => limits.min,
   End: (_size, limits) => limits.max,
   Enter: (_size, limits) => limits.initial,
@@ -58,6 +63,11 @@ function useResize(limits: Limits, storageKey: string | undefined) {
     if (!dragging) writeSize(storageKey, size);
   }, [dragging, size, storageKey]);
 
+  const endDrag = () => {
+    drag.current = null;
+    setDragging(false);
+  };
+
   return {
     size,
     dragging,
@@ -71,10 +81,9 @@ function useResize(limits: Limits, storageKey: string | undefined) {
       const start = drag.current;
       if (start !== null) setSize(clampSize(start.size + event.clientX - start.x, limits));
     },
-    onPointerUp() {
-      drag.current = null;
-      setDragging(false);
-    },
+    onPointerUp: endDrag,
+    // The browser took the gesture over, as when a touch turns into a scroll.
+    onPointerCancel: endDrag,
     onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
       const next = keySizes[event.key];
       if (next === undefined) return;
@@ -102,6 +111,10 @@ export interface SplitPaneProps {
   storageKey?: string;
   /** Hides the pane and its handle. `children` stay mounted, so nothing in them is reset. */
   collapsed?: boolean;
+  /**
+   * Set `--split-min-content` here (`"[--split-min-content:360px]"`) to change the width the
+   * content always keeps. The default is 320px.
+   */
   className?: string;
 }
 
@@ -109,6 +122,9 @@ export interface SplitPaneProps {
  * Two columns with a draggable edge. The handle is a slider whose value is the pane's width: the
  * arrow keys move it 16px, Home and End go to the limits, and Enter or a double click restores
  * the default.
+ *
+ * The content never gets narrower than `--split-min-content`: in a tight window the pane yields,
+ * whatever width was chosen or saved.
  */
 export function SplitPane({
   pane,
@@ -127,9 +143,13 @@ export function SplitPane({
     <div className={cx("flex h-full min-h-0 min-w-0", dragging && "select-none", className)}>
       {!collapsed && (
         <>
-          <div style={{ width: size }} className="h-full min-h-0 shrink-0">
+          <div
+            style={{ width: size }}
+            className="h-full max-w-[calc(100%-var(--split-min-content,320px))] min-h-0 shrink-0"
+          >
             {pane}
           </div>
+          {/* 8px wide for a mouse; on a touch screen the invisible margin makes it 32px. */}
           <div
             {...handlers}
             role="slider"
@@ -141,7 +161,7 @@ export function SplitPane({
             aria-valuemax={maxSize}
             tabIndex={0}
             data-dragging={dragging || undefined}
-            className="group relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none outline-none"
+            className="group relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:-inset-x-3"
           >
             <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-colors group-hover:bg-line-strong group-focus-visible:bg-accent-text group-data-dragging:bg-accent-text" />
           </div>

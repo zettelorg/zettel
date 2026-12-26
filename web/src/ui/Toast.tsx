@@ -13,7 +13,7 @@ export interface ToastOptions {
   title: string;
   description?: string;
   tone?: ToastTone;
-  /** One action, such as Undo. Its label must make sense without the title. */
+  /** One action, such as Undo. Its label must make sense without the title. Running it closes the toast. */
   action?: { label: string; onClick: () => void };
   /** Milliseconds before it leaves by itself. `0` keeps it until dismissed. Default 5000. */
   timeout?: number;
@@ -40,14 +40,20 @@ const manager = BaseToast.createToastManager();
 
 /** Shows a toast and returns its id. A `danger` toast interrupts screen readers; others wait. */
 export function showToast({ title, description, tone = "neutral", action, timeout }: ToastOptions) {
-  return manager.add({
+  // The action is the answer to the toast, so running it also closes the toast.
+  const runAction = () => {
+    action?.onClick();
+    manager.close(id);
+  };
+  const id = manager.add({
     title,
     description,
     type: tone,
     timeout,
     priority: tone === "danger" ? "high" : "low",
-    ...(action && { actionProps: { children: action.label, onClick: action.onClick } }),
+    ...(action && { actionProps: { children: action.label, onClick: runAction } }),
   });
+  return id;
 }
 
 /** Dismisses one toast, or all of them when no id is given. */
@@ -95,7 +101,7 @@ export function Toaster() {
   return (
     <BaseToast.Provider toastManager={manager} limit={3} timeout={5000}>
       <BaseToast.Portal>
-        <BaseToast.Viewport className="pointer-events-none fixed inset-x-2 bottom-2 z-60 flex flex-col-reverse gap-2 outline-none shell:inset-x-auto shell:right-4 shell:bottom-4 shell:w-[22.5rem]">
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-2 bottom-2 z-(--layer-toast) flex flex-col-reverse gap-2 outline-none shell:inset-x-auto shell:right-4 shell:bottom-4 shell:w-[22.5rem]">
           <ToastList />
         </BaseToast.Viewport>
       </BaseToast.Portal>

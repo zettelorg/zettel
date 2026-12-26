@@ -1,7 +1,9 @@
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import type { ReactNode } from "react";
 
+import { cx } from "./cx";
 import { menuPopup } from "./Menu";
+import { overlayLayer } from "./recipes";
 
 export interface ContextMenuProps {
   /** The menu's items: the same `MenuItem`, `MenuSub` and so on that `Menu` takes. */
@@ -21,7 +23,7 @@ export function ContextMenu({ menu, children, onOpenChange, className }: Context
     <BaseContextMenu.Root onOpenChange={(next) => onOpenChange?.(next)}>
       <BaseContextMenu.Trigger className={className}>{children}</BaseContextMenu.Trigger>
       <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner className="z-50 outline-none">
+        <BaseContextMenu.Positioner className={cx(overlayLayer, "outline-none")}>
           <BaseContextMenu.Popup className={menuPopup}>{menu}</BaseContextMenu.Popup>
         </BaseContextMenu.Positioner>
       </BaseContextMenu.Portal>
