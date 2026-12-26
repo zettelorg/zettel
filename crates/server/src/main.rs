@@ -8,7 +8,10 @@
 //!
 //! `zettel verify [--workspace <address>]` opens every page and reads every file, beside a running server or on a
 //! restored backup, and changes nothing. It ends with 0 if all is well, 1 if something is damaged, and 2 if it
-//! could not look.
+//! could not look or nobody has ever used the database.
+//!
+//! `zettel migrate` brings the database up to date without starting a server, as each start does. It is for a
+//! backup from an older version, before it is looked at.
 //!
 //! `zettel health` asks the server on this machine whether it answers, for the health check of a container.
 //!
@@ -58,7 +61,7 @@ use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, log_filter_from_en
 use crate::serve::Patience;
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
-                     or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel health";
+                     or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health";
 
 /// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
 /// that is less than the 10 seconds that Docker waits.
@@ -74,6 +77,7 @@ enum Command {
     },
     /// Reads its own arguments, because a wrong one is not to end as if something were damaged.
     Verify(Vec<String>),
+    Migrate,
     Health,
 }
 
@@ -95,6 +99,7 @@ impl Command {
             [command, arguments @ ..] if command == "verify" => {
                 Ok(Self::Verify(arguments.to_vec()))
             }
+            [command] if command == "migrate" => Ok(Self::Migrate),
             [command] if command == "health" => Ok(Self::Health),
             _ => bail!(USAGE),
         }
@@ -117,7 +122,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             log_to_stderr()?;
             move_issuer(&old, &new).await?;
         }
-        // These two say in their own words what is wrong, without a log.
+        // This one and the next two say in their own words how it went, without a log.
+        Command::Migrate => {
+            connect(&Config::from_env()?).await?.close().await;
+            writeln!(std::io::stdout(), "The database is up to date.")?;
+        }
         Command::Verify(arguments) => return Ok(cli::verify::run(&arguments).await),
         Command::Health => cli::health::run().await?,
     }

@@ -7,7 +7,7 @@ use zettel_collab::StoredBody;
 use super::column::in_time;
 use super::open::Found;
 use super::{BodyRef, Damage};
-use crate::inspect::Walk;
+use crate::inspect::{Walk, Way, count_blocks, in_block};
 use crate::{Db, DbError};
 
 /// What is stored of the text of a page.
@@ -33,13 +33,34 @@ pub enum FollowUp {
     Waits,
 }
 
+fn body((workspace, page): (Uuid, Uuid)) -> BodyRef {
+    BodyRef {
+        workspace: WorkspaceId(workspace),
+        page: PageId(page),
+    }
+}
+
 impl Db {
-    /// Up to `limit` pages, the next ones on this way. None at its end.
+    /// The next pages on this way, up to `limit` of them, or those of one block. `None` at its end.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn next_bodies(&self, walk: &mut Walk, limit: u32) -> Result<Vec<BodyRef>, DbError> {
+    pub async fn next_bodies(
+        &self,
+        walk: &mut Walk,
+        limit: u32,
+    ) -> Result<Option<Vec<BodyRef>>, DbError> {
+        if let Way::ByBlock { .. } = walk.way {
+            let rows = concat!(
+                "SELECT workspace_id, id FROM pages WHERE ",
+                in_block!("ctid"),
+                " AND workspace_id BETWEEN $2 AND $3"
+            );
+            return self
+                .bodies_in_block(walk, count_blocks!("pages"), rows)
+                .await;
+        }
         let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
             "SELECT workspace_id, id FROM pages
               WHERE (workspace_id, id) > ($1, $2) AND workspace_id <= $3
@@ -51,12 +72,45 @@ impl Db {
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await?;
-        walk.after = rows.last().copied().unwrap_or(walk.after);
-        let bodies = rows.into_iter().map(|(workspace, page)| BodyRef {
-            workspace: WorkspaceId(workspace),
-            page: PageId(page),
-        });
-        Ok(bodies.collect())
+        let Some(last) = rows.last() else {
+            return Ok(None);
+        };
+        walk.after = *last;
+        Ok(Some(rows.into_iter().map(body).collect()))
+    }
+
+    /// The pages of which there is a document, a block of those at a time. Some of them may be pages that cannot be
+    /// read themselves any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn next_documents(&self, walk: &mut Walk) -> Result<Option<Vec<BodyRef>>, DbError> {
+        let rows = concat!(
+            "SELECT workspace_id, page_id FROM page_doc WHERE ",
+            in_block!("ctid"),
+            " AND workspace_id BETWEEN $2 AND $3"
+        );
+        self.bodies_in_block(walk, count_blocks!("page_doc"), rows)
+            .await
+    }
+
+    async fn bodies_in_block(
+        &self,
+        walk: &mut Walk,
+        count: &'static str,
+        rows: &'static str,
+    ) -> Result<Option<Vec<BodyRef>>, DbError> {
+        let Some(block) = walk.next_block(self, count).await? else {
+            return Ok(None);
+        };
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(rows)
+            .bind(block)
+            .bind(walk.after.0)
+            .bind(walk.last_workspace)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(Some(rows.into_iter().map(body).collect()))
     }
 
     /// Reads the text of a page and says what is wrong with it. Unlike [`Db::open_body`] it stores nothing.

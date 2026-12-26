@@ -8,8 +8,8 @@ use zettel_api::{FileId, PageId, WorkspaceId};
 
 use super::store::{BlobRef, BlobStore, ByteRange, CHUNK_BYTES, Sha256Hash};
 use crate::codec::decode;
-use crate::inspect::Walk;
-use crate::{Db, DbError};
+use crate::inspect::{Walk, Way, count_blocks, in_block};
+use crate::{Db, DbError, is_unreadable};
 
 /// Bytes that are here whole, as it is written down about them.
 #[derive(Debug, Clone)]
@@ -45,6 +45,15 @@ pub struct FilePlace {
     pub file: FileId,
 }
 
+/// A file, and which bytes it has.
+#[derive(Debug, Clone, Copy)]
+pub struct NamedBlob {
+    workspace: Uuid,
+    /// As in [`BlobRef::id`].
+    pub blob: Uuid,
+    pub place: FilePlace,
+}
+
 /// How many places are named of bytes that many files share.
 const PLACES: i64 = 20;
 
@@ -71,14 +80,28 @@ impl KeptRow {
     }
 }
 
+fn place((page, file): (Uuid, Uuid)) -> FilePlace {
+    FilePlace {
+        page: PageId(page),
+        file: FileId(file),
+    }
+}
+
 impl Db {
-    /// The bytes of up to `limit` files, the next ones on this way. None at its end. Uploads that have not
+    /// The bytes of the next files on this way, up to `limit` of them, or those of one block. `None` at its end. Uploads that have not
     /// ended are left out, and the archive of an import is not.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn next_blobs(&self, walk: &mut Walk, limit: u32) -> Result<Vec<KeptBlob>, DbError> {
+    pub async fn next_blobs(
+        &self,
+        walk: &mut Walk,
+        limit: u32,
+    ) -> Result<Option<Vec<KeptBlob>>, DbError> {
+        if let Way::ByBlock { .. } = walk.way {
+            return self.blobs_in_block(walk).await;
+        }
         let rows: Vec<KeptRow> = sqlx::query_as(
             "SELECT b.workspace_id, b.id, b.size_bytes, b.sha256, s.kind
                FROM blobs b JOIN blob_stores s ON s.id = b.store_id
@@ -91,9 +114,74 @@ impl Db {
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await?;
-        let last = rows.last().map(|row| (row.workspace_id, row.id));
-        walk.after = last.unwrap_or(walk.after);
-        rows.into_iter().map(|row| row.read(self)).collect()
+        let Some(last) = rows.last() else {
+            return Ok(None);
+        };
+        walk.after = (last.workspace_id, last.id);
+        let kept = rows.into_iter().map(|row| row.read(self));
+        kept.collect::<Result<_, _>>().map(Some)
+    }
+
+    async fn blobs_in_block(&self, walk: &mut Walk) -> Result<Option<Vec<KeptBlob>>, DbError> {
+        let Some(block) = walk.next_block(self, count_blocks!("blobs")).await? else {
+            return Ok(None);
+        };
+        let rows: Vec<KeptRow> = sqlx::query_as(concat!(
+            "SELECT b.workspace_id, b.id, b.size_bytes, b.sha256, s.kind
+               FROM blobs b JOIN blob_stores s ON s.id = b.store_id WHERE ",
+            in_block!("b.ctid"),
+            " AND b.workspace_id BETWEEN $2 AND $3 AND b.state <> 'uploading'"
+        ))
+        .bind(block)
+        .bind(walk.after.0)
+        .bind(walk.last_workspace)
+        .fetch_all(&self.pool)
+        .await?;
+        let kept = rows.into_iter().map(|row| row.read(self));
+        kept.collect::<Result<_, _>>().map(Some)
+    }
+
+    /// Files, a block of them at a time, each with its bytes, as far as those are known here: for whoever looks for
+    /// files of which nothing but the name is left.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails.
+    pub async fn next_files(&self, walk: &mut Walk) -> Result<Option<Vec<NamedBlob>>, DbError> {
+        let Some(block) = walk.next_block(self, count_blocks!("files")).await? else {
+            return Ok(None);
+        };
+        let rows: Vec<(Uuid, Uuid, Uuid, Uuid)> = sqlx::query_as(concat!(
+            "SELECT workspace_id, blob_id, page_id, id FROM files WHERE ",
+            in_block!("ctid"),
+            " AND workspace_id BETWEEN $2 AND $3"
+        ))
+        .bind(block)
+        .bind(walk.after.0)
+        .bind(walk.last_workspace)
+        .fetch_all(&self.pool)
+        .await?;
+        let files = rows.into_iter();
+        let files = files.map(|(workspace, blob, page, file)| NamedBlob {
+            workspace,
+            blob,
+            place: place((page, file)),
+        });
+        Ok(Some(files.collect()))
+    }
+
+    /// Reads what is written down about the bytes of a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the query fails. [`is_unreadable`] says whether it is because nobody can read that any more.
+    pub async fn find_blob(&self, named: &NamedBlob) -> Result<(), DbError> {
+        sqlx::query("SELECT size_bytes FROM blobs WHERE workspace_id = $1 AND id = $2")
+            .bind(named.workspace)
+            .bind(named.blob)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Reads all of it, a piece at a time.
@@ -104,7 +192,7 @@ impl Db {
     pub async fn inspect_blob(&self, kept: &KeptBlob) -> Result<BlobState, DbError> {
         let found = match self.damage_of_blob(kept).await {
             Ok(None) => return Ok(BlobState::Whole),
-            Err(error) if error.is_corruption() => Ok(BlobDamage::Unreadable),
+            Err(error) if is_unreadable(&error) => Ok(BlobDamage::Unreadable),
             Ok(Some(damage)) => Ok(damage),
             Err(error) => Err(error),
         };
@@ -177,10 +265,6 @@ impl Db {
         .bind(PLACES)
         .fetch_all(&self.pool)
         .await?;
-        let places = rows.into_iter().map(|(page, file)| FilePlace {
-            page: PageId(page),
-            file: FileId(file),
-        });
-        Ok(places.collect())
+        Ok(rows.into_iter().map(place).collect())
     }
 }

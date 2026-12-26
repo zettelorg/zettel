@@ -4,13 +4,13 @@
 #
 #   sh scripts/backup-age.sh backups
 #
-# `new.dump` does not count: it is a backup that is being made, or one that went wrong.
+# Only what scripts/backup.sh has made counts. That gives a file its name when it has read it back.
 set -eu
 
 folder=${1:?which folder? sh scripts/backup-age.sh backups}
 newest=
-for file in "$folder"/*.dump; do
-  if [ ! -s "$file" ] || [ "${file##*/}" = new.dump ]; then
+for file in "$folder"/zettel-[0-9]*.dump; do
+  if [ ! -s "$file" ]; then
     continue
   fi
   if [ -z "$newest" ] || [ "$file" -nt "$newest" ]; then

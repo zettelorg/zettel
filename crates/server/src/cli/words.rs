@@ -4,15 +4,26 @@ use std::fmt::Write as _;
 
 use zettel_db::body::Damage;
 use zettel_db::files::{BlobDamage, FilePlace};
-use zettel_server::verify::{News, Verified};
+use zettel_server::verify::{Disk, News, Verified};
+
+/// What to do then. The first instinct is to make a backup quickly, which would take the place of a good one.
+pub(super) const DISK_FAILS: &str = "A part of the disk cannot be read. Keep all backups that you have, and let no \
+                                     new one take the place of an old one.\nRestore the newest one that is whole, \
+                                     best on another disk: docs/backup.md says how.\n";
 
 pub(super) fn line(news: &News) -> String {
     match news {
+        News::Tables { done, of } => {
+            format!("{} of {} tables", grouped(*done), grouped(*of))
+        }
         News::Pages { done, of } => {
             format!("{} of {} pages", grouped(*done), grouped(*of))
         }
         News::Files { done, of } => {
             format!("{} of {} files", grouped(*done), grouped(*of))
+        }
+        News::DamagedTable { name } => {
+            format!("Table {name}: a part of it cannot be read.")
         }
         News::DamagedPage { page, damage } => {
             format!("Page {}: {}.", page.0, wrong_with_page(*damage))
@@ -53,6 +64,12 @@ fn wrong_with_file(damage: BlobDamage) -> &'static str {
 pub(super) fn summary(found: &Verified) -> String {
     let mut text = String::new();
     // Writing to a string does not fail.
+    let tables = judged(
+        found.damaged_tables,
+        "All of them can be read.",
+        "Cannot be read",
+    );
+    let _ = writeln!(text, "Tables: {}. {tables}", grouped(found.tables));
     let pages = judged(found.damaged_pages, "All of them open.", "Cannot be opened");
     let _ = writeln!(text, "Pages: {}. {pages}", grouped(found.pages));
     let files = judged(found.damaged_files, "All of them are whole.", "Damaged");
@@ -71,6 +88,10 @@ pub(super) fn summary(found: &Verified) -> String {
             "Uploads that have not ended: {}. They are not looked at.",
             grouped(found.uploads)
         );
+    }
+    match found.disk {
+        Disk::Sound => {}
+        Disk::Failing => text.push_str(DISK_FAILS),
     }
     text
 }
@@ -116,6 +137,9 @@ mod tests {
     use super::*;
 
     const FOUND: Verified = Verified {
+        disk: Disk::Sound,
+        tables: 40,
+        damaged_tables: 0,
         pages: 1_234_567,
         damaged_pages: 0,
         waiting_pages: 0,
@@ -126,10 +150,10 @@ mod tests {
     };
 
     #[test]
-    fn whoever_has_nothing_to_do_reads_two_lines() {
+    fn whoever_has_nothing_to_do_reads_three_lines() {
         assert_eq!(
             summary(&FOUND),
-            "Pages: 1,234,567. All of them open.\nFiles: 86, 0 bytes. All of them are whole.\n"
+            "Tables: 40. All of them can be read.\nPages: 1,234,567. All of them open.\nFiles: 86, 0 bytes. All of them are whole.\n"
         );
     }
 
@@ -145,9 +169,29 @@ mod tests {
         };
         assert_eq!(
             summary(&found),
-            "Pages: 1,234,567. Cannot be opened: 2.\nFiles: 86, 2.5 GiB. Damaged: 1.\n\
+            "Tables: 40. All of them can be read.\nPages: 1,234,567. Cannot be opened: 2.\nFiles: 86, 2.5 GiB. Damaged: 1.\n\
              Pages that a running server still has work to do for: 1,000. Nothing of them is missing.\n\
              Uploads that have not ended: 3. They are not looked at.\n"
+        );
+    }
+
+    #[test]
+    fn whoever_has_a_failing_disk_is_told_what_to_do() {
+        let found = Verified {
+            disk: Disk::Failing,
+            damaged_tables: 1,
+            ..FOUND
+        };
+        let said = summary(&found);
+        assert!(
+            said.starts_with("Tables: 40. Cannot be read: 1.\n"),
+            "{said}"
+        );
+        assert!(said.ends_with(DISK_FAILS), "{said}");
+        let name = "users".to_owned();
+        assert_eq!(
+            line(&News::DamagedTable { name }),
+            "Table users: a part of it cannot be read."
         );
     }
 

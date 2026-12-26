@@ -10,13 +10,10 @@ use super::support::{Stage, content, put};
 async fn kept(stage: &Stage) -> Result<Vec<KeptBlob>> {
     let mut walk = Walk::through_all();
     let mut found = Vec::new();
-    loop {
-        let part = stage.db.next_blobs(&mut walk, 1).await?;
-        if part.is_empty() {
-            return Ok(found);
-        }
+    while let Some(part) = stage.db.next_blobs(&mut walk, 1).await? {
         found.extend(part);
     }
+    Ok(found)
 }
 
 async fn of_size(stage: &Stage, size: usize) -> Result<KeptBlob> {

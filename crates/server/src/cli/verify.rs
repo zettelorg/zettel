@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{WorkspaceId, WorkspaceSlug};
-use zettel_db::Db;
+use zettel_db::{Db, is_unreadable};
 use zettel_server::Config;
 use zettel_server::verify::{News, Verified, verify};
 
@@ -30,12 +30,14 @@ pub(crate) async fn run(arguments: &[String]) -> ExitCode {
         Ok(found) if found.is_whole() => ExitCode::SUCCESS,
         Ok(_) => ExitCode::from(DAMAGED),
         Err(error) => {
+            let is_damaged = is_unreadable(error.as_ref());
+            let advice = if is_damaged { words::DISK_FAILS } else { "" };
             // Nothing can be done if that fails too.
-            let _ = writeln!(
+            let _ = write!(
                 std::io::stderr(),
-                "This could not be looked at to the end: {error:#}"
+                "This could not be looked at to the end: {error:#}\n{advice}"
             );
-            ExitCode::from(COULD_NOT_LOOK)
+            ExitCode::from(if is_damaged { DAMAGED } else { COULD_NOT_LOOK })
         }
     }
 }
@@ -94,14 +96,14 @@ impl Teller {
     fn tell(&mut self, news: &News) {
         let line = words::line(news);
         match news {
-            News::Pages { .. } | News::Files { .. } => {
+            News::Tables { .. } | News::Pages { .. } | News::Files { .. } => {
                 if self.last_progress.elapsed() >= PROGRESS_EVERY {
                     self.last_progress = Instant::now();
                     // Somebody who does not want to know has closed it.
                     let _ = writeln!(std::io::stderr(), "{line}");
                 }
             }
-            News::DamagedPage { .. } | News::DamagedFile { .. } => {
+            News::DamagedTable { .. } | News::DamagedPage { .. } | News::DamagedFile { .. } => {
                 self.named += 1;
                 if self.named <= NAMED {
                     self.write(&line);

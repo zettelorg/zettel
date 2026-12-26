@@ -77,7 +77,14 @@ pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
     refuse_old_server(&mut one).await?;
     refuse_other_tables(&mut one).await?;
     one.close().await.context("closing a connection")?;
-    Ok(Db::from_pool(connect(limited(options), INSPECTING).await?))
+    let options = limited(options).options([
+        // Reading a large table once takes minutes. Reading a page has a limit of its own.
+        ("statement_timeout", "0"),
+        // To find one row in a small table Postgres likes to read all of it, and would then fail for every row if
+        // one block cannot be read.
+        ("enable_seqscan", "off"),
+    ]);
+    Ok(Db::from_pool(connect(options, INSPECTING).await?))
 }
 
 async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
@@ -104,8 +111,8 @@ async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
     );
     ensure!(
         applied.len() == ours.len(),
-        "this database is of an older version of Zettel. Start this version on it once, which brings it up to \
-         date, or look at it with the version that it is from"
+        "this database is of an older version of Zettel. `zettel migrate` brings it up to date, as the start of \
+         a server does"
     );
     Ok(())
 }

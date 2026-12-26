@@ -64,11 +64,7 @@ async fn every_page_is_found_once_and_said_to_be_what_it_is() -> Result<()> {
     for size in [1, 3, 1000] {
         let mut walk = Walk::through_all();
         let mut found = Vec::new();
-        loop {
-            let part = db.next_bodies(&mut walk, size).await?;
-            if part.is_empty() {
-                break;
-            }
+        while let Some(part) = db.next_bodies(&mut walk, size).await? {
             found.extend(part.iter().map(|body| Some(body.page_id().0.to_string())));
         }
         assert_eq!(found.len(), all.len(), "in parts of {size}");
@@ -76,7 +72,7 @@ async fn every_page_is_found_once_and_said_to_be_what_it_is() -> Result<()> {
     }
     // The pages are all in the first workspace.
     let mut other = Walk::through(server.world.b.id);
-    assert!(db.next_bodies(&mut other, 10).await?.is_empty());
+    assert!(db.next_bodies(&mut other, 10).await?.is_none());
     assert_eq!(db.totals(other).await?.pages, 0);
     let first = Walk::through(server.world.a.id);
     let totals = db.totals(first).await?;

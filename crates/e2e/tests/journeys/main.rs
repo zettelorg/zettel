@@ -8,6 +8,7 @@ mod deleting;
 #[cfg(test)]
 mod desk;
 mod dying;
+mod failing_disk;
 mod family;
 mod files;
 mod harness;

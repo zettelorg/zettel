@@ -8,13 +8,13 @@ use zettel_test_support::shell::Ran;
 
 const SECRET: &str = "Not for the log";
 
-async fn verify(settings: &Settings, arguments: &[&str]) -> Result<Ran> {
+pub(crate) async fn verify(settings: &Settings, arguments: &[&str]) -> Result<Ran> {
     let all: Vec<&str> = [&["verify"], arguments].concat();
     settings.run(&all).await
 }
 
 /// A workspace with pages of every kind, and no server.
-async fn filled() -> Result<(TestDb, World, PageWorld, BodyWorld)> {
+pub(crate) async fn filled() -> Result<(TestDb, World, PageWorld, BodyWorld)> {
     let db = TestDb::new().await?;
     let world = World::create(&db).await?;
     let pages = PageWorld::create(&db, &world.a).await?;
@@ -43,9 +43,14 @@ async fn a_whole_server_is_said_to_be_so_beside_the_running_one_and_without_a_ti
         .texts("SELECT count(*)::text FROM pages", &[])
         .await?;
     let pages = pages[0].clone().unwrap_or_default();
-    let expected =
-        format!("Pages: {pages}. All of them open.\nFiles: 0, 0 bytes. All of them are whole.\n");
-    assert_eq!((ran.out.as_str(), ran.err.as_str()), (&*expected, ""));
+    let expected = format!(
+        ". All of them can be read.\nPages: {pages}. All of them open.\nFiles: 0, 0 bytes. All of them are whole.\n"
+    );
+    assert!(
+        ran.out.starts_with("Tables: ") && ran.out.ends_with(&expected),
+        "{ran:?}"
+    );
+    assert_eq!((ran.out.lines().count(), ran.err.as_str()), (3, ""));
     stage.end().await
 }
 
@@ -117,6 +122,12 @@ async fn what_is_damaged_is_named_and_the_command_fails() -> Result<()> {
 async fn not_being_able_to_look_is_another_end_than_damage() -> Result<()> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?;
+    let empty = verify(&settings, &[]).await?;
+    assert_eq!((empty.code, empty.out.as_str()), (2, ""), "{empty:?}");
+    assert!(
+        empty.err.contains("no account in this database"),
+        "{empty:?}"
+    );
     let nowhere = Settings::new("postgres://zettel:hunter2@127.0.0.1:1/none")?;
     for (settings, arguments, why) in [
         (&settings, &["--all"][..], "usage: zettel verify"),
@@ -145,6 +156,25 @@ async fn not_being_able_to_look_is_another_end_than_damage() -> Result<()> {
     // It did not make any tables either.
     let tables = "SELECT count(*)::text FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')";
     assert_eq!(db.texts(tables, &[]).await?, [Some("0".to_owned())]);
+    db.close().await
+}
+
+/// As a backup from before an update, when nobody has started the new server on it yet.
+#[tokio::test]
+async fn a_backup_of_an_older_version_is_brought_up_to_date_without_a_server() -> Result<()> {
+    let first = zettel_test_support::MIGRATOR.iter().next();
+    let first = first.map(|migration| migration.version);
+    let db = TestDb::left_at(first).await?;
+    let settings = Settings::new(&db.url())?;
+    let ran = verify(&settings, &[]).await?;
+    assert_eq!(ran.code, 2, "{ran:?}");
+    assert!(ran.err.contains("zettel migrate"), "{ran:?}");
+    let ran = settings.run(&["migrate"]).await?;
+    ensure!(ran.code == 0, "{ran:?}");
+    assert_eq!(ran.out, "The database is up to date.\n");
+    // It is of this version now, and nobody has used it.
+    let ran = verify(&settings, &[]).await?;
+    assert!(ran.err.contains("no account"), "{ran:?}");
     db.close().await
 }
 

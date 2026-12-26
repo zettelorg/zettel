@@ -1,0 +1,162 @@
+//! Looks at everything that is stored, and proves that each page opens and that each file is what was sent.
+//!
+//! It is what `zettel verify` does. It works beside a running server and on a restored backup, writes nothing,
+//! and has a few pages and one piece of a file in memory at a time, however many there are.
+//!
+//! **It goes on after what cannot be read**, so that all of the damage is known at the end. A disk that fails
+//! takes blocks out of tables. So every table is read once from its first block to its last, as a backup does.
+//! One that has such blocks is then not read by its keys, which would end at the first of them, but block by
+//! block. Whatever other tables still know of what was in those blocks is named.
+
+mod files;
+mod pages;
+mod tables;
+
+use std::collections::HashSet;
+
+use zettel_api::{PageId, WorkspaceId};
+use zettel_db::body::Damage;
+use zettel_db::files::{BlobDamage, FilePlace};
+use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
+
+/// How many rows are asked for at once.
+const PART: u32 = 500;
+
+/// What is found out on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    Tables {
+        done: u64,
+        of: u64,
+    },
+    Pages {
+        done: u64,
+        of: u64,
+    },
+    Files {
+        done: u64,
+        of: u64,
+    },
+    /// A part of this table cannot be read.
+    DamagedTable {
+        name: String,
+    },
+    DamagedPage {
+        page: PageId,
+        damage: Damage,
+    },
+    /// The archive of an import is in no place.
+    DamagedFile {
+        places: Vec<FilePlace>,
+        damage: BlobDamage,
+    },
+}
+
+/// Whether Postgres could read all that it was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Disk {
+    #[default]
+    Sound,
+    /// Some of it is not what was written there, or the disk gives an error.
+    Failing,
+}
+
+/// What there was in the end. Whatever was deleted meanwhile does not count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Verified {
+    pub disk: Disk,
+    pub tables: u64,
+    pub damaged_tables: u64,
+    pub pages: u64,
+    pub damaged_pages: u64,
+    /// Pages that are whole, and that a server has something left to do for.
+    pub waiting_pages: u64,
+    pub files: u64,
+    pub file_bytes: u64,
+    pub damaged_files: u64,
+    pub uploads: u64,
+}
+
+impl Verified {
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.disk == Disk::Sound
+            && self.damaged_tables + self.damaged_pages + self.damaged_files == 0
+    }
+}
+
+/// Why nothing is known, or not of everything.
+#[derive(Debug, thiserror::Error)]
+pub enum VerifyError {
+    /// Such a database is whole, and yet it is not what anybody has meant.
+    #[error(
+        "there is no account in this database, so nobody has ever used it. Is it the right one, and was the backup \
+         restored into it?"
+    )]
+    Empty,
+    #[error(transparent)]
+    Database(#[from] DbError),
+}
+
+/// Looks at every table, and at every page and every file of all workspaces, or of one. Says through `tell` what
+/// it finds.
+///
+/// # Errors
+///
+/// Fails if there is nothing to look at, or the database cannot be asked. Then nothing is known about the rest.
+pub async fn verify(
+    db: &Db,
+    workspace: Option<WorkspaceId>,
+    tell: impl FnMut(News),
+) -> Result<Verified, VerifyError> {
+    let has_accounts = db.has_accounts().await;
+    // If that cannot be read, there is something.
+    if !readable(has_accounts)?.unwrap_or(true) {
+        return Err(VerifyError::Empty);
+    }
+    let walk = workspace.map_or_else(Walk::through_all, Walk::through);
+    let mut look = Look {
+        db,
+        walk,
+        totals: Totals::default(),
+        damaged: HashSet::new(),
+        found: Verified::default(),
+        tell,
+    };
+    look.at_tables().await?;
+    look.totals = readable(db.totals(walk).await)?.unwrap_or_default();
+    look.found.uploads = look.totals.uploads;
+    look.at_pages().await?;
+    look.at_files().await?;
+    Ok(look.found)
+}
+
+/// Goes on with `None` after what cannot be read.
+fn readable<T>(asked: Result<T, DbError>) -> Result<Option<T>, DbError> {
+    match asked {
+        Err(error) if is_unreadable(&error) => Ok(None),
+        asked => asked.map(Some),
+    }
+}
+
+/// How far somebody is who looks through all of it.
+struct Look<'a, F> {
+    db: &'a Db,
+    walk: Walk,
+    totals: Totals,
+    /// The tables that cannot be read as a whole.
+    damaged: HashSet<String>,
+    found: Verified,
+    tell: F,
+}
+
+impl<F: FnMut(News)> Look<'_, F> {
+    /// The way through a table: by its keys, or around what cannot be read of it.
+    fn through(&self, table: &str) -> Walk {
+        if self.damaged.contains(table) {
+            self.walk.by_block()
+        } else {
+            self.walk
+        }
+    }
+}

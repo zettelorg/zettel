@@ -18,6 +18,7 @@
 //! external Postgres, e.g. a CI service container), no container is started;
 //! only the template is rebuilt.
 
+mod broken_disk;
 mod browser;
 pub mod container;
 mod cookies;
