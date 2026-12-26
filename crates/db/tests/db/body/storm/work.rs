@@ -46,22 +46,22 @@ pub(super) async fn save(
 
 /// Whether the rows of this batch are gone because a snapshot has them, or some are. Then nobody can see any more
 /// that they were stored. That takes a week in which nobody hears of the save, and here it is only said to have
-/// passed.
+/// passed. If the page has got a new document since, nobody can tell, and only the words say whether all is well.
 pub(super) async fn was_cleaned(test_db: &TestDb, batch: &Batch) -> Result<bool> {
     let sql = "SELECT 'yes' FROM page_doc d
-                WHERE d.page_id = $1::uuid AND d.snapshot_seq >= $2::bigint
+                WHERE d.page_id = $1::uuid AND (d.generation > $2::int OR d.snapshot_seq >= $3::bigint
                   AND (SELECT count(*) FROM page_doc_update u
                         WHERE u.page_id = d.page_id AND u.generation = d.generation
-                          AND u.seq >= $2::bigint AND u.seq < $2::bigint + $3::bigint) < $3::bigint";
-    let page = batch.body().page.0.to_string();
-    let (first, rows) = (
+                          AND u.seq >= $3::bigint AND u.seq < $3::bigint + $4::bigint) < $4::bigint)";
+    let body = batch.body();
+    let values = [
+        body.page.0.to_string(),
+        body.generation.get().to_string(),
         batch.first().get().to_string(),
         batch.rows().count().to_string(),
-    );
-    Ok(!test_db
-        .texts(sql, &[&page, &first, &rows])
-        .await?
-        .is_empty())
+    ];
+    let values: Vec<_> = values.iter().map(String::as_str).collect();
+    Ok(!test_db.texts(sql, &values).await?.is_empty())
 }
 
 /// Work in the background.

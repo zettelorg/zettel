@@ -306,8 +306,6 @@ pub(crate) fn a_step() -> impl Strategy<Value = Step> {
         2 => (0..3_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => (5_000..80_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => Just(Step::Crash),
-        2 => Just(Step::RoomDies),
-        3 => Just(Step::CommitOfTheDead),
         1 => any::<bool>().prop_map(|on| Step::Outage { on }),
         1 => Just(Step::Compact),
         1 => Just(Step::Clean),
@@ -364,7 +362,8 @@ pub(crate) fn a_step_of_those_who_undo() -> impl Strategy<Value = Step> {
 }
 
 /// The room dies again and again in the middle of a save, and people type and delete in the next one before that
-/// save lands.
+/// save lands. No program writes there: a room that was passed takes the page for the version that it knows, so a
+/// program could replace what it has not read.
 pub(crate) fn a_step_of_a_dying_room() -> impl Strategy<Value = Step> {
     prop_oneof![
         10 => an_edit(),
@@ -377,6 +376,14 @@ pub(crate) fn a_step_of_a_dying_room() -> impl Strategy<Value = Step> {
         2 => Just(Step::Work),
         1 => (0..12_000_u64).prop_map(|ms| Step::Wait { ms }),
         1 => who().prop_map(|who| Step::Reload { who }),
+        1 => who().prop_map(|who| Step::Join { who }),
+        1 => at().prop_map(|at| Step::Api { at, is_possible: true }),
+        1 => prop_oneof![
+            Just(Step::Take),
+            Just(Step::Compact),
+            Just(Step::EverybodyLeaves),
+            at().prop_map(|at| Step::Attack { attack: Attack::Kill, at }),
+        ],
     ]
 }
 
