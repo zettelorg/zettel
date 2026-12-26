@@ -6,7 +6,7 @@ use zettel_doc::engine::{
 };
 
 use crate::crafted::Bytes;
-use crate::documents::{apply, client, empty};
+use crate::documents::{apply, client, empty, loaded};
 use crate::fixtures::Fixture;
 
 fn decode(frame: &[u8]) -> Result<Message<'_>, MessageError> {
@@ -25,12 +25,9 @@ fn every_message_is_read_and_written_as_the_browser_does() {
         })
     };
     for (name, expected) in [
-        ("step-1", Message::SyncStep1(fixture.one("state-vector"))),
-        ("step-2", Message::SyncStep2(fixture.one("full"))),
         ("update", Message::Update(fixture.one("edit"))),
         ("awareness", awareness(present)),
         ("awareness-gone", awareness(gone)),
-        ("awareness-query", Message::AwarenessQuery),
     ] {
         let frame = fixture.one(name);
         assert_eq!(decode(frame).unwrap(), expected, "{name}");
@@ -38,22 +35,27 @@ fn every_message_is_read_and_written_as_the_browser_does() {
     }
 }
 
+/// The sync steps of y-websocket carry merged differences, which do not tell who deleted what.
 #[test]
-fn a_handshake_brings_both_sides_to_the_same_document() {
+fn sync_steps_are_refused() {
     let fixture = Fixture::load("messages");
-    let (mut server, mut browser) = (empty(1), empty(2));
-    let _ = apply(&mut browser, fixture.one("full"));
-    let step_1 = Message::SyncStep1(&server.state_vector().unwrap()).encode();
-    let Message::SyncStep1(state_vector) = decode(&step_1).unwrap() else {
-        panic!("a step 1");
-    };
-    let step_2 = Message::SyncStep2(&browser.diff(state_vector).unwrap()).encode();
-    let Message::SyncStep2(update) = decode(&step_2).unwrap() else {
-        panic!("a step 2");
-    };
-    let _ = apply(&mut server, update);
-    assert_eq!(server.tree().unwrap().plain_text(), "hi");
-    assert_eq!(server.state_vector().unwrap(), fixture.one("state-vector"));
+    for (name, step) in [("step-1", 0), ("step-2", 1)] {
+        let what = "sync message";
+        let expected = WireError::UnknownTag { what, tag: step };
+        assert_eq!(decode(fixture.one(name)), Err(expected.into()));
+    }
+}
+
+/// A new page view sends its state vector and gets what it lacks.
+#[test]
+fn a_difference_brings_a_browser_up_to_date() {
+    let fixture = Fixture::load("messages");
+    let server = loaded(Some(fixture.one("full")), &[]);
+    let mut browser = empty(2);
+    let difference = server.diff(&browser.state_vector().unwrap()).unwrap();
+    let _ = apply(&mut browser, &difference);
+    assert_eq!(browser.tree().unwrap().plain_text(), "hi");
+    assert_eq!(browser.state_vector().unwrap(), fixture.one("state-vector"));
 }
 
 #[test]
@@ -73,7 +75,7 @@ fn our_own_messages_pass_through() {
 #[test]
 fn a_message_must_end_where_it_says() {
     let fixture = Fixture::load("messages");
-    for name in ["step-1", "step-2", "update", "awareness", "awareness-query"] {
+    for name in ["update", "awareness"] {
         let mut frame = fixture.one(name).to_vec();
         for len in 0..frame.len() {
             assert!(decode(&frame[..len]).is_err(), "{name} cut to {len}");
@@ -93,11 +95,10 @@ fn a_message_must_end_where_it_says() {
 fn a_message_must_not_be_too_large_for_its_kind() {
     let limits = MessageLimits {
         update_bytes: 4,
-        state_vector_bytes: 3,
         awareness_bytes: 2,
         other_bytes: 1,
     };
-    for (kind, max) in [(&[0, 2][..], 4), (&[0, 1], 4), (&[0, 0], 3), (&[1], 2)] {
+    for (kind, max) in [(&[0, 2][..], 4), (&[1], 2)] {
         let frame = |len: usize| {
             let bytes = Bytes::default().raw(kind).uint(len as u64);
             bytes.raw(&vec![0; len]).0
@@ -156,10 +157,19 @@ fn the_newest_state_of_each_client_counts() {
     assert!(present.apply(entry(2, 1, Some("{}"))));
     assert_eq!(present.everyone().entries.len(), 2);
 
-    // Leaving needs no newer clock, by the rules of y-protocols.
+    // Leaving needs no newer clock, by the rules of y-protocols, and a state that was still under
+    // way does not bring anybody back.
     assert!(present.apply(entry(1, 5, None)));
+    assert!(!present.apply(entry(1, 5, Some(r#"{"a":1}"#))));
+    assert!(!present.apply(entry(1, 6, None)), "nobody was there");
     let farewell = present.remove(client(2)).unwrap();
     assert_eq!(farewell.entries, [entry(2, 1, None)]);
     assert_eq!(present.remove(client(2)), None);
+    assert!(!present.apply(entry(2, 1, Some("{}"))));
     assert_eq!(present.everyone(), AwarenessUpdate::default());
+    assert!(
+        present.apply(entry(2, 2, Some("{}"))),
+        "back with a newer one"
+    );
+    assert_eq!(present.everyone().entries.len(), 1);
 }

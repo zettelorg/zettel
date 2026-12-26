@@ -25,3 +25,5 @@ mod peers;
 mod properties;
 #[cfg(test)]
 mod timing;
+#[cfg(test)]
+mod yjs;

@@ -10,16 +10,20 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use y_octo::{
-    Doc, DocOptions, JwstCodecResult, ReadLimits, StateVector, Subscription, Update, XMLFragment,
-    merge_updates_v1,
+    CommitEvent, Doc, DocOptions, JwstCodecResult, OrderRange, ReadLimits, StateVector,
+    Subscription, Update, XMLFragment, merge_updates_v1,
 };
 
+use super::clocks::Clocks;
 use super::error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
-use super::held::{Held, HeldUpdates};
+use super::order::{Known, News, check};
+use super::places::Places;
 use super::size::SizeBudget;
 use super::snapshot::{Snapshot, Stored};
+use super::tree::Revision;
+use super::unseen::{Ranges, UnseenRanges};
 use super::update::{ROOT, UpdateScan, scan};
 use super::{Applied, ClientId, Config, DocEngine, Edit, Tree};
 
@@ -45,6 +49,20 @@ struct Commit {
     /// Made by this engine, not by a peer's update.
     is_own: bool,
     update: Vec<u8>,
+    /// Everything that was there before and is not any more.
+    deleted: Ranges,
+}
+
+impl Commit {
+    fn new(event: &CommitEvent) -> Self {
+        let ranges =
+            |(client, ranges): (&u64, &OrderRange)| (*client, ranges.into_iter().collect());
+        Self {
+            is_own: event.local,
+            update: event.update.clone(),
+            deleted: event.deleted.iter().map(ranges).collect(),
+        }
+    }
 }
 
 /// A [`DocEngine`] built on `y-octo`.
@@ -57,7 +75,10 @@ pub struct OctoEngine {
     /// Fills `commits` for as long as it lives.
     subscription: Option<Subscription>,
     size: SizeBudget,
-    held: HeldUpdates,
+    clocks: Clocks,
+    /// Found when somebody first adds an element.
+    places: Option<Places>,
+    revision: Revision,
     is_broken: bool,
 }
 
@@ -85,6 +106,8 @@ fn read_limits(bytes: usize, structs: usize) -> ReadLimits {
         max_structs: structs,
         max_any_depth: MAX_VALUE_DEPTH,
         max_content_bytes: bytes,
+        // A page that has too many must still load. What a peer sends has one.
+        max_clients: usize::MAX,
         ..ReadLimits::default()
     }
 }
@@ -95,32 +118,28 @@ impl DocEngine for OctoEngine {
         engine.load_stored(stored)?;
         engine.subscribe();
         engine.check_nesting()?;
-        engine.count_held(&stored.log)?;
         Ok(engine)
     }
 
-    fn apply_update(&mut self, update: &[u8]) -> Result<Applied, ApplyError> {
+    fn apply_update(&mut self, update: &[u8], writer: ClientId) -> Result<Applied, ApplyError> {
         self.check_usable()?;
-        let found = self.inspect(update)?;
+        let found = self.look_through(update, writer)?;
         if found.is_empty() {
             return Ok(Applied::Unchanged);
         }
+        let news = self.check_fits(&found, update.len())?;
         let limits = &self.config.limits;
         let limits = read_limits(limits.update_bytes, limits.update_structs);
         let decoded = contained(|| Update::decode_v1_with_limits(update, &limits))?
             .map_err(|error| Refusal::Undecodable(error.to_string()))?;
 
-        let applied = self.apply_decoded(decoded, update.len(), &found);
+        let applied = self.apply_decoded(decoded, update, &found, news);
         self.is_broken = applied.is_err();
         Ok(applied?)
     }
 
-    fn held(&self) -> Held {
-        self.held.total()
-    }
-
-    fn held_log_entries(&self) -> Vec<usize> {
-        self.held.log_entries()
+    fn clients(&self) -> usize {
+        self.clocks.clients()
     }
 
     fn state_vector(&self) -> Result<Vec<u8>, Fault> {
@@ -137,26 +156,32 @@ impl DocEngine for OctoEngine {
 
     fn encode_snapshot(&self) -> Result<Snapshot, SnapshotError> {
         self.check_usable()?;
-        if contained(|| self.doc.has_pending_updates())? {
-            return Err(SnapshotError::UpdatesHeld(self.held.total().updates));
-        }
         let bytes = sound(|| self.doc.encode_update_v1())?;
-        Snapshot::prove(self, bytes, &self.config)
+        Snapshot::prove(self, bytes, &self.config, |live, copy| {
+            let layout = |engine: &Self| contained(|| read::layout(&engine.root));
+            Ok(layout(live)? == layout(copy)?)
+        })
+    }
+
+    fn revision(&self) -> Revision {
+        self.revision
     }
 
     fn tree(&self) -> Result<Tree, Fault> {
         self.check_usable()?;
-        sound(|| read::tree(&self.doc, &self.root))
+        Ok(Tree {
+            children: sound(|| read::children(&self.doc, &self.root))?,
+            revision: self.revision,
+        })
     }
 
-    fn edit(&mut self, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {
+    fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError> {
         self.check_usable()?;
-        let plan = contained(|| write::plan(&self.doc, &self.root, edit, &self.config))??;
-        let weight = plan.weight();
-        if weight > 0 && !self.has_room(weight)? {
-            let max = self.config.limits.document_bytes;
-            return Err(EditRefusal::DocumentTooLarge { max }.into());
+        if edit.depends_on_paths() && at != self.revision {
+            return Err(EditRefusal::Outdated.into());
         }
+        let plan = contained(|| write::plan(&self.doc, &self.root, edit, &self.config))??;
+        self.check_growth(plan.weight())?;
         let update = sound(|| plan.carry_out(&self.doc, &self.config.text_holders))
             .and_then(|()| self.take_own_update());
         self.is_broken = update.is_err();
@@ -183,7 +208,9 @@ impl OctoEngine {
             commits: Arc::default(),
             subscription: None,
             size: SizeBudget::new(config.limits.document_bytes),
-            held: HeldUpdates::default(),
+            clocks: Clocks::default(),
+            places: None,
+            revision: Revision::next(),
             is_broken: false,
             config,
         })
@@ -199,15 +226,16 @@ impl OctoEngine {
         if let Some(snapshot) = stored.snapshot {
             self.load_piece(snapshot, &limits)
                 .map_err(LoadError::Snapshot)?;
-            if contained(|| self.doc.has_pending_updates())? {
-                return Err(LoadError::SnapshotIncomplete);
-            }
         }
         for (index, update) in stored.log.iter().enumerate() {
             self.load_piece(update, &limits)
                 .map_err(|reason| LoadError::LogEntry { index, reason })?;
         }
         self.doc.set_max_remote_integration_steps(steps);
+        let clocks = contained(|| self.doc.get_state_vector())?;
+        for (client, clock) in clocks.iter() {
+            self.clocks.raise(*client, *clock);
+        }
         Ok(())
     }
 
@@ -218,7 +246,9 @@ impl OctoEngine {
             let applied = self.doc.apply_update(update);
             applied.map_err(|error| error.to_string())
         });
-        applied.map_err(|fault| fault.to_string())?
+        applied.map_err(|fault| fault.to_string())??;
+        self.check_nothing_waits()
+            .map_err(|fault| fault.to_string())
     }
 
     /// From here on every change is reported. Loading a page is not a change.
@@ -226,10 +256,7 @@ impl OctoEngine {
         let commits = Arc::clone(&self.commits);
         let subscription = self.doc.subscribe(move |event| {
             let mut commits = commits.lock().unwrap_or_else(PoisonError::into_inner);
-            commits.push(Commit {
-                is_own: event.local,
-                update: event.update.clone(),
-            });
+            commits.push(Commit::new(event));
         });
         self.subscription = Some(subscription);
     }
@@ -242,88 +269,113 @@ impl OctoEngine {
         }
     }
 
-    /// Turns away what can be told from the bytes and the state of the document alone.
-    fn inspect(&mut self, update: &[u8]) -> Result<UpdateScan, ApplyError> {
-        let bytes = update.len();
-        let max = self.config.limits.update_bytes;
+    /// Turns away what can be told from the bytes alone.
+    fn look_through<'u>(
+        &self,
+        update: &'u [u8],
+        writer: ClientId,
+    ) -> Result<UpdateScan<'u>, Refusal> {
+        let limits = &self.config.limits;
+        let (bytes, max) = (update.len(), limits.update_bytes);
         if bytes > max {
-            return Err(Refusal::UpdateTooLarge { bytes, max }.into());
+            return Err(Refusal::UpdateTooLarge { bytes, max });
         }
-        let found = scan(update, self.config.limits.update_structs)?;
-        let only_deletes = found.structs == 0;
-        if !only_deletes && !self.has_room(bytes)? {
+        let found = scan(update, limits.update_structs)?;
+        let mut clients = found.sections.iter().map(|section| section.client);
+        match clients.find(|client| *client != writer.get()) {
+            Some(client) => Err(Refusal::OtherClient { client }),
+            None => Ok(found),
+        }
+    }
+
+    /// Turns away what does not fit this document.
+    fn check_fits(&mut self, found: &UpdateScan<'_>, bytes: usize) -> Result<News, ApplyError> {
+        if found.adds_elements {
+            self.find_places()?;
+        }
+        let news = check(found, self.known())?;
+        self.check_clients(&news.clocks)?;
+        // Deleting is always allowed, or a full document could not be emptied.
+        if found.structs > 0 && !self.has_room(bytes)? {
             let max = self.config.limits.document_bytes;
             return Err(Refusal::DocumentTooLarge { max }.into());
         }
-        let held = self.held.total();
-        let no_more_may_wait = held.updates >= self.config.limits.held_updates
-            || held.bytes.saturating_add(bytes) > self.config.limits.held_bytes;
-        if no_more_may_wait {
-            let known = contained(|| self.doc.get_state_vector())?;
-            if found.would_wait(|client| known.get(&client)) {
-                let Held { updates, bytes } = held;
-                return Err(Refusal::TooManyHeld { updates, bytes }.into());
-            }
+        Ok(news)
+    }
+
+    fn known(&self) -> Known<'_> {
+        Known {
+            clocks: &self.clocks,
+            places: self.places.as_ref(),
+            nesting: self.config.limits.nesting,
         }
-        Ok(found)
+    }
+
+    fn find_places(&mut self) -> Result<(), Fault> {
+        if self.places.is_none() {
+            let bytes = sound(|| self.doc.encode_update_v1())?;
+            self.places = Some(Places::of_document(&scan_own(&bytes)?));
+        }
+        Ok(())
+    }
+
+    /// Whether whoever writes in `news` is known, or there is room for one more.
+    fn check_clients(&self, news: &Clocks) -> Result<(), Refusal> {
+        let max = self.config.limits.clients;
+        if news.is_new_to(&self.clocks) && self.clocks.clients() >= max {
+            return Err(Refusal::TooManyClients { max });
+        }
+        Ok(())
     }
 
     fn apply_decoded(
         &mut self,
         decoded: Update,
-        bytes: usize,
-        found: &UpdateScan,
+        update: &[u8],
+        found: &UpdateScan<'_>,
+        news: News,
     ) -> Result<Applied, Fault> {
-        let was_waiting = contained(|| self.doc.has_pending_updates())?;
         sound(|| self.doc.apply_update(decoded))?;
-        if found.adds_types || was_waiting {
-            self.check_nesting()?;
+        self.check_nothing_waits()?;
+        let (own, by_peer): (Vec<_>, Vec<_>) = self
+            .take_commits()
+            .into_iter()
+            .partition(|commit| commit.is_own);
+        if own.is_empty() && by_peer.is_empty() {
+            return Ok(Applied::Unchanged);
         }
-        let is_held = self.settle_held(found, bytes)?;
-        let commits = self.take_commits();
-        let is_changed = !commits.is_empty();
-        let own = commits.into_iter().filter(|commit| commit.is_own);
-        let cleanup = merged(own.map(|commit| commit.update).collect())?;
+        let unseen = match by_peer.into_iter().next() {
+            Some(commit) => find_unseen(commit, update, found)?,
+            None => UnseenRanges::default(),
+        };
+        self.take_note(news);
 
+        let cleanup = merged(own.into_iter().map(|commit| commit.update).collect())?;
         let cleanup_bytes = cleanup.as_ref().map_or(0, Vec::len);
         self.size.grow(
-            bytes + cleanup_bytes,
-            found.structs + found.deleted_ranges + cleanup_bytes,
+            update.len() + cleanup_bytes,
+            found.changes() + cleanup_bytes,
         );
         self.check_size()?;
-        Ok(match (is_held, is_changed) {
-            (true, _) => Applied::Held { cleanup },
-            (false, true) => Applied::Changed { cleanup },
-            (false, false) => Applied::Unchanged,
-        })
+        self.revision = Revision::next();
+        Ok(Applied::Changed { cleanup, unseen })
     }
 
-    fn settle_held(&mut self, found: &UpdateScan, bytes: usize) -> Result<bool, Fault> {
-        if !contained(|| self.doc.has_pending_updates())? {
-            self.held.clear();
-            return Ok(false);
-        }
-        let known = contained(|| self.doc.get_state_vector())?;
-        Ok(self
-            .held
-            .settle(found, bytes, None, |client| known.get(&client)))
-    }
-
-    /// Finds out which entries of a log still wait.
-    fn count_held(&mut self, log: &[&[u8]]) -> Result<(), Fault> {
-        if !contained(|| self.doc.has_pending_updates())? {
-            return Ok(());
-        }
-        let known = contained(|| self.doc.get_state_vector())?;
-        for (index, update) in log.iter().enumerate() {
-            let found = scan(update, self.config.limits.stored_structs)
-                .map_err(|error| Fault::Failed(error.to_string()))?;
-            self.held
-                .settle(&found, update.len(), Some(index), |client| {
-                    known.get(&client)
-                });
+    /// What the engine underneath holds back would be stored, and break the document of whoever
+    /// writes what it waits for.
+    fn check_nothing_waits(&self) -> Result<(), Fault> {
+        if contained(|| self.doc.has_pending_updates())? {
+            let reason = "something in it waits for an update that is not there";
+            return Err(Fault::Failed(reason.to_owned()));
         }
         Ok(())
+    }
+
+    fn take_note(&mut self, news: News) {
+        self.clocks.append(&news.clocks);
+        if let Some(places) = &mut self.places {
+            places.append(news.places);
+        }
     }
 
     fn check_nesting(&self) -> Result<(), Fault> {
@@ -334,12 +386,32 @@ impl OctoEngine {
         Ok(())
     }
 
+    /// Whether an edit that adds about `weight` bytes is allowed. One that only deletes always is.
+    fn check_growth(&mut self, weight: usize) -> Result<(), EditError> {
+        if weight == 0 {
+            return Ok(());
+        }
+        if !self.has_room(weight)? {
+            let max = self.config.limits.document_bytes;
+            return Err(EditRefusal::DocumentTooLarge { max }.into());
+        }
+        let mut own = Clocks::default();
+        own.raise(contained(|| self.doc.client())?, 1);
+        if self.check_clients(&own).is_err() {
+            let max = self.config.limits.clients;
+            return Err(EditRefusal::TooManyClients { max }.into());
+        }
+        Ok(())
+    }
+
     fn has_room(&mut self, bytes: usize) -> Result<bool, Fault> {
-        self.size.has_room(bytes, || encoded_len(&self.doc))
+        let size = &mut self.size;
+        size.has_room(bytes, || encoded_len(&self.doc))
     }
 
     fn check_size(&mut self) -> Result<(), Fault> {
-        if self.size.is_bearable(|| encoded_len(&self.doc))? {
+        let size = &mut self.size;
+        if size.is_bearable(|| encoded_len(&self.doc))? {
             return Ok(());
         }
         let max = self.config.limits.document_bytes;
@@ -355,19 +427,43 @@ impl OctoEngine {
         let commits = self.take_commits();
         let update = merged(commits.into_iter().map(|commit| commit.update).collect())?;
         if let Some(update) = &update {
-            // Also a check that the server never sends what it would refuse from a peer.
-            let found = scan(update, self.config.limits.stored_structs)
-                .map_err(|error| Fault::Failed(error.to_string()))?;
-            self.size
-                .grow(update.len(), found.structs + found.deleted_ranges);
+            self.note_own(update)?;
             self.check_size()?;
+            self.revision = Revision::next();
         }
         Ok(update)
     }
+
+    /// Notes what an edit wrote. Also a check that the server never sends what it would refuse from
+    /// a peer.
+    fn note_own(&mut self, update: &[u8]) -> Result<(), Fault> {
+        let found = scan_own(update)?;
+        let news = check(&found, self.known());
+        let news = news.map_err(|error| Fault::Failed(error.to_string()))?;
+        self.take_note(news);
+        self.size.grow(update.len(), found.changes());
+        Ok(())
+    }
+}
+
+fn find_unseen(
+    commit: Commit,
+    update: &[u8],
+    found: &UpdateScan<'_>,
+) -> Result<UnseenRanges, Fault> {
+    // Mostly the document makes of an update just what it is.
+    let applied = (commit.update != update).then(|| scan_own(&commit.update));
+    let applied = applied.transpose()?;
+    Ok(UnseenRanges::find(commit.deleted, found, applied.as_ref()))
 }
 
 fn encoded_len(doc: &Doc) -> Result<usize, Fault> {
     Ok(sound(|| doc.encode_update_v1())?.len())
+}
+
+/// Looks through bytes that the engine underneath wrote, so an error in them is a fault.
+fn scan_own(bytes: &[u8]) -> Result<UpdateScan<'_>, Fault> {
+    scan(bytes, usize::MAX).map_err(|error| Fault::Failed(error.to_string()))
 }
 
 /// One update that does what `updates` do. An edit makes two when the engine cleans up after it.

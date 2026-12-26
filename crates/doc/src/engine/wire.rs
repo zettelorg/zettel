@@ -28,6 +28,8 @@ pub enum WireError {
     UnknownTag { what: &'static str, tag: u64 },
     #[error("a value is nested too deeply")]
     NestedTooDeeply,
+    #[error("a deletion of nothing")]
+    EmptyDeletion,
     #[error("client {0} appears twice")]
     DuplicateClient(u64),
 }

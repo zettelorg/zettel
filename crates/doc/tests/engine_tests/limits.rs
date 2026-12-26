@@ -1,12 +1,17 @@
 //! Every limit, just below and just above.
 
+use std::time::{Duration, Instant};
+
 use zettel_doc::engine::{
     Applied, ApplyError, ClientId, Config, DiffError, DocEngine, Edit, EditError, EditRefusal,
-    Element, Fault, Held, Limits, LoadError, NodePath, OctoEngine, Refusal, SnapshotError, Stored,
+    Element, Fault, Limits, LoadError, MAX_SAFE_INTEGER, Message, MessageLimits, NodePath,
+    OctoEngine, Refusal, Stored,
 };
 
-use crate::crafted::{Bytes, conflicts, held, nested};
-use crate::documents::{apply, block, client, config, empty, everything, insert, loaded, refusal};
+use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, TYPE, conflicts, nested, too_early};
+use crate::documents::{
+    apply, block, client, config, empty, everything, insert, loaded, refusal, writer,
+};
 
 fn limited(change: impl FnOnce(&mut Limits)) -> OctoEngine {
     let mut config = config();
@@ -41,16 +46,16 @@ fn an_update_may_be_as_large_as_the_limit() {
 #[test]
 fn structs_and_deleted_ranges_are_counted_before_anything_is_built() {
     let mut engine = limited(|limits| limits.update_structs = 5);
-    assert!(engine.apply_update(&conflicts(1, 5)).is_ok());
+    assert!(engine.apply_update(&conflicts(5), client(1)).is_ok());
     let expected = Refusal::TooManyStructs { max: 5 };
-    assert_eq!(refusal(&mut engine, &conflicts(2, 3)), expected);
+    assert_eq!(refusal(&mut engine, &conflicts(6)), expected);
 
     let ranges = |count: u64| {
         let update = Bytes::default().uints([0, 1, 1, count]);
-        let ranges = (0..count).fold(update, |update, n| update.uints([2 * n, 1]));
+        let ranges = (0..count).fold(update, |update, n| update.uints([n, 1]));
         ranges.0
     };
-    assert!(engine.apply_update(&ranges(5)).is_ok());
+    assert!(engine.apply_update(&ranges(5), client(1)).is_ok());
     assert_eq!(refusal(&mut engine, &ranges(6)), expected);
     // It says there are 2^50 of them, and then nothing.
     let huge = Bytes::default().uints([1, 1 << 50, 1, 0]).0;
@@ -70,7 +75,7 @@ fn a_document_grows_up_to_its_limit() {
     let mut clients = 1..;
     let refused = loop {
         let update = update_of(clients.next().unwrap(), 100);
-        match engine.apply_update(&update) {
+        match engine.apply_update(&update, writer(&update)) {
             Ok(_) => assert!(everything(&engine).len() <= max),
             Err(ApplyError::Refused(refused)) => break refused,
             Err(ApplyError::Fault(fault)) => panic!("{fault}"),
@@ -86,7 +91,7 @@ fn a_document_grows_up_to_its_limit() {
         index: 0,
         nodes,
     };
-    let refused = engine.edit(&edit).unwrap_err();
+    let refused = engine.edit(engine.revision(), &edit).unwrap_err();
     let expected = EditRefusal::DocumentTooLarge { max };
     assert_eq!(refused, EditError::Refused(expected));
     let delete = Edit::Replace {
@@ -94,8 +99,8 @@ fn a_document_grows_up_to_its_limit() {
         range: 0..20,
         nodes: vec![],
     };
-    assert!(engine.edit(&delete).unwrap().is_some());
-    assert!(engine.edit(&edit).unwrap().is_some());
+    assert!(engine.edit(engine.revision(), &delete).unwrap().is_some());
+    assert!(engine.edit(engine.revision(), &edit).unwrap().is_some());
     engine.encode_snapshot().unwrap();
 }
 
@@ -109,7 +114,7 @@ fn a_small_update_cannot_blow_a_document_up() {
         update.uints([2 + 2 * n, 1])
     });
     assert!(ranges.0.len() < 10_000);
-    let fault = engine.apply_update(&ranges.0).unwrap_err();
+    let fault = engine.apply_update(&ranges.0, client(2)).unwrap_err();
     assert_eq!(fault, ApplyError::Fault(Fault::DocumentTooLarge { max }));
     assert_eq!(engine.tree(), Err(Fault::Unusable));
 }
@@ -124,8 +129,8 @@ fn elements_nest_up_to_the_limit() {
 
     for depth in [33, 1_000, 5_000] {
         let update = nested(depth);
-        let fault = empty(1_000).apply_update(&update).unwrap_err();
-        assert_eq!(fault, ApplyError::Fault(Fault::NestedTooDeeply { max }));
+        let expected = Refusal::NestedTooDeeply { max };
+        assert_eq!(refusal(&mut empty(1_000), &update), expected);
         let stored = Stored {
             snapshot: Some(&update),
             log: vec![],
@@ -133,6 +138,12 @@ fn elements_nest_up_to_the_limit() {
         let error = OctoEngine::load(ClientId::random(), &stored, config()).unwrap_err();
         assert_eq!(error, LoadError::Fault(Fault::NestedTooDeeply { max }));
     }
+
+    // One more element, by somebody else, inside the last one that is allowed.
+    let deeper = Bytes::default().uints([1, 1, 2, 0]).item(7);
+    let deeper = deeper.in_item(1, 31).uint(3).text("a").uint(0).0;
+    let expected = Refusal::NestedTooDeeply { max };
+    assert_eq!(refusal(&mut engine, &deeper), expected);
 
     // The server cannot go deeper either: one more fits at level 31, two do not.
     let at_level_31 = NodePath(vec![0; 31]);
@@ -142,90 +153,160 @@ fn elements_nest_up_to_the_limit() {
         nodes,
     };
     let two = Element::new("a").with_child(Element::new("b"));
-    let refused = engine.edit(&edit(vec![two.into()])).unwrap_err();
+    let refused = engine
+        .edit(engine.revision(), &edit(vec![two.into()]))
+        .unwrap_err();
     let expected = EditRefusal::NestedTooDeeply { max };
     assert_eq!(refused, EditError::Refused(expected));
-    assert!(engine.edit(&edit(vec![Element::new("a").into()])).is_ok());
+    let one = edit(vec![Element::new("a").into()]);
+    assert!(engine.edit(engine.revision(), &one).is_ok());
 }
 
+/// Adding a block to a large document must not mean walking all of it. The document has 40,000
+/// blocks, and a debug build takes 60 ms to walk them.
 #[test]
-fn nesting_that_arrives_out_of_order_is_noticed() {
-    let update = nested(20);
-    let deeper = {
-        // Client 2 goes on inside the last element of client 1.
-        let mut update = Bytes::default().uints([1, 20, 2, 0]);
-        for level in 0..20 {
-            let (client, clock) = if level == 0 { (1, 19) } else { (2, level - 1) };
-            update = update.item(7).in_item(client, clock).uint(3).text("a");
-        }
-        update.uint(0).0
-    };
+fn only_new_elements_are_checked_for_their_depth() {
     let mut engine = empty(1_000);
-    assert!(matches!(apply(&mut engine, &deeper), Applied::Held { .. }));
-    let fault = engine.apply_update(&update).unwrap_err();
-    assert_eq!(fault, ApplyError::Fault(Fault::NestedTooDeeply { max: 32 }));
+    let _ = apply(&mut engine, &conflicts(40_000));
+    let update = |client| {
+        let update = Bytes::default()
+            .uints([1, 1, client, 0])
+            .item(HAS_LEFT | TYPE);
+        update.uints([1, client, ELEMENT]).text("a").uint(0).0
+    };
+    let _ = apply(&mut engine, &update(2));
+    let quickest = (3..13).map(|client| {
+        let update = update(client);
+        let start = Instant::now();
+        let _ = apply(&mut engine, &update);
+        start.elapsed()
+    });
+    let quickest = quickest.min().unwrap();
+    assert!(quickest < Duration::from_millis(5), "{quickest:?}");
 }
 
+/// Two elements that are each beside the other, by one client and by two. Nothing that can arrive
+/// will ever make sense of them.
 #[test]
-fn only_so_many_updates_may_wait() {
-    let mut engine = limited(|limits| limits.held_updates = 3);
-    // The first is sent twice, which does not count.
-    for client in [11, 11, 12, 13] {
-        assert_eq!(
-            apply(&mut engine, &held(client)),
-            Applied::Held { cleanup: None }
-        );
-    }
-    let bytes = 3 * held(11).len();
-    assert_eq!(engine.held(), Held { updates: 3, bytes });
-    let expected = Refusal::TooManyHeld { updates: 3, bytes };
-    assert_eq!(refusal(&mut engine, &held(14)), expected);
-    assert_eq!(engine.encode_snapshot(), Err(SnapshotError::UpdatesHeld(3)));
+fn elements_in_a_circle_are_refused() {
+    let beside = |update: Bytes, client, clock| {
+        let update = update.item(HAS_LEFT | TYPE).uints([client, clock, ELEMENT]);
+        update.text("a")
+    };
+    let one = Bytes::default().uints([1, 2, 7, 0]);
+    let one = beside(beside(one, 7, 1), 7, 0).uint(0).0;
+    assert_eq!(refusal(&mut empty(1_000), &one), Refusal::WouldWait);
 
-    // Whatever does not have to wait is still welcome, above all what the others wait for.
-    let own = update_of(20, 5);
-    assert!(matches!(apply(&mut engine, &own), Applied::Changed { .. }));
-    let _ = apply(&mut engine, &conflicts(1, 101));
-    assert_eq!(engine.held(), Held::default());
+    // By two clients, one after the other.
+    let of = |client, other| beside(Bytes::default().uints([1, 1, client, 0]), other, 0);
+    let mut engine = empty(1_000);
+    for update in [of(8, 9), of(9, 8), of(8, 9)] {
+        assert_eq!(refusal(&mut engine, &update.uint(0).0), Refusal::WouldWait);
+    }
+    assert_eq!(engine.clients(), 0);
+}
+
+/// A document in which each of `count` clients from `first` on has written up to this clock.
+fn many_clients(first: u64, count: u64, clock: u64) -> Vec<u8> {
+    let update = Bytes::default().uint(count);
+    let clients = (first..first + count).fold(update, |update, client| {
+        update.uints([1, client, 0]).item(0).uint(clock)
+    });
+    clients.uint(0).0
+}
+
+/// With as many clients as are allowed, and the largest numbers there are, the document can be
+/// stored and loaded, and everybody can join with its state vector.
+#[test]
+fn a_document_may_have_only_so_many_clients() {
+    let max = Limits::default().clients;
+    let first = MAX_SAFE_INTEGER - u64::try_from(max + 10).unwrap();
+    let load = |clients| {
+        let clients = u64::try_from(clients).unwrap();
+        let page = many_clients(first, clients, MAX_SAFE_INTEGER);
+        loaded(Some(&page), &[])
+    };
+    let mut engine = load(max - 1);
+    assert_eq!(engine.clients(), max - 1);
+    let _ = apply(&mut engine, &update_of(1, 1));
+    assert_eq!(engine.clients(), max);
+    engine.encode_snapshot().unwrap();
+
+    let state_vector = engine.state_vector().unwrap();
+    assert!(state_vector.len() < 1 << 20);
+    let join = Message::Other {
+        kind: 0x66,
+        body: &state_vector,
+    };
+    let frame = join.encode();
+    assert_eq!(Message::decode(&frame, &MessageLimits::default()), Ok(join));
+
+    // Another one is one too many, and so is the server. Those who are in go on.
+    let refused = Refusal::TooManyClients { max };
+    assert_eq!(refusal(&mut engine, &update_of(2, 1)), refused);
+    let nodes = vec![block("a").into()];
+    let refused = engine.edit(engine.revision(), &Edit::ReplaceAll { nodes });
+    let expected = EditRefusal::TooManyClients { max };
+    assert_eq!(refused, Err(EditError::Refused(expected)));
+    let clock = Bytes::default().uints([1, 1, 1, 3]).raw(&[0, 1]).uint(0).0;
+    let _ = apply(&mut engine, &clock);
+
+    // Loading a page with more of them is always possible.
+    let engine = load(max + 10);
+    assert_eq!(engine.clients(), max + 10);
     engine.encode_snapshot().unwrap();
 }
 
+/// The room refuses what would wait, so a log in which something does is damaged.
 #[test]
-fn only_so_many_bytes_may_wait() {
-    let mut engine = limited(|limits| limits.held_bytes = 50);
-    assert_eq!(
-        apply(&mut engine, &held(11)),
-        Applied::Held { cleanup: None }
-    );
-    // Changes to a block that has not arrived.
+fn a_log_in_which_something_waits_is_damaged() {
     let mut peer = empty(5);
-    insert(&mut peer, 0, vec![block("").into()]);
-    let late = insert(&mut peer, 1, vec![paragraph(100).into()]);
-    let bytes = held(11).len();
-    let expected = Refusal::TooManyHeld { updates: 1, bytes };
-    assert_eq!(refusal(&mut engine, &late), expected);
-}
-
-#[test]
-fn the_updates_that_waited_are_counted_again_after_a_load() {
-    let mut peer = empty(5);
-    let updates: Vec<_> = (0..4)
+    let updates: Vec<_> = (0..3)
         .map(|n| insert(&mut peer, n, vec![block("ab").into()]))
         .collect();
-    // The second never arrived, so the third and fourth wait.
-    let log = [
-        updates[0].clone(),
-        updates[2].clone(),
-        held(9),
-        updates[3].clone(),
-        held(9),
-    ];
-    let mut engine = loaded(None, &log);
-    assert_eq!(engine.held_log_entries(), [1, 2, 3, 4]);
-    assert_eq!(engine.held().updates, 3);
-    let _ = apply(&mut engine, &updates[1]);
-    assert_eq!(engine.held_log_entries(), [2, 4]);
-    assert_eq!(engine.tree().unwrap().plain_text(), "ab\nab\nab\nab");
+    let load = |log: Vec<&[u8]>| {
+        let snapshot = None;
+        OctoEngine::load(ClientId::random(), &Stored { snapshot, log }, config())
+    };
+    let error = load(vec![&updates[0], &updates[2], &updates[1]]).unwrap_err();
+    assert!(matches!(error, LoadError::LogEntry { index: 1, .. }));
+}
+
+/// The empty update stands for an entry of the log that has nothing in it any more.
+#[test]
+fn an_empty_update_changes_nothing() {
+    let update = update_of(1, 10);
+    let nothing = vec![0, 0];
+    let alone = loaded(None, std::slice::from_ref(&update));
+    let mut engine = loaded(None, &[nothing.clone(), update, nothing.clone()]);
+    assert_eq!(engine.tree().unwrap(), alone.tree().unwrap());
+    assert_eq!(apply(&mut engine, &nothing), Applied::Unchanged);
+    assert_eq!(loaded(Some(&nothing), &[]).tree(), empty(1).tree());
+}
+
+/// The work for one update is limited by the structs one may have, and that for a stored page by
+/// the structs that one may have.
+#[test]
+fn the_work_for_an_update_is_limited_but_not_that_for_a_page() {
+    let page = conflicts(200);
+    let stored = Stored {
+        snapshot: Some(&page),
+        log: vec![],
+    };
+    // It is at the same place as the 200, so it is compared with all of them.
+    let last = Bytes::default().uints([1, 1, 2, 0]).item(TYPE).in_root();
+    let last = last.uint(ELEMENT).text("a").uint(0).0;
+    for (structs, is_allowed) in [(1, false), (100, true)] {
+        let mut config = config();
+        config.limits.update_structs = structs;
+        let mut engine = OctoEngine::load(client(1_000), &stored, config).unwrap();
+        let applied = engine.apply_update(&last, client(2));
+        assert_eq!(applied.is_ok(), is_allowed, "{structs}");
+    }
+    let mut config = config();
+    config.limits.stored_structs = 1;
+    let error = OctoEngine::load(client(1_000), &stored, config).unwrap_err();
+    assert!(matches!(error, LoadError::Snapshot(_)));
 }
 
 #[test]
@@ -245,17 +326,17 @@ fn limits_for_peers_never_lock_a_stored_page() {
 
 #[test]
 fn damaged_storage_says_which_part() {
-    let (update, incomplete) = (update_of(1, 10), held(3));
+    let (update, incomplete) = (update_of(1, 10), too_early(3));
     let load =
         |snapshot, log| OctoEngine::load(ClientId::random(), &Stored { snapshot, log }, config());
     assert!(matches!(
         load(Some(&update[..9]), vec![]),
         Err(LoadError::Snapshot(_))
     ));
-    assert_eq!(
-        load(Some(&incomplete), vec![]).unwrap_err(),
-        LoadError::SnapshotIncomplete
-    );
+    assert!(matches!(
+        load(Some(&incomplete), vec![]),
+        Err(LoadError::Snapshot(_))
+    ));
     assert!(matches!(
         load(Some(&update), vec![&update, &update[..9]]),
         Err(LoadError::LogEntry { index: 1, .. })

@@ -12,9 +12,10 @@
 //!
 //! // A new page gets its first content on the server.
 //! let config = Config::new(["line"]);
-//! let mut page = OctoEngine::create(ClientId::random(), config.clone())?;
+//! let writer = ClientId::random();
+//! let mut page = OctoEngine::create(writer, config.clone())?;
 //! let line = Element::new("line").with_child(TextRun::new("Hello"));
-//! let update = page.edit(&Edit::Insert {
+//! let update = page.edit(page.revision(), &Edit::Insert {
 //!     parent: NodePath::ROOT,
 //!     index: 0,
 //!     nodes: vec![line.into()],
@@ -27,15 +28,14 @@
 //! assert_eq!(room.tree()?.plain_text(), "Hello");
 //!
 //! // Bytes that bring nothing new are neither stored nor sent on.
-//! assert_eq!(room.apply_update(&update.expect("a line was added"))?, Applied::Unchanged);
+//! assert_eq!(room.apply_update(&update.expect("a line was added"), writer)?, Applied::Unchanged);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Rules for the caller
 //!
 //! - After a [`Fault`] of any method, drop the engine and load the page again from what is stored.
-//!   Do not store the update that caused it. If others were waiting ([`DocEngine::held`]), the
-//!   fault may be theirs: see [`DocEngine::held_log_entries`].
+//!   Do not store the update that caused it. It was the fault of whoever sent that update.
 //! - **Store and relay a peer's update as the bytes that arrived**, never as something this engine
 //!   encoded. An update names what its author deleted. In a difference between two states, those
 //!   deletions are mixed with what died along with them unseen, and the editors can no longer
@@ -43,6 +43,12 @@
 //!   difference: it brings a new client up to date, and is not for one that reconnects with edits
 //!   of its own.
 //! - Store and relay the `cleanup` that comes with an update as well, after the update.
+//! - **Relay nothing before it is stored**, and to everybody in the order of the log. Then no honest
+//!   update ever builds on something the document lacks, and the engine refuses all that do.
+//! - Give each connected browser a client id that nobody else writes under, and name it with every
+//!   update. Loading does not check whose content is whose.
+//! - [`DocEngine::clients`] only grows. Long before it reaches [`Limits::clients`], replace the
+//!   document by a new one with the same content, when nobody is on the page.
 //! - Every method may take long on a large page, so none belongs on an async worker thread for
 //!   documents of several megabytes. `encode_snapshot` does the most: it loads the whole page.
 //!
@@ -55,17 +61,20 @@
 mod anchor;
 mod awareness;
 mod client;
+mod clocks;
 mod config;
 mod edit;
 mod error;
-mod held;
 mod limits;
 mod mark;
 mod octo;
+mod order;
+mod places;
 mod protocol;
 mod size;
 mod snapshot;
 mod tree;
+mod unseen;
 mod update;
 mod value;
 mod wire;
@@ -78,13 +87,13 @@ pub use edit::{Edit, NodePath};
 pub use error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,
 };
-pub use held::Held;
 pub use limits::{Limits, MessageLimits};
 pub use mark::{Mark, MarkName, MarkValue, Marks};
 pub use octo::OctoEngine;
 pub use protocol::{Message, MessageError};
 pub use snapshot::{Snapshot, Stored};
-pub use tree::{Element, Node, TextRun, Tree};
+pub use tree::{Element, Node, Revision, TextRun, Tree};
+pub use unseen::UnseenRanges;
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 pub use wire::{MAX_SAFE_INTEGER, WireError};
 
@@ -94,11 +103,15 @@ pub use wire::{MAX_SAFE_INTEGER, WireError};
 pub enum Applied {
     /// Nothing: the document had all of it. There is nothing to store or send on.
     Unchanged,
-    /// All of it has taken effect. Store and relay the bytes that were applied, as they came.
-    Changed { cleanup: Option<Vec<u8>> },
-    /// Some of it waits for updates that have not arrived. Store and relay the bytes that were
-    /// applied all the same: they take effect once the others do. Until then there is no snapshot.
-    Held { cleanup: Option<Vec<u8>> },
+    /// Store the bytes that were applied as they came, then `cleanup`, and relay both once they are
+    /// stored.
+    Changed {
+        /// An update by the engine, which tidies up after this one.
+        cleanup: Option<Vec<u8>>,
+        /// What this update killed without its author knowing of it, and text that it brought for a
+        /// place that is gone. It is empty for nearly every update.
+        unseen: UnseenRanges,
+    },
 }
 
 /// One document, held in memory.
@@ -126,27 +139,17 @@ pub trait DocEngine: Sized + Send {
     /// When a part of it cannot be read. Keep all of it: the page needs looking after.
     fn load(client: ClientId, stored: &Stored<'_>, config: Config) -> Result<Self, LoadError>;
 
-    /// Applies an update from a peer. Keep `update`: these bytes, and nothing the engine returns,
-    /// are what to store and relay.
+    /// Applies an update from a peer, who writes under the id `writer`. Keep `update`: these bytes,
+    /// and nothing the engine returns, are what to store and relay.
     ///
     /// # Errors
     ///
-    /// A [`Refusal`] is the peer's fault and leaves the document as it was. After a [`Fault`] the
-    /// document may hold half of the update. Only a crafted update causes one, but not always this
-    /// one: see [`DocEngine::held_log_entries`].
-    fn apply_update(&mut self, update: &[u8]) -> Result<Applied, ApplyError>;
+    /// A [`Refusal`] leaves the document as it was. After a [`Fault`] the document may hold half of
+    /// the update; only a crafted update causes one. Both are always the doing of this peer.
+    fn apply_update(&mut self, update: &[u8], writer: ClientId) -> Result<Applied, ApplyError>;
 
-    /// The updates that wait for others which have not arrived. If some are left for more than a
-    /// few seconds, ask the clients for everything with a sync step 1.
-    fn held(&self) -> Held;
-
-    /// Those of them that were in the log this document was loaded from, by their index there.
-    ///
-    /// A crafted update can wait for text that somebody else has yet to write, and break the
-    /// document when that arrives. The fault then comes with an innocent update, again after each
-    /// reload. The way out is to delete these entries, load once more, and ask the clients for
-    /// everything: whatever was honest comes back.
-    fn held_log_entries(&self) -> Vec<usize>;
+    /// How many client ids have ever written in the document.
+    fn clients(&self) -> usize;
 
     /// How far this document has come, for a peer to answer with what is missing.
     ///
@@ -155,8 +158,7 @@ pub trait DocEngine: Sized + Send {
     /// Only for a fault in the engine.
     fn state_vector(&self) -> Result<Vec<u8>, Fault>;
 
-    /// Everything a peer with this state vector lacks, held updates included, for a client that has
-    /// just opened the page.
+    /// Everything a peer with this state vector lacks, for a client that has just opened the page.
     ///
     /// Do not relay it in place of the updates it covers, nor send it to a client that reconnects
     /// with edits of its own: it no longer tells what each author deleted. See the rules in the
@@ -174,6 +176,9 @@ pub trait DocEngine: Sized + Send {
     /// The document can still be used, but the log must be kept.
     fn encode_snapshot(&self) -> Result<Snapshot, SnapshotError>;
 
+    /// Which state the document is in, for an edit that was not planned from a tree.
+    fn revision(&self) -> Revision;
+
     /// The content. [`Tree::plain_text`] is the text alone.
     ///
     /// # Errors
@@ -184,8 +189,14 @@ pub trait DocEngine: Sized + Send {
     /// Makes one change and returns the update to store and broadcast, or `None` when the document
     /// already was as asked.
     ///
+    /// `at` is the revision of the tree the edit was planned from. If the document has changed since,
+    /// a path could lead to another block, and replacing that would destroy what somebody has just
+    /// typed, so the edit is refused. Marks are the exception: anchors stay with their text. For a
+    /// plan of several edits, pass the current [`DocEngine::revision`] to each after the first, and
+    /// let nothing else happen in between.
+    ///
     /// # Errors
     ///
     /// An [`EditRefusal`] leaves the document as it was.
-    fn edit(&mut self, edit: &Edit) -> Result<Option<Vec<u8>>, EditError>;
+    fn edit(&mut self, at: Revision, edit: &Edit) -> Result<Option<Vec<u8>>, EditError>;
 }
