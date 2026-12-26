@@ -25,7 +25,7 @@
 //! // Later it is loaded from what the database has.
 //! let stored = Stored { snapshot: Some(snapshot.as_bytes()), log: Vec::new() };
 //! let mut room = OctoEngine::load(ClientId::random(), &stored, config)?;
-//! assert_eq!(room.tree()?.plain_text(), "Hello");
+//! assert_eq!(room.tree()?, page.tree()?);
 //!
 //! // Bytes that bring nothing new are neither stored nor sent on.
 //! assert_eq!(room.apply_update(&update.expect("a line was added"), writer)?, Applied::Unchanged);
@@ -185,7 +185,7 @@ pub trait DocEngine: Sized + Send {
     /// Which state the document is in, for an edit that was not planned from a tree.
     fn revision(&self) -> Revision;
 
-    /// The content. [`Tree::plain_text`] is the text alone.
+    /// The content. [`read`](crate::blocks::read()) makes blocks of it.
     ///
     /// # Errors
     ///

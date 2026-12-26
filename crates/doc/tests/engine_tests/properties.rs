@@ -10,6 +10,7 @@ use zettel_doc::engine::{
 
 use crate::documents::{client, config, empty, loaded};
 use crate::peers::{Letters, Peer, Random, surviving, unseen};
+use crate::plain_text::PlainText as _;
 
 /// A server with a log, and editors that it relays to, each update once it is in the log. What an
 /// editor sends arrives in order, though late and sometimes twice.

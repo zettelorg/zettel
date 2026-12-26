@@ -16,6 +16,7 @@ use crate::documents::{
 };
 use crate::fixtures::{Fixture, tree_json};
 use crate::peers::{Letters, Peer, Random};
+use crate::plain_text::PlainText as _;
 
 /// y-octo writes 2^31 in a mark as 2147483600 and wraps 2^64 - 1 to -1.
 #[test]

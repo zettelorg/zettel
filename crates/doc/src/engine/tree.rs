@@ -133,54 +133,6 @@ impl From<TextRun> for Node {
     }
 }
 
-impl Tree {
-    /// The text alone. Texts inside the same element follow each other directly, as the two around
-    /// a mention do; texts of different elements are on lines of their own.
-    #[must_use]
-    pub fn plain_text(&self) -> String {
-        let mut out = PlainText::default();
-        out.append(&self.children);
-        out.text
-    }
-}
-
-#[derive(Default)]
-struct PlainText {
-    text: String,
-    /// Whether the last text belongs to an element other than the next one.
-    line_ended: bool,
-}
-
-impl PlainText {
-    fn append(&mut self, siblings: &[Node]) {
-        for node in siblings {
-            match node {
-                Node::Element(element) if element.children.is_empty() => {}
-                Node::Element(element) => {
-                    self.end_line();
-                    self.append(&element.children);
-                    self.end_line();
-                }
-                Node::Text(runs) => self.append_text(runs),
-                Node::Foreign => {}
-            }
-        }
-    }
-
-    fn end_line(&mut self) {
-        self.line_ended = !self.text.is_empty();
-    }
-
-    fn append_text(&mut self, runs: &[TextRun]) {
-        for run in runs.iter().filter(|run| !run.text.is_empty()) {
-            if std::mem::take(&mut self.line_ended) {
-                self.text.push('\n');
-            }
-            self.text.push_str(&run.text);
-        }
-    }
-}
-
 /// How many elements are inside each other at the deepest point.
 pub(super) fn depth(nodes: &[Node]) -> usize {
     let below = |node: &Node| match node {

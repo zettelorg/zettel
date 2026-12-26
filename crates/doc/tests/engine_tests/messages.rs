@@ -8,6 +8,7 @@ use zettel_doc::engine::{
 use crate::crafted::Bytes;
 use crate::documents::{apply, client, empty, loaded};
 use crate::fixtures::Fixture;
+use crate::plain_text::PlainText as _;
 
 fn decode(frame: &[u8]) -> Result<Message<'_>, MessageError> {
     Message::decode(frame, &MessageLimits::default())

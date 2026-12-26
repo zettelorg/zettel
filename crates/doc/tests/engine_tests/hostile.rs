@@ -15,6 +15,7 @@ use crate::crafted::{damage, hex, nonsense};
 use crate::documents::{block, client, config, empty, writer};
 use crate::fixtures::Fixture;
 use crate::peers::Random;
+use crate::plain_text::PlainText as _;
 
 /// Updates that crash or hang other engines, from the reports y-crdt 720, 749, 806 and 807.
 const KNOWN: [&str; 6] = [

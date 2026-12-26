@@ -8,6 +8,7 @@ use zettel_doc::engine::{
 use crate::crafted::{Bytes, too_early};
 use crate::documents::{apply, block, changed, elements, empty, insert, loaded, refusal};
 use crate::fixtures::{Fixture, tree_json};
+use crate::plain_text::PlainText as _;
 
 fn replace(parent: impl Into<NodePath>, range: std::ops::Range<usize>, nodes: Vec<Node>) -> Edit {
     let parent = parent.into();

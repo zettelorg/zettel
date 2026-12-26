@@ -22,6 +22,8 @@ mod messages;
 #[cfg(test)]
 mod peers;
 #[cfg(test)]
+mod plain_text;
+#[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod timing;

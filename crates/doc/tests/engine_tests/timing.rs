@@ -7,6 +7,7 @@ use zettel_doc::engine::{AttrValue, DocEngine, Edit, OctoEngine};
 
 use crate::documents::{apply, empty, insert, loaded};
 use crate::peers::{Letters, Peer, Random};
+use crate::plain_text::PlainText as _;
 
 fn times(what: &str, mut run: impl FnMut() -> Duration) {
     let mut times: Vec<_> = (0..200).map(|_| run()).collect();
