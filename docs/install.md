@@ -248,10 +248,12 @@ The largest file and the room for files are in [limits.md](limits.md).
 
 ## When the disk is full
 
-Uploads fail with "Something went wrong", and nothing that people type is saved: the page says so, and their browsers keep it. `docker compose ps` still calls
-everything healthy, and `backup.sh` says that it cannot make a backup. What was saved before is not harmed.
+Uploads fail with "Something went wrong on the server", and text is "Not saved yet: the server cannot store changes". Browsers keep what people have typed, as
+long as nobody closes the tab. What was saved before is not harmed. `docker compose ps` still calls everything healthy, and `backup.sh` mostly cannot make a
+backup.
 
-Make room, and it goes on by itself. This shows what Docker uses, and the second command deletes what was left over from making images, none of which is notes:
+Make room, and Zettel goes on by itself. This shows what Docker uses, and the second command deletes what is left over from making images. That is no notes, but
+the next update takes longer:
 
 ```sh
 docker system df
