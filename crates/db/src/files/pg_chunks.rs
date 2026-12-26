@@ -1,0 +1,226 @@
+//! Bytes in `blob_chunks`. It keeps them as they are, not compressed, so Postgres cuts a part out of a chunk
+//! without reading all of it.
+
+use std::pin::pin;
+
+use anyhow::anyhow;
+use bytes::Bytes;
+use futures_util::{Stream, StreamExt as _, stream};
+use tokio::task::JoinSet;
+use uuid::Uuid;
+use zettel_api::WorkspaceId;
+
+use super::store::{BlobRef, ByteRange, CHUNK_BYTES, PutError};
+use crate::{Db, DbError};
+
+const CHUNK: u64 = CHUNK_BYTES as u64;
+
+/// How many chunks one statement deletes: 64 MiB, a fraction of a second.
+const DELETED_AT_ONCE: i64 = 256;
+
+pub(super) async fn put<E>(
+    db: &Db,
+    blob: &BlobRef,
+    pieces: impl Stream<Item = Result<Bytes, E>>,
+) -> Result<(), PutError<E>> {
+    let mut pieces = pin!(pieces);
+    let mut current = pieces.next().await.transpose().map_err(PutError::Source)?;
+    for seq in 0.. {
+        let Some(piece) = current else { break };
+        let is_last = piece.len() != CHUNK_BYTES;
+        let next = {
+            let mut stored = pin!(insert(db, blob, seq, &piece));
+            let mut next = pin!(pieces.next());
+            tokio::select! {
+                // Whoever sends the bytes may be slow, and has to hear of it.
+                done = &mut stored => {
+                    done.map_err(PutError::Store)?;
+                    next.await
+                }
+                // Not given up in the middle, even if there is nothing more to store.
+                next = &mut next => {
+                    stored.await.map_err(PutError::Store)?;
+                    next
+                }
+            }
+        };
+        current = next.transpose().map_err(PutError::Source)?;
+        if is_last && current.is_some() {
+            // Reading would look for the bytes in the wrong place.
+            let error = anyhow!("a piece in the middle of a file has another size than the others");
+            return Err(PutError::Store(DbError::Internal(error)));
+        }
+    }
+    Ok(())
+}
+
+/// Stores one piece, without waiting until it is on the disk. That is safe: the commit that makes a file of
+/// the pieces waits for all that was committed before it, and without that one they are of no use.
+async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
+    sqlx::query(
+        "INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)
+         SELECT $1, $2, $3, $4 WHERE set_config('synchronous_commit', 'off', TRUE) IS NOT NULL",
+    )
+    .bind(blob.workspace.0)
+    .bind(blob.id)
+    .bind(seq)
+    .bind(data)
+    .execute(&db.pool)
+    .await?;
+    Ok(())
+}
+
+/// A part of one chunk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Slice {
+    seq: u64,
+    from: u64,
+    length: u64,
+}
+
+/// The parts of chunks that `range` is made of.
+fn slices(range: ByteRange) -> impl Iterator<Item = Slice> + Send {
+    let ByteRange { start, end } = range;
+    let chunks = if start < end {
+        start / CHUNK..end.div_ceil(CHUNK)
+    } else {
+        0..0
+    };
+    chunks.map(move |seq| {
+        let first = seq * CHUNK;
+        let from = start.max(first) - first;
+        Slice {
+            seq,
+            from,
+            length: end.min(first + CHUNK) - first - from,
+        }
+    })
+}
+
+/// What is left to read.
+struct Reader<I> {
+    db: Db,
+    workspace: WorkspaceId,
+    id: Uuid,
+    slices: I,
+    /// The next chunk, on its way or here already. Never more than one.
+    ahead: JoinSet<Result<Bytes, DbError>>,
+}
+
+impl<I: Iterator<Item = Slice>> Reader<I> {
+    fn begin_next(&mut self) {
+        if let Some(slice) = self.slices.next() {
+            let (db, workspace, id) = (self.db.clone(), self.workspace, self.id);
+            self.ahead
+                .spawn(async move { fetch(&db, workspace, id, slice).await });
+        }
+    }
+}
+
+pub(super) fn read(
+    db: &Db,
+    blob: &BlobRef,
+    range: ByteRange,
+) -> impl Stream<Item = Result<Bytes, DbError>> + use<> {
+    let reader = Reader {
+        db: db.clone(),
+        workspace: blob.workspace,
+        id: blob.id,
+        slices: slices(range),
+        ahead: JoinSet::new(),
+    };
+    stream::try_unfold(reader, |mut reader| async move {
+        if reader.ahead.is_empty() {
+            reader.begin_next();
+        }
+        let Some(fetched) = reader.ahead.join_next().await else {
+            return Ok(None);
+        };
+        let bytes = fetched.map_err(|error| DbError::Internal(error.into()))??;
+        reader.begin_next();
+        Ok(Some((bytes, reader)))
+    })
+}
+
+async fn fetch(db: &Db, workspace: WorkspaceId, id: Uuid, slice: Slice) -> Result<Bytes, DbError> {
+    let int = |number: u64| i32::try_from(number).map_err(|error| DbError::Internal(error.into()));
+    let found: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT substring(data FROM $4 FOR $5) FROM blob_chunks
+          WHERE workspace_id = $1 AND blob_id = $2 AND seq = $3",
+    )
+    .bind(workspace.0)
+    .bind(id)
+    .bind(int(slice.seq)?)
+    .bind(int(slice.from + 1)?)
+    .bind(int(slice.length)?)
+    .fetch_optional(&db.pool)
+    .await?;
+    match found {
+        Some(bytes) if bytes.len() as u64 == slice.length => Ok(bytes.into()),
+        Some(_) | None => Err(DbError::Internal(anyhow!(
+            "chunk {} of the blob {id} is not there or too short",
+            slice.seq
+        ))),
+    }
+}
+
+pub(super) async fn delete(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
+    loop {
+        let deleted = sqlx::query(
+            "DELETE FROM blob_chunks
+              WHERE workspace_id = $1 AND blob_id = $2 AND seq IN (
+                SELECT seq FROM blob_chunks WHERE workspace_id = $1 AND blob_id = $2 LIMIT $3)",
+        )
+        .bind(blob.workspace.0)
+        .bind(blob.id)
+        .bind(DELETED_AT_ONCE)
+        .execute(&db.pool)
+        .await?;
+        if deleted.rows_affected() < DELETED_AT_ONCE.unsigned_abs() {
+            return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn cut(start: u64, end: u64) -> Vec<(u64, u64, u64)> {
+        slices(ByteRange { start, end })
+            .map(|slice| (slice.seq, slice.from, slice.length))
+            .collect()
+    }
+
+    #[test]
+    fn a_range_is_cut_where_the_chunks_are() {
+        assert_eq!(cut(0, 0), []);
+        assert_eq!(cut(7, 7), []);
+        assert_eq!(cut(CHUNK, CHUNK), []);
+        assert_eq!(cut(0, 1), [(0, 0, 1)]);
+        assert_eq!(cut(0, CHUNK), [(0, 0, CHUNK)]);
+        assert_eq!(cut(0, CHUNK + 1), [(0, 0, CHUNK), (1, 0, 1)]);
+        assert_eq!(cut(CHUNK - 1, CHUNK), [(0, CHUNK - 1, 1)]);
+        assert_eq!(cut(CHUNK - 1, CHUNK + 1), [(0, CHUNK - 1, 1), (1, 0, 1)]);
+        assert_eq!(cut(CHUNK, CHUNK + 5), [(1, 0, 5)]);
+        assert_eq!(
+            cut(5, 3 * CHUNK - 5),
+            [(0, 5, CHUNK - 5), (1, 0, CHUNK), (2, 0, CHUNK - 5)]
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn the_slices_are_the_range_without_holes(start in 0..5 * CHUNK, length in 0..5 * CHUNK) {
+            let mut at = start;
+            for slice in slices(ByteRange { start, end: start + length }) {
+                prop_assert_eq!(slice.seq * CHUNK + slice.from, at);
+                prop_assert!(slice.length > 0 && slice.from + slice.length <= CHUNK);
+                at += slice.length;
+            }
+            prop_assert_eq!(at, start + length);
+        }
+    }
+}
