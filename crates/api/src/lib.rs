@@ -121,9 +121,9 @@ pub use limits::{WIRE_LIMITS, WireLimits};
 pub use member::{Group, GroupInput, Member, MemberAccount, Person, UpdateMember};
 pub use newtypes::{Branded, BytesError, NameError, SecretError, is_hex_secret, is_invisible};
 pub use page::{
-    AccessChangeConsent, DuplicatePage, DuplicatedPage, MovePage, NewPage, Page, PageEdit,
-    PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor, TrashCursorError, TrashPart,
-    TrashedPage,
+    AccessChangeConsent, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovePage,
+    NewPage, Page, PageEdit, PageState, RestorePage, RestorePlace, SubpageCopy, TrashCursor,
+    TrashCursorError, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};

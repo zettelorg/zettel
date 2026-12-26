@@ -83,6 +83,29 @@ async fn whoever_has_the_page_open_is_told_and_nobody_is_waited_for() -> Result<
     stage.db.close().await
 }
 
+/// Somebody is signed out while their laptop is closed. The goodbye waits for it, and the server does not.
+#[tokio::test]
+async fn a_goodbye_that_nobody_hears_does_not_keep_the_server() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let actor = &stage.world.a.member;
+    let member = stage.member(actor)?;
+    let _asleep = member.listen().await?;
+    let mut awake = member.listen().await?;
+    member
+        .person()
+        .call("end_current_session", &[])
+        .done()
+        .await?;
+    awake.ends_with(4401).await?;
+    let before = Instant::now();
+    stage.server.terminate()?;
+    let ended = stage.server.ends().await?;
+    let took = before.elapsed();
+    assert!(ended.success(), "{ended}");
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    stage.db.close().await
+}
+
 #[tokio::test]
 async fn in_the_middle_of_much_work_everything_that_is_stored_is_answered() -> Result<()> {
     for rounds in rounds(4)? {

@@ -1,5 +1,6 @@
-import { act, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { vi } from "vitest";
 
 import type { Favorite, Me, Page, PageEdit, PageNode, Space } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
@@ -163,4 +164,23 @@ export function editing(page: Page = plan, served: Served = serve()) {
   /** The titles it was sent, in the order they came. */
   const titles = () => sent.flatMap((edit) => (edit.edit === "set_title" ? [edit.title] : []));
   return { ...served, sent, titles };
+}
+
+/**
+ * Types into the title in a way that the clock never sends: an input method is composing, which
+ * holds the text in the field. Whatever is sent after this was sent because of what happened next.
+ */
+export async function typeHeld(user: UserEvent, text: string) {
+  const field = await titleField();
+  fireEvent.compositionStart(field);
+  await user.type(field, text);
+  return field;
+}
+
+/** The window is hidden: its tab is switched away from, or it is about to be closed. */
+export function hideWindow() {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 }

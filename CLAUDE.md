@@ -33,7 +33,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, with a tool for every route that takes a token.
   It gets the whole router and the catalog, and knows neither the server nor the database. It is the only
-  crate that uses `rmcp`. What models see is committed in `crates/mcp/tests/`;
+  crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
   `api/openapi.json` when it starts, so a new route needs no code here, but its line in
@@ -111,7 +111,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `docs/testing.md` says what is tested on which level.
 - **Journeys** (`crates/e2e/tests/journeys/`, run by `test:rust`, by themselves with `test:rust:e2e`) start
   `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
-  of writes, Postgres gone, a broken network, upgrades, settings, single sign-on. Begin with
+  of writes, Postgres gone, a broken network, upgrades, settings, single sign-on, an AI assistant. Begin with
   `Stage::new()`, call routes by operation id with `member.call("trash_page", &[&page])`, wait with
   `until(…)`, and end with `stage.end()`.
 - A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored

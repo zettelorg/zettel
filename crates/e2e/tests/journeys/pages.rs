@@ -95,7 +95,10 @@ fn removed(pages: &[PageId]) -> WorkspaceEvent {
 
 async fn rename(member: &Member, page: PageId, title: &str) -> Result<(), CallError> {
     let title = typed(title)?;
-    let edit = PageEdit::SetTitle { title };
+    let edit = PageEdit::SetTitle {
+        title,
+        expected: None,
+    };
     let call = member.call("change_page", &[&page]).body(&edit);
     call.get::<Page>().await?;
     Ok(())

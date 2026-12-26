@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Kept } from "./kept";
-import { GIVE_UP_AFTER_MS, SAVE_AFTER_MS } from "./title-draft";
+import { SAVE_AFTER_MS } from "./title-state";
 import { TitleSession, type Told } from "./title-session";
 
 interface Asked {
@@ -16,14 +16,15 @@ function serve(title = "Plan") {
   const asked: Asked[] = [];
   const told: Told[] = [];
   const session = new TitleSession(title, {
-    send: (sent, signal) =>
+    send: ({ title: sent }, signal) =>
       new Promise<string>((answer, refuse) => {
         asked.push({ title: sent, signal, answer: () => answer(sent), refuse });
       }),
-    failure: (error) =>
-      error instanceof TypeError
-        ? { lost: true, why: "" }
-        : { lost: false, why: error instanceof Error ? error.message : "" },
+    failure: (error) => {
+      if (error instanceof TypeError) return { kind: "lost" };
+      if (error instanceof RangeError) return { kind: "taken", theirs: error.message };
+      return { kind: "refused", why: error instanceof Error ? error.message : "" };
+    },
     tell: (one) => told.push(one),
   });
   return { session, asked, told, titles: () => asked.map((one) => one.title) };
@@ -146,7 +147,13 @@ describe("a title that cannot be saved", () => {
     asked[0]?.refuse(new Error("This page is in the trash."));
     await settled();
     expect(told).toEqual([
-      { what: "unsaved", title: "Plan B", lost: false, why: "This page is in the trash." },
+      {
+        what: "unsaved",
+        title: "Plan B",
+        lost: false,
+        why: "This page is in the trash.",
+        theirs: null,
+      },
     ]);
     expect(session.settled()).toBe(true);
   });
@@ -159,23 +166,14 @@ describe("a title that cannot be saved", () => {
     await settled();
     session.leave();
     expect(told).toEqual([
-      { what: "unsaved", title: "Plan B", lost: false, why: "Your access does not allow this." },
+      {
+        what: "unsaved",
+        title: "Plan B",
+        lost: false,
+        why: "Your access does not allow this.",
+        theirs: null,
+      },
     ]);
-  });
-
-  it("gives up on an answer after 20 s, lets the request go, and does not make later typing wait", async () => {
-    const { session, asked, titles } = serve();
-    session.typed("Plan B");
-    session.flush();
-    await vi.advanceTimersByTimeAsync(GIVE_UP_AFTER_MS - 1);
-    expect(session.state().title.status).toBe("saving");
-    expect(asked[0]?.signal.aborted).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(session.state().title).toMatchObject({ status: "failed", lost: true });
-    expect(asked[0]?.signal.aborted).toBe(true);
-    session.typed("Plan Bee");
-    await vi.advanceTimersByTimeAsync(SAVE_AFTER_MS);
-    expect(titles()).toEqual(["Plan B", "Plan Bee"]);
   });
 });
 
@@ -205,7 +203,8 @@ describe("a title whose screen is left and shown again", () => {
     first.session.flush();
     first.session.typed("Plan one two");
     first.close();
-    expect(titles()).toEqual(["Plan one", "Plan one two"]);
+    // One title at a time, also with the screen gone: nothing goes out next to " one".
+    expect(titles()).toEqual(["Plan one"]);
 
     // Back. The same session, with the same text in the field, and " three" is typed on.
     const second = show(kept, () => serve().session);
@@ -213,12 +212,28 @@ describe("a title whose screen is left and shown again", () => {
     expect(second.session.shown()).toBe("Plan one two");
     second.session.typed("Plan one two three");
     asked[0]?.answer();
+    await settled();
+    expect(titles()).toEqual(["Plan one", "Plan one two three"]);
     asked[1]?.answer();
     await settled();
-    expect(titles()).toEqual(["Plan one", "Plan one two", "Plan one two three"]);
-    asked[2]?.answer();
-    await settled();
     second.close();
+    expect(kept.size).toBe(0);
+  });
+
+  it("sends what waits behind a save when the window goes, although no screen shows it", async () => {
+    const kept = new Kept<TitleSession>();
+    const { session: made, asked, titles } = serve();
+    const screen = show(kept, () => made);
+    screen.session.typed("Plan one");
+    screen.session.flush();
+    screen.session.typed("Plan one two");
+    screen.close();
+    expect(titles()).toEqual(["Plan one"]);
+    // The window is closed: every title that is kept hears of it.
+    for (const session of kept.all()) session.hide();
+    expect(titles()).toEqual(["Plan one", "Plan one two"]);
+    asked[1]?.answer();
+    await settled();
     expect(kept.size).toBe(0);
   });
 
@@ -232,5 +247,55 @@ describe("a title whose screen is left and shown again", () => {
     asked[0]?.answer();
     await settled();
     expect(kept.size).toBe(0);
+  });
+});
+
+describe("a title the server refuses for somebody else's", () => {
+  it("waits in the field for the person's word, and is sent over theirs when they say so", async () => {
+    const { session, asked, titles, told } = serve();
+    session.typed("Plan B");
+    session.flush();
+    asked[0]?.refuse(new RangeError("Roadmap"));
+    await settled();
+    expect(session.state().title).toEqual({ status: "taken", draft: "Plan B", theirs: "Roadmap" });
+    session.flush();
+    session.hide();
+    expect(titles()).toEqual(["Plan B"]);
+    session.insist();
+    expect(titles()).toEqual(["Plan B", "Plan B"]);
+    asked[1]?.answer();
+    await settled();
+    expect(told).toEqual([]);
+  });
+
+  it("gives way when the person says so, and shows theirs", async () => {
+    const { session, asked } = serve();
+    session.typed("Plan B");
+    session.flush();
+    asked[0]?.refuse(new RangeError("Roadmap"));
+    await settled();
+    session.giveWay();
+    expect(session.settled()).toBe(true);
+    expect(session.shown()).toBe("Roadmap");
+  });
+});
+
+describe("a title whose person is gone from this tab", () => {
+  it("is never sent: not by the clock, not when the window goes, not after an answer", async () => {
+    const { session, asked, titles, told } = serve();
+    session.typed("Plan one");
+    session.flush();
+    session.typed("Plan one two");
+    session.end();
+    expect(asked[0]?.signal.aborted).toBe(true);
+    session.hide();
+    session.leave();
+    session.flush();
+    asked[0]?.answer();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(titles()).toEqual(["Plan one"]);
+    expect(told).toEqual([]);
+    // What was typed is still what the field holds, for as long as the page is there.
+    expect(session.shown()).toBe("Plan one two");
   });
 });

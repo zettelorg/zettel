@@ -7,8 +7,8 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
 use zettel_db::{
-    Channel, Credential, InstanceAdmin, Principal, Refusal, SecretHash, SessionPrincipal,
-    SessionSecret,
+    Channel, Credential, Db, DbError, InstanceAdmin, Principal, Refusal, SecretHash,
+    SessionPrincipal, SessionSecret,
 };
 
 use super::SessionCookie;
@@ -65,13 +65,28 @@ fn bearer(value: &HeaderValue) -> Option<ApiTokenSecret> {
         .and_then(|secret| ApiTokenSecret::try_from(secret).ok())
 }
 
+/// Goes with a request when the database was asked who sent it, and did not answer in time. Whoever wants to
+/// know is told so at once, instead of waiting for as long again.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NotAnswered;
+
+/// Where to look up who sent the request.
+fn directory<'a>(parts: &Parts, state: &'a AppState) -> Result<&'a Db, AppError> {
+    if parts.extensions.get::<NotAnswered>().is_some() {
+        let error = anyhow::anyhow!("nobody could say who sent this request");
+        return Err(DbError::Unavailable(error).into());
+    }
+    Ok(state.db())
+}
+
 async fn session(
     secret: &SecretHash<SessionSecret>,
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<SessionPrincipal>, AppError> {
     let client = client_info(parts, &state.config().trusted_proxies);
-    Ok(state.db().principal_by_session(secret, client).await?)
+    let directory = directory(parts, state)?;
+    Ok(directory.principal_by_session(secret, client).await?)
 }
 
 /// Which way a request came. Whoever passes one on inside the server says so in its extensions, which
@@ -91,8 +106,7 @@ pub(super) async fn principal(
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
-        Presented::Token(secret) => Ok(state
-            .db()
+        Presented::Token(secret) => Ok(directory(parts, state)?
             .principal_by_token(&secret, channel(parts))
             .await?),
     }
@@ -106,7 +120,8 @@ pub(crate) async fn ai_client(
     let Presented::Token(secret) = presented(&parts.headers, state.session_cookie()) else {
         return Ok(None);
     };
-    Ok(state.db().principal_by_token(&secret, Channel::Mcp).await?)
+    let directory = directory(parts, state)?;
+    Ok(directory.principal_by_token(&secret, Channel::Mcp).await?)
 }
 
 /// Whoever sent the request, for a connection that outlives it and has to look them up again. List it
@@ -170,8 +185,7 @@ impl FromRequestParts<AppState> for CurrentSession {
         let person = match presented(&parts.headers, state.session_cookie()) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
-            Presented::Token(secret) => match state
-                .db()
+            Presented::Token(secret) => match directory(parts, state)?
                 .principal_by_token(&secret, channel(parts))
                 .await?
             {

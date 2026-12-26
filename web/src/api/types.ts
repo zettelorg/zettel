@@ -97,6 +97,7 @@ export type { InviteeAccount } from "./generated/InviteeAccount";
 export type { LastGoodBody } from "./generated/LastGoodBody";
 export type { LinkHref } from "./generated/LinkHref";
 export type { LinkState } from "./generated/LinkState";
+export type { KnownTitles } from "./generated/KnownTitles";
 export type { LoginRequest } from "./generated/LoginRequest";
 export type { Mark } from "./generated/Mark";
 export type { MarkdownBody } from "./generated/MarkdownBody";
