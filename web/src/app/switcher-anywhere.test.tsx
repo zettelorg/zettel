@@ -21,6 +21,10 @@ it("opens the switcher in the workspace used last when its key is pressed on the
   await user.keyboard("{Control>}k{/Control}");
   await waitFor(() => expect(router.state.location.pathname).toBe("/w/family"));
   expect(await box()).toBeInTheDocument();
+  // The heading of the screen arrived at takes focus after a navigation, but not from a dialog.
+  const arrived = await screen.findByRole("heading", { level: 1, hidden: true });
+  expect(arrived).not.toHaveTextContent("Profile");
+  expect(await box()).toHaveFocus();
 });
 
 it("remembers a press that came before the workspace's screens were drawn", async () => {

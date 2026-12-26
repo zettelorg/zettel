@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useRef,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -82,6 +83,16 @@ const option =
 const takeFocus = (box: HTMLInputElement | null) => {
   box?.focus();
 };
+
+/**
+ * Gives the focus back to what lost it, unless it went to another dialog, which is above this
+ * one. The screen behind may ask for the focus while the palette is open, as the heading of a
+ * screen does when a navigation ends there, and the keys typed next would be nobody's.
+ */
+function keepFocus({ target, relatedTarget, currentTarget }: FocusEvent<HTMLElement>): void {
+  if (relatedTarget === null || currentTarget.contains(relatedTarget)) return;
+  if (relatedTarget.closest('[role="dialog"], [role="alertdialog"]') === null) target.focus();
+}
 
 /** A click that asks the browser for a tab or a window of its own. */
 const opensElsewhere = (event: MouseEvent) =>
@@ -179,6 +190,7 @@ export function Palette<Row>({
         <BaseDialog.Viewport className={viewport}>
           <BaseDialog.Popup
             aria-label={label}
+            onBlur={open ? keepFocus : undefined}
             className={cx(
               overlayPopup,
               "h-full max-w-[40rem] rounded-none border-0 shell:h-auto shell:max-h-full shell:rounded-lg shell:border",
