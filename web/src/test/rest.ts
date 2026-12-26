@@ -42,10 +42,10 @@ export function watchTimers(): void {
   const define = (name: string, value: unknown) => {
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   };
-  define("setTimeout", (...args: Parameters<typeof setTimeout>) => {
+  type Callback = (...given: unknown[]) => void;
+  define("setTimeout", (callback: Callback, ms?: number, ...rest: unknown[]) => {
     if (resting && framing === 0) return system.setTimeout(nothing, 0);
-    if (framing > 0) return system.setTimeout(...args);
-    const [callback, ms, ...rest]: [(...given: unknown[]) => void, number?, ...unknown[]] = args;
+    if (framing > 0) return system.setTimeout(callback, ms, ...rest);
     // One that has run is forgotten, with all that its callback holds: a long test sets very many.
     const timer = system.setTimeout(() => {
       timeouts.delete(timer);
