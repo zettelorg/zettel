@@ -23,6 +23,7 @@
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
 mod serve;
+mod stall;
 
 use std::ffi::OsString;
 use std::io::Write as _;
