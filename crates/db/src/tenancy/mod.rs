@@ -5,6 +5,7 @@ mod invite_accept;
 mod invites;
 mod member_rules;
 mod members;
+mod page_invites;
 mod tokens;
 mod workspaces;
 

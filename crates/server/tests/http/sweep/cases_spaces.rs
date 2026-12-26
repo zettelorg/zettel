@@ -6,14 +6,9 @@ use serde_json::json;
 use super::world::Caller;
 use super::{Area, Case, in_workspace, no_body, no_query};
 
-/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only
-/// get shorter.
-const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites",
-    "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}",
-    "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link",
-];
+/// Routes whose handler is still a stub. The sweep fails on one that answers, so the list can only get
+/// shorter.
+const NOT_BUILT: &[&str] = &[];
 
 pub(super) fn area() -> Area {
     Area {

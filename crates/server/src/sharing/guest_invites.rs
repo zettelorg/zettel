@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    CopyableLink, CreatedInvite, Invite, InviteId, NewGuestInvite, PageId, WorkspaceId,
+    AccessLevel, CopyableLink, CreatedInvite, Invite, InviteId, NewGuestInvite, PageId, WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -13,7 +13,7 @@ use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
-use crate::stub::not_built;
+use crate::tenancy::invites::{link, new_secret};
 use crate::{ApiError, AppState};
 
 #[derive(Debug, Deserialize)]
@@ -44,11 +44,13 @@ pub(crate) struct GuestInvitePath {
     )
 )]
 pub(crate) async fn list_guest_invites(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
 ) -> Result<Json<Vec<Invite>>, AppError> {
-    Err(not_built())
+    let db = state.db();
+    let access = db.page_access(&scope, page_id, AccessLevel::Full).await?;
+    Ok(Json(db.page_invites(&access).await?))
 }
 
 /// Makes an invite: a link that lets one person open a page, as a guest of the workspace.
@@ -77,12 +79,16 @@ pub(crate) async fn list_guest_invites(
     )
 )]
 pub(crate) async fn create_guest_invite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    PathParams(PagePath { page_id: _page_id }): PathParams<PagePath>,
-    Body(_body): Body<NewGuestInvite>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Body(new): Body<NewGuestInvite>,
 ) -> Result<(StatusCode, Json<CreatedInvite>), AppError> {
-    Err(not_built())
+    let (token, hash) = new_secret()?;
+    let db = state.db();
+    let invite = db.create_page_invite(&scope, page_id, &new, &hash).await?;
+    let link = link(&state, &token, invite.expires_at);
+    Ok((StatusCode::CREATED, Json(CreatedInvite { invite, link })))
 }
 
 /// Withdraws an invite to a page, so that its link stops working.
@@ -109,14 +115,13 @@ pub(crate) async fn create_guest_invite(
     )
 )]
 pub(crate) async fn revoke_guest_invite(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    PathParams(GuestInvitePath {
-        page_id: _page_id,
-        invite_id: _invite_id,
-    }): PathParams<GuestInvitePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(GuestInvitePath { page_id, invite_id }): PathParams<GuestInvitePath>,
 ) -> Result<StatusCode, AppError> {
-    Err(not_built())
+    let db = state.db();
+    db.revoke_page_invite(&scope, page_id, invite_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Makes a new link for an invite to a page, because the old one cannot be shown again.
@@ -146,12 +151,14 @@ pub(crate) async fn revoke_guest_invite(
     )
 )]
 pub(crate) async fn renew_guest_invite_link(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    PathParams(GuestInvitePath {
-        page_id: _page_id,
-        invite_id: _invite_id,
-    }): PathParams<GuestInvitePath>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(GuestInvitePath { page_id, invite_id }): PathParams<GuestInvitePath>,
 ) -> Result<Json<CopyableLink>, AppError> {
-    Err(not_built())
+    let (token, hash) = new_secret()?;
+    let db = state.db();
+    let expires_at = db
+        .renew_page_invite_link(&scope, page_id, invite_id, &hash)
+        .await?;
+    Ok(Json(link(&state, &token, expires_at)))
 }

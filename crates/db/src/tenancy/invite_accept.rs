@@ -4,11 +4,13 @@ use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    InstanceRole, InviteId, InvitePreview, InviteRole, InviteToken, InviteViewer, UserId,
-    WorkspaceId, WorkspaceSummary,
+    AccessLevel, InstanceRole, InviteGrant, InviteId, InvitePreview, InviteToken, InviteViewer,
+    UserId, WorkspaceId, WorkspaceRole, WorkspaceSummary,
 };
 
+use super::invites::invite_grant;
 use super::workspaces::summary;
+use crate::access::{can_be_accepted, share_at_least};
 use crate::codec::decode;
 use crate::identity::insert_account;
 use crate::identity::sessions::insert_session;
@@ -29,7 +31,8 @@ pub enum Invitee<'a> {
 }
 
 /// The invite whose link holds the secret with the hash `$1`, while it works: it is neither used nor
-/// expired, and whoever made it could still make it now.
+/// expired, and whoever made it could still make it now. That is an admin for the workspace; for a page
+/// it is somebody with full access to it, which [`require_page`] asks about.
 macro_rules! usable_invite {
     ($columns:literal, $joins:literal, $lock:literal) => {
         concat!(
@@ -39,7 +42,7 @@ macro_rules! usable_invite {
                 JOIN workspaces w ON w.id = i.workspace_id
                 JOIN users c ON c.id = i.created_by AND c.disabled_at IS NULL
                 JOIN memberships m ON m.workspace_id = i.workspace_id AND m.user_id = i.created_by
-                 AND m.role IN ('owner', 'admin') ",
+                 AND (i.page_id IS NOT NULL OR m.role IN ('owner', 'admin')) ",
             $joins,
             " WHERE i.token_sha256 = $1 AND i.accepted_at IS NULL AND i.expires_at > now() ",
             $lock
@@ -48,7 +51,11 @@ macro_rules! usable_invite {
 }
 
 /// Whether there is such an invite. Decides nothing, because nothing is locked.
-const LOOK: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "");
+const LOOK: &str = usable_invite!(
+    "i.workspace_id, i.id, i.created_by, i.role, i.page_id, i.level",
+    "",
+    ""
+);
 
 /// The invite, for use. The lock of the workspace is held, and the account of whoever made the invite is
 /// locked here: it cannot be disabled before the transaction ends, however long that waits for something
@@ -57,7 +64,42 @@ const LOOK: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "");
 ///
 /// This waits for such a reset, but may still find the invite: after the wait Postgres reads the locked
 /// row again, and no other. [`OpenInvite::accept`] is what notices.
-const CLAIM: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "FOR SHARE OF c");
+const CLAIM: &str = usable_invite!(
+    "i.workspace_id, i.id, i.created_by, i.role, i.page_id, i.level",
+    "",
+    "FOR SHARE OF c"
+);
+
+#[derive(sqlx::FromRow)]
+struct OpenInviteRow {
+    workspace_id: Uuid,
+    id: Uuid,
+    created_by: Uuid,
+    role: String,
+    page_id: Option<Uuid>,
+    level: Option<i16>,
+}
+
+/// The half of [`usable_invite`] that takes a statement of its own: an invite to a page works only while
+/// its maker has full access to the page, and the page is not in the trash.
+async fn require_page(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    maker: UserId,
+    grant: InviteGrant,
+) -> Result<(), DbError> {
+    let is_good = match grant {
+        InviteGrant::Workspace { .. } => true,
+        InviteGrant::Page { page_id, .. } => {
+            can_be_accepted(conn, workspace, maker, page_id).await?
+        }
+    };
+    if is_good {
+        Ok(())
+    } else {
+        Err(Refusal::LINK_INVALID.into())
+    }
+}
 
 /// An invite that was found to work while the lock of its workspace was held. Whoever has it also has
 /// that [`LockedTx`]. Only [`OpenInvite::accept`] makes sure that it is still there (see [`CLAIM`]), so
@@ -66,7 +108,8 @@ const CLAIM: &str = usable_invite!("i.workspace_id, i.id, i.role", "", "FOR SHAR
 pub(crate) struct OpenInvite {
     workspace: WorkspaceId,
     id: InviteId,
-    role: InviteRole,
+    maker: UserId,
+    grant: InviteGrant,
 }
 
 impl OpenInvite {
@@ -76,22 +119,28 @@ impl OpenInvite {
         statement: &'static str,
         token: &SecretHash<InviteToken>,
     ) -> Result<Self, DbError> {
-        let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(statement)
+        let row: Option<OpenInviteRow> = sqlx::query_as(statement)
             .bind(token.as_bytes())
-            .fetch_optional(conn)
+            .fetch_optional(&mut *conn)
             .await?;
-        let (workspace, id, role) = row.ok_or(Refusal::LINK_INVALID)?;
-        Ok(Self {
-            workspace: WorkspaceId(workspace),
-            id: InviteId(id),
-            role: decode(role.as_str())?,
-        })
+        let row = row.ok_or(Refusal::LINK_INVALID)?;
+        let found = Self {
+            workspace: WorkspaceId(row.workspace_id),
+            id: InviteId(row.id),
+            maker: UserId(row.created_by),
+            grant: invite_grant(&row.role, row.page_id, row.level)?,
+        };
+        require_page(conn, found.workspace, found.maker, found.grant).await?;
+        Ok(found)
     }
 
-    /// Uses the invite up and makes `user` a member, in the transaction it was opened in.
+    /// Uses the invite up and gives `user` what it is for, in the transaction it was opened in.
     ///
-    /// Refuses a member as [`Refusal::ALREADY_A_MEMBER`]. The transaction is gone then, so the invite
-    /// stays open. Refuses as [`Refusal::LINK_INVALID`] an invite that is gone: a password reset of
+    /// For the workspace, that makes them a member. Refuses one who is as [`Refusal::ALREADY_A_MEMBER`].
+    /// The transaction is gone then, so the invite stays open. For a page, it makes them a guest unless
+    /// they are in the workspace already, whatever their role, and shares the page with them.
+    ///
+    /// Refuses as [`Refusal::LINK_INVALID`] an invite that is gone: a password reset of
     /// whoever made it deletes it without the lock of the workspace (see [`CLAIM`]).
     pub(crate) async fn accept(
         self,
@@ -110,13 +159,28 @@ impl OpenInvite {
         if used.rows_affected() == 0 {
             return Err(Refusal::LINK_INVALID.into());
         }
-        tx.join(user, self.role.into()).await
+        match self.grant {
+            InviteGrant::Workspace { role } => tx.join(user, role.into()).await,
+            InviteGrant::Page { page_id, level } => {
+                let tx = match tx.role_of(user).await? {
+                    Some(_) => tx,
+                    None => tx.join(user, WorkspaceRole::Guest).await?.hand_over(),
+                };
+                // In the name of whoever made the invite, so the same rules apply as if they shared the
+                // page now.
+                let mut tx = tx.as_member(self.maker).await?;
+                let mut page = tx.live_page(page_id, AccessLevel::Full).await?;
+                share_at_least(&mut tx, &mut page, user, level.into()).await?;
+                tx.hand_over().as_member(user).await
+            }
+        }
     }
 }
 
 #[derive(sqlx::FromRow)]
 struct PreviewRow {
-    role: String,
+    #[sqlx(flatten)]
+    invite: OpenInviteRow,
     expires_at: OffsetDateTime,
     workspace_name: String,
     workspace_slug: String,
@@ -140,7 +204,7 @@ impl TryFrom<PreviewRow> for InvitePreview {
         };
         Ok(Self {
             workspace_name: decode(row.workspace_name)?,
-            role: decode(row.role.as_str())?,
+            role: decode(row.invite.role.as_str())?,
             invited_by: Some(decode(row.invited_by)?),
             expires_at: row.expires_at.into(),
             viewer,
@@ -160,8 +224,9 @@ impl Db {
         token: &SecretHash<InviteToken>,
         viewer: Option<&SessionPrincipal>,
     ) -> Result<InvitePreview, DbError> {
+        let mut conn = self.pool.acquire().await?;
         let row: Option<PreviewRow> = sqlx::query_as(usable_invite!(
-            "i.role, i.expires_at, w.name AS workspace_name, w.slug AS workspace_slug,
+            "i.workspace_id, i.id, i.created_by, i.role, i.page_id, i.level, i.expires_at, w.name AS workspace_name, w.slug AS workspace_slug,
              c.display_name AS invited_by, v.display_name AS viewer_name,
              vm.user_id IS NOT NULL AS is_member",
             "LEFT JOIN users v ON v.id = $2
@@ -170,9 +235,14 @@ impl Db {
         ))
         .bind(token.as_bytes())
         .bind(viewer.map(|viewer| viewer.user_id().0))
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await?;
-        row.ok_or(Refusal::LINK_INVALID)?.try_into()
+        let row = row.ok_or(Refusal::LINK_INVALID)?;
+        let invite = &row.invite;
+        let grant = invite_grant(&invite.role, invite.page_id, invite.level)?;
+        let (workspace, maker) = (WorkspaceId(invite.workspace_id), UserId(invite.created_by));
+        require_page(&mut conn, workspace, maker, grant).await?;
+        row.try_into()
     }
 
     /// Finds an invite by its link and takes the lock of its workspace, under which nobody else can
@@ -201,14 +271,15 @@ impl Db {
         Ok((tx, invite))
     }
 
-    /// Joins the workspace of an invite, and signs a new account in.
+    /// Joins the workspace of an invite, or gets access to its page, and signs a new account in.
     ///
     /// Hashing a password is slow, so call [`Db::preview_invite`] before that for a new account: a
     /// made-up link then costs nothing. Whether the invite works is checked again here.
     ///
     /// # Errors
     ///
-    /// [`Refusal::LINK_INVALID`] for a link that does not work, [`Refusal::ALREADY_A_MEMBER`],
+    /// [`Refusal::LINK_INVALID`] for a link that does not work, [`Refusal::ALREADY_A_MEMBER`] for one to
+    /// the workspace,
     /// [`Refusal::SIGN_IN_FIRST`] if the session has ended, and `email_taken`. The invite stays open
     /// then. Otherwise fails if a query fails.
     pub async fn accept_invite(

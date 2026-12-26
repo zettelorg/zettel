@@ -313,12 +313,27 @@ impl LockedTx {
         tx.signal(WorkspaceSignal::AccessChanged);
         Ok(tx)
     }
+
+    /// Goes on in the name of `user`, who is a member already, with the role they have now. Writes
+    /// nothing.
+    ///
+    /// Refuses somebody who is no member as [`Refusal::NO_WORKSPACE`]. The caller has established that the
+    /// person behind the request is `user`, or that what is done in their name now is what they made an
+    /// invite for.
+    pub(crate) async fn as_member(mut self, user: UserId) -> Result<WorkspaceTx, DbError> {
+        let role = self.role_of(user).await?.ok_or(Refusal::NO_WORKSPACE)?;
+        Ok(WorkspaceTx {
+            id: TxId::next(),
+            scope: Scope::newcomer(self.workspace, user, role),
+            locked: self,
+        })
+    }
 }
 
 /// A write by a member of the workspace, whose role was read after its lock was taken.
 ///
-/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`] and
-/// [`LockedTx::join`] make one, and nothing outside this crate can call those. The first of these two
+/// Its name is public because [`crate::tree`] and [`crate::access`] are. Only [`Db::write_in`],
+/// [`LockedTx::join`] and [`LockedTx::as_member`] make one, and nothing outside this crate can call those. The first of these two
 /// compiles, so nothing but `write_in` can be what is wrong with the second.
 ///
 /// ```
@@ -369,6 +384,12 @@ impl WorkspaceTx {
 
     pub(crate) async fn commit(self) -> Result<(), DbError> {
         self.locked.commit().await
+    }
+
+    /// Ends the part of the transaction that is in this member's name, for [`LockedTx::as_member`] to go on
+    /// in somebody else's. Pages and spaces that were read before are of no use after it.
+    pub(crate) fn hand_over(self) -> LockedTx {
+        self.locked
     }
 
     /// See [`LockedTx::role_of`].
@@ -484,6 +505,10 @@ where
 #[cfg(test)]
 #[path = "write_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "as_member_tests.rs"]
+mod as_member_tests;
 
 #[cfg(test)]
 #[path = "commit_tests.rs"]

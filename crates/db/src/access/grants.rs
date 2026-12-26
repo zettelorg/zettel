@@ -172,6 +172,24 @@ async fn share(
     grant(tx, page.list().effective(), to, level).await
 }
 
+/// Makes sure that `person` can do at least `level` with the page and what goes with it. Somebody who can
+/// already, in whatever way, is not put on its list, and never loses anything.
+pub(crate) async fn share_at_least(
+    tx: &mut WorkspaceTx,
+    page: &mut LivePage,
+    person: UserId,
+    level: AccessLevel,
+) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    let who = Grantee::User { user_id: person };
+    if level_on(tx, page.list().effective(), who).await? >= Some(level) {
+        return Ok(());
+    }
+    share(tx, page, who, level).await?;
+    tx.signal(WorkspaceSignal::AccessChanged);
+    Ok(())
+}
+
 /// Takes somebody off the page's own list. One that only added people and has none left is dropped.
 async fn unshare(tx: &mut WorkspaceTx, page: &mut LivePage, from: Grantee) -> Result<(), DbError> {
     page.belongs_to(tx)?;

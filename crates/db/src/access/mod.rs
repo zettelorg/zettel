@@ -20,8 +20,8 @@ pub(crate) use chain::chain_cte;
 pub(crate) use given_spaces::{
     drop_empty_private_space, give_private_space, open_general, welcome,
 };
-pub use invite_rights::can_be_accepted;
-pub(crate) use invite_rights::prune_page_invites;
+pub(crate) use grants::share_at_least;
+pub(crate) use invite_rights::{can_be_accepted, prune_page_invites};
 pub use level::ReadableLists;
 pub(crate) use level::{as_person, as_reader, readable_cte};
 pub(crate) use lists::stored_list;

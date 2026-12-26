@@ -3,7 +3,7 @@
 mod audit;
 mod groups;
 mod invite_links;
-mod invites;
+pub(crate) mod invites;
 mod members;
 mod tokens;
 mod workspaces;

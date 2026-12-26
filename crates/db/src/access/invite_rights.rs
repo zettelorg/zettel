@@ -13,11 +13,7 @@ use crate::write::WorkspaceTx;
 ///
 /// To accept an invite, ask with the workspace's lock held, and with the rows of the creator's account
 /// and membership locked, so that nobody takes the right away meanwhile.
-///
-/// # Errors
-///
-/// Fails if the query fails.
-pub async fn can_be_accepted(
+pub(crate) async fn can_be_accepted(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
     creator: UserId,
