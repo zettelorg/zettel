@@ -1,4 +1,4 @@
-use zettel_text::{TitleWord, title_words};
+use zettel_text::{Need, TitleWord, title_words};
 
 use super::*;
 use crate::constants::{JOINED, SPLIT};
@@ -25,6 +25,7 @@ fn term(typed: Option<(&str, WordEnd)>, alternatives: Vec<Alternative>) -> Term 
             end,
         }),
         alternatives,
+        need: Need::Required,
         pages: 1,
         rarity: Rarity::new(1, 10),
     }
@@ -82,6 +83,8 @@ fn coverage_and_order_say_how_the_title_is_used() {
         ),
         ("", &["release"], (vec![0.0], 0.0, 0.0)),
         ("会議 メモ", &["会議"], (vec![100.0], 25.0, 50.0)),
+        ("🎄 Release 🎉", &["release"], (vec![100.0], 100.0, 50.0)),
+        ("🎄 Release", &["🎄"], (vec![100.0], 50.0, 50.0)),
         ("Дорожная карта", &["карта"], (vec![100.0], 50.0, 0.0)),
     ] {
         assert_eq!(
@@ -129,7 +132,7 @@ fn a_phrase_needs_its_words_side_by_side() {
     };
     assert_eq!(
         matched("On save ack now", phrase()),
-        (vec![100.0], 50.0, 0.0)
+        (vec![100.0], 50.0, 100.0)
     );
     assert_eq!(matched("Save the ack", phrase()).0, [0.0]);
 }
@@ -150,10 +153,12 @@ fn the_parts_of_a_split_word_can_be_anywhere() {
 }
 
 #[test]
-fn an_exclusion_of_several_words_is_a_sequence() {
-    let mut query = terms(vec![whole("machine")]);
-    query.excluded = vec![Alternative::phrase(&["espresso", "machine"], Share::ALL).form];
-    let excluded = |title| with_title(title, |title| is_excluded(&query, title));
-    assert!(excluded("The espresso machine"));
-    assert!(!excluded("Machine for espresso"));
+fn a_phrase_is_looked_for_as_a_sequence() {
+    let form = Alternative::phrase(&["espresso", "machine"], Share::ALL).form;
+    assert!(with_title("The espresso machine", |title| has_form(
+        &form, title
+    )));
+    assert!(!with_title("Machine for espresso", |title| has_form(
+        &form, title
+    )));
 }

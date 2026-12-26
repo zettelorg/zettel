@@ -1,5 +1,7 @@
 //! The titles one person can read, and finding them without a request.
 
+mod candidates;
+mod found;
 mod lexicon;
 mod marks;
 mod personal;
