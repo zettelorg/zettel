@@ -4,6 +4,7 @@ mod convert;
 mod load;
 mod range;
 mod read;
+mod text;
 mod unseen;
 mod write;
 

@@ -24,6 +24,8 @@ mod peers;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
+mod texts;
+#[cfg(test)]
 mod timing;
 #[cfg(test)]
 mod unseen;
