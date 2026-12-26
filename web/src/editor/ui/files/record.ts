@@ -123,9 +123,14 @@ function settleAgain(doc: Y.Doc, record: PageRecord): void {
   });
 }
 
+/** The document that each record writes into now: the one it was made for, or the one that took its place. */
+const holders = new WeakMap<PageRecord, Y.Doc>();
+
 /** Ends what is on its way when the document goes: no answer could be written anywhere. */
 function endWith(doc: Y.Doc, record: PageRecord): void {
   doc.on("destroy", () => {
+    // Another document has taken this one's place, and what is on its way is for that one.
+    if (holders.get(record) !== doc) return;
     const uploads = [...record.uploads.get().values()];
     record.uploads.set(new Map());
     record.copies.set(new Map());
@@ -135,6 +140,23 @@ function endWith(doc: Y.Doc, record: PageRecord): void {
       upload.stop();
     }
   });
+}
+
+/**
+ * The document that a record writes into now, or `null` when that is gone. An upload asks this when
+ * its file has arrived, and not the document it was started for, which may have been given up.
+ */
+export function holderOf(record: PageRecord): Y.Doc | null {
+  const doc = holders.get(record);
+  return doc === undefined || doc.isDestroyed ? null : doc;
+}
+
+/** Makes `record` the one of `doc`, with all that follows from a change to either. */
+function hold(doc: Y.Doc, record: PageRecord): void {
+  records.set(doc, record);
+  holders.set(record, doc);
+  settleAgain(doc, record);
+  endWith(doc, record);
 }
 
 /** The record of a document, made when it is first asked for. */
@@ -148,8 +170,20 @@ export function recordOf(doc: Y.Doc): PageRecord {
     placed: new Map(),
     copied: new Map(),
   };
-  records.set(doc, record);
-  settleAgain(doc, record);
-  endWith(doc, record);
+  hold(doc, record);
   return record;
+}
+
+/**
+ * A document was given up for another one of the same page, whose blocks have the same ids. What is
+ * known of the files of the old one, and what is on its way to it, belongs to the new one from now
+ * on: a file that arrives is given to its block there, an editor on the new document shows how far
+ * it is, and the end of the old document ends nothing. A block that the new document lacks, because
+ * it was never saved, gets nothing.
+ */
+export function passOn(from: Y.Doc, to: Y.Doc): void {
+  const record = records.get(from);
+  if (!record || records.has(to) || to.isDestroyed) return;
+  hold(to, record);
+  settle(to);
 }

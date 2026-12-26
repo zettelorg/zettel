@@ -1,5 +1,6 @@
 import type * as Y from "yjs";
 
+import { passOn } from "../ui/files/record";
 import { type Body, destroyBody } from "./document";
 
 /**
@@ -67,9 +68,11 @@ export class Bodies {
     if (this.former) destroyBody(this.former);
     this.former = this.isShown ? old : null;
     this.current = this.make(old.doc);
+    if (held.length > 0) this.current.guard.restore(held);
+    // A file that is on its way to the old document arrives in the new one.
+    passOn(old.doc, this.current.doc);
     if (this.former === null) destroyBody(old);
     else old.presence.leave();
-    if (held.length > 0) this.current.guard.restore(held);
     if (this.views > 0) this.current.presence.show();
     this.isShown = false;
   }
