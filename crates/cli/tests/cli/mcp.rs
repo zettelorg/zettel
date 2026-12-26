@@ -252,6 +252,20 @@ async fn an_error_of_the_protocol_is_passed_on_and_any_other_is_explained() {
 }
 
 #[tokio::test]
+async fn a_token_command_does_not_take_the_first_message() {
+    let server = Fake::start(|request, _| echo(request)).await;
+    let home = Home::with_profile(&server.address);
+    let settings = std::fs::read_to_string(home.path("config/ztl/config.toml")).unwrap();
+    let script = format!("cat >&2; echo {}", token());
+    let settings = format!("{settings}token_command = [\"sh\", \"-c\", \"{script}\"]\n");
+    home.write("config/ztl/config.toml", &settings);
+    let mut talk = home.talk("mcp");
+    talk.say(&call(1, "x")).await;
+    assert_eq!(read(&talk.hear().await.unwrap())["id"], 1);
+    assert_eq!(talk.leave().await.err, "");
+}
+
+#[tokio::test]
 async fn it_does_not_start_without_a_token() {
     let server = Fake::always(200, "{}").await;
     let home = Home::with_profile(&server.address);

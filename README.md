@@ -161,6 +161,7 @@ crates/oidc          zettel-oidc          the OpenID Connect client
 crates/oidc-mock     zettel-oidc-mock     a provider for tests to sign in at
 crates/tls           zettel-tls           the TLS provider of every client here, ring
 crates/ops           zettel-ops           the OpenAPI document as typed operations, and their rules
+crates/cli           zettel-cli           `ztl`, the command line: every route as a command
 crates/db            zettel-db            all SQL, the migrator, the `Db` handle and `DbError`
 crates/server        zettel-server        axum router, Swagger UI, SPA embedding, `gen` binary
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb

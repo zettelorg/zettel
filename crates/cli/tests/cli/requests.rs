@@ -1,9 +1,14 @@
 //! What is sent, how often, and what an answer means.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
 
 use crate::support::{Fake, Home, ID, SESSION, error, json, token};
 
@@ -299,5 +304,52 @@ async fn completions_know_the_routes() {
     for shell in ["bash", "fish", "zsh"] {
         let ran = Home::new().run(&format!("completions {shell}")).await;
         assert!(ran.printed().contains("add-member"), "{shell}");
+    }
+}
+
+/// A server whose first connection breaks after the request has arrived. How many there were.
+async fn breaks_once() -> (String, Arc<AtomicUsize>, JoinSet<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let count = Arc::new(AtomicUsize::new(0));
+    let connections = Arc::clone(&count);
+    let mut serving = JoinSet::new();
+    serving.spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let before = connections.fetch_add(1, Ordering::SeqCst);
+            let mut request = [0; 4096];
+            let _ = socket.read(&mut request).await;
+            if before > 0 {
+                let answer = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n[]";
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+        }
+    });
+    (address, count, serving)
+}
+
+#[tokio::test]
+async fn a_connection_that_breaks_is_tried_again_only_for_reading() {
+    for (command, code, connections) in [("groups list", 0, 2), ("groups create --name x", 8, 1)] {
+        let (address, count, _serving) = breaks_once().await;
+        let home = Home::new()
+            .set("ZTL_SERVER", &address)
+            .set("ZTL_TOKEN", &token())
+            .set("ZTL_WORKSPACE", ID);
+        let ran = home.run(command).await;
+        assert_eq!(ran.code, code, "{ran:?}");
+        assert_eq!(count.load(Ordering::SeqCst), connections, "{command}");
+    }
+}
+
+#[tokio::test]
+async fn help_is_a_result_and_needs_no_server() {
+    let home = Home::new();
+    for line in ["--help", "groups --help", "groups create -h", "--version"] {
+        assert!(home.run(line).await.printed().contains("ztl"), "{line}");
+    }
+    for line in ["", "groups", "nothing", "groups create --nam x"] {
+        assert!(home.run(line).await.failed(2).contains("ztl"), "{line}");
     }
 }

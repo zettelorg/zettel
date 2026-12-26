@@ -33,8 +33,7 @@ pub(crate) struct Client<'a> {
     catalog: &'a Catalog,
 }
 
-/// What a request is made of besides the credential.
-#[derive(Debug, Clone)]
+/// What a request is made of besides the credential. Without `Debug`: a password may be in the body.
 pub(crate) struct Outgoing {
     pub(crate) method: Method,
     pub(crate) url: Url,
@@ -42,8 +41,7 @@ pub(crate) struct Outgoing {
     pub(crate) body: Option<String>,
 }
 
-/// An answer with a status of success.
-#[derive(Debug, Clone)]
+/// An answer. Without `Debug`: a new token may be in it.
 pub(crate) struct Reply {
     pub(crate) status: StatusCode,
     pub(crate) headers: HeaderMap,

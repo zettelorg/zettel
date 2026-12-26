@@ -5,6 +5,7 @@ mod credentials;
 #[cfg(test)]
 mod mcp;
 mod output;
+#[cfg(test)]
 mod requests;
 #[cfg(test)]
 mod support;

@@ -62,12 +62,10 @@ impl Server {
     /// it leads anywhere else, whatever tricks it was written with.
     pub(crate) fn at(&self, path: &str) -> Option<Url> {
         let url = self.0.join(path).ok()?;
+        // A path that begins like this cannot name a host, but it can still go up again.
         let is_ours = path.starts_with("/api/")
-            && url.origin() == self.0.origin()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.fragment().is_none()
-            && url.path().starts_with("/api/");
+            && url.path().starts_with("/api/")
+            && url.fragment().is_none();
         is_ours.then_some(url)
     }
 }

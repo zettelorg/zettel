@@ -27,6 +27,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
+- `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
+  `api/openapi.json` when it starts, so a new route needs no code here, but its line in
+  `crates/cli/tests/commands.txt`. All that it prints goes through `Clean` (`text.rs`).
 - `crates/server` (`zettel-server`, binary `zettel`): the axum router, Swagger UI at `/api/docs`,
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data),
@@ -144,6 +147,8 @@ membership. Take locks in this order: the workspace, then `users`.
    in its answer has something in it. Every request of a test that succeeds is compared with the document
    (`tests/http/described.rs`): the body, the names in the query, the status and the fields of the answer.
 6. `mise run gen`, and add a new type to `web/src/api/types.ts`.
+7. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
+   to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
 
 ## UI
 
