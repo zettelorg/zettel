@@ -95,7 +95,7 @@ fn delete_letter(client: u64, clock: u64) -> Vec<u8> {
 #[test]
 #[ignore = "prints timings"]
 fn cost_of_letters_of_a_lost_text() {
-    for (long, others) in [(7 << 20, 0), (1 << 20, 9 << 19)] {
+    for (long, others) in [(7 << 20, 0), (1_000_000, 9 << 19)] {
         let mut rig = Rig::new();
         let ana = rig.join(1, 1);
         rig.send(&ana, ana.editor.add_block(0, "a", ""));

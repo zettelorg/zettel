@@ -223,7 +223,8 @@ pub(crate) enum Settled {
     Ended(CloseReason),
 }
 
-/// A batch that is in the database. There is no way to one but [`SaveSlot::settle`], and no other way
+/// A batch that is in the database. There is no way to one but
+/// [`SaveSlot::settle`](crate::slot::SaveSlot::settle), and no other way
 /// to turn the updates in it into ones that may be shown and confirmed.
 #[derive(Debug)]
 pub(crate) struct StoredBatch(pub(crate) Arc<Batch>);
