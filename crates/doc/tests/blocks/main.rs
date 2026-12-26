@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod changes;
 #[cfg(test)]
+mod changes_tables;
+#[cfg(test)]
 mod generate;
 #[cfg(test)]
 mod markdown;
