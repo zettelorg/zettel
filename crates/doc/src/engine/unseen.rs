@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::client::ClientId;
 use super::clocks::Clocks;
-use super::ranges::{Ranges, contains, of, within, without};
+use super::ranges::{Ranges, contains, of, union, within, without};
 use super::update::{Holds, Section, UpdateScan};
 
 /// A piece of text that nobody has decided to delete: what one client wrote and reads in one go.
@@ -38,8 +38,20 @@ impl UnseenText {
 
     /// Takes out what its author has deleted after all. Returns whether there was any of it.
     pub fn erase(&mut self, erased: &Erased) -> bool {
-        let erased = of(&erased.0, self.client.get());
-        let is_left = |clock: &u64| !contains(erased, *clock);
+        self.remove(of(&erased.0, self.client.get()))
+    }
+
+    /// Takes out the characters that have these clocks, because they are on the page again. Returns
+    /// whether there was any of them.
+    pub fn take_out(&mut self, clocks: &[Range<u64>]) -> bool {
+        let client = self.client.get();
+        let clocks = union(clocks.iter().map(|range| (client, range.clone())));
+        self.remove(of(&clocks, client))
+    }
+
+    /// `gone` is sorted.
+    fn remove(&mut self, gone: &[Range<u64>]) -> bool {
+        let is_left = |clock: &u64| !contains(gone, *clock);
         let clocks: Vec<u64> = self.clocks.iter().cloned().flatten().collect();
         if clocks.iter().all(is_left) {
             return false;
@@ -48,8 +60,7 @@ impl UnseenText {
         let left = units.filter(|(_, clock)| is_left(clock));
         let left: Vec<u16> = left.map(|(unit, _)| unit).collect();
         self.text = String::from_utf16_lossy(&left);
-        let left =
-            |range: &Range<u64>| without(std::slice::from_ref(range), &within(erased, range));
+        let left = |range: &Range<u64>| without(std::slice::from_ref(range), &within(gone, range));
         self.clocks = self.clocks.iter().flat_map(left).collect();
         true
     }
@@ -121,27 +132,34 @@ impl Characters {
     }
 }
 
-/// The text that an update brings and a document does not have. What the update deletes again is
-/// not among it.
-pub(super) fn new_text(update: &UpdateScan<'_>, clocks: &Clocks) -> String {
-    let named = update.deletions();
-    let mut found = String::new();
-    for (id, step) in update.sections.iter().flat_map(Section::steps) {
-        let end = id.clock + step.len;
-        let new = id.clock.max(clocks.of(id.client))..end;
-        let Holds::Text(text) = step.holds else {
-            continue;
-        };
-        if new.is_empty() {
-            continue;
-        }
-        let named = within(of(&named, id.client), &new);
-        let characters = Characters::new(text, id.clock);
-        for range in without(&[new], &named) {
-            found.push_str(&characters.get(&range));
+/// Letters that an update adds, and the clocks that they have from now on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddedText {
+    /// Of the first UTF-16 unit. The others follow without a gap.
+    pub clock: u64,
+    pub text: String,
+}
+
+/// The letters of this client that an update brings and a document does not have, in the order of
+/// their clocks.
+pub(super) fn added_text(
+    update: &UpdateScan<'_>,
+    clocks: &Clocks,
+    client: ClientId,
+) -> Vec<AddedText> {
+    let client = client.get();
+    let known = clocks.of(client);
+    let mut added = Vec::new();
+    let theirs = update.sections.iter().filter(|part| part.client == client);
+    for (id, step) in theirs.flat_map(Section::steps) {
+        let clock = id.clock.max(known);
+        let clocks = clock..id.clock + step.len;
+        if let (Holds::Text(text), false) = (step.holds, clocks.is_empty()) {
+            let text = Characters::new(text, id.clock).get(&clocks);
+            added.push(AddedText { clock, text });
         }
     }
-    found
+    added
 }
 
 #[cfg(test)]

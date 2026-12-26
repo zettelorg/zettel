@@ -3,7 +3,8 @@
 use std::ops::Range;
 
 use zettel_doc::engine::{
-    Applied, DocEngine, Edit, Element, NodePath, OctoEngine, Refusal, TextRun, UnseenText,
+    AddedText, Applied, DocEngine, Edit, Element, NodePath, OctoEngine, Refusal, TextRun,
+    UnseenText,
 };
 
 use crate::crafted::{Bytes, HAS_LEFT, HAS_RIGHT, STRING, TEXT, TYPE, hex};
@@ -119,15 +120,18 @@ fn text_that_somebody_deleted_is_not_unseen() {
     assert_eq!(AnaAndBob::new().apply("seen"), []);
 }
 
-/// The browser of the author puts the text back itself. That shows as characters that are new,
-/// which an old update that comes again has none of.
+/// The browser of the author puts the text back itself. That shows as letters that are new, which an
+/// old update that comes again has none of.
 #[test]
-fn only_what_is_new_counts_as_put_back() {
+fn only_what_is_new_counts_as_added() {
     let page = AnaAndBob::new();
     let room = loaded(None, &page.log);
-    assert_eq!(room.new_text(page.fixture.one("late-first")), "late");
-    assert_eq!(room.new_text(page.log.last().unwrap()), "");
-    assert_eq!(room.new_text(&[1, 2, 3]), "");
+    let added = |update: &[u8]| room.added_text(update, client(ANA));
+    let late = added(page.fixture.one("late-first"));
+    assert_eq!(late.len(), 1);
+    assert_eq!(late[0].text, "late");
+    assert_eq!(added(page.log.last().unwrap()), []);
+    assert_eq!(added(&[1, 2, 3]), []);
     // Two letters after one that is known, of which the second is deleted again.
     let text = |letters| {
         let update = Bytes::default().uints([1, 2, 5, 0]);
@@ -135,11 +139,49 @@ fn only_what_is_new_counts_as_put_back() {
         update.item(STRING).in_item(5, 0).text(letters)
     };
     let typed = text("abc").uints([1, 5, 1, 3, 1]).0;
+    let added = |clock, text: &str| {
+        let text = text.to_owned();
+        vec![AddedText { clock, text }]
+    };
     let mut room = empty(1_000);
-    assert_eq!(room.new_text(&typed), "ab");
+    assert_eq!(room.added_text(&typed, client(5)), added(1, "abc"));
+    // Of nobody else.
+    assert_eq!(room.added_text(&typed, client(6)), []);
     let first = text("a").uint(0).0;
     let _ = apply(&mut room, &first);
-    assert_eq!(room.new_text(&typed), "b");
+    assert_eq!(room.added_text(&typed, client(5)), added(2, "bc"));
+}
+
+/// Several edits that Yjs has merged, in which Ana deletes some of what she typed. The clocks are the
+/// ones that Yjs reads.
+#[test]
+fn what_an_update_adds_has_the_clocks_that_yjs_gives_it() {
+    let fixture = Fixture::load("rescued");
+    let mut room = loaded(None, &[fixture.one("update").to_vec()]);
+    let update = fixture.one("rescued");
+    let clocks = fixture.texts("clock").into_iter();
+    let clocks = clocks.map(|clock| clock.parse::<u64>().unwrap());
+    let expected = clocks.zip(fixture.texts("letters")).map(|(clock, text)| {
+        let text = text.to_owned();
+        AddedText { clock, text }
+    });
+    let expected: Vec<_> = expected.collect();
+    assert_eq!(expected[0].text, "one 🔥 two");
+    assert_eq!(room.added_text(update, client(ANA)), expected);
+    let _ = apply(&mut room, update);
+    assert_eq!(room.added_text(update, client(ANA)), []);
+}
+
+#[test]
+fn what_is_on_the_page_again_can_be_taken_out() {
+    let mut text = from_ana(10..20, "0123456789", "first", None);
+    assert!(!text.take_out(&[0..10, 20..30]));
+    // In any order, and more than once.
+    assert!(text.take_out(&[18..25, 12..14, 13..15]));
+    assert_eq!(text.text, "01567");
+    assert_eq!(text.clocks, [10..12, 15..18]);
+    assert!(text.take_out(std::slice::from_ref(&(0..100))));
+    assert_eq!((text.text.as_str(), text.clocks.len()), ("", 0));
 }
 
 /// Ana corrects a word, so its letters are not in the order of their clocks.
