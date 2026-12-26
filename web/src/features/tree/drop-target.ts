@@ -2,7 +2,7 @@ import type { PageOrder, ParentRef } from "@/api/types";
 
 import { parentKey, parentOf, type Tree } from "./model";
 import { canEdit } from "./names";
-import type { ItemRow, PageRow, Row } from "./rows";
+import { placeIn, type ItemRow, type PageRow, type Row } from "./rows";
 
 /**
  * Where a page lands when it is dropped on a row, and where it goes one step at a time from the
@@ -34,19 +34,11 @@ function rowAt(list: RowList, key: string): ItemRow | null {
   return row === undefined || row.kind === "label" ? null : row;
 }
 
-/** What `row` is as a place to put pages into, if the reader may. */
-function holder(row: ItemRow): ParentRef | null {
-  if (row.kind === "page") {
-    return canEdit[row.node.level] ? { in: "page", page_id: row.node.id } : null;
-  }
-  return row.self.in === "space" && row.access !== null && canEdit[row.access] ? row.self : null;
-}
-
 /** What `row` is in, if the reader may put pages there. What was shared has no place to give. */
 function holderOf(list: RowList, row: PageRow): ParentRef | null {
   if (row.parent.in === "shared") return null;
   const above = rowAt(list, parentKey(row.parent));
-  return above === null ? null : holder(above);
+  return above === null ? null : placeIn(above);
 }
 
 /** Whether `parent` is the page `source` or below it. */
@@ -81,7 +73,7 @@ type Place = Pick<Drop, "order" | "mark"> & { parent: ParentRef | null };
 function inside(over: ItemRow, to: "first" | "last", at: number): Place {
   const indent = over.kind === "page" ? over.indent + 1 : 1;
   const mark = to === "last" ? { on: over.key } : { above: at + 1, indent };
-  return { parent: holder(over), order: { to }, mark };
+  return { parent: placeIn(over), order: { to }, mark };
 }
 
 /** The place the pointer names, before anything is checked. */

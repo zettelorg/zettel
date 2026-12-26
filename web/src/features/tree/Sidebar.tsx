@@ -4,7 +4,7 @@ import { lazy, useSyncExternalStore } from "react";
 import type { Space, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { SidebarSlot } from "@/app/sidebar-slot";
-import { Icon } from "@/ui";
+import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
 import { parentKey } from "./model";
@@ -23,10 +23,6 @@ const SharingDialog = lazy(async () => ({
   default: (await import("@/features/sharing")).SharingDialog,
 }));
 
-/** A row of the sidebar's own lists, as the shell draws its links. */
-const sidebarRow =
-  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink";
-
 /** Where a page goes that was asked for without a place: the person's own space, if they have one. */
 function homeFor(spaces: readonly Space[], me: UserId): Space | undefined {
   const writable = spaces.filter(({ level }) => canEdit[level]);
@@ -43,7 +39,10 @@ function NewPage() {
     <button
       type="button"
       className={sidebarRow}
-      onClick={() => create.mutate({ parent, order: { to: "last" } })}
+      // The second click of a double click was meant for the same page, not for another one.
+      onClick={(event) => {
+        if (event.detail <= 1) create.mutate({ parent, order: { to: "last" } });
+      }}
     >
       <Icon icon={Plus} />
       <span className="min-w-0 flex-1 truncate">New page</span>

@@ -2,11 +2,7 @@ import { createLink } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { cx, Icon } from "@/ui";
-
-/** One row of the sidebar. The router marks the link of the open screen as `data-status="active"`. */
-export const sidebarRow =
-  "flex h-row w-full min-w-0 shrink-0 items-center gap-2 rounded-sm px-1.5 text-left text-ink-muted hover:bg-hover hover:text-ink data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-selected-ink";
+import { cx, Icon, sidebarRow } from "@/ui";
 
 interface NavAnchorProps extends ComponentProps<"a"> {
   icon: LucideIcon;

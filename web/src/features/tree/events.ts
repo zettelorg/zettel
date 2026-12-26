@@ -25,6 +25,17 @@ function atMost(ms: number, work: Promise<unknown>): Promise<void> {
   });
 }
 
+/**
+ * Asks again for the favourites and the recent pages. They are kept whether or not a screen shows
+ * them, since the switcher reads them without asking. Whoever shows one shows a failure too.
+ */
+export function askPersonal(client: QueryClient, workspace: WorkspaceId): void {
+  void client.invalidateQueries({ queryKey: keys.favorites(workspace) });
+  void client.invalidateQueries({ queryKey: keys.recent(workspace) });
+  void client.query(favoritesQuery(workspace)).catch(unseen);
+  void client.query(recentQuery(workspace)).catch(unseen);
+}
+
 /** Forgets what is kept about pages that are gone for the reader, in every list that names them. */
 export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: readonly PageId[]) {
   const gone = new Set(ids);

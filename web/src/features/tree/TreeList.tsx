@@ -200,7 +200,10 @@ export function TreeList(props: TreeListProps) {
 
   function onKeyDown(event: KeyboardEvent) {
     if (focused === null || !isOnRow(event)) return;
-    if (isTyped(event)) {
+    // A space belongs to the name that is being typed. By itself it is the row's own key.
+    const typing = typed.current.text !== "" && Date.now() - typed.current.at <= TYPING_PAUSE;
+    if (isTyped(event) || (event.key === " " && typing)) {
+      event.preventDefault();
       onType(event, focused);
       return;
     }

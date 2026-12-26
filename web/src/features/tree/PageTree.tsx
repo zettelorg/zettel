@@ -58,7 +58,13 @@ function useUnfoldTo(tree: Tree, current: PageId | null, unfold: TreeUi["unfold"
 }
 
 /** The menu of the row that was last asked for one. One menu serves every row. */
-function useRowMenu(list: RowList, focus: (key: string) => void, take: (key: string) => void) {
+function useRowMenu(
+  list: RowList,
+  focus: (key: string) => void,
+  take: (key: string) => void,
+  /** Whether the row is of a page the server has not made yet. */
+  unmade: (row: ItemRow) => boolean,
+) {
   const [state, setState] = useState<{ key: string | null; open: boolean }>({
     key: null,
     open: false,
@@ -69,7 +75,7 @@ function useRowMenu(list: RowList, focus: (key: string) => void, take: (key: str
   const onContextMenu = (event: MouseEvent) => {
     const element = event.target instanceof Element ? event.target.closest("[data-row]") : null;
     const asked = itemAt(list, element?.getAttribute("data-row") ?? "");
-    if (asked === null || !hasMenu(asked)) {
+    if (asked === null || !hasMenu(asked) || unmade(asked)) {
       event.stopPropagation();
       return;
     }
@@ -137,7 +143,18 @@ function LoadedTree({ ui, view, spaces }: LoadedProps) {
   const step = (row: PageRow, by: Step) => {
     commands.move(row, stepMove(list, row, by));
   };
-  const menu = useRowMenu(list, ui.focus, ui.take);
+  const menu = useRowMenu(
+    list,
+    ui.focus,
+    ui.take,
+    (row) => row.kind === "page" && pending.get(row.node.id) === "create",
+  );
+  // A name field belongs to the row it was opened on. When that page is taken away the field
+  // goes for good, also if the page comes back.
+  const { renaming, rename } = ui;
+  useEffect(() => {
+    if (renaming !== null && !rowsNow.index.has(renaming)) rename(null);
+  }, [renaming, rename, rowsNow]);
   const drag = useTreeDrag(
     list,
     useCallback(

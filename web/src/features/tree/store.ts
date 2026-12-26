@@ -3,59 +3,24 @@ import type { PageId, PageNode, Space } from "@/api/types";
 
 import { readTree, type TreeSource } from "./load";
 import { buildTree, patchTree, type Tree } from "./model";
-import { applyPending, type PendingKind, type PendingOp } from "./pending";
+import { Held } from "./held";
+import { applyPending, type PendingOp } from "./pending";
 import { Tickets, type Ticket } from "./sync";
+import {
+  loading,
+  type Retry,
+  type StoreHooks,
+  type TreeSnapshot,
+  type TreeView,
+} from "./tree-state";
 
-/** The tree as the server last said it, in a form that can be saved and read back. */
-export interface TreeSnapshot {
-  pages: readonly PageNode[];
-  complete: boolean;
-}
+export type { Retry, StoreHooks, TreeSnapshot, TreeState, TreeView } from "./tree-state";
 
-export interface StoreHooks {
-  /** These pages are gone for the reader: whatever else is kept about them must go too. */
-  gone: (ids: readonly PageId[]) => void;
-  /** What the server said has changed, and `snapshot()` gives it. */
-  saved: () => void;
-  /** The spaces as the server just said them, for whoever else keeps them. */
-  spaces: (spaces: readonly Space[]) => void;
-}
-
-/** Calls `again` later, the later the more often it has failed in a row. */
-export type Retry = (again: () => void, failures: number) => void;
-
-/** The pages of the open workspace, as far as they are loaded. */
-export type TreeState =
-  | { status: "loading" }
-  | {
-      status: "ready";
-      /** The pages the reader can open, with the changes the server has not answered yet. */
-      tree: Tree;
-      /** False when the workspace has more pages than the browser holds: some are missing. */
-      complete: boolean;
-    };
-
-const loading: TreeState = { status: "loading" };
-
-/** Everything the screen shows of the tree. A new object whenever any of it changes. */
-export interface TreeView {
-  state: TreeState;
-  /** Whether there are a tree and its spaces to show. Until then both are empty. */
-  loaded: boolean;
-  /**
-   * The spaces the reader can open. They belong to the tree: a page at the top of a space is
-   * listed under it, so the two are read together and change on screen in one step.
-   */
-  spaces: readonly Space[];
-  /** False when the workspace has more pages than the browser holds. */
-  complete: boolean;
-  /** The last attempt to read the tree failed, and another one is on its way. */
-  failed: boolean;
-  /** The pages, with the changes the server has not answered yet. */
-  tree: Tree;
-  pending: ReadonlyMap<PageId, PendingKind>;
-  ops: readonly PendingOp[];
-}
+/**
+ * What to do with a page of an answer that the tree does not have: hold it back while a page is
+ * being made, or show it, when it was asked for by the making itself.
+ */
+type Unknown = "hold" | "show";
 
 interface Loading {
   ticket: Ticket;
@@ -91,6 +56,7 @@ export class TreeStore {
   #failed = false;
   #failures = 0;
   #loading: Loading | null = null;
+  readonly #held = new Held();
   /** Nothing is connected: no event comes, so nothing is asked for and no answer is believed. */
   #halted = true;
   #view: TreeView | null = null;
@@ -158,6 +124,7 @@ export class TreeStore {
     this.#halted = true;
     this.#tickets.touchAll(null);
     this.#spacesAsked += 1;
+    this.#held.forget();
     this.#loading?.stop.abort();
     this.#loading = null;
   }
@@ -228,12 +195,14 @@ export class TreeStore {
   /** These pages are gone for the reader, at once and without a question. */
   removed(ids: readonly PageId[]): void {
     this.#tickets.touch(ids);
+    this.#held.forget(ids);
     this.#patch([], ids);
     this.#changed();
   }
 
   /** Shows a change the person just made. `settle` or `fail` ends it. */
   begin(op: PendingOp): void {
+    this.#held.begin(op);
     this.#ops = [...this.#ops, op];
     this.#changed();
   }
@@ -247,6 +216,7 @@ export class TreeStore {
   fail(op: PendingOp | null, ticket: Ticket): void {
     this.#tickets.close(ticket);
     this.#drop(op);
+    this.#patch(this.#held.release(op, []), []);
     this.#changed();
   }
 
@@ -265,12 +235,15 @@ export class TreeStore {
   ): void {
     this.#tickets.close(ticket);
     const ids = [...changed.map(({ id }) => id), ...removed];
+    const held = this.#held.release(op, ids);
     if (!ids.every((id) => ticket.fresh(id))) {
-      this.#refresh(ids, () => this.#drop(op));
+      this.#patch(held, []);
+      this.#refresh(ids, () => this.#drop(op), "show");
+      this.#changed();
       return;
     }
     this.#tickets.touch(ids);
-    this.#patch(changed, removed);
+    this.#patch([...held, ...changed], removed);
     this.#drop(op);
     this.#changed();
   }
@@ -285,14 +258,17 @@ export class TreeStore {
   }
 
   #patch(changed: readonly PageNode[], removed: readonly PageId[]): void {
+    if (changed.length === 0 && removed.length === 0) return;
     const gone = removed.filter((id) => this.#base.byId.has(id));
+    const come = changed.flatMap(({ id }) => (this.#base.byId.has(id) ? [] : [id]));
     this.#base = patchTree(this.#base, changed, removed);
     if (gone.length > 0) this.#hooks.gone(gone);
+    if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
   }
 
   /** Asks for pages, and runs `then` in the same step in which the answer is shown, or fails. */
-  #refresh(ids: readonly PageId[], then: (() => void) | null): void {
+  #refresh(ids: readonly PageId[], then: (() => void) | null, unknown: Unknown = "hold"): void {
     // A later question makes every earlier answer about these pages the older one.
     this.#tickets.touch(ids);
     const ticket = this.#tickets.open();
@@ -307,17 +283,20 @@ export class TreeStore {
       return;
     }
     this.#source.pages(ids).then(
-      (pages) => end(() => this.#land(ticket, ids, pages)),
+      (pages) => end(() => this.#land(ticket, ids, pages, unknown)),
       (error: unknown) => end(() => this.#recover(error)),
     );
   }
 
   /** The answer about `ids`: a page that is missing from it is gone for the reader. */
-  #land(ticket: Ticket, ids: readonly PageId[], pages: readonly PageNode[]): void {
+  #land(ticket: Ticket, ids: readonly PageId[], pages: readonly PageNode[], unknown: Unknown) {
     const found = new Map(pages.map((page) => [page.id, page]));
     const fresh = ids.filter((id) => ticket.fresh(id));
+    const here = fresh.flatMap((id) => found.get(id) ?? []);
+    const shown =
+      unknown === "show" ? here : this.#held.sift(here, (id) => this.#base.byId.has(id));
     this.#patch(
-      fresh.flatMap((id) => found.get(id) ?? []),
+      shown,
       fresh.filter((id) => !found.has(id)),
     );
   }
@@ -369,12 +348,16 @@ export class TreeStore {
       else byId.set(id, known);
     }
     const gone = [...this.#base.byId.keys()].filter((id) => !byId.has(id));
+    const come = this.#loaded ? [...byId.keys()].filter((id) => !this.#base.byId.has(id)) : [];
+    // The whole tree was read: nothing that was held back is newer than it.
+    this.#held.forget();
     this.#base = buildTree(byId.values());
     this.#loaded = true;
     this.#complete = complete;
     this.#failed = false;
     this.#failures = 0;
     if (gone.length > 0) this.#hooks.gone(gone);
+    if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
     if (loading.dirty) this.reload();
   }

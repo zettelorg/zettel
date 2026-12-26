@@ -57,7 +57,12 @@ class World {
         pages: (ids) => this.#request(() => ids.flatMap((id) => this.server.get(id) ?? [])),
         spaces: () => this.#request(() => []),
       },
-      { gone: () => undefined, saved: () => undefined, spaces: () => undefined },
+      {
+        gone: () => undefined,
+        saved: () => undefined,
+        spaces: () => undefined,
+        appeared: () => undefined,
+      },
       (retry) => this.timers.push(retry),
     );
     for (let n = 1; n <= PAGES; n += 1) if (this.next() < 0.6) this.#write(n);

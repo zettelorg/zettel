@@ -141,6 +141,23 @@ describe("the pages of a workspace, live", () => {
     expect(client.getQueryState(keys.page(workspace, page(1)))?.isInvalidated).toBe(false);
   });
 
+  it("asks for the favourites and the recent pages again when a page appears, once for a burst", async () => {
+    const api = server(() => aPart([aNode(1)]), {
+      [`GET ${W}/pages`]: () => [aNode(1), aNode(2), aNode(3)],
+    });
+    await say({ type: "ready" });
+    // Page 1 only changed. Pages 2 and 3 are new here: restored, shared or made.
+    await say({ type: "pages_changed", page_ids: [page(1)] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.calls(`GET ${W}/favorites`)).toHaveLength(1);
+
+    await say({ type: "pages_changed", page_ids: [page(2)] });
+    await say({ type: "pages_changed", page_ids: [page(3)] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.calls(`GET ${W}/favorites`)).toHaveLength(2);
+    expect(api.calls(`GET ${W}/recent`)).toHaveLength(2);
+  });
+
   it("drops removed pages at once, with what was kept about them", async () => {
     const api = server(() => aPart([aNode(1), aNode(2)]));
     await say({ type: "ready" });
