@@ -380,3 +380,7 @@ where
 #[cfg(test)]
 #[path = "write_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "commit_tests.rs"]
+mod commit_tests;
