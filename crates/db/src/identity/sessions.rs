@@ -9,6 +9,7 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Me, PasswordSignIn, SessionId, UserId};
 
 use crate::sso::accounts::password_counts;
+use crate::write::{WriteTx, retry};
 use crate::{
     AccountSignal, ClientInfo, Db, DbError, PasswordHash, Refusal, SecretHash, SessionSecret,
     VerifiedPassword,
@@ -43,6 +44,9 @@ impl Db {
     /// Whether `policy` lets a password sign this person in is decided under the same lock, for the
     /// same reason: somebody may take their admin role away meanwhile.
     ///
+    /// `replaces` is the secret of the session that the browser has so far. Its cookie is overwritten, so
+    /// nobody could sign out of that one there any more, and it ends in the same transaction.
+    ///
     /// # Errors
     ///
     /// `invalid_credentials` if the account is gone or disabled, or has another password by now.
@@ -54,6 +58,18 @@ impl Db {
         password: &VerifiedPassword,
         session: NewSession<'_>,
         policy: PasswordSignIn,
+        replaces: Option<&SecretHash<SessionSecret>>,
+    ) -> Result<Me, DbError> {
+        retry(|| self.start_session_once(user, password, session, policy, replaces)).await
+    }
+
+    async fn start_session_once(
+        &self,
+        user: UserId,
+        password: &VerifiedPassword,
+        session: NewSession<'_>,
+        policy: PasswordSignIn,
+        replaces: Option<&SecretHash<SessionSecret>>,
     ) -> Result<Me, DbError> {
         let mut tx = self.write().await?;
         if !lock_if_unchanged(tx.conn(), user, &password.hash().fingerprint()).await? {
@@ -62,6 +78,7 @@ impl Db {
         if !password_counts(tx.conn(), user, policy).await? {
             return Err(Refusal::PASSWORD_SIGN_IN_OFF.into());
         }
+        end_replaced(&mut tx, replaces).await?;
         insert_session(tx.conn(), user, session).await?;
         tx.commit().await?;
         self.account(user).await
@@ -74,16 +91,28 @@ impl Db {
     /// Fails if a query fails.
     pub async fn end_session(&self, secret: &SecretHash<SessionSecret>) -> Result<(), DbError> {
         let mut tx = self.write().await?;
-        let ended: Option<Uuid> =
-            sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
-                .bind(secret.as_bytes())
-                .fetch_optional(tx.conn())
-                .await?;
-        if let Some(id) = ended {
-            tx.signal(AccountSignal::SessionEnded(SessionId(id)));
-        }
+        end_replaced(&mut tx, Some(secret)).await?;
         tx.commit().await
     }
+}
+
+/// Ends the session that a browser had, if it had one and it is still there.
+pub(crate) async fn end_replaced(
+    tx: &mut WriteTx,
+    secret: Option<&SecretHash<SessionSecret>>,
+) -> Result<(), DbError> {
+    let Some(secret) = secret else {
+        return Ok(());
+    };
+    let ended: Option<Uuid> =
+        sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
+            .bind(secret.as_bytes())
+            .fetch_optional(tx.conn())
+            .await?;
+    if let Some(id) = ended {
+        tx.signal(AccountSignal::SessionEnded(SessionId(id)));
+    }
+    Ok(())
 }
 
 /// Locks the account's row, and says whether the account is enabled and the password that was checked

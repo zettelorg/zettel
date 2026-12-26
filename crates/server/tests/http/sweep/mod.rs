@@ -1,15 +1,20 @@
 //! One pass over every operation in the OpenAPI document, trying everybody who must not get in.
 //!
-//! What a route promises is in the document itself, as `x-audience` (who may call it) and `x-token`
-//! (the least scope an API token needs). Each operation has one [`Case`] with ids that exist and a
-//! body that is valid, so a refusal can only come from who is calling.
+//! What a route promises is in the document itself, as `x-audience` (who may call it), `x-token` (the
+//! least scope an API token needs) and `x-level` (the least level on the page or space it is about).
+//! Each operation has one [`Case`] with ids that exist and a body that is valid, so a refusal can only
+//! come from who is calling.
 //!
 //! A new route needs a case in the file of its area. While its handler is a stub, the case is also
 //! in that file's `NOT_BUILT`; take it out when the handler is written.
 
 mod cases_identity;
+mod cases_live;
+mod cases_pages;
+mod cases_spaces;
 mod cases_sso;
 mod cases_tenancy;
+mod levels;
 mod world;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,11 +22,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
-use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId};
+use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, World};
+use zettel_test_support::fixtures::Actor;
 
-use self::world::{Audience, Caller, Credential, swapped, tenant_rows};
+use self::world::{Audience, Caller, Credential, World, swapped, tenant_rows};
 use crate::support::{Answer, App, Call};
 
 /// How to call one operation so that it succeeds in workspace A.
@@ -50,6 +55,7 @@ const WORKSPACE: &str = "/api/workspaces/{workspace_id}";
 struct Promise {
     audience: Audience,
     token: Option<TokenScope>,
+    level: Option<AccessLevel>,
 }
 
 fn promises() -> Result<BTreeMap<String, Promise>> {
@@ -73,7 +79,12 @@ fn promise(operation: &Value) -> Result<Promise> {
         (Some(scope), _) => Some(TokenScope::try_from(scope)?),
         (None, _) => bail!("no x-token"),
     };
-    Ok(Promise { audience, token })
+    let level = serde_json::from_value(operation["x-level"].clone()).context("x-level")?;
+    Ok(Promise {
+        audience,
+        token,
+        level,
+    })
 }
 
 /// One case against one fresh world.
@@ -102,20 +113,25 @@ impl Sweep<'_> {
 
     /// The case with `params` in its path, sent by nobody.
     fn call(&self, params: &[(&str, String)]) -> Result<Call> {
+        self.call_about(params, &self.world)
+    }
+
+    /// The same with the query and the body for `world`.
+    fn call_about(&self, params: &[(&str, String)], world: &World) -> Result<Call> {
         let (_, template) = self.case.op.split_once(' ').context("no path")?;
         let mut path = template.to_owned();
         for (name, value) in params {
             path = path.replace(&format!("{{{name}}}"), value);
         }
         ensure!(!path.contains('{'), "a parameter is missing: {path}");
-        let uri = path + &(self.case.query)(&self.world);
+        let uri = path + &(self.case.query)(world);
         // The server of a provider says nothing about where its request comes from.
         let call = if self.promise.audience == Audience::Provider {
             self.app.call_from_anywhere(self.method()?, &uri)
         } else {
             self.app.call(self.method()?, &uri)
         };
-        let body = (self.case.body)(&self.world);
+        let body = (self.case.body)(world);
         Ok(if body.is_null() {
             call
         } else {
@@ -205,7 +221,8 @@ impl Sweep<'_> {
     /// An owner of both workspaces names A in the path, and something in B after it. Nothing else
     /// would notice a query that forgets the workspace.
     async fn ids_of_another_workspace_are_unknown(&self) -> Result<()> {
-        let foreign = (self.case.path)(&swapped(&self.world));
+        let other = swapped(&self.world);
+        let foreign = (self.case.path)(&other);
         let before = tenant_rows(&self.db, &self.world.b).await?;
         for (name, value) in foreign {
             if name == "workspace_id" {
@@ -226,10 +243,33 @@ impl Sweep<'_> {
                 "{name} of another workspace: {answer:?}"
             );
         }
+        self.what_is_sent_cannot_name_another_workspace(&other)
+            .await?;
         let after = tenant_rows(&self.db, &self.world.b).await?;
         ensure!(
             before == after,
             "workspace B changed: {before:?} became {after:?}"
+        );
+        Ok(())
+    }
+
+    /// The same for ids after the `?` and in the body: the call is refused, or finds nothing.
+    async fn what_is_sent_cannot_name_another_workspace(&self, other: &World) -> Result<()> {
+        let Case { query, body, .. } = self.case;
+        if (query(other), body(other)) == (query(&self.world), body(&self.world)) {
+            return Ok(());
+        }
+        let both = Credential::cookie(&self.world.both);
+        let call = both.add_to(self.call_about(&self.params(), other)?);
+        let answer = call.send().await?;
+        let is_refused = matches!(
+            answer.status,
+            StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST
+        );
+        let is_empty = answer.status == StatusCode::OK && levels::is_empty_list(&answer.body);
+        ensure!(
+            is_refused || is_empty || self.is_stub(&answer),
+            "what was sent names something in another workspace: {answer:?}"
         );
         Ok(())
     }
@@ -278,8 +318,12 @@ impl Sweep<'_> {
     }
 
     /// The document must not promise more than the route gives. Only for GET, which can be repeated
-    /// without changing what the last step finds.
+    /// without changing what the last step finds. Where more than `view` is needed on a page, being in
+    /// the audience is not enough; see `levels.rs`.
     async fn the_whole_audience_gets_in(&self) -> Result<()> {
+        if self.promise.level > Some(AccessLevel::View) {
+            return Ok(());
+        }
         let a = &self.world.a;
         let people = self.promise.audience.inside(&self.world);
         let mut callers: Vec<_> = people
@@ -293,7 +337,7 @@ impl Sweep<'_> {
         }
         for (who, credential) in callers {
             let answer = self.send_as(&credential).await?;
-            let got_in = answer.status.is_success() || self.is_stub(&answer);
+            let got_in = answer.status == self.case.success || self.is_stub(&answer);
             ensure!(got_in, "{who} belongs to the audience: {answer:?}");
         }
         Ok(())
@@ -349,6 +393,11 @@ async fn sweep(area: Area) -> Result<()> {
             problems.push(format!("{}: {problem:#}", case.op));
         }
         sweep.db.close().await?;
+        if !area.not_built.contains(&case.op)
+            && let Err(problem) = levels::check(case, promise).await
+        {
+            problems.push(format!("{}: {problem:#}", case.op));
+        }
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
     Ok(())
@@ -361,6 +410,9 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_identity::area(),
         cases_tenancy::area(),
         cases_sso::area(),
+        cases_spaces::area(),
+        cases_pages::area(),
+        cases_live::area(),
     ];
     for case in areas.iter().flat_map(|area| &area.cases) {
         assert!(
@@ -388,8 +440,28 @@ async fn sweep_sso() -> Result<()> {
     sweep(cases_sso::area()).await
 }
 
+#[tokio::test]
+async fn sweep_spaces() -> Result<()> {
+    sweep(cases_spaces::area()).await
+}
+
+#[tokio::test]
+async fn sweep_pages() -> Result<()> {
+    sweep(cases_pages::area()).await
+}
+
+#[tokio::test]
+async fn sweep_live() -> Result<()> {
+    sweep(cases_live::area()).await
+}
+
 fn no_params(_: &World) -> Vec<(&'static str, String)> {
     Vec::new()
+}
+
+/// For a route with nothing in its path but the workspace.
+fn in_workspace(world: &World) -> Vec<(&'static str, String)> {
+    vec![("workspace_id", world.a.id.0.to_string())]
 }
 
 fn no_query(_: &World) -> String {

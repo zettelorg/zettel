@@ -4,15 +4,14 @@ use std::time::{Duration, SystemTime};
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
-use uuid::Uuid;
-use zettel_api::{SessionId, SsoFailure, UserId};
+use zettel_api::{EmailAddress, SsoFailure, UserId, WorkspaceSlug};
 
 use super::person::{Known, ProviderPerson};
-use crate::identity::sessions::insert_session;
-use crate::write::{WriteTx, retry};
+use crate::identity::sessions::{end_replaced, insert_session};
+use crate::write::retry;
 use crate::{
-    AccountSignal, Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash,
-    SessionSecret, SetupState,
+    Actor, Db, DbError, InstanceAudit, NewSession, SESSION_LIFETIME, SecretHash, SessionSecret,
+    SetupState,
 };
 
 /// What this server makes of what the provider says.
@@ -44,9 +43,11 @@ pub struct SsoSession<'a> {
     pub replaces: Option<&'a SecretHash<SessionSecret>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SsoOutcome {
     Done(UserId),
+    /// Signed in, and in the workspace of the invite.
+    Joined(UserId, WorkspaceSlug),
     Refused(SsoFailure),
 }
 
@@ -88,14 +89,14 @@ impl Db {
         person
             .update(tx.conn(), user, rules.admin_group.as_deref())
             .await?;
-        begin_session(&mut tx, person, user, rules, session).await?;
+        begin_session(tx.conn(), person, user, rules, session).await?;
         tx.commit().await?;
         Ok(SsoOutcome::Done(user))
     }
 }
 
 /// The person's account, locked, or a new one.
-async fn account_of(
+pub(super) async fn account_of(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     admit: Admit,
@@ -104,10 +105,27 @@ async fn account_of(
         Known::As(user) => Ok(Ok(user)),
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
         Known::Unknown => match admit {
-            Admit::Known => Ok(Err(SsoFailure::NoAccount)),
+            Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
             Admit::Anyone => create_account(conn, person).await,
         },
     }
+}
+
+/// Somebody who has an account with a password has to be told so, and not to ask for an invite. That the
+/// address is in use here is told to somebody who has it at the provider.
+async fn why_unknown(
+    conn: &mut PgConnection,
+    person: &ProviderPerson<'_>,
+) -> Result<SsoFailure, DbError> {
+    let is_taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)")
+        .bind(person.email.map(EmailAddress::as_str))
+        .fetch_one(conn)
+        .await?;
+    Ok(if is_taken {
+        SsoFailure::EmailTaken
+    } else {
+        SsoFailure::NoAccount
+    })
 }
 
 /// Makes an account without a password.
@@ -150,39 +168,20 @@ async fn create_account(
     Ok(Ok(user))
 }
 
-/// Ends the session that the browser had, if it is still there.
-pub(super) async fn end_replaced(
-    tx: &mut WriteTx,
-    replaced: Option<&SecretHash<SessionSecret>>,
-) -> Result<(), DbError> {
-    let Some(replaced) = replaced else {
-        return Ok(());
-    };
-    let ended: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM sessions WHERE token_sha256 = $1 RETURNING id")
-            .bind(replaced.as_bytes())
-            .fetch_optional(tx.conn())
-            .await?;
-    if let Some(id) = ended {
-        tx.signal(AccountSignal::SessionEnded(SessionId(id)));
-    }
-    Ok(())
-}
-
 /// Starts a session that belongs to the provider's. The caller has locked the account, and ended the
 /// session that this one replaces.
 pub(super) async fn begin_session(
-    tx: &mut WriteTx,
+    conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
     user: UserId,
     rules: &SsoRules,
     session: SsoSession<'_>,
 ) -> Result<(), DbError> {
-    let id = insert_session(tx.conn(), user, session.new).await?;
+    let id = insert_session(&mut *conn, user, session.new).await?;
     sqlx::query("UPDATE sessions SET expires_at = now() + $2 WHERE id = $1")
         .bind(id.0)
         .bind(rules.session_lasts.min(SESSION_LIFETIME))
-        .execute(tx.conn())
+        .execute(&mut *conn)
         .await?;
     sqlx::query(
         "INSERT INTO sso_sessions (session_id, issuer, subject, sid, auth_time)
@@ -193,7 +192,7 @@ pub(super) async fn begin_session(
     .bind(person.subject)
     .bind(person.sid)
     .bind(session.logged_in_at.map(OffsetDateTime::from))
-    .execute(tx.conn())
+    .execute(conn)
     .await?;
     Ok(())
 }

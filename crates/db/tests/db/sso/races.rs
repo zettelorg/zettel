@@ -1,7 +1,7 @@
 //! A password reset, or a disabling, while an account is being connected. In whichever order the two
 //! come, no connection, no question and no session is left.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result};
 use sqlx::{Postgres, Transaction};
@@ -13,6 +13,7 @@ use zettel_test_support::fixtures::ISSUER;
 
 use super::support::{Server, by_secret, pending, rules, secret, session, user, why};
 use crate::identity::sessions::verified;
+use crate::identity::still_waits;
 use crate::support::refused_as;
 
 const SHOWN: Option<&str> = Some("ana@example.org");
@@ -106,12 +107,9 @@ impl Race {
         Ok(tx)
     }
 
-    async fn all_wait(&mut self) {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(
-            self.tasks.try_join_next().is_none(),
-            "somebody did not wait"
-        );
+    /// Returns once this many of the tasks wait for a lock.
+    async fn wait_until_stopped(&mut self, count: usize) -> Result<()> {
+        still_waits(&self.server.test, &mut self.tasks, count).await
     }
 
     async fn finish(&mut self) -> Result<()> {
@@ -162,9 +160,9 @@ async fn while_the_question_is_being_stored() -> Result<()> {
             .stop_at("LOCK TABLE sso_pending_links IN SHARE MODE")
             .await?;
         race.begin_hold()?;
-        race.all_wait().await;
+        race.wait_until_stopped(1).await?;
         race.begin_end().await?;
-        race.all_wait().await;
+        race.wait_until_stopped(2).await?;
         stop.rollback().await?;
         race.finish().await?;
         race.nothing_is_left("during the question").await?;
@@ -183,9 +181,9 @@ async fn before_the_yes() -> Result<()> {
             .stop_at("LOCK TABLE password_resets IN SHARE MODE")
             .await?;
         race.begin_end().await?;
-        race.all_wait().await;
+        race.wait_until_stopped(1).await?;
         race.begin_confirm();
-        race.all_wait().await;
+        race.wait_until_stopped(2).await?;
         stop.rollback().await?;
         let mut refused = Vec::new();
         while let Some(done) = race.tasks.join_next().await {
@@ -209,9 +207,9 @@ async fn after_the_yes() -> Result<()> {
         user(race.server.hold(&race.connecting, &claims).await?)?;
         let stop = race.stop_at("LOCK TABLE identities IN SHARE MODE").await?;
         race.begin_confirm();
-        race.all_wait().await;
+        race.wait_until_stopped(1).await?;
         race.begin_end().await?;
-        race.all_wait().await;
+        race.wait_until_stopped(2).await?;
         stop.rollback().await?;
         race.finish().await?;
         if matches!(end, End::Disable) {

@@ -1,14 +1,16 @@
 //! Reading a workspace's log.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, AuditAction, AuditEntryId, TokenScope};
+use zettel_api::{
+    ApiErrorCode, AuditAction, AuditEntryId, GroupName, PasswordSignIn, TokenScope, UserChange,
+};
 use zettel_db::Db;
 use zettel_db::Scope;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
 use super::{code, token_scope};
-use crate::support::{scope, world};
+use crate::support::{run, scope, session, world};
 
 /// Writes `lines` lines to the log of the workspace that `actor` is in, all at the same time.
 async fn write(db: &TestDb, actor: &Actor, lines: i32) -> Result<()> {
@@ -101,6 +103,9 @@ async fn a_line_says_who_did_what_to_whom_and_only_admins_of_the_workspace_read_
         (Some(guest.0.to_string()), &None)
     );
 
+    // The person has left, and their account is still there.
+    assert_eq!(entry.subject_name.as_deref(), Some("guest-a"));
+
     sqlx::query("UPDATE audit_log SET actor_id = NULL")
         .execute(test_db.pool())
         .await?;
@@ -113,5 +118,68 @@ async fn a_line_says_who_did_what_to_whom_and_only_admins_of_the_workspace_read_
         let refused = db.audit(&who, None).await;
         assert_eq!(code(refused), Some(ApiErrorCode::Forbidden));
     }
+    test_db.close().await
+}
+
+/// Under the name it has now, for as long as it exists.
+#[tokio::test]
+async fn a_line_names_the_account_or_the_group_it_is_about() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let name = |text: &str| GroupName::try_from(text.to_owned());
+    let (guest, group) = (world.a.guest.id, world.a.group);
+    db.rename_group(&admin, group, &name("Family")?).await?;
+    db.add_group_member(&admin, group, guest).await?;
+    db.rename_group(&admin, group, &name("Smiths")?).await?;
+    db.revoke_invite(&admin, world.a.invite).await?;
+    db.remove_member(&admin, guest).await?;
+    // The id of a group of another workspace, which only a bug could write.
+    sqlx::query(
+        "INSERT INTO audit_log (workspace_id, id, action, subject_id)
+         VALUES ($1, uuidv7(), 'group_created', $2)",
+    )
+    .bind(world.a.id.0)
+    .bind(world.b.group.0)
+    .execute(test_db.pool())
+    .await?;
+    let names = async || {
+        let page = db.audit(&admin, None).await?;
+        let names = page.entries.into_iter().map(|entry| entry.subject_name);
+        anyhow::Ok(
+            names
+                .map(|name| name.unwrap_or_default())
+                .collect::<Vec<_>>(),
+        )
+    };
+    // Newest first; an invite has no name.
+    assert_eq!(
+        names().await?,
+        ["", "guest-a", "", "Smiths", "guest-a", "Smiths"]
+    );
+
+    db.delete_group(&admin, group).await?;
+    run(
+        test_db.pool(),
+        "DELETE FROM users WHERE id = $1",
+        &world.a.guest,
+    )
+    .await?;
+    assert_eq!(names().await?, [""; 7], "they are deleted");
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn the_log_of_the_server_names_accounts_too() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let root = session(&db, &world.instance_admin).await?;
+    let admin = root.context("signed in")?.instance_admin();
+    let admin = admin.context("an admin")?;
+    let (disable, policy) = (UserChange::Disable, PasswordSignIn::Everyone);
+    db.change_user(&admin, world.outsider.id, disable, policy)
+        .await?;
+    let page = db.instance_audit(&admin, None).await?;
+    let entry = page.entries.first().context("nothing was logged")?;
+    assert_eq!(entry.action, AuditAction::UserDisabled);
+    assert_eq!(entry.subject_name.as_deref(), Some("Outsider"));
     test_db.close().await
 }

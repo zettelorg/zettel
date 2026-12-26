@@ -7,7 +7,7 @@ use zettel_server::{Config, PublicUrl};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PASSWORD, World};
 
-use super::{cookie_from, is_signed_in, is_still_signed_in, sign_in};
+use super::{busy_and_not, cookie_from, is_signed_in, is_still_signed_in, sign_in, typed};
 use crate::support::App;
 
 #[tokio::test]
@@ -25,6 +25,14 @@ async fn the_right_password_signs_in_with_a_new_cookie() -> Result<()> {
     assert_ne!(cookie, world.both.cookie());
     assert!(is_signed_in(&app, &cookie).await?);
     assert!(is_still_signed_in(&app, &world.both).await?);
+
+    // From a browser that is signed in, as somebody else.
+    let guest = &world.a.guest;
+    let call = app.call(Method::POST, "/api/auth/login").cookie(guest);
+    let again = call.json(typed(&world.both.email, PASSWORD)).send().await?;
+    assert_eq!(again.status, StatusCode::OK);
+    assert!(!is_still_signed_in(&app, guest).await?);
+    assert!(is_signed_in(&app, &cookie).await?);
     db.close().await
 }
 
@@ -169,5 +177,20 @@ async fn signing_out_ends_the_session_and_clears_the_cookie() -> Result<()> {
         assert!(!is_still_signed_in(&app, ana).await?);
     }
     assert!(is_still_signed_in(&app, &world.outsider).await?);
+    db.close().await
+}
+
+/// Nothing was tried, so somebody who signs in during a flood does not use up their attempts.
+#[tokio::test]
+async fn a_server_that_is_too_busy_to_check_does_not_count_the_attempt() -> Result<()> {
+    let db = TestDb::new().await?;
+    let world = World::create(&db).await?;
+    let (busy, app) = busy_and_not(&db);
+    let ana = &world.both.email;
+    for _ in 0..12 {
+        let answer = sign_in(&busy, ana, PASSWORD).await?;
+        assert_eq!(answer.refused_as()?, (429, ApiErrorCode::RateLimited));
+    }
+    assert_eq!(sign_in(&app, ana, PASSWORD).await?.status, StatusCode::OK);
     db.close().await
 }

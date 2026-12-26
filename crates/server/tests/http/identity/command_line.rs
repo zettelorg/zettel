@@ -4,7 +4,8 @@ use std::process::Output;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use tokio::net::TcpListener;
+use tokio::io::AsyncWriteExt as _;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
 use zettel_api::{InstanceRole, ResetToken, SetupToken};
 use zettel_db::{Db, SecretHash};
@@ -147,19 +148,60 @@ async fn people_stay_connected_when_the_provider_gets_a_new_address() -> Result<
     let test_db = TestDb::new().await?;
     let ana = Actor::create(test_db.pool(), "Ana", InstanceRole::User).await?;
     ana.connect(test_db.pool(), ISSUER, None).await?;
-    let new = "https://new.example.org/";
+    let (_, new) = PROVIDER[0];
     let bind = "127.0.0.1:0";
+    let connected = async || test_db.texts("SELECT issuer FROM identities", &[]).await;
+
+    // To an address that the next start would take for another provider.
+    let strange = ["sso-move-issuer", ISSUER, new.trim_end_matches('/')];
+    let nowhere = ["sso-move-issuer", ISSUER, new];
+    for (arguments, settings) in [(strange, &PROVIDER[..]), (nowhere, &[])] {
+        let mut command = command(&test_db, bind);
+        let refused = finish(command.args(arguments).envs(settings.iter().copied())).await?;
+        assert_eq!(refused.status.code(), Some(1), "{arguments:?}");
+        let said = String::from_utf8(refused.stderr)?;
+        assert!(said.contains("is not ZETTEL_OIDC_ISSUER"), "{said}");
+        assert_eq!(connected().await?, [Some(ISSUER.to_owned())]);
+    }
+
     let without_slash = ["sso-move-issuer", ISSUER.trim_end_matches('/'), new];
-    let wrong = zettel(&test_db, bind, &without_slash).await?;
+    let wrong = finish(command(&test_db, bind).args(without_slash).envs(PROVIDER)).await?;
     assert_eq!(wrong.status.code(), Some(1));
     assert!(String::from_utf8(wrong.stderr)?.contains("nobody is connected"));
 
-    let moved = zettel(&test_db, bind, &["sso-move-issuer", ISSUER, new]).await?;
+    let right = ["sso-move-issuer", ISSUER, new];
+    let moved = finish(command(&test_db, bind).args(right).envs(PROVIDER)).await?;
     assert!(moved.status.success(), "{moved:?}");
     let said = String::from_utf8(moved.stdout)?;
-    assert_eq!(said, "Accounts moved to https://new.example.org/: 1\n");
-    let issuer = "SELECT issuer FROM identities";
-    let issuer = test_db.texts(issuer, &[]).await?;
-    assert_eq!(issuer, [Some(new.to_owned())]);
+    assert_eq!(said, format!("Accounts moved to {new}: 1\n"));
+    assert_eq!(connected().await?, [Some(new.to_owned())]);
+    test_db.close().await
+}
+
+/// Somebody has sent half a request, and nothing since. Whoever runs the server kills it if it does not
+/// stop within 10 seconds, and that could cut off a commit.
+#[cfg(unix)]
+#[tokio::test]
+async fn half_a_request_does_not_keep_the_server_from_stopping() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let free = TcpListener::bind("127.0.0.1:0").await?;
+    let address = free.local_addr()?;
+    drop(free);
+    let mut server = command(&test_db, &address.to_string()).spawn()?;
+    let connect = async {
+        loop {
+            if let Ok(stream) = TcpStream::connect(address).await {
+                break stream;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let mut half = tokio::time::timeout(Duration::from_secs(10), connect).await?;
+    half.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n").await?;
+    let pid = server.id().context("it has ended")?.to_string();
+    let told = Command::new("kill").args(["-TERM", &pid]).status().await?;
+    assert!(told.success());
+    let ended = tokio::time::timeout(Duration::from_secs(10), server.wait()).await;
+    assert!(ended.context("it did not stop")??.success());
     test_db.close().await
 }

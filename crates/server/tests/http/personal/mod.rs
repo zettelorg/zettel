@@ -1,0 +1,1 @@
+//! Favourites and recent pages.

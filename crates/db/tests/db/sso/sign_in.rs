@@ -1,6 +1,6 @@
 //! Signing in as somebody the provider knows.
 
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
@@ -11,6 +11,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::ISSUER;
 
 use super::support::{Claims, Server, by_secret, rules, secret, session, user, why};
+use crate::identity::still_waits;
 use crate::support::{handle, session_hash};
 
 const ACCOUNTS: &str = "SELECT email FROM users";
@@ -89,7 +90,12 @@ async fn an_email_address_never_opens_an_account() -> Result<()> {
     let mut claims = server.claims()?;
     let refused = server.sign_in(&claims, Admit::Anyone, 1).await?;
     assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
+    // Where nobody new gets in, it still says what to do: sign in with the password, then connect.
+    let refused = server.sign_in(&claims, Admit::Known, 1).await?;
+    assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
     claims.email = None;
+    let refused = server.sign_in(&claims, Admit::Known, 1).await?;
+    assert_eq!(why(refused), Some(SsoFailure::NoAccount));
     let refused = server.sign_in(&claims, Admit::Anyone, 1).await?;
     assert_eq!(why(refused), Some(SsoFailure::EmailMissing));
     assert_eq!(server.count(ACCOUNTS).await?, 2);
@@ -131,8 +137,7 @@ async fn a_disabled_account_is_refused_also_when_it_happens_meanwhile() -> Resul
                 .await
         }
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(signing_in.try_join_next().is_none(), "it did not wait");
+    still_waits(&server.test, &mut signing_in, 1).await?;
     disabling.commit().await?;
     let refused = signing_in.join_next().await.context("no task")???;
     assert_eq!(why(refused), Some(SsoFailure::AccountDisabled));
@@ -164,11 +169,10 @@ async fn a_connection_that_goes_meanwhile_opens_nothing() -> Result<()> {
                 .await
         }
     });
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(signing_in.try_join_next().is_none(), "it did not wait");
+    still_waits(&server.test, &mut signing_in, 1).await?;
     ending.commit().await?;
     let refused = signing_in.join_next().await.context("no task")???;
-    assert_eq!(why(refused), Some(SsoFailure::NoAccount));
+    assert_eq!(why(refused), Some(SsoFailure::EmailTaken));
     assert_eq!(server.count(PROVIDER_SESSIONS).await?, 0);
     server.test.close().await
 }

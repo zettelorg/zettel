@@ -32,7 +32,8 @@ impl RecentLogouts {
         all.push_back((Instant::now(), logout));
     }
 
-    /// Those that arrived after `began` and are about `person`.
+    /// Those that arrived after `began` and are about the session in which `person` just logged in. The
+    /// database decides in the same way.
     pub(super) fn since(&self, began: Instant, person: &Person) -> Vec<Logout> {
         let all = self.all();
         let newest = all.iter().rev().take_while(|(at, _)| *at >= began);
@@ -45,9 +46,12 @@ impl RecentLogouts {
 
 fn is_about(ended: &Ended, person: &Person) -> bool {
     match ended {
-        Ended::SessionOf { subject, session } => {
-            *subject == person.subject || Some(session) == person.session.as_ref()
-        }
+        // Another session of the same person is another matter: whoever logs in anew gets a new one, and
+        // authentik then says that the old one is over.
+        Ended::SessionOf { subject, session } => match &person.session {
+            Some(theirs) => theirs == session,
+            None => *subject == person.subject,
+        },
         Ended::Session(session) => Some(session) == person.session.as_ref(),
         Ended::AllOf(subject) => *subject == person.subject,
     }

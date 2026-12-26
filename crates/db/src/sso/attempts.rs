@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{ReturnPath, UserId};
+use zettel_api::{InviteToken, ReturnPath, UserId};
 
 use super::proof::{Connecting, Proof, hold_own_session, is_recent};
 use crate::codec::decode;
@@ -47,6 +47,8 @@ pub enum NewPurpose<'a> {
     SignIn(&'a ReturnPath),
     /// To prove who they are once more.
     Again(&'a ReturnPath),
+    /// To accept an invite, with a new account if there is none.
+    Invite(&'a SecretHash<InviteToken>),
     /// To connect the account they are signed in to.
     Link(&'a SessionPrincipal),
     /// To connect the account whose password they know, and sign in to it.
@@ -61,10 +63,11 @@ pub struct SsoAttempt {
     pub purpose: SsoPurpose,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum SsoPurpose {
     SignIn(ReturnPath),
     Again(ReturnPath),
+    Invite(SecretHash<InviteToken>),
     Link(Connecting),
     PasswordLink(Connecting),
 }
@@ -74,6 +77,7 @@ pub enum SsoPurpose {
 struct Columns<'a> {
     purpose: &'static str,
     return_to: Option<&'a str>,
+    invite: Option<&'a SecretHash<InviteToken>>,
     connecting: Option<Connecting>,
 }
 
@@ -81,6 +85,7 @@ struct Columns<'a> {
 struct AttemptRow {
     purpose: String,
     return_to: Option<String>,
+    invite_sha256: Option<Vec<u8>>,
     user_id: Option<Uuid>,
     session_id: Option<Uuid>,
     password_sha256: Option<Vec<u8>>,
@@ -118,8 +123,8 @@ impl Db {
         let proof = connecting.as_ref().map(|it| &it.with);
         sqlx::query(
             "INSERT INTO sso_attempts (state_sha256, issuer, purpose, return_to, user_id,
-                                       session_id, password_sha256, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, now() + interval '10 minutes')",
+                                       session_id, password_sha256, invite_sha256, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + interval '10 minutes')",
         )
         .bind(state.as_bytes())
         .bind(issuer)
@@ -128,6 +133,7 @@ impl Db {
         .bind(connecting.map(|it| it.user.0))
         .bind(proof.and_then(Proof::session))
         .bind(proof.and_then(Proof::password))
+        .bind(columns.invite.map(SecretHash::as_bytes))
         .execute(tx.conn())
         .await?;
         delete_expired(tx.conn()).await?;
@@ -151,7 +157,7 @@ impl Db {
         let row: Option<AttemptRow> = sqlx::query_as(
             "DELETE FROM sso_attempts
               WHERE state_sha256 = $1 AND issuer = $2 AND expires_at > now()
-             RETURNING purpose, return_to, user_id, session_id, password_sha256, created_at",
+             RETURNING purpose, return_to, invite_sha256, user_id, session_id, password_sha256, created_at",
         )
         .bind(state.as_bytes())
         .bind(issuer)
@@ -167,31 +173,32 @@ async fn columns<'a>(
     issuer: &str,
     purpose: NewPurpose<'a>,
 ) -> Result<Columns<'a>, DbError> {
-    let (purpose, connecting) = match purpose {
-        NewPurpose::SignIn(path) => {
-            return Ok(Columns {
-                purpose: "sign_in",
-                return_to: Some(path.as_str()),
-                connecting: None,
-            });
-        }
-        NewPurpose::Again(path) => {
-            return Ok(Columns {
-                purpose: "again",
-                return_to: Some(path.as_str()),
-                connecting: None,
-            });
-        }
-        NewPurpose::Link(principal) => ("link", by_session(conn, principal).await?),
-        NewPurpose::PasswordLink(user, password) => (
-            "password_link",
-            by_password(conn, issuer, user, password).await?,
-        ),
-    };
-    Ok(Columns {
-        purpose,
-        return_to: None,
-        connecting: Some(connecting),
+    Ok(match purpose {
+        NewPurpose::SignIn(path) => Columns {
+            purpose: "sign_in",
+            return_to: Some(path.as_str()),
+            ..Columns::default()
+        },
+        NewPurpose::Again(path) => Columns {
+            purpose: "again",
+            return_to: Some(path.as_str()),
+            ..Columns::default()
+        },
+        NewPurpose::Invite(token) => Columns {
+            purpose: "invite",
+            invite: Some(token),
+            ..Columns::default()
+        },
+        NewPurpose::Link(principal) => Columns {
+            purpose: "link",
+            connecting: Some(by_session(conn, principal).await?),
+            ..Columns::default()
+        },
+        NewPurpose::PasswordLink(user, password) => Columns {
+            purpose: "password_link",
+            connecting: Some(by_password(conn, issuer, user, password).await?),
+            ..Columns::default()
+        },
     })
 }
 
@@ -260,26 +267,35 @@ async fn delete_expired(conn: &mut PgConnection) -> Result<(), DbError> {
 impl TryFrom<AttemptRow> for SsoAttempt {
     type Error = DbError;
 
+    /// The schema holds each purpose to its columns, so whatever is missing here is a bug.
     fn try_from(row: AttemptRow) -> Result<Self, DbError> {
+        let missing = |what| DbError::Internal(anyhow::anyhow!("a stored attempt has no {what}"));
+        let path = |path: Option<String>| decode(path.ok_or_else(|| missing("path"))?);
         let began = row.created_at.into();
-        let purpose = match (row.purpose.as_str(), row.return_to, row.user_id) {
-            ("sign_in", Some(path), None) => SsoPurpose::SignIn(decode(path)?),
-            ("again", Some(path), None) => SsoPurpose::Again(decode(path)?),
-            (link @ ("link" | "password_link"), None, Some(user)) => {
-                let connecting = Connecting {
-                    user: UserId(user),
-                    with: Proof::read(row.session_id, row.password_sha256)?,
-                };
-                if link == "link" {
-                    SsoPurpose::Link(connecting)
-                } else {
-                    SsoPurpose::PasswordLink(connecting)
-                }
+        let connecting = |user: Option<Uuid>, session, password| {
+            Ok::<_, DbError>(Connecting {
+                user: UserId(user.ok_or_else(|| missing("account"))?),
+                with: Proof::read(session, password)?,
+            })
+        };
+        let purpose = match row.purpose.as_str() {
+            "sign_in" => SsoPurpose::SignIn(path(row.return_to)?),
+            "again" => SsoPurpose::Again(path(row.return_to)?),
+            "invite" => {
+                let invite = row.invite_sha256.as_deref().and_then(SecretHash::stored);
+                SsoPurpose::Invite(invite.ok_or_else(|| missing("invite"))?)
             }
-            (other, ..) => {
-                let error = anyhow::anyhow!("a stored attempt is no {other:?}");
-                return Err(DbError::Internal(error));
-            }
+            "link" => SsoPurpose::Link(connecting(
+                row.user_id,
+                row.session_id,
+                row.password_sha256,
+            )?),
+            "password_link" => SsoPurpose::PasswordLink(connecting(
+                row.user_id,
+                row.session_id,
+                row.password_sha256,
+            )?),
+            _ => return Err(missing("known purpose")),
         };
         Ok(Self { began, purpose })
     }

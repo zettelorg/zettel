@@ -24,13 +24,19 @@ const GLOBAL: [&str; 11] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 6] = [
+const TENANT: [&str; 12] = [
+    "access_grants",
+    "access_lists",
     "api_tokens",
     "audit_log",
     "group_members",
     "groups",
     "invites",
     "memberships",
+    "page_favorites",
+    "page_visits",
+    "pages",
+    "spaces",
 ];
 
 /// Tables without a primary key. They need a unique key that contains `workspace_id` instead.
@@ -181,9 +187,8 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
             "audit_log: listed, but does not exist",
         ),
         (
-            "CREATE TABLE pages (workspace_id UUID NOT NULL, parent_id UUID);
-             CREATE INDEX pages_parent ON pages (workspace_id, parent_id)",
-            "pages_parent: starts with workspace_id, see the pages migration",
+            "CREATE INDEX pages_by_title ON pages (workspace_id, title)",
+            "pages_by_title: starts with workspace_id, see the pages migration",
         ),
     ] {
         let db = TestDb::new().await?;
@@ -198,13 +203,22 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
     Ok(())
 }
 
-/// Tables that are planned but not made yet. Their constraints are listed in `Constraint` already.
-const PLANNED: [&str; 3] = ["access_grants", "page_favorites", "page_visits"];
-
 /// Unique and foreign keys that only a bug can violate, so breaking one is a 500 and belongs in the
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
-/// transaction, or a row that is replaced on purpose (`password_resets_user_key`).
-const ONLY_A_BUG: [&str; 26] = [
+/// transaction, a row that is replaced on purpose (`password_resets_user_key`), or the tree of pages
+/// and their access lists, which only changes under the workspace's lock.
+const ONLY_A_BUG: [&str; 51] = [
+    "access_grants.access_grants_granted_by_fkey",
+    "access_grants.access_grants_grantee_key",
+    "access_grants.access_grants_list_fkey",
+    "access_lists.access_lists_inherits_fkey",
+    "access_lists.access_lists_last_owner_id_fkey",
+    "access_lists.access_lists_page_fkey",
+    "access_lists.access_lists_page_key",
+    "access_lists.access_lists_space_default",
+    "access_lists.access_lists_space_fkey",
+    "access_lists.access_lists_space_id_key",
+    "access_lists.access_lists_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",
     "api_tokens.api_tokens_token_key",
     "audit_log.audit_log_actor_id_fkey",
@@ -215,15 +229,29 @@ const ONLY_A_BUG: [&str; 26] = [
     "instance_audit_log.instance_audit_log_actor_id_fkey",
     "invites.invites_accepted_by_fkey",
     "invites.invites_created_by_fkey",
+    "invites.invites_page_fkey",
     "invites.invites_token_key",
     "invites.invites_workspace_id_fkey",
     "memberships.memberships_user_id_fkey",
     "memberships.memberships_workspace_id_fkey",
+    "pages.pages_access_list_fkey",
+    "pages.pages_created_by_fkey",
+    "pages.pages_parent_fkey",
+    "pages.pages_sibling_position_key",
+    "pages.pages_space_fkey",
+    "pages.pages_space_id_key",
+    "pages.pages_trash_root_fkey",
+    "pages.pages_trashed_by_fkey",
+    "pages.pages_workspace_id_fkey",
     "password_resets.password_resets_created_by_fkey",
     "password_resets.password_resets_user_id_fkey",
     "password_resets.password_resets_user_key",
     "sessions.sessions_token_key",
     "sessions.sessions_user_id_fkey",
+    "spaces.spaces_one_private_per_member",
+    "spaces.spaces_owner_fkey",
+    "spaces.spaces_team_position_key",
+    "spaces.spaces_workspace_id_fkey",
     "sso_attempts.sso_attempts_session_id_fkey",
     "sso_attempts.sso_attempts_user_id_fkey",
     "sso_pending_links.sso_pending_links_session_id_fkey",
@@ -254,16 +282,8 @@ async fn keys(pool: &PgPool) -> Result<BTreeSet<String>> {
 #[tokio::test]
 async fn every_key_is_known_or_only_a_bug_can_violate_it() -> Result<()> {
     let db = TestDb::new().await?;
-    for table in PLANNED {
-        let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-            .bind(table)
-            .fetch_one(db.pool())
-            .await?;
-        assert!(!exists, "{table} exists: take it out of PLANNED");
-    }
     let listed: Vec<String> = Constraint::KNOWN
         .into_iter()
-        .filter(|(table, ..)| !PLANNED.contains(table))
         .map(|(table, name, _)| format!("{table}.{name}"))
         .chain(ONLY_A_BUG.map(str::to_owned))
         .collect();

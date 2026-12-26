@@ -20,6 +20,11 @@ const OVER: Refusal = Refusal::new(
     "this invite has been accepted or has expired",
 );
 
+const ACCEPTED: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "this invite has been accepted, so there is nothing to withdraw",
+);
+
 #[derive(sqlx::FromRow)]
 struct InviteRow {
     id: Uuid,
@@ -76,8 +81,33 @@ pub(super) async fn end_invites_of(
     Ok(())
 }
 
+/// Deletes the open invites that `user` made in any workspace, and returns them. For a password reset:
+/// whoever held the account may have made one, to come back in with.
+///
+/// This is the one change of invites without the lock of their workspace. A reset must not fail because
+/// some workspace is busy, and an intruder could keep one busy. So whoever changes an invite under that
+/// lock has to look at how many rows changed. Call it when the account is locked and its sessions and
+/// API tokens are gone: nobody can make another invite in its name then.
+pub(crate) async fn end_all_invites_of(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<Vec<(WorkspaceId, InviteId)>, DbError> {
+    let ended: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "DELETE FROM invites WHERE created_by = $1 AND accepted_at IS NULL
+         RETURNING workspace_id, id",
+    )
+    .bind(user.0)
+    .fetch_all(conn)
+    .await?;
+    Ok(ended
+        .into_iter()
+        .map(|(workspace, invite)| (WorkspaceId(workspace), InviteId(invite)))
+        .collect())
+}
+
 impl Db {
-    /// The invites to the workspace, newest first. Those accepted over 30 days ago are left out.
+    /// The invites to the workspace, newest first. Those that were accepted or expired over 30 days
+    /// ago are left out.
     ///
     /// # Errors
     ///
@@ -90,7 +120,7 @@ impl Db {
                     u.display_name AS accepted_by_name
                FROM invites i LEFT JOIN users u ON u.id = i.accepted_by
               WHERE i.workspace_id = $1
-                AND (i.accepted_at IS NULL OR i.accepted_at > now() - interval '30 days')
+                AND coalesce(i.accepted_at, i.expires_at) > now() - interval '30 days'
               ORDER BY i.created_at DESC, i.id DESC",
         )
         .bind(scope.workspace_id().0)
@@ -187,7 +217,8 @@ impl Db {
         if !is_open.ok_or(NO_INVITE)? {
             return Err(OVER.into());
         }
-        let expires_at: OffsetDateTime = sqlx::query_scalar(
+        // Gone by now if whoever made it has reset their password: see `end_all_invites_of`.
+        let expires_at: Option<OffsetDateTime> = sqlx::query_scalar(
             "UPDATE invites SET token_sha256 = $3, created_by = $4
               WHERE workspace_id = $1 AND id = $2 RETURNING expires_at",
         )
@@ -195,8 +226,9 @@ impl Db {
         .bind(id.0)
         .bind(token.as_bytes())
         .bind(scope.user_id().0)
-        .fetch_one(tx.conn())
+        .fetch_optional(tx.conn())
         .await?;
+        let expires_at = expires_at.ok_or(NO_INVITE)?;
         tx.audit(&WorkspaceAudit::InviteLinkRenewed { invite: id })
             .await?;
         tx.commit().await?;
@@ -207,7 +239,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `forbidden` below admin, `not_found` for an unknown invite. Otherwise fails if a query fails.
+    /// `forbidden` below admin, `not_found` for an unknown invite, `conflict` for one that was
+    /// accepted: whoever used it is a member now. Otherwise fails if a query fails.
     pub async fn revoke_invite(&self, scope: &Scope, id: InviteId) -> Result<(), DbError> {
         retry(|| self.revoke_invite_once(scope, id)).await
     }
@@ -215,11 +248,22 @@ impl Db {
     async fn revoke_invite_once(&self, scope: &Scope, id: InviteId) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Admin)?;
+        let was_accepted: Option<bool> = sqlx::query_scalar(
+            "SELECT accepted_at IS NOT NULL FROM invites WHERE workspace_id = $1 AND id = $2",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(id.0)
+        .fetch_optional(tx.conn())
+        .await?;
+        if was_accepted.ok_or(NO_INVITE)? {
+            return Err(ACCEPTED.into());
+        }
         let deleted = sqlx::query("DELETE FROM invites WHERE workspace_id = $1 AND id = $2")
             .bind(scope.workspace_id().0)
             .bind(id.0)
             .execute(tx.conn())
             .await?;
+        // Gone by now if whoever made it has reset their password: see `end_all_invites_of`.
         if deleted.rows_affected() == 0 {
             return Err(NO_INVITE.into());
         }

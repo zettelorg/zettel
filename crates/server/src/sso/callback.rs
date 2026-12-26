@@ -143,7 +143,10 @@ impl<'a> Begun<'a> {
         };
         let is_link = match attempt.purpose {
             SsoPurpose::Link(_) => true,
-            SsoPurpose::SignIn(_) | SsoPurpose::Again(_) | SsoPurpose::PasswordLink(_) => false,
+            SsoPurpose::SignIn(_)
+            | SsoPurpose::Again(_)
+            | SsoPurpose::Invite(_)
+            | SsoPurpose::PasswordLink(_) => false,
         };
         let landing = match query.outcome() {
             Ok(code) => {

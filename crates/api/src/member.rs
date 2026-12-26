@@ -13,6 +13,15 @@ pub struct Person {
     pub display_name: DisplayName,
 }
 
+/// Whether a member can sign in at all. An admin of the server decides that, not the workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberAccount {
+    Enabled,
+    /// An owner like this does not count as one: see `PATCH` of a member.
+    Disabled,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Member {
     pub user_id: UserId,
@@ -20,6 +29,9 @@ pub struct Member {
     pub email: EmailAddress,
     pub role: WorkspaceRole,
     pub joined_at: Timestamp,
+    /// For admins and owners. `null` for everybody else, who can do nothing about it and need not
+    /// know.
+    pub account: Option<MemberAccount>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
