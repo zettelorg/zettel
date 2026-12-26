@@ -47,6 +47,9 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     let options: PgConnectOptions = database_url
         .parse()
         .context("DATABASE_URL is not a Postgres URL")?;
+    // The planner expects far more access lists than there are, and Postgres then compiles queries that
+    // take a few milliseconds. The compiling takes several hundred.
+    let options = options.options([("jit", "off")]);
     // On a connection without the limits: a migration may take long.
     let one = connect(options.clone(), 1).await?;
     migrate(&one).await?;
@@ -130,6 +133,9 @@ mod tests {
                 "{name}, in milliseconds"
             );
         }
+
+        let jit: String = sqlx::query_scalar("SHOW jit").fetch_one(&db.pool).await?;
+        assert_eq!(jit, "off");
 
         let id = WorkspaceId::generate();
         sqlx::query("INSERT INTO workspaces (id, name, slug) VALUES ($1, 'A', 'a')")

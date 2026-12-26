@@ -201,7 +201,8 @@ impl LockedSpace {
 }
 
 /// Where a page can be put: a space, or a page that is not in the trash. Read after the workspace's
-/// lock was taken; see [`LivePage`].
+/// lock was taken; see [`LivePage`]. It does not say which access list applies there:
+/// [`list_in`](crate::access::list_in) does, when a page is put there.
 ///
 /// Only `WorkspaceTx::container` makes one.
 #[derive(Debug)]
@@ -209,7 +210,6 @@ pub struct Container {
     read_in: TxId,
     space_id: SpaceId,
     parent_id: Option<PageId>,
-    access_list_id: AccessListId,
     level: AccessLevel,
 }
 
@@ -234,13 +234,7 @@ impl Container {
         self.parent_id
     }
 
-    /// The list of a page that is put here and has none of its own.
-    #[must_use]
-    pub fn access_list_id(&self) -> AccessListId {
-        self.access_list_id
-    }
-
-    /// What the caller can do here, and so with a page that is put here and has no list of its own.
+    /// What the caller could do here when it was found, and so with a page that is put here and has no list of its own.
     #[must_use]
     pub fn level(&self) -> AccessLevel {
         self.level
@@ -348,7 +342,6 @@ impl WorkspaceTx {
                     read_in: self.id(),
                     space_id: space.space_id,
                     parent_id: None,
-                    access_list_id: space.access_list_id,
                     level: space.level,
                 })
             }
@@ -358,7 +351,6 @@ impl WorkspaceTx {
                     read_in: self.id(),
                     space_id: page.space_id,
                     parent_id: Some(page.page_id),
-                    access_list_id: page.list.effective(),
                     level: page.level,
                 })
             }
