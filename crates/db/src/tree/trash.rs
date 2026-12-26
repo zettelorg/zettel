@@ -5,13 +5,13 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, MovePage, Page, PageId, PageOrder, RestorePage, RestorePlace,
-    TrashedPage,
+    TrashCursor, TrashPart, TrashedPage,
 };
 
 use super::announce::{announce_gone, announce_new, with_lists};
 use super::moves::relocate;
 use super::read::read_page;
-use super::{LivePage, PageInTrash};
+use super::{LivePage, PageInTrash, part};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
@@ -39,8 +39,12 @@ const TRASH: &str = concat!(
       WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
         AND (p.trash_root_id = p.id OR above.id IS NULL
              OR above.access_list_id NOT IN (SELECT id FROM readable))
-      ORDER BY p.trashed_at DESC, p.id LIMIT 500"
+        AND ($5::timestamptz IS NULL OR p.trashed_at < $5 OR (p.trashed_at = $5 AND p.id > $6))
+      ORDER BY p.trashed_at DESC, p.id LIMIT $7"
 );
+
+/// How many pages one part of the trash has.
+const PART: u16 = 500;
 
 #[derive(FromRow)]
 struct TrashRow {
@@ -159,15 +163,25 @@ impl PageInTrash {
 }
 
 impl Db {
-    /// What the caller can see of the trash, newest first and at most 500 pages: those that somebody put
-    /// there, and those that went along with a page that the caller cannot see.
+    /// What the caller can see of the trash, newest first: the first 500 pages, or those that follow
+    /// `after`. That is what somebody put there, and what went along with a page that the caller cannot
+    /// see.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn trash(&self, scope: &Scope) -> Result<Vec<TrashedPage>, DbError> {
-        let rows = as_reader::<TrashRow>(TRASH, scope);
-        read_all(rows.fetch_all(&self.pool).await?)
+    pub async fn trash(
+        &self,
+        scope: &Scope,
+        after: Option<TrashCursor>,
+    ) -> Result<TrashPart, DbError> {
+        let rows = as_reader::<TrashRow>(TRASH, scope)
+            .bind(after.map(|place| OffsetDateTime::from(place.at())))
+            .bind(after.map(|place| place.page_id().0))
+            .bind(part::limit(PART));
+        let pages: Vec<TrashedPage> = read_all(rows.fetch_all(&self.pool).await?)?;
+        let (pages, next) = part::cut(pages, PART, |page| TrashCursor::after(page.at, page.id));
+        Ok(TrashPart { pages, next })
     }
 
     /// Puts a page and everything below it in the trash.
