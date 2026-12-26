@@ -18,17 +18,18 @@
 # would let a gate fail without failing the required check.
 #
 # The jobs:
-#   lint    formatting, linters, ratchets, clippy, codegen drift, docs, cargo-deny
+#   lint    linters, ratchets, clippy, codegen drift, docs, cargo-deny
 #   build   compiles every Rust test binary once, into the cache
 #   test    runs them against a Postgres container
-#   web     node only: eslint, tsc, vitest, vite build, the Renovate config
+#   web     formatting, eslint, tsc, vitest, vite build, the Renovate config
 #   image   docker only: the Dockerfile built, then smoke-tested (never pushed)
 #   ci      one stable name to mark as the required status check in branch protection
 #
 # The cache only makes jobs faster: without the secrets (a fork's pull request) or with the server
 # down, every job does its work the plain way. The credentials reach the jobs that compile Rust
 # through the job's `env:`, because sccache needs them for every rustc. In `web` and `image` they
-# reach only the steps that talk to the bucket, so code from npm never sees them.
+# reach only the steps that talk to the bucket. Everything that runs code from npm is in `web` or in
+# the image build, so that code never sees them.
 #
 # mise-action installs mise alone, pinned so that a mise release cannot change CI without a commit
 # (Renovate tracks `version`), and `ci:tools` installs the tools. MISE_TASK_RUN_AUTO_INSTALL is off
@@ -94,7 +95,6 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
       - run: mise run ci:crates
       - run: mise run ci:cache:setup
-      - run: mise run fmt:check
       - run: mise run lint:workflows
       - run: mise run lint:shell
       - run: mise run ratchet:lines
@@ -221,6 +221,8 @@ jobs:
           ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # Here and not in `lint`: oxfmt comes from npm.
+      - run: mise run fmt:check
       - run: mise run lint:ui
       - run: mise run check:types
       - run: mise run test:ui

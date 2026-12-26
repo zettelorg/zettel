@@ -13,14 +13,14 @@ never runs. `ci:parity` fails when it finds one.
 
 ## Jobs
 
-| Job     | Runner              | What it runs                                                                    |
-| ------- | ------------------- | ------------------------------------------------------------------------------- |
-| `lint`  | `duck-runner-big`   | formatting, linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny  |
-| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                    |
-| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container            |
-| `web`   | `duck-runner-big`   | eslint, tsc, vitest, the production build, and the Renovate configuration check |
-| `image` | `duck-runner-big`   | builds the container image and smoke-tests it; nothing is pushed                |
-| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check           |
+| Job     | Runner              | What it runs                                                                      |
+| ------- | ------------------- | --------------------------------------------------------------------------------- |
+| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                |
+| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                      |
+| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container              |
+| `web`   | `duck-runner-big`   | formatting, eslint, tsc, vitest, the production build, the Renovate configuration |
+| `image` | `duck-runner-big`   | builds the container image and smoke-tests it; nothing is pushed                  |
+| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check             |
 
 The runner classes differ in memory: small has 4 GiB (nothing that compiles), big 12 GiB, huge 20 GiB.
 Their labels are declared for actionlint in `.gitea/actionlint.yaml`. `CARGO_BUILD_JOBS` is 4 and debug
@@ -80,8 +80,8 @@ therefore plant an object that a later run on `main` uses. Those runs only test:
 
 - Crates are safe regardless, because cargo checks each against `Cargo.lock`. The other objects are not
   checked again after they are restored.
-- Code from npm does not see the credentials: in the `web` job only the steps that talk to the bucket
-  get them.
+- Nothing that runs code from npm sees the credentials. It runs in the `web` job, where only the steps
+  that talk to the bucket get them, and inside the image build, which never does.
 - **Nothing that is published may be built from this cache.** A release workflow has to install its
   tools cold, compile without sccache, build the image with `--no-cache`, and never see the cache
   credentials.
