@@ -113,7 +113,7 @@ impl<E: DocEngine> Room<E> {
     }
 }
 
-/// What it has besides itself. Only browsers can send a lot of them, and the rest comes from the server.
+/// What it has besides itself.
 fn bytes_of(input: &Input) -> usize {
     match input {
         Input::Frame { frame, .. } => frame.len(),
@@ -122,10 +122,12 @@ fn bytes_of(input: &Input) -> usize {
             Have::Through(_) => 0,
         },
         Input::Reserve(reserve) => reserve.person.name.as_str().len(),
+        // It keeps the batch. Mostly the save slot has it as well, but not when it has counted as lost and
+        // another outcome of it came first.
+        Input::Saved(outcome) => outcome.batch.held(),
         Input::Level { .. }
         | Input::Leave(_)
         | Input::Allow { .. }
-        | Input::Saved(_)
         | Input::Edit { .. }
         | Input::Reloaded { .. }
         | Input::Settled(..)

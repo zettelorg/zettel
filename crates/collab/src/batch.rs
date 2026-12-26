@@ -164,6 +164,12 @@ impl Batch {
         self.groups.iter().map(Group::bytes).sum::<usize>()
     }
 
+    /// The memory that it takes.
+    pub(crate) fn held(&self) -> usize {
+        let groups = self.groups.iter().map(|group| Unsaved::of(group).bytes);
+        groups.sum::<usize>() + self.after.bytes()
+    }
+
     /// Says how saving this batch ended.
     #[must_use]
     pub fn ended(self: &Arc<Self>, result: SaveResult) -> BatchOutcome {

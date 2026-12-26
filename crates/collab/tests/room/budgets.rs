@@ -7,7 +7,7 @@ use zettel_collab::{Allowance, CloseReason, Input, OriginalUpdate, Output, Polic
 
 use crate::support::account;
 use crate::support::db::Db;
-use crate::support::fragile::Fragile;
+use crate::support::fragile::{BOOM, Fragile};
 use crate::support::rig::{Rig, Tab, messages};
 use crate::unseen::{SECOND, in_the_end, texts};
 
@@ -510,4 +510,40 @@ fn what_is_gone_from_a_note_takes_no_more_than_the_room_says() {
     assert_eq!(rig.db.notes.len(), 1);
     let (really, said) = weigh(rig);
     assert!(really > 90_000 && really <= said, "{really} and not {said}");
+}
+
+/// A batch counted as lost, and went again. Both tries end while the page is being loaded. After the
+/// first outcome the page is loaded once more, and the second is all that still has the batch.
+#[test]
+fn an_outcome_that_waits_counts_with_its_batch() {
+    let policy = Policy {
+        tail_rows: 1,
+        ..Policy::default()
+    };
+    let mut rig: Rig<Fragile> = Rig::open(Db::new(), policy);
+    let ana = rig.join(1, 1);
+    let mallory = rig.join(2, MALLORY);
+    let other = rig.join(3, MALLORY);
+    let update = ana.editor.add_block(0, "a", &"a".repeat(MIB / 2));
+    rig.send(&ana, update);
+    let update = ana.editor.add_block(0, "b", "b");
+    rig.send(&ana, update);
+    let batch = rig.freeze();
+    rig.wait(60 * SECOND);
+    let again = rig.freeze();
+    rig.answers = false;
+    let result = rig.db.save(&batch, rig.db.epoch);
+    let boom = |tab: &Tab| tab.editor.add_block(0, "x", BOOM);
+    rig.send(&mallory, boom(&mallory));
+    rig.input(Input::Saved(batch.ended(result)));
+    rig.send(&other, boom(&other));
+    rig.input(Input::Saved(again.ended(result)));
+    drop((batch, again));
+    rig.answer_reload();
+    assert!(rig.room.is_waiting() && !rig.has_unsaved());
+    let (really, said) = weigh(rig);
+    assert!(
+        really > MIB / 2 && really <= said,
+        "{really} and not {said}"
+    );
 }
