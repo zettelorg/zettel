@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import type * as Y from "yjs";
 
-import { docOf, type PageRecord, recordOf } from "./record";
+import { docOf } from "./doc";
+import { type PageRecord, recordOf } from "./record";
 import type { FileStore } from "./store";
 
 /** What the file blocks of an editor are given by the app around it. */

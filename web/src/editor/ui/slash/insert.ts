@@ -1,6 +1,12 @@
 import { getNodeType } from "@tiptap/core";
 import type { Node, Schema } from "@tiptap/pm/model";
-import { type Command, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  type Command,
+  type EditorState,
+  type Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 
 import type { BlockColor } from "@/api/types";
 
@@ -20,6 +26,16 @@ const below = (state: EditorState, block: FlatBlock): number =>
 /** `isEmpty`: the block with the caret has no text, and stays below what is made. */
 type Blocks = (schema: Schema, indent: number, isEmpty: boolean) => Node[];
 
+/** The caret in blocks that were put at `at`: in the first that has text, however many have none. */
+function caretIn(tr: Transaction, at: number, nodes: readonly Node[]): Selection {
+  let pos = at;
+  for (const node of nodes) {
+    if (node.isTextblock) return TextSelection.create(tr.doc, pos + 1);
+    pos += node.nodeSize;
+  }
+  return TextSelection.near(tr.doc.resolve(at + 1));
+}
+
 /**
  * Puts new blocks next to the one with the caret, and never in its place: somebody else may be
  * typing in it. An empty block gets them above itself, and the caret stays in it; any other gets
@@ -38,7 +54,7 @@ export function insertBeside(make: Blocks): Command {
     }
     const at = below(state, block);
     tr.insert(at, nodes);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
+    tr.setSelection(caretIn(tr, at, nodes));
     dispatch?.(tr.scrollIntoView());
     return true;
   };

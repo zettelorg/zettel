@@ -13,6 +13,12 @@ interface Waiter<Parts> {
 /**
  * A part of the editor that is a file of its own, as far as it is fetched: for everything that has
  * to work before it is here. A page that never needs the part never asks for it.
+ *
+ * What may be such a part has one rule: what answers a key, a paste or a drop is in the first
+ * chunk. Whatever a person does to the page is done within that key press, where the selection is
+ * then. A part that comes later only draws or sends what stands on the page by then, finds it by
+ * its id, and never reads the selection, which is somebody's next place of work by the time it has
+ * come. What can only be asked of such a part, like the entries of a menu, says that it is loading.
  */
 export interface Lazy<Parts> {
   /** For what is drawn meanwhile. */

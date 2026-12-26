@@ -1,5 +1,3 @@
-import type { Editor } from "@tiptap/core";
-import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import type * as Y from "yjs";
 
 import type { FileId, PageId, StoredFile } from "@/api/types";
@@ -72,10 +70,6 @@ export interface PageRecord {
 export const filesOrigin = { name: "files" };
 
 const records = new WeakMap<Y.Doc, PageRecord>();
-
-/** The document an editor shows, or `null` for one that is shared with nobody. */
-export const docOf = (editor: Editor): Y.Doc | null =>
-  ySyncPluginKey.getState(editor.state)?.doc ?? null;
 
 interface Owed {
   file: StoredFile;

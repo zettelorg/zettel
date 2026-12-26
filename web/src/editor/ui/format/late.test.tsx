@@ -8,6 +8,7 @@ import { caretAt, closePagesAfterEach, openPage, press, shown, type OpenPage } f
 import * as formatParts from "./formatParts";
 import { sharedFormat } from "./lazy";
 import { UNFETCHED } from "./range";
+import { NO_BAR } from "./shown";
 import { slowFormat, stopIdling } from "./testing";
 
 // After the pages of the test are closed, which give back what they asked of the browser.
@@ -24,6 +25,8 @@ beforeEach(() => {
 const bar = () => screen.queryByRole("toolbar", { name: "Formatting" });
 const field = () => screen.queryByRole("textbox", { name: "Address" });
 const dialog = () => screen.queryByRole("dialog", { name: "Link" });
+/** What the place of a bar or a field says while there is none. */
+const note = () => screen.queryByRole("status");
 /** How many toasts say that. A toast is hidden from a screen reader, which is read its words apart. */
 const said = (words: string): number =>
   screen
@@ -77,14 +80,20 @@ describe("what draws marked text and links, fetched after the page has opened", 
 
   it("is asked for at once when text is marked first, and the bar is there when it has come", async () => {
     const { slow, page } = openEarly(["hello world"]);
+    expect(note()).toBeNull();
     caretAt(page, [0, 0], [0, 5]);
     expect(slow.load).toHaveBeenCalledTimes(1);
     expect(bar()).toBeNull();
+    // Its place says that it is on its way, for as long as text is marked.
+    expect(note()).toHaveTextContent("Loading…");
+    caretAt(page, [0, 2]);
+    expect(note()).toBeNull();
     // Marking more asks for nothing more.
     caretAt(page, [0, 0], [0, 7]);
     browser.idle();
     expect(slow.load).toHaveBeenCalledTimes(1);
     await slow.arrive();
+    expect(note()).toBeNull();
     expect(bar()).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Bold" }));
     expect(pieces(page)).toEqual(["bold:hello w", "orld"]);
@@ -121,6 +130,7 @@ describe("Ctrl and K before the field of a link is fetched", () => {
     // The keyboard is held outside the text: what is typed now would replace the marked words.
     expect(page.editor.view.hasFocus()).toBe(false);
     expect(field()).toHaveFocus();
+    expect(note()).toHaveTextContent("Loading…");
     await userEvent.keyboard("example{Enter}");
     expect(shown(page)).toEqual(["read the docs"]);
     await slow.arrive();
@@ -179,6 +189,7 @@ describe("what draws marked text and links, when it cannot be fetched", () => {
     caretAt(page, [0, 0], [0, 5]);
     await slow.fail();
     expect(bar()).toBeNull();
+    expect(note()).toHaveTextContent(NO_BAR);
     press(page, "Mod-b");
     press(page, "Mod-i");
     expect(pieces(page)).toEqual(["bold:italic:hello", " world"]);
