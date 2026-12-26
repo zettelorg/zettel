@@ -96,6 +96,12 @@ test("a backup that is put back has all that was saved before it, and offers wha
   let typed = 0;
   const typeNext = () => typeLine(page, `line ${++typed}`);
   while (typed < 5) await typeNext();
+  // Something of what else there is to back up.
+  const favourite = {
+    path: { workspace_id, page_id: open },
+    body: { order: { to: "last" as const } },
+  };
+  expect((await call(page, `PUT ${P}/favorite`, favourite)).status).toBeLessThan(300);
   const before = typed;
   tell("ready");
   do await typeNext();

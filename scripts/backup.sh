@@ -43,7 +43,7 @@ pages=${counts#* }
 [ "$accounts" -gt 0 ] ||
   give_up "there is no account in this database, so it is not the one with your notes"
 # On the disk before it has its name: a power cut must not leave an empty file with a good one.
-sync
+sync "$part" 2>/dev/null || sync
 mv "$part" "$folder/$name"
 
 if [ "$keep" != all ]; then

@@ -282,7 +282,7 @@ jobs:
       - run: mise run ci:compose
         env:
           MISE_GITHUB_TOKEN: ${{ secrets.MISE_GITHUB_TOKEN }}
-      # Restores a backup of a server that somebody is using, in half a minute.
+      # Restores a backup of a server that somebody is using, in a minute.
       - run: mise run test:restore
 
   # The single required status check. `if: always()` so it reports (red) even when a dependency

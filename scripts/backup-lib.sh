@@ -40,22 +40,26 @@ read_backup() {
     END { print rows["users"] + 0, rows["pages"] + 0 }'
 }
 
-# What `read_backup` has printed, in words.
+# in_words ACCOUNTS PAGES
 in_words() {
-  echo "$1 account(s) and $2 page(s)"
+  accounts_word=accounts
+  pages_word=pages
+  [ "$1" -ne 1 ] || accounts_word=account
+  [ "$2" -ne 1 ] || pages_word=page
+  echo "$1 $accounts_word and $2 $pages_word"
 }
 
-# load_backup FILE DATABASE: makes the database and puts the backup into it, all of it or nothing, brings it up to
-# date if the backup is from an older version of Zettel, and looks at everything in it.
+# load_backup FILE DATABASE: makes the database and puts the backup into it, all of it or nothing. One from an older
+# version of Zettel is brought up to date. `run_zettel DATABASE verify` then looks at everything in it.
 load_backup() {
   in_db createdb --username zettel "$2" &&
     in_db pg_restore --username zettel --dbname "$2" --exit-on-error --single-transaction <"$1" &&
-    run_zettel "$2" migrate &&
-    run_zettel "$2" verify
+    run_zettel "$2" migrate
 }
 
 drop_database() {
-  in_db dropdb --username zettel --if-exists "$1"
+  in_db psql --quiet --username zettel --dbname postgres --command "SET client_min_messages = warning" \
+    --command "DROP DATABASE IF EXISTS $1"
 }
 
 # rename_database FROM TO

@@ -25,10 +25,13 @@ if [ ! -r "$file" ]; then
 fi
 
 # Of the last time.
-drop_database zettel_check 2>/dev/null
+drop_database zettel_check || {
+  echo "The database does not answer, or somebody still looks into zettel_check." >&2
+  exit 1
+}
 trap 'drop_database zettel_check' EXIT
 trap 'exit 130' INT TERM
-if ! load_backup "$file" zettel_check; then
+if ! load_backup "$file" zettel_check || ! run_zettel zettel_check verify; then
   echo "This backup is not good. Take another one, and find out why." >&2
   exit 1
 fi

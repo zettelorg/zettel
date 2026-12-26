@@ -113,7 +113,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   also puts them in the `postgres` test group (16 at a time). `zettel-cli` is not among them.
 - `docs/testing.md` says what is tested on which level.
 - Whatever is stored so that it can be damaged is looked at by `zettel verify`: `inspect.rs` in `crates/db/src`, `body/`
-  and `files/`. It writes nothing, and what is only unfinished or being removed is no damage.
+  and `files/`. It writes nothing, what is only unfinished or being removed is no damage, and it goes on after what the
+  disk does not give back.
 - **Journeys** (`crates/e2e/tests/journeys/`, run by `test:rust`, by themselves with `test:rust:e2e`) start
   `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
   of writes, Postgres gone, a broken network, upgrades, settings, single sign-on, an AI assistant. Begin with

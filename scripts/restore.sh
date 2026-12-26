@@ -7,8 +7,16 @@
 # The file is read to its end before anything is touched. What is there now stays, in a database with another
 # name. Zettel starts only on a database in which every page opens and every file is whole. If anything goes wrong
 # before that, the old database is put back.
+#
+# `--even-if-damaged` before the file takes a backup in which some pages or files are damaged, for somebody who has no
+# better one. Zettel names them.
 set -eu
 
+accept=whole
+if [ "${1:-}" = --even-if-damaged ]; then
+  accept=damaged
+  shift
+fi
 file=${1:?which backup? sh scripts/restore.sh backups/zettel-....dump}
 scripts=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=scripts/backup-lib.sh
@@ -53,7 +61,15 @@ put_back() {
 }
 trap 'put_back "it was interrupted"' EXIT INT TERM
 
-load_backup "$file" zettel || put_back "it could not be restored, or is damaged"
+load_backup "$file" zettel || put_back "it could not be restored"
+status=0
+run_zettel zettel verify || status=$?
+if [ "$status" -eq 1 ] && [ "$accept" = whole ]; then
+  echo "Take an older backup. If there is none: sh scripts/restore.sh --even-if-damaged ..." >&2
+  put_back "something in it is damaged"
+elif [ "$status" -gt 1 ]; then
+  put_back "nobody could look at what is in it"
+fi
 trap - EXIT INT TERM
 
 if [ "$tables" -eq 0 ]; then

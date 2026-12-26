@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# `mise run test:restore`: uses Zettel as docs/install.md and docs/backup.md say, with compose.yaml and the
-# image that `mise run build:image` built (ZETTEL_IMAGE, default zettel:dev), and proves that a backup can be
-# put back.
+# `mise run test:restore`: uses Zettel as docs/install.md and docs/backup.md say, with compose.yaml, the scripts
+# for people in scripts/, and the image that `mise run build:image` built (ZETTEL_IMAGE, default zettel:dev). It
+# proves that a backup can be put back, and that whatever goes wrong with one leaves the good things alone.
 #
-#  1. An empty folder with compose.yaml and a .env: `up`, and the setup link in the log.
+#  1. An empty folder with compose.yaml, scripts/ and a .env: `up`, and the setup link in the log.
 #  2. Somebody sets the server up in a browser (web/e2e/drill/restored.spec.ts) and types on a page while
-#     pg_dump makes the backup. Afterwards they type on, and delete a page for good.
-#  3. The backup is tried out in a database of its own, beside the running server: `zettel verify` finds
-#     nothing wrong there. Then a byte of a file is changed, and the text of a page, and it does.
-#  4. The backup takes the place of the database. The browser is told, still has every line that was typed
-#     since, and offers it for copying. The deleted page is back, with its file.
-#  5. `down` and `up`: all of it is still there.
+#     backup.sh works. Afterwards they type on, and delete a page for good.
+#  3. Backups that go wrong: of a server that nobody has set up, cut off without a word, on a full disk. Each says
+#     so and leaves the good ones. Then what backup-age.sh and try-backup.sh say about good, old and damaged ones.
+#  4. Restoring: refused while Zettel runs and from a cut file; put back after a backup that is damaged; and the
+#     good one. The browser is told, still has every line that was typed since, and offers it for copying. The
+#     deleted page is back, with its file.
+#  5. A backup of the stopped server has every row of every table, whichever tables there are. `down` and `up`:
+#     all of it is still there.
 #
 # Nothing is mounted, and the one published port is any that is free, so it works against a remote
-# (Docker-in-Docker) daemon too. Compose is a tool of mise here, the same one
-# everywhere, and not the plugin that docker may have.
+# (Docker-in-Docker) daemon too. Compose is a tool of mise here, the same one everywhere, and not the plugin that
+# docker may have.
 #
 # The search index is not in a backup, and the server makes it anew. ZETTEL_DRILL_SEARCH=1 looks for the
 # deleted page by its text; it is off while the server has no search.
@@ -41,7 +43,23 @@ browser_image=$(build_browser_image)
 run="zettel-drill-$$"
 browser="${run}-browser"
 folder=$(mktemp -d)
+mkdir "$folder/bin" "$folder/scripts"
 cp compose.yaml "$folder/"
+cp scripts/*.sh "$folder/scripts/"
+# `docker compose`, as people call it, with the program of mise. With DRILL_CUT, a dump ends after so many bytes,
+# and nobody is told: so it is when a container is killed.
+cat >"$folder/bin/docker" <<DOCKER
+#!/bin/sh
+if [ "\$1" != compose ]; then
+  exec "$(command -v docker)" "\$@"
+fi
+shift
+case " \$* " in
+  *" pg_dump "*) [ -z "\${DRILL_CUT:-}" ] || { "$compose_program" "\$@" | head -c "\$DRILL_CUT"; exit 0; } ;;
+esac
+exec "$compose_program" "\$@"
+DOCKER
+chmod +x "$folder/bin/docker"
 # What a password may have in it. Quoted for Compose, which would read a `$` as the name of a variable.
 cat >"$folder/.env" <<ENV
 POSTGRES_PASSWORD='a@b:/#%\$x y'
@@ -49,18 +67,13 @@ ZETTEL_PUBLIC_URL=http://localhost:8080
 ZETTEL_LISTEN=127.0.0.1:
 ZETTEL_IMAGE=${image}
 ENV
-repo=$PWD
 cd "$folder"
-export COMPOSE_PROJECT_NAME=$run
-
-# What `docker compose` is on a machine with the plugin, in the version of .mise/config.toml.
-compose() {
-  "$compose_program" "$@"
-}
+PATH="$folder/bin:$PATH"
+export PATH COMPOSE_PROJECT_NAME=$run COMPOSE_PROGRESS=quiet
 
 cleanup() {
   docker rm --force --volumes "$browser" >/dev/null 2>&1 || true
-  compose down --volumes >/dev/null 2>&1 || true
+  docker compose down --volumes >/dev/null 2>&1 || true
   rm -rf "$folder"
 }
 trap cleanup EXIT
@@ -68,8 +81,8 @@ trap 'exit 130' INT TERM
 
 fail() {
   echo "drill: $1" >&2
-  compose ps >&2 || true
-  compose logs >&2 || true
+  docker compose ps >&2 || true
+  docker compose logs >&2 || true
   docker logs "$browser" >&2 || true
   exit 1
 }
@@ -79,8 +92,8 @@ step() {
   echo "== $1 (after $((SECONDS - began)) s)"
 }
 
-in_db() {
-  compose exec -T db "$@"
+sql() {
+  docker compose exec -T db psql --quiet --username zettel --dbname "$1" --tuples-only --no-align --command "$2"
 }
 
 # told STEP: waits until the browser says how far it is.
@@ -96,76 +109,98 @@ tell() {
   docker exec "$browser" touch "/tmp/drill-$1"
 }
 
-# verify EXPECTED DATABASE: runs `zettel verify` in a container of its own, which has to end with this status.
-# What it says is in $said.
-verify() {
-  local status=0
-  said=$(compose --progress quiet run --rm --no-deps -T -e "DATABASE_URL=postgres://zettel@db:5432/$2" zettel verify 2>&1) ||
-    status=$?
+# expect STATUS WORDS COMMAND...: the command ends so, and says this. All that it says is in $said.
+expect() {
+  local wanted=$1 words=$2 status=0
+  shift 2
+  said=$("$@" 2>&1) || status=$?
   echo "$said"
-  [[ $status -eq $1 ]] || fail "zettel verify ended with ${status} and not with ${1}"
+  [[ $status -eq $wanted ]] || fail "\`$*\` ended with ${status} and not with ${wanted}"
+  [[ "$said" == *"$words"* ]] || fail "\`$*\` did not say: ${words}"
 }
 
-# What tells people that their backups have stopped: a new one, an old one, and one that never got finished.
-check_age() {
-  local age="$repo/scripts/backup-age.sh"
-  mkdir backups
-  ! sh "$age" backups || fail "an empty folder has a backup"
-  cp zettel.dump backups/new.dump
-  ! sh "$age" backups || fail "a backup that is not finished counts"
-  cp zettel.dump backups/Monday.dump
-  touch -d '49 hours ago' backups/Monday.dump
-  ! sh "$age" backups || fail "an old backup is new enough"
-  cp zettel.dump backups/Tuesday.dump
-  touch -d '47 hours ago' backups/Tuesday.dump
-  [[ "$(sh "$age" backups)" == *"Tuesday.dump, 47 hours old." ]] || fail "a new backup is too old"
+verify() {
+  docker compose run --rm --no-deps -T -e "DATABASE_URL=postgres://zettel@db:5432/$1" zettel verify
+}
+
+databases() {
+  sql postgres "SELECT datname FROM pg_database WHERE datname LIKE 'zettel%' ORDER BY 1"
+}
+
+# picture DATABASE: every table with the number of its rows and a sum over what is in them.
+picture() {
+  sql "$1" "SELECT relname, query_to_xml(format('SELECT count(*) AS rows, sum(hashtextextended(t::text, 0)) AS sum
+              FROM %s t', oid::regclass), true, true, '')
+             FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname"
 }
 
 step "a new server"
-compose up --detach --wait --no-build || fail "it did not start"
-link=$(compose logs zettel | grep "Set up Zettel" | tail -n 1)
+docker compose up --detach --wait --no-build || fail "it did not start"
+link=$(docker compose logs zettel | grep "Set up Zettel" | tail -n 1)
 setup_token=${link##*/setup#}
 [[ "$setup_token" =~ ^[0-9a-f]{64}$ ]] || fail "there is no setup link in the log"
+expect 1 "no account in this database" sh scripts/backup.sh backups
 
 step "somebody types while the backup is made"
 docker run --detach --init --name "$browser" --network "${run}_default" \
   -e "SETUP_TOKEN=${setup_token}" -e "DRILL_SEARCH=${search}" \
   "$browser_image" e2e/drill/restored.spec.ts >/dev/null
 told ready
-in_db pg_dump --username zettel --format custom zettel >zettel.dump || fail "pg_dump failed"
+expect 0 "was read back" sh scripts/backup.sh backups
+good=$(echo backups/*.dump)
+[[ "$good" == backups/zettel-*.dump && "$said" == *"$good"* ]] || fail "there is not one backup: ${good}"
+[[ "$(stat -c %a "$good") $(stat -c %a backups)" == "600 700" ]] || fail "others can read the backup"
 tell dumped
-echo "the backup has $(wc -c <zettel.dump) bytes"
-check_age
 told typed
 
-step "the backup is tried out beside the running server"
-in_db createdb --username zettel zettel_check
-in_db pg_restore --username zettel --dbname zettel_check --exit-on-error --single-transaction <zettel.dump ||
-  fail "the backup could not be restored"
-verify 0 zettel_check
-[[ "$said" == *"Files: 1, "* ]] || fail "the file is not in the backup"
+step "backups that go wrong"
+expect 1 "could not be read back" env DRILL_CUT=60000 sh scripts/backup.sh backups
+expect 1 "no new backup" bash -c 'ulimit -f 40 && sh scripts/backup.sh backups'
+[[ "$(ls -A backups)" == "${good#*/}" ]] || fail "something is left of them: $(ls -A backups)"
 
-step "damage is noticed"
-in_db psql --quiet --username zettel --dbname zettel_check --command \
-  "UPDATE blob_chunks SET data = set_byte(data, 7, 255 - get_byte(data, 7)) WHERE seq = 1"
-verify 1 zettel_check
-[[ "$said" == *"its content is not what was stored"* ]] || fail "nothing was said about the file"
-in_db psql --quiet --username zettel --dbname zettel_check --command \
-  "UPDATE page_doc SET snapshot = 'no document' WHERE page_id = (SELECT page_id FROM files)"
-verify 1 zettel_check
-[[ "$said" == *"its text cannot be read"* ]] || fail "nothing was said about the page"
-verify 2 zettel_nowhere
-in_db dropdb --username zettel zettel_check
+step "how old they are, and how many are kept"
+mkdir old
+expect 1 "There is no backup" sh scripts/backup-age.sh old
+cp "$good" old/new.dump
+expect 1 "There is no backup" sh scripts/backup-age.sh old
+cp "$good" old/zettel-2020-01-01-000000.dump
+touch -d '49 hours ago' old/zettel-2020-01-01-000000.dump
+expect 1 "more than two days" sh scripts/backup-age.sh old
+cp "$good" old/zettel-2020-01-02-000000.dump
+touch -d '47 hours ago' old/zettel-2020-01-02-000000.dump
+expect 0 "47 hours old." sh scripts/backup-age.sh old
+expect 0 "was read back" sh scripts/backup.sh old 2
+[[ ! -e old/zettel-2020-01-01-000000.dump && -e old/zettel-2020-01-02-000000.dump && -e old/new.dump ]] ||
+  fail "not the newest two are kept"
+
+step "the backup is tried out beside the running server"
+expect 0 "This backup is good." sh scripts/try-backup.sh "$good"
+[[ "$said" == *"Files: 1, "* ]] || fail "the file is not in the backup"
+expect 0 "zettel_check" sh scripts/try-backup.sh --keep "$good"
+sql zettel_check "UPDATE blob_chunks SET data = set_byte(data, 7, 255 - get_byte(data, 7)) WHERE seq = 1"
+expect 1 "its content is not what was stored" verify zettel_check
+sql zettel_check "UPDATE page_doc SET snapshot = 'no document' WHERE page_id = (SELECT page_id FROM files)"
+expect 1 "its text cannot be read" verify zettel_check
+expect 2 "zettel_nowhere" verify zettel_nowhere
+docker compose exec -T db pg_dump --username zettel --format custom zettel_check >damaged.dump
+expect 1 "This backup is not good" sh scripts/try-backup.sh damaged.dump
+[[ "$(databases)" == zettel ]] || fail "a database is left"
+
+step "restoring goes wrong"
+expect 1 "Zettel is running" sh scripts/restore.sh "$good"
+docker compose stop zettel
+before=$(picture zettel)
+head -c 60000 "$good" >cut.dump
+expect 1 "Nothing was changed: this backup is not whole" sh scripts/restore.sh cut.dump
+expect 1 "The old database is back in its place" sh scripts/restore.sh damaged.dump
+[[ "$(databases)" == zettel && "$(picture zettel)" == "$before" ]] || fail "the old database is not as it was"
+[[ "$(docker compose ps --status running --services)" == db ]] || fail "Zettel was started"
 
 step "the backup takes the place of the database"
-compose stop zettel
-in_db psql --quiet --username zettel --dbname postgres --command "ALTER DATABASE zettel RENAME TO zettel_before"
-in_db createdb --username zettel zettel
-in_db pg_restore --username zettel --dbname zettel --exit-on-error --single-transaction <zettel.dump ||
-  fail "the backup could not be put back"
-# A new container, so nothing is left of what the old one had in its memory or its temporary files.
-compose rm --force zettel
-compose up --detach --wait --no-build || fail "it did not start on the restored database"
+# So that nothing is left of what the old container had in its memory or its temporary files.
+docker compose rm --force zettel
+expect 0 "and Zettel runs" sh scripts/restore.sh "$good"
+[[ "$(databases)" == zettel*zettel_before_* ]] || fail "the old database is gone"
 tell restored
 if [[ "$search" != 1 ]]; then
   echo "NOT TESTED: whether search finds the restored pages, because the server has no search yet (ZETTEL_DRILL_SEARCH=1)"
@@ -174,14 +209,34 @@ status=$(docker wait "$browser")
 [[ "$status" == 0 ]] || fail "the browser was not told what it had to be"
 docker logs "$browser" | tail -n 3
 docker rm "$browser" >/dev/null
-verify 0 zettel
-before=$(head -n 2 <<<"$said")
+
+step "every row is in a backup"
+# The server makes a version of a page a while after somebody has edited it.
+has_versions() {
+  [[ "$(sql zettel "SELECT count(*) FROM page_revision")" -gt 0 ]]
+}
+retry has_versions || fail "no page has an older version"
+# Nothing changes any more, so no table has to be left out, and a new one is compared like the others.
+docker compose stop zettel
+expect 0 "was read back" sh scripts/backup.sh backups
+newest=$(find backups -name '*.dump' | sort | tail -n 1)
+expect 0 "zettel_check" sh scripts/try-backup.sh --keep "$newest"
+before=$(picture zettel)
+for table in users audit_log instance_settings page_doc page_doc_update page_revision page_favorites blob_chunks; do
+  grep -A1 "^${table}|" <<<"$before" | grep -q '<rows>[1-9]' || fail "there is nothing in ${table} to compare"
+done
+after=$(picture zettel_check)
+diff <(echo "$before") <(echo "$after") || fail "the backup is not the same as the database"
+echo "$(grep -c '<rows>' <<<"$before") tables are the same, $(grep -c '<rows>[1-9]' <<<"$before") of them with rows"
 
 step "down and up"
-compose down
-compose up --detach --wait --no-build || fail "it did not start again"
-verify 0 zettel
-# The pages and the files. How much the server has left to do can be something else.
-[[ "$(head -n 2 <<<"$said")" == "$before" ]] || fail "it is not the same as before"
+docker compose down
+docker compose up --detach --wait --no-build || fail "it did not start again"
+expect 0 "Files: 1, " verify zettel
+[[ "$said" == *"Pages: 2. All of them open."* ]] || fail "a page is gone"
+
+step "somebody who has no better backup than a damaged one"
+docker compose stop zettel
+expect 0 "and Zettel runs" sh scripts/restore.sh --even-if-damaged damaged.dump
 
 echo "the backup was restored: $((SECONDS - began)) s without building"
