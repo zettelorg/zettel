@@ -69,14 +69,14 @@ const BOB: Record<string, Act> = {
   "turns it into code": toCodeAt,
 };
 
-function open(texts: readonly string[], isAnaLow: boolean) {
+function open(texts: readonly string[], isAnaLow: boolean, asOne = false) {
   const pair = new Pair(texts.map((text, index) => block(`b${index}`, text)));
   const [ana, bob] = isAnaLow ? [pair.a, pair.b] : [pair.b, pair.a];
-  /** All that somebody did comes in one message, as after an interruption, and is stored then. */
+  /** All that somebody did comes in one message, or even as one change, and is stored then. */
   const meet = () => {
     stopCapturing(ana);
     stopCapturing(bob);
-    pair.sync({ asBatch: true });
+    pair.sync({ asBatch: true, asOne });
     for (const { guard } of [ana, bob]) guard.stored();
   };
   return { ana, bob, meet };
@@ -92,6 +92,10 @@ function lostByRoundTrip({ ana, meet }: Pick<ReturnType<typeof open>, "ana" | "m
   return missing(before, lettersOf(ana)).join("");
 }
 
+const either = [true, false];
+const ways = either.flatMap((isUndone) =>
+  either.flatMap((isAnaLow) => either.map((asOne) => [isUndone, isAnaLow, asOne] as const)),
+);
 const cases = Object.keys(ANA).flatMap((ana) => Object.keys(BOB).map((bob) => ({ ana, bob })));
 
 it.each(cases)(
@@ -99,13 +103,8 @@ it.each(cases)(
   ({ ana: first, bob: second }) => {
     const lost: string[] = [];
     for (const typed of ["Milk", "ilk"]) {
-      for (const [isUndone, isAnaLow] of [
-        [true, true],
-        [true, false],
-        [false, true],
-        [false, false],
-      ] as const) {
-        const { ana, bob, meet } = open(["Notes", "Bread", "Milk", ""], isAnaLow);
+      for (const [isUndone, isAnaLow, asOne] of ways) {
+        const { ana, bob, meet } = open(["Notes", "Bread", "Milk", ""], isAnaLow, asOne);
         ANA[first]?.(ana, 2, 0);
         meet();
         const line = textsOf(bob).findIndex((text) => text.includes("ilk"));
@@ -118,7 +117,7 @@ it.each(cases)(
         type(bob, notes, 5, typed);
         meet();
         const gone = lostByRoundTrip({ ana, meet });
-        if (gone !== "") lost.push(`${typed} ${isUndone} ${isAnaLow}: ${gone}`);
+        if (gone !== "") lost.push(`${typed} ${isUndone} ${isAnaLow} ${asOne}: ${gone}`);
       }
     }
     expect(lost).toEqual([]);

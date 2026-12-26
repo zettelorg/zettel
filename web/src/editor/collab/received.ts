@@ -67,6 +67,42 @@ const partOf = ({ client, clock }: Y.ID): Span => ({ client, clock, len: 1 });
 const isCopy = ({ span, root }: Copied): boolean =>
   span.client !== root.client || span.clock !== root.clock;
 
+/** An update of somebody else: whose it is, and what they deleted with it. */
+export interface Heard {
+  authors: ReadonlySet<number>;
+  named: DeleteSet;
+}
+
+/**
+ * Several can come at once. The bytes of each are those that its author made, or the server has sent the
+ * whole page, which is by everybody. One that only deletes does not say whose it is.
+ */
+export function readHeard(update: Uint8Array): Heard {
+  const { structs, ds } = Y.decodeUpdate(update);
+  return { authors: new Set(structs.map(({ id }) => id.client)), named: ds };
+}
+
+/** What each of them has deleted. Those of whom the same can be said share it. */
+function seenIn(heard: readonly Heard[]): Map<number, SpanSet> {
+  const shared = new Map<string, SpanSet>();
+  const authors = new Set(heard.flatMap((one) => [...one.authors]));
+  return new Map(
+    Array.from(authors, (author) => {
+      const own = heard.filter((one) => one.authors.has(author));
+      const key = own.map((one) => heard.indexOf(one)).join(" ");
+      const seen = shared.get(key) ?? new SpanSet(own.flatMap(({ named }) => spansOf(named)));
+      shared.set(key, seen);
+      return [author, seen];
+    }),
+  );
+}
+
+/** What one of the others has taken away and written with the same change. */
+interface Moves {
+  added: ReadonlySet<Y.Item>;
+  taken: readonly Y.Item[];
+}
+
 /** A block that is gone, and what was in it at the end. */
 interface Gone {
   block: Y.XmlElement;
@@ -101,31 +137,58 @@ export class Received {
   }
 
   /**
-   * Must be called in `afterTransaction` for every change, before anybody repairs it. `named` is what
-   * the updates of others delete.
+   * Must be called in `afterTransaction` for every change, before anybody repairs it. `heard`: the
+   * updates of others that it brought.
    */
-  observe(transaction: Y.Transaction, named: DeleteSet): void {
+  observe(transaction: Y.Transaction, heard: readonly Heard[]): void {
     if (hasChanged(transaction, this.body)) this.noteGone(transaction);
     if (transaction.local) return;
-    const seen = new SpanSet(spansOf(named));
+    const named = heard.flatMap((one) => spansOf(one.named));
+    const all = new SpanSet(named);
     // It can be gone here already, with a move or an undo, or because of somebody else.
-    const isTheirs = this.isEverything(seen) ? this.isNews : () => true;
-    const taken = deletedItems(transaction, named).filter(
+    const isTheirs = this.isEverything(all) ? this.isNews : () => true;
+    const taken = deletedItems(transaction, all.toDeleteSet()).filter(
       (item) => !isAddedBy(transaction, item.id) && isTheirs(item),
     );
+    const seenBy = seenIn(heard);
     // What they had in a block can be less than what was there.
-    this.note(taken, () => seen);
+    const unknown = heard.filter(({ authors }) => authors.size === 0);
+    const deletions = unknown.map((one) => new SpanSet(spansOf(one.named)));
+    for (const seen of new Set([...seenBy.values(), ...deletions])) {
+      this.note(
+        taken.filter(({ id }) => seen.has(partOf(id))),
+        () => seen,
+      );
+    }
     this.explained = new SpanSet([]);
     const added = addedBlocks(transaction, this.body);
     const isKnown = (block: Y.XmlElement) => this.gone.has(nameOf(block) ?? "");
-    this.learnRestored(transaction, seen);
+    this.learnRestored(transaction, all);
     // A name says more than a text, so these come first.
-    for (const block of added.filter(isKnown)) this.learn(block, seen);
+    for (const block of added.filter(isKnown)) {
+      this.learn(block, seenBy.get(block._item?.id.client ?? 0) ?? new SpanSet([]));
+    }
+    const moves = this.movesIn(transaction, taken, seenBy);
     // What was lost on its way here, as it can have been put back in a block with a name of its own.
-    this.learnMoves(transaction, taken, ({ id, deleted }) => deleted && !seen.has(partOf(id)));
+    for (const move of moves) {
+      this.learnMoves(move, ({ id, deleted }) => deleted && !all.has(partOf(id)));
+    }
     for (const block of added) if (!isKnown(block)) this.learnPutBack(block);
-    this.learnMoves(transaction, taken, isAlive);
-    for (const span of spansOf(named)) this.deleted.add(span);
+    for (const move of moves) this.learnMoves(move, isAlive);
+    for (const span of named) this.deleted.add(span);
+  }
+
+  /** What each of the others has taken away and written, if there is something of both. */
+  private movesIn(
+    transaction: Y.Transaction,
+    taken: readonly Y.Item[],
+    seenBy: ReadonlyMap<number, SpanSet>,
+  ): Moves[] {
+    return addedByOthers(transaction).map(([author, added]) => {
+      const seen = seenBy.get(author);
+      const own = taken.filter(({ id }) => seen?.has(partOf(id)) === true);
+      return { added: new Set(added), taken: own };
+    });
   }
 
   /** Whoever was away gets the whole page, and that names whatever anybody has ever deleted. */
@@ -154,12 +217,8 @@ export class Received {
    * Whoever splits or joins blocks, puts a page link into one, or cuts words and pastes them, deletes
    * some text and writes the same somewhere else. Only the whole of it counts: a letter is everywhere.
    */
-  private learnMoves(
-    transaction: Y.Transaction,
-    items: readonly Y.Item[],
-    counts: (item: Y.Item) => boolean,
-  ): void {
-    const isNew = (item: Y.Item) => isAddedBy(transaction, item.id) && counts(item);
+  private learnMoves({ added, taken: items }: Moves, counts: (item: Y.Item) => boolean): void {
+    const isNew = (item: Y.Item) => added.has(item) && counts(item);
     const known = new Set(items);
     const runs = runsOf(items, (item) => known.has(item));
     const isFree = (spans: readonly Span[]) => !spans.some((span) => this.explained.has(span));
@@ -169,7 +228,7 @@ export class Received {
     for (const { text, spans } of runs.toSorted((a, b) => isElsewhere(a) - isElsewhere(b))) {
       if (isFree(spans)) taken.set(text, [...(taken.get(text) ?? []), spans]);
     }
-    for (const { text, spans, holder } of runsOf(addedByOthers(transaction), isNew)) {
+    for (const { text, spans, holder } of runsOf([...added], isNew)) {
       // It must not use up what another one is a copy of.
       if (this.isKnown(spans)) continue;
       const from =
@@ -201,7 +260,9 @@ export class Received {
    * also type something there, so it has to be all of what was deleted, and known to them as that.
    */
   private learnRestored(transaction: Y.Transaction, seen: SpanSet): void {
-    for (const { text, spans, before } of restoredBy(addedByOthers(transaction))) {
+    for (const { text, spans, before } of restoredBy(
+      addedByOthers(transaction).flatMap(([, added]) => added),
+    )) {
       const { id, length, content } = Y.getItem(transaction.doc.store, before);
       const isAll = content instanceof Y.ContentString && content.str === text;
       const from = { client: id.client, clock: id.clock, len: length };
@@ -225,42 +286,46 @@ export class Received {
     const before = from === -1 ? [] : all.slice(from);
     const now = lettersOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
     const other = before.findIndex(({ text }, at) => text !== now[at]?.text);
-    this.link(before.slice(0, other === -1 ? before.length : other), now);
+    const same = before.slice(0, other === -1 ? before.length : other);
+    this.link(same.map((letter, at) => [letter, now[at]] as const));
   }
 
-  /** The letters of one text and those of the other, as many as there are of both. */
-  private link(before: readonly Letter[], now: readonly Letter[]): void {
-    for (const [index, { spans }] of before.entries()) this.add(spans, now[index]?.spans ?? []);
+  private link(pairs: readonly (readonly [Letter, Letter | undefined])[], isSeen = true): void {
+    for (const [from, to] of pairs) this.add(from.spans, to?.spans ?? [], isSeen);
   }
 
   private isKnown(spans: readonly Span[]): boolean {
     return spans.some((span) => [...this.lineage.rootsOf(span)].some(isCopy));
   }
 
-  private add(old: readonly Span[], now: readonly Span[]): void {
+  /** `isSeen`: whether the new text is on the page. One that is gone again leaves the old one to others. */
+  private add(old: readonly Span[], now: readonly Span[], isSeen = true): void {
     for (const { from, to } of linksTo(old, now)) {
       this.lineage.add(from, to);
-      this.explained.add(from);
+      if (isSeen) this.explained.add(from);
       this.everExplained.add(from);
     }
   }
 
   private learn(copy: Y.XmlElement, seen: SpanSet): void {
     const known = this.gone.get(nameOf(copy) ?? "") ?? [];
-    const pairsWith = ({ block, said }: Gone) => {
+    const pairsWith = ({ block, said }: Gone, counts: (item: Y.Item) => boolean) => {
       const isCode = isInCode(block, copy);
       const before = lettersOf(block, isCode, said);
-      const now = lettersOf(copy, isCode, new SpanSet(spansIn(copy, isAlive)));
+      const now = lettersOf(copy, isCode, new SpanSet(spansIn(copy, counts)));
       return { pairs: inBoth(before, now), most: Math.max(before.length, now.length) };
     };
     const sees = ({ block }: Gone) => spansIn(block, () => true).some((span) => seen.has(span));
     const source = known.findLast(sees);
-    const found = source
-      ? pairsWith({ ...source, said: seen })
-      : known.map(pairsWith).findLast(({ pairs, most }) => pairs.length === most);
-    this.link(
-      (found?.pairs ?? []).map(([from]) => from),
-      (found?.pairs ?? []).map(([, to]) => to),
-    );
+    if (!source) {
+      const all = known.map((gone) => pairsWith(gone, isAlive));
+      this.link(all.findLast(({ pairs, most }) => pairs.length === most)?.pairs ?? []);
+      return;
+    }
+    const old = { ...source, said: seen };
+    this.link(pairsWith(old, isAlive).pairs);
+    // Some of it can be somewhere else again, also because of others. That it was here says what the block is.
+    const isNews = ([, to]: readonly [Letter, Letter]) => !this.isKnown(to.spans);
+    this.link(pairsWith(old, () => true).pairs.filter(isNews), false);
   }
 }

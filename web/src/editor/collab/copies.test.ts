@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
 import { deleteBlocks, moveDown } from "../flat/moving";
+import { splitBlock } from "../flat/text";
 import { stopCapturing, type } from "../fuzz/client";
 import { closeClientsAfterEach, outline, Pair, runAt } from "../fuzz/pair";
 import { block } from "../fuzz/seed";
@@ -258,6 +259,19 @@ describe("a line that two people move at once, and both type in it before they h
       expect(page.split("Milk")).toHaveLength(3);
     }
   });
+});
+
+it("a line that two people move keeps what is left of the one after a split, if it was typed there", () => {
+  const pair = new Pair(["First", "Milk", "Eggs"].map((text, at) => block(`b${at}`, text)));
+  runAt(pair.a, 1, 0, moveDown);
+  type(pair.a, 2, 0, "an ");
+  runAt(pair.b, 1, 0, moveDown);
+  type(pair.b, 2, 0, "a");
+  runAt(pair.b, 2, 1, splitBlock);
+  pair.sync({ asOne: true });
+  expect(pair.merged().split(" | ")).toEqual(
+    expect.arrayContaining(["an Milk", "a", "First", "Eggs"]),
+  );
 });
 
 it("a line that somebody has only moved adds nothing to one in which somebody has typed", () => {

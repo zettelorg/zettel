@@ -13,7 +13,7 @@ import { collectLostContent, type DeleteSet, type LostRun } from "./lostContent"
 import { blockId, blocksOf, copyId, removeBlock } from "./blocks";
 import { fromHeldText, type HeldText, placeRuns, type PutBack, toHeldText } from "./rescue";
 import { judge, type Outcome, type Reverted, type Step, uselessBlocks } from "./undone";
-import { Received } from "./received";
+import { type Heard, readHeard, Received } from "./received";
 import { restoreBlocks } from "./restoreBlock";
 import { type Link, type Span, SpanSet } from "./spans";
 
@@ -54,8 +54,8 @@ export class MergeGuard {
   private readonly received: Received;
   private readonly halves: Halves;
   private write: Write | null = null;
-  /** What the updates name as deleted that are being applied. */
-  private named = Y.createDeleteSet();
+  /** The updates that are being applied. */
+  private heard: readonly Heard[] = [];
   private edit: Meaning | null = null;
   private joined: Joined[] = [];
   private undoing: ((transaction: Y.Transaction) => Reverted | null) | null = null;
@@ -95,7 +95,7 @@ export class MergeGuard {
         this.halves.note(transaction, this.edit.removed.text);
       }
       this.write = null;
-      this.received.observe(transaction, this.named);
+      this.received.observe(transaction, this.heard);
     });
     this.doc.on("update", (_update, _origin, _doc, { local }: Y.Transaction) => {
       if (local) this.changes += 1;
@@ -129,15 +129,16 @@ export class MergeGuard {
   /** Several updates in one transaction: a replay is drawn once and costs one repair. */
   applyBatch(updates: readonly Uint8Array[], origin: unknown): void {
     const finish = Array.from(this.watchers, (watch) => watch());
-    this.named = Y.mergeDeleteSets(updates.map((update) => Y.decodeUpdate(update).ds));
-    const inspect = (transaction: Y.Transaction) => this.inspect(transaction, this.named);
+    this.heard = updates.map(readHeard);
+    const named = Y.mergeDeleteSets(this.heard.map((one) => one.named));
+    const inspect = (transaction: Y.Transaction) => this.inspect(transaction, named);
     this.doc.on("afterTransaction", inspect);
     try {
       const apply = () => updates.forEach((update) => Y.applyUpdate(this.doc, update, origin));
       Y.transact(this.doc, apply, origin, false);
     } finally {
       this.doc.off("afterTransaction", inspect);
-      this.named = Y.createDeleteSet();
+      this.heard = [];
     }
     this.repair();
     for (const done of finish) done();

@@ -5,12 +5,13 @@ import { everythingIn, lastAttributes, nodeUnit } from "./inlinePieces";
 import { containerOf } from "./lostContent";
 import { firstNot, lastOf, type Span } from "./spans";
 
-/** What others wrote, dead or alive, in the order in which each of them did. */
-export function addedByOthers({ doc, beforeState }: Y.Transaction): Y.Item[] {
-  return [...doc.store.clients].flatMap(([client, structs]) => {
+/** What each of the others wrote, dead or alive, in the order in which they did. */
+export function addedByOthers({ doc, beforeState }: Y.Transaction): [number, Y.Item[]][] {
+  return [...doc.store.clients].flatMap(([client, structs]): [number, Y.Item[]][] => {
     const from = beforeState.get(client) ?? 0;
     const added = structs.slice(firstNot(structs, ({ id }) => id.clock < from));
-    return added.filter((one) => one instanceof Y.Item);
+    const items = added.filter((one) => one instanceof Y.Item);
+    return items.length > 0 ? [[client, items]] : [];
   });
 }
 

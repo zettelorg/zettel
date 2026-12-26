@@ -11,7 +11,7 @@ import { blocksOf } from "./blocks";
 import { bodyOf } from "./body";
 import { isAlive, spansIn } from "./changes";
 import { Lineage } from "./lineage";
-import { Received } from "./received";
+import { type Heard, readHeard, Received } from "./received";
 import { type Span, spansOf } from "./spans";
 
 closeClientsAfterEach();
@@ -27,15 +27,15 @@ function found(pair: Pair, change: (bob: Client) => void, text = textOf(pair)): 
   const body = bodyOf(pair.a.doc);
   const lineage = new Lineage(body);
   const received = new Received(body, lineage);
-  let named = Y.createDeleteSet();
+  let heard: Heard[] = [];
   const receive = pair.a.receive.bind(pair.a);
   pair.a.receive = (updates) => {
-    named = Y.mergeDeleteSets(updates.map((update) => Y.decodeUpdate(update).ds));
+    heard = updates.map(readHeard);
     receive(updates);
   };
-  pair.a.doc.on("afterTransaction", (transaction) => received.observe(transaction, named));
+  pair.a.doc.on("afterTransaction", (transaction) => received.observe(transaction, heard));
   change(pair.b);
-  pair.sync({ asBatch: true });
+  pair.sync({ asOne: true });
   return text.map((span) =>
     spansOf(lineage.aliveOf(span).toDeleteSet()).reduce((sum, { len }) => sum + len, 0),
   );
@@ -380,4 +380,49 @@ it("takes a word for new that its author types once more after it was put back",
     pair.a.editor.commands.deleteSelection();
   };
   expect(found(pair, again, typed.slice(0, 1))).toEqual([0]);
+});
+
+it("finds the word that somebody has cut and put elsewhere, and not one that they typed and deleted", () => {
+  const pair = new Pair(["abcd", "a longer line", "end"].map((text, at) => block(`b${at}`, text)));
+  const cutAndPaste = (bob: Client) => {
+    select(bob, 0, 0, 4);
+    bob.editor.commands.deleteSelection();
+    type(bob, 2, 0, "abcd");
+    type(bob, 1, 0, "abcd");
+    select(bob, 1, 0, 4);
+    bob.editor.commands.deleteSelection();
+  };
+  expect(found(pair, cutAndPaste)).toEqual([4]);
+});
+
+it("finds a word that was cut beside a line that says the same and was moved", () => {
+  const lines = ["abcd", "abcd", "one", "two"].map((text, index) => block(`b${index}`, text));
+  const pair = new Pair(lines);
+  const text = textOf(pair, 1);
+  // The second line is somewhere else here, so that nothing of either is missing.
+  runAt(pair.a, 1, 0, moveBlock(1, { before: 4, indent: 0 }));
+  const both = (bob: Client) => {
+    runAt(bob, 0, 0, moveBlock(0, { before: 3, indent: 0 }));
+    select(bob, 0, 0, 4);
+    bob.editor.commands.deleteSelection();
+    type(bob, 3, 3, "abcd");
+  };
+  // Ana's own copy does not count here.
+  expect(found(pair, both, text)).toEqual([4]);
+});
+
+it("does not take what one has typed for the word that another one has cut", () => {
+  const pair = new Pair(["abcd", "a longer line", "end"].map((text, at) => block(`b${at}`, text)));
+  const third = openClient(Y.encodeStateAsUpdate(pair.b.doc), { index: 2, clientId: 300 });
+  const all: Uint8Array[] = [];
+  for (const client of [pair.b, third]) onLocalUpdate(client, (update) => all.push(update));
+  const both = (bob: Client) => {
+    select(bob, 0, 0, 4);
+    bob.editor.commands.deleteSelection();
+    type(bob, 2, 3, "!");
+    type(third, 1, 0, "abcd");
+    // Both arrive as one, which the server does with what it has stored together.
+    pair.a.receive(all);
+  };
+  expect(found(pair, both)).toEqual([0]);
 });
