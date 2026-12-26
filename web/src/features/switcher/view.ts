@@ -78,14 +78,16 @@ export type Note = "nothing" | "reading" | "unavailable" | "incomplete" | "empty
  * - `building`: the server has not read every page yet, so something may be missing;
  * - `more_failed`: the next part of its answer did not come;
  * - `unreachable`: the server gave no answer;
- * - `refused`: it answered that it cannot search right now.
+ * - `refused`: it answered that it cannot search right now;
+ * - `too_broad`: what was typed matches more than it looks through.
  */
 export type TextNote =
   | { note: "searching" }
   | { note: "building"; percent: number }
   | { note: "more_failed" }
   | { note: "unreachable" }
-  | { note: "refused" };
+  | { note: "refused" }
+  | { note: "too_broad" };
 
 export interface SwitcherView {
   text: string;

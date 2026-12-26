@@ -168,6 +168,13 @@ describe("asking the server for the text of pages", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(hits.state()).toMatchObject({ status: "failed", failure: "refused", answer: null });
 
+    // Too much matches: that is about what was typed, and not about the server.
+    api.mock({ [SEARCH]: () => apiFailure("search_too_broad") });
+    hits.ask(asking("so a"));
+    await rest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hits.state()).toMatchObject({ status: "failed", failure: "too_broad", answer: null });
+
     api.mock({ [SEARCH]: () => Promise.reject(new TypeError("Failed to fetch")) });
     hits.ask(asking("sou"));
     await rest();

@@ -1,5 +1,11 @@
 import type { ReadAs } from "@/api/types";
-import { RANGES_UNDERSTOOD, type ListState, type PickerKind, type Unread } from "@/features/search";
+import {
+  RANGES_UNDERSTOOD,
+  type ListState,
+  type PickerKind,
+  type TextFailure,
+  type Unread,
+} from "@/features/search";
 
 import { described, type Row } from "./rows";
 import type { Note, TextNote } from "./view";
@@ -24,7 +30,9 @@ const things = {
 const failures = {
   refused: "The server cannot search right now.",
   unreachable: "The server did not answer, so the text of pages was not searched.",
-} as const;
+  // About what was typed, and what to do about it: nothing is wrong with the server.
+  too_broad: "This search matches too much to look through. Add a word or a filter.",
+} as const satisfies Record<TextFailure, string>;
 
 const notes = {
   reading: "Reading the titles of this workspace…",
@@ -67,7 +75,7 @@ function nothingOffered({ picking, words, note }: Said): string | null {
  * nothing is said here: the failure says it. While the server is still reading, "so far".
  */
 function nothingFound({ textNote, chips, words }: Said): string | null {
-  if (textNote?.note === "refused" || textNote?.note === "unreachable") return null;
+  if (textNote !== null && textNote.note in failures) return null;
   if (textNote?.note === "building") return "Nothing found so far.";
   return chips > 0 ? "Nothing found with these filters." : `Nothing found for “${words}”.`;
 }
@@ -82,6 +90,7 @@ function aboutText(note: TextNote): string {
       return "More results could not be loaded. Choose “More results” to try again.";
     case "refused":
     case "unreachable":
+    case "too_broad":
       return failures[note.note];
   }
 }
