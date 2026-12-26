@@ -1,8 +1,16 @@
-import type { ApiToken, McpWrites, SpaceId, TokenReach, TokenScope } from "@/api/types";
-import { Callout, Checkbox, FormError, Select, type SelectOption } from "@/ui";
+import { errorMessage } from "@/api/errors";
+import type {
+  AccessLevel,
+  ApiToken,
+  McpWrites,
+  SpaceId,
+  TokenReach,
+  TokenScope,
+} from "@/api/types";
+import { Button, Callout, Checkbox, FormError, Select, type SelectOption } from "@/ui";
 
 import { adds, fitsInSpace, scopeOrder, scopes } from "./scopes";
-import type { SpaceChoice } from "./use-spaces";
+import { knownSpaces, type SpaceChoice, type SpaceChoices } from "./use-spaces";
 
 /** Where a new token is to go: nowhere yet, one space, or the whole workspace. */
 export type Where =
@@ -87,22 +95,50 @@ const optionOf = (where: Where): Option | null => {
   }
 };
 
+/** Whether the person may change pages in a space, and so whether a program can with their token. */
+const mayWrite: Record<AccessLevel, boolean> = {
+  view: false,
+  comment: false,
+  edit: true,
+  full: true,
+};
+
+const withoutRestricted = "without its restricted pages";
+const fromOutside =
+  "Pages there that somebody from outside the space was invited to are read, and not changed.";
+
+/** What a token does in the one space that was chosen for it. */
+function inSpace(scope: TokenScope, chosen: SpaceChoice | undefined): string {
+  if (!canWrite(scope))
+    return `It reads this space only, ${withoutRestricted}. It changes nothing.`;
+  if (chosen !== undefined && !mayWrite[chosen.space.level]) {
+    return `It reads this space only, ${withoutRestricted}. You cannot change pages in this space yourself, so a program cannot with your token either, whatever the token may do.`;
+  }
+  const readers = chosen?.readers ?? null;
+  const whom = readers === null ? "" : ` What it writes there is ${readers}.`;
+  return `It sees and writes this space only, ${withoutRestricted}.${whom} ${fromOutside}`;
+}
+
 /** What is said under the choice: who reads the space, or what the whole workspace means. */
 function about(place: Where, scope: TokenScope, spaces: readonly SpaceChoice[]): string {
   if (!fitsInSpace[scope]) {
     return "A token that shares, deletes for good or administers is for the whole workspace: sharing changes who reads the pages of a space.";
   }
+  const writes = canWrite(scope);
   switch (place.kind) {
     case "unset":
-      return "In one space a program sees and writes that space only, without its restricted pages. That is enough for most.";
-    case "space": {
-      const chosen = spaces.find(({ space }) => space.id === place.space_id);
-      const readers = chosen?.readers ?? null;
-      const whom = readers === null ? "" : ` What it writes there is ${readers}.`;
-      return `It sees and writes this space only, without its restricted pages.${whom}`;
-    }
+      return writes
+        ? `In one space a program sees and writes that space only, ${withoutRestricted}. That is enough for most.`
+        : `In one space a program reads that space only, ${withoutRestricted}. That is enough for most.`;
+    case "space":
+      return inSpace(
+        scope,
+        spaces.find(({ space }) => space.id === place.space_id),
+      );
     case "workspace":
-      return "It reads whatever you can read. Whoever reads a page it writes may then read what it copied from elsewhere.";
+      return writes
+        ? "It reads whatever you can read. Whoever reads a page it writes may then read what it copied from elsewhere."
+        : "It reads whatever you can read, and changes nothing.";
   }
 }
 
@@ -110,12 +146,66 @@ export interface ReachFieldsProps {
   scope: TokenScope;
   where: Where;
   onWhereChange: (where: Where) => void;
-  /** The person's spaces, each with who reads it. */
-  spaces: readonly SpaceChoice[];
+  /** The person's spaces, each with who reads it, as far as they are known. */
+  spaces: SpaceChoices;
   mcp: McpWrites;
   onMcpChange: (mcp: McpWrites) => void;
   /** What the server said about where the token may go. */
   error: string | null;
+}
+
+/** What the field shows in place of a choice while there is nothing to choose from. */
+const waiting: Record<Exclude<SpaceChoices["status"], "ready">, string> = {
+  loading: "Loading your spaces…",
+  failed: "Your spaces are not known",
+};
+
+/**
+ * Where a token may go: one of the person's spaces, or the whole workspace. The whole workspace
+ * is offered only next to the spaces. While those are on their way, or could not be loaded, there
+ * is nothing to choose: the widest place must never be the only one because something failed.
+ */
+function PlaceField({ scope, where, onWhereChange, spaces }: ReachFieldsProps) {
+  const place = placeOf(scope, where);
+  const known = knownSpaces(spaces) ?? [];
+  // A token that shares or administers is for the whole workspace, whatever the spaces are.
+  const fixed = !fitsInSpace[scope];
+  const options: SelectOption<Option>[] = [
+    ...(fixed ? [] : known).map(({ space, name, readers }) => ({
+      value: space.id,
+      label: readers === null ? name : `${name} · ${readers}`,
+    })),
+    { value: WORKSPACE, label: "The whole workspace" },
+  ];
+  const unknown = fixed || spaces.status === "ready" ? null : spaces.status;
+  return (
+    <>
+      <Select<Option>
+        label="Where may it go?"
+        placeholder={unknown === null ? "Choose a space, or the whole workspace" : waiting[unknown]}
+        value={unknown === null ? optionOf(place) : null}
+        onValueChange={(option) =>
+          onWhereChange(
+            option === WORKSPACE ? { kind: "workspace" } : { kind: "space", space_id: option },
+          )
+        }
+        options={unknown === null ? options : []}
+        disabled={fixed || unknown !== null}
+        description={about(place, scope, known)}
+      />
+      {!fixed && spaces.status === "failed" && (
+        <div className="flex flex-col items-start gap-2">
+          <FormError>
+            Your spaces could not be loaded, so there is no place to choose yet.{" "}
+            {errorMessage(spaces.error)}
+          </FormError>
+          <Button size="sm" onClick={spaces.retry} loading={spaces.retrying}>
+            Try again
+          </Button>
+        </div>
+      )}
+    </>
+  );
 }
 
 /**
@@ -125,40 +215,12 @@ export interface ReachFieldsProps {
  *
  * The box is not a lock, and the form says so: the API and the command line never ask about it.
  */
-export function ReachFields({
-  scope,
-  where,
-  onWhereChange,
-  spaces,
-  mcp,
-  onMcpChange,
-  error,
-}: ReachFieldsProps) {
-  const place = placeOf(scope, where);
-  const inSpaces = fitsInSpace[scope] ? spaces : [];
-  const options: SelectOption<Option>[] = [
-    ...inSpaces.map(({ space, name, readers }) => ({
-      value: space.id,
-      label: readers === null ? name : `${name} · ${readers}`,
-    })),
-    { value: WORKSPACE, label: "The whole workspace" },
-  ];
-  const asked = place.kind === "workspace" && canWrite(scope);
+export function ReachFields(props: ReachFieldsProps) {
+  const { scope, where, mcp, onMcpChange, error } = props;
+  const asked = placeOf(scope, where).kind === "workspace" && canWrite(scope);
   return (
     <div className="flex flex-col gap-3">
-      <Select<Option>
-        label="Where may it go?"
-        placeholder="Choose a space, or the whole workspace"
-        value={optionOf(place)}
-        onValueChange={(option) =>
-          onWhereChange(
-            option === WORKSPACE ? { kind: "workspace" } : { kind: "space", space_id: option },
-          )
-        }
-        options={options}
-        disabled={!fitsInSpace[scope]}
-        description={about(place, scope, spaces)}
-      />
+      <PlaceField {...props} />
       {asked && (
         <>
           <Checkbox

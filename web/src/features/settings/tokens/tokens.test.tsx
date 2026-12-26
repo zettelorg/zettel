@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -167,6 +167,24 @@ describe("a new token", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.body.innerHTML).not.toContain(secret);
     expect(await row("Sync")).toBeInTheDocument();
+  });
+
+  // A second token would be valid, and nobody would ever have seen it.
+  it("makes one token when the form is sent twice before it is drawn again", async () => {
+    const user = userEvent.setup();
+    const { api } = serve("member", { [`POST ${W}/tokens`]: () => ({ token: backup, secret }) });
+    renderApp(path);
+
+    const dialog = await openForm(user);
+    await user.type(within(dialog).getByLabelText("Name"), "Sync");
+    await chooseWhere(user, dialog, EVERYWHERE);
+    const form = dialog.querySelector("form");
+    if (form === null) throw new Error("no form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await screen.findByRole("dialog", { name: "Copy your new token" });
+    expect(api.calls(`POST ${W}/tokens`)).toHaveLength(1);
   });
 
   it("takes the form away the moment the secret is there, not when the list is back", async () => {

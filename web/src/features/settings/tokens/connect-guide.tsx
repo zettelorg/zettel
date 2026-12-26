@@ -1,204 +1,211 @@
-import { useId, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { useWorkspace } from "@/app/session";
-import { Button, Callout, CopyField, Tab, TabList, TabPanel, Tabs } from "@/ui";
+import { Button, Callout, Select } from "@/ui";
 
+import { address, header, viaZtl, type Target } from "./connect-lines";
 import {
-  installLine,
-  localLines,
-  localOrder,
-  loginLine,
-  MASK,
-  remoteLines,
-  type Line,
-} from "./connect-lines";
-import { forZtl, reachOf, type Unreachable } from "./server-address";
+  aboutTokenIn,
+  Copyable,
+  Outside,
+  Remark,
+  Step,
+  Steps,
+  tokenFrom,
+  Way,
+  WayHeadingLevel,
+  type Connecting,
+  type WayHeading,
+} from "./connect-parts";
+import { ClaudeCode, ClaudeDesktop, Codex } from "./connect-programs";
+import { inOrder, ZtlWay } from "./connect-ztl";
+import { namesOf } from "./profile-name";
+import { reachOf, type Unreachable } from "./server-address";
 
-/** The two ways to connect a program. The first works for every server, so it comes first. */
-type Way = "here" | "internet";
-const ways = ["here", "internet"] as const satisfies Way[];
+/** What a person may want to connect. Each has steps of its own, and nobody sees the others'. */
+export type Program = "claude_code" | "claude_desktop" | "claude_ai" | "codex" | "other";
 
-const wayNames: Record<Way, string> = {
-  here: "A program on this computer",
-  internet: "A service on the internet",
+const programs = [
+  "claude_code",
+  "claude_desktop",
+  "claude_ai",
+  "codex",
+  "other",
+] as const satisfies Program[];
+
+const programNames: Record<Program, string> = {
+  claude_code: "Claude Code",
+  claude_desktop: "Claude Desktop",
+  claude_ai: "claude.ai",
+  codex: "Codex",
+  other: "Another program or service",
 };
 
-/** Why a service on the internet cannot get to this server, after "They cannot reach it: ". */
+/** Why a service on the internet cannot get to this server, after "cannot reach it: ". */
 const unreachable: Record<Unreachable, string> = {
   no_https: "its address has no HTTPS.",
   private_name: "its address means something only inside your own network.",
   other_port: "they only connect to the usual port of HTTPS, 443.",
 };
 
-interface CopyableProps {
-  line: Line;
-  description?: ReactNode;
-  /** For the one line of a step, whose title says what the line is for. */
-  hideLabel?: boolean;
+interface ClaudeAiProps extends Connecting {
+  /** Shows the steps of a program that runs on this computer instead. */
+  onChoose: (program: Program) => void;
 }
-
-function Copyable({ line, description, hideLabel = false }: CopyableProps) {
-  return (
-    <CopyField
-      label={line.label}
-      hideLabel={hideLabel}
-      value={line.copied}
-      // Only a line with the token in it shows something else than it copies.
-      {...(line.shown !== line.copied && { shown: line.shown })}
-      description={description}
-    />
-  );
-}
-
-function Step({ title, children }: { title: string; children: ReactNode }) {
-  const titleId = useId();
-  return (
-    // The item itself stays a list item, which is what draws its number.
-    <li aria-labelledby={titleId} className="pl-1 marker:font-medium marker:text-ink-muted">
-      <div className="flex flex-col gap-2.5">
-        <p id={titleId} className="text-sm font-medium text-ink">
-          {title}
-        </p>
-        {children}
-      </div>
-    </li>
-  );
-}
-
-/** Where the person gets the token to paste: from the field above, or from when they made it. */
-type TokenAt = "above" | "copied_before";
-
-const pasteFrom: Record<TokenAt, string> = {
-  above: "It asks for the token: paste the one from above.",
-  copied_before: "It asks for the token: paste the one you copied when you made it.",
-};
 
 /**
- * With `ztl`, Zettel's command line, which keeps the token and passes the program's requests on.
- * The token is in none of these lines, and so in no settings file that a model can read.
+ * claude.ai connects from Anthropic's computers, so it needs a server that the internet reaches.
+ * It takes the token alone, as a key, and adds "Authorization: Bearer" itself.
  */
-function OnThisComputer({ tokenAt }: { tokenAt: TokenAt }) {
-  const { slug } = useWorkspace();
-  const origin = window.location.origin;
-  const login = loginLine({ origin, workspace: slug });
+function ClaudeAi({ target, token, onChoose }: ClaudeAiProps) {
+  const reach = reachOf(target.origin);
+  if (reach.from === "here") {
+    return (
+      <Callout
+        tone="warn"
+        action={
+          <Button size="sm" onClick={() => onChoose("claude_code")}>
+            Show Claude Code instead
+          </Button>
+        }
+      >
+        claude.ai connects from Anthropic's computers, not from yours. They cannot reach{" "}
+        {target.origin}: {unreachable[reach.why]} Claude Code and Claude Desktop run on your
+        computer, and can.
+      </Callout>
+    );
+  }
   return (
-    <ol className="flex list-decimal flex-col gap-5 pl-5 text-sm">
-      <Step title="Install ztl, Zettel's command line, where the program runs.">
-        <Copyable
-          line={installLine}
-          hideLabel
-          description="There is no download of ztl yet: run this in a copy of Zettel's code. ztl --version says whether it is there already."
-        />
+    <Steps>
+      <Step title="On claude.ai, open Settings, then Connectors, and choose “Add custom connector”.">
+        <Remark>
+          <Outside to="https://claude.ai/settings/connectors">
+            Open the connectors of claude.ai
+          </Outside>
+          . It connects from Anthropic's computers, so this server has to be reachable from the
+          internet.
+        </Remark>
       </Step>
-      <Step title="Sign ztl in.">
-        <Copyable
-          line={login}
-          hideLabel
-          description={
-            <>
-              {pasteFrom[tokenAt]} ztl keeps it in a file that only you can read, so it is in none
-              of these lines.
-              {forZtl(origin) === "needs_consent" && (
-                <span className="mt-1 block">
-                  This server has no HTTPS, so whoever is on the way can read the token and every
-                  page. ztl refuses to sign in to it unless you add{" "}
-                  <span className="font-mono">--insecure-http</span> to this line.
-                </span>
-              )}
-            </>
-          }
-        />
+      <Step title="Give it a name, and paste this as its address.">
+        <Copyable line={address(target.origin, "all")} hideLabel />
       </Step>
-      <Step title="Tell the program to start ztl.">
-        {localOrder.map((client) => (
-          <Copyable key={client} line={localLines[client]} />
-        ))}
+      <Step title="Choose “API key”, and paste the token as the key.">
+        <Remark>
+          The token alone, {tokenFrom(token)}, with nothing before it. Have it sent as
+          “Authorization: Bearer”: claude.ai writes those words itself.
+        </Remark>
       </Step>
-    </ol>
+      <Step title="Add the connector.">
+        <Remark>
+          These settings cannot be changed afterwards: to correct one, remove the connector and add
+          it again.{" "}
+          <Outside to="https://claude.com/docs/connectors/custom/remote-mcp">
+            What Anthropic says about custom connectors
+          </Outside>
+          .
+        </Remark>
+      </Step>
+    </Steps>
   );
 }
 
-interface OnTheInternetProps {
-  /** The token, while it is on the screen anyway, or `null` once it is gone. */
-  token: string | null;
-  /** Shows the other way, for a server that the internet cannot reach. */
-  onUseZtl: () => void;
-}
-
-/** With the address of the connection and the token in a header, for whatever cannot run `ztl`. */
-function OnTheInternet({ token, onUseZtl }: OnTheInternetProps) {
-  const origin = window.location.origin;
-  const reach = reachOf(origin);
-  const lines = remoteLines(origin, token);
-  const aboutToken =
-    token === null
-      ? `Put your token in place of ${MASK}. It was shown only when the token was made.`
-      : "The token is copied with it, and not shown here.";
-  return (
-    <div className="flex flex-col gap-4">
+/** Whatever else speaks MCP: with the address and a header, or by starting `ztl`. */
+function Other({ target, token }: Connecting) {
+  const reach = reachOf(target.origin);
+  const plain = (
+    <Way
+      key="plain"
+      title="With an address and a header"
+      about="For a program or a service that asks for the address of an MCP server. One that can only sign in with OAuth, such as ChatGPT, cannot connect."
+    >
       {reach.from === "here" && (
-        <Callout
-          tone="warn"
-          action={
-            <Button size="sm" onClick={onUseZtl}>
-              Use ztl instead
-            </Button>
-          }
-        >
-          claude.ai and the connectors of Claude Desktop connect from Anthropic's computers, not
-          from yours. They cannot reach {origin}: {unreachable[reach.why]} A program on this
-          computer can, through ztl.
+        <Callout>
+          A service on the internet cannot reach {target.origin}: {unreachable[reach.why]} A program
+          on your computer or in your network can.
         </Callout>
       )}
+      <Copyable line={address(target.origin, "core")} />
       <Copyable
-        line={lines.address}
-        description="On claude.ai: add a custom connector with this address, and choose API key."
+        line={header(token)}
+        description={`${aboutTokenIn(token)} Whatever you give it to keeps the token, so look where that is.`}
       />
-      <Copyable line={lines.header} description={aboutToken} />
-      <Copyable
-        line={lines.plainAddress}
-        description="A service that can only sign in with OAuth, such as ChatGPT, cannot connect."
-      />
-      <Copyable line={lines.claudeCode} description={aboutToken} />
-    </div>
+    </Way>
   );
+  const withZtl = (
+    <ZtlWay
+      key="ztl"
+      title="With ztl, for a program that starts another one"
+      target={target}
+      token={token}
+    >
+      <Step title="Tell the program to start ztl.">
+        <Copyable
+          line={viaZtl.other(target.names)}
+          hideLabel
+          description="Most programs read this from a settings file with “mcpServers” in it. What they need is the command ztl, with these arguments."
+        />
+      </Step>
+    </ZtlWay>
+  );
+  return <>{inOrder(plain, withZtl)}</>;
 }
 
+const steps: Record<Program, (props: ClaudeAiProps) => ReactNode> = {
+  claude_code: ClaudeCode,
+  claude_desktop: ClaudeDesktop,
+  claude_ai: ClaudeAi,
+  codex: Codex,
+  other: Other,
+};
+
 export interface ConnectGuideProps {
-  /**
-   * The token, while its dialog shows it. It is copied with the lines that need it, and shown in
-   * none. `null` when the lines are looked up again later.
-   */
+  /** The token, while its dialog shows it, or `null` when the lines are looked up again later. */
   token: string | null;
+  /** The token that is connected: its name and its end make the names it is connected under. */
+  of: { name: string; last_four: string };
+  /** The level of the headings in it: one below the heading that it stands under. */
+  headings: WayHeading;
 }
 
 /**
- * How to connect a program or an AI assistant with a token, as lines to copy: through `ztl` on
- * the same computer, or with the address and a header for a service on the internet.
+ * How to connect a program or an AI assistant with a token. It asks which program first, and
+ * shows the steps of that one alone, as lines to copy. Each token is connected under names of its
+ * own, so a second program never takes over the token of the first.
  */
-export function ConnectGuide({ token }: ConnectGuideProps) {
-  const [way, setWay] = useState<Way>("here");
+export function ConnectGuide({ token, of, headings }: ConnectGuideProps) {
+  const { slug } = useWorkspace();
+  const [program, setProgram] = useState<Program | null>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const target: Target = { origin: window.location.origin, workspace: slug, names: namesOf(of) };
+  const Chosen = program === null ? null : steps[program];
   return (
-    <Tabs
-      value={way}
-      onValueChange={(value) => {
-        const chosen = ways.find((one) => one === value);
-        if (chosen !== undefined) setWay(chosen);
-      }}
-    >
-      <TabList aria-label="How the program connects">
-        {ways.map((one) => (
-          <Tab key={one} value={one}>
-            {wayNames[one]}
-          </Tab>
-        ))}
-      </TabList>
-      <TabPanel value="here" className="pt-4">
-        <OnThisComputer tokenAt={token === null ? "copied_before" : "above"} />
-      </TabPanel>
-      <TabPanel value="internet" className="pt-4">
-        <OnTheInternet token={token} onUseZtl={() => setWay("here")} />
-      </TabPanel>
-    </Tabs>
+    <div className="flex flex-col gap-5">
+      <Select<Program>
+        ref={chooser}
+        label="Which program do you want to connect?"
+        placeholder="Choose a program"
+        value={program}
+        onValueChange={setProgram}
+        options={programs.map((value) => ({ value, label: programNames[value] }))}
+        description={
+          program === null
+            ? "Its steps are shown once you have chosen. Each token is for one program."
+            : undefined
+        }
+      />
+      {Chosen !== null && (
+        <WayHeadingLevel value={headings}>
+          <Chosen
+            target={target}
+            token={token}
+            onChoose={(other) => {
+              setProgram(other);
+              // What was pressed is gone with the steps it was in.
+              chooser.current?.focus();
+            }}
+          />
+        </WayHeadingLevel>
+      )}
+    </div>
   );
 }

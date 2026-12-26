@@ -8,6 +8,8 @@ import type { Deed, Undo } from "./operations";
  */
 export const undoWords: Record<Undo, string> = {
   trash_it: "To undo it, put the page in the trash.",
+  trash_copy:
+    "To undo it, put this copy in the trash. The page that it was made from is another one, and stays.",
   restore_it:
     "To undo it, restore the page from the trash. That works until somebody deletes it for good.",
   move_back:
@@ -93,6 +95,14 @@ export function outcomeWords(outcome: ActivityOutcome): OutcomeWords | null {
     return { badge: "Not done", text: `It was not done: ${reasons[outcome.code]}.` };
   }
   return outcome.kind === "done" ? null : unknown;
+}
+
+/**
+ * How often a program tried, for a change that its token did not allow: the server counts the
+ * refusals of one hour that are alike into one line. `null` for a line about one change.
+ */
+export function triedWords({ attempts }: { attempts: number }): string | null {
+  return attempts > 1 ? `It tried this ${attempts.toLocaleString()} times within an hour.` : null;
 }
 
 const days = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });

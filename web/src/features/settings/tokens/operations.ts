@@ -6,8 +6,10 @@
  * so the texts promise no more.
  */
 export type Undo =
-  /** A page was made or copied: putting it in the trash takes it away again. */
+  /** A page was made: putting it in the trash takes it away again. */
   | "trash_it"
+  /** A page was copied. The line is about the copy, and the page it was made from must stay. */
+  | "trash_copy"
   /** A page went to the trash: it can be restored until somebody deletes it for good. */
   | "restore_it"
   /** A page was moved: the old place is known, the old position among its siblings is not. */
@@ -46,7 +48,12 @@ const restored = deed("took {page} out of the trash", "take {page} out of the tr
  */
 export const deeds: Record<string, Deed> = {
   create_page: deed("made {page}", "make {page}", "trash_it"),
-  duplicate_page: deed("made a copy of {page}", "make a copy of {page}", "trash_it"),
+  // Of a copy that was made, the page is the copy. Of one that was not, it is what was to be copied.
+  duplicate_page: deed(
+    "made {page}, a copy of another page",
+    "make a copy of {page}",
+    "trash_copy",
+  ),
   change_page: deed(
     "changed the title or the icon of {page}",
     "change the title or the icon of {page}",

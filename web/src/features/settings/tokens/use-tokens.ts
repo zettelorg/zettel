@@ -43,18 +43,28 @@ export const scopeRefusals = refusalsAbout<Wanted>(
   ["not_found", ({ reach }) => placeGone[reach]],
 );
 
+/** A token that was just made, with the secret that the server says only this once. */
+export interface Made {
+  token: ApiToken;
+  secret: Secret;
+}
+
 /** Makes a token. Its secret is handed to `show`; the mutation itself keeps nothing of it. */
-export function useCreateToken(show: (secret: Secret) => void) {
+export function useCreateToken(show: (made: Made) => void) {
   const { id, name: workspace } = useWorkspace();
   const client = useQueryClient();
   const whileHere = useWhileHere();
   return useChange({
-    send: async (token: NewApiToken) => {
+    send: async (wanted: NewApiToken) => {
       const created = await request("POST /api/workspaces/{workspace_id}/tokens", {
         path: { workspace_id: id },
-        body: token,
+        body: wanted,
       });
-      show({ kind: "api_token", value: created.secret, expiresAt: created.token.expires_at });
+      const { token } = created;
+      show({
+        token,
+        secret: { kind: "api_token", value: created.secret, expiresAt: token.expires_at },
+      });
     },
     notDone: ({ name }) => `The token “${name}” was not made.`,
     known: ({ reach }) => whileHere(scopeRefusals.about({ workspace, reach: reach.kind })),

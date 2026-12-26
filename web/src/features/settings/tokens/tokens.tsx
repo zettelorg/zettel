@@ -11,15 +11,15 @@ import { SettingsPage } from "../shared/frame";
 import { ListSection } from "../shared/list";
 import { atLeast } from "../shared/roles";
 import { RowMenu, RowTitle } from "../shared/row";
-import { SecretDialog, type Secret } from "../shared/secret";
+import { SecretDialog } from "../shared/secret";
 import { daysAfter, fromNow, useNow, When } from "../shared/time";
 import { ActivitySection } from "./activity";
 import { ConnectGuide } from "./connect-guide";
 import { NewTokenDialog } from "./new-token";
 import { ReachCell, writesByAi } from "./reach";
 import { scopes } from "./scopes";
-import { useSpaceChoices, useSpaces } from "./use-spaces";
-import { useRevokeToken, useTokens } from "./use-tokens";
+import { knownSpaces, useSpaceChoices } from "./use-spaces";
+import { useRevokeToken, useTokens, type Made } from "./use-tokens";
 
 type Asking =
   | { kind: "nothing" }
@@ -80,7 +80,7 @@ function ConnectDialog({ token, onClose }: { token: ApiToken; onClose: () => voi
         </DialogClose>
       }
     >
-      <ConnectGuide token={null} />
+      <ConnectGuide token={null} of={token} headings={3} />
     </Dialog>
   );
 }
@@ -93,16 +93,15 @@ export function TokensPage() {
   const workspace = useWorkspace();
   const tokens = useTokens();
   // Asked for with the tokens: where each may go is said by the name of its space.
-  const spaces = useSpaces();
   const places = useSpaceChoices(false);
   const now = useNow();
   const [asking, setAsking] = useState<Asking>(nothing);
   // The one place a secret is kept, until its dialog is closed.
-  const [secret, setSecret] = useState<Secret | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
   const close = () => setAsking(nothing);
   // The form goes the moment its token is there: the token's dialog must not open over it.
-  const showNew = (token: Secret) => {
-    setSecret(token);
+  const showNew = (token: Made) => {
+    setMade(token);
     close();
   };
   const mayCreate = atLeast(workspace.role, "member");
@@ -144,9 +143,7 @@ export function TokensPage() {
       id: "where",
       header: "Where",
       show: "wide",
-      cell: (token) => (
-        <ReachCell reach={token.reach} spaces={spaces.data === undefined ? undefined : places} />
-      ),
+      cell: (token) => <ReachCell reach={token.reach} spaces={knownSpaces(places)} />,
     },
     {
       id: "used",
@@ -201,13 +198,13 @@ export function TokensPage() {
       {asking.kind === "create" && <NewTokenDialog onCreated={showNew} onClose={close} />}
       {asking.kind === "connect" && <ConnectDialog token={asking.token} onClose={close} />}
       {asking.kind === "revoke" && <RevokeDialog token={asking.token} onClose={close} />}
-      <SecretDialog secret={secret} onClose={() => setSecret(null)}>
-        {secret !== null && (
+      <SecretDialog secret={made?.secret ?? null} onClose={() => setMade(null)}>
+        {made !== null && (
           <section aria-labelledby={connectId} className="border-t border-line pt-4">
-            <h3 id={connectId} className="mb-2 text-base font-semibold">
+            <h3 id={connectId} className="mb-3 text-base font-semibold">
               Connect a program
             </h3>
-            <ConnectGuide token={secret.value} />
+            <ConnectGuide token={made.secret.value} of={made.token} headings={4} />
           </section>
         )}
       </SecretDialog>

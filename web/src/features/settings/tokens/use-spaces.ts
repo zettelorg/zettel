@@ -29,14 +29,30 @@ export interface SpaceChoice {
 }
 
 /**
+ * What is known of the person's spaces. While they are on their way, and when they could not be
+ * loaded, there is no list: an empty one would say "you have no spaces", and leave the whole
+ * workspace as the only place for a token.
+ */
+export type SpaceChoices =
+  | { status: "loading" }
+  | { status: "failed"; error: Error; retry: () => void; retrying: boolean }
+  | { status: "ready"; spaces: readonly SpaceChoice[] };
+
+/** The spaces, or `undefined` as long as they are not known, whatever the reason. */
+export function knownSpaces(choices: SpaceChoices): readonly SpaceChoice[] | undefined {
+  return choices.status === "ready" ? choices.spaces : undefined;
+}
+
+/**
  * The person's spaces, each with how many people read it, so that a space is chosen knowing who
  * reads what a program writes there. The numbers are asked for together, and only while `wanted`:
  * the list of tokens needs the names alone.
  */
-export function useSpaceChoices(wanted: boolean): readonly SpaceChoice[] {
+export function useSpaceChoices(wanted: boolean): SpaceChoices {
   const { id } = useWorkspace();
   const me = useMe().user_id;
-  const spaces = useSpaces().data ?? [];
+  const asked = useSpaces();
+  const spaces = asked.data ?? [];
   const audiences = useQueries({
     queries: spaces.map((space) => ({
       queryKey: keys.spaceAudience(id, space.id),
@@ -52,12 +68,20 @@ export function useSpaceChoices(wanted: boolean): readonly SpaceChoice[] {
       meta: { handles: "all" } as const,
     })),
   });
-  return spaces.map((space, index) => {
-    const audience = audiences[index]?.data;
-    return {
-      space,
-      name: spaceLabel(space, me),
-      readers: audience === undefined ? null : readBy(audience),
-    };
-  });
+  if (asked.data === undefined) {
+    if (asked.error === null) return { status: "loading" };
+    const retry = () => void asked.refetch();
+    return { status: "failed", error: asked.error, retry, retrying: asked.isRefetching };
+  }
+  return {
+    status: "ready",
+    spaces: spaces.map((space, index) => {
+      const audience = audiences[index]?.data;
+      return {
+        space,
+        name: spaceLabel(space, me),
+        readers: audience === undefined ? null : readBy(audience),
+      };
+    }),
+  };
 }

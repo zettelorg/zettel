@@ -86,6 +86,14 @@ export async function chooseWhere(user: UserEvent, form: HTMLElement, place: str
 
 export const EVERYWHERE = "The whole workspace";
 
+/** Says which program is to be connected, in the guide that asks for it first. */
+export async function chooseProgram(user: UserEvent, guide: HTMLElement, program: string) {
+  await user.click(
+    within(guide).getByRole("combobox", { name: "Which program do you want to connect?" }),
+  );
+  await user.click(await screen.findByRole("option", { name: program }));
+}
+
 export async function scopesOffered(user: UserEvent, form: HTMLElement) {
   await user.click(within(form).getByRole("combobox", { name: "What it may do" }));
   const options = within(await screen.findByRole("listbox")).getAllByRole("option");

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 import { useState } from "react";
 
-import type { ApiTokenId, PageId, PageNode, ParentRef, TokenActivity } from "@/api/types";
+import type { ApiTokenId, PageId, ParentRef, TokenActivity } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { called, pageRef, useTreeActions } from "@/features/tree";
 import { Badge, Button, cx, Select } from "@/ui";
@@ -14,14 +14,13 @@ import { ListSection } from "../shared/list";
 import { onSingleClick } from "../shared/once";
 import { LoadMore } from "../shared/paged";
 import { When } from "../shared/time";
-import { becameOf, deedWords, outcomeWords, undoWords } from "./activity-words";
+import { movedOf, undoHint, type Around } from "./activity-undo";
+import { becameOf, deedWords, outcomeWords, triedWords } from "./activity-words";
 import { deedOf, PAGE } from "./operations";
 import { usePageNames, type Named } from "./page-names";
 import { Reads } from "./reads";
 import { useTokenActivity } from "./use-activity";
-import { useSpaceChoices, type SpaceChoice } from "./use-spaces";
-
-type NameOf = (id: string | null) => Named;
+import { knownSpaces, useSpaceChoices } from "./use-spaces";
 
 /** A page as a line names it: by its title with a link, as long as the person can open it. */
 function PageName({ named }: { named: Named }) {
@@ -48,21 +47,6 @@ function PageName({ named }: { named: Named }) {
   }
 }
 
-/** What a page was in before a program moved it, for "It was in … before." */
-function placeName(from: ParentRef, nameOf: NameOf, spaces: readonly SpaceChoice[]): string {
-  if (from.in === "space") {
-    const space = spaces.find((one) => one.space.id === from.space_id);
-    return space === undefined ? "a space you cannot open" : `the space ${space.name}`;
-  }
-  const page = nameOf(from.page_id);
-  return page.known === "yes" ? called(page.node) : "another page";
-}
-
-const samePlace = (a: ParentRef, b: ParentRef | null) =>
-  b !== null &&
-  ((a.in === "space" && b.in === "space" && a.space_id === b.space_id) ||
-    (a.in === "page" && b.in === "page" && a.page_id === b.page_id));
-
 interface MoveBackProps {
   page: PageId;
   title: string;
@@ -84,63 +68,20 @@ function MoveBack({ page, title, to }: MoveBackProps) {
   );
 }
 
-/** What is known about a move that a program made, for putting the page back. */
-type Moved =
-  /** The line is no move, or the move was not made. */
-  | { was: "no_move" }
-  /** The old place is gone, or the person cannot see it. */
-  | { was: "somewhere_unknown" }
-  /** `page` is the page to move back, or `null` when it is there already, or out of reach. */
-  | { was: "known"; from: ParentRef; back: boolean; page: PageNode | null };
-
-function movedOf(entry: TokenActivity, named: Named): Moved {
-  const made = entry.outcome.kind === "done";
-  if (deedOf(entry.operation).undo !== "move_back" || !made) return { was: "no_move" };
-  const from = entry.moved_from;
-  if (from === null) return { was: "somewhere_unknown" };
-  if (named.known !== "yes") return { was: "known", from, back: false, page: null };
-  const back = samePlace(from, named.place);
-  return { was: "known", from, back, page: back || named.trashed ? null : named.node };
-}
-
-interface LineProps {
-  entry: TokenActivity;
-  nameOf: NameOf;
-  spaces: readonly SpaceChoice[];
-}
-
-/** How a change can be put back, as far as that goes, or `null` when nothing is known of it. */
-function undoHint({ entry, nameOf, spaces }: LineProps): string | null {
-  const { undo } = deedOf(entry.operation);
-  if (entry.outcome.kind !== "done" || undo === null) return null;
-  const moved = movedOf(entry, nameOf(entry.subject));
-  switch (moved.was) {
-    case "no_move":
-      return undoWords[undo];
-    case "somewhere_unknown":
-      return "Where it was before is gone, or you can no longer see it.";
-    case "known": {
-      const before = `It was in ${placeName(moved.from, nameOf, spaces)} before`;
-      if (moved.back) return `${before}, and is back there now.`;
-      return moved.page === null ? `${before}.` : `${before}. ${undoWords[undo]}`;
-    }
-  }
-}
-
 const note = "text-xs text-ink-muted";
 
 /** One change, as a sentence, with what became of it and how it can be put back. */
-function Line(props: LineProps) {
-  const { entry, nameOf } = props;
+function Line({ entry, around }: { entry: TokenActivity; around: Around }) {
   const deed = deedOf(entry.operation);
   const [before, after] = deedWords[becameOf(entry.outcome)](deed).split(PAGE);
   const outcome = outcomeWords(entry.outcome);
-  const undo = undoHint(props);
-  const named = nameOf(entry.subject);
+  const undo = undoHint(entry, around);
+  const named = around.nameOf(entry.subject);
   // Said of whatever a program did with it, except putting it there, which says so itself.
   const inTrash = named.known === "yes" && named.trashed && deed.undo !== "restore_it";
   const about = after !== undefined && named.known === "no";
-  const moved = movedOf(entry, named);
+  const moved = movedOf(entry, around);
+  const tried = triedWords(entry);
   return (
     <span className="flex min-w-0 flex-col gap-0.5 py-0.5 whitespace-normal">
       <span className="break-words text-ink">
@@ -154,6 +95,7 @@ function Line(props: LineProps) {
           {outcome.text}
         </span>
       )}
+      {tried !== null && <span className={note}>{tried}</span>}
       {inTrash && <span className={note}>This page is in the trash now.</span>}
       {about && <span className={note}>This page is gone, or you can no longer open it.</span>}
       {undo !== null && <span className={note}>{undo}</span>}
@@ -196,7 +138,7 @@ export function ActivitySection() {
     })),
   );
   // The names of the spaces, for where a page was. Who reads each is not asked for here.
-  const spaces = useSpaceChoices(false);
+  const around: Around = { nameOf, spaces: knownSpaces(useSpaceChoices(false)) };
   const tokens = tokensIn(entries);
   const listed = shown === ALL ? entries : entries.filter((entry) => entry.token_id === shown);
 
@@ -204,7 +146,7 @@ export function ActivitySection() {
     {
       id: "what",
       header: "What it did",
-      cell: (entry) => <Line entry={entry} nameOf={nameOf} spaces={spaces} />,
+      cell: (entry) => <Line entry={entry} around={around} />,
     },
     {
       id: "when",
@@ -239,7 +181,7 @@ export function ActivitySection() {
           icon: Activity,
           title: "Nothing yet",
           description:
-            "When a program changes something with one of your tokens, or is refused, it is listed here.",
+            "When a program changes something with one of your tokens, or tries to and is refused, it is listed here.",
         }}
       />
       <LoadMore of={activity} />

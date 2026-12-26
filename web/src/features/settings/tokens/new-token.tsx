@@ -7,16 +7,15 @@ import { Select, TextField } from "@/ui";
 
 import { FormDialog } from "../shared/form-dialog";
 import { problemIn } from "../shared/refusals";
-import type { Secret } from "../shared/secret";
 import { useWhileHere } from "../shared/viewer";
 import { chosenReach, ReachFields, type Where } from "./reach";
-import { lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
+import { fitsInSpace, lifetimeOrder, lifetimes, scopes, scopesFor } from "./scopes";
 import { useSpaceChoices } from "./use-spaces";
-import { scopeRefusals, useCreateToken } from "./use-tokens";
+import { scopeRefusals, useCreateToken, type Made } from "./use-tokens";
 
 export interface NewTokenDialogProps {
-  /** Takes the secret of the token that was made, and closes this form. */
-  onCreated: (secret: Secret) => void;
+  /** Takes the token that was made, with its secret, and closes this form. */
+  onCreated: (made: Made) => void;
   onClose: () => void;
 }
 
@@ -31,7 +30,9 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const [where, setWhere] = useState<Where>({ kind: "unset" });
   const [mcp, setMcp] = useState<McpWrites>("refused");
   const spaces = useSpaceChoices(true);
-  const reach = chosenReach(scope, where, mcp);
+  // A place that was chosen counts only while the spaces are there to choose from.
+  const reach =
+    fitsInSpace[scope] && spaces.status !== "ready" ? null : chosenReach(scope, where, mcp);
   const [lifetime, setLifetime] = useState<TokenLifetime>("quarter");
   const create = useCreateToken(onCreated);
   const whileHere = useWhileHere();
