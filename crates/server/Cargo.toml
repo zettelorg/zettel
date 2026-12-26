@@ -57,6 +57,7 @@ zettel-api = { workspace = true }
 zettel-db = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
+zettel-tls = { workspace = true }
 
 [dev-dependencies]
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.

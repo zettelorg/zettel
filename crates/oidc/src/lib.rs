@@ -51,7 +51,6 @@ mod object;
 mod person;
 mod redemption;
 mod settings;
-mod tls;
 mod token;
 
 pub use attempt::{Answer, AttemptSecret, Returned};
@@ -62,5 +61,4 @@ pub use logout::{Ended, Logout};
 pub use person::{Email, EmailStatus, Groups, Person, Profile, ProviderSession, Subject};
 pub use redemption::GrantedScopes;
 pub use settings::{Registration, Settings, SettingsError};
-pub use tls::use_ring;
 pub use token::CLOCK_SKEW;

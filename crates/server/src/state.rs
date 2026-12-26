@@ -30,7 +30,7 @@ impl AppState {
     /// `reqwest::Client` panics, in the tests as well.
     #[must_use]
     pub fn new(db: Db, config: Config) -> Self {
-        zettel_oidc::use_ring();
+        zettel_tls::use_ring();
         let sso = config.sso.clone().map(SsoProviderState::new);
         Self {
             db,

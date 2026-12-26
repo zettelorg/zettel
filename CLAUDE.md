@@ -21,6 +21,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   and no async, and `text` and `find` depend on no other app crate but each other.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a normal dependency.
+- `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members).

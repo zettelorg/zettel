@@ -4729,8 +4729,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "ring",
- "rustls",
- "rustls-webpki",
  "serde_json",
  "thiserror",
  "tokio",
@@ -4739,6 +4737,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zettel-oidc-mock",
+ "zettel-tls",
 ]
 
 [[package]]
@@ -4809,6 +4808,7 @@ dependencies = [
  "zettel-oidc-mock",
  "zettel-ops",
  "zettel-test-support",
+ "zettel-tls",
 ]
 
 [[package]]
@@ -4832,6 +4832,17 @@ dependencies = [
  "rust-stemmers",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "zettel-tls"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "ring",
+ "rustls",
+ "rustls-webpki",
 ]
 
 [[package]]
