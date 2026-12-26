@@ -11,8 +11,12 @@ import { IconButton, Menu, MenuItem } from "@/ui";
 import { crumbsAbove, trail, type Crumb } from "./crumbs";
 import { shownName } from "./names";
 
-/** How many steps above the page are drawn where the sidebar is a column. */
-const ROOM = 3;
+/**
+ * How many steps above the page are drawn: none where the sidebar is a drawer, the nearest one
+ * next to a sidebar in a window of middling width, and three where there is room.
+ */
+const MIDDLING_QUERY = "(width < 1000px)";
+const room = (narrow: boolean, middling: boolean) => (narrow ? 0 : middling ? 1 : 3);
 
 const step = "flex min-w-0 items-center gap-0.5";
 /** As tall as a button, so that a finger hits it where the pointer is one. */
@@ -87,9 +91,10 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
   // The tree keeps the spaces in the cache next to itself, and nobody asks for them from here.
   const spaces = useQuery({ ...spacesQuery(id), enabled: false }).data ?? [];
   const narrow = useMediaQuery(NARROW_QUERY);
+  const middling = useMediaQuery(MIDDLING_QUERY);
   const ancestors = tree.status === "ready" ? tree.tree.ancestors(node.id) : [];
   const above = crumbsAbove(ancestors, ancestors[0] ?? node, spaces, me);
-  const { first, hidden, last } = trail(above, narrow ? 0 : ROOM);
+  const { first, hidden, last } = trail(above, room(narrow, middling));
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
       <ol className="flex min-w-0 items-center gap-0.5 text-sm text-ink-muted">
@@ -100,7 +105,11 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
         {last.map((crumb) => (
           <Step key={crumb.key} crumb={crumb} slug={slug} />
         ))}
-        <li aria-current="page" className="min-w-12 flex-1 truncate px-1.5 font-medium text-ink">
+        {/* The page itself gives way last: what is above it is cut short first. */}
+        <li
+          aria-current="page"
+          className="max-w-[60%] min-w-12 shrink-0 truncate px-1.5 font-medium text-ink"
+        >
           <bdi>{shownName(node.title)}</bdi>
         </li>
       </ol>

@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import type { Favorite, Me, Page, PageNode, Space } from "@/api/types";
+import type { Favorite, Me, Page, PageEdit, PageNode, Space } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 import { signedIn } from "@/test/people";
@@ -129,15 +129,15 @@ export function crumbs(): string[] {
   return [...nav.querySelectorAll("li")].map((item) => item.textContent.replace(/\/$/, ""));
 }
 
-/** An answer of `PATCH` for a page: the page with the edit made. */
-export function edited(page: Page, body: { edit: string; title?: string; icon?: string }): Page {
+/** An answer of `PATCH` for a page: the page with the edit made, as the server makes it. */
+export function edited(page: Page, edit: PageEdit): Page {
   const { node } = page;
-  switch (body.edit) {
+  switch (edit.edit) {
     case "set_title":
-      return { ...page, node: { ...node, title: (body.title ?? "").trim() } };
+      return { ...page, node: { ...node, title: edit.title.trim() } };
     case "set_icon":
-      return { ...page, node: { ...node, icon: body.icon ?? null } };
-    default:
+      return { ...page, node: { ...node, icon: edit.icon } };
+    case "clear_icon":
       return { ...page, node: { ...node, icon: null } };
   }
 }
