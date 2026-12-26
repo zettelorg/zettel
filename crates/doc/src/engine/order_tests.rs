@@ -1,7 +1,8 @@
-use super::{Known, check};
+use super::{Known, MISPLACED, News, Stop, check};
 use crate::engine::clocks::Clocks;
 use crate::engine::error::Refusal;
-use crate::engine::places::{Parent, Places};
+use crate::engine::nodes::{Nodes, Parent};
+use crate::engine::places::Places;
 use crate::engine::update::{Id, scan};
 
 /// Whether an update fits a document that has these clocks.
@@ -12,13 +13,15 @@ fn fits(bytes: &[u8], known: &[(u64, u64)]) -> bool {
     }
     let known = Known {
         clocks: &clocks,
+        loaded: &clocks,
+        nodes: &Nodes::default(),
         places: None,
         nesting: 32,
     };
     match check(&scan(bytes, 1_000).unwrap(), known) {
         Ok(_) => true,
-        Err(refusal) => {
-            assert_eq!(refusal, Refusal::WouldWait);
+        Err(stop) => {
+            assert_eq!(stop, Refusal::WouldWait.into());
             false
         }
     }
@@ -93,29 +96,108 @@ fn inside(client: u64, clock: u64) -> Option<Parent> {
     Some(Parent::Item(id(client, clock)))
 }
 
+fn position(places: &Places, id: Id) -> Option<Parent> {
+    places.find(id).map(|found| found.parent)
+}
+
+/// Checks an update for a document that has only what `before` tells.
+fn after(
+    before: &News,
+    places: Option<&Places>,
+    nesting: usize,
+    bytes: &[u8],
+) -> Result<News, Stop> {
+    let known = Known {
+        clocks: &before.clocks,
+        loaded: &before.clocks,
+        nodes: &before.nodes,
+        places,
+        nesting,
+    };
+    check(&scan(bytes, 100).unwrap(), known)
+}
+
 #[test]
 fn elements_are_counted_from_the_top() {
-    let place = |bytes: &[u8], clocks: &Clocks, places: &Places, nesting| {
-        let known = Known {
-            clocks,
-            places: Some(places),
-            nesting,
-        };
-        check(&scan(bytes, 100).unwrap(), known)
-    };
-    let (clocks, places) = (Clocks::default(), Places::default());
-    let first = place(&three_elements(), &clocks, &places, 2).unwrap();
-    let found = [0, 1, 2].map(|clock| first.places.parent_of(id(1, clock)));
+    let first = after(&News::default(), None, 2, &three_elements()).unwrap();
+    let parent = |news: &News, id| news.nodes.get(id).map(|node| node.parent);
+    let found = [0, 1, 2].map(|clock| parent(&first, id(1, clock)));
     assert_eq!(found, [Some(Parent::Document), inside(1, 0), inside(1, 0)]);
-    let refused = place(&three_elements(), &clocks, &places, 1).unwrap_err();
-    assert_eq!(refused, Refusal::NestedTooDeeply { max: 1 });
+    let refused = after(&News::default(), None, 1, &three_elements()).unwrap_err();
+    assert_eq!(refused, Refusal::NestedTooDeeply { max: 1 }.into());
 
     // Client 2 goes on in the last one.
     let second = [1, 1, 2, 0, 7, 0, 1, 2, 3, 1, b'd', 0];
-    let deeper = place(&second, &first.clocks, &first.places, 3).unwrap();
-    assert_eq!(deeper.places.parent_of(id(2, 0)), inside(1, 2));
-    let refused = place(&second, &first.clocks, &first.places, 2).unwrap_err();
-    assert_eq!(refused, Refusal::NestedTooDeeply { max: 2 });
+    let deeper = after(&first, None, 3, &second).unwrap();
+    assert_eq!(parent(&deeper, id(2, 0)), inside(1, 2));
+    let refused = after(&first, None, 2, &second).unwrap_err();
+    assert_eq!(refused, Refusal::NestedTooDeeply { max: 2 }.into());
+}
+
+#[test]
+fn the_index_is_needed_next_to_what_is_not_a_node() {
+    let mut before = after(&News::default(), None, 32, &three_elements()).unwrap();
+    // Client 1 had written one more thing, which the nodes do not tell of.
+    before.clocks.raise(1, 4);
+    let beside = |client, clock| [1, 1, 2, 0, 0x87, client, clock, 3, 1, b'd', 0];
+    assert!(after(&before, None, 32, &beside(1, 2)).is_ok());
+    let stopped = after(&before, None, 32, &beside(1, 3)).unwrap_err();
+    assert_eq!(stopped, Stop::NeedsPlaces);
+
+    // With the index it is known. What has come since and is no node is a letter or the like.
+    let document = [
+        &[1, 4][..],
+        &three_elements()[2..three_elements().len() - 1],
+        &[0x81, 1, 2, 1, 0],
+    ]
+    .concat();
+    let places = Places::of_document(&scan(&document, 100).unwrap());
+    let news = after(&before, Some(&places), 32, &beside(1, 3)).unwrap();
+    let parent = news.nodes.get(id(2, 0)).map(|node| node.parent);
+    assert_eq!(parent, inside(1, 0));
+    let loaded = before.clocks.clone();
+    before.clocks.raise(1, 5);
+    let known = Known {
+        clocks: &before.clocks,
+        loaded: &loaded,
+        nodes: &before.nodes,
+        places: None,
+        nesting: 32,
+    };
+    let stopped = check(&scan(&beside(1, 4), 100).unwrap(), known).unwrap_err();
+    assert_eq!(stopped, MISPLACED.into());
+}
+
+#[test]
+fn everything_is_where_it_belongs() {
+    let one = after(&News::default(), None, 32, &three_elements()).unwrap();
+    let check = |structs: &[u8]| {
+        let bytes = [&[1, 2, 2, 0], structs, &[0]].concat();
+        let places = Places::default();
+        after(&one, Some(&places), 32, &bytes).map(drop)
+    };
+    let text = [7, 0, 1, 1, 6];
+    let in_text = |step: &[u8]| check(&[&text, step].concat());
+    // Letters and marks in a text.
+    assert_eq!(in_text(&[4, 0, 2, 0, 1, b'x']), Ok(()));
+    assert_eq!(
+        in_text(&[6, 0, 2, 0, 1, b'm', 4, b't', b'r', b'u', b'e']),
+        Ok(())
+    );
+    // An attribute of an element.
+    assert_eq!(in_text(&[0x28, 0, 1, 1, 1, b'k', 1, 126]), Ok(()));
+
+    let misplaced = Err(MISPLACED.into());
+    // Letters in an element and next to one, an element in a text, a value among elements.
+    assert_eq!(in_text(&[4, 0, 1, 1, 1, b'x']), misplaced);
+    assert_eq!(in_text(&[0x84, 1, 1, 1, b'x']), misplaced);
+    assert_eq!(in_text(&[7, 0, 2, 0, 3, 1, b'e']), misplaced);
+    assert_eq!(in_text(&[0x88, 1, 1, 1, 126]), misplaced);
+    // Something next to a letter that has just come.
+    let letter = [4, 0, 2, 0, 1, b'x'];
+    let bytes = [&[1, 3, 2, 0][..], &text, &letter, &[0x87, 2, 1, 6, 0]].concat();
+    let stopped = after(&one, Some(&Places::default()), 32, &bytes);
+    assert_eq!(stopped.map(drop), misplaced);
 }
 
 #[test]
@@ -131,16 +213,17 @@ fn the_places_in_a_document_do_not_depend_on_the_order_of_its_clients() {
     ]
     .concat();
     let places = Places::of_document(&scan(&document, 100).unwrap());
-    let found = [0, 1, 2].map(|clock| places.parent_of(id(1, clock)));
+    let found = [0, 1, 2].map(|clock| position(&places, id(1, clock)));
     assert_eq!(found, [Some(Parent::Document), inside(1, 0), inside(1, 0)]);
-    let found = [0, 1, 2].map(|clock| places.parent_of(id(2, clock)));
-    assert_eq!(found, [inside(1, 0), None, None]);
-    assert_eq!(places.parent_of(id(3, 0)), None);
+    let found = [0, 1, 2].map(|clock| position(&places, id(2, clock)));
+    let gone = Some(Parent::Gone);
+    assert_eq!(found, [inside(1, 0), gone, gone]);
+    assert_eq!(position(&places, id(3, 0)), None);
 
     // Bytes that go in a circle, which no document does, end all the same.
     let circle = [
         1, 2, 1, 0, 0x87, 1, 1, 3, 1, b'a', 0x87, 1, 0, 3, 1, b'b', 0,
     ];
     let places = Places::of_document(&scan(&circle, 100).unwrap());
-    assert_eq!(places.parent_of(id(1, 0)), None);
+    assert_eq!(position(&places, id(1, 0)), Some(Parent::Gone));
 }

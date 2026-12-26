@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 use proptest::prelude::*;
 use zettel_doc::engine::{
     Applied, ClientId, Config, DocEngine, Edit, Element, Node, NodePath, OctoEngine, Stored,
-    TextRun, Tree, UnseenRanges, unseen_text,
+    TextRun, Tree, UnseenText,
 };
 
-use crate::documents::{client, config, empty, loaded};
-use crate::peers::{Letters, Peer, Random, surviving, unseen};
+use crate::documents::{client, empty, loaded};
+use crate::peers::{Letters, Peer, Random, merge, surviving, unseen};
 
 /// A server with a log, and editors that it relays to, each update once it is in the log. What an
 /// editor sends arrives in order, though late and sometimes twice.
@@ -19,12 +19,13 @@ struct Room {
     log: Vec<Vec<u8>>,
     snapshot: Option<Vec<u8>>,
     peers: Vec<Peer>,
-    /// On the way from each editor to the server.
-    incoming: Vec<VecDeque<Vec<u8>>>,
+    /// On the way from each editor to the server, with the number of characters that the editor had
+    /// deleted by then.
+    incoming: Vec<VecDeque<(Vec<u8>, usize)>>,
     /// On the way to each editor.
     outgoing: Vec<Vec<Vec<u8>>>,
     /// The text that the server says died without anybody having decided so.
-    unseen: String,
+    unseen: Vec<UnseenText>,
 }
 
 impl Room {
@@ -37,7 +38,7 @@ impl Room {
             peers: (1..=peers).map(Peer::new).collect(),
             incoming: (0..peers).map(|_| VecDeque::new()).collect(),
             outgoing: (0..peers).map(|_| Vec::new()).collect(),
-            unseen: String::new(),
+            unseen: Vec::new(),
         }
     }
 
@@ -49,37 +50,53 @@ impl Room {
         self.log.push(update);
     }
 
-    fn server_receives(&mut self, peer: usize) {
-        let Some(update) = self.incoming[peer].pop_front() else {
-            return;
-        };
-        if self.random.chance(10) {
-            // It is not confirmed in time, so it is sent again.
-            self.incoming[peer].push_front(update.clone());
-        }
-        let from = client(peer as u64 + 1);
-        match self.server.apply_update(&update, from).unwrap() {
-            Applied::Unchanged => {}
-            Applied::Changed { cleanup, unseen } => {
-                if !unseen.is_empty() {
-                    let texts = self.unseen_text(&update, &unseen);
-                    self.unseen.push_str(&texts);
+    /// What an editor has to send goes on its way. If it waits for a while, it becomes one update
+    /// with what comes next.
+    fn send(&mut self, peer: usize) {
+        let made = self.peers[peer].take();
+        let deletions = self.peers[peer].deletions();
+        for update in made {
+            match self.incoming[peer].back_mut() {
+                Some((waiting, count)) if self.random.chance(40) => {
+                    *waiting = merge(&[std::mem::take(waiting), update]);
+                    *count = deletions;
                 }
-                self.relay(update);
-                if let Some(cleanup) = cleanup {
-                    self.relay(cleanup);
-                }
+                Some(_) | None => self.incoming[peer].push_back((update, deletions)),
             }
         }
     }
 
-    fn unseen_text(&self, update: &[u8], ranges: &UnseenRanges) -> String {
-        let before = Stored {
-            snapshot: self.snapshot.as_deref(),
-            log: self.log.iter().map(Vec::as_slice).collect(),
+    fn server_receives(&mut self, peer: usize) {
+        let Some((update, deletions)) = self.incoming[peer].pop_front() else {
+            return;
         };
-        let found = unseen_text(&before, update, ranges, config()).unwrap();
-        found.into_iter().map(|unseen| unseen.text).collect()
+        if self.random.chance(10) {
+            // It is not confirmed in time, so it is sent again.
+            self.incoming[peer].push_front((update.clone(), deletions));
+        }
+        let from = client(peer as u64 + 1);
+        let erased = match self.server.apply_update(&update, from).unwrap() {
+            Applied::Unchanged { erased } => erased,
+            Applied::Changed {
+                cleanup,
+                unseen,
+                erased,
+            } => {
+                // Nobody is told that text died unseen which they have deleted themselves.
+                let mut letters = unseen.iter().flat_map(|unseen| unseen.text.chars());
+                let peer = &self.peers[peer];
+                assert!(!letters.any(|letter| peer.has_deleted(letter, deletions)));
+                self.unseen.extend(unseen);
+                self.relay(update);
+                if let Some(cleanup) = cleanup {
+                    self.relay(cleanup);
+                }
+                erased
+            }
+        };
+        for unseen in &mut self.unseen {
+            unseen.erase(&erased);
+        }
     }
 
     fn peer_receives(&mut self, peer: usize) {
@@ -89,8 +106,7 @@ impl Room {
         let next = self.random.below(self.outgoing[peer].len());
         let update = self.outgoing[peer].swap_remove(next);
         self.peers[peer].receive(&update);
-        let tidied = self.peers[peer].take();
-        self.incoming[peer].extend(tidied);
+        self.send(peer);
     }
 
     fn step(&mut self, letters: &mut Letters) {
@@ -98,8 +114,7 @@ impl Room {
         match self.random.below(10) {
             0..=2 => {
                 self.peers[peer].edit(&mut self.random, letters);
-                let made = self.peers[peer].take();
-                self.incoming[peer].extend(made);
+                self.send(peer);
             }
             3..=5 => self.server_receives(peer),
             6..=8 => self.peer_receives(peer),
@@ -220,13 +235,12 @@ proptest! {
 
         let tree = room.server.tree().unwrap();
         prop_assert_eq!(letters(&tree), surviving(&room.peers));
-        // Every letter that died without anybody having seen it is reported, once. So is one that
-        // somebody deletes later, before hearing that it is gone, but none that is still there.
-        let mut lost: Vec<_> = room.unseen.chars().collect();
+        // Every letter that died without anybody having decided so is reported, once, and what its
+        // author or somebody else has deleted later is taken back.
+        let lost = room.unseen.iter().flat_map(|unseen| unseen.text.chars());
+        let mut lost: Vec<_> = lost.collect();
         lost.sort_unstable();
-        prop_assert!(lost.windows(2).all(|pair| pair[0] != pair[1]), "{:?}", lost);
-        prop_assert!(unseen(&room.peers).iter().all(|letter| lost.contains(letter)));
-        prop_assert!(lost.iter().all(|letter| !tree.plain_text().contains(*letter)));
+        prop_assert_eq!(lost, unseen(&room.peers));
         for peer in &room.peers {
             let copy = loaded(Some(&peer.everything()), &[]);
             prop_assert_eq!(&copy.tree().unwrap(), &tree);
@@ -244,8 +258,14 @@ proptest! {
         cut in any::<(prop::sample::Index, prop::sample::Index)>(),
     ) {
         let config = Config::new(["textBlock"]);
-        let mut engine = OctoEngine::create(ClientId::random(), config.clone()).unwrap();
-        engine.edit(engine.revision(), &Edit::ReplaceAll { nodes: nodes.clone() }).unwrap();
+        let server = ClientId::random();
+        let mut engine = OctoEngine::create(server, config.clone()).unwrap();
+        // It takes from others whatever it sends itself.
+        let mut other = OctoEngine::create(ClientId::random(), config.clone()).unwrap();
+        let mut send = |update: Option<Vec<u8>>| {
+            update.map(|update| other.apply_update(&update, server).unwrap());
+        };
+        send(engine.edit(engine.revision(), &Edit::ReplaceAll { nodes: nodes.clone() }).unwrap());
         let mut expected = as_stored(&nodes, &config);
         prop_assert_eq!(&engine.tree().unwrap().children, &expected);
 
@@ -256,7 +276,8 @@ proptest! {
             range: range.clone(),
             nodes: new.clone(),
         };
-        engine.edit(engine.revision(), &replace).unwrap();
+        send(engine.edit(engine.revision(), &replace).unwrap());
+        prop_assert_eq!(other.tree().unwrap().children, engine.tree().unwrap().children);
         expected.splice(range, new);
         prop_assert_eq!(&engine.tree().unwrap().children, &as_stored(&expected, &config));
 

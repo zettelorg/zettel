@@ -10,7 +10,7 @@ use zettel_doc::engine::{
 
 use crate::crafted::{Bytes, ELEMENT, HAS_LEFT, TYPE, conflicts, nested, too_early};
 use crate::documents::{
-    apply, block, client, config, empty, everything, insert, loaded, refusal, writer,
+    apply, block, client, config, empty, everything, insert, is_unchanged, loaded, refusal, writer,
 };
 
 fn limited(change: impl FnOnce(&mut Limits)) -> OctoEngine {
@@ -280,7 +280,7 @@ fn an_empty_update_changes_nothing() {
     let alone = loaded(None, std::slice::from_ref(&update));
     let mut engine = loaded(None, &[nothing.clone(), update, nothing.clone()]);
     assert_eq!(engine.tree().unwrap(), alone.tree().unwrap());
-    assert_eq!(apply(&mut engine, &nothing), Applied::Unchanged);
+    assert!(is_unchanged(&apply(&mut engine, &nothing)));
     assert_eq!(loaded(Some(&nothing), &[]).tree(), empty(1).tree());
 }
 

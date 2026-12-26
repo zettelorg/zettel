@@ -13,11 +13,13 @@ use y_octo::{
 
 use super::convert::{Maker, attribute_from_value, attribute_to_any, attributes_to_any, has_text};
 use super::range::texts_in;
+use super::read::id_of;
 use crate::engine::config::{Config, TextHolders};
 use crate::engine::edit::{Edit, NodePath};
 use crate::engine::error::EditRefusal;
 use crate::engine::limits::Limits;
 use crate::engine::mark::{Mark, attributes_weight};
+use crate::engine::ranges::{Ranges, union};
 use crate::engine::tree::{Node, depth, weight};
 use crate::engine::value::{AttrValue, OpaqueValue};
 
@@ -324,6 +326,23 @@ impl Plan<'_> {
             } => STRUCT + name.len() + value.weight(),
             Self::Mark { parts, weight, .. } => 2 * parts.len() * (STRUCT + weight),
         }
+    }
+
+    /// The elements and texts that it deletes, without what is in them.
+    pub(super) fn deleted_nodes(&self) -> Ranges {
+        let Self::Children {
+            parent,
+            start,
+            delete,
+            ..
+        } = self
+        else {
+            return Ranges::new();
+        };
+        let children = parent.children().into_iter().zip(0..);
+        let deleted = children.filter(|(_, index)| (*start..start + delete).contains(index));
+        let ids = deleted.filter_map(|(child, _)| id_of(&child));
+        union(ids.map(|id| (id.client, id.clock..id.clock + 1)))
     }
 
     /// Makes the change in one transaction.

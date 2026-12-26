@@ -35,7 +35,6 @@ fn it_counts_clocks_as_javascript_does() {
     let update = one(4, &content);
     let found = scan(&update, MANY).unwrap();
     assert_eq!(length(&found), 3);
-    assert!(!found.adds_elements);
 }
 
 #[test]
@@ -130,21 +129,20 @@ fn it_notes_where_each_struct_belongs() {
     ]
     .concat();
     let found = scan(&update, MANY).unwrap();
-    assert!(found.adds_elements);
     let id = |client, clock| Id { client, clock };
     let beside = Place::Beside {
         left: Some(id(1, 2)),
         right: Some(id(2, 9)),
     };
     let expected = [
-        (0, Holds::Element("a"), Place::Root),
-        (1, Holds::Other, Place::In(id(1, 0))),
+        (0, Holds::Element, Place::Root),
+        (1, Holds::TextNode, Place::In(id(1, 0))),
         (2, Holds::Text("x"), Place::In(id(1, 1))),
         (3, Holds::Gap, Place::Nowhere),
         (7, Holds::Text("y"), beside),
-        (8, Holds::Word("v"), Place::Attribute(id(1, 0), "k")),
-        (9, Holds::Other, Place::Attribute(id(1, 0), "n")),
-        (10, Holds::Other, Place::Nowhere),
+        (8, Holds::Value, Place::Attribute(id(1, 0))),
+        (9, Holds::Value, Place::Attribute(id(1, 0))),
+        (10, Holds::Nothing, Place::Nowhere),
     ];
     let steps = found.sections[0].steps();
     let steps = steps.map(|(id, step)| (id.clock, step.holds, step.place));

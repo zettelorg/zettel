@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use y_octo::{
     Any, Doc, DocOptions, Id, Subscription, TextAttributes, TextDeltaOp, TextInsert, XMLElement,
-    XMLFragment, XMLText,
+    XMLFragment, XMLText, merge_updates_v1,
 };
 
 /// Always the same numbers for the same seed.
@@ -101,7 +101,7 @@ impl Peer {
         self.doc.apply_update_from_binary_v1(update).unwrap();
     }
 
-    pub(crate) fn take(&mut self) -> Vec<Vec<u8>> {
+    pub(crate) fn take(&self) -> Vec<Vec<u8>> {
         std::mem::take(&mut *self.sent.lock().unwrap())
     }
 
@@ -113,6 +113,27 @@ impl Peer {
     ) -> Option<Vec<u8>> {
         self.edit(random, letters);
         self.take().pop()
+    }
+
+    /// A block, to change it in a way that is not random.
+    pub(crate) fn block(&self, index: usize) -> XMLElement {
+        self.blocks()[index].clone()
+    }
+
+    /// The text in a block.
+    pub(crate) fn text(&self, index: usize) -> XMLText {
+        let text = self.block(index).first_child();
+        text.and_then(|child| child.to_xml_text()).unwrap()
+    }
+
+    /// How many characters it has seen and deleted so far.
+    pub(crate) fn deletions(&self) -> usize {
+        self.deleted.len()
+    }
+
+    /// Whether this character was among the first `count` that it deleted.
+    pub(crate) fn has_deleted(&self, letter: char, count: usize) -> bool {
+        self.deleted[..count].contains(&letter)
     }
 
     pub(crate) fn everything(&self) -> Vec<u8> {
@@ -195,6 +216,12 @@ impl Peer {
         self.root.remove(index as u64, 1).unwrap();
     }
 
+    /// The update that deletes a block.
+    pub(crate) fn deletion(&mut self, index: usize) -> Vec<u8> {
+        self.delete_block(index);
+        merge(&self.take())
+    }
+
     fn remember(&mut self, word: &str, block: &XMLElement) {
         let block = block.id().unwrap();
         self.typed
@@ -220,6 +247,11 @@ fn not_deleted(peers: &[Peer], wanted: impl Fn(bool) -> bool) -> Vec<char> {
     let mut letters: Vec<_> = found.map(|(letter, _)| *letter).collect();
     letters.sort_unstable();
     letters
+}
+
+/// One update that does what these do.
+pub(crate) fn merge(updates: &[Vec<u8>]) -> Vec<u8> {
+    merge_updates_v1(updates).unwrap().encode_v1().unwrap()
 }
 
 fn text_of(text: &XMLText) -> Vec<char> {

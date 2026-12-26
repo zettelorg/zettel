@@ -4,13 +4,13 @@
 //! there is. It refuses what no editor of ours writes, so the tree can show whatever a document
 //! holds.
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 use serde_json::Value as Json;
 
 use super::error::Refusal;
 use super::lib0::{MAX_SAFE_INTEGER, Reader, WireError};
+use super::ranges::{Ranges, union};
 
 /// The one root type of a document, the name Tiptap uses unless told otherwise.
 pub(super) const ROOT: &str = "default";
@@ -27,7 +27,7 @@ pub(super) struct Id {
 
 /// Where a struct belongs, as far as its bytes say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Place<'a> {
+pub(super) enum Place {
     /// Next to at least one other, in the same parent as that one.
     Beside { left: Option<Id>, right: Option<Id> },
     /// The first one in the document.
@@ -35,7 +35,7 @@ pub(super) enum Place<'a> {
     /// The first one in this parent.
     In(Id),
     /// The first value of an attribute of this parent.
-    Attribute(Id, &'a str),
+    Attribute(Id),
     /// Nowhere: something collected as garbage, or a gap.
     Nowhere,
 }
@@ -45,19 +45,24 @@ pub(super) enum Place<'a> {
 pub(super) enum Holds<'a> {
     /// Clocks that are left out.
     Gap,
-    /// An element with this name.
-    Element(&'a str),
+    Element,
+    /// A text without anything in it yet.
+    TextNode,
+    /// Characters of a text.
     Text(&'a str),
-    /// The value of an attribute that is a string.
-    Word(&'a str),
-    Other,
+    /// Where a mark begins or ends in a text.
+    Mark,
+    /// The value of an attribute.
+    Value,
+    /// Something that was deleted.
+    Nothing,
 }
 
 /// One struct.
 #[derive(Debug)]
 pub(super) struct Step<'a> {
     pub(super) len: u64,
-    pub(super) place: Place<'a>,
+    pub(super) place: Place,
     pub(super) holds: Holds<'a>,
 }
 
@@ -95,7 +100,6 @@ pub(super) struct UpdateScan<'a> {
     pub(super) sections: Vec<Section<'a>>,
     pub(super) deleted: Vec<Deletion>,
     pub(super) structs: usize,
-    pub(super) adds_elements: bool,
 }
 
 impl UpdateScan<'_> {
@@ -108,19 +112,17 @@ impl UpdateScan<'_> {
         self.structs + self.deleted.len()
     }
 
-    /// The deleted clocks of each client as sorted ranges that do not touch.
-    pub(super) fn deletions(&self) -> BTreeMap<u64, Vec<Range<u64>>> {
-        let mut sorted = self.deleted.clone();
-        sorted.sort_unstable_by_key(|range| (range.client, range.start));
-        let mut merged: BTreeMap<u64, Vec<Range<u64>>> = BTreeMap::new();
-        for range in sorted {
-            let ranges = merged.entry(range.client).or_default();
-            match ranges.last_mut() {
-                Some(last) if last.end >= range.start => last.end = range.end.max(last.end),
-                Some(_) | None => ranges.push(range.start..range.end),
-            }
-        }
-        merged
+    /// The deleted clocks of each client, each of them once.
+    pub(super) fn deletions(&self) -> Ranges {
+        let deleted = self.deleted.iter();
+        union(deleted.map(|range| (range.client, range.start..range.end)))
+    }
+
+    /// The clocks that have only garbage.
+    pub(super) fn garbage(&self) -> impl Iterator<Item = (u64, Range<u64>)> + '_ {
+        let steps = self.sections.iter().flat_map(Section::steps);
+        let garbage = steps.filter(|(_, step)| step.place == Place::Nowhere);
+        garbage.map(|(id, step)| (id.client, id.clock..id.clock + step.len))
     }
 }
 
@@ -194,7 +196,7 @@ impl<'a> Scanner<'a> {
     fn step(&mut self) -> Result<Step<'a>, Refusal> {
         let info = self.reader.byte()?;
         let (holds, place, len) = match info & info::KIND {
-            info::COLLECTED => (Holds::Other, Place::Nowhere, self.reader.uint()?),
+            info::COLLECTED => (Holds::Nothing, Place::Nowhere, self.reader.uint()?),
             info::GAP => (Holds::Gap, Place::Nowhere, self.reader.uint()?),
             kind => {
                 let place = self.place(info)?;
@@ -205,7 +207,7 @@ impl<'a> Scanner<'a> {
         Ok(Step { len, place, holds })
     }
 
-    fn place(&mut self, info: u8) -> Result<Place<'a>, Refusal> {
+    fn place(&mut self, info: u8) -> Result<Place, Refusal> {
         let has = |flag: u8| info & flag != 0;
         if has(info::HAS_LEFT) || has(info::HAS_RIGHT) {
             return Ok(Place::Beside {
@@ -225,7 +227,8 @@ impl<'a> Scanner<'a> {
         }
         let parent = self.id()?;
         if has(info::HAS_KEY) {
-            return Ok(Place::Attribute(parent, self.reader.string()?));
+            self.reader.string()?;
+            return Ok(Place::Attribute(parent));
         }
         Ok(Place::In(parent))
     }
@@ -240,7 +243,7 @@ impl<'a> Scanner<'a> {
     /// Reads past what an item holds. Returns what is of interest in it, and its length in clocks.
     fn content(&mut self, kind: u8) -> Result<(Holds<'a>, u64), Refusal> {
         match kind {
-            1 => Ok((Holds::Other, self.reader.uint()?)),
+            1 => Ok((Holds::Nothing, self.reader.uint()?)),
             2 => Err(Refusal::Unsupported("JSON content")),
             3 => Err(Refusal::Unsupported("binary content")),
             4 => {
@@ -248,15 +251,14 @@ impl<'a> Scanner<'a> {
                 Ok((Holds::Text(text), utf16_len(text)))
             }
             5 => Err(Refusal::Unsupported("an object inside text")),
-            6 => Ok((Holds::Other, self.mark()?)),
+            6 => Ok((Holds::Mark, self.mark()?)),
             7 => Ok((self.nested_type()?, 1)),
             8 => {
                 let count = self.reader.uint()?;
-                let mut holds = Holds::Other;
                 for _ in 0..count {
-                    holds = self.value(0)?.map_or(Holds::Other, Holds::Word);
+                    self.value(0)?;
                 }
-                Ok((holds, count))
+                Ok((Holds::Value, count))
             }
             9 => Err(Refusal::Unsupported("a document inside the document")),
             kind => Err(unknown("kind of content", u64::from(kind)).into()),
@@ -280,17 +282,17 @@ impl<'a> Scanner<'a> {
         const TEXT: u64 = 6;
         match self.reader.uint()? {
             ELEMENT => {
-                self.found.adds_elements = true;
-                Ok(Holds::Element(self.reader.string()?))
+                self.reader.string()?;
+                Ok(Holds::Element)
             }
-            TEXT => Ok(Holds::Other),
+            TEXT => Ok(Holds::TextNode),
             0..=5 => Err(Refusal::Unsupported("a type other than element and text")),
             tag => Err(unknown("nested type", tag).into()),
         }
     }
 
-    /// Reads past one value in lib0's `writeAny`, and returns it if it is a string.
-    fn value(&mut self, depth: usize) -> Result<Option<&'a str>, WireError> {
+    /// Reads past one value in lib0's `writeAny`.
+    fn value(&mut self, depth: usize) -> Result<(), WireError> {
         if depth > MAX_VALUE_DEPTH {
             return Err(WireError::NestedTooDeeply);
         }
@@ -300,7 +302,7 @@ impl<'a> Scanner<'a> {
             125 => drop(self.reader.int_is_negative()?),
             124 => drop(self.reader.take(size_of::<f32>())?),
             123 | 122 => drop(self.reader.take(size_of::<f64>())?),
-            119 => return Ok(Some(self.reader.string()?)),
+            119 => drop(self.reader.string()?),
             118 => {
                 for _ in 0..self.reader.uint()? {
                     self.reader.string()?;
@@ -315,7 +317,7 @@ impl<'a> Scanner<'a> {
             116 => drop(self.reader.buffer()?),
             tag => return Err(unknown("kind of value", u64::from(tag))),
         }
-        Ok(None)
+        Ok(())
     }
 
     fn deleted_ranges(&mut self) -> Result<(), Refusal> {

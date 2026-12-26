@@ -28,7 +28,8 @@
 //! assert_eq!(room.tree()?.plain_text(), "Hello");
 //!
 //! // Bytes that bring nothing new are neither stored nor sent on.
-//! assert_eq!(room.apply_update(&update.expect("a line was added"), writer)?, Applied::Unchanged);
+//! let applied = room.apply_update(&update.expect("a line was added"), writer)?;
+//! assert!(matches!(applied, Applied::Unchanged { .. }));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -43,6 +44,9 @@
 //!   difference: it brings a new client up to date, and is not for one that reconnects with edits
 //!   of its own.
 //! - Store and relay the `cleanup` that comes with an update as well, after the update.
+//! - Put back the text that an update killed `unseen`, and keep the [`UnseenText`] for as long as its
+//!   author may not have heard of it. If a later update has `erased` some of it, whether it changed
+//!   the document or not, take that out of what was put back: [`UnseenText::erase`].
 //! - **Relay nothing before it is stored**, and to everybody in the order of the log. Then no honest
 //!   update ever builds on something the document lacks, and the engine refuses all that do.
 //! - Give each connected browser a client id that nobody else writes under, and name it with every
@@ -57,6 +61,10 @@
 //! `y-octo` 0.5.0 leaves some format markers behind that Yjs removes, when one update deletes both
 //! text and a marker. Text is never affected. Of the clients, only one that has sent nothing since
 //! it joined can show different formatting, until it does or reloads.
+//!
+//! What a crafted update puts next to something that was deleted before the page was loaded is not
+//! checked, because finding out what that was takes long. In a build with debug assertions `y-octo`
+//! may then panic when somebody deletes it. A release build does not.
 
 mod anchor;
 mod awareness;
@@ -65,13 +73,16 @@ mod clocks;
 mod config;
 mod edit;
 mod error;
+mod graves;
 pub mod lib0;
 mod limits;
 mod mark;
+mod nodes;
 mod octo;
 mod order;
 mod places;
 mod protocol;
+mod ranges;
 mod size;
 mod snapshot;
 mod tree;
@@ -90,11 +101,11 @@ pub use error::{
 pub use lib0::{MAX_SAFE_INTEGER, WireError};
 pub use limits::{Limits, MessageLimits};
 pub use mark::{Mark, MarkName, MarkValue, Marks};
-pub use octo::{OctoEngine, unseen_text};
+pub use octo::OctoEngine;
 pub use protocol::{Message, MessageError, MessagePart};
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
-pub use unseen::{UnseenRanges, UnseenText};
+pub use unseen::{Erased, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 
 /// What an update did to the document.
@@ -102,16 +113,22 @@ pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 #[must_use]
 pub enum Applied {
     /// Nothing: the document had all of it. There is nothing to store or send on.
-    Unchanged,
+    Unchanged {
+        /// As below.
+        erased: Erased,
+    },
     /// Store the bytes that were applied as they came, then `cleanup`, and relay both once they are
     /// stored.
     Changed {
         /// An update by the engine, which tidies up after this one.
         cleanup: Option<Vec<u8>>,
-        /// What this update killed without its author knowing of it, and text that it brought for a
-        /// place that is gone. It is empty for nearly every update. If it is not, get the text with
-        /// [`unseen_text`] and put it back: nobody has decided to delete it.
-        unseen: UnseenRanges,
+        /// Text that this update killed without its author knowing of it, as it read, and then text
+        /// that it brought for a place that is gone. Put it back: nobody has decided to delete it.
+        /// It is empty for nearly every update.
+        unseen: Vec<UnseenText>,
+        /// What this update deletes by name and was dead before. Take it out of any earlier
+        /// `unseen`, and out of what was put back.
+        erased: Erased,
     },
 }
 

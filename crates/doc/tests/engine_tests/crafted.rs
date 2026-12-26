@@ -137,19 +137,40 @@ pub(crate) fn damage(random: &mut Random, bytes: &[u8], other: &[u8]) -> Vec<u8>
     bytes
 }
 
-/// Well-formed updates of some clients that make no sense: neighbours that are not next to each
-/// other, parents that cannot be parents, values where only elements belong, and now and then
+/// Something that was made, and what it is.
+pub(crate) struct Made {
+    id: [u64; 2],
+    role: Role,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Element,
+    Text,
+    /// Letters, or the start or end of a mark.
+    Letters,
+    Value,
+    Deleted,
+}
+
+/// Well-formed updates of some clients that often make no sense: neighbours that are not next to
+/// each other, parents that cannot be parents, values where only elements belong, and now and then
 /// something that is not there.
 pub(crate) fn nonsense(random: &mut Random) -> Vec<Vec<u8>> {
-    let mut made = Vec::new();
-    let updates = (1..=1 + random.below(3) as u64).map(|client| {
+    more_nonsense(random, 1, &mut Vec::new())
+}
+
+/// The same from other clients, `first` and those that follow, about what was `made` before.
+pub(crate) fn more_nonsense(random: &mut Random, first: u64, made: &mut Vec<Made>) -> Vec<Vec<u8>> {
+    let updates = (first..=first + random.below(3) as u64).map(|client| {
         let count = 1 + random.below(12) as u64;
         let mut update = Bytes::default().uints([1, count, client, 0]);
         let mut clock = 0;
         for _ in 0..count {
-            let (kind, len) = nonsense_kind(random);
-            update = nonsense_struct(random, update, kind, len, &made);
-            made.push([client, clock]);
+            let (role, len) = nonsense_role(random);
+            update = nonsense_struct(random, update, role, len, made);
+            let id = [client, clock];
+            made.push(Made { id, role });
             clock += len;
         }
         if random.chance(60) {
@@ -169,69 +190,86 @@ pub(crate) fn nonsense(random: &mut Random) -> Vec<Vec<u8>> {
     updates.collect()
 }
 
-const NOTHING: u8 = 0;
-
-/// What a struct holds, and its length in clocks.
-fn nonsense_kind(random: &mut Random) -> (u8, u64) {
+/// What a struct is, and its length in clocks.
+fn nonsense_role(random: &mut Random) -> (Role, u64) {
     match random.below(12) {
-        0 => (NOTHING, 2),
-        1 => (DELETED, 3),
-        2..=4 => (STRING, 3),
-        5 | 6 => (FORMAT, 1),
-        7 => (ANY, 1),
-        _ => (TYPE, 1),
+        0 => (Role::Deleted, 3),
+        1..=3 => (Role::Letters, 3),
+        4 => (Role::Letters, 1),
+        5 => (Role::Value, 1),
+        6..=8 => (Role::Text, 1),
+        _ => (Role::Element, 1),
     }
+}
+
+/// Something that a struct can refer to. Mostly it has one of these roles, if anything has.
+fn some_id(random: &mut Random, made: &[Made], roles: [Role; 2]) -> Option<[u64; 2]> {
+    if random.chance(1) {
+        return Some([2, 30]);
+    }
+    let fitting: Vec<_> = made.iter().filter(|m| roles.contains(&m.role)).collect();
+    if fitting.is_empty() || random.chance(4) {
+        return (!made.is_empty()).then(|| made[random.below(made.len())].id);
+    }
+    Some(fitting[random.below(fitting.len())].id)
 }
 
 fn nonsense_struct(
     random: &mut Random,
     update: Bytes,
-    kind: u8,
+    role: Role,
     len: u64,
-    made: &[[u64; 2]],
+    made: &[Made],
 ) -> Bytes {
-    if kind == NOTHING {
-        return update.item(kind).uint(len);
+    if role == Role::Deleted && random.chance(50) {
+        return update.item(0).uint(len);
     }
-    let some_id = |random: &mut Random| {
-        if made.is_empty() || random.chance(1) {
-            [2, 30]
-        } else {
-            made[random.below(made.len())]
+    let (kind, parents, neighbours) = match role {
+        Role::Element | Role::Text => (TYPE, Role::Element, [Role::Element, Role::Text]),
+        Role::Letters => {
+            let kind = if len == 1 { FORMAT } else { STRING };
+            (kind, Role::Text, [Role::Letters; 2])
         }
+        Role::Value => (ANY, Role::Element, [Role::Value; 2]),
+        Role::Deleted => (DELETED, Role::Element, [Role::Element, Role::Letters]),
     };
-    let is_first = made.is_empty();
-    let left = !is_first && random.chance(50);
-    let right = !is_first && random.chance(20);
-    let key = !is_first && random.chance(20);
+    let mut neighbour = |percent| {
+        let wanted = random.chance(percent);
+        let id = wanted.then(|| some_id(random, made, neighbours));
+        id.flatten()
+    };
+    let (left, right) = (neighbour(50), neighbour(20));
+    let key = (role == Role::Value) != random.chance(2);
     let flag = |set: bool, flag: u8| if set { flag } else { 0 };
-    let info = kind | flag(left, HAS_LEFT) | flag(right, HAS_RIGHT) | flag(key, HAS_KEY);
+    let info = kind
+        | flag(left.is_some(), HAS_LEFT)
+        | flag(right.is_some(), HAS_RIGHT)
+        | flag(key, HAS_KEY);
     let mut update = update.item(info);
-    for _ in 0..usize::from(left) + usize::from(right) {
-        update = update.uints(some_id(random));
+    for id in left.iter().chain(&right) {
+        update = update.uints(*id);
     }
-    if !left && !right {
-        update = if is_first || (!key && random.chance(50)) {
-            update.in_root()
-        } else {
-            let [client, clock] = some_id(random);
-            update.in_item(client, clock)
+    if left.is_none() && right.is_none() {
+        let is_node = role == Role::Element || role == Role::Text;
+        let parent = some_id(random, made, [parents; 2]);
+        update = match parent.filter(|_| !is_node || random.chance(60)) {
+            Some([client, clock]) => update.in_item(client, clock),
+            None => update.in_root(),
         };
         if key {
             update = update.text(["id", "kind"][random.below(2)]);
         }
     }
-    match kind {
-        DELETED => update.uint(len),
-        STRING => update.text(["abc", "🔥é"][random.below(2)]),
-        FORMAT => {
+    match role {
+        Role::Element => update.uint(ELEMENT).text("textBlock"),
+        Role::Text => update.uint(TEXT),
+        Role::Letters if kind == STRING => update.text(["abc", "🔥é"][random.below(2)]),
+        Role::Letters => {
             let name = ["bold", "color"][random.below(2)];
-            update
-                .text(name)
-                .text(["null", "{}", r#"{"a":1}"#][random.below(3)])
+            let value = ["null", "{}", r#"{"a":1}"#][random.below(3)];
+            update.text(name).text(value)
         }
-        TYPE if random.chance(50) => update.uint(ELEMENT).text("textBlock"),
-        TYPE => update.uint(TEXT),
-        _ => update.uints([1, 119]).text("v"),
+        Role::Value => update.uints([1, 119]).text("v"),
+        Role::Deleted => update.uint(len),
     }
 }
