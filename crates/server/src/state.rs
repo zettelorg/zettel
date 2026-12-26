@@ -22,8 +22,11 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Also makes ring the TLS provider of this process. Without one, making any
+    /// `reqwest::Client` panics, in the tests as well.
     #[must_use]
     pub fn new(db: Db, config: Config) -> Self {
+        zettel_oidc::use_ring();
         Self {
             db,
             config: Arc::new(config),

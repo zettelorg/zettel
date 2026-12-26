@@ -50,6 +50,7 @@ utoipa-axum = { workspace = true }
 utoipa-swagger-ui = { workspace = true }
 zettel-api = { workspace = true }
 zettel-db = { workspace = true }
+zettel-oidc = { workspace = true }
 
 [dev-dependencies]
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.

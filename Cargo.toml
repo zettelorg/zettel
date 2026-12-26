@@ -65,6 +65,7 @@ disallowed_types = "deny"
 # Bump versions here, never in a member crate. Renovate keeps them current.
 zettel-api = { path = "crates/api" }
 zettel-db = { path = "crates/db" }
+zettel-oidc = { path = "crates/oidc" }
 zettel-oidc-mock = { path = "crates/oidc-mock" }
 zettel-test-support = { path = "crates/test-support" }
 

@@ -4310,6 +4310,7 @@ dependencies = [
  "utoipa-swagger-ui",
  "zettel-api",
  "zettel-db",
+ "zettel-oidc",
  "zettel-test-support",
 ]
 
