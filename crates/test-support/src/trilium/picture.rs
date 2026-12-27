@@ -78,12 +78,26 @@ fn line(block: &Block, names: &Names) -> Result<String> {
     let mut line = format!(
         "{}{kind} {}",
         "  ".repeat(block.indent.get().into()),
-        Value::Object(fields.clone())
+        sorted(Value::Object(fields.clone()))
     );
     for (id, name) in names {
         line = line.replace(id, name);
     }
     Ok(line)
+}
+
+/// With the keys of every object in order. A `Value` keeps the order in which it was filled whenever something that
+/// is built along turns on `preserve_order` of serde_json, and that depends on what else is built.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let fields: BTreeMap<String, Value> = fields.into_iter().collect();
+            let fields = fields.into_iter().map(|(key, value)| (key, sorted(value)));
+            Value::Object(fields.collect())
+        }
+        Value::Array(list) => Value::Array(list.into_iter().map(sorted).collect()),
+        plain @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => plain,
+    }
 }
 
 /// Fails unless somebody who opens the page finds what search and everybody else is told.
