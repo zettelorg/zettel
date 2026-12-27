@@ -8,6 +8,7 @@ export const keys = {
   session: ["session"],
   devices: ["devices"],
   adminUsers: ["admin", "users"],
+  adminWorkspaces: ["admin", "workspaces"],
   adminAudit: ["admin", "audit"],
   adminSso: ["admin", "sso"],
   signInMethods: ["sign-in-methods"],

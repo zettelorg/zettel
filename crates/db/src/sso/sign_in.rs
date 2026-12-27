@@ -30,8 +30,10 @@ pub struct SsoRules {
 pub enum Admit {
     /// Nobody.
     Known,
-    /// Everyone the provider lets through. They get an account.
+    /// Everyone the provider lets through. They get an account, and have let themselves in.
     Anyone,
+    /// Whoever holds an invite. They get an account, and it is for the invite to say what they are here.
+    Invited,
 }
 
 /// A session about to begin at the provider.
@@ -107,7 +109,8 @@ pub(super) async fn account_of(
         Known::Disabled => Ok(Err(SsoFailure::AccountDisabled)),
         Known::Unknown => match admit {
             Admit::Known => Ok(Err(why_unknown(conn, person).await?)),
-            Admit::Anyone => create_account(conn, person).await,
+            Admit::Anyone => create_account(conn, person, Some(BY_PROVIDER)).await,
+            Admit::Invited => create_account(conn, person, None).await,
         },
     }
 }
@@ -129,6 +132,9 @@ async fn why_unknown(
     })
 }
 
+/// A word of `users.let_in`: see `tenancy/new_workspaces.rs`.
+const BY_PROVIDER: &str = "by_provider";
+
 /// Makes an account without a password.
 ///
 /// An address that an account has already is never connected by itself, even if the provider vouches
@@ -136,6 +142,7 @@ async fn why_unknown(
 async fn create_account(
     conn: &mut PgConnection,
     person: &ProviderPerson<'_>,
+    let_in: Option<&'static str>,
 ) -> Result<Result<UserId, SsoFailure>, DbError> {
     let (Some(email), Some(name)) = (person.email, person.display_name) else {
         return Ok(Err(SsoFailure::EmailMissing));
@@ -143,12 +150,13 @@ async fn create_account(
     let user = UserId::generate();
     // Waits for somebody else who takes the address at this moment.
     let added = sqlx::query(
-        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, $3)
+        "INSERT INTO users (id, email, display_name, let_in) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO NOTHING",
     )
     .bind(user.0)
     .bind(email.as_str())
     .bind(name.as_str())
+    .bind(let_in)
     .execute(&mut *conn)
     .await?;
     if added.rows_affected() == 0 {

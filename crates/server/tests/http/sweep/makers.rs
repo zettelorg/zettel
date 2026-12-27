@@ -18,7 +18,7 @@ pub(super) async fn check(sweep: &Sweep<'_>) -> Result<()> {
         sweep,
         &sweep.app,
         &world.a.guest,
-        ApiErrorCode::WorkspacesNotForGuests,
+        ApiErrorCode::WorkspacesNotLetIn,
     )
     .await?;
     let config = Config {

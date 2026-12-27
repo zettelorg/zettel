@@ -40,13 +40,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessListId, AuditEntryId, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessListId, AuditEntryId, InstanceRole, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    WorkspaceSlug,
 };
 
 use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
-use crate::tenancy::keep_let_in;
+use crate::tenancy::{LetInBy, keep_let_in};
 use crate::{
     AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
@@ -86,12 +87,14 @@ impl WriteTx {
     /// [`LockedTx::join`] next. Nobody else sees the new row before the commit, so it is as good as
     /// locked.
     ///
+    /// `role` is what the creator is on the server at this moment.
+    ///
     /// A transaction announces one kind of change, so this fails if it has signals already.
     pub(crate) async fn new_workspace(
         mut self,
         name: &WorkspaceName,
         slug: &WorkspaceSlug,
-        creator: UserId,
+        (creator, role): (UserId, InstanceRole),
     ) -> Result<LockedTx, DbError> {
         if !self.signals.is_empty() {
             return Err(DbError::Internal(anyhow::anyhow!(
@@ -99,13 +102,17 @@ impl WriteTx {
             )));
         }
         let workspace = WorkspaceId::generate();
-        sqlx::query("INSERT INTO workspaces (id, name, slug, created_by) VALUES ($1, $2, $3, $4)")
-            .bind(workspace.0)
-            .bind(name.as_str())
-            .bind(slug.as_str())
-            .bind(creator.0)
-            .execute(self.conn())
-            .await?;
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, slug, created_by, made_by_admin)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(workspace.0)
+        .bind(name.as_str())
+        .bind(slug.as_str())
+        .bind(creator.0)
+        .bind(role == InstanceRole::Admin)
+        .execute(self.conn())
+        .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
         self.open.row = Row::New;
@@ -177,8 +184,8 @@ impl LockedTx {
         user: UserId,
         role: WorkspaceRole,
     ) -> Result<WorkspaceTx, DbError> {
-        self.add(user, role, &WorkspaceAudit::MemberJoined { user, role })
-            .await
+        let entry = WorkspaceAudit::MemberJoined { user, role };
+        self.add(user, (role, LetInBy::People), &entry).await
     }
 
     /// The same for somebody who is in a group of the sign-in provider, which the log says.
@@ -187,18 +194,14 @@ impl LockedTx {
         user: UserId,
         role: WorkspaceRole,
     ) -> Result<WorkspaceTx, DbError> {
-        self.add(
-            user,
-            role,
-            &WorkspaceAudit::MemberJoinedByGroup { user, role },
-        )
-        .await
+        let entry = WorkspaceAudit::MemberJoinedByGroup { user, role };
+        self.add(user, (role, LetInBy::Rule), &entry).await
     }
 
     async fn add(
         mut self,
         user: UserId,
-        role: WorkspaceRole,
+        (role, by): (WorkspaceRole, LetInBy),
         entry: &WorkspaceAudit<'_>,
     ) -> Result<WorkspaceTx, DbError> {
         let added = sqlx::query(
@@ -213,7 +216,8 @@ impl LockedTx {
         if added.rows_affected() == 0 {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
-        keep_let_in(self.conn(), user, role).await?;
+        let workspace = self.workspace;
+        keep_let_in(self.conn(), workspace, user, (role, by)).await?;
         let general = self.general.take();
         let mut tx = WorkspaceTx {
             id: TxId::next(),

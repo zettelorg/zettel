@@ -161,9 +161,7 @@ test("a guest makes no workspace, and reads why after leaving", async ({ page, b
   expect(left.status).toBe(204);
   await guests.goto("/");
   await expect(guests).toHaveURL(/\/no-workspace$/);
-  await expect(
-    guests.getByText(/only ever invited as a guest cannot make a workspace/),
-  ).toBeVisible();
+  await expect(guests.getByText(/have not let you in as more than a guest/)).toBeVisible();
   await expect(guests.getByRole("button", { name: "Create workspace" })).toHaveCount(0);
   await expectAccessibleAtEverySize(guests);
   await guests.context().close();

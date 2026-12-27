@@ -78,7 +78,7 @@ impl Db {
             return Ok(Accepted::Refused(SsoFailure::InviteInvalid));
         };
         // Whoever was invited may have an account, whatever the settings say about others.
-        let user = match account_of(tx.conn(), person, Admit::Anyone).await? {
+        let user = match account_of(tx.conn(), person, Admit::Invited).await? {
             Ok(user) => user,
             Err(why) => return Ok(Accepted::Refused(why)),
         };

@@ -147,7 +147,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         | ApiErrorCode::SlugTaken
         // Their own words say what to do.
         | ApiErrorCode::WorkspacesByAdmins
-        | ApiErrorCode::WorkspacesNotForGuests
+        | ApiErrorCode::WorkspacesNotLetIn
         | ApiErrorCode::WorkspaceLimit
         | ApiErrorCode::LastOwner
         | ApiErrorCode::LastAdmin

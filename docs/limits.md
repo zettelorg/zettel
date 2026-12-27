@@ -28,9 +28,13 @@ This allows five workspaces for each person:
 docker compose exec db psql --username zettel --command 'UPDATE instance_settings SET workspaces_per_person = 5'
 ```
 
-- It counts who made a workspace, also after somebody else has become its owner. A deleted one makes room again, once its files are
-  removed. If you lower the number, nobody loses a workspace. Server admins have no limit.
-- Together the limits say how much room the files of one person's workspaces can take: 3 times 20 GiB at first.
+- It counts who made a workspace, also after somebody else has become its owner. A deleted one makes room again, once the bytes of its files are
+  gone. If you lower the number, nobody loses a workspace. Server admins have no limit.
+- Together the limits say how much room the files in the workspaces of one account can take: 3 times 20 GiB at first.
+- An account can make workspaces only if the server admins let it in as more than a guest. So nobody gets past the number by inviting another
+  address to a workspace of their own. Whoever can invite members to a workspace that a server admin made can: each of those accounts has a number
+  of its own.
+- **Server admin → Workspaces** shows who made each workspace and how much room it takes.
 
 Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces).
 

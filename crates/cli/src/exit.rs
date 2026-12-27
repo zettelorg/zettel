@@ -62,7 +62,7 @@ impl Exit {
             ApiErrorCode::Forbidden
             | ApiErrorCode::CrossOrigin
             | ApiErrorCode::WorkspacesByAdmins
-            | ApiErrorCode::WorkspacesNotForGuests
+            | ApiErrorCode::WorkspacesNotLetIn
             | ApiErrorCode::NotYourImport => Self::Forbidden,
             ApiErrorCode::NotFound | ApiErrorCode::LinkInvalid => Self::NotThere,
             ApiErrorCode::UnknownRoute | ApiErrorCode::MethodNotAllowed => Self::TooOld,

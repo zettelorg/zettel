@@ -250,8 +250,8 @@ impl FromRequestParts<AppState> for AsInstanceAdmin {
     }
 }
 
-/// Somebody at a browser who makes workspaces on this server: an admin of it, or everybody but guests if it is set to
-/// that. How many they have made is asked by `Db::create_workspace`, which also asks all of this again.
+/// Somebody at a browser who makes workspaces on this server: an admin of it, or if it is set to that, everybody
+/// whom its admins have let in as more than a guest. How many they have made is asked by `Db::create_workspace`, which also asks all of this again.
 #[derive(Debug)]
 pub(crate) struct AsWorkspaceMaker(pub(crate) SessionPrincipal);
 

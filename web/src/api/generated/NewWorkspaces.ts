@@ -3,4 +3,4 @@
 /**
  * Whether the account can create another workspace now, and if not, why.
  */
-export type NewWorkspaces = { "state": "allowed" } | { "state": "limit_reached", limit: number, } | { "state": "only_admins" } | { "state": "not_for_guests" };
+export type NewWorkspaces = { "state": "allowed" } | { "state": "limit_reached", limit: number, } | { "state": "only_admins" } | { "state": "not_let_in" };

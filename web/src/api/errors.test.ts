@@ -16,7 +16,7 @@ describe("errorBehaviour", () => {
       password_sign_in_off: "inline",
       cross_origin: "toast",
       workspaces_by_admins: "inline",
-      workspaces_not_for_guests: "inline",
+      workspaces_not_let_in: "inline",
       not_found: "page",
       unknown_route: "page",
       method_not_allowed: "toast",

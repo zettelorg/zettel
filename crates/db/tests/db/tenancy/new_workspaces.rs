@@ -7,8 +7,8 @@ use zettel_api::{
     WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
 };
 use zettel_db::{
-    ClientInfo, Committed, Constraint, Db, DbError, Invitee, NewWorkspaceRules, Readers,
-    WorkspaceMakers, WorkspaceSignal,
+    ClientInfo, Committed, Constraint, Db, DbError, Invitee, NewWorkspaceRules, Readers, Scope,
+    SessionPrincipal, WorkspaceMakers, WorkspaceSignal,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
@@ -19,8 +19,7 @@ use super::{DISABLE, code, until_waiting};
 use crate::support::{handle, refused_as, run, scope, session, world};
 
 const LIMIT: Option<ApiErrorCode> = Some(ApiErrorCode::WorkspaceLimit);
-const GUEST: Option<ApiErrorCode> = Some(ApiErrorCode::WorkspacesNotForGuests);
-const NOT_FOR_GUESTS: NewWorkspaces = NewWorkspaces::NotForGuests;
+const NOT_LET_IN: Option<ApiErrorCode> = Some(ApiErrorCode::WorkspacesNotLetIn);
 const ALL_THREE: NewWorkspaces = NewWorkspaces::LimitReached { limit: 3 };
 
 fn slug(slug: &str) -> Result<WorkspaceSlug> {
@@ -115,76 +114,113 @@ async fn a_new_workspace_is_its_makers_alone() -> Result<()> {
     test_db.close().await
 }
 
-/// The account is there because somebody invited a guest. That does not wear off, until somebody lets them in as
-/// more.
+/// Lets somebody new in with an invite of `by`, and signs them in.
+async fn invited(db: &Db, by: &Scope, role: InviteRole, n: u8) -> Result<SessionPrincipal> {
+    invite(db, by, role, n).await?;
+    let new = Newcomer::new(&format!("n{n}@example.org"))?.with_session(n);
+    db.accept_invite(&link(n), new.invitee()).await?;
+    let session = db.principal_by_session(&new.session, ClientInfo::default());
+    session.await?.context("signed in")
+}
+
+async fn is_let_in(db: &Db, person: &SessionPrincipal) -> Result<bool> {
+    let told = db.me(person).await?.new_workspaces;
+    let makes = db.makes_workspaces(person).await;
+    match (told, &makes) {
+        (NewWorkspaces::Allowed, Ok(())) => Ok(true),
+        (NewWorkspaces::NotLetIn, Err(_)) => {
+            assert_eq!(refused_as(makes), NOT_LET_IN);
+            let made = db.create_workspace(person, &named("own")?).await;
+            assert_eq!(refused_as(made), NOT_LET_IN);
+            Ok(false)
+        }
+        other => anyhow::bail!("{other:?}"),
+    }
+}
+
+/// That does not wear off, until somebody lets them in as more, where an admin of the server made the workspace.
 #[tokio::test]
 async fn whoever_was_only_invited_as_a_guest_makes_none() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    invite(&db, &owner, InviteRole::Guest, 1).await?;
-    let gus = Newcomer::new("gus@example.org")?;
-    db.accept_invite(&link(1), gus.invitee()).await?;
-    let gus = db.principal_by_session(&gus.session, ClientInfo::default());
-    let gus = gus.await?.context("signed in")?;
-    let refused = async |why: &str| {
-        assert_eq!(db.me(&gus).await?.new_workspaces, NOT_FOR_GUESTS, "{why}");
-        let made = db.create_workspace(&gus, &named("own")?).await;
-        assert_eq!(refused_as(made), GUEST, "{why}");
-        assert_eq!(refused_as(db.makes_workspaces(&gus).await), GUEST, "{why}");
-        anyhow::Ok(())
-    };
-    refused("a guest").await?;
+    let gus = invited(&db, &owner, InviteRole::Guest, 1).await?;
+    assert!(!is_let_in(&db, &gus).await?, "a guest");
     db.remove_member(&owner, gus.user_id()).await?;
-    refused("in no workspace any more").await?;
+    assert!(!is_let_in(&db, &gus).await?, "in no workspace any more");
     // A second time as a guest, and elsewhere: still nothing more.
     let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
     invite(&db, &elsewhere, InviteRole::Guest, 2).await?;
     db.accept_invite(&link(2), Invitee::Current(&gus)).await?;
-    refused("a guest elsewhere").await?;
+    assert!(!is_let_in(&db, &gus).await?, "a guest elsewhere");
 
-    let role = WorkspaceRole::Member;
-    db.change_role(&elsewhere, gus.user_id(), role).await?;
-    assert_eq!(db.me(&gus).await?.new_workspaces, NewWorkspaces::Allowed);
+    let (member, guest) = (WorkspaceRole::Member, WorkspaceRole::Guest);
+    db.change_role(&elsewhere, gus.user_id(), member).await?;
+    assert!(is_let_in(&db, &gus).await?);
     // They were a member once, whatever comes after it.
-    db.change_role(&elsewhere, gus.user_id(), WorkspaceRole::Guest)
-        .await?;
+    db.change_role(&elsewhere, gus.user_id(), guest).await?;
     db.create_workspace(&gus, &named("own")?).await?;
     test_db.close().await
 }
 
+/// Nobody checks the address in an invite, so the next account may be the same person.
 #[tokio::test]
-async fn a_member_who_is_a_guest_elsewhere_makes_workspaces() -> Result<()> {
+async fn whoever_has_reached_the_limit_cannot_go_on_as_somebody_they_invite() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let ben = &world.a.member;
-    let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
-    invite(&db, &elsewhere, InviteRole::Guest, 1).await?;
-    let person = session(&db, ben).await?.context("signed in")?;
-    db.accept_invite(&link(1), Invitee::Current(&person))
-        .await?;
-    make(&db, ben, "own").await??;
-    // Also once they are nothing but a guest.
-    let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    db.remove_member(&owner, ben.id).await?;
-    make(&db, ben, "another").await??;
+    let ana = &world.outsider;
+    let own = make(&db, ana, "one").await??;
+    let owner = scope(&db, ana, own.id).await?;
+    for (n, role) in [(1, InviteRole::Member), (2, InviteRole::Admin)] {
+        let another = invited(&db, &owner, role, n).await?;
+        assert!(!is_let_in(&db, &another).await?, "{role:?}");
+        // Nor as an owner.
+        db.change_role(&owner, another.user_id(), WorkspaceRole::Owner)
+            .await?;
+        assert!(!is_let_in(&db, &another).await?, "{role:?}");
+        // Into a workspace that an admin of the server made they come only if somebody there wants it.
+        let family = scope(&db, &world.a.owner, world.a.id).await?;
+        invite(&db, &family, InviteRole::Member, n + 10).await?;
+        db.accept_invite(&link(n + 10), Invitee::Current(&another))
+            .await?;
+        assert!(is_let_in(&db, &another).await?, "{role:?}");
+    }
     test_db.close().await
 }
 
-/// The outsider came through the provider: nobody has invited them.
 #[tokio::test]
-async fn somebody_who_came_by_themselves_makes_none_while_they_are_a_guest() -> Result<()> {
+async fn it_counts_who_made_the_workspace_then_and_not_what_they_are_now() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let ana = &world.outsider;
-    assert_eq!(told(&db, ana).await?, NewWorkspaces::Allowed);
+    let (root, ana) = (&world.instance_admin, &world.outsider);
+    let of_root = make(&db, root, "roots").await??;
+    let of_ana = make(&db, ana, "anas").await??;
+    let swap = "UPDATE users SET instance_role = CASE instance_role WHEN 'admin' THEN 'user' ELSE 'admin' END
+                 WHERE id IN ($1::uuid, $2::uuid)";
+    let both = [root, ana].map(|actor| actor.id.0.to_string());
+    test_db.run(swap, &[&both[0], &both[1]]).await?;
+    for (n, actor, workspace, expected) in [(1, root, of_root.id, true), (2, ana, of_ana.id, false)]
+    {
+        let owner = scope(&db, actor, workspace).await?;
+        let member = invited(&db, &owner, InviteRole::Member, n).await?;
+        assert_eq!(is_let_in(&db, &member).await?, expected, "{}", actor.email);
+    }
+    test_db.close().await
+}
+
+/// The outsider came through the provider: a guest's invite takes nothing from them.
+#[tokio::test]
+async fn whoever_was_let_in_may_be_a_guest_elsewhere() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    for (n, actor) in [(1, &world.a.member), (2, &world.outsider)] {
+        invite(&db, &elsewhere, InviteRole::Guest, n).await?;
+        let person = session(&db, actor).await?.context("signed in")?;
+        db.accept_invite(&link(n), Invitee::Current(&person))
+            .await?;
+        assert!(is_let_in(&db, &person).await?);
+    }
+    // Also once a member is nothing but a guest.
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
-    invite(&db, &owner, InviteRole::Guest, 1).await?;
-    let person = session(&db, ana).await?.context("signed in")?;
-    db.accept_invite(&link(1), Invitee::Current(&person))
-        .await?;
-    assert_eq!(told(&db, ana).await?, NOT_FOR_GUESTS);
-    assert_eq!(refused_as(make(&db, ana, "own").await?), GUEST);
-    // Otherwise they would be in no workspace, and could do nothing.
-    db.remove_member(&owner, ana.id).await?;
-    make(&db, ana, "own").await??;
+    db.remove_member(&owner, world.a.member.id).await?;
+    make(&db, &world.a.member, "own").await??;
     test_db.close().await
 }
 
@@ -303,6 +339,11 @@ async fn a_deleted_workspace_counts_until_its_files_are_gone() -> Result<()> {
     );
     assert_eq!(refused_as(make(&db, ana, "next").await?), LIMIT);
 
+    // Its rows are gone, and the bytes are not yet.
+    db.remove_deleted().await?;
+    let rows = "SELECT 'there' FROM workspaces WHERE slug = 'full'";
+    assert!(test_db.texts(rows, &[]).await?.is_empty());
+    assert_eq!(refused_as(make(&db, ana, "next").await?), LIMIT);
     db.clean_up_dropped().await;
     assert_eq!(told(&db, ana).await?, NewWorkspaces::Allowed);
     let next = make(&db, ana, "next").await??;

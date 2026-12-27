@@ -41,10 +41,11 @@ const leads = {
       workspace for an invite link, and open it in this browser.
     </p>
   ),
-  not_for_guests: (
+  not_let_in: (
     <p>
-      Whoever was only ever invited as a guest cannot make a workspace on this server. Ask somebody
-      in a workspace for an invite link, and open it in this browser.
+      You cannot make one, because the admins of this server have not let you in as more than a
+      guest. Ask one of them, or ask somebody in a workspace for an invite link, and open it in this
+      browser.
     </p>
   ),
 } as const satisfies Record<State, ReactNode>;

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
+import { rememberConnecting } from "@/lib/connecting";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
@@ -127,5 +128,42 @@ describe("an account that exists and is not connected, where passwords are for a
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Everyone else uses authentik/)).not.toBeInTheDocument();
+  });
+});
+
+describe("somebody whose attempt to connect their account did not work out", () => {
+  const open = (address: string) => {
+    rememberConnecting();
+    mockApi({ [METHODS]: () => methods({ password: "admins", new_accounts: "anyone" }) });
+    renderAt(address, options());
+  };
+  const continues = () => screen.queryByRole("button", { name: "Continue with authentik" });
+
+  it.each(["cancelled", "expired", "not_fresh", "provider_unavailable", "server_trouble"])(
+    "is led back to that account after %s, and not into a new one",
+    async (word) => {
+      open(`/login?sso=${word}`);
+      expect(
+        await screen.findByText("Your account is not connected to authentik yet"),
+      ).toBeInTheDocument();
+      expect(passwordForm()).toBeInTheDocument();
+      expect(continues()).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText(/Everyone else uses authentik/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("may say that there is nothing to connect", async () => {
+    const user = userEvent.setup();
+    open("/login");
+    await user.click(await screen.findByRole("button", { name: "Do not connect it" }));
+    expect(continues()).toBeInTheDocument();
+    expect(screen.queryByText(/is not connected to authentik yet/)).not.toBeInTheDocument();
+  });
+
+  it("signs in through the provider if that is connected already", async () => {
+    open("/login?sso=already_linked");
+    expect(await providerButton()).toBeEnabled();
+    expect(screen.queryByText(/is not connected to authentik yet/)).not.toBeInTheDocument();
   });
 });

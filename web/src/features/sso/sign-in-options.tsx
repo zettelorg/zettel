@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { PasswordSignIn, ProviderName, StartSso } from "@/api/types";
 import { textLink } from "@/lib/auth-page";
+import { useConnecting } from "@/lib/connecting";
 import { choseToStay, signedOutHere } from "@/lib/signed-out";
 import { Button, FormError, Spinner } from "@/ui";
 
@@ -12,6 +13,7 @@ import { FailureNotice } from "./failures";
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
+import { StillConnecting } from "./still-connecting";
 import { methodsOf, providerNameOf, useStanding, type Standing } from "./standing";
 import { useEver } from "./use-reveal";
 import { useStartSso } from "./use-sign-in-methods";
@@ -27,8 +29,9 @@ export interface SignInOptionsProps {
   /** Where to go afterwards, a path in this app. */
   returnTo: string;
   /**
-   * The page below the dialog is an admin's. Their password works on every server, and going to a
-   * provider would cost them what they have not saved.
+   * The page below the dialog is an admin's. Going to a provider would cost them what they have not
+   * saved, and most have a password that works on every server. Not whoever is one only by a group of
+   * the provider: nothing here tells the two apart, and they are told after they have typed it.
    */
   forAdmin?: boolean;
   passwordForm: ReactNode;
@@ -130,6 +133,8 @@ interface ChoicesProps extends Pick<SignInOptionsProps, "place" | "passwordForm"
   purpose: StartSso;
   /** The password form is on the screen. */
   formShown: boolean;
+  /** The way on is to connect the account that they have, and not to sign in through the provider. */
+  connecting: boolean;
   onAskAgain: () => void;
 }
 
@@ -162,7 +167,7 @@ function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
  * around it, so that what somebody typed stays when the server answers late, or differently.
  */
 function Choices(props: ChoicesProps) {
-  const { passwordForm, address, standing, sso, formShown, onAskAgain } = props;
+  const { passwordForm, address, standing, sso, formShown, connecting, onAskAgain } = props;
   const name = providerNameOf(standing);
   return (
     <>
@@ -171,10 +176,11 @@ function Choices(props: ChoicesProps) {
       ) : (
         <FailureNotice words={address.failure} provider={name} />
       )}
-      <Providers {...props} />
+      {connecting ? <StillConnecting provider={name} /> : <Providers {...props} />}
       <FormError>{sso.failure}</FormError>
       {standing.state === "offered" &&
         formShown &&
+        !connecting &&
         dividers[standing.methods.password]({
           provider: name,
           connects: address.failure?.next === "password",
@@ -202,7 +208,10 @@ export function SignInOptions({
   passwordForm,
 }: SignInOptionsProps) {
   const { standing, slow, askAgain } = useStanding();
-  const address = useSignInAddress(place);
+  const asked = useSignInAddress(place);
+  // What failed was connecting an account that they have. This stays about that account.
+  const connecting = useConnecting() && place === "page" && asked.failure?.next !== "provider";
+  const address = connecting ? { ...asked, password: true } : asked;
   const sso = useStartSso();
   const group = useRef<HTMLDivElement>(null);
   const [stayed, setStayed] = useState(false);
@@ -262,6 +271,7 @@ export function SignInOptions({
         sso={sso}
         purpose={purpose}
         formShown={formShown}
+        connecting={connecting}
         onAskAgain={askAgain}
       />
     </div>

@@ -21,9 +21,9 @@ fn every_error_code_round_trips_through_its_status() {
             "workspaces_by_admins",
         ),
         (
-            ApiErrorCode::WorkspacesNotForGuests,
+            ApiErrorCode::WorkspacesNotLetIn,
             403,
-            "workspaces_not_for_guests",
+            "workspaces_not_let_in",
         ),
         (ApiErrorCode::NotFound, 404, "not_found"),
         (ApiErrorCode::UnknownRoute, 404, "unknown_route"),

@@ -97,7 +97,9 @@ pub use account::{
     SessionState, UpdateProfile,
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
-pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use admin::{
+    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, UpdateUser, UserChange,
+};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{

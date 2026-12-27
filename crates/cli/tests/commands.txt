@@ -1,6 +1,8 @@
 admin change-account <USER> --change <disable|enable|make_admin|remove_admin>
 admin create-reset-link <USER>
+admin delete-any-workspace --confirm <CONFIRM>
 admin list-accounts
+admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
 admin sso-overview
 audit list [--before <ID>]

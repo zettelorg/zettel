@@ -44,8 +44,9 @@ pub enum ApiErrorCode {
     CrossOrigin,
     /// 403: on this server only its admins make workspaces.
     WorkspacesByAdmins,
-    /// 403: whoever was only ever invited as a guest makes no workspaces.
-    WorkspacesNotForGuests,
+    /// 403: the admins of this server have not let the caller in as more than a guest, and only whom they have
+    /// makes workspaces.
+    WorkspacesNotLetIn,
     /// 404: it does not exist, or the caller may not know that it does.
     NotFound,
     /// 404: no route of this server has this address. A client that knows the route is newer.
@@ -123,7 +124,7 @@ words! {
         PasswordSignInOff = "password_sign_in_off",
         CrossOrigin = "cross_origin",
         WorkspacesByAdmins = "workspaces_by_admins",
-        WorkspacesNotForGuests = "workspaces_not_for_guests",
+        WorkspacesNotLetIn = "workspaces_not_let_in",
         NotFound = "not_found",
         UnknownRoute = "unknown_route",
         MethodNotAllowed = "method_not_allowed",

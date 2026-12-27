@@ -89,7 +89,7 @@ describe("someone who is in no workspace", () => {
 
   it.each([
     [{ state: "only_admins" }, /only its admins make workspaces\. Ask one of them.*invite link/],
-    [{ state: "not_for_guests" }, /only ever invited as a guest cannot make a workspace/],
+    [{ state: "not_let_in" }, /have not let you in as more than a guest\. Ask one of them/],
     [{ state: "limit_reached", limit: 3 }, /as many workspaces as one person can have/],
   ] as const)("is offered none where the server makes none for them: %j", async (right, words) => {
     await open(right);

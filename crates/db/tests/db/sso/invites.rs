@@ -300,30 +300,48 @@ async fn two_sign_ins_at_once_join_once_and_a_disabled_account_never() -> Result
     test_db.close().await
 }
 
-/// The other way to an account by an invite. Whoever has it through a rule for a group, or by themselves, was not
-/// invited.
+/// Every way to an account through the provider, and what a rule for a group does to it.
 #[tokio::test]
-async fn a_guest_who_joins_through_the_provider_makes_no_workspaces() -> Result<()> {
+async fn whom_the_provider_and_its_rules_let_in_makes_workspaces() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let guest = "UPDATE invites SET role = 'guest'";
-    test_db.run(guest, &[]).await?;
-    accept(&db, &Claims::of("Cy")?, &world, 1).await?;
-    let cy = by_secret(&db, &secret(1)).await?.context("signed in")?;
-    let not_for_guests = NewWorkspaces::NotForGuests;
-    assert_eq!(db.me(&cy).await?.new_workspaces, not_for_guests);
-    test_db.run("DELETE FROM memberships", &[]).await?;
-    assert_eq!(db.me(&cy).await?.new_workspaces, not_for_guests);
-
-    let dee = Claims::of("Dee")?;
-    let token = secret(2);
-    db.sso_sign_in(&dee.person(), &rules(), Admit::Anyone, session(&token))
+    let told = async |n: u8| {
+        let person = by_secret(&db, &secret(n)).await?.context("signed in")?;
+        anyhow::Ok(db.me(&person).await?.new_workspaces)
+    };
+    let (allowed, not_let_in) = (NewWorkspaces::Allowed, NewWorkspaces::NotLetIn);
+    test_db
+        .run("UPDATE invites SET role = 'guest'", &[])
         .await?;
-    let dee = by_secret(&db, &token).await?.context("signed in")?;
-    assert_eq!(db.me(&dee).await?.new_workspaces, NewWorkspaces::Allowed);
-    let wiki = [(WorkspaceSlug::try_from("a".to_owned())?, InviteRole::Guest)];
-    db.join_by_group(dee.user_id(), &wiki).await?;
-    assert_eq!(db.me(&dee).await?.new_workspaces, not_for_guests);
+    accept(&db, &Claims::of("Cy")?, &world, 1).await?;
+    assert_eq!(told(1).await?, not_let_in, "invited as a guest");
     test_db.run("DELETE FROM memberships", &[]).await?;
-    assert_eq!(db.me(&dee).await?.new_workspaces, NewWorkspaces::Allowed);
+    assert_eq!(told(1).await?, not_let_in, "and gone");
+
+    let by_themselves = async |name: &str, n: u8, rules_say: &[(&str, InviteRole)]| {
+        let claims = Claims::of(name)?;
+        let token = secret(n);
+        let (person, rules) = (claims.person(), rules());
+        let come = db.sso_sign_in(&person, &rules, Admit::Anyone, session(&token));
+        let SsoOutcome::Done(id) = come.await? else {
+            anyhow::bail!("not signed in");
+        };
+        for (slug, role) in rules_say {
+            let slug = WorkspaceSlug::try_from((*slug).to_owned())?;
+            db.join_by_group(id, &[(slug, *role)]).await?;
+        }
+        told(n).await
+    };
+    let (guest, member) = (InviteRole::Guest, InviteRole::Member);
+    assert_eq!(by_themselves("Dee", 2, &[]).await?, allowed);
+    // There is no such workspace, so nobody is a guest in it.
+    let nowhere = [("nowhere", guest)];
+    assert_eq!(by_themselves("Eve", 3, &nowhere).await?, allowed);
+    let only_guest = [("a", guest)];
+    assert_eq!(by_themselves("Fay", 4, &only_guest).await?, not_let_in);
+    test_db.run("DELETE FROM memberships", &[]).await?;
+    assert_eq!(told(4).await?, not_let_in, "after leaving");
+    assert_eq!(by_themselves("Fay", 5, &only_guest).await?, not_let_in);
+    let both = [("a", guest), ("b", member)];
+    assert_eq!(by_themselves("Gil", 6, &both).await?, allowed);
     test_db.close().await
 }

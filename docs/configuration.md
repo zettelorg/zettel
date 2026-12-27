@@ -395,20 +395,31 @@ a link, also if `RUST_LOG` is `off`. Whoever opens it first makes the first acco
 
 Everybody else needs an invite from a workspace, or [single sign-on](#single-sign-on).
 
+**Who can let people in.** An invite makes an account for whoever has none, so everybody who can invite lets people into your server:
+
+- owners and admins of a workspace, as members and as guests. Whoever makes a workspace is its owner;
+- every member of a workspace who has full access to a page, as a guest of that page. Everybody has that to the pages in their own private space.
+
+`ZETTEL_NEW_WORKSPACES=admins` keeps people from making workspaces of their own, and changes nothing about these.
+
 ### `ZETTEL_NEW_WORKSPACES`
 
 Who makes workspaces, besides the server admins.
 
 - **Default:** `anyone`
-- **Values:** `anyone`: everybody but guests, up to [a number](#the-limits) for each person. `admins`: only server admins.
+- **Values:** `anyone`: everybody whom the server admins have let in as more than a guest, up to [a number](#the-limits) for each person. `admins`: only server admins.
 - **Example:** `ZETTEL_NEW_WORKSPACES=admins`
 - **Depends on:** nothing
 
-Whoever has been a member somewhere can make one, and so can somebody new from the sign-in provider who is in no workspace; somebody who was only ever invited as a guest cannot,
-also after that has ended.
+An account can make workspaces only if the server admins let it in as more than a guest:
 
-Whoever makes a workspace is its owner and can invite people to it, and they get accounts on your server. If only you should let people in, set it to `admins`. The addresses that
-`ZETTEL_OIDC_WORKSPACES` names are for server admins alone, because everybody in the group would join whatever is there.
+- it is, or was, a member of a workspace that a server admin made, or a rule in `ZETTEL_OIDC_WORKSPACES` made it a member;
+- or it came through the sign-in provider by itself, with `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`, and no rule made it only a guest.
+
+An account that came in only through a workspace that somebody else made, or only as a guest, cannot, also after that has ended.
+
+The addresses that `ZETTEL_OIDC_WORKSPACES` names are for server admins alone, because everybody in the group would join whatever is there. **Server admin → Workspaces**
+lists every workspace with who made it and how much room its files take, and deletes one.
 
 ```console
 ZETTEL_NEW_WORKSPACES=everyone
@@ -811,14 +822,15 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                           | In the browser                                                                    | At first                                     |
-| ------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                    | whoever opened the setup link                |
-| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                           | it can                                       |
-| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                     | nobody has one                               |
-| Another workspace              | the menu with the workspaces, then _New workspace…_                               | the one that was made with the first account |
-| What happened                  | **Audit log**                                                                     | it is kept from the first day                |
-| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them | off                                          |
+| What                           | In the browser                                                                                            | At first                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
+| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
+| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
+| Another workspace              | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
+| All workspaces                 | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
+| What happened                  | **Audit log**                                                                                             | it is kept from the first day                |
+| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
 
 The same with `ztl`:
 
@@ -830,6 +842,7 @@ ztl admin change-account <USER> --change disable
 ztl admin change-account <USER> --change enable
 ztl admin create-reset-link <USER>
 ztl workspaces create --name "Family" --slug family
+ztl admin list-all-workspaces
 ztl admin list-instance-audit
 ztl admin sso-overview
 ```

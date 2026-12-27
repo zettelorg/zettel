@@ -18,9 +18,10 @@ export interface FailureWords {
   /**
    * Where the way on is: `password` when it is the password form of the sign-in page, which is
    * then shown also where it is left out. `other_address`: an invite, or the password of an account
-   * with another email address. `elsewhere`: another try, an admin.
+   * with another email address. `provider`: its button, whatever came before. `elsewhere`:
+   * another try, an admin.
    */
-  next: "password" | "other_address" | "elsewhere";
+  next: "password" | "other_address" | "provider" | "elsewhere";
 }
 
 /** One entry for each reason the server gives. `tsc` fails here when it learns a new one. */
@@ -86,7 +87,7 @@ const sentences = {
   },
   already_linked: {
     tone: "warn",
-    next: "elsewhere",
+    next: "provider",
     say: (provider) =>
       `That ${provider} account is connected already, to this account or to another one here, so nothing changed. Sign in through ${provider} to see which account it opens, or ask an admin of this server.`,
   },

@@ -158,6 +158,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
   "DELETE /api/me/sign-in/{provider}": nothing,
+  "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,

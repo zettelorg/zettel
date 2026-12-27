@@ -2,7 +2,8 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    ApiErrorCode, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
+    ApiErrorCode, UserId, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    WorkspaceSummary,
 };
 
 use crate::approval::Named;
@@ -39,6 +40,48 @@ async fn count_pages(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<
         .bind(workspace.0)
         .fetch_one(conn)
         .await?)
+}
+
+/// Marks the workspace as deleted, puts everybody out of it and writes that down for the server, in the name of `by`.
+/// The caller holds its lock, has found out that `by` may do this, and announces it.
+pub(super) async fn end_workspace(
+    conn: &mut PgConnection,
+    workspace: WorkspaceId,
+    confirm: &WorkspaceSlug,
+    by: UserId,
+) -> Result<(), DbError> {
+    let (name, slug): (String, String) =
+        sqlx::query_as("SELECT name, slug FROM workspaces WHERE id = $1")
+            .bind(workspace.0)
+            .fetch_one(&mut *conn)
+            .await?;
+    if slug != confirm.as_str() {
+        let wrong = "`confirm` is not the address of this workspace";
+        return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
+    }
+    let pages = decode(count_pages(conn, workspace).await?)?;
+    sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
+        .bind(workspace.0)
+        .execute(&mut *conn)
+        .await?;
+    // Nobody gets into a workspace without being a member, not even to look. With them go their tokens, and
+    // what was given to them.
+    sqlx::query("DELETE FROM invites WHERE workspace_id = $1")
+        .bind(workspace.0)
+        .execute(&mut *conn)
+        .await?;
+    let members = sqlx::query("DELETE FROM memberships WHERE workspace_id = $1")
+        .bind(workspace.0)
+        .execute(&mut *conn)
+        .await?;
+    // In the server's log, because the workspace's own goes with it.
+    let entry = InstanceAudit::WorkspaceDeleted {
+        workspace,
+        name: &decode(name)?,
+        pages,
+        members: members.rows_affected(),
+    };
+    entry.record(conn, Actor::Account(by)).await
 }
 
 impl Db {
@@ -124,36 +167,7 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Owner)?;
-        let doomed = summary(tx.conn(), scope).await?;
-        if doomed.slug != *confirm {
-            let wrong = "`confirm` is not the address of this workspace";
-            return Err(Refusal::new(ApiErrorCode::BadRequest, wrong).into());
-        }
-        let pages = decode(count_pages(tx.conn(), doomed.id).await?)?;
-        sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
-            .bind(doomed.id.0)
-            .execute(tx.conn())
-            .await?;
-        // Nobody gets into a workspace without being a member, not even to look. With them go their tokens, and
-        // what was given to them.
-        sqlx::query("DELETE FROM invites WHERE workspace_id = $1")
-            .bind(doomed.id.0)
-            .execute(tx.conn())
-            .await?;
-        let members = sqlx::query("DELETE FROM memberships WHERE workspace_id = $1")
-            .bind(doomed.id.0)
-            .execute(tx.conn())
-            .await?;
-        // In the server's log, because the workspace's own goes with it.
-        let entry = InstanceAudit::WorkspaceDeleted {
-            workspace: doomed.id,
-            name: &doomed.name,
-            pages,
-            members: members.rows_affected(),
-        };
-        entry
-            .record(tx.conn(), Actor::Account(scope.user_id()))
-            .await?;
+        end_workspace(tx.conn(), scope.workspace_id(), confirm, scope.user_id()).await?;
         tx.signal(WorkspaceSignal::WorkspaceDeleted);
         tx.commit().await
     }

@@ -11,8 +11,8 @@ import { useShown } from "./use-shown";
 export const refusedWorkspace = {
   workspaces_by_admins:
     "On this server only its admins make workspaces. Ask one of them, or somebody in a workspace for an invite link.",
-  workspaces_not_for_guests:
-    "Whoever was only ever invited as a guest cannot make a workspace. Ask somebody in a workspace for an invite link.",
+  workspaces_not_let_in:
+    "The admins of this server have not let you in as more than a guest, so you cannot make a workspace. Ask one of them.",
   workspace_limit:
     "You have made as many workspaces as one person can have here. Delete one that you no longer need, or ask an admin of this server.",
 } as const satisfies Partial<Record<ApiErrorCode, string>>;
@@ -20,7 +20,7 @@ export const refusedWorkspace = {
 /** After these the page may be wrong about what the person can do, or already has. */
 const outdated: ReadonlySet<ApiErrorCode | null> = new Set([
   "workspaces_by_admins",
-  "workspaces_not_for_guests",
+  "workspaces_not_let_in",
   "workspace_limit",
   "outcome_unknown",
   null,

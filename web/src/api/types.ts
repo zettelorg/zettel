@@ -20,6 +20,7 @@ export type { AccountSignIn } from "./generated/AccountSignIn";
 export type { AccountStatus } from "./generated/AccountStatus";
 export type { ActivityOutcome } from "./generated/ActivityOutcome";
 export type { AdminUser } from "./generated/AdminUser";
+export type { AdminWorkspace } from "./generated/AdminWorkspace";
 export type { ApiErrorBody } from "./generated/ApiErrorBody";
 export type { ApiErrorCode } from "./generated/ApiErrorCode";
 export type { ApiRoutes } from "./generated/ApiRoutes";

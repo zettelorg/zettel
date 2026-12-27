@@ -11,7 +11,7 @@ use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
 use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
-use crate::tenancy::keep_let_in;
+use crate::tenancy::{LetInBy, keep_let_in};
 use crate::write::retry;
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
@@ -179,7 +179,7 @@ impl Db {
             .bind(to.as_str())
             .execute(tx.conn())
             .await?;
-        keep_let_in(tx.conn(), user, to).await?;
+        keep_let_in(tx.conn(), workspace, user, (to, LetInBy::People)).await?;
         // A guest never has full access, so what only they had it to is nobody's now.
         stamp(&mut tx, before, Some(user)).await?;
         if from == WorkspaceRole::Guest

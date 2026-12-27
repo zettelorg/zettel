@@ -14,7 +14,7 @@ use crate::TestDb;
 pub struct World {
     /// Admin of the server, and in no workspace.
     pub instance_admin: Actor,
-    /// In no workspace.
+    /// In no workspace. They came through a sign-in provider by themselves.
     pub outsider: Actor,
     /// An owner of both workspaces.
     pub both: Actor,
@@ -56,14 +56,24 @@ impl World {
             .await?;
         let both = Actor::create(pool, "Both", InstanceRole::User).await?;
         let outsider = Actor::create(pool, "Outsider", InstanceRole::User).await?;
-        Ok(Self {
+        let world = Self {
             instance_admin: Actor::create(pool, "Root", InstanceRole::Admin).await?,
             reset_token: reset_link(pool, &outsider).await?,
             outsider,
             a: Fixture::create(pool, "a", &both).await?,
             b: Fixture::create(pool, "b", &both).await?,
             both,
-        })
+        };
+        if keeps_let_in(pool).await? {
+            sqlx::query("UPDATE workspaces SET made_by_admin = TRUE")
+                .execute(pool)
+                .await?;
+            sqlx::query("UPDATE users SET let_in = 'by_provider' WHERE id = $1")
+                .bind(world.outsider.id.0)
+                .execute(pool)
+                .await?;
+        }
+        Ok(world)
     }
 }
 
@@ -188,26 +198,26 @@ async fn join(
     keep_let_in(pool, actor, role).await
 }
 
-/// As if an invite had made the account. A database that is left at an older migration has no place for it.
+/// As if an admin of the server had made the workspace. A database that is left at an older migration has no place
+/// for it.
 async fn keep_let_in(pool: &PgPool, actor: &Actor, role: WorkspaceRole) -> anyhow::Result<()> {
-    let is_kept: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
-                         WHERE table_name = 'users' AND column_name = 'let_in_as')",
-    )
-    .fetch_one(pool)
-    .await?;
-    if !is_kept {
+    if role == WorkspaceRole::Guest || !keeps_let_in(pool).await? {
         return Ok(());
     }
-    sqlx::query(
-        "UPDATE users SET let_in_as = CASE WHEN $2 = 'guest' THEN coalesce(let_in_as, 'guest') ELSE 'member' END
-          WHERE id = $1",
-    )
-    .bind(actor.id.0)
-    .bind(role.as_str())
-    .execute(pool)
-    .await?;
+    sqlx::query("UPDATE users SET let_in = 'as_member' WHERE id = $1")
+        .bind(actor.id.0)
+        .execute(pool)
+        .await?;
     Ok(())
+}
+
+async fn keeps_let_in(pool: &PgPool) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_name = 'users' AND column_name = 'let_in')",
+    )
+    .fetch_one(pool)
+    .await?)
 }
 
 async fn newcomer(

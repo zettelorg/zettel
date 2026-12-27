@@ -1,5 +1,6 @@
 //! Workspaces, the people in them, and what they do there.
 
+mod all;
 mod audit;
 mod groups;
 mod invite_links;
@@ -15,6 +16,8 @@ use crate::AppState;
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(all::list_all_workspaces))
+        .routes(routes!(all::delete_any_workspace))
         .routes(routes!(workspaces::create_workspace))
         .routes(routes!(
             workspaces::get_workspace,

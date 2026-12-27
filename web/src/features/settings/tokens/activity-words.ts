@@ -33,7 +33,7 @@ const reasons: Record<ApiErrorCode, string> = {
   password_sign_in_off: refused,
   cross_origin: refused,
   workspaces_by_admins: refused,
-  workspaces_not_for_guests: refused,
+  workspaces_not_let_in: refused,
   not_found: "what it was about was gone, or out of the token's reach",
   unknown_route: "this server does not know what the program asked for",
   method_not_allowed: refused,

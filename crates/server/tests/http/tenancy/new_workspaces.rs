@@ -3,7 +3,7 @@
 use anyhow::Result;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, ChangeKey, InstanceRole};
+use zettel_api::{AdminWorkspace, ApiErrorCode, ChangeKey};
 use zettel_db::WorkspaceMakers;
 use zettel_server::Config;
 use zettel_test_support::fixtures::Actor;
@@ -104,8 +104,8 @@ async fn nobody_tries_out_addresses_for_long() -> Result<()> {
         "a typing error or two must not stop anybody: {tried}"
     );
     // Admins of the server have no limit on how many, and this one all the same. It is theirs alone.
-    let ben = Actor::create(db.pool(), "Ben", InstanceRole::User).await?;
-    assert_eq!(make(&app, &ben, "bens").await?.status, StatusCode::CREATED);
+    let ben = &world.b.member;
+    assert_eq!(make(&app, ben, "bens").await?.status, StatusCode::CREATED);
     db.close().await
 }
 
@@ -126,5 +126,97 @@ async fn whoever_asks_again_learns_that_it_was_made() -> Result<()> {
     let made = "SELECT slug FROM workspaces WHERE created_by = $1::uuid";
     let made = db.texts(made, &[&ana.id.0.to_string()]).await?;
     assert_eq!(made.len(), 1);
+    db.close().await
+}
+
+/// The reviewer's way around the limit, as a client would go it: Ana invites an address that nobody checks.
+#[tokio::test]
+async fn the_limit_holds_for_whoever_ana_invites() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let own: Value = make(&app, &world.outsider, "one").await?.json()?;
+    let invites = format!(
+        "/api/workspaces/{}/invites",
+        own["id"].as_str().unwrap_or_default()
+    );
+    let new = json!({ "role": "member", "label": "me", "lifetime": "week" });
+    let invite = send(&app, &world.outsider, Method::POST, &invites, new).await?;
+    let invite: Value = invite.json()?;
+    let url = invite["link"]["url"].as_str().unwrap_or_default();
+    let (_, token) = url.split_once('#').unwrap_or_default();
+    let with = json!({ "email": "nobody@example.org", "display_name": "Ana again", "password": "correct horse" });
+    let body = json!({ "token": token, "account": { "kind": "new", "with": with } });
+    let accept = app.call(Method::POST, "/api/auth/invites/accept");
+    let joined = accept.json(body.to_string()).send().await?;
+    assert_eq!(joined.status, StatusCode::OK);
+    let cookie = joined.headers[header::SET_COOKIE].to_str()?;
+    let (cookie, _) = cookie.split_once(';').unwrap_or_default();
+    let call = app.call(Method::POST, "/api/workspaces");
+    let refused = call
+        .header(header::COOKIE, cookie)
+        .json(named("five").to_string());
+    let refused = refused.send().await?.refused_as()?;
+    assert_eq!(refused, (403, ApiErrorCode::WorkspacesNotLetIn));
+    db.close().await
+}
+
+#[tokio::test]
+async fn an_admin_of_the_server_sees_every_workspace_and_ends_one_they_are_not_in() -> Result<()> {
+    let (db, world, app) = world().await?;
+    let (root, ana) = (&world.instance_admin, &world.outsider);
+    let own: Value = make(&app, ana, "anas").await?.json()?;
+    let id = own["id"].as_str().unwrap_or_default().to_owned();
+    db.run(
+        "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, sha256, media_type, charged_bytes)
+         VALUES ($1::uuid, uuidv7(), 1, 'ready', 1500000, sha256('x'), 'text/plain', storage_charge(1500000))",
+        &[&id],
+    )
+    .await?;
+    let list = async || {
+        let answer = send(
+            &app,
+            root,
+            Method::GET,
+            "/api/admin/workspaces",
+            Value::Null,
+        );
+        answer.await?.json::<Vec<AdminWorkspace>>()
+    };
+    let all = list().await?;
+    let slugs: Vec<_> = all.iter().map(|one| one.slug.as_str()).collect();
+    assert_eq!(slugs, ["anas", "a", "b"]);
+    assert_eq!((all[0].members, all[0].files_mib), (1, 2));
+    assert_eq!(all[0].made_by.as_ref().map(|it| it.user_id), Some(ana.id));
+    assert_eq!((all[1].members, &all[1].made_by), (5, &None));
+
+    let path = format!("/api/admin/workspaces/{id}");
+    let end = async |who: &Actor, confirm: &str| {
+        send(
+            &app,
+            who,
+            Method::DELETE,
+            &format!("{path}?confirm={confirm}"),
+            Value::Null,
+        )
+        .await
+    };
+    // Not even its owner, who has another way.
+    assert_eq!(end(ana, "anas").await?.refused_as()?.0, 403);
+    assert_eq!(
+        end(root, "a").await?.refused_as()?,
+        (400, ApiErrorCode::BadRequest)
+    );
+    assert_eq!(list().await?.len(), 3);
+    assert_eq!(end(root, "anas").await?.status, StatusCode::NO_CONTENT);
+    assert_eq!(list().await?.len(), 2);
+    assert_eq!(
+        end(root, "anas").await?.refused_as()?,
+        (404, ApiErrorCode::NotFound)
+    );
+    let within = format!("/api/workspaces/{id}");
+    let inside = send(&app, ana, Method::GET, &within, Value::Null);
+    assert_eq!(inside.await?.refused_as()?, (404, ApiErrorCode::NotFound));
+    let log = "SELECT detail FROM instance_audit_log WHERE action = 'workspace_deleted' AND actor_id = $1::uuid";
+    let log = db.texts(log, &[&root.id.0.to_string()]).await?;
+    assert_eq!(log, [Some("Work (0 pages, 1 member)".to_owned())]);
     db.close().await
 }

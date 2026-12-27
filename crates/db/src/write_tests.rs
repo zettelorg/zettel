@@ -540,7 +540,8 @@ async fn a_new_workspace_does_not_swallow_signals_of_accounts() -> Result<()> {
     tx.signal(AccountSignal::UserDisabled(world.outsider.id));
     let name = WorkspaceName::try_from("Work".to_owned())?;
     let slug = WorkspaceSlug::from_name("Work");
-    let refused = tx.new_workspace(&name, &slug, world.outsider.id).await;
+    let creator = (world.outsider.id, InstanceRole::User);
+    let refused = tx.new_workspace(&name, &slug, creator).await;
     assert!(matches!(refused, Err(DbError::Internal(_))), "{refused:?}");
     test_db.close().await
 }

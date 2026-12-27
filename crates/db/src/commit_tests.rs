@@ -138,10 +138,11 @@ async fn a_stalled_commit_of_a_new_workspace_resyncs_again_only_when_it_lands() 
     let name = WorkspaceName::try_from("Work".to_owned())?;
     let slug = WorkspaceSlug::from_name("Work");
     let creator = world.instance_admin.id;
-    let tx = db
-        .write(Unnamed::Machine)
-        .await?
-        .new_workspace(&name, &slug, creator);
+    let tx = db.write(Unnamed::Machine).await?.new_workspace(
+        &name,
+        &slug,
+        (creator, InstanceRole::Admin),
+    );
     let tx = tx.await?.join(creator, WorkspaceRole::Owner).await?;
     let id = tx.scope().workspace_id();
     let mut signals = db.signals();

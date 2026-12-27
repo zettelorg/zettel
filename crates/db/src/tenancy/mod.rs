@@ -1,6 +1,7 @@
 //! Workspaces and the people in them.
 
 mod activity;
+mod all_workspaces;
 mod groups;
 mod invite_accept;
 mod invites;
@@ -17,7 +18,7 @@ pub(crate) use groups::NO_GROUP;
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
 pub(crate) use members::{NO_MEMBER, person};
-pub(crate) use new_workspaces::keep_let_in;
+pub(crate) use new_workspaces::{LetInBy, keep_let_in};
 pub use new_workspaces::{NewWorkspaceRules, WorkspaceMakers};
 
 pub(crate) use tokens::{TokensOf, end_tokens};

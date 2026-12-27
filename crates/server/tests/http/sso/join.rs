@@ -162,6 +162,8 @@ async fn groups_bring_people_into_workspaces_and_never_out() -> Result<()> {
 async fn nobody_makes_the_workspace_that_a_group_leads_to() -> Result<()> {
     let rig = Rig::with(rules).await?;
     let new = |slug: &str| json!({ "name": "Kitchen", "slug": slug });
+    let let_in = "UPDATE users SET let_in = 'by_provider' WHERE display_name = 'Ana'";
+    rig.db.run(let_in, &[]).await?;
     let mut ana = Browser::of(&rig.ana);
     let path = "/api/workspaces";
     for reserved in ["nowhere", "wiki", "family"] {
@@ -173,5 +175,33 @@ async fn nobody_makes_the_workspace_that_a_group_leads_to() -> Result<()> {
     let mut root = Browser::of(&rig.root);
     let made = root.post(&rig.app, path, new("nowhere")).await?;
     assert_eq!(made.status, StatusCode::CREATED);
+    rig.db.close().await
+}
+
+/// `*=wiki:guest` for everybody: leaving the wiki does not make more of anybody than the rule says, nor does coming back.
+#[tokio::test]
+async fn a_guest_by_a_rule_makes_none_also_after_leaving() -> Result<()> {
+    let rig = Rig::with(|config| {
+        rules(config);
+        if let Some(sso) = &mut config.sso {
+            sso.new_accounts = zettel_api::NewAccounts::Anyone;
+        }
+    })
+    .await?;
+    workspaces(&rig).await?;
+    let mut cy = Browser::default();
+    let new = json!({ "name": "Own", "slug": "own" });
+    for again in [false, true] {
+        rig.go(&mut cy, sign_in("/"), &Persona::new("cy")).await?;
+        let me = rig.me(&mut cy).await?.context("signed in")?;
+        assert_eq!(roles(&me), [("wiki", WorkspaceRole::Guest)]);
+        let wiki = me.workspaces[0].id.0;
+        let leave = format!("/api/workspaces/{wiki}/members/{}", me.user_id.0);
+        let left = cy.delete(&rig.app, &leave).await?;
+        assert_eq!(left.status, StatusCode::NO_CONTENT);
+        let refused = cy.post(&rig.app, "/api/workspaces", new.clone()).await?;
+        let not_let_in = (403, ApiErrorCode::WorkspacesNotLetIn);
+        assert_eq!(refused.refused_as()?, not_let_in, "{again}");
+    }
     rig.db.close().await
 }

@@ -38,6 +38,11 @@ impl Newcomer {
         })
     }
 
+    pub(super) fn with_session(self, n: u8) -> Self {
+        let session = SecretHash::of(&SessionSecret::from_bytes(&[n; 32]));
+        Self { session, ..self }
+    }
+
     pub(super) fn invitee(&self) -> Invitee<'_> {
         Invitee::New {
             account: NewAccount {

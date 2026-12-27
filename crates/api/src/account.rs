@@ -57,8 +57,9 @@ pub enum NewWorkspaces {
     },
     /// On this server only its admins create workspaces.
     OnlyAdmins,
-    /// It was only ever invited as a guest, or is only a guest now and never was more.
-    NotForGuests,
+    /// The admins of this server have not let it in as more than a guest: it came as one, or to a
+    /// workspace that somebody else made.
+    NotLetIn,
 }
 
 /// Makes the first account, an admin, and its first workspace.
