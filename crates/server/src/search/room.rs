@@ -14,40 +14,12 @@ const MIB: usize = 1 << 20;
 /// How many writers there are at most.
 pub(super) const WRITERS: usize = 8;
 
-/// What a writer and the pages that it is given at once may take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Size {
-    /// What the writer collects before it writes a file.
-    pub(super) writer: usize,
-    /// How much text is read from the database at once.
-    pub(super) text: usize,
-}
+/// How much text is read from the database at once.
+pub(super) const TEXT: usize = 4 * MIB;
 
-impl Size {
-    const USUAL: Self = Self {
-        writer: zettel_index::WRITER_MEMORY,
-        text: 16 * MIB,
-    };
-    /// For a server with little memory. Small parts take longer.
-    const SMALL: Self = Self {
-        writer: zettel_index::LEAST_WRITER_MEMORY,
-        text: 2 * MIB,
-    };
-
-    /// All of it at its peak. A test measures it.
-    pub(super) const fn takes(self) -> usize {
-        self.writer * 2 + self.text * 4
-    }
-
-    /// The one for a server that has so much for all jobs. Something must be left for others.
-    fn within(all: usize) -> Self {
-        if Self::USUAL.takes() * 2 <= all {
-            Self::USUAL
-        } else {
-            Self::SMALL
-        }
-    }
-}
+/// What a writer takes at its peak, with the text that it is given. A smaller one is no help on a server with little
+/// memory: it makes more files, and joining them took twice the memory and three times as long.
+const TAKES: usize = 2 * zettel_index::WRITER_MEMORY + 4 * TEXT;
 
 /// The places for writers, and the memory that all jobs of this server share.
 #[derive(Debug, Clone)]
@@ -55,7 +27,6 @@ pub(super) struct WritersRoom {
     places: Places,
     /// `None` on a server that counts nothing.
     memory: Option<Jobs>,
-    pub(super) size: Size,
 }
 
 /// The right to have a writer, until it is dropped.
@@ -67,10 +38,8 @@ pub(super) struct Place {
 
 impl WritersRoom {
     pub(super) fn new(memory: Option<Jobs>) -> Self {
-        let all = memory.as_ref().map(Jobs::size);
         Self {
             places: Places::new(WRITERS),
-            size: all.map_or(Size::USUAL, Size::within),
             memory,
         }
     }
@@ -79,7 +48,7 @@ impl WritersRoom {
     pub(super) fn free(&self) -> Option<Place> {
         let place = self.places.take_free(1)?;
         let memory = match &self.memory {
-            Some(memory) => Some(memory.claim_free(self.size.takes())?),
+            Some(memory) => Some(memory.claim_free(TAKES)?),
             None => None,
         };
         Some(Place {
@@ -93,7 +62,7 @@ impl WritersRoom {
     pub(super) async fn place(&self) -> Result<Place, AcquireError> {
         let place = self.places.take(1).await?;
         let memory = match &self.memory {
-            Some(memory) => Some(memory.claim_bytes(self.size.takes()).await),
+            Some(memory) => Some(memory.claim_bytes(TAKES).await),
             None => None,
         };
         Ok(Place {

@@ -84,7 +84,7 @@ mod testing;
 pub use bounds::Coverage;
 pub use broken::{Broken, Cause};
 pub use dated::{Dated, Order};
-pub use index::{Index, LEAST_WRITER_MEMORY, Size, WRITER_MEMORY, Writer};
+pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::ReadableLists;
 pub use matches::{Candidate, Matches, Respelling};
 pub use open::{Opened, RebuildReason};

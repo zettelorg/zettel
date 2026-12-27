@@ -22,8 +22,6 @@ use crate::view::ReadableView;
 
 /// What a writer keeps in memory before it writes, in bytes. It needs as much once more while it writes.
 pub const WRITER_MEMORY: usize = 50_000_000;
-/// The least that a writer can do with.
-pub const LEAST_WRITER_MEMORY: usize = 15_000_000;
 /// The share of a file's pages that may be deleted before it is written anew.
 const DELETED_MOST: f32 = 0.3;
 
@@ -96,15 +94,10 @@ impl Index {
     /// has another place. A writer from before that goes on, and spoils whatever is in the folder's place: so end it
     /// first.
     pub fn writer(&self) -> Result<Writer, Broken> {
-        self.writer_with(WRITER_MEMORY)
-    }
-
-    /// The same with so many bytes to collect pages in, [`LEAST_WRITER_MEMORY`] or more.
-    pub fn writer_with(&self, memory: usize) -> Result<Writer, Broken> {
         self.files.at_home()?;
         let writer = writing(|| {
             let options = IndexWriterOptions::builder()
-                .memory_budget_per_thread(memory)
+                .memory_budget_per_thread(WRITER_MEMORY)
                 .num_worker_threads(1)
                 .num_merge_threads(1)
                 .build();

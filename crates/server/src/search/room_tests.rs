@@ -5,19 +5,11 @@ use tokio::time::timeout;
 
 use super::*;
 
-#[test]
-fn a_server_with_little_memory_writes_in_small_parts_and_has_some_left() {
-    for (mib, size) in [(38, Size::SMALL), (153, Size::SMALL), (614, Size::USUAL)] {
-        assert_eq!(Size::within(mib * MIB), size, "{mib}");
-    }
-    assert_eq!(WritersRoom::new(None).size, Size::USUAL);
-}
-
 /// Whoever has nothing yet waits, and whoever has a place hears of it: also when it is a page that needs the memory.
 #[tokio::test(start_paused = true)]
 async fn a_place_comes_with_its_memory() {
     const A_MOMENT: Duration = Duration::from_millis(1);
-    let jobs = Jobs::new(2 * Size::SMALL.takes() + 5 * MIB);
+    let jobs = Jobs::new(2 * TAKES + 5 * MIB);
     let room = WritersRoom::new(Some(jobs.clone()));
     let places = [room.free().unwrap(), room.free().unwrap()];
     assert!(room.free().is_none());

@@ -15,7 +15,7 @@ use zettel_text::Block;
 
 use super::backlog::{Backlog, Listed};
 use super::desk::BATCH;
-use super::room::Place;
+use super::room::{Place, TEXT};
 use super::shared::Shared;
 use crate::CpuPanic;
 
@@ -240,8 +240,7 @@ impl Copy {
         let held = self.writer(shared, beside).await?;
         // One batch each, in the order in which they came: so nobody waits for all of a large workspace.
         let turn = shared.turns.acquire().await?;
-        let text = shared.room.size.text;
-        let read = shared.db.pages_to_index(self.workspace, &pages, text);
+        let read = shared.db.pages_to_index(self.workspace, &pages, TEXT);
         let read = read.await?;
         let PagesToIndex { pages, gone, left } = read;
         if !left.is_empty() {
@@ -286,10 +285,9 @@ impl Copy {
             }
         };
         let (index, counted) = (Arc::clone(&self.index), shared.tasks.token());
-        let memory = shared.room.size.writer;
         let held = shared.index_work(move || {
             Ok::<Held, Broken>(Held {
-                writer: index.writer_with(memory)?,
+                writer: index.writer()?,
                 place,
                 counted,
             })
