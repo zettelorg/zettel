@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{ApiTokenId, EmailAddress, ResetAccount, ResetToken, UserId};
 
 use super::admin::has_admin_grant;
-use crate::audit::record_invite_ended_by_reset;
+use crate::audit::record_apart;
 use crate::once::{By, Unnamed};
 use crate::sso::accounts::forget_identities;
 use crate::tenancy::end_all_invites_of;
@@ -116,7 +116,7 @@ impl Db {
         forget_links_made_by(tx.conn(), user).await?;
         forget_identities(tx.conn(), user).await?;
         for (workspace, ended) in end_all_invites_of(tx.conn(), user).await? {
-            record_invite_ended_by_reset(tx.conn(), workspace, &ended, user).await?;
+            record_apart(tx.conn(), workspace, &ended, Some(user)).await?;
         }
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))

@@ -9,7 +9,11 @@ const EDIT: Option<AccessLevel> = Some(AccessLevel::Edit);
 const FULL: Option<AccessLevel> = Some(AccessLevel::Full);
 
 fn people(people: u32, guests: u32) -> Readers {
-    Readers { people, guests }
+    Readers {
+        people,
+        guests,
+        is_public: false,
+    }
 }
 
 fn plain<T>(name: T) -> Label<T> {

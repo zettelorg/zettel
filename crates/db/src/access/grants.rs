@@ -11,6 +11,7 @@ use zettel_api::{
 use super::orphans::require_held;
 use super::{PageList, as_person, chain_cte, prune_page_invites, readable_cte, readers_of};
 use crate::codec::decode;
+use crate::public::end_links_on;
 use crate::tenancy::{NO_GROUP, NO_MEMBER};
 use crate::tree::{LivePage, relabel};
 use crate::write::{WorkspaceTx, retry};
@@ -321,8 +322,8 @@ impl Db {
 
 /// The last step of every change to who can open something. `list` is the one that decides there now.
 ///
-/// Refuses if nobody has full access any more. Otherwise ends the invites that rested on access that is
-/// gone, announces whom the change touches, and commits.
+/// Refuses if nobody has full access any more. Otherwise ends the invites and public links that rested on access
+/// that is gone, announces whom the change touches, and commits.
 pub(super) async fn commit_access(
     mut tx: WorkspaceTx,
     list: AccessListId,
@@ -330,6 +331,7 @@ pub(super) async fn commit_access(
 ) -> Result<(), DbError> {
     require_held(&mut tx, list).await?;
     prune_page_invites(&mut tx).await?;
+    end_links_on(&mut tx, list).await?;
     tx.access_changed(readers);
     tx.commit().await
 }

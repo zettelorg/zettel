@@ -35,7 +35,13 @@ async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
     let (start, end) = (0, file.size);
     let turn = Files::default().download(scope.user_id()).await;
     let turn = turn.map_err(|error| anyhow::anyhow!(error))?;
-    let mut download = Download::new(&db, page, &file, ByteRange { start, end }, turn);
+    let mut download = Download::new(
+        &db,
+        Reader::Member(page),
+        &file,
+        ByteRange { start, end },
+        turn,
+    );
     download.look_again = Duration::ZERO;
     assert_eq!(download.next().await?.context("no bytes")?.len(), 262_144);
     Ok((download, world, pages))

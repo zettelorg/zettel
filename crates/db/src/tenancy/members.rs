@@ -11,6 +11,7 @@ use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
 use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
+use crate::public::end_links_on;
 use crate::write::retry;
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
@@ -184,6 +185,8 @@ impl Db {
             && let Some(list) = give_private_space(&mut tx, user).await?
         {
             tx.signal(WorkspaceSignal::SpacesChanged(list));
+            // An admin who had taken the space over is out of it now.
+            end_links_on(&mut tx, list).await?;
         }
         if to < WorkspaceRole::Admin {
             end_invites_of(tx.conn(), workspace, user).await?;

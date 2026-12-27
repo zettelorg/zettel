@@ -27,6 +27,7 @@ pub(crate) use pg_chunks::CHUNKS_AT_ONCE;
 pub use incoming::{DEAD_AFTER, Incoming, LEAST_SPEED};
 pub use inspect::{BlobDamage, BlobState, FilePlace, KeptBlob, NamedBlob};
 pub use read::FileOnPage;
+pub(crate) use read::{FileRow, ServedRow};
 pub use store::{BlobRef, BlobStore, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored};
 pub use upload::Upload;
 

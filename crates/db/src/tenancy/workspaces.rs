@@ -186,6 +186,10 @@ impl Db {
             .bind(doomed.id.0)
             .execute(tx.conn())
             .await?;
+        sqlx::query("DELETE FROM public_links WHERE workspace_id = $1")
+            .bind(doomed.id.0)
+            .execute(tx.conn())
+            .await?;
         let members = sqlx::query("DELETE FROM memberships WHERE workspace_id = $1")
             .bind(doomed.id.0)
             .execute(tx.conn())

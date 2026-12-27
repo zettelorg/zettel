@@ -71,8 +71,9 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
     "expires_at <= now()"
 );
 
-/// Everything that one statement deletes. With it go uploads that broke off (`files/incoming.rs`) and
-/// the bytes of files that are gone (`files/dropped.rs`), and nothing else.
+/// Everything that one statement deletes. With it go public links whose end has come, each with a line in the log
+/// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`) and the bytes of files that are gone
+/// (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
@@ -154,6 +155,8 @@ impl Db {
         for expired in &ALL {
             report(expired.what, expired.delete_all(self).await);
         }
+        let links = self.end_expired_links().await;
+        report("public links whose end has come", links.map_err(Into::into));
         let dropped = self.drop_dead_uploads().await;
         report("uploads that broke off", dropped.map_err(Into::into));
         self.clean_up_dropped().await

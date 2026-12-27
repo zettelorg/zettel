@@ -19,7 +19,7 @@ use utoipa_axum::routes;
 
 pub(crate) use copies::duplicate;
 pub(crate) use incoming::name_text;
-pub(crate) use memory::ContentTurns;
+pub(crate) use memory::{ContentTurns, claim_for_visitor};
 
 use crate::AppState;
 

@@ -40,7 +40,8 @@ pub(crate) fn asking(scope: Scope, approval: &Approval) -> Scope {
 fn line(deed: &Deed) -> String {
     match deed {
         Deed::Write { to, readers } => {
-            words::writes_to(&place(to), (readers.people, readers.guests))
+            let who = (readers.people, readers.guests, readers.is_public);
+            words::writes_to(&place(to), who)
         }
         Deed::Rewrite {
             page,
@@ -358,7 +359,7 @@ fn tag_name(name: &Label<TagName>) -> String {
 }
 
 fn count(readers: Readers) -> String {
-    words::readers(readers.people, readers.guests)
+    words::readers(readers.people, readers.guests, readers.is_public)
 }
 
 /// `, and 3 below, and some below that you cannot see`. How many those are is said to nobody.
@@ -437,7 +438,11 @@ fn no_longer_in(returned: Returned) -> String {
 
 /// The number of people where the sentence goes on after it.
 fn and_then(readers: Readers) -> String {
-    let comma = if readers.guests == 0 { "" } else { "," };
+    let comma = if readers.guests == 0 && !readers.is_public {
+        ""
+    } else {
+        ","
+    };
     format!("{}{comma}", count(readers))
 }
 
@@ -449,18 +454,32 @@ fn change(readers: &Change) -> String {
     count_change(readers) + &more + &less
 }
 
-/// `Readers: 4 → 5, 1 a guest`, or `Read by 4 people` if they are as many as before.
+/// `Readers: 4 → 5, 1 a guest`, or `Read by 4 people` if they are as many as before. Whether anybody else reads it
+/// is said in either case.
 fn count_change(readers: &Change) -> String {
     let (before, after) = (readers.before, readers.after);
+    let no_longer = if before.is_public && !after.is_public {
+        format!(", and no longer by {}", words::ANYBODY)
+    } else {
+        String::new()
+    };
     if before.people == after.people {
-        return format!("Read by {}", count(after));
+        return format!("Read by {}{no_longer}", count(after));
     }
     let guests = match after.guests {
         0 => String::new(),
         1 => ", 1 a guest".to_owned(),
         guests => format!(", {guests} guests"),
     };
-    format!("Readers: {} → {}{guests}", before.people, after.people)
+    let anybody = if after.is_public {
+        format!(", and {}", words::ANYBODY)
+    } else {
+        no_longer
+    };
+    format!(
+        "Readers: {} → {}{guests}{anybody}",
+        before.people, after.people
+    )
 }
 
 fn is_about_one(readers: &Change) -> bool {

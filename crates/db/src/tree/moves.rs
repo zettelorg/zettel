@@ -13,6 +13,7 @@ use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
 use super::{Container, LivePage};
 use crate::access::{PageList, list_in, prune_invites_below};
+use crate::public::end_links_below;
 use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
@@ -127,6 +128,7 @@ pub(super) async fn relocate(
         let readers = Readers::Of(vec![from, to]);
         tx.signal(WorkspaceSignal::AccessChanged(readers));
         prune_invites_below(tx, page.page_id()).await?;
+        end_links_below(tx, page.page_id()).await?;
     }
     Ok(())
 }

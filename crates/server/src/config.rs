@@ -34,6 +34,8 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
+    /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
+    pub public_links: PublicLinks,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
@@ -56,6 +58,25 @@ impl Mcp {
             "on" => Ok(Self::On),
             "off" => Ok(Self::Off),
             _ => bail!("ZETTEL_MCP={raw:?} must be on or off"),
+        }
+    }
+}
+
+/// Public links, in every workspace of the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PublicLinks {
+    #[default]
+    On,
+    /// Nobody makes one, and those that there are open nothing. They are kept, for when this is on again.
+    Off,
+}
+
+impl PublicLinks {
+    fn parse(raw: &str) -> anyhow::Result<Self> {
+        match raw {
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            _ => bail!("ZETTEL_PUBLIC_LINKS={raw:?} must be on or off"),
         }
     }
 }
@@ -112,6 +133,10 @@ impl Config {
                 .map(|word| Mcp::parse(&word))
                 .transpose()?
                 .unwrap_or_default(),
+            public_links: var("ZETTEL_PUBLIC_LINKS")?
+                .map(|word| PublicLinks::parse(&word))
+                .transpose()?
+                .unwrap_or_default(),
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -138,6 +163,7 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             mcp: Mcp::On,
+            public_links: PublicLinks::On,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
@@ -293,6 +319,22 @@ mod tests {
     }
 
     #[test]
+    fn there_are_public_links_unless_they_are_turned_off() {
+        for (raw, expected) in [
+            ("", PublicLinks::On),
+            ("on", PublicLinks::On),
+            ("off", PublicLinks::Off),
+        ] {
+            let config = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", raw)]).unwrap();
+            assert_eq!(config.public_links, expected);
+        }
+        for bad in ["false", "Off", "0"] {
+            let error = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", bad)]).unwrap_err();
+            assert!(error.to_string().contains("ZETTEL_PUBLIC_LINKS"), "{error}");
+        }
+    }
+
+    #[test]
     fn the_cache_has_one_place_wherever_the_server_was_started() {
         let config = |raw| read(&[DATABASE, ("ZETTEL_CACHE_DIR", raw)]);
         assert_eq!(
@@ -321,6 +363,7 @@ mod tests {
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
             "ZETTEL_MCP",
+            "ZETTEL_PUBLIC_LINKS",
             "ZETTEL_CACHE_DIR",
         ] {
             let error = Config::read(|asked| match asked {

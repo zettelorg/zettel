@@ -23,6 +23,7 @@ mod once;
 mod password;
 mod personal;
 mod principal;
+pub mod public;
 mod queue;
 mod removal;
 mod scope;
@@ -66,6 +67,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
+use crate::public::Opened;
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -92,6 +94,8 @@ pub struct Db {
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
+    /// How often public links were opened, until it is stored.
+    opened: Opened,
     told: Told,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
@@ -117,6 +121,7 @@ impl Db {
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),
+            opened: Opened::default(),
             told: Told::default(),
             commits: TaskTracker::new(),
         }

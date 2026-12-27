@@ -14,6 +14,7 @@ use zettel_api::{
 use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Tagged, Who};
 use crate::access::{as_person, as_reader, chain_cte, people_cte, readable_cte};
 use crate::codec::decode;
+use crate::public::shows_page_cte;
 use crate::tags::{lists_with_tag, seen_tags};
 use crate::write::WorkspaceTx;
 use crate::{Constraint, DbError, Refusal, Scope};
@@ -52,6 +53,20 @@ pub(super) async fn people_on_any(tx: &mut WorkspaceTx, lists: &[Uuid]) -> Resul
         Ok((id, Reader { is_guest, level }))
     });
     people.collect()
+}
+
+/// Whether a public link shows a page.
+pub(super) async fn is_public(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
+    let shown = sqlx::query_scalar(concat!(
+        "WITH RECURSIVE ",
+        shows_page_cte!("$2"),
+        " SELECT EXISTS (SELECT 1 FROM public)"
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(shown)
 }
 
 /// Where a page is now, whether the caller can see it or not.
@@ -265,6 +280,8 @@ pub(super) async fn who_sees(tx: &mut WorkspaceTx, tag: TagId) -> Result<Readers
     Ok(Readers {
         people: all.people.saturating_sub(all.guests).saturating_add(guests),
         guests,
+        // A visitor sees no tags.
+        is_public: false,
     })
 }
 
@@ -389,6 +406,7 @@ pub(super) async fn members(
     Ok(Readers {
         people: number(people)?,
         guests: number(guests)?,
+        is_public: false,
     })
 }
 

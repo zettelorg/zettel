@@ -1,15 +1,13 @@
 //! The files of a page, and what is in them.
 
 use axum::Json;
-use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, header};
-use axum::response::{IntoResponse as _, Response};
+use axum::response::Response;
 use serde::Deserialize;
 use zettel_api::{AccessLevel, FileDisposition, FileId, FileList, PageId, WorkspaceId};
 
-use super::download::Download;
-use super::serve::serve;
+use super::answer::{Asked, answer};
+use super::download::Reader;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
@@ -27,7 +25,7 @@ pub(crate) struct FilePath {
 /// `?disposition=`
 #[derive(Debug, Deserialize)]
 pub(crate) struct Shown {
-    disposition: Option<FileDisposition>,
+    pub(crate) disposition: Option<FileDisposition>,
 }
 
 /// `?after=`
@@ -101,29 +99,17 @@ pub(crate) async fn download_file(
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(FilePath { page_id, file_id }): PathParams<FilePath>,
     Query(Shown { disposition }): Query<Shown>,
-    method: Method,
-    mut headers: HeaderMap,
+    asked: Asked,
     place: Place,
 ) -> Result<Response, AppError> {
     let db = state.db();
     // Each time, also for somebody who has the file already.
     let page = db.page_access(&scope, page_id, AccessLevel::View).await?;
     let file = db.file_on_page(&page, file_id).await?;
-    let disposition = disposition.unwrap_or(FileDisposition::Attachment);
-    let is_for_headers = method == Method::HEAD;
-    if is_for_headers {
-        // It is about the whole file.
-        headers.remove(header::RANGE);
-    }
-    let served = serve(&file, disposition, &headers)?;
-    let body = match served.bytes {
-        Some(range) if !is_for_headers => {
-            // Pictures that wait must not hold up what somebody clicks on.
-            place.give_back();
-            let turn = state.files().download(scope.user_id()).await?;
-            Download::new(db, page, &file, range, turn).body()
-        }
-        Some(_) | None => Body::empty(),
+    let turn = async {
+        // Pictures that wait must not hold up what somebody clicks on.
+        place.give_back();
+        state.files().download(scope.user_id()).await
     };
-    Ok((served.status, served.headers, body).into_response())
+    answer(db, (Reader::Member(page), file), &asked, disposition, turn).await
 }

@@ -20,6 +20,7 @@ mod stream_body;
 pub(crate) mod turns;
 mod upgrade;
 mod values;
+mod visits;
 
 pub(crate) use callers::{Place, admit};
 pub(crate) use client_ip::client_info;
@@ -33,6 +34,7 @@ pub(crate) use shares::{Share, Shares};
 pub(crate) use stream_body::{Chunks, announced};
 pub(crate) use upgrade::{Pace, last_word, upgrade_required};
 pub(crate) use values::{check_values, weigh_request};
+pub(crate) use visits::{Network, Visit};
 
 use std::time::Duration;
 
