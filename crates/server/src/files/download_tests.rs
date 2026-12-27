@@ -87,6 +87,7 @@ async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
         ("UPDATE workspaces SET public_links = FALSE", true),
         // The rest of what its keeper needs.
         ("DELETE FROM access_grants", true),
+        ("UPDATE access_grants SET level = 30", true),
         ("UPDATE users SET disabled_at = now()", true),
         ("UPDATE page_projection SET blocks = '[]'", true),
     ] {

@@ -31,7 +31,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/` and `imports/`. Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -46,8 +46,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
-  programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
-  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
+  programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a public link
+  gets), and one for the handlers of each area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
   written yet.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
@@ -226,6 +226,12 @@ one transaction that commits: a second one would be told that it is done.
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
+
+**For a visitor with a public link** there are only the routes under `/api/shared/{secret}`. Their handlers take
+`Visiting`, never a `Scope`, and what they ask the database begins with `visited_cte!` (`crates/db/src/public/shown.rs`), which
+says what the link shows. What a visitor gets has types of its own (`crates/api/src/public.rs`): a new kind of block is
+decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. Whatever
+can take full access to a page away from somebody calls one of the `end_links_…`.
 
 ## UI
 
