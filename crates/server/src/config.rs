@@ -248,6 +248,10 @@ impl PublicUrl {
 }
 
 #[cfg(test)]
+#[path = "config_reference_tests.rs"]
+mod reference_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

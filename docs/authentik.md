@@ -88,6 +88,8 @@ only a sign-in does.
 | skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                               |
 | allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
 
+[configuration.md](configuration.md#single-sign-on) has every variable, with what it can be and what Zettel says when it is wrong.
+
 The admin group counts only while someone is signed in **through authentik**. Signed in with a password, they are an ordinary user, unless
 somebody also made them an admin in Zettel.
 

@@ -110,6 +110,8 @@ async fn behind_a_pooler_of_transactions_no_server_starts() -> Result<()> {
     let refused = start(options.to_url_lossy().as_str()).await.err();
     let refused = format!("{:#}", refused.context("it has started")?);
     assert!(refused.contains("pool_mode = transaction"), "{refused}");
+    let reference = include_str!("../../../../docs/configuration.md");
+    assert!(reference.contains(&refused), "{refused}");
     db.close().await
 }
 

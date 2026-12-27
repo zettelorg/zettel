@@ -1,11 +1,7 @@
 # Limits for files
 
-Two limits hold for the whole server. There is no page for them in the settings yet, so you change them in the database.
-
-| Name in the database    | At first | What it means                                     |
-| ----------------------- | -------- | ------------------------------------------------- |
-| `max_file_bytes`        | 256 MiB  | the largest file that can be put on a page        |
-| `workspace_quota_bytes` | 20 GiB   | how much room all files of one workspace may take |
+Two limits hold for the whole server: `max_file_bytes`, the largest file, and `workspace_quota_bytes`, the room for all files of one
+workspace. [configuration.md](configuration.md#the-limits-for-files) says what they are at first. There is no page for them in the settings yet, so you change them in the database.
 
 This shows what is set, in the folder with `compose.yaml`:
 

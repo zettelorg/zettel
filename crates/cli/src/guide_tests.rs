@@ -1,15 +1,17 @@
-//! The guide for people, `docs/ztl.md`: every command in it has to be right.
+//! The guide for people, `docs/ztl.md`, and what `docs/configuration.md` has for admins: every command in them has to
+//! be right.
 
 use crate::body::Draft;
 use crate::exit::Exit;
 use crate::{document, tree};
 
 const GUIDE: &str = include_str!("../../../docs/ztl.md");
+const CONFIGURATION: &str = include_str!("../../../docs/configuration.md");
 const ID: &str = "0192f3a4-5b6c-7d8e-9f00-112233445566";
 
 /// The lines in blocks of shell that run `ztl`, without what the shell does with them.
-fn commands() -> Vec<String> {
-    let blocks = GUIDE.split("```").skip(1).step_by(2);
+fn commands(guide: &str) -> Vec<String> {
+    let blocks = guide.split("```").skip(1).step_by(2);
     let lines = blocks.flat_map(|block| block.strip_prefix("sh").unwrap_or_default().lines());
     let lines = lines.filter(|line| !line.trim_start().starts_with('#'));
     let ours = lines.filter_map(|line| Some(&line[line.find("ztl ")?..]));
@@ -43,9 +45,10 @@ fn words(line: &str) -> Vec<String> {
 #[test]
 fn every_command_in_the_guide_is_right() {
     let catalog = document::catalog().unwrap();
-    let commands = commands();
-    assert!(commands.len() >= 15, "{commands:?}");
-    for line in commands {
+    let (guide, configuration) = (commands(GUIDE), commands(CONFIGURATION));
+    assert!(guide.len() >= 15, "{guide:?}");
+    assert!(configuration.len() >= 5, "{configuration:?}");
+    for line in guide.into_iter().chain(configuration) {
         let matches = tree::command(&catalog).try_get_matches_from(words(&line));
         let matches = matches.unwrap_or_else(|error| panic!("{line}: {error}"));
         if let Some((group, inner)) = matches.subcommand()

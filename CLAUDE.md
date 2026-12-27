@@ -20,6 +20,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
   blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
+- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
+  `crates/search-eval` measures whether it finds the right page: tests only.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
@@ -61,7 +63,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
 - `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
-  `examples/`. A new variable of the server gets its comment in the chart's `values.yaml`.
+  `examples/`. A new variable of the server gets its line in the chart's `values.yaml`, too.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
   editor compare it with) are **generated and committed**.
 
@@ -89,6 +91,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
 | the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
+
+`mise install` also installs the git hooks (`.lefthook.toml`), which format what is committed. If your shell has only the shims of
+mise, run `mise x -- lefthook install` once.
 
 ## Database and tests
 
@@ -125,7 +130,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `until(…)`, and end with `stage.end()`.
 - A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
-  killed. A new variable needs a wrong value in `journeys/settings.rs`.
+  killed. A new setting, in the environment or in `instance_settings`, needs its section in
+  `docs/configuration.md`, with its default, a wrong value and the words of the server about it: tests compare all of that.
 - Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations and
   data to upgrade from (`crates/e2e/shipped/`).
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
