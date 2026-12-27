@@ -313,7 +313,7 @@ async fn an_index_that_may_not_be_read_is_made_anew() -> Result<()> {
     stage.settle().await?;
     stage.search().stop().await;
     let folder = cache.join("search").join(stage.workspace().0.to_string());
-    fs::set_permissions(folder.join("meta.json"), Permissions::from_mode(0))?;
+    fs::set_permissions(folder.join("meta.json"), Permissions::from_mode(0o000))?;
     stage.restart(Some(&cache)).await;
     let member = stage.scope(&stage.world.a.member).await?;
     assert_eq!(stage.titles(&member, "plan").await?, ["Plan"]);
