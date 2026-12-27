@@ -103,7 +103,7 @@ export function Tags({ candidates, unticked, onTick, onAll }: TagsProps) {
             onClick={() =>
               void showMore(list.current, () => {
                 setAll(true);
-                return Promise.resolve();
+                return Promise.resolve({ isError: false });
               })
             }
           >
