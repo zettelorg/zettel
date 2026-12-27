@@ -81,7 +81,7 @@ impl Handle {
         let smaller = |bytes: usize| Some(bytes.saturating_sub(less));
         let (Ok(bytes) | Err(bytes)) =
             self.bytes
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, smaller);
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, smaller);
         self.has_log.store(bytes > before, Ordering::Relaxed);
     }
 
