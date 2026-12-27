@@ -139,7 +139,7 @@ describe("deleting the workspace", () => {
     expect(screen.getByRole("dialog", { name: "Delete Family for everyone?" })).toBeInTheDocument();
   });
 
-  it("stays open and says why when the server refuses", async () => {
+  it("stays open and says that nobody knows whether it was deleted, when the server broke over it", async () => {
     const user = userEvent.setup();
     mockApi({
       "GET /api/session": () => anaAs("owner"),
@@ -153,10 +153,13 @@ describe("deleting the workspace", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete workspace" }));
 
     // Said in the dialog, where the person is looking, and not in a toast as well.
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Something went wrong on the server. Try again.",
-    );
-    expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
+    const unknown =
+      "We don't know if Family was deleted. The server did not say. What is shown here was asked for again: check it before you do anything else.";
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(unknown);
+    // Deleting it a second time is the one thing not to do before looking.
+    expect(alert).not.toHaveTextContent(/try again/i);
+    expect(queryToast(unknown)).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(path);
   });

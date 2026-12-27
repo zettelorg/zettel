@@ -1,0 +1,127 @@
+What was found in the export, and became no page:
+image "lost.png" in "root": MissingFile
+code "Widget" in "root": Script
+code "Backend" in "root": Script
+text "[protected]" in "root": Protected
+text "Markdown" in "root": UnsupportedFormat
+relationMap "Relations" in "root": UnsupportedType
+noteMap "Note map" in "root": UnsupportedType
+launcher "Launcher" in "root": UnsupportedType
+doc "Doc" in "root": UnsupportedType
+contentWidget "Widgets" in "root": UnsupportedType
+hologram "Hologram" in "root": UnsupportedType
+text "Another soup" in "the top": DuplicateId
+text "No id" in "the top": InvalidId
+text "Nobody" in "the top": CloneWithoutOriginal
+text "Soup" in "Bread": again, it is page 2
+text "Bread" in "root": again, it is page 3
+
+# "Imported from Trilium" the root made
+    # "root" root imported
+        # "Kitchen" kitchen00000 imported
+          paragraph {"text":[{"marks":[],"text":"Everything about food.","type":"text"}]}
+            # "Soup" soup00000000 imported
+              paragraph {"text":[{"marks":[],"text":"Boil the ","type":"text"},{"marks":[{"href":"zettel:page/<paper0000000>","type":"link"}],"text":"paper","type":"text"},{"marks":[],"text":".","type":"text"}]}
+              file {"file_id":"<recipe.pdf>","name":"recipe.pdf"}
+              - file "recipe.pdf" application/pdf 18 cf5c2bb193d5298808d8d9e4bd0d8418
+              - tag "Food"
+              - names <paper0000000>
+              - warned [{"count": 1, "warning": "prefix_left_out"}]
+            # "Bread" bread0000000 imported
+              paragraph {"text":[{"marks":[],"text":"Bake.","type":"text"}]}
+              - tag "Food"
+        # "Formats" formats00000 imported
+          heading {"level":"two","text":[{"marks":[],"text":"Two","type":"text"}]}
+          heading {"level":"three","text":[{"marks":[],"text":"Five","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"plain ","type":"text"},{"marks":[{"type":"bold"}],"text":"bold","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"type":"italic"}],"text":"italic","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"type":"underline"}],"text":"under","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"type":"strike"}],"text":"gone","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"type":"code"}],"text":"x=1","type":"text"},{"marks":[],"text":" ","type":"text"},{"marks":[{"background":"amber","text":"rose","type":"color"}],"text":"hot","type":"text"},{"marks":[],"text":" H2O","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"in","type":"text"}]}
+          bulleted {"text":[{"marks":[],"text":"one","type":"text"}]}
+            numbered {"start":3,"text":[{"marks":[],"text":"three","type":"text"}]}
+            numbered {"text":[{"marks":[],"text":"four","type":"text"}]}
+          todo {"state":"done","text":[{"marks":[],"text":"done","type":"text"}]}
+          todo {"state":"open","text":[{"marks":[],"text":"doing","type":"text"}]}
+          quote {"text":[{"marks":[],"text":"said","type":"text"}]}
+          callout {"color":"amber","icon":"⚠️","text":[{"marks":[],"text":"hot plate","type":"text"}]}
+          toggle {"text":[{"marks":[],"text":"More","type":"text"}]}
+            paragraph {"text":[{"marks":[],"text":"hidden","type":"text"}]}
+          code {"language":"rust","text":"fn main() {\n}"}
+          divider {}
+          paragraph {"text":[{"marks":[{"type":"code"}],"text":"\\(a^2\\)","type":"text"}]}
+          - warned [{"count": 2, "warning": "formatting_lost"}, {"count": 1, "warning": "comment_removed"}, {"count": 1, "warning": "custom_task_state"}, {"count": 1, "warning": "formula_as_text"}, {"count": 1, "warning": "heading_level_lost"}, {"count": 2, "warning": "color_changed"}]
+        # "Tables" tables000000 imported
+          paragraph {"text":[{"marks":[{"type":"italic"}],"text":"Plan","type":"text"}]}
+          table {"rows":[{"cells":[{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"Dish","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[{"marks":[],"text":"When","type":"text"}]},{"columns":1,"kind":"header","rows":1,"text":[]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Soup","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Monday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"• hot","type":"text"},{"type":"line_break"},{"marks":[],"text":"• cold","type":"text"}]}]},{"cells":[{"columns":1,"kind":"data","rows":1,"text":[]},{"columns":1,"kind":"data","rows":1,"text":[{"marks":[],"text":"Tuesday","type":"text"}]},{"columns":1,"kind":"data","rows":1,"text":[]}]}]}
+          image {"alt":"steam","file_id":"<steam.png>"}
+          - file "steam.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+          - warned [{"count": 2, "warning": "merged_cells"}, {"count": 3, "warning": "cell_flattened"}]
+        # "Pictures" pictures0000 imported
+          image {"alt":"a pot","file_id":"<50% pot.png>","width":50}
+          paragraph {"text":[{"marks":[{"type":"italic"}],"text":"The pot","type":"text"}]}
+          paragraph {"text":[{"marks":[],"text":"before","type":"text"}]}
+          image {"alt":"","file_id":"<image.png>"}
+          paragraph {"text":[{"marks":[],"text":"after","type":"text"}]}
+          paragraph {"text":[{"marks":[{"href":"https://pictures.example/cat.gif","type":"link"}],"text":"a cat","type":"text"}]}
+          image {"alt":"the photo","file_id":"<photo.png>"}
+          image {"alt":"torn"}
+          paragraph {"text":[{"marks":[{"href":"zettel:file/<list.txt>","type":"link"}],"text":"the list","type":"text"},{"marks":[],"text":" and another","type":"text"}]}
+          - file "50% pot.png" image/png 14 ff95c8d35d4283378ee06dd5df83b58c
+          - file "image.png" image/png 8 e9dd2797018cad79186e03e8c5aec8dc
+          - file "list.txt" application/octet-stream 10 9079a8ff132a36ac34c958ad05d2b923
+          - file "photo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+          - warned [{"count": 1, "warning": "missing_attachment"}, {"count": 1, "warning": "remote_image_as_link"}, {"count": 1, "warning": "link_unresolved"}, {"count": 1, "warning": "attachment_without_content"}, {"count": 1, "warning": "damaged_file"}]
+        # "Links" links0000000 imported
+          paragraph {"text":[{"page_id":"<soup00000000>","type":"page_link"},{"marks":[],"text":", ","type":"text"},{"marks":[{"href":"zettel:page/<soup00000000>","type":"link"}],"text":"how to boil","type":"text"},{"marks":[],"text":", the plan, elsewhere, ","type":"text"},{"marks":[{"href":"https://example.org/a","type":"link"}],"text":"web","type":"text"},{"marks":[],"text":", old web (ftp://example.org/b), bad","type":"text"}]}
+          paragraph {"text":[{"page_id":"<bread0000000>","type":"page_link"}]}
+          - names <bread0000000>
+          - names <soup00000000>
+          - warned [{"count": 1, "warning": "included_note_as_link"}, {"count": 1, "warning": "link_removed"}, {"count": 1, "warning": "address_as_text"}, {"count": 2, "warning": "link_unresolved"}]
+        # "Board" board0000000 imported
+          - warned [{"count": 1, "warning": "collection_layout_lost"}]
+        # "Sketch" script000000 imported
+          code {"language":"rust","text":"fn main() {\n    println!(\"<b>\");\n}\n"}
+        # "photo.png" photo0000000 imported
+          image {"alt":"photo.png","file_id":"<photo.png>"}
+          - file "photo.png" image/png 33 7b19cb59d01885dc74f780d3be2d2918
+        # "paper.pdf" paper0000000 imported
+          file {"file_id":"<paper.pdf>","name":"paper.pdf"}
+          - file "paper.pdf" application/pdf 14 2377544508ae31b26826c085342977ee
+        # "" empty0000000 imported
+        # "Damaged" damaged00000 failed
+          - warned [{"count": 1, "warning": "damaged_content"}]
+        # "Missing" missing00000 failed
+          - warned [{"count": 1, "warning": "missing_file"}]
+        # "broken.png" brokenphoto0 imported
+          image {"alt":"broken.png"}
+          - warned [{"count": 1, "warning": "damaged_file"}]
+        # "Canvas" canvas000000 imported
+          paragraph {"text":[{"marks":[],"text":"Here","type":"text"}]}
+          file {"file_id":"<Canvas.json>","name":"Canvas.json"}
+          - file "Canvas.json" application/octet-stream 91 efe78dab27f697101918a91b423fe0a4
+          - warned [{"count": 1, "warning": "drawing_as_text"}]
+        # "Mermaid" mermaid00000 imported
+          code {"language":"mermaid","text":"graph TD;\n  Pot-->Stove;\n"}
+          - warned [{"count": 1, "warning": "diagram_as_code"}]
+        # "Mind map" mindmap00000 imported
+          bulleted {"text":[{"marks":[],"text":"Dinner","type":"text"}]}
+            bulleted {"text":[{"marks":[],"text":"Soup","type":"text"}]}
+            bulleted {"text":[{"marks":[],"text":"Bread","type":"text"}]}
+          file {"file_id":"<Mind map.json>","name":"Mind map.json"}
+          - file "Mind map.json" application/octet-stream 86 bbcd7768971d047e3fc96a50549aac7b
+          - warned [{"count": 1, "warning": "drawing_as_text"}]
+        # "Below" belowcanvas0 imported
+          paragraph {"text":[{"marks":[],"text":"Under a map.","type":"text"}]}
+          - warned [{"count": 1, "warning": "parent_not_imported"}]
+        # "Render" render000000 imported
+          paragraph {"text":[{"page_id":"<script000000>","type":"page_link"}]}
+          - names <script000000>
+          - warned [{"count": 1, "warning": "rendered_note_as_link"}]
+        # "Search" search000000 imported
+          code {"text":"#food"}
+          - warned [{"count": 1, "warning": "search_as_text"}]
+        # "Web view" webview00000 imported
+          paragraph {"text":[{"marks":[{"href":"https://example.org/view","type":"link"}],"text":"https://example.org/view","type":"text"}]}
+          - warned [{"count": 1, "warning": "web_view_as_link"}]
+        # "Sheet" sheet0000000 imported
+          file {"file_id":"<Sheet.json>","name":"Sheet.json"}
+          - file "Sheet.json" application/octet-stream 2 99914b932bd37a50b983c5e7c90ae93b
+          - warned [{"count": 1, "warning": "drawing_as_text"}]

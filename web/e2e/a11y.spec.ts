@@ -86,8 +86,18 @@ async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Ma
     },
   });
   expect(token.status).toBe(201);
+  // One tag on the page that everybody looks at, and one to choose.
+  const tag = await call(page, `POST ${W}/tags`, { path, body: { name: "Urgent" } });
+  const later = await call(page, `POST ${W}/tags`, { path, body: { name: "Later" } });
+  expect(later.status).toBe(201);
+  const tag_id = read(tag.body, "id");
+  const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
+    path: { ...path, page_id: plan, tag_id },
+  });
+  expect(tagged.status).toBe(204);
   await importInto(page, path, general, plan);
   return {
+    tag: `/w/family/tags/${tag_id}`,
     invite: pathOf(read(invite.body, "link", "url")),
     page: pageAddress(plan),
     trashed: pageAddress(old),

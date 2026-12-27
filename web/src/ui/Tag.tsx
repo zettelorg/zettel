@@ -16,13 +16,24 @@ export const tagColors = [
   "violet",
 ] as const satisfies readonly TagColor[];
 
-const colors: Record<TagColor, string> = {
-  grey: "bg-tag-grey-bg text-tag-grey-ink",
-  blue: "bg-tag-blue-bg text-tag-blue-ink",
-  green: "bg-tag-green-bg text-tag-green-ink",
-  amber: "bg-tag-amber-bg text-tag-amber-ink",
-  rose: "bg-tag-rose-bg text-tag-rose-ink",
-  violet: "bg-tag-violet-bg text-tag-violet-ink",
+/** The fill of each colour, for whatever is drawn in the colours of tags: a chip, a callout. */
+export const tagFills: Record<TagColor, string> = {
+  grey: "bg-tag-grey-bg",
+  blue: "bg-tag-blue-bg",
+  green: "bg-tag-green-bg",
+  amber: "bg-tag-amber-bg",
+  rose: "bg-tag-rose-bg",
+  violet: "bg-tag-violet-bg",
+};
+
+/** The ink that passes AA on that fill. */
+export const tagInks: Record<TagColor, string> = {
+  grey: "text-tag-grey-ink",
+  blue: "text-tag-blue-ink",
+  green: "text-tag-green-ink",
+  amber: "text-tag-amber-ink",
+  rose: "text-tag-rose-ink",
+  violet: "text-tag-violet-ink",
 };
 
 /** A tag that can be removed has a button, and the button says which tag it removes. */
@@ -57,7 +68,8 @@ export function Tag({
       ref={ref}
       className={cx(
         "inline-flex h-5 max-w-full items-center gap-1.5 rounded-full px-2 text-xs leading-none font-medium whitespace-nowrap",
-        colors[color],
+        tagFills[color],
+        tagInks[color],
         onRemove && "pr-0.5",
         className,
       )}

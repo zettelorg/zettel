@@ -68,6 +68,7 @@ zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
 zettel-find = { path = "crates/find" }
+zettel-import = { path = "crates/import" }
 zettel-index = { path = "crates/index" }
 zettel-mcp = { path = "crates/mcp" }
 zettel-oidc = { path = "crates/oidc" }
@@ -227,6 +228,16 @@ utoipa-axum = "0.3.0"
 # them from GitHub in build.rs, so offline and sandboxed builds work.
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum", "vendored"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
+
+# --- import (untrusted archives and markup) ---
+# Deflate only, through the pure-Rust zlib-rs: exports use no other method, and every extra
+# decoder is attack surface. Pinned exactly because the archive reader walks the central directory
+# with `zip::unstable::read::ZipIterable`, which may change in any release: it is the only way to
+# count the entries before memory is spent on each of them, and to see duplicate names.
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+html5ever = "0.40.1"
+percent-encoding = "2.3.2"
 
 # --- embedded SPA ---
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }

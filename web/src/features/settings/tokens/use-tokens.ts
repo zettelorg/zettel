@@ -77,6 +77,7 @@ export function useCreateToken(show: (made: Made) => void) {
       });
     },
     notDone: ({ name }) => `The token “${name}” was not made.`,
+    unknown: ({ name }) => `We don't know if the token “${name}” was made.`,
     known: ({ reach }) => whileHere(scopeRefusals.about({ workspace, reach: reach.kind })),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });
@@ -96,6 +97,7 @@ export function useRevokeToken() {
         path: { workspace_id: id, token_id: token.id },
       }),
     notDone: (token) => `“${token.name}” was not revoked.`,
+    unknown: (token) => `We don't know if “${token.name}” was revoked.`,
     known: () => whileHere(revokeRefusals),
     settled: (_nothing, error) => settle(client, error, keys.tokens(id)),
   });

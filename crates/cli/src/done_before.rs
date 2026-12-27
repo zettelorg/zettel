@@ -30,6 +30,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
         Some(
             it @ (Made::File { .. }
             | Made::Tag { .. }
+            | Made::Import { .. }
             | Made::Page { .. }
             | Made::Copy { .. }
             | Made::Space { .. }

@@ -152,12 +152,22 @@ function toResponse(answer: unknown): Response {
   return answer === null ? new Response(null, { status: 204 }) : Response.json(answer);
 }
 
+const WORKSPACE = "/api/workspaces/{workspace_id}";
+const PAGE = `${WORKSPACE}/pages/{page_id}`;
+
 /**
  * What a test need not say. A browser that belongs to nobody asks for the ways to sign in next to
  * the question of who is signed in, whatever the test is about, and a server without a provider
- * is what most tests mean. A handler of the test's own replaces it.
+ * is what most tests mean. So is a workspace without tags and a page that nothing links to: every
+ * open page asks for its tags, for those it could get, and for the pages that link to it. A
+ * handler of the test's own replaces it.
  */
-const byDefault: MockHandlers = { "GET /api/auth/methods": passwordOnly };
+const byDefault: MockHandlers = {
+  "GET /api/auth/methods": passwordOnly,
+  [`GET ${WORKSPACE}/tags`]: () => [],
+  [`GET ${PAGE}/tags`]: () => [],
+  [`GET ${PAGE}/backlinks`]: () => ({ pages: [], next: null }),
+};
 
 /**
  * Plays the server for this test:

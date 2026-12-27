@@ -12,6 +12,8 @@
 # (Docker-in-Docker) daemon, as CI runners provide.
 #
 # A spec with a web/e2e/<spec>.seed gets a server that Ana has claimed, with that many pages in it.
+# One with a web/e2e/<spec>.sql gets a claimed server too, and that file is run in its database before
+# the spec: for what no screen and no route can make, such as a page that is damaged on the disk.
 # `perf` compares times with budgets: ZETTEL_E2E_FACTOR=1 allows no more than the budget itself, where a
 # run without it allows three times as much.
 #
@@ -85,9 +87,10 @@ settings() {
   done
 }
 
-# fill SPEC SETUP_TOKEN: if there is a web/e2e/SPEC.seed, claims the server as Ana, who has the workspace
-# Family, and puts the pages into it that this file asks scripts/dev/seed.sql for (its `-v` settings, one a
-# line). ZETTEL_E2E_PAGES asks for another number of pages.
+# fill SPEC SETUP_TOKEN: claims the server as Ana, who has the workspace Family. If there is a
+# web/e2e/SPEC.seed, puts the pages into it that this file asks scripts/dev/seed.sql for (its `-v` settings,
+# one a line); ZETTEL_E2E_PAGES asks for another number of pages. If there is a web/e2e/SPEC.sql, runs it
+# after that, with `slug` set to the workspace.
 fill() {
   local account setting
   local -a sets=(--set slug=family)
@@ -96,13 +99,20 @@ fill() {
     --header 'Content-Type: application/json' --header 'Origin: http://localhost:8080' \
     --post-data "{\"token\":\"$2\",${account},\"workspace_name\":\"Family\"}" \
     "http://${server}:8080/api/setup" || return 1
-  while read -r setting; do
-    sets+=(--set "$setting")
-  done <"web/e2e/$1.seed"
-  if [[ -n "${ZETTEL_E2E_PAGES:-}" ]]; then
-    sets+=(--set "pages=${ZETTEL_E2E_PAGES}")
+  if [[ -f "web/e2e/$1.seed" ]]; then
+    while read -r setting; do
+      sets+=(--set "$setting")
+    done <"web/e2e/$1.seed"
+    if [[ -n "${ZETTEL_E2E_PAGES:-}" ]]; then
+      sets+=(--set "pages=${ZETTEL_E2E_PAGES}")
+    fi
+    docker exec -i "${run}-pg" psql --quiet --username zettel --dbname "$1" "${sets[@]}" \
+      <scripts/dev/seed.sql || return 1
   fi
-  docker exec -i "${run}-pg" psql --quiet --username zettel --dbname "$1" "${sets[@]}" <scripts/dev/seed.sql
+  if [[ -f "web/e2e/$1.sql" ]]; then
+    docker exec -i "${run}-pg" psql --quiet --username zettel --dbname "$1" --set ON_ERROR_STOP=1 \
+      --set slug=family <"web/e2e/$1.sql" || return 1
+  fi
 }
 # The account that `fill` makes. The browser's container gets it too.
 seeded_email=ana@example.org
@@ -126,7 +136,7 @@ run_spec() {
 
   # The link a new server prints for its first visitor: `Set up Zettel: <url>/setup#<token>`.
   setup_token=$(docker logs "$server" 2>&1 | sed -n 's|^Set up Zettel: .*/setup#\([^[:space:]]*\).*$|\1|p' | tail -n 1)
-  if [[ -f "web/e2e/${spec}.seed" ]] && ! fill "$spec" "$setup_token"; then
+  if [[ -f "web/e2e/${spec}.seed" || -f "web/e2e/${spec}.sql" ]] && ! fill "$spec" "$setup_token"; then
     report "the database for ${spec} could not be filled"
     return 1
   fi

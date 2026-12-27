@@ -68,6 +68,7 @@ zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
 zettel-find = { workspace = true }
+zettel-import = { workspace = true }
 zettel-index = { workspace = true }
 zettel-mcp = { workspace = true }
 zettel-oidc = { workspace = true }
@@ -89,3 +90,5 @@ tempfile = { workspace = true }
 reqwest = { workspace = true, features = ["brotli"] }
 # `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["test-util"] }
+# Archives that are no exports of Trilium.
+zip = { workspace = true }

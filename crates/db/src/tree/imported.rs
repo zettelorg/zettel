@@ -1,0 +1,169 @@
+//! Pages that an import makes, many at a time and with ids that were chosen before.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use uuid::Uuid;
+use zettel_api::{
+    AccessLevel, AccessListId, PageId, PageOrder, PageTitle, ParentRef, Position, SpaceId,
+};
+
+use super::announce::announce_new;
+use super::create::{Draft, insert};
+use super::order::position_in;
+use super::position::between;
+use crate::access::list_in;
+use crate::codec::decode;
+use crate::write::WorkspaceTx;
+use crate::{DbError, Refusal};
+
+/// A page, and where it goes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ImportedPlace<'a> {
+    pub(crate) id: PageId,
+    pub(crate) title: &'a PageTitle,
+    /// The pages that it was below, the nearest first. It goes at the end of the first that is still there and
+    /// that the importer can edit.
+    pub(crate) above: &'a [PageId],
+}
+
+/// Whether a page is where it belongs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Landed {
+    InPlace,
+    /// Somebody has taken the page away that it was to go in.
+    FurtherUp,
+}
+
+/// A page that others go in.
+#[derive(Debug, Clone)]
+struct Spot {
+    space: SpaceId,
+    list: AccessListId,
+    /// The position of the last page in it.
+    last: Option<Position>,
+}
+
+/// Where pages can go, as far as it is known in this transaction.
+#[derive(Debug, Default)]
+struct Spots(HashMap<PageId, Result<Spot, Refusal>>);
+
+impl Spots {
+    /// The caller's place in `page`.
+    async fn find(
+        &mut self,
+        tx: &mut WorkspaceTx,
+        page: PageId,
+    ) -> Result<Result<&mut Spot, Refusal>, DbError> {
+        let found = match self.0.entry(page) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(unknown) => unknown.insert(look_up(tx, page).await?),
+        };
+        Ok(found.as_mut().map_err(|refusal| *refusal))
+    }
+}
+
+async fn look_up(tx: &mut WorkspaceTx, page: PageId) -> Result<Result<Spot, Refusal>, DbError> {
+    let parent = ParentRef::Page { page_id: page };
+    let container = match tx.container(parent, AccessLevel::Edit).await {
+        Ok(container) => container,
+        Err(DbError::Refused(refusal)) => return Ok(Err(refusal)),
+        Err(other) => return Err(other),
+    };
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT max(position) FROM pages WHERE workspace_id = $1 AND parent_id = $2",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.0)
+    .fetch_one(tx.conn())
+    .await?;
+    Ok(Ok(Spot {
+        space: container.space_id(),
+        list: list_in(tx, &container).await?,
+        last: last.map(decode).transpose()?,
+    }))
+}
+
+/// Makes the page that everything goes under, at the end of `parent`.
+///
+/// # Errors
+///
+/// As for `WorkspaceTx::container`, where the caller needs `edit`.
+pub(crate) async fn insert_import_root(
+    tx: &mut WorkspaceTx,
+    parent: ParentRef,
+    title: &PageTitle,
+) -> Result<PageId, DbError> {
+    let place = tx.container(parent, AccessLevel::Edit).await?;
+    let id = PageId::generate();
+    let draft = Draft {
+        id,
+        position: &position_in(tx, &place, PageOrder::Last, None).await?,
+        title,
+        icon: None,
+    };
+    let list = insert(tx, &place, draft).await?;
+    announce_new(tx, [(id, list)]);
+    Ok(id)
+}
+
+/// Makes these pages, in their order, and announces them. A page may go in one that comes before it here.
+///
+/// # Errors
+///
+/// What refuses the last page of `above`, if there is no other for one of them. Nothing may be committed then.
+pub(crate) async fn insert_imported(
+    tx: &mut WorkspaceTx,
+    pages: &[ImportedPlace<'_>],
+) -> Result<Vec<Landed>, DbError> {
+    let mut spots = Spots::default();
+    let mut landed = Vec::with_capacity(pages.len());
+    let (mut spaces, mut parents, mut positions) = (Vec::new(), Vec::new(), Vec::new());
+    let mut lists = Vec::with_capacity(pages.len());
+    for page in pages {
+        let mut found = Err(Refusal::NO_PAGE);
+        for (distance, above) in page.above.iter().enumerate() {
+            match spots.find(tx, *above).await? {
+                Ok(spot) => {
+                    let position = between(spot.last.as_ref(), None)?;
+                    spot.last = Some(position.clone());
+                    found = Ok((distance, *above, position, spot.clone()));
+                    break;
+                }
+                Err(refusal) => found = Err(refusal),
+            }
+        }
+        let (distance, above, position, spot) = found?;
+        landed.push(match distance {
+            0 => Landed::InPlace,
+            _further => Landed::FurtherUp,
+        });
+        spaces.push(spot.space.0);
+        parents.push(above.0);
+        positions.push(String::from(position));
+        lists.push(spot.list);
+        let empty = Spot { last: None, ..spot };
+        spots.0.insert(page.id, Ok(empty));
+    }
+    let ids: Vec<Uuid> = pages.iter().map(|page| page.id.0).collect();
+    let titles: Vec<&str> = pages.iter().map(|page| page.title.as_str()).collect();
+    sqlx::query(
+        "INSERT INTO pages (workspace_id, id, space_id, parent_id, position, access_list_id, title,
+                            created_by)
+         SELECT $1, new.id, new.space_id, new.parent_id, new.position, new.access_list_id, new.title, $2
+           FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::text[], $7::uuid[], $8::text[])
+                  AS new (id, space_id, parent_id, position, access_list_id, title)",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(tx.scope().user_id().0)
+    .bind(&ids)
+    .bind(spaces)
+    .bind(parents)
+    .bind(positions)
+    .bind(lists.iter().map(|list| list.0).collect::<Vec<_>>())
+    .bind(titles)
+    .execute(tx.conn())
+    .await?;
+    announce_new(tx, pages.iter().map(|page| page.id).zip(lists));
+    Ok(landed)
+}

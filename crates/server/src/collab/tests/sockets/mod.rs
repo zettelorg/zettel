@@ -5,6 +5,7 @@ mod access;
 mod crowds;
 mod fairness;
 mod greedy;
+mod import;
 mod joining;
 mod patience;
 mod slow;

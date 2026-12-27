@@ -1,0 +1,137 @@
+//! One file of an archive: where it is, and its content as a stream.
+//!
+//! The ZIP library reads the directory. What it keeps of an entry would take half a kilobyte each, and an export
+//! can have 200,000, so only what is needed to find and to check the content stays.
+
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Take};
+
+use flate2::read::DeflateDecoder;
+use zip::CompressionMethod;
+use zip::read::ZipFileEntry;
+
+/// What stands in front of the content: a signature, 22 bytes that the directory says as well, and the lengths of a
+/// name and of further fields, which follow.
+const HEADER_BYTES: usize = 30;
+const SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x03, 0x04];
+
+/// Where an entry is, and what the directory says of it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Entry {
+    header_at: u64,
+    packed_bytes: u64,
+    pub(super) size: u64,
+    checksum: u32,
+    packing: Packing,
+}
+
+/// How the content is packed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Packing {
+    Stored,
+    Deflated,
+    /// In a way that this reader leaves out. Trilium uses none, but somebody may have packed the files again.
+    Unknown,
+}
+
+impl From<&ZipFileEntry<'_>> for Entry {
+    fn from(entry: &ZipFileEntry<'_>) -> Self {
+        Self {
+            header_at: entry.header_start(),
+            packed_bytes: entry.compressed_size(),
+            size: entry.size(),
+            checksum: entry.crc32(),
+            packing: if entry.compression() == CompressionMethod::Stored {
+                Packing::Stored
+            } else if entry.compression() == CompressionMethod::Deflated {
+                Packing::Deflated
+            } else {
+                Packing::Unknown
+            },
+        }
+    }
+}
+
+impl Entry {
+    pub(super) fn may_be_same(&self, other: &Self) -> bool {
+        (self.size, self.checksum) == (other.size, other.checksum)
+    }
+
+    pub(super) fn is_readable(&self) -> bool {
+        self.packing != Packing::Unknown
+    }
+
+    /// Its content, unpacked and checked.
+    pub(super) fn open<'a, R: Read + Seek>(
+        &self,
+        reader: &'a mut R,
+    ) -> io::Result<EntryReader<'a, R>> {
+        reader.seek(SeekFrom::Start(self.header_at))?;
+        let mut header = [0; HEADER_BYTES];
+        reader.read_exact(&mut header)?;
+        let [s0, s1, s2, s3, .., n0, n1, f0, f1] = header;
+        if [s0, s1, s2, s3] != SIGNATURE {
+            return Err(damaged("there is no file where the directory says"));
+        }
+        let further = u16::from_le_bytes([n0, n1]).into();
+        let further = i64::saturating_add(further, u16::from_le_bytes([f0, f1]).into());
+        reader.seek(SeekFrom::Current(further))?;
+        let packed = reader.take(self.packed_bytes);
+        Ok(EntryReader {
+            content: match self.packing {
+                Packing::Stored => Content::Stored(packed),
+                Packing::Deflated => Content::Deflated(Box::new(DeflateDecoder::new(packed))),
+                Packing::Unknown => return Err(ErrorKind::Unsupported.into()),
+            },
+            left: self.size,
+            checksum: crc32fast::Hasher::new(),
+            expected: self.checksum,
+        })
+    }
+}
+
+/// An error that says that the bytes are bad, as opposed to unavailable.
+fn damaged(why: &'static str) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, why)
+}
+
+/// The content of an entry. Its end is only reached if it has the size and the checksum of the directory. Otherwise
+/// that is an error, and what was read before must be discarded.
+#[derive(Debug)]
+pub(super) struct EntryReader<'a, R> {
+    content: Content<'a, R>,
+    left: u64,
+    checksum: crc32fast::Hasher,
+    expected: u32,
+}
+
+#[derive(Debug)]
+enum Content<'a, R> {
+    Stored(Take<&'a mut R>),
+    Deflated(Box<DeflateDecoder<Take<&'a mut R>>>),
+}
+
+impl<R: Read> Read for EntryReader<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let read = match &mut self.content {
+            Content::Stored(content) => content.read(buffer)?,
+            Content::Deflated(content) => content.read(buffer)?,
+        };
+        if read == 0 {
+            let is_whole = self.left == 0 && self.checksum.clone().finalize() == self.expected;
+            return match is_whole {
+                true => Ok(0),
+                false => Err(damaged("it ends early, or is another one than was packed")),
+            };
+        }
+        self.checksum.update(buffer.get(..read).unwrap_or_default());
+        // A directory that lies about the size may not smuggle out more.
+        let left = self
+            .left
+            .checked_sub(u64::try_from(read).unwrap_or(u64::MAX));
+        self.left = left.ok_or_else(|| damaged("there is more than the directory says"))?;
+        Ok(read)
+    }
+}

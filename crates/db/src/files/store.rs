@@ -27,6 +27,19 @@ pub struct BlobRef {
 }
 
 impl BlobRef {
+    /// The blob with this key, whose store is of this `kind`.
+    pub(crate) fn stored(
+        db: &Db,
+        (workspace, id): (WorkspaceId, Uuid),
+        kind: &str,
+    ) -> Result<Self, DbError> {
+        Ok(Self {
+            workspace,
+            id,
+            store: BlobStore::of_kind(kind, db)?,
+        })
+    }
+
     /// To know it again. No client learns it.
     #[must_use]
     pub fn id(&self) -> Uuid {

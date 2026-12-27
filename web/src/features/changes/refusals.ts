@@ -1,4 +1,5 @@
 import { ApiError, behaviourOf, errorCode } from "@/api/errors";
+import { unknownOutcome } from "@/api/outcome";
 import { problemOf, type FormWords, type OwnWords, type Problem } from "@/api/form-problem";
 import type { ApiErrorCode } from "@/api/types";
 
@@ -63,23 +64,51 @@ function ownWords(error: unknown, known: Refusals): OwnWords {
   return own;
 }
 
-/**
- * What a form shows of a failed request, and at which of its inputs: the screen's own sentence
- * where it has one, the server's otherwise. `null` while nothing failed, and for a session that
- * has ended, which the sign-in dialog says.
- */
-export function problemIn<Input extends string>(
+/** How a form reads a failed request, and what it says when the answer never came. */
+export interface ProblemWords<Input extends string> extends Pick<
+  FormWords<Input>,
+  "inputs" | "about"
+> {
+  /**
+   * The whole sentence for an answer that never came, where the form can name what it was about:
+   * the `lost` of its change. Without it the sentence names nothing.
+   */
+  unknown?: string | undefined;
+}
+
+/** What the server said when it refused, in the words of the screen where it has some. */
+function refusalIn<Input extends string>(
   error: unknown,
   words: Pick<FormWords<Input>, "inputs" | "about">,
-  known: Refusals = none,
+  known: Refusals,
 ): Problem<Input> | null {
   if (error == null || behaviourOf(error) === "sign_in") return null;
   return problemOf(error, { ...words, own: ownWords(error, known) });
 }
 
+/**
+ * What a form shows of a failed request, and at which of its inputs: the screen's own sentence
+ * where it has one, the server's otherwise. When no answer came, or the server broke over it,
+ * nobody knows whether it was done: the form says that, and never to try again, which would do
+ * it twice. `null` while nothing failed, and for a session that has ended, which the sign-in
+ * dialog says.
+ */
+export function problemIn<Input extends string>(
+  error: unknown,
+  { unknown, ...words }: ProblemWords<Input>,
+  known: Refusals = none,
+): Problem<Input> | null {
+  const lost = unknownOutcome(error);
+  if (lost !== null) return { at: "form", message: unknown ?? lost };
+  return refusalIn(error, words, known);
+}
+
 const SIGN_IN_FIRST = "Sign in again, then try once more.";
 
-/** One sentence about a failed request, for a dialog or a line above a list. */
+/**
+ * One sentence about a request that was refused, for a dialog or a line above a list. Whoever
+ * says it has looked first whether an answer came at all.
+ */
 export function said(error: unknown, known: Refusals = none): string {
-  return problemIn<never>(error, { inputs: {} }, known)?.message ?? SIGN_IN_FIRST;
+  return refusalIn<never>(error, { inputs: {} }, known)?.message ?? SIGN_IN_FIRST;
 }

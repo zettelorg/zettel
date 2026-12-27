@@ -45,6 +45,7 @@ export function useChangeUser() {
       request("PATCH /api/admin/users/{user_id}", { path: { user_id: user.id }, body: { change } }),
     row: ({ user }) => user.id,
     notDone: ({ user }) => `The account of ${user.display_name} was not changed.`,
+    unknown: ({ user }) => `We don't know if the account of ${user.display_name} was changed.`,
     known: () => changeRefusals,
     done: (changed, { user }) => {
       // The answer is the account as it is now, so the list shows it without waiting again.

@@ -199,7 +199,7 @@ describe("who is in a group", () => {
 
     expect(
       await findToast(
-        "Cy was not removed from Design. Something went wrong on the server. Try again.",
+        "We don't know if Cy was removed from Design. The server did not say. What is shown here was asked for again: check it before you do anything else.",
       ),
     ).toBeInTheDocument();
   });

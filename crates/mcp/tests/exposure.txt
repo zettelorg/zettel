@@ -45,7 +45,8 @@ upload_import                    Refused  add      no: RefusesTokens  -
 get_import                       Refused  read     no: RefusesTokens  -
 cancel_import                    Refused  change   no: RefusesTokens  -
 list_import_items                Refused  read     no: RefusesTokens  -
-start_import                     Refused  add      no: RefusesTokens  -
+delete_import_record             Refused  destroy  no: RefusesTokens  -
+start_import                     Refused  change   no: RefusesTokens  -
 list_invites                     Admin    read     listed             -
 create_invite                    Refused  share    no: RefusesTokens  -
 revoke_invite                    Refused  share    no: RefusesTokens  -

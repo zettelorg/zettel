@@ -57,6 +57,10 @@ export function useSaveGroup(group: Group | null) {
       group === null
         ? `The group ${name} was not made.`
         : `The group ${group.name} was not renamed.`,
+    unknown: (name) =>
+      group === null
+        ? `We don't know if the group ${name} was made.`
+        : `We don't know if the group ${group.name} was renamed.`,
     known: (name) => whileHere(nameRefusals.about(name)),
     settled: (_group, error) => settle(client, error, keys.groups(id)),
   });
@@ -125,6 +129,8 @@ export function useGroupMembership(group: Group) {
     row: ({ person }) => person.user_id,
     notDone: ({ person, inGroup }) =>
       `${person.display_name} was not ${inGroup ? "added to" : "removed from"} ${group.name}.`,
+    unknown: ({ person, inGroup }) =>
+      `We don't know if ${person.display_name} was ${inGroup ? "added to" : "removed from"} ${group.name}.`,
     known: () => whileHere(membershipRefusals),
     early: (change) =>
       showAtOnce(client, groups, within(change), within({ ...change, inGroup: !change.inGroup })),

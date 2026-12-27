@@ -3,9 +3,11 @@
 
 mod add;
 mod download;
+mod findings;
 mod name;
 mod range;
 mod read;
+mod receive;
 mod serve;
 
 use std::time::Duration;
@@ -19,6 +21,9 @@ use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::Room;
+
+pub(crate) use findings::Findings;
+pub(crate) use receive::receive;
 
 /// The UI sends three at a time. The others wait for a program that does not wait for the one before. Each that
 /// runs needs about a megabyte of memory.

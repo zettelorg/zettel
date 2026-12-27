@@ -98,11 +98,11 @@ function shown(list: readonly Favorite[], input: FavouriteChange): readonly Favo
   }
 }
 
-/** What did not happen, after how the page is called. */
-const notDone = {
-  add: "was not added to your favourites.",
-  remove: "was not removed from your favourites.",
-  move: "was not moved among your favourites.",
+/** What each change does with a page, as it reads after "was" or "was not". */
+const did = {
+  add: "added to",
+  remove: "removed from",
+  move: "moved among",
 } as const satisfies Record<FavouriteChange["change"], string>;
 
 /** What is said when it is done. A move shows by itself. */
@@ -129,7 +129,10 @@ export function useFavouriteChange() {
     send: (input: FavouriteChange) => send(id, input),
     scope: `favourites:${id}`,
     row: ({ page }) => page.id,
-    notDone: ({ change, page }) => `${sentenceStart(called(page))} ${notDone[change]}`,
+    notDone: ({ change, page }) =>
+      `${sentenceStart(called(page))} was not ${did[change]} your favourites.`,
+    unknown: ({ change, page }) =>
+      `We don't know if ${called(page)} was ${did[change]} your favourites.`,
     early: (input) => {
       const before = client.getQueryData(queryKey) ?? [];
       const at = before.findIndex(({ page_id }) => page_id === input.page.id);

@@ -82,7 +82,7 @@ function DeleteDialog({
       submitLabel="Delete workspace"
       pending={remove.isPending}
       ready={typed === slug}
-      error={messageAt(problemIn(remove.error, { inputs: {} }), "form")}
+      error={messageAt(problemIn(remove.error, { inputs: {}, unknown: remove.lost }), "form")}
       onSubmit={() => remove.mutate(undefined)}
       onClose={onClose}
     >

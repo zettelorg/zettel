@@ -1,6 +1,8 @@
 //! What was deleted, while its rows are still there: nobody finds it, no job does anything with it but remove
 //! it, and in the end nothing is left.
 
+mod jobs;
+
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -31,7 +33,7 @@ const UNTIL_REMOVED: [&str; 23] = [
     "blobs",
     "files",
     "groups",
-    // `Db::claim_import` has to leave out deleted workspaces once it is there.
+    // `Db::claim_import` leaves out deleted workspaces.
     "import_items",
     "imports",
     // `Db::clean_log` removes old rows of these, whosever they are.
@@ -169,19 +171,9 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         let joined = [(slug("a")?, InviteRole::Member)];
         let unknown = db.join_by_group(world.outsider.id, &joined).await?;
         assert_eq!(unknown, [slug("a")?], "{when}");
-        // The jobs.
-        let behind = started.db.bodies_behind(None, 1000).await?;
-        ensure!(
-            !behind.is_empty(),
-            "there is nothing to do in the other one"
-        );
-        for behind in behind {
-            ensure!(
-                behind.body.workspace_id() == world.b.id,
-                "{when}: {behind:?}"
-            );
-        }
-        started.db.clean_log(&started.writer).await?;
+        jobs::are_for_others(&started, world.b.id)
+            .await
+            .with_context(|| when.to_owned())?;
         Ok(())
     };
     look("at once").await?;
@@ -205,6 +197,8 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     let kept = count(&test_db, "SELECT count(*)::text FROM workspaces").await?;
     assert_eq!(kept, 2);
     ensure!(everything.len() > 25, "{everything:?}");
+    let undone = "UPDATE imports SET taken_by = NULL, tries = 0, turn = NULL";
+    test_db.run(undone, &[]).await?;
     let now = tenant_rows(&test_db, world.b.id).await?;
     for (before, now) in others.iter().zip(&now) {
         if before.0 != "invites" {

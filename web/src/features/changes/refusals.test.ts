@@ -67,12 +67,30 @@ describe("problemIn", () => {
 
   it("puts a failure about no input of the form beside the form", () => {
     expect(problemIn(refused("bad_request", "slug"), words)?.at).toBe("form");
-    expect(problemIn(refused("internal"), words)).toEqual({
+  });
+
+  it.each([
+    ["no answer came", new TypeError("Failed to fetch")],
+    ["the server broke over it", refused("internal")],
+  ])("never says to try again when %s: nobody knows whether it was done", (_what, error) => {
+    const problem = problemIn(error, words);
+    expect(problem).toEqual({
       at: "form",
-      message: "Something went wrong on the server. Try again.",
+      message:
+        "We don't know if this went through. The server did not say. What is shown here was asked for again: check it before you do anything else.",
     });
-    expect(problemIn(new TypeError("Failed to fetch"), words)?.message).toBe(
-      "Could not reach the server. Check your connection and try again.",
+    expect(problem?.message).not.toMatch(/try again/i);
+  });
+
+  it("says it in the form's own words where it has them, beside the form", () => {
+    const unknown = "We don't know if your password was changed. Try the new one.";
+    expect(problemIn(refused("internal", "name"), { ...words, unknown })).toEqual({
+      at: "form",
+      message: unknown,
+    });
+    // A refusal is a refusal, whatever the form would say about a lost answer.
+    expect(problemIn(refused("bad_request", "name"), { ...words, unknown })?.message).toBe(
+      "The server about bad_request",
     );
   });
 

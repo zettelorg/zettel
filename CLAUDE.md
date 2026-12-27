@@ -24,6 +24,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/search-eval` measures whether it finds the right page: tests only.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
+- `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
+  knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
@@ -47,8 +49,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
-  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
-  written yet.
+  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
+  (`imports/memory.rs`). What becomes of one note of each kind is in
+  `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
+  the processor longer than a moment.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
@@ -200,8 +205,8 @@ one transaction that commits: a second one would be told that it is done.
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
-   everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
-   sweep fails on a listed route that answers, so take the line out when you write the handler.
+   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and is
+   listed in `NOT_BUILT`; the sweep fails on a listed route that answers, so take the line out when you write it.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the

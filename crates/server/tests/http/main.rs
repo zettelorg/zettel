@@ -8,6 +8,7 @@ mod errors;
 mod files;
 mod http_rules;
 mod identity;
+mod imports;
 mod leaks;
 mod mcp;
 mod me;

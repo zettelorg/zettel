@@ -30,6 +30,27 @@ wire_text! {
     }
 }
 
+impl FileName {
+    /// The name that comes closest to `raw`, which may be from another program. One that is too long is cut in
+    /// front of what looks like its extension. `None` if nothing of it shows.
+    #[must_use]
+    pub fn nearest(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        if raw.chars().count() <= Self::MAX_CHARS {
+            return Self::try_from(raw.to_owned()).ok();
+        }
+        let extension = raw.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let is_one = extension.len() <= 10 && extension.bytes().all(|b| b.is_ascii_alphanumeric());
+        let end = if is_one && !extension.is_empty() {
+            format!(".{extension}")
+        } else {
+            String::new()
+        };
+        let kept = raw.chars().take(Self::MAX_CHARS - end.len());
+        Self::try_from(kept.collect::<String>().trim_end().to_owned() + &end).ok()
+    }
+}
+
 /// How the UI shows a file. The server finds out by looking into it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -131,6 +152,28 @@ mod tests {
         }
         assert!(name(&"é".repeat(255)).is_some());
         assert!(name(&"é".repeat(256)).is_none());
+    }
+
+    #[test]
+    fn any_text_that_shows_gives_a_name() {
+        for (raw, expected) in [
+            (" plan.pdf ", Some("plan.pdf".to_owned())),
+            ("a/b", Some("a_b".to_owned())),
+            (" ", None),
+            ("..", None),
+            (
+                &format!("{}.jpeg", "é".repeat(300)),
+                Some("é".repeat(250) + ".jpeg"),
+            ),
+            (&"x".repeat(300), Some("x".repeat(255))),
+            (
+                &format!("x.{}", "y".repeat(300)),
+                Some("x.".to_owned() + &"y".repeat(253)),
+            ),
+        ] {
+            let name = FileName::nearest(raw).map(String::from);
+            assert_eq!(name, expected, "{raw}");
+        }
     }
 
     #[test]

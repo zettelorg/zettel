@@ -8,6 +8,7 @@ mod copies;
 mod create;
 mod duplicate;
 mod edit;
+mod imported;
 mod locate;
 mod locked;
 mod moves;
@@ -22,6 +23,7 @@ mod trash;
 
 pub(crate) use announce::announce_changed;
 pub use copies::{CopiedFile, CopiedText, CopyPlan, CopySource};
+pub(crate) use imported::{ImportedPlace, Landed, insert_import_root, insert_imported};
 pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};

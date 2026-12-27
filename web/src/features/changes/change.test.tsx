@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { errorStatuses } from "@/test/error-statuses";
 import { freshQueryClient } from "@/test/render-app";
 import { UiProvider } from "@/ui";
 
-import { useChange, type ChangeOptions } from "./change";
+import { READ_AFTER_MS, useChange, type ChangeOptions } from "./change";
 import { Failures } from "./failures";
 import { refusals } from "./refusals";
 
@@ -43,7 +43,11 @@ function Rows({ send, options }: { send: (input: Rename) => Promise<null>; optio
       <button type="button" onClick={() => change.mutate({ id: "2", name: "Ben" })}>
         Rename Ben
       </button>
+      <button type="button" onClick={change.forget}>
+        Go on
+      </button>
       <p>{change.pending("1") ? "Ana is waiting" : "Ana is not waiting"}</p>
+      {change.lost !== undefined && <p role="note">{change.lost}</p>}
     </>
   );
 }
@@ -108,6 +112,86 @@ describe("a change whose place is still on the screen", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("does not say that it was not done when no answer came: nobody knows", async () => {
+    show(() => Promise.reject(new TypeError("Failed to fetch")));
+    click("Rename Ana");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We don't know if this went through.");
+    expect(alert).not.toHaveTextContent("was not renamed");
+    expect(alert).not.toHaveTextContent(/try again/i);
+  });
+
+  it("does not say it either when the server broke over the change", async () => {
+    show(() => Promise.reject(refused("internal")));
+    click("Rename Ana");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We don't know if this went through.");
+    expect(alert).not.toHaveTextContent("was not renamed");
+  });
+
+  it("says that what is shown was asked for again only when it was", async () => {
+    // The list that the change is about, which the server cannot be asked for either.
+    const List = () => {
+      useQuery({ queryKey: ["names"], queryFn: () => Promise.reject(new Error("away")) });
+      return null;
+    };
+    const client = freshQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <UiProvider>
+          <List />
+          <Rows
+            send={() => Promise.reject(new TypeError("Failed to fetch"))}
+            options={{ settled: () => client.invalidateQueries({ queryKey: ["names"] }) }}
+          />
+        </UiProvider>
+      </QueryClientProvider>,
+    );
+    click("Rename Ana");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "We don't know if this went through. The server did not say, and what is shown here could not be asked for again. Reload the page and check it before you do anything else.",
+    );
+    expect(alert).not.toHaveTextContent("was asked for again:");
+  });
+
+  it("says that it was asked for again when the server answered that", async () => {
+    const client = freshQueryClient();
+    show(() => Promise.reject(new TypeError("Failed to fetch")), {
+      settled: () => client.invalidateQueries(),
+    });
+    click("Rename Ana");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We don't know if this went through. The server did not say. What is shown here was asked for again: check it before you do anything else.",
+    );
+  });
+
+  it("says what to do instead, where nothing on the screen shows whether it was done", async () => {
+    show(() => Promise.reject(new TypeError("Failed to fetch")), {
+      unknown: ({ name }) => `We don't know if ${name} was renamed.`,
+      look: "Ask Ana.",
+    });
+    click("Rename Ana");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^We don't know if Ana was renamed\. Ask Ana\.$/,
+    );
+  });
+
+  it("hands the form that made it the sentence for an answer that never came, and none for a refusal", async () => {
+    const send = vi
+      .fn<(input: Rename) => Promise<null>>()
+      .mockRejectedValueOnce(refused("conflict"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    show(send, { unknown: ({ name }) => `We don't know if ${name} was renamed.` });
+    click("Rename Ana");
+    await screen.findByText(/^Ana was not renamed/);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    click("Rename Ana");
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      /^We don't know if Ana was renamed\. The server did not say\./,
+    );
+  });
+
   it("uses the screen's own words, as the screen has them when it is drawn", async () => {
     const own = refusals(["conflict", "The name is taken."]);
     show(() => Promise.reject(refused("conflict")), { known: () => own });
@@ -133,6 +217,40 @@ describe("a change whose place is still on the screen", () => {
     await waitFor(() => expect(send).toHaveBeenCalledOnce());
     await screen.findByText("Ana is not waiting");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("a failure, when the person goes on", () => {
+  it("stays while nobody can have read it, and goes once it was there long enough", async () => {
+    show(() => Promise.reject(refused("conflict")));
+    click("Rename Ana");
+    await screen.findByText(/^Ana was not renamed/);
+    // At once: it has been on the screen for a moment, and going on must not wipe it.
+    click("Go on");
+    expect(screen.getByText(/^Ana was not renamed/)).toBeInTheDocument();
+
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + READ_AFTER_MS);
+    click("Go on");
+    vi.useRealTimers();
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("leaves what is still on its way as it is", async () => {
+    const answer = deferred();
+    show(async () => {
+      await answer.promise;
+      return null;
+    });
+    click("Rename Ana");
+    await screen.findByText("Ana is waiting");
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + READ_AFTER_MS);
+    click("Go on");
+    vi.useRealTimers();
+    expect(screen.getByText("Ana is waiting")).toBeInTheDocument();
+    answer.resolve();
+    expect(await screen.findByText("Ana is not waiting")).toBeInTheDocument();
   });
 });
 

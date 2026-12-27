@@ -28,3 +28,5 @@ tokio-tungstenite = { workspace = true }
 zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-doc = { workspace = true }
+# Exports of Trilium, which tests make up.
+zip = { workspace = true }

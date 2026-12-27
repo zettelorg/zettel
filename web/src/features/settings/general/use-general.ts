@@ -23,6 +23,7 @@ export function useRenameWorkspace() {
         body: { name },
       }),
     notDone: (name) => `The workspace was not renamed to ${name}.`,
+    unknown: (name) => `We don't know if the workspace was renamed to ${name}.`,
     known: () => whileHere(),
     settled: (_workspace, error) => settle(client, error, keys.session),
   });
@@ -79,6 +80,7 @@ export function useDeleteWorkspace() {
         query: { confirm: slug },
       }),
     notDone: () => `${name} was not deleted.`,
+    unknown: () => `We don't know if ${name} was deleted.`,
     known: () => whileHere(),
     done: useDeparture(id),
     // Refused for lack of rights: somebody has taken the owner's role away meanwhile.

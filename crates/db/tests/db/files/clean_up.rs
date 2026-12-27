@@ -95,12 +95,12 @@ async fn what_a_dead_server_left_goes_after_a_day() -> Result<()> {
 async fn a_large_upload_has_the_time_that_it_may_take() -> Result<()> {
     let stage = Stage::new().await?;
     let add = "INSERT INTO blobs (workspace_id, id, store_id, state, size_bytes, charged_bytes)
-               SELECT $1::uuid, uuidv7(), 1, 'uploading', 2147483648, storage_charge(2147483648)";
+               SELECT $1::uuid, uuidv7(), 1, 'uploading', 8589934592, storage_charge(8589934592)";
     stage
         .test_db
         .run(add, &[&stage.world.a.id.0.to_string()])
         .await?;
-    let all_of_it = Duration::from_secs(2 * 1024 * 1024 * 1024 / u64::from(LEAST_SPEED));
+    let all_of_it = Duration::from_secs(8 * 1024 * 1024 * 1024 / u64::from(LEAST_SPEED));
     let minute = Duration::from_secs(60);
     age(&stage, all_of_it + DEAD_AFTER - minute).await?;
     assert_eq!(stage.db.drop_dead_uploads().await?, 0);

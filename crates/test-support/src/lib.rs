@@ -33,6 +33,7 @@ pub mod shell;
 pub mod socket;
 mod template;
 mod test_db;
+pub mod trilium;
 
 pub use browser::{Browser, lines};
 pub use cookies::Cookies;

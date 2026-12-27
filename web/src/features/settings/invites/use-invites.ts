@@ -52,6 +52,7 @@ export function useCreateInvite(show: Show) {
       show({ kind: "invite_link", value: link.url, expiresAt: link.expires_at });
     },
     notDone: () => "The invite was not made.",
+    unknown: () => "We don't know if the invite was made.",
     known: () => whileHere(),
     settled: (_nothing, error) => settle(client, error, keys.invites(id)),
   });
@@ -118,6 +119,10 @@ export function useEndInvite() {
     notDone: (invite) => {
       const which = invite.label === "" ? "The invite" : `The invite ${called(invite)}`;
       return `${which} was not ${ending[invite.status.status]}.`;
+    },
+    unknown: (invite) => {
+      const which = invite.label === "" ? "the invite" : `the invite ${called(invite)}`;
+      return `We don't know if ${which} was ${ending[invite.status.status]}.`;
     },
     known: () => whileHere(revokeRefusals),
     // Gone already is what was wanted. The list, asked again, shows it.

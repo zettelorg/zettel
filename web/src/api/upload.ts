@@ -5,7 +5,7 @@ import { fileOnPage } from "./done-before";
 import { ApiError, DoneBefore } from "./errors";
 import { limits } from "./limits";
 import { request } from "./request";
-import type { ApiRoutes, PageId, StoredFile, WorkspaceId } from "./types";
+import type { ApiRoutes, Import, PageId, StoredFile, WorkspaceId } from "./types";
 
 /** The routes that take the bytes of a file. `request` is not made for them. */
 type FileRoutes = {
@@ -57,4 +57,33 @@ export function uploadFile(
     }
   };
   return inTurn(send, signal);
+}
+
+/**
+ * Sends an export for the server to read, and tells `on.progress` how many bytes have gone. It answers
+ * once all of it is stored, with the import that is then being analysed. It fails as `uploadFile` does.
+ * An export does not wait behind the files of pages, and a broken upload cannot be taken up again: it
+ * starts anew.
+ */
+export async function uploadImport(
+  workspace: WorkspaceId,
+  file: File,
+  on: UploadWatch,
+  signal: AbortSignal,
+): Promise<Import> {
+  const route = "POST /api/workspaces/{workspace_id}/imports";
+  const path = { workspace_id: workspace };
+  try {
+    const query = { name: uploadName(file.name) };
+    return await upload(route, { path, query, body: file }, on, signal);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "already_done") throw error;
+    // The export is there, and only the answer got lost.
+    const made = error.body?.made;
+    if (made?.kind === "import") {
+      const one = { ...path, import_id: made.import_id };
+      return await request("GET /api/workspaces/{workspace_id}/imports/{import_id}", { path: one });
+    }
+    throw new DoneBefore(error, "news");
+  }
 }
