@@ -271,6 +271,10 @@ mod tests {
             move |asking: &mut Asking<(), ()>| {
                 assert_eq!(asking.go_on(), Ok(()));
                 tell.send(asking.ask(())).unwrap();
+                // Whoever goes takes the question with them first, and the way to them a moment later.
+                while asking.go_on().is_ok() {
+                    std::thread::yield_now();
+                }
                 tell.send(asking.go_on()).unwrap();
             },
             |()| {
