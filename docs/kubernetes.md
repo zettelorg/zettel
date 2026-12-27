@@ -227,13 +227,14 @@ sed -e "s|ZETTEL_DATE|2026-12-26-031500|" -e "s|ZETTEL_IMAGE|$(kubectl get deplo
   kubectl delete job zettel-restore-2026-12-26-031500
 ```
 
-At the end it says which backup is in its place. Only then start Zettel again:
+At the end it says which backup is in its place. If two of these run at once, the one that is done last changes nothing and says so. Only then start Zettel again:
 
 ```sh
 kubectl scale deployment zettel --replicas 1
 ```
 
-It needs as much room in the database again as Zettel takes. If it fails or is stopped, the old Zettel is in its place, and nothing has changed. This says why:
+It needs as much room in the database again as Zettel takes. What a run has left that failed is deleted by one that
+comes a day later, and named by one that comes sooner. If it fails or is stopped, the old Zettel is in its place, and nothing has changed. This says why:
 
 ```sh
 kubectl get pods

@@ -36,11 +36,6 @@ ask() {
     --set ON_ERROR_STOP=1 "$@"
 }
 
-# has_database NAME: prints t or f.
-has_database() {
-  ask postgres "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$1')"
-}
-
 # drop_database NAME [WITH (FORCE)]: also if somebody uses it, with that.
 drop_database() {
   in_db psql --quiet --username zettel --dbname postgres --command "SET client_min_messages = warning" \

@@ -155,22 +155,16 @@ test("a backup that is put back has all that was saved before it, and offers wha
   expect(chart.equals(await downloaded.body())).toBe(true);
   expect((await whoAmI(page)).id).not.toBe("");
 
-  // The index of the server before the backup is gone, so this is found only in one that was made anew.
-  if (process.env["DRILL_SEARCH"] === "1") {
-    const search = async () => {
-      const asked = await call(page, `POST ${W}/search`, {
-        path: { workspace_id },
-        body: {
-          text: "quartz lanterns",
-          typing: "complete",
-          filters: [],
-          sort: "best",
-          after: null,
-        },
-      });
-      return JSON.stringify(asked.body);
-    };
-    await expect.poll(search, { timeout: PATIENCE }).toContain(deleted);
-  }
+  // The index is as it was when that page was gone, and has the text that is gone now. It has to follow.
+  const search = async (text: string) => {
+    const { body } = await call(page, `POST ${W}/search`, {
+      path: { workspace_id },
+      body: { text, typing: "complete", filters: [], sort: "best" },
+    });
+    return JSON.stringify(body);
+  };
+  await expect.poll(() => search("quartz lanterns"), { timeout: PATIENCE }).toContain(deleted);
+  await expect.poll(() => search("restored server"), { timeout: PATIENCE }).toContain(open);
+  expect(await search("backup")).not.toContain(open);
   tell("seen");
 });

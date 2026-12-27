@@ -29,6 +29,8 @@ make_backup "$folder" --username zettel zettel
 if report=$(run_zettel zettel verify 2>&1); then
   prune_backups "$folder" "$keep" "$made"
 else
+  # For backup-age.sh, which would otherwise be content.
+  echo "$report" >"$folder/$made.not-whole"
   echo "$report" >&2
   echo "The new backup is made, but Zettel has not found everything whole. So no old backup was deleted." >&2
   echo "docs/backup.md says what to do: \"Is everything whole?\"." >&2

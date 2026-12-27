@@ -67,8 +67,10 @@ check_backup() {
 # zettel_runs PSQL-ARG...: whether a server uses this database. It holds a lock for as long as it runs. Also true if
 # nobody can say.
 zettel_runs() {
+  # The number is that of `ServerLock` in crates/db.
   locks=$(in_db psql "$@" --tuples-only --no-align --command "SELECT count(*) FROM pg_locks
-    WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())") ||
+    WHERE locktype = 'advisory' AND (classid::bigint << 32) + objid::bigint = 99253814052172
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())") ||
     return 0
   [ "$locks" -ne 0 ]
 }
@@ -109,6 +111,18 @@ make_backup() {
   echo "The backup is made and was read back: $backups/$made, $(du -h "$backups/$made" | cut -f 1), $contents."
 }
 
+# is_nightly JOB: whether the schedule of a CronJob has made a Job with this name. It ends with the minute for which it
+# was made, counted since 1970, whatever stands before that. A date is no such number, nor is one of another day.
+is_nightly() {
+  minute=${1##*-}
+  case $minute in
+    [1-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+    *) return 1 ;;
+  esac
+  since=$(($(date +%s) / 60 - minute))
+  [ "$since" -ge -10 ] && [ "$since" -le 1440 ]
+}
+
 # prune_backups FOLDER HOW-MANY NEW: keeps so many, and among them NEW, whatever date it has. Only for a run that
 # nobody has asked for by hand, and only once `zettel verify` has found everything whole: otherwise damaged ones push
 # out the good ones, one a day.
@@ -120,7 +134,7 @@ prune_backups() {
     fi
     kept=$((kept + 1))
     if [ "$kept" -gt "$2" ]; then
-      rm -f "$1/$past"
+      rm -f "$1/$past" "$1/$past.not-whole"
       echo "Deleted an old backup: $past"
     fi
   done

@@ -2,8 +2,8 @@
 # backup-cronjob.yaml and of scripts/backup.sh, and uses the same rules (scripts/backup-lib.sh, in the ConfigMap
 # `zettel-backup`).
 #
-# The account of the database may not make another one. So the backup goes into a schema of its own, `zettel_new`, and
-# at the end two schemas change their names, at one moment. Whenever this is stopped, either the old Zettel is in its
+# The account of the database may not make another one. So the backup goes into a schema of its own, `zettel_new_` and
+# the id of the pod, and at the end two schemas change their names, at one moment. Whenever this is stopped, either the old Zettel is in its
 # place or the whole backup. The old one stays, as `zettel_before_` and the date.
 #
 # docs/kubernetes.md has the command that fills in ZETTEL_DATE, the date in the name of the file, and ZETTEL_IMAGE.
@@ -44,20 +44,37 @@ spec:
               ! zettel_runs --dbname "$DATABASE_URL" || refuse "Zettel is running, or the database does not answer. Stop Zettel first."
               check_backup "$file" || refuse "$fault. Take another one."
               echo "$BACKUP is whole. It has $contents."
-              # Of a run that was stopped.
-              ask --command 'DROP SCHEMA IF EXISTS zettel_new CASCADE'
+              # To know it again at the end.
+              ask --command "SELECT 'public'::regnamespace::oid" > /work/place
+              # Of other runs. One that was stopped a day ago does not go on.
+              ask --command "DO \$\$ DECLARE other TEXT; BEGIN
+                  FOR other IN SELECT nspname FROM pg_namespace WHERE nspname LIKE 'zettel\_new\_%'
+                    AND substring(obj_description(oid) FROM '^restore begun ([0-9]+)$')::bigint < extract(epoch FROM now()) - 86400
+                  LOOP EXECUTE format('DROP SCHEMA %I CASCADE', other); END LOOP;
+                END \$\$"
+              ask --command "SELECT 'There is ' || quote_ident(nspname) || ', of another restore. If that does not go on any more, delete it.'
+                FROM pg_namespace WHERE nspname LIKE 'zettel\_new\_%'"
               # A backup names the schema `public`, so that is free for as long as this transaction lasts. If anything
               # breaks off, the last line is missing, and Postgres undoes all of it.
               {
                 echo 'BEGIN; ALTER SCHEMA public RENAME TO zettel_old; CREATE SCHEMA public;'
                 pg_restore --no-owner --no-privileges --file - "$file" &&
-                  echo 'ALTER SCHEMA public RENAME TO zettel_new; ALTER SCHEMA zettel_old RENAME TO public; COMMIT;'
+                  echo "ALTER SCHEMA public RENAME TO \"$NEW\"; ALTER SCHEMA zettel_old RENAME TO public;
+                    COMMENT ON SCHEMA \"$NEW\" IS 'restore begun $(date +%s)'; COMMIT;"
               } | ask > /dev/null || refuse "the backup could not be restored."
-              [ "$(ask --command "SELECT to_regnamespace('zettel_new') IS NOT NULL")" = t ] ||
+              [ "$(ask --command "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '$NEW')")" = t ] ||
                 refuse "the backup could not be restored."
           env: &backup # The name of a file in the volume.
             - name: BACKUP
               value: zettel-ZETTEL_DATE.dump
+            - &pod
+              name: POD
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            # Of this run alone.
+            - name: NEW
+              value: zettel_new_$(POD)
             # Not a line for every table that is deleted.
             - name: PGOPTIONS
               value: --client-min-messages=warning
@@ -74,6 +91,8 @@ spec:
             - name: rules
               mountPath: /rules
               readOnly: true
+            - name: work
+              mountPath: /work
           resources: &small
             requests:
               cpu: 50m
@@ -90,8 +109,9 @@ spec:
           image: ZETTEL_IMAGE
           args: [migrate]
           env: &new
+            - *pod
             - name: PGOPTIONS
-              value: -c search_path=zettel_new
+              value: -c search_path=zettel_new_$(POD)
             - *database
           resources: *small
           securityContext: *locked
@@ -115,8 +135,17 @@ spec:
                 exit 1
               fi
               old=zettel_before_$(date +%Y%m%d_%H%M%S)
-              psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 \
-                --command "ALTER SCHEMA public RENAME TO $old" --command "ALTER SCHEMA zettel_new RENAME TO public"
+              # One after the other, and only in the place of what was there when this began.
+              psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 > /dev/null \
+                --command "SELECT pg_advisory_xact_lock(hashtext('restore.sh'))" \
+                --command "DO \$\$ BEGIN
+                    IF 'public'::regnamespace::oid <> $(cat /work/place) THEN
+                      RAISE 'another restore has put something else in its place meanwhile';
+                    END IF;
+                  END \$\$" \
+                --command "ALTER SCHEMA public RENAME TO $old" --command "ALTER SCHEMA \"$NEW\" RENAME TO public" \
+                --command "COMMENT ON SCHEMA public IS 'standard public schema'" ||
+                { echo "Nothing was changed by this restore." >&2; exit 1; }
               echo "The backup is in its place: $BACKUP. Zettel can be started."
               echo "What was there before is kept as $old. When all is well, this deletes it:"
               echo "  DROP SCHEMA $old CASCADE"
@@ -131,3 +160,5 @@ spec:
         - name: rules
           configMap:
             name: zettel-backup
+        - name: work
+          emptyDir: {}

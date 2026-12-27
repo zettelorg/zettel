@@ -34,6 +34,9 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?put POSTGRES_PASSWORD into the file .env (docs/install.md)}
       ZETTEL_PUBLIC_URL: ${ZETTEL_PUBLIC_URL:?put ZETTEL_PUBLIC_URL into the file .env (docs/install.md)}
       ZETTEL_BIND: 0.0.0.0:8080
+    volumes:
+      # Made from the database whenever something is missing. It needs no backup.
+      - search-index:/var/cache/zettel
     healthcheck:
       test: ["CMD", "/usr/local/bin/zettel", "health"]
       interval: 30s
@@ -86,3 +89,4 @@ services:
 
 volumes:
   postgres-18:
+  search-index:

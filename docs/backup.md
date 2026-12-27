@@ -36,7 +36,8 @@ The user of this list has to be allowed to use Docker.
 
 ### Is it still working?
 
-Nobody tells you when the job has stopped. This says how old the newest backup is, and fails if it is older than two days, or if there is none:
+Nobody tells you when the job has stopped. This says how old the newest backup is. It fails if that is older than two days, if there is none, or if the nightly job
+has found something damaged:
 
 ```sh
 sh scripts/backup-age.sh backups
@@ -49,7 +50,7 @@ If you have something that watches over your machine already, let it run this on
 **Everything:** accounts, workspaces, pages with their older versions, uploaded files, and settings. It is one file for each backup, and it is
 **not encrypted**: whoever has it can read all notes. The scripts make it readable for you alone.
 
-The search index needs no backup: Zettel makes it anew.
+The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there.
 
@@ -95,7 +96,8 @@ sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
 ```
 
 It loads the backup next to what is there, and has Zettel open every page and read every file in it. Only then does it take the place of the old one, at one moment, and Zettel
-starts. If anything goes wrong before that, or somebody stops it, or the connection breaks, the old Zettel is in its place and nothing has changed. It needs as much room on
+starts. If anything goes wrong before that, or somebody stops it, or the connection breaks, the old Zettel is in its place and nothing has changed. If the disk is so full that Postgres itself does not start, make room
+first. It needs as much room on
 the disk again as Zettel takes.
 
 **On a new machine**, do step 1 of [install.md](install.md#start-it), and then:

@@ -4,6 +4,8 @@
 #
 #   sh scripts/backup-age.sh backups
 #
+# It also ends with 1 if Zettel has not found everything whole when the newest one was made at night.
+#
 # Only what scripts/backup.sh has made counts. That gives a file its name when it has read it back.
 set -eu
 
@@ -26,5 +28,9 @@ minutes=$((($(date +%s) - $(date -r "$newest" +%s)) / 60))
 echo "The newest backup is ${newest}, $((minutes / 60)) hours old."
 if [ "$minutes" -gt $((2 * 24 * 60)) ]; then
   echo "That is more than two days."
+  exit 1
+fi
+if [ -e "$newest.not-whole" ]; then
+  echo "Zettel has not found everything whole then. What was wrong is in ${newest}.not-whole"
   exit 1
 fi

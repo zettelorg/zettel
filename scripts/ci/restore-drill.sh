@@ -21,15 +21,14 @@
 # (Docker-in-Docker) daemon too. Compose is a tool of mise here, the same one everywhere, and not the plugin that
 # docker may have.
 #
-# The search index is not in a backup, and the server makes it anew. ZETTEL_DRILL_SEARCH=1 looks for the
-# deleted page by its text; it is off while the server has no search.
+# The search index is not in a backup. It stays where it is while the database under it is another one, and has to
+# follow: the deleted page is found again by its text, and what was typed since is not.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=scripts/ci/lib.sh
 source scripts/ci/lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
-search=${ZETTEL_DRILL_SEARCH:-0}
 # Looked up here: in the folder below, mise knows no tools of this repository.
 if ! compose_program=$(mise which docker-cli-plugin-docker-compose) || ! yq_program=$(mise which yq); then
   echo "drill: Compose or yq is not installed; \`mise run ci:compose\` does it" >&2
@@ -52,7 +51,8 @@ cp scripts/*.sh "$folder/scripts/"
 cp deploy/examples/{backup-cronjob,restore-job}.yaml "$folder/"
 postgres=postgres:$(postgres_tag)
 # `docker compose`, as people call it, with the program of mise. With DRILL_CUT, a dump ends after so many bytes,
-# and nobody is told: so it is when a container is killed. With DRILL_SIGNAL, whoever restores gets this signal
+# and nobody is told: so it is when a container is killed. With DRILL_MEANWHILE, another
+# restore is done while one loads. With DRILL_SIGNAL, whoever restores gets this signal
 # while the backup is loaded, of which only the beginning arrives.
 cat >"$folder/bin/docker" <<DOCKER
 #!/bin/sh
@@ -62,6 +62,15 @@ fi
 shift
 case " \$* " in
   *" pg_dump "*) [ -z "\${DRILL_CUT:-}" ] || { "$compose_program" "\$@" | head -c "\$DRILL_CUT"; exit 0; } ;;
+esac
+case " \$* " in
+  *" pg_restore "*" --single-transaction "*)
+    if [ -n "\${DRILL_MEANWHILE:-}" ]; then
+      "$compose_program" exec -T db psql --quiet --username zettel --dbname postgres \\
+        --command "ALTER DATABASE zettel RENAME TO zettel_before_other" --command "CREATE DATABASE zettel" </dev/null
+      "$compose_program" exec -T db psql --quiet --username zettel --dbname zettel \\
+        --command "CREATE TABLE of_the_other (id INT)" </dev/null
+    fi ;;
 esac
 case " \$* " in
   *" --single-transaction "*)
@@ -108,7 +117,10 @@ step() {
 }
 
 sql() {
-  docker compose exec -T db psql --quiet --username zettel --dbname "$1" --tuples-only --no-align --command "$2"
+  local statement
+  for statement in "${@:2}"; do
+    docker compose exec -T db psql --quiet --username zettel --dbname "$1" --tuples-only --no-align --command "$statement"
+  done
 }
 
 # told STEP: waits until the browser says how far it is.
@@ -162,7 +174,7 @@ expect 1 "no account in it" sh scripts/backup.sh backups
 
 step "somebody types while the backup is made"
 docker run --detach --init --name "$browser" --network "${run}_default" \
-  -e "SETUP_TOKEN=${setup_token}" -e "DRILL_SEARCH=${search}" \
+  -e "SETUP_TOKEN=${setup_token}" \
   "$browser_image" e2e/drill/restored.spec.ts >/dev/null
 told ready
 expect 0 "was read back" sh scripts/backup.sh backups
@@ -240,17 +252,25 @@ expect 1 "The old Zettel is in its place" env --default-signal=HUP DRILL_SIGNAL=
 as_it_was zettel
 # Nobody can say anything then. The next run takes away what is left.
 expect 137 "" env DRILL_SIGNAL=KILL sh scripts/restore.sh "$good"
-as_it_was $'zettel\nzettel_new'
+new=$(databases | tail -n 1)
+as_it_was "zettel"$'\n'"$new"
+[[ "$new" == zettel_new_* ]] || fail "it had not begun: $new"
+# Two at once. The second one takes the place of the old database while the first one loads.
+expect 1 "another restore was done meanwhile" env DRILL_MEANWHILE=1 sh scripts/restore.sh "$good"
+[[ "$said" == *"There is $new, of another restore"* ]] || fail "it did not name what the other has left"
+[[ "$(sql zettel "SELECT to_regclass('of_the_other') IS NOT NULL")" == t ]] || fail "it took the place of the other"
+# Of one that was killed a day ago.
+sql postgres "DROP DATABASE zettel" "ALTER DATABASE zettel_before_other RENAME TO zettel" \
+  "ALTER DATABASE $new RENAME TO zettel_new_20200101_000000_7"
+expect 1 "something in the backup is damaged" sh scripts/restore.sh damaged.dump
+as_it_was zettel
 
 step "the backup takes the place of the database"
-# So that nothing is left of what the old container had in its memory or its temporary files.
+# So that nothing is left of what the old container had in its memory.
 docker compose rm --force zettel
 expect 0 "and Zettel runs" sh scripts/restore.sh "$good"
 [[ "$(databases)" == zettel*zettel_before_* && "$(databases)" != *zettel_new* ]] || fail "the old database is gone"
 tell restored
-if [[ "$search" != 1 ]]; then
-  echo "NOT TESTED: whether search finds the restored pages, because the server has no search yet (ZETTEL_DRILL_SEARCH=1)"
-fi
 status=$(docker wait "$browser")
 [[ "$status" == 0 ]] || fail "the browser was not told what it had to be"
 docker logs "$browser" | tail -n 3
@@ -287,9 +307,13 @@ files=$(ls -A clock)
 sql zettel "$flip"
 expect 1 "no old backup was deleted" sh scripts/backup.sh clock 3
 [[ "$said" == *"its content is not what was stored"* ]] || fail "it did not say what is damaged"
-[[ "$(ls -A clock)" == *"zettel-2098-01-01"* && "$(count_files clock)" == 4 && "$(ls -A clock)" != "$files" ]] ||
+expect 1 "has not found everything whole" sh scripts/backup-age.sh clock
+[[ "$(ls -A clock)" == *"zettel-2098-01-01"* && "$(count_files clock)" == 5 && "$(ls -A clock)" != "$files" ]] ||
   fail "there is no new backup, or an old one is gone: $(ls -A clock)"
 sql zettel "$flip"
+sleep 1
+expect 0 "was read back" sh scripts/backup.sh clock
+expect 0 "0 hours old" sh scripts/backup-age.sh clock
 
 step "the examples for Kubernetes"
 # of_job FILE PATH: something of the pod of a Job.
@@ -301,7 +325,12 @@ backup_job=$(of_job backup-cronjob.yaml '.initContainers[0].args[0]')
 prune_job=$(of_job backup-cronjob.yaml '.containers[0].args[0]')
 load_job=$(of_job restore-job.yaml '.initContainers[0].args[0]')
 swap_job=$(of_job restore-job.yaml '.containers[0].args[0]')
+# What Kubernetes puts in the place of $(POD).
+pod=0a1b2c3d-0000-4000-8000-00000000000a
 new_options=$(of_job restore-job.yaml '.initContainers[2].env[] | select(.name == "PGOPTIONS") | .value')
+new_options=${new_options//\$(POD)/$pod}
+new_schema=$(of_job restore-job.yaml '.containers[0].env[] | select(.name == "NEW") | .value')
+new_schema=${new_schema//\$(POD)/$pod}
 [[ "$(of_job restore-job.yaml '.initContainers[1:3] | map(.args[0]) | join(" ")')" == "migrate verify" ]] ||
   fail "the restore Job has other steps"
 # An account that may do nothing but in its own database, as CloudNativePG makes one.
@@ -312,7 +341,7 @@ cluster=postgres://cluster:cluster@db:5432/zettel_cluster
 as_job() {
   docker run --rm --init --interactive --user 70:70 --network "${run}_default" --volume "${run}_backups:/backups" \
     --volume "${run}_rules:/rules" --volume "${run}_work:/work" -e PGOPTIONS=--client-min-messages=warning \
-    -e "DATABASE_URL=${cluster}" "${@:2}" "$postgres" sh -euc "$1"
+    -e "NEW=${new_schema}" -e "DATABASE_URL=${cluster}" "${@:2}" "$postgres" sh -euc "$1"
 }
 # in_new COMMAND: Zettel's own program, on the backup that is not in its place yet.
 in_new() {
@@ -344,10 +373,15 @@ expect 137 "" as_job "${dying}${load_job}" -e BACKUP=zettel-2020-01-01-000000.du
 [[ "$(schemas)" == public && "$(sql zettel_cluster "SELECT to_regclass('public.before') IS NOT NULL")" == t ]] ||
   fail "a restore that was killed has changed something: $(schemas)"
 expect 0 "is whole" as_job "$load_job" -e BACKUP=zettel-2020-01-01-000000.dump
-[[ "$(schemas)" == "public zettel_new" ]] || fail "the backup is not beside the old Zettel: $(schemas)"
+[[ "$(schemas)" == "public ${new_schema}" ]] || fail "the backup is not beside the old Zettel: $(schemas)"
 expect 0 "up to date" in_new migrate
 expect 0 "Pages: 2. All of them open." in_new verify
 [[ "$(sql zettel_cluster "SELECT to_regclass('public.before') IS NOT NULL")" == t ]] || fail "it is there too early"
+# Another one is done first.
+sql zettel_cluster "ALTER SCHEMA public RENAME TO zettel_before_other" "CREATE SCHEMA public"
+expect 1 "Nothing was changed by this restore" as_job "$swap_job" -e BACKUP=zettel-2020-01-01-000000.dump
+[[ "$(schemas)" == "public zettel_before_other ${new_schema}" ]] || fail "it took the place of the other: $(schemas)"
+sql zettel_cluster "DROP SCHEMA public" "ALTER SCHEMA zettel_before_other RENAME TO public"
 expect 0 "in its place: zettel-2020-01-01-000000.dump" as_job "$swap_job" -e BACKUP=zettel-2020-01-01-000000.dump
 [[ "$(schemas)" == "public zettel_before_"* && "$(schemas)" != *zettel_new* ]] || fail "the old one is not kept"
 expect 0 "Pages: 2. All of them open." verify zettel_cluster
@@ -361,10 +395,15 @@ count_backups() {
 }
 expect 0 "was read back" as_job "$backup_job"
 count=$(count_backups)
-expect 0 "no old backup is deleted" as_job "$prune_job" -e JOB_NAME=zettel-backup-now
+expect 0 "NO OLD BACKUP WAS DELETED" as_job "$prune_job" -e JOB_NAME=zettel-backup-now
+minute=$(($(date +%s) / 60))
+for name in "zettel-backup-$(date +%Y%m%d)" "zettel-backup-$(date +%d%m%Y)" "zettel-backup-$((minute - 2000))" \
+  "zettel-backup-$((minute + 60))" "$minute-now"; do
+  expect 0 "NO OLD BACKUP WAS DELETED: $name" as_job "$prune_job" -e "JOB_NAME=$name"
+done
 [[ "$(count_backups)" == "$count" ]] || fail "a Job by hand has deleted a backup"
 made=$(as_job 'cat /work/made')
-expect 0 "Deleted an old backup: zettel-2020-01-01-000000.dump" as_job "$prune_job" -e JOB_NAME=zettel-backup-29800000
+expect 0 "Deleted an old backup: zettel-2020-01-01-000000.dump" as_job "$prune_job" -e "JOB_NAME=home-zettel-backup-$((minute - 3))"
 [[ "$(count_backups)" == 14 ]] || fail "not 14 are kept"
 as_job "cat '/backups/$made'" >cluster.dump
 expect 0 "This backup is good." sh scripts/try-backup.sh cluster.dump

@@ -92,12 +92,12 @@ spec:
               args:
                 - |
                   . /rules/backup-lib.sh
-                  # Kubernetes calls the Jobs of the night like this, with the time in minutes.
-                  case $JOB_NAME in
-                    zettel-backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
-                      prune_backups /backups 14 "$(cat /work/made)" ;;
-                    *) echo "This Job was made by hand, so no old backup is deleted." ;;
-                  esac
+                  if is_nightly "$JOB_NAME"; then
+                    prune_backups /backups 14 "$(cat /work/made)"
+                  else
+                    echo "NO OLD BACKUP WAS DELETED: $JOB_NAME does not look like a Job that a schedule has made today."
+                    echo "That is right for one that was made by hand. If every night says so, the volume fills up."
+                  fi
                   echo "New: $(cat /work/made). There are:"
                   list_backups /backups
               env:
