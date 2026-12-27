@@ -168,7 +168,7 @@ not do for you. Signing in through an OpenID Connect provider is off until `ZETT
 | `ZETTEL_OIDC_WORKSPACES`    | none                   | `group=workspace:role, …`: who joins what when they sign in; `*` is everyone |
 | `ZETTEL_OIDC_SESSION_DAYS`  | `7`                    | how long a session that began at the provider lasts, 1 to 180                |
 | `ZETTEL_OIDC_AUTO_REDIRECT` | `false`                | whether the sign-in page goes to the provider by itself                      |
-| `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password                          |
+| `ZETTEL_PASSWORD_SIGN_IN`   | `everyone`             | `admins`: only admins still sign in with a password, at `/login?password`    |
 
 Groups are read only when somebody signs in through the provider. A rule in `ZETTEL_OIDC_WORKSPACES` adds
 people again whom an admin has removed, as long as they are in the group: take them out of the group

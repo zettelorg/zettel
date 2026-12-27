@@ -17,7 +17,7 @@ export interface FailureWords {
   say: (provider: ProviderName) => string;
   /**
    * Where the way on is: `password` when it is the password form of the sign-in page, which is
-   * then shown also where it is folded away. `elsewhere`: another try, an invite, an admin.
+   * then shown also where it is left out. `elsewhere`: another try, an invite, an admin.
    */
   next: "password" | "elsewhere";
 }

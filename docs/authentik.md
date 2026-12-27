@@ -92,7 +92,13 @@ The admin group counts only while someone is signed in **through authentik**. Si
 somebody also made them an admin in Zettel.
 
 Before you switch to `admins`, look at **Server admin → Single sign-on**: it lists everyone who has not connected authentik yet. They are not
-locked out: they type their password once more and are led to connect. Password sessions of everyone else end at the restart.
+locked out: they continue with authentik, and Zettel asks for their password once and leads them to connect. Somebody whose email address in
+authentik is another one opens `https://notes.example.org/login?password` instead. Password sessions of everyone but admins end at the restart.
+
+With `admins` the sign-in page shows no password form and does not mention one. Server admins open
+`https://notes.example.org/login?password`: write that address down. The dialog that asks you to sign in again above a page has no form
+either. If your session began with a password and has ended, copy what you have not saved and open that address. If Zettel wants you to
+confirm that it is you, sign out first.
 
 ## 5. What authentik does not do for you
 

@@ -37,35 +37,44 @@ describe("the ways to sign in", () => {
     expect(or.compareDocumentPosition(password)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("fold the password form away where only admins may use it, and say whom it is for", async () => {
-    const user = userEvent.setup();
+  it.each(["/login", "/login?signed_out=true", "/login?sso=cancelled"])(
+    "are the provider alone at %s where only admins may use a password",
+    async (address) => {
+      mockApi({ [METHODS]: () => methods({ password: "admins" }) });
+      renderAt(address, options());
+
+      await providerButton();
+      expect(passwordForm()).not.toBeInTheDocument();
+      expect(screen.queryByText("or")).not.toBeInTheDocument();
+      // Nor is there a word about it: whoever needs the form knows its address.
+      expect(screen.queryByText(/password/i)).not.toBeInTheDocument();
+    },
+  );
+
+  it("have the password form at /login?password, the address for a day without the provider", async () => {
+    const api = mockApi({
+      [METHODS]: () => methods({ password: "admins", redirect_to: "oidc" }),
+      [START]: () => ({ url: authorize }),
+    });
+    renderAt("/login?password", options());
+
+    const button = await providerButton();
+    const note = screen.getByText(
+      "Only admins of this server sign in with a password. Everyone else uses authentik.",
+    );
+    const password = screen.getByRole("form", { name: "Password sign-in" });
+    expect(button.compareDocumentPosition(note)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(note.compareDocumentPosition(password)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(api.calls(START)).toEqual([]);
+  });
+
+  it("are the provider alone in the dialog where only admins may use a password, whatever the address", async () => {
     mockApi({ [METHODS]: () => methods({ password: "admins" }) });
-    renderAt("/login", options());
+    renderAt("/account/security?password", options({ place: "dialog" }));
 
     await providerButton();
     expect(passwordForm()).not.toBeInTheDocument();
-    expect(screen.queryByText("or")).not.toBeInTheDocument();
-
-    const fold = screen.getByRole("button", { name: "Sign in with a password" });
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    await user.click(fold);
-
-    expect(fold).toHaveAttribute("aria-expanded", "true");
-    expect(passwordForm()).toBeInTheDocument();
-    expect(
-      screen.getByText(/Only admins of this server sign in with a password/),
-    ).toBeInTheDocument();
-  });
-
-  it("open the folded form at /login?password, the address for a day without the provider", async () => {
-    mockApi({ [METHODS]: () => methods({ password: "admins", redirect_to: "oidc" }) });
-    renderAt("/login?password", options());
-
-    expect(await screen.findByRole("form", { name: "Password sign-in" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(screen.queryByText(/password/i)).not.toBeInTheDocument();
   });
 
   it("still show the password form when the server cannot say what else there is", async () => {

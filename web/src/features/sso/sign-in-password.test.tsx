@@ -41,13 +41,10 @@ describe("the password form, whatever the server says about providers", () => {
     await user.type(typed(), "ana@");
 
     answer.resolve();
-    // The same form, with what was typed, now below the provider and with its fold open.
+    // The same form, with what was typed, now below the provider and with whom it is for.
     expect(await providerButton()).toBeEnabled();
     expect(typed()).toHaveValue("ana@");
-    expect(screen.getByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(screen.getByText(/^Only admins of this server/)).toBeInTheDocument();
   });
 
   it("comes after three seconds of waiting, stays when the answer comes, and nobody is sent away", async () => {
@@ -78,22 +75,6 @@ describe("the password form, whatever the server says about providers", () => {
     expect(passwordForm()).toBeVisible();
     // Somebody is typing: the page does not leave under their hands.
     expect(api.calls(START)).toEqual([]);
-  });
-
-  it("keeps what was typed while the fold is closed and opened again", async () => {
-    const user = userEvent.setup();
-    mockApi({ [METHODS]: () => methods({ password: "admins" }) });
-    renderAt("/login", options());
-
-    const fold = await screen.findByRole("button", { name: "Sign in with a password" });
-    await user.click(fold);
-    await user.type(typed(), "ana@");
-    await user.click(fold);
-    expect(screen.getByRole("form", { name: "Password sign-in", hidden: true })).not.toBeVisible();
-    await user.click(fold);
-
-    expect(typed()).toHaveValue("ana@");
-    expect(passwordForm()).toBeVisible();
   });
 
   it("stays as it is when asking the server again fails: what it said before still counts", async () => {
@@ -132,15 +113,11 @@ describe("the password form, whatever the server says about providers", () => {
 });
 
 describe("an account that exists and is not connected, where passwords are for admins", () => {
-  it("opens the password form and says that the password connects the account", async () => {
+  it("shows the password form and says that the password connects the account", async () => {
     mockApi({ [METHODS]: () => methods({ password: "admins" }) });
     renderAt("/login?sso=email_taken", options());
 
     expect(await screen.findByRole("form", { name: "Password sign-in" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       /not connected to authentik\. Type your password/,
     );

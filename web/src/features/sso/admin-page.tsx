@@ -160,8 +160,9 @@ const unlinkedNotes = {
       title={`${people(accounts.length)} cannot sign in until they connect ${provider}.`}
       className="max-w-[64ch]"
     >
-      Their password is refused, and the sign-in page then offers to connect {provider} with it.
-      Tell them, or they will take their password for wrong.
+      Tell them to continue with {provider} on the sign-in page, which then asks for their password
+      once, to connect the account. Somebody whose email address is another one at {provider} opens
+      /login?password instead, and signs in there to connect.
     </Callout>
   ),
 } as const satisfies Record<PasswordSignIn, (props: UnlinkedProps) => ReactNode>;

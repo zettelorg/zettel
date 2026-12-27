@@ -171,7 +171,7 @@ describe("the rules, in words", () => {
   it("say when passwords are for admins only", async () => {
     open(() => overview({ password: "admins" }));
     expect(await rules()).toHaveTextContent(
-      /Only admins of this server can sign in with a password\. Everyone else has to use authentik\./,
+      /Only admins of this server can sign in with a password\. Everyone else has to use authentik\. The sign-in page does not show the password form: admins open \/login\?password for it\./,
     );
   });
 
@@ -258,7 +258,7 @@ describe("accounts without a connection", () => {
       /3 people cannot sign in until they connect authentik\./,
     );
     expect(within(section).getByRole("note")).toHaveTextContent(
-      /Their password is refused.*offers to connect/,
+      /Tell them to continue with authentik.*asks for their password once.*\/login\?password/,
     );
     expect(within(section).getAllByRole("row")).toHaveLength(4);
     expect(within(section).getByRole("row", { name: /Dee dee@home.example/ })).toBeInTheDocument();
