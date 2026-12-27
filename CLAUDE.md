@@ -96,6 +96,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
+| `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
 | `build:find`                                                            | title search as WebAssembly, for `web/`        |
 | `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
@@ -322,6 +323,11 @@ one transaction that commits: a second one would be told that it is done.
   Add a code in `crates/api`, its status in `crates/server/src/error.rs`, and what the UI does with it in
   `web/src/api/errors.ts` (and the mock's table in `web/src/test/error-statuses.ts`); document failing routes with
   `(status = 4xx, response = ApiError)`, never with `body = ApiErrorBody` (a test checks this).
+- **The icon has one drawing**, `web/src/lib/app-icon/drawing.ts`, without colours of its own. `AppIcon` draws it in
+  the app with the tokens of the theme. `mise run gen:icons` writes every picture file from it in the light theme
+  (`web/scripts/icons/files.ts` lists them: the browser's, the ones in `crates/` for the API's documentation and for
+  MCP clients), and `bash scripts/dev/social.sh` the picture for shared links. Never edit one of those files;
+  `web/tooling/icons.test.ts` fails when one is not what the drawing makes.
 - **Pins move together.** rust, node, pnpm, Playwright and Postgres are each pinned in several files
   (see `ratchet:pins`). Change every copy in one commit. Another value that has to be written down
   twice gets a test that compares the copies.

@@ -1,7 +1,7 @@
 //! The OpenAPI document and the page that shows it.
 
 use anyhow::Result;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use zettel_api::ApiErrorCode;
 use zettel_server::ApiError;
 use zettel_test_support::TestDb;
@@ -36,6 +36,37 @@ async fn swagger_ui_is_served() -> Result<()> {
     let db = TestDb::new().await?;
     let page = App::new(&db).get("/api/docs/").await?;
     assert_eq!(page.status, StatusCode::OK);
+    db.close().await
+}
+
+/// Swagger UI has an icon of its own at these addresses. The tab of this page shows Zettel's.
+#[tokio::test]
+async fn the_documentation_has_the_icon_of_the_app() -> Result<()> {
+    let db = TestDb::new().await?;
+    let app = App::new(&db);
+    let icons: [(&str, &[u8]); 2] = [
+        (
+            "/api/docs/favicon-16x16.png",
+            include_bytes!("../../src/docs/favicon-16x16.png"),
+        ),
+        (
+            "/api/docs/favicon-32x32.png",
+            include_bytes!("../../src/docs/favicon-32x32.png"),
+        ),
+    ];
+    let page = app.get("/api/docs/").await?;
+    let page = String::from_utf8_lossy(&page.body).into_owned();
+    for (address, file) in icons {
+        let name = address.trim_start_matches("/api/docs/");
+        assert!(
+            page.contains(&format!("href=\"./{name}\"")),
+            "{name}: {page}"
+        );
+        let icon = app.get(address).await?;
+        assert_eq!(icon.status, StatusCode::OK, "{address}");
+        assert_eq!(icon.headers[header::CONTENT_TYPE], "image/png", "{address}");
+        assert_eq!(&icon.body[..], file, "{address}");
+    }
     db.close().await
 }
 

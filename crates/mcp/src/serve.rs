@@ -24,6 +24,7 @@ use zettel_tools::{Api, Caller, Failure, NotATool, Reply, Tool, ToolProblem, Too
 use crate::definition::listed;
 use crate::envelope::{Envelope, fill};
 use crate::finder::Finder;
+use crate::icon::icons;
 use crate::instructions::instructions;
 use crate::options::Options;
 
@@ -140,7 +141,9 @@ impl Zettel {
 
 impl ServerHandler for Zettel {
     fn get_info(&self) -> ServerConfig {
-        let about = Implementation::new("zettel", &*self.version).with_title("Zettel");
+        let about = Implementation::new("zettel", &*self.version)
+            .with_title("Zettel")
+            .with_icons(icons());
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(about)
     }

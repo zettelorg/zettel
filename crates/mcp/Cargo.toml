@@ -13,6 +13,8 @@ workspace = true
 # Neither the server nor the database: this crate gets a router, and whatever that refuses is refused.
 [dependencies]
 axum = { workspace = true }
+# Its icon goes to a client inside what the server says about itself.
+base64 = { workspace = true }
 # `std`: catching a panic.
 futures-util = { workspace = true, features = ["std"] }
 rmcp = { workspace = true }

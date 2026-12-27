@@ -1,13 +1,14 @@
 import { CancelledError, useQueryClient, useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { use, useEffect, type ReactNode } from "react";
 
 import { keys } from "@/api/keys";
 import { behaviourOf, errorMessage } from "@/api/errors";
+import { AppIcon } from "@/lib/app-icon/AppIcon";
 import { PageHeading } from "@/lib/page-heading";
 import { Button, Spinner } from "@/ui";
 
-import { Main } from "./landmark";
+import { Main, ShellFrame } from "./landmark";
 
 /**
  * Loads what this screen stands in for once more: when asked to, and by itself when someone leaves
@@ -38,9 +39,12 @@ function useAnotherTry() {
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
   const tryAgain = useAnotherTry();
+  // Without the shell nothing else on the screen says whose it is.
+  const alone = !use(ShellFrame);
   return (
     <Main>
       <div className="flex min-h-full flex-col items-center justify-center px-6 py-16 text-center">
+        {alone && <AppIcon size="lg" label="Zettel" className="mb-5" />}
         <PageHeading title={title} />
         {children}
         <div className="mt-5 flex items-center gap-4">

@@ -10,6 +10,7 @@ mod compression;
 mod config;
 mod content;
 mod cpu;
+mod docs;
 pub mod error;
 mod events;
 mod files;

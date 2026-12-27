@@ -1,4 +1,4 @@
-# Zettel
+# <img src="web/public/icon.svg" alt="" width="40" height="40" align="top"> Zettel
 
 A notes app that you host yourself, for a family, a group of friends or a small team. Pages in pages, live editing
 together, and nothing to run but one container and Postgres.

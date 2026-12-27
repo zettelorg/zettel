@@ -14,6 +14,7 @@
 mod definition;
 mod envelope;
 mod finder;
+mod icon;
 mod instructions;
 mod options;
 mod serve;
