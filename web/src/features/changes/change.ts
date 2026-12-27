@@ -1,7 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { behaviourOf, errorCode } from "@/api/errors";
+import { LOOK_FIRST, NOT_ASKED, UNKNOWN, unknownOutcome } from "@/api/outcome";
 import type { ApiErrorCode } from "@/api/types";
 import { showToast } from "@/ui";
 
@@ -21,6 +22,17 @@ export interface ChangeOptions<Input, Answer> {
    * reason follows it.
    */
   notDone: (input: Input) => string;
+  /**
+   * What is said when nobody knows whether it happened, with the name of what it was about: "We
+   * don't know if Cy's role was changed." Without it the sentence names nothing, which is enough
+   * where one thing can be changed at a time.
+   */
+  unknown?: (input: Input) => string;
+  /**
+   * What to do when nobody knows, where nothing on the screen shows whether it happened: "Try to
+   * sign in with the new one." Without it the sentence says to look at what is shown.
+   */
+  look?: string;
   /** The screen's own words for the refusals of this change. */
   known?: (input: Input) => Refusals;
   /**
@@ -44,7 +56,22 @@ type Outcome<Input> =
   | { status: "failed"; input: Input; error: Error; at: number };
 
 /** How long a failure has to be on the screen before it counts as read. */
-const READ_AFTER_MS = 4000;
+export const READ_AFTER_MS = 4000;
+
+/**
+ * Whether a question to the server has failed since `since`, or waits for a connection: what the
+ * screen shows was then not brought up to date, whatever was asked for again.
+ */
+function couldNotAsk(client: QueryClient, since: number): boolean {
+  return client
+    .getQueryCache()
+    .findAll()
+    .some(
+      ({ state }) =>
+        state.fetchStatus === "paused" ||
+        (state.status === "error" && state.errorUpdatedAt >= since),
+    );
+}
 
 /**
  * A change on a settings screen, and where its failure is said: in the place it was made, as
@@ -72,14 +99,21 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
     setOutcomes(next);
   };
 
+  const client = useQueryClient();
+  // The failures after which the screen could not ask the server what is there now.
+  const [unasked, setUnasked] = useState<ReadonlySet<unknown>>(() => new Set());
   const { notDone, known } = options;
-  const sentence = (input: Input, error: unknown): string => {
+  const sentence = (input: Input, error: unknown, stale = unasked.has(error)): string => {
     const why = said(error, known?.(input));
     // It was done, and only what it answered is lost.
-    return errorCode(error) === "already_done" ? why : `${notDone(input)} ${why}`;
+    if (errorCode(error) === "already_done") return why;
+    // No answer came, or the server broke over it: nobody knows whether it was done, so nobody
+    // says that it was not. Whoever settles the change has asked for what is there by now.
+    if (unknownOutcome(error) === null) return `${notDone(input)} ${why}`;
+    return `${options.unknown?.(input) ?? UNKNOWN} ${options.look ?? (stale ? NOT_ASKED : LOOK_FIRST)}`;
   };
-  const tell = (input: Input, error: Error) => {
-    showToast({ title: sentence(input, error), tone: "danger", timeout: 0 });
+  const tell = (input: Input, error: Error, stale?: boolean) => {
+    showToast({ title: sentence(input, error, stale), tone: "danger", timeout: 0 });
   };
 
   // The attempts a confirm dialog is waiting for.
@@ -103,14 +137,14 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
     };
   }, []);
 
-  const fail = (input: Input, error: Error) => {
+  const fail = (input: Input, error: Error, stale: boolean) => {
     const row = options.row?.(input);
     const code = errorCode(error);
     const quiet =
       behaviourOf(error) === "sign_in" || (code !== null && options.wanted?.includes(code));
     // A confirm dialog says its own failures, also when it was left before the answer.
     if (quiet === true || byDialog.current.has(input)) note(row, null);
-    else if (!here.current) tell(input, error);
+    else if (!here.current) tell(input, error, stale);
     else note(row, { status: "failed", input, error, at: Date.now() });
   };
 
@@ -127,10 +161,16 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
     },
     onError: (_error, _input, takeBack) => takeBack?.(),
     onSettled: async (answer, error, input) => {
+      const since = Date.now();
       try {
         await options.settled?.(answer, error, input);
       } finally {
-        if (error !== null) fail(input, error);
+        if (error !== null) {
+          // Only where something was asked for again can that have failed.
+          const stale = options.settled !== undefined && couldNotAsk(client, since);
+          if (stale) setUnasked((was) => new Set(was).add(error));
+          fail(input, error, stale);
+        }
         byDialog.current.delete(input);
       }
     },
@@ -152,10 +192,29 @@ export function useChange<Input, Answer>(options: ChangeOptions<Input, Answer>) 
       return mutation.mutateAsync(input);
     },
     /** The whole sentence about a failure of this change, as the screen knows things now. */
-    explain: sentence,
+    explain: (input: Input, error: unknown): string => sentence(input, error),
     /** Whether a change to this row is on its way. */
     pending: (row: string): boolean => outcomes.get(row)?.status === "pending",
     /** The changes that failed, row by row, in the words of the screen as it is now. */
     failures,
+    /**
+     * The sentence when the answer to the last attempt never came, for the form that made it to
+     * show in place of a refusal. `undefined` otherwise.
+     */
+    lost:
+      mutation.status === "error" && unknownOutcome(mutation.error) !== null
+        ? sentence(mutation.variables, mutation.error)
+        : undefined,
+    /**
+     * The person goes on: what failed before and was on the screen long enough to be read is said
+     * no longer. A failure that has just appeared stays, and so does what is still on its way.
+     */
+    forget: () => {
+      const read = Date.now() - READ_AFTER_MS;
+      const old = [...held.current].filter(
+        ([, outcome]) => outcome.status === "failed" && outcome.at <= read,
+      );
+      for (const [row] of old) note(row, null);
+    },
   };
 }

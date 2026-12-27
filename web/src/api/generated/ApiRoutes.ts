@@ -32,6 +32,7 @@ import type { Import } from "./Import";
 import type { ImportId } from "./ImportId";
 import type { ImportItemFilter } from "./ImportItemFilter";
 import type { ImportItems } from "./ImportItems";
+import type { ImportWarning } from "./ImportWarning";
 import type { Info } from "./Info";
 import type { Invite } from "./Invite";
 import type { InviteId } from "./InviteId";
@@ -121,6 +122,7 @@ export type ApiRoutes = {
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/imports/{import_id}": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/imports/{import_id}/record": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; user_id: UserId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: null };
@@ -148,7 +150,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Group[] };
   "GET /api/workspaces/{workspace_id}/imports": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Import[] };
   "GET /api/workspaces/{workspace_id}/imports/{import_id}": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: Import };
-  "GET /api/workspaces/{workspace_id}/imports/{import_id}/items": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: { state: ImportItemFilter | null; after: ItemOrdinal | null }; body: null; response: ImportItems };
+  "GET /api/workspaces/{workspace_id}/imports/{import_id}/items": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: { state: ImportItemFilter | null; warning: ImportWarning | null; after: ItemOrdinal | null }; body: null; response: ImportItems };
   "GET /api/workspaces/{workspace_id}/invites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Invite[] };
   "GET /api/workspaces/{workspace_id}/members": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Member[] };
   "GET /api/workspaces/{workspace_id}/orphans": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: OrphanedAccess[] };

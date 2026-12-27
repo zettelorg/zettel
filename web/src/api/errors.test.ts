@@ -36,6 +36,7 @@ describe("errorBehaviour", () => {
       page_damaged: "page",
       body_changed: "inline",
       import_running: "inline",
+      not_your_import: "inline",
       link_invalid: "inline",
       payload_too_large: "toast",
       quota_exceeded: "toast",

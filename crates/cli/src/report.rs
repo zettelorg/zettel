@@ -134,6 +134,7 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         | ApiErrorCode::RateLimited
         | ApiErrorCode::PageBusy => Some("Try again later"),
         ApiErrorCode::BadRequest
+        | ApiErrorCode::NotYourImport
         // Its own words say what to do.
         | ApiErrorCode::SearchTooBroad
         | ApiErrorCode::InvalidCredentials

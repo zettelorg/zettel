@@ -4,11 +4,11 @@ import { useMemo } from "react";
 import type { PageId } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import type { Sources } from "@/features/home";
+import { tagsQuery } from "@/features/tags";
 
 import { knownIn, type Asked } from "./choices";
 import type { Known } from "./known";
 import { peopleQuery } from "./people";
-import { tagsQuery } from "./tags";
 
 /** A list as a query has it: what it holds, that it is on its way, or that it could not be had. */
 function asked<Entry>(query: { data: Entry[] | undefined; isError: boolean }): Asked<Entry> {

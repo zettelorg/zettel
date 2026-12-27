@@ -35,6 +35,8 @@ export const keys = {
   recovery: (w: WorkspaceId, p: PageId) => ["w", w, "recovery", p] as const,
   /** Everything about tags starts with this: the tags themselves, and which pages have them. */
   tags: (w: WorkspaceId) => ["w", w, "tags"] as const,
+  /** The pages of every tag, for when a page gets a tag or loses one. */
+  tagged: (w: WorkspaceId) => ["w", w, "tags", "pages"] as const,
   taggedPages: (w: WorkspaceId, t: TagId) => ["w", w, "tags", "pages", t] as const,
   pageTags: (w: WorkspaceId, p: PageId) => ["w", w, "tags", "on-page", p] as const,
   /** And these with that one. */

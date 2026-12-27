@@ -146,6 +146,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         "POST /api/workspaces/{workspace_id}/imports",
         "GET /api/workspaces/{workspace_id}/imports/{import_id}",
         "DELETE /api/workspaces/{workspace_id}/imports/{import_id}",
+        "DELETE /api/workspaces/{workspace_id}/imports/{import_id}/record",
         "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
         // For admins, and about no page.
         "GET /api/workspaces/{workspace_id}/search/state",

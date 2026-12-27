@@ -175,11 +175,13 @@ fn text(name: &str, value: Option<OsString>) -> anyhow::Result<Option<String>> {
     Ok(Some(value).filter(|value| !value.trim().is_empty()))
 }
 
-/// The library that speaks MCP. It writes several lines for every request, with whatever a client has sent in
-/// them, at any length: a program could fill the disk. The server has a line of its own for each call.
-const TALKATIVE: &str = "rmcp";
+/// Libraries that write what they are given into the log, at any length. The one that speaks MCP has several lines for
+/// every request, with whatever a client has sent, and a program could fill the disk: the server has a line of its own
+/// for each call. The two that read HTML have one for each word of the notes that somebody imports, at `debug`.
+const TALKATIVE: [&str; 3] = ["rmcp", "html5ever", "markup5ever"];
 
-/// What to log, from `RUST_LOG`: `info` when it is unset or empty. Nothing from `rmcp`, unless it is named.
+/// What to log, from `RUST_LOG`: `info` when it is unset or empty. Nothing from the libraries that say too much,
+/// unless one is named.
 ///
 /// # Errors
 ///
@@ -191,8 +193,10 @@ pub fn log_filter_from_env() -> anyhow::Result<EnvFilter> {
 
 fn log_filter(raw: Option<OsString>) -> anyhow::Result<EnvFilter> {
     let mut filter = text("RUST_LOG", raw)?.unwrap_or_else(|| "info".to_owned());
-    if !filter.contains(TALKATIVE) {
-        filter = format!("{filter},{TALKATIVE}=off");
+    for library in TALKATIVE {
+        if !filter.contains(library) {
+            filter = format!("{filter},{library}=off");
+        }
     }
     EnvFilter::builder().parse(&filter).with_context(|| {
         format!("RUST_LOG={filter:?} is not a log filter such as info,zettel_db=debug")
@@ -373,7 +377,10 @@ mod tests {
         let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from));
         for unset in [None, Some(""), Some(" ")] {
             let filter = filter(unset).unwrap().to_string();
-            assert!(filter.contains("rmcp=off"), "{unset:?}: {filter}");
+            for library in TALKATIVE {
+                let is_off = filter.contains(&format!("{library}=off"));
+                assert!(is_off, "{unset:?}: {filter}");
+            }
             assert!(filter.split(',').any(|part| part == "info"), "{filter}");
         }
         let set = filter(Some("warn,zettel_db=debug")).unwrap().to_string();
@@ -383,7 +390,7 @@ mod tests {
         );
         let named = filter(Some("info,rmcp=debug")).unwrap().to_string();
         assert!(
-            named.contains("rmcp=debug") && !named.contains("off"),
+            named.contains("rmcp=debug") && !named.contains("rmcp=off"),
             "{named}"
         );
         for bad in ["zettel=loud", "warn,a=b=c"] {

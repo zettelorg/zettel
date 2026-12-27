@@ -87,16 +87,18 @@ impl Library {
         search: &Value,
         is_there: impl Fn(&SearchResponse) -> bool,
     ) -> Result<SearchResponse> {
-        let mut last = None;
-        for _ in 0..400 {
+        // An index that is made beside many other tests can take a minute. The test runner has the last word on time.
+        let end = std::time::Instant::now() + Duration::from_secs(150);
+        loop {
             let answer = self.search(who, search).await?;
             if is_there(&answer) {
                 return Ok(answer);
             }
-            last = Some(answer);
+            if std::time::Instant::now() > end {
+                bail!("it did not happen: {answer:?}");
+            }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        bail!("it did not happen: {last:?}")
     }
 
     async fn close(self) -> Result<()> {

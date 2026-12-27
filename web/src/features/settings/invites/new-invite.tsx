@@ -28,7 +28,7 @@ export function NewInviteDialog({ onCreated, onClose }: NewInviteDialogProps) {
   const [label, setLabel] = useState("");
   const [lifetime, setLifetime] = useState<InviteLifetime>("week");
   const create = useCreateInvite(onCreated);
-  const problem = problemIn(create.error, { inputs: { label: "label" } });
+  const problem = problemIn(create.error, { inputs: { label: "label" }, unknown: create.lost });
   return (
     <FormDialog
       title="New invite"

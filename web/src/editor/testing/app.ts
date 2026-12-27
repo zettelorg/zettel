@@ -65,6 +65,8 @@ export async function openApp({
     [`GET ${P}`]: ({ path }) => known.get(path.page_id) ?? apiFailure("not_found"),
     [`PUT ${P}/visit`]: () => null,
     [`GET ${P}/files`]: () => ({ files: [], next: null }),
+    // A page that cannot be read asks for its last version. There is none that could be.
+    [`GET ${P}/recovery`]: () => apiFailure("not_found"),
     ...more,
   });
   const app = renderApp(addressOf(at));

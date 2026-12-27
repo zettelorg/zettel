@@ -1,0 +1,75 @@
+<!doctype html>
+<!--
+  The picture that stands for the repository where a link to it is shared: 1280 by 640 pixels.
+  `bash scripts/dev/social.sh` writes social.png from this page, with the browser of the browser tests.
+  The colours and the type are those of the app (tokens.css), and the icon is the file that a browser shows
+  in its tab. web/tooling/icons.test.ts looks for that icon in the picture, in the place that is named here.
+-->
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Zettel</title>
+    <link rel="stylesheet" href="../../web/src/ui/styles/tokens.css" />
+    <style>
+      @font-face {
+        font-family: "Figtree Variable";
+        font-weight: 300 900;
+        src: url("../../web/node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2")
+          format("woff2-variations");
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        position: relative;
+        width: 1280px;
+        height: 640px;
+        overflow: hidden;
+        background: var(--sidebar);
+        color: var(--ink);
+        font-family: var(--font-ui);
+      }
+      /* What is cut away where the picture is shown narrower leaves the words and the icon whole. */
+      .words {
+        position: absolute;
+        left: 112px;
+        top: 0;
+        bottom: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      h1 {
+        margin: 0 0 0 -6px;
+        font-size: 148px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.03em;
+      }
+      p {
+        margin: 28px 0 8px;
+        font-size: 43px;
+        font-weight: 450;
+        line-height: 1.2;
+        color: var(--ink-muted);
+      }
+      #icon {
+        position: absolute;
+        left: 856px;
+        top: 168px;
+        width: 304px;
+        height: 304px;
+        border-radius: 69px;
+        box-shadow: var(--elevation-lg);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="words">
+      <h1>Zettel</h1>
+      <p>A notes app that you host yourself.</p>
+    </div>
+    <img id="icon" src="../../web/public/icon.svg" alt="" />
+  </body>
+</html>

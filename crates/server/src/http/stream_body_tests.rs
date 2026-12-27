@@ -3,6 +3,10 @@ use std::io;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use tokio::time::{Instant, sleep, timeout};
 
+use sha2::{Digest as _, Sha256};
+use zettel_db::files::Sha256Hash;
+use zettel_doc::media::MediaType;
+
 use super::*;
 
 const KIB: u64 = 1024;

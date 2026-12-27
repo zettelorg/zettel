@@ -1,3 +1,13 @@
 //! Imports from other programs.
 
+mod ending;
+mod making;
+mod preparing;
+mod record;
 mod schema;
+mod seeing;
+mod speed;
+mod starting;
+mod support;
+mod turns;
+mod unfinished;

@@ -33,3 +33,11 @@ docker compose exec db psql --username zettel --command 'UPDATE instance_setting
 - Together the limits say how much room the files of one person's workspaces can take: 3 times 20 GiB at first.
 
 Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces).
+
+## Bringing notes in
+
+`max_import_bytes` in the same row is the largest export that can be uploaded for an import: 8 GiB at first, changed in the same way.
+
+An import takes its memory from what is free, so that people who type come first. That has two sides. In a very large collection on a server with
+1 GiB, a long note can come as a file instead of a page: the report says so before anything is made, and more memory helps. And while people read
+large pages all the time, an import that needs nearly all of that memory may not get on until they stop: smaller ones do.

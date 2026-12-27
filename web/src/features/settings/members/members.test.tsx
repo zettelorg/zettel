@@ -254,7 +254,7 @@ describe("removing someone", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove from workspace" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Something went wrong on the server. Try again.",
+      "We don't know if Ben was removed. The server did not say. What is shown here was asked for again: check it before you do anything else.",
     );
     expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
   });

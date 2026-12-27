@@ -114,6 +114,7 @@ export function useChangeRole() {
       }),
     row: ({ member }) => member.user_id,
     notDone: ({ member }) => `${member.display_name}'s role was not changed.`,
+    unknown: ({ member }) => `We don't know if ${member.display_name}'s role was changed.`,
     known: ({ member }) => whileHere(roleRefusals.about(about(member))),
     done: (changed, { member }) => {
       // The answer is the member as they are now, so the list shows it without waiting again.
@@ -160,6 +161,7 @@ export function useRemoveMember() {
         path: { workspace_id: id, user_id: member.user_id },
       }),
     notDone: (member) => `${member.display_name} was not removed.`,
+    unknown: (member) => `We don't know if ${member.display_name} was removed.`,
     known: (member) => whileHere(removalRefusals.about(about(member))),
     // Their groups, and the invites they made, change with them.
     settled: (_nothing, error) => settle(client, error, keys.workspace(id)),

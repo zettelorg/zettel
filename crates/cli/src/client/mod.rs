@@ -109,7 +109,9 @@ impl<'a> Client<'a> {
         match operation.answer {
             Answer::Nothing if reply.body.is_empty() => Ok((None, reply.headers)),
             Answer::Nothing | Answer::Json(_) => Ok((Some(self.json(&reply)?), reply.headers)),
-            Answer::Bytes(_) | Answer::Socket | Answer::Redirect => Err(self.foreign(&reply)),
+            Answer::Bytes(_) | Answer::Events(_) | Answer::Socket | Answer::Redirect => {
+                Err(self.foreign(&reply))
+            }
         }
     }
 

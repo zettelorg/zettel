@@ -7,13 +7,12 @@ use axum::body::{Body, BodyDataStream};
 use axum::http::{HeaderMap, header};
 use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, stream};
-use sha2::{Digest as _, Sha256};
-use zettel_db::files::{CHUNK_BYTES, PutError, Sha256Hash, Stored};
-use zettel_doc::media::{MediaType, sniff};
+use zettel_db::files::{CHUNK_BYTES, PutError, Stored};
 
 use super::speed::{Patience, Speed, Stopped};
 use crate::app_error::AppError;
 use crate::cpu::{Cpu, CpuPanic, Lane};
+use crate::files::Findings;
 
 /// Three files at once are possible on a line of half a megabit, and nobody keeps a place for longer than one takes
 /// at the least speed.
@@ -80,10 +79,8 @@ pub(crate) struct Chunks {
     rest: Bytes,
     announced: u64,
     size: u64,
-    /// Of the first piece. A file without one is unknown.
-    media: Option<MediaType>,
-    /// Of all pieces so far. `None` while it is worked out, and after that failed.
-    hash: Option<Sha256>,
+    /// About all pieces so far. `None` while the next is looked at, and after that failed.
+    findings: Option<Findings>,
     speed: Speed,
     cpu: Cpu,
 }
@@ -97,8 +94,7 @@ impl Chunks {
             rest: Bytes::new(),
             announced,
             size: 0,
-            media: None,
-            hash: Some(Sha256::new()),
+            findings: Some(Findings::default()),
             speed: Speed::new(PATIENCE),
             cpu,
         }
@@ -115,13 +111,8 @@ impl Chunks {
 
     /// What was found out, once all the pieces were taken.
     pub(crate) fn stored(self) -> Result<Stored, BodyError> {
-        let hash = self.hash.filter(|_| self.size == self.announced);
-        let hash = hash.ok_or(BodyError::WrongSize)?;
-        Ok(Stored {
-            size: self.size,
-            sha256: Sha256Hash(hash.finalize().into()),
-            media: self.media.unwrap_or(MediaType::Unknown),
-        })
+        let findings = self.findings.filter(|_| self.size == self.announced);
+        Ok(findings.ok_or(BodyError::WrongSize)?.stored())
     }
 
     /// Takes in the first piece, and ends only when there will be no more of it. For whoever has to wait before
@@ -157,15 +148,14 @@ impl Chunks {
             return self.end().await;
         }
         self.size += piece.len() as u64;
-        self.media.get_or_insert_with(|| sniff(&piece));
-        let (piece, hash) = (piece.freeze(), self.hash.take());
-        let mut hash = hash.ok_or(BodyError::WrongSize)?;
-        let hashed = self.cpu.run(Lane::Interactive, move || {
-            hash.update(&piece);
-            (piece, hash)
+        let (piece, findings) = (piece.freeze(), self.findings.take());
+        let mut findings = findings.ok_or(BodyError::WrongSize)?;
+        let looked_at = self.cpu.run(Lane::Interactive, move || {
+            findings.add(&piece);
+            (piece, findings)
         });
-        let (piece, hash) = hashed.await?;
-        self.hash = Some(hash);
+        let (piece, findings) = looked_at.await?;
+        self.findings = Some(findings);
         Ok(Some(piece))
     }
 

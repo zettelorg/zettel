@@ -17,6 +17,7 @@ import {
   VisuallyHidden,
   type IconSize,
 } from "../ui";
+import { AppIcon } from "../lib/app-icon/AppIcon";
 import { Specimen, Stack, State } from "./parts";
 
 const people = [
@@ -64,6 +65,20 @@ export function Display() {
             Five resolved threads.
           </TabPanel>
         </Tabs>
+      </Specimen>
+      <Specimen
+        title="App icon"
+        note="Zettel's own icon, from the drawing that the browser's tab has too. Beside the name before the app, and by itself over the heading of a screen that stands without the shell."
+      >
+        <State label="md">
+          <p className="flex items-center gap-2.5 text-lg font-semibold tracking-title">
+            <AppIcon />
+            Zettel
+          </p>
+        </State>
+        <State label="lg">
+          <AppIcon size="lg" label="Zettel" />
+        </State>
       </Specimen>
       <Specimen title="Avatar" note="Initials until the picture loads, and if it fails.">
         <State label="xs">

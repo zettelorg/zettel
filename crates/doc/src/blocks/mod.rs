@@ -8,6 +8,8 @@
 //! | the changes that make a page as wanted     | [`replace()`]                         |
 //! | the text of a page, for search             | [`SearchText`]                        |
 //! | the pages, files and people a page names   | [`links()`]                           |
+//! | the texts in a block, to change them       | [`lines_mut()`]                       |
+//! | the numbers of the items of lists          | [`ListNumbers`]                       |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | how much a change is about, for a person   | [`Extent`]                            |
 //! | how much memory blocks take                | [`held()`]                            |
@@ -69,14 +71,16 @@ mod write;
 
 pub(crate) use difference::{Gap, Unit, difference};
 pub(crate) use line::{Line, canonical_marks, clean, single_line};
-pub(crate) use lines::{lines, lines_mut};
-pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
+pub(crate) use lines::lines;
+
 pub(crate) use outline::canonical;
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
 pub use copy::{Copies, copy_of};
 pub use extent::Extent;
+pub use lines::lines_mut;
 pub use links::{Links, links};
+pub use numbers::{ListNumber, ListNumbers, ListPlace};
 pub use read::read;
 pub use replace::replace;
 pub use seed::{SeedError, seed, seed_again};

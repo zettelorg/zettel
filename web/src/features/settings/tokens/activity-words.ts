@@ -53,6 +53,7 @@ const reasons: Record<ApiErrorCode, string> = {
   page_damaged: "what was on the page could not be read any more",
   body_changed: "the page had been changed since the program read it",
   import_running: "an import was still running",
+  not_your_import: refused,
   link_invalid: refused,
   payload_too_large: "the program sent too much at once",
   quota_exceeded: "the workspace had no room for it",

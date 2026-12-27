@@ -126,6 +126,8 @@ pub enum Reason {
     Socket,
     Redirect,
     Bytes,
+    /// Its answer goes on for as long as somebody listens. A tool answers once.
+    Events,
 }
 
 impl Exposure {
@@ -141,6 +143,7 @@ impl Exposure {
             (_, _, Answer::Socket) => Some(Reason::Socket),
             (_, _, Answer::Redirect) => Some(Reason::Redirect),
             (_, Body::Bytes, _) | (_, _, Answer::Bytes(_)) => Some(Reason::Bytes),
+            (_, _, Answer::Events(_)) => Some(Reason::Events),
             (_, Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => None,
         };
         let is_for_few = matches!(token, TokenNeed::Full | TokenNeed::Admin);

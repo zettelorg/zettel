@@ -34,6 +34,8 @@ describe.each([
     });
     const app = renderApp("/account/profile");
     await screen.findByRole("heading", { name: title });
+    // The shell around it says whose screen it is.
+    expect(screen.queryByRole("img", { name: "Zettel" })).not.toBeInTheDocument();
     api.mock({ "GET /api/workspaces/{workspace_id}": () => aWorkspace() });
     return app;
   };
@@ -60,4 +62,12 @@ it("a workspace that was not there is looked for again when asked to", async () 
   api.mock({ "GET /api/session": () => signedIn() });
   await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: "Family" })).toBeInTheDocument();
+});
+
+it("an address that means nothing has the icon of the app, since nothing else is on the screen", async () => {
+  mockApi({ "GET /api/session": () => signedIn() });
+  renderApp("/nowhere");
+  await screen.findByRole("heading", { name: "Not found" });
+  expect(screen.getByRole("img", { name: "Zettel" })).toBeInTheDocument();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
 });

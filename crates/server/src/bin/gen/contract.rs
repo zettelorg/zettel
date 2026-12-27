@@ -51,7 +51,10 @@ fn page(client: ClientId, blocks: &[Block]) -> Result<String> {
         updates.push(update(client, blocks)?);
     }
     let update = updates.into_iter().min().context("no update")?;
-    pretty(&json!({ "blocks": blocks, "update": BASE64_STANDARD.encode(update) }))
+    let mut page = json!({ "blocks": blocks, "update": BASE64_STANDARD.encode(update) });
+    // Whether `serde_json` keeps the order of fields depends on what else is built with it.
+    page.sort_all_objects();
+    pretty(&page)
 }
 
 fn update(client: ClientId, blocks: &[Block]) -> Result<Vec<u8>> {

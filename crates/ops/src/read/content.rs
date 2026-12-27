@@ -9,15 +9,18 @@ use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
 use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
 use crate::problem::Broken;
 use crate::rules;
-use crate::schema::{Field, Kind, Schemas};
+use crate::schema::{Field, Kind, SchemaRef, Schemas};
 
-/// What is sent, in one of the two ways there are.
+/// What is sent, in one of the ways there are.
 enum Sent {
     Json(Named),
     Bytes,
+    /// Each of this type.
+    Events(SchemaRef),
 }
 
 const BYTES: &str = "application/octet-stream";
+const EVENTS: &str = "text/event-stream";
 
 /// The status of a range of bytes, which is no answer of its own.
 const RANGE: &str = "206";
@@ -85,6 +88,7 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
         Sent::Json(Named::One(schema)) => Answer::Json(Shape::One(schema)),
         Sent::Json(Named::List(schema)) => Answer::Json(Shape::List(schema)),
         Sent::Bytes => Answer::Bytes(Extent::Whole),
+        Sent::Events(event) => Answer::Events(event),
     })
 }
 
@@ -152,6 +156,7 @@ pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Bod
         Sent::Json(Named::One(schema)) => Ok(Body::Json(schema)),
         Sent::Json(Named::List(_)) => Err(Broken::Nameless(place.to_owned())),
         Sent::Bytes => Ok(Body::Bytes),
+        Sent::Events(_) => Err(Broken::Content(place.to_owned())),
     }
 }
 
@@ -166,7 +171,19 @@ fn sent<'a>(
             named(place, content.schema.as_ref(), schemas).map(Sent::Json)
         }
         [(kind, _)] if *kind == BYTES => Ok(Sent::Bytes),
+        [(kind, RefOr::T(content))] if *kind == EVENTS => events(place, content, schemas),
         _ => Err(Broken::Content(place.to_owned())),
+    }
+}
+
+/// The schema of the whole would be that of an endless text, so it says nothing here.
+fn events(place: &str, content: &Content, schemas: &Schemas) -> Result<Sent, Broken> {
+    if content.schema.is_some() || content.item_schema.is_none() {
+        return Err(Broken::Events);
+    }
+    match named(place, content.item_schema.as_ref(), schemas)? {
+        Named::One(event) => Ok(Sent::Events(event)),
+        Named::List(_) => Err(Broken::Events),
     }
 }
 
@@ -274,3 +291,7 @@ fn named(place: &str, schema: Option<&RefOr<Schema>>, schemas: &Schemas) -> Resu
         None => Err(Broken::Nameless(place.to_owned())),
     }
 }
+
+#[cfg(test)]
+#[path = "content_tests.rs"]
+mod tests;

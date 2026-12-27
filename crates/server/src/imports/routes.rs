@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Import, ImportId, ImportItemFilter, ImportItems, ItemOrdinal, StartImport, WorkspaceId,
+    Import, ImportId, ImportItemFilter, ImportItems, ImportWarning, ItemOrdinal, StartImport,
+    WorkspaceId,
 };
 
 use crate::app_error::AppError;
@@ -20,14 +21,18 @@ pub(crate) struct ImportPath {
     import_id: ImportId,
 }
 
-/// `?state=&after=`
+/// `?state=&warning=&after=`
 #[derive(Debug, Deserialize)]
 pub(crate) struct WhichItems {
     state: Option<ImportItemFilter>,
+    warning: Option<ImportWarning>,
     after: Option<ItemOrdinal>,
 }
 
-/// Lists the imports of the caller, newest first; an admin gets those of everybody.
+/// Lists the newest 100 imports of the caller, newest first; an admin gets those of everybody.
+///
+/// What an import of somebody else is about, an admin does not see: neither what its file is called, nor its labels
+/// and notes.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/imports",
@@ -50,6 +55,8 @@ pub(crate) async fn list_imports(
 
 /// Shows how far an import is, and what it does or would do.
 ///
+/// Nothing tells a client that this has changed, so whoever waits for it asks again: every two seconds is enough
+/// while it is `uploading`, `analysing` or `running`. The others change by what people do.
 /// One of somebody else is `not_found`, unless the caller is an admin.
 #[utoipa::path(
     get,
@@ -75,7 +82,7 @@ pub(crate) async fn get_import(
 
 /// Lists the notes of an import and what becomes of each, 500 at a time.
 ///
-/// One of somebody else is `not_found`, unless the caller is an admin.
+/// One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/imports/{import_id}/items",
@@ -85,6 +92,7 @@ pub(crate) async fn get_import(
         ("workspace_id" = WorkspaceId, Path),
         ("import_id" = ImportId, Path),
         ("state" = Option<ImportItemFilter>, Query, description = "Only those in this state; left out for all"),
+        ("warning" = Option<ImportWarning>, Query, description = "Only those with this warning; left out for all"),
         ("after" = Option<ItemOrdinal>, Query, description = "The `next` of the part before this one; left out for the first part"),
     ),
     responses(
@@ -98,16 +106,20 @@ pub(crate) async fn list_import_items(
     PathParams(ImportPath { import_id }): PathParams<ImportPath>,
     Query(which): Query<WhichItems>,
 ) -> Result<Json<ImportItems>, AppError> {
-    let WhichItems { state: only, after } = which;
-    let items = state.db().import_items(&scope, import_id, only, after);
+    let only = (which.state, which.warning);
+    let items = state
+        .db()
+        .import_items(&scope, import_id, only, which.after);
     Ok(Json(items.await?))
 }
 
 /// Starts an import that is ready, and goes on with it after the answer.
 ///
-/// It takes `edit` on the page or the space it goes in. Everything is put under one new page there. `conflict`:
-/// the import is not ready. `import_running`: another one is running in the workspace. `page_trashed`: the
-/// parent is in the trash.
+/// It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything
+/// is put under one new page there. Notes that the caller has imported before are not imported again, unless
+/// their page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.
+/// `bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.
+/// `quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/imports/{import_id}/start",
@@ -115,7 +127,7 @@ pub(crate) async fn list_import_items(
     extensions(
         ("x-audience" = json!("full_member")),
         ("x-token" = json!("none")),
-        ("x-effect" = json!("add")),
+        ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
     ),
     params(
@@ -141,6 +153,8 @@ pub(crate) async fn start_import(
 
 /// Cancels an import, and keeps the pages that it has made already.
 ///
+/// It can be one that is still being uploaded or analysed, one that waits to be started, or one that runs. Then
+/// it is `cancelled`, and can still be looked at.
 /// One that is over stays as it is. One of somebody else is `not_found`, unless the caller is an admin.
 #[utoipa::path(
     delete,
@@ -166,5 +180,39 @@ pub(crate) async fn cancel_import(
     PathParams(ImportPath { import_id }): PathParams<ImportPath>,
 ) -> Result<StatusCode, AppError> {
     state.db().cancel_import(&scope, import_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content.
+///
+/// It is kept for labels with values and relations, which pages cannot show yet. Without it they can only be had by
+/// importing the export again. The pages stay, and so does the list of the notes with the page of each: another import
+/// of the same export makes none of them twice, and keeps what is deleted here again for the notes that it finds.
+/// `conflict`: the import is not over. One of somebody else is `not_found`, unless the caller is an admin.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/imports/{import_id}/record",
+    tag = "imports",
+    extensions(
+        ("x-audience" = json!("full_member")),
+        ("x-token" = json!("none")),
+        ("x-effect" = json!("destroy")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("import_id" = ImportId, Path),
+    ),
+    responses(
+        (status = 204, description = "It counts for nothing any more"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn delete_import_record(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    PathParams(ImportPath { import_id }): PathParams<ImportPath>,
+) -> Result<StatusCode, AppError> {
+    state.db().delete_import_record(&scope, import_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

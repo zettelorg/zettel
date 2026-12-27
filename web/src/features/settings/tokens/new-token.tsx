@@ -39,7 +39,7 @@ export function NewTokenDialog({ onCreated, onClose }: NewTokenDialogProps) {
   const whileHere = useWhileHere();
   const problem = problemIn(
     create.error,
-    { inputs: { name: "name", reach: "reach" } },
+    { inputs: { name: "name", reach: "reach" }, unknown: create.lost },
     whileHere(
       scopeRefusals.about({ workspace: workspace.name, reach: reach?.kind ?? "workspace" }),
     ),
