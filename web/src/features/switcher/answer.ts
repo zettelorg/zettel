@@ -287,9 +287,9 @@ export function textNote(
   if (state.status === "failed" && state.failure !== null) return { note: state.failure };
   // While rows of the question before hold the place, nothing needs saying.
   if (state.status === "waiting") return shown === 0 ? { note: "searching" } : null;
-  const index = state.answer?.index;
-  if (index?.index === "building") return { note: "building" };
-  return state.moreFailed ? { note: "more_failed" } : null;
+  // Before that the index is being built: somebody has just asked for more, and waits for it.
+  if (state.moreFailed) return { note: "more_failed" };
+  return state.answer?.index.index === "building" ? { note: "building" } : null;
 }
 
 export interface NoteInput {

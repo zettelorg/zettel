@@ -34,12 +34,19 @@ pub(super) struct Patience {
     pub(super) index: Duration,
     /// The same when there are too many.
     pub(super) crowded: Duration,
+    /// How long to wait after something failed for the first time, the second time, and from then on.
+    pub(super) again: [Duration; 3],
 }
 
 pub(super) const PATIENCE: Patience = Patience {
     writer: Duration::from_secs(30),
     index: Duration::from_mins(10),
     crowded: Duration::from_secs(5),
+    again: [
+        Duration::from_secs(1),
+        Duration::from_secs(5),
+        Duration::from_secs(30),
+    ],
 };
 
 /// How many search at the same time, for everybody and for each. Whoever has more under way than fit in the line

@@ -146,9 +146,17 @@ impl IndexFolder {
     }
 }
 
-/// Removes a folder with everything in it, if there is one.
+/// Removes a folder with everything in it, if there is one. Also one that somebody has closed: it is this server's.
 fn remove(folder: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(folder) {
+    let mut removed = fs::remove_dir_all(folder);
+    if removed
+        .as_ref()
+        .is_err_and(|it| it.kind() == io::ErrorKind::PermissionDenied)
+    {
+        fs::set_permissions(folder, Permissions::from_mode(PRIVATE))?;
+        removed = fs::remove_dir_all(folder);
+    }
+    match removed {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         Ok(()) | Err(_) => Ok(()),
     }

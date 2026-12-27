@@ -1,16 +1,17 @@
 //! What becomes of an index when something goes wrong.
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use tempfile::TempDir;
-use zettel_api::SearchCoverage;
+use zettel_api::{NewPage, PageOrder, PageTitle, SearchCoverage};
 use zettel_db::{Committed, ReadableLists};
 
 use super::super::listen::listen;
-use super::super::shared::PATIENCE;
+use super::super::shared::{PATIENCE, Patience};
 use super::super::testing::{POISON, Stage, query};
 use super::tests::{by_hand, rename};
 use super::*;
@@ -257,5 +258,94 @@ async fn a_damaged_index_is_made_anew() -> Result<()> {
     desk.is_damaged(&open.index);
     let (_, still) = stage.open().await?;
     assert!(Arc::ptr_eq(&still.index, &now.index));
+    stage.close().await
+}
+
+/// The files of an index can no longer be written. Another one is made and takes its place, and nobody has to do
+/// anything: a page that is made meanwhile is found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_index_that_cannot_be_written_is_replaced() -> Result<()> {
+    let quick = Patience {
+        writer: Duration::from_millis(1),
+        again: [Duration::from_millis(5); 3],
+        ..PATIENCE
+    };
+    for what in ["the folder is closed", "its list is gone"] {
+        let home = TempDir::new()?;
+        let cache = home.path().join("zettel");
+        let stage = Stage::with(Some(&cache), quick).await?;
+        stage.many(600, "Filling", "of no interest").await?;
+        stage.search().desk(stage.workspace()).is_unsure();
+        stage.settle().await?;
+        let member = stage.scope(&stage.world.a.member).await?;
+        let folder = cache.join("search").join(stage.workspace().0.to_string());
+        if what == "its list is gone" {
+            fs::rename(folder.join("meta.json"), home.path().join("away"))?;
+        } else {
+            fs::set_permissions(&folder, Permissions::from_mode(0o500))?;
+        }
+        let owner = stage.scope(&stage.world.a.owner).await?;
+        let new = NewPage {
+            parent: stage.pages.team.top(),
+            order: PageOrder::Last,
+            title: PageTitle::try_from("Marigold".to_owned())?,
+            icon: None,
+        };
+        stage.db().create_page(&owner, &new).await?;
+        while stage.titles(&member, "marigold").await? != ["Marigold"] {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        stage.settle().await?;
+        stage.search().stop().await;
+        let left = fs::read_dir(cache.join("search"))?.count();
+        assert_eq!(left, 2, "{what}: there is more than the index and the lock");
+        stage.close().await?;
+    }
+    Ok(())
+}
+
+/// Somebody put the files back as another user, or the disk cannot read one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_index_that_may_not_be_read_is_made_anew() -> Result<()> {
+    let home = TempDir::new()?;
+    let cache = home.path().join("zettel");
+    let mut stage = Stage::with(Some(&cache), PATIENCE).await?;
+    stage.settle().await?;
+    stage.search().stop().await;
+    let folder = cache.join("search").join(stage.workspace().0.to_string());
+    fs::set_permissions(folder.join("meta.json"), Permissions::from_mode(0o000))?;
+    stage.restart(Some(&cache)).await;
+    let member = stage.scope(&stage.world.a.member).await?;
+    assert_eq!(stage.titles(&member, "plan").await?, ["Plan"]);
+    stage.close().await
+}
+
+/// The disk is too small. Whoever searches is told that there is no search, and not that it is being made for ever. An
+/// index that had nearly everything goes on.
+#[tokio::test]
+async fn an_index_that_never_was_whole_and_cannot_be_written_is_none() -> Result<()> {
+    let stage = Stage::new().await?;
+    stage.many(700, "Filling", "of no interest").await?;
+    let member = stage.scope(&stage.world.a.member).await?;
+    let lists = stage.db().readable_lists(&member).await?;
+    let full = || Failed::Live(Trouble::Index(Broken::NotWritten(Cause::File)));
+    let mut keeper = by_hand(&stage);
+    keeper.step().await.unwrap();
+    let desk = Arc::clone(&keeper.desk);
+    let can_search = async || desk.open(stage.db(), &lists).await.unwrap().is_some();
+    assert!(can_search().await);
+    keeper.recover(full(), 0).await;
+    assert!(!can_search().await);
+    assert!(desk.report(stage.db()).await.unwrap().is_none());
+    // It says so until there is one, and not in turns with something else.
+    keeper.step().await.unwrap();
+    keeper.tell_trouble(false);
+    assert!(!can_search().await);
+    keeper.finish().await;
+    keeper.tell_trouble(false);
+    assert!(can_search().await);
+    keeper.recover(full(), 0).await;
+    assert!(can_search().await);
+    drop(keeper);
     stage.close().await
 }
