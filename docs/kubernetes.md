@@ -136,17 +136,18 @@ Give Helm the file again, as in [Update](#update).
 
 ### The search indexes
 
-They are a copy of the words of all pages, in the form that a search needs. If they are gone, the server makes them again by itself, and until a page is
-in there, a search does not find it by its text. Everything else works meanwhile.
+They are a copy of the words of all pages, in the form that a search needs. If they are gone, the server makes them again by itself. Until a page is in
+there, a search does not find it by its text, and says that something may be missing. Everything else works meanwhile.
 
-|                         | 5,000 pages   | 100,000 pages |
-| ----------------------- | ------------- | ------------- |
-| On the disk             | @S5@ MB       | @S100@ MB     |
-| While one is made anew  | twice as much | twice as much |
-| Time until all is there | @T5@ s        | @T100@ s      |
+|                                          | 5,000 pages | 100,000 pages |
+| ---------------------------------------- | ----------- | ------------- |
+| Room on the disk                         | 15 MB       | 250 MB        |
+| The same while an admin has it made anew | 30 MB       | 500 MB        |
+| Time until every page is there           | 1 second    | half a minute |
 
-Half a minute after an update is not worth a volume that somebody has to look after, so the chart takes an `emptyDir`. With far more pages, or a slow
-Postgres, put a claim in its place. The server then only reads what has changed while it was away:
+Every update begins with an empty volume, and half a minute is not worth storage that somebody has to look after. So the chart takes an `emptyDir`. It
+is a matter of minutes with 500,000 pages (1.2 GB), or with a slow Postgres. Put a claim in its place then, and the server only reads what has changed
+while it was away:
 
 ```yaml
 persistence:
@@ -157,8 +158,8 @@ persistence:
 ```
 
 The folder must belong to the user of the server (65532), or to root with the group of the server allowed to write, which `fsGroup` does. If the server
-cannot use it, it says so once at the start (`the search indexes live in memory`), and goes on without it. They then take as much memory as they would
-take on the disk, on top of everything else, so raise `resources.limits.memory` in that case.
+cannot use it, it says so once at the start (`the search indexes live in memory`), and goes on without it. They then take as much memory as the table says
+for the disk, on top of everything else, so raise `resources.limits.memory` in that case.
 
 ## Update
 
