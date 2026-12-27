@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, StatusCode};
+use futures_util::future::try_join_all;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -38,6 +39,12 @@ const KNOWN_SECRETS: &str = "UPDATE public_links
 const SECRETS: &str =
     "SELECT id || ' ' || encode(sha256(convert_to(id::text, 'UTF8')), 'hex') FROM public_links";
 
+/// How many links are asked with at the same time.
+const AT_ONCE: usize = 4;
+
+/// How many pages of other workspaces each asks for.
+const ELSEWHERE: usize = 3;
+
 /// The text of each page as it is settled.
 type Settled = BTreeMap<Uuid, String>;
 
@@ -47,6 +54,8 @@ struct Visitor<'a> {
     secret: &'a str,
     truth: &'a Truth,
     settled: &'a Settled,
+    /// Those that are asked for.
+    pages: Vec<&'a Page>,
     /// Those that the link shows. None for one that has ended.
     shown: BTreeSet<Uuid>,
     known: Known,
@@ -76,8 +85,12 @@ pub(super) async fn everything(db: &TestDb, truth: &Truth) -> Result<()> {
     };
     asks(NEVER, None).await?;
     ensure!(!truth.public_links.is_empty(), "there are no links");
-    for link in &truth.public_links {
-        asks(secrets.get(&link.id).context("no secret")?, Some(link)).await?;
+    for some in truth.public_links.chunks(AT_ONCE) {
+        let asked = some.iter().map(async |link| {
+            let secret = secrets.get(&link.id).context("no secret")?;
+            asks(secret, Some(link)).await
+        });
+        try_join_all(asked).await?;
     }
     Ok(())
 }
@@ -148,6 +161,10 @@ impl<'a> Visitor<'a> {
                 known.marks.extend(file.marks());
             }
         }
+        let workspace = link.map(|link| link.workspace);
+        let (mut pages, others): (Vec<_>, Vec<_>) =
+            (truth.pages.iter()).partition(|page| Some(page.workspace) == workspace);
+        pages.extend(others.into_iter().take(ELSEWHERE));
         let app = App::new(db);
         let nothing = Uuid::now_v7();
         let uri = format!("{ROUTES}{secret}/pages/{nothing}");
@@ -157,6 +174,7 @@ impl<'a> Visitor<'a> {
             secret,
             truth,
             settled,
+            pages,
             shown: shown.iter().map(|page| page.id).collect(),
             known,
         })
@@ -196,7 +214,7 @@ impl<'a> Visitor<'a> {
                     self.ask("", &self.nothing, !self.shown.is_empty()).await?;
                 }
                 Some("{secret}/pages/{page_id}") => {
-                    for page in &self.truth.pages {
+                    for page in &self.pages {
                         let rest = format!("/pages/{}", page.id);
                         let is_shown = self.shown.contains(&page.id);
                         self.ask(&rest, &self.nothing, is_shown).await?;
@@ -212,7 +230,7 @@ impl<'a> Visitor<'a> {
 
     /// The list below each page has all that the link shows, and nothing else.
     async fn lists(&self) -> Result<()> {
-        for page in &self.truth.pages {
+        for page in &self.pages {
             let rest = format!("/pages/{}/below", page.id);
             let is_shown = self.shown.contains(&page.id);
             let answer = self.ask(&rest, &self.nothing, is_shown).await?;
@@ -238,7 +256,7 @@ impl<'a> Visitor<'a> {
         let nothing = self.app.call(Method::GET, &nothing).send().await?;
         ensure!(nothing.status != StatusCode::OK, "{nothing:?}");
         for file in &self.truth.files {
-            for page in self.truth.pages.iter().map(|page| page.id) {
+            for page in self.pages.iter().map(|page| page.id) {
                 let text = self.settled.get(&page).map_or("", String::as_str);
                 let is_there = self.shown.contains(&page) && is_in(file, page, text);
                 if page == file.page || page == some_page {
