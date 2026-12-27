@@ -119,8 +119,6 @@ jobs:
     env:
       # Not in target/, which the cache takes as it is.
       ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
-      # The tests take longer to run than to compile.
-      CARGO_PROFILE_DEV_OPT_LEVEL: 1
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,7 +167,6 @@ jobs:
           path: /tmp/zettel-tests
       - run: mise run test:rust
         env:
-          NEXTEST_STATUS_LEVEL: pass
           ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
 
   web-test:
