@@ -3,13 +3,16 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPage,
-    PageOrder, ParentRef, PublicAbove, PublicLinkPage, PublicLinkSettings, PublicReach, SetGrant,
+    PageEdit, PageOrder, ParentRef, PublicAbove, PublicLinkPage, PublicLinkSettings, PublicReach,
+    RestrictKeep, SetGrant, TokenScope,
 };
+use zettel_db::approval::Deed;
 use zettel_db::{Db, Scope};
 use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
 
 use super::{FOR_EVER, is_no_page, log, publish, secret, title, visitor};
-use crate::support::{eventually, refused_as, scope, world};
+use crate::approver::Always;
+use crate::support::{eventually, refused_as, scope, token_scope, world};
 
 fn full(to: &Scope) -> SetGrant {
     SetGrant {
@@ -256,5 +259,48 @@ async fn it_is_counted_how_often_a_link_is_opened() -> Result<()> {
         Ok(link.opened == 100 && link.last_opened_at.is_some())
     })
     .await?;
+    test_db.close().await
+}
+
+/// Whoever agrees to what an assistant does is told that everybody reads it, before and after.
+#[tokio::test]
+async fn whoever_approves_a_change_is_told_of_the_link() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let (a, owner) = (&world.a, scope(&db, &world.a.owner, world.a.id).await?);
+    publish(&db, &owner, pages.root).await?;
+    let tree = Tree::new(&test_db, a);
+    let beside = tree.page(pages.team.top(), "Beside").await?;
+    let program = token_scope(&test_db, &db, a, &a.owner, TokenScope::Full).await?;
+    let approver = Always::new(false);
+    let program = program.asking(approver.clone());
+    let edit = PageEdit::SetTitle {
+        title: "Money".to_owned().try_into()?,
+        expected: None,
+    };
+    let page_id = pages.root;
+    let mut refused = vec![
+        db.edit_page(&program, pages.child, &edit).await.is_err(),
+        db.edit_page(&program, beside, &edit).await.is_err(),
+    ];
+    let there = into(ParentRef::Page { page_id });
+    refused.push(db.move_page(&program, beside, &there).await.is_err());
+    let keep = RestrictKeep::CurrentPeople;
+    refused.push(db.restrict_page(&program, pages.child, keep).await.is_err());
+    refused.push(db.trash_page(&program, pages.child).await.is_err());
+    assert_eq!(refused, [true; 5]);
+    let told: Vec<(bool, bool)> = (approver.asked().iter())
+        .map(|deed| match deed {
+            Deed::Write { readers, .. } | Deed::Trash { readers, .. } => {
+                (readers.is_public, readers.is_public)
+            }
+            Deed::Move { readers, .. } | Deed::ChangeList { readers, .. } => {
+                (readers.before.is_public, readers.after.is_public)
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let (public, not) = ((true, true), (false, false));
+    assert_eq!(told, [public, not, (false, true), (true, false), public]);
     test_db.close().await
 }

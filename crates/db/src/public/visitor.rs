@@ -22,6 +22,23 @@ use crate::{Db, DbError, Refusal, SecretHash};
 /// How many pages one part of a list has. The API says so too, at [`PublicPageList`].
 const PART: u16 = 200;
 
+/// The pages directly below `$7` after the position `$8`, `$9` at most.
+macro_rules! below {
+    () => {
+        concat!(
+            shown_cte!("ARRAY[$7::uuid]"),
+            "SELECT c.id, c.title, c.icon FROM shown JOIN link ON link.has_below CROSS JOIN lists
+       CROSS JOIN LATERAL (
+         SELECT id, title, icon, position FROM pages
+          WHERE workspace_id = $1 AND parent_id = shown.id AND access_list_id = lists.id
+            AND trashed_at IS NULL OFFSET 0
+       ) c
+      WHERE $8::text IS NULL OR c.position > $8 COLLATE \"C\"
+      ORDER BY c.position LIMIT $9"
+        )
+    };
+}
+
 /// Somebody who has a public link that is good. That is all that is known of them, and it opens nothing but the
 /// functions here.
 ///
@@ -289,18 +306,7 @@ impl Db {
             None => None,
             Some(after) => Some(self.position_below(visitor, page, after).await?),
         };
-        let sql = concat!(
-            shown_cte!("ARRAY[$7::uuid]"),
-            "SELECT c.id, c.title, c.icon FROM shown JOIN link ON link.has_below CROSS JOIN lists
-               CROSS JOIN LATERAL (
-                 SELECT id, title, icon, position FROM pages
-                  WHERE workspace_id = $1 AND parent_id = shown.id AND access_list_id = lists.id
-                    AND trashed_at IS NULL OFFSET 0
-               ) c
-              WHERE $8::text IS NULL OR c.position > $8 COLLATE \"C\"
-              ORDER BY c.position LIMIT $9"
-        );
-        let rows = as_visitor::<RefRow>(sql, visitor)
+        let rows = as_visitor::<RefRow>(below!(), visitor)
             .bind(page.0)
             .bind(after)
             .bind(part::limit(PART));
@@ -411,3 +417,7 @@ impl SettledBlocks {
         read_blocks(self.json).await
     }
 }
+
+#[cfg(test)]
+#[path = "visitor_tests.rs"]
+mod tests;

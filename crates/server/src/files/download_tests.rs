@@ -1,11 +1,12 @@
 use anyhow::{Context as _, Result};
-use zettel_api::{AccessLevel, UserId};
+use zettel_api::{AccessLevel, PublicLinkSecret, UserId};
 use zettel_db::{ClientInfo, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
+use zettel_test_support::fixtures::{BodyWorld, PageWorld, PublicWorld, World};
 
 use super::super::{Files, TOTAL};
 use super::*;
+use crate::http::Network;
 
 /// A download by the member that is looked at again before every piece, after its first one.
 async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
@@ -59,6 +60,52 @@ async fn a_download_ends_when_the_file_is_not_theirs_to_read_any_more() -> Resul
     ] {
         let test_db = TestDb::new().await?;
         let (mut download, ..) = begun(&test_db).await?;
+        test_db.run(change, &[]).await?;
+        let next = download.next().await;
+        let ended = matches!(next, Err(DbError::Refused(_)));
+        assert_eq!(ended, is_over, "{change}: {next:?}");
+        drop(download);
+        test_db.close().await?;
+    }
+    Ok(())
+}
+
+/// A visitor has a file for as long as the link shows its page and the page shows the file.
+#[tokio::test]
+async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
+    for (change, is_over) in [
+        ("SELECT 1", false),
+        // What whoever is signed in rests on is nothing to a visitor.
+        ("DELETE FROM sessions", false),
+        ("DELETE FROM public_links", true),
+        ("UPDATE public_links SET ends_at = now()", true),
+        // It has another address now.
+        (
+            "UPDATE public_links SET secret_sha256 = sha256(secret_sha256)",
+            true,
+        ),
+        ("UPDATE workspaces SET public_links = FALSE", true),
+        // The rest of what its keeper needs.
+        ("DELETE FROM access_grants", true),
+        ("UPDATE users SET disabled_at = now()", true),
+        ("UPDATE page_projection SET blocks = '[]'", true),
+    ] {
+        let test_db = TestDb::new().await?;
+        let world = World::create(&test_db).await?;
+        let pages = PageWorld::create(&test_db, &world.a).await?;
+        let public = PublicWorld::create(&test_db, &world.a, &pages).await?;
+        let db = Db::from_pool(test_db.pool().clone());
+        let secret = SecretHash::of(&PublicLinkSecret::try_from(public.secret)?);
+        let visitor = db.visitor(&secret).await?;
+        let file = db
+            .visited_file(&visitor, public.open, public.picture)
+            .await?;
+        let turn = Files::default().visit(Network::nearest(None)).await;
+        let turn = turn.map_err(|error| anyhow::anyhow!(error))?;
+        let (start, end) = (0, file.size);
+        let reader = Reader::Visitor(visitor, public.open);
+        let mut download = Download::new(&db, reader, &file, ByteRange { start, end }, turn);
+        download.look_again = Duration::ZERO;
         test_db.run(change, &[]).await?;
         let next = download.next().await;
         let ended = matches!(next, Err(DbError::Refused(_)));

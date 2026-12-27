@@ -46,11 +46,11 @@ async fn page(
         None => (Vec::new(), None),
     };
     let named = links(&blocks);
-    let (linked, people, files) = tokio::try_join!(
-        db.visited_links(visitor, &named.pages),
-        db.visited_people(visitor, &named.people),
-        db.visited_files(visitor, page, &named.files),
-    )?;
+    // One after the other: a visitor takes one connection at a time, or all of them together would leave too few
+    // for the people who are signed in.
+    let linked = db.visited_links(visitor, &named.pages).await?;
+    let people = db.visited_people(visitor, &named.people).await?;
+    let files = db.visited_files(visitor, page, &named.files).await?;
     let known = Known::new(
         state.config().public_url.origin(),
         (&linked, &people, &files),

@@ -58,6 +58,9 @@ pages search [--after <AFTER>] [--filters <JSON>...] [--sort <best|edited_newest
 pages trash <PAGE>
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
+public list-pages <SECRET> <PAGE> [--after <ID>]
+public open-link <SECRET>
+public page <SECRET> <PAGE>
 search rebuild
 search state
 server health
@@ -71,14 +74,19 @@ session list-sign-in-methods
 session pending-connection
 session reset-password --password-file <FILE> --token-file <FILE>
 session start-sso-sign-in <PROVIDER> --purpose <sign_in|again|invite|link|password_link> [--email <EMAIL>] [--password-file <FILE>] [--return-to <RETURN_TO>] [--token-file <FILE>]
+sharing change-public-link <PAGE> (--ends-at <ENDS_AT> | --no-ends-at) --shows <page|page_and_below>
 sharing create-guest-invite <PAGE> --label <LABEL> --level <view|comment|edit> --lifetime <day|week|month>
+sharing create-public-link <PAGE> (--ends-at <ENDS_AT> | --no-ends-at) --shows <page|page_and_below>
 sharing inherit-page-access <PAGE>
 sharing list-guest-invites <PAGE>
 sharing list-orphans
 sharing page-access <PAGE>
+sharing public-link <PAGE>
 sharing renew-guest-invite-link <PAGE> <INVITE>
+sharing renew-public-link <PAGE>
 sharing restrict-page <PAGE> --keep <only_me|current_people>
 sharing revoke-guest-invite <PAGE> <INVITE>
+sharing revoke-public-link <PAGE>
 sharing set-page-access <PAGE> --change.change <set|remove> [--change.level <view|comment|edit|full>] --grantee.kind <everyone|user|group> [--grantee.group-id <GROUP>] [--grantee.user-id <USER>]
 sharing take-over-orphan <ACCESS_LIST> --reason <REASON>
 spaces access <SPACE>
@@ -105,4 +113,6 @@ tokens revoke <TOKEN>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>
 workspaces get
+workspaces list-public-links [--before <ID>]
 workspaces rename --name <NAME>
+workspaces set-public-links --public-links <on|off>

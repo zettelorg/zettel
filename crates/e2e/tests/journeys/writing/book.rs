@@ -16,6 +16,8 @@ struct Written {
     above: Option<Key>,
     title: String,
     is_restricted: bool,
+    /// Whether everybody can read it by a link of its own.
+    is_public: bool,
     /// The page it went to the trash with.
     trashed_with: Option<Key>,
     tags: BTreeSet<Key>,
@@ -62,6 +64,8 @@ pub(super) enum Change {
     },
     Restrict(Key),
     Inherit(Key),
+    Publish(Key),
+    TakeBack(Key),
     Trash(Key),
     Restore(Key),
     Delete(Key),
@@ -90,13 +94,15 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 33;
+    pub(super) const KINDS: u32 = 36;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
-    pub(super) const OF_ONE_COMMIT: u32 = 29;
+    pub(super) const OF_ONE_COMMIT: u32 = 32;
+    /// From here to there they are about tags.
+    const OF_TAGS: u32 = 23;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 31;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 34;
 
     pub(super) fn of(name: &str) -> Self {
         Self {
@@ -137,8 +143,10 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if (20..Self::OF_ONE_COMMIT).contains(&kind) {
-            return self.think_of_tags(kind, dice).map(Change::Tag);
+        if (Self::OF_TAGS..Self::OF_ONE_COMMIT).contains(&kind) {
+            return self
+                .think_of_tags(kind - Self::OF_TAGS, dice)
+                .map(Change::Tag);
         }
         let mut one_of = |fits: &dyn Fn(Key, &Written) -> bool| {
             let known = self.pages.iter().filter(|(_, page)| page.id.is_some());
@@ -176,7 +184,9 @@ impl Book {
             17 => Change::Delete(one_of(&is_trashed)?),
             18 => Change::Duplicate(one_of(&is_live)?),
             19 => Change::MakeGroup,
-            29 | 30 => Change::Upload(one_of(&is_live)?),
+            20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
+            22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
+            32 | 33 => Change::Upload(one_of(&is_live)?),
             _ => Change::Text(one_of(&is_live)?),
         })
     }
@@ -203,16 +213,16 @@ impl Book {
             pairs.get(at.checked_rem(pairs.len())?).copied()
         };
         Some(match kind {
-            20 | 21 => TagChange::Make,
-            22..=25 => {
+            0 | 1 => TagChange::Make,
+            2..=5 => {
                 let (page, tag) = pair(false)?;
                 TagChange::Put { page, tag }
             }
-            26 => {
+            6 => {
                 let (page, tag) = pair(true)?;
                 TagChange::TakeOff { page, tag }
             }
-            27 => TagChange::Rename(one()?),
+            7 => TagChange::Rename(one()?),
             _ => TagChange::Delete(one()?),
         })
     }
@@ -251,6 +261,7 @@ impl Book {
                     above: below,
                     title,
                     is_restricted: false,
+                    is_public: false,
                     trashed_with: None,
                     tags: BTreeSet::new(),
                     text: Vec::new(),
@@ -261,9 +272,14 @@ impl Book {
             Change::Move { page, below } => next.page(page).above = below,
             Change::Restrict(page) => next.page(page).is_restricted = true,
             Change::Inherit(page) => next.page(page).is_restricted = false,
+            Change::Publish(page) => next.page(page).is_public = true,
+            Change::TakeBack(page) => next.page(page).is_public = false,
             Change::Trash(page) => {
                 for below in self.below(page) {
-                    next.page(below).trashed_with.get_or_insert(page);
+                    let below = next.page(below);
+                    below.trashed_with.get_or_insert(page);
+                    // Its link ends, and does not come back with it.
+                    below.is_public = false;
                 }
             }
             Change::Restore(page) => {
@@ -328,6 +344,7 @@ impl Book {
             id: None,
             above,
             title: format!("{}{suffix}", self.pages[&page].title),
+            is_public: false,
             tags: BTreeSet::new(),
             ..self.pages[&page].clone()
         };
@@ -383,6 +400,9 @@ impl Book {
             let lines = page.text.iter();
             lines.map(|line| format!("text {line} on {}", page.title))
         });
+        let public = self.pages.values().filter(|page| page.is_public);
+        let public = public.map(|page| format!("public {}", page.title));
+        let pages = pages.chain(public);
         let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
         let mut lines: Vec<String> = lines.collect();
         lines.sort();
@@ -417,6 +437,9 @@ pub(super) const PICTURE: &str = "
            SELECT encode(u.data, 'escape') FROM page_doc_update u
             WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq) kept
       CROSS JOIN LATERAL regexp_matches(kept.bytes, '(' || $2 || '-[0-9]+) is a line', 'g') line
+     WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'public ' || p.title FROM public_links l JOIN pages p ON p.id = l.page_id
      WHERE p.space_id = $1::uuid
     UNION ALL
     SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')

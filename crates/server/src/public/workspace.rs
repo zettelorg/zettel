@@ -1,4 +1,4 @@
-//! The public links of a whole workspace, for its admins.
+//! The public links of a whole workspace, for its admins. At a browser, like everything about public links.
 
 use axum::Json;
 use axum::extract::State;
@@ -8,7 +8,7 @@ use zettel_api::{PublicLinkId, SetPublicLinks, WorkspaceId, WorkspacePublicLinks
 use super::allowed;
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{Scoped, WorkspaceAdmin, WorkspaceAdminSession};
+use crate::auth::{Scoped, WorkspaceAdminSession};
 use crate::error::Refusals;
 use crate::http::{Before, Body, Query};
 
@@ -19,7 +19,7 @@ use crate::http::{Before, Body, Query};
     get,
     path = "/api/workspaces/{workspace_id}/public-links",
     tag = "workspaces",
-    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("admin"))),
+    extensions(("x-audience" = json!("workspace_admin")), ("x-token" = json!("none"))),
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("before" = Option<PublicLinkId>, Query, description = "The `next` of the part before this one; left out for the first part"),
@@ -31,7 +31,7 @@ use crate::http::{Before, Body, Query};
 )]
 pub(crate) async fn list_public_links(
     State(state): State<AppState>,
-    Scoped(scope, _): Scoped<WorkspaceAdmin>,
+    Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     Query(Before { before }): Query<Before<PublicLinkId>>,
 ) -> Result<Json<WorkspacePublicLinks>, AppError> {
     let found = state.db().public_links(&scope, before).await?;

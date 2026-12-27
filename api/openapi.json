@@ -15681,7 +15681,7 @@
           "workspaces"
         ],
         "x-audience": "workspace_admin",
-        "x-token": "admin"
+        "x-token": "none"
       },
       "put": {
         "description": "`off` ends every one that there is, and `on` brings none of them back.",

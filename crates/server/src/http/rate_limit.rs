@@ -89,7 +89,7 @@ pub(crate) struct Network {
 
 impl Network {
     /// The narrowest network around `ip`: whoever is one person, as far as can be known.
-    pub(super) fn nearest(ip: Option<IpAddr>) -> Self {
+    pub(crate) fn nearest(ip: Option<IpAddr>) -> Self {
         let nearest = Self::around(ip).next().map(|(_, network)| network);
         nearest.unwrap_or(Self {
             ip: None,

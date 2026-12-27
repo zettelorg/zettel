@@ -66,7 +66,8 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
                 json!({ "page_id": book.id(page), "body": text }),
             )
         }
-        Change::Upload(_) => return None,
+        // No program may do the last two.
+        Change::Upload(_) | Change::Publish(_) | Change::TakeBack(_) => return None,
     })
 }
 

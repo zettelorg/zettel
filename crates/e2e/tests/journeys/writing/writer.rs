@@ -7,10 +7,10 @@ use proptest::test_runner::{RngAlgorithm, TestRng};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, DuplicatePage, DuplicatedPage,
-    Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder, ParentRef,
-    RestorePage, RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope,
-    WriteMarkdown, WrittenMarkdown,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
+    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder,
+    ParentRef, PublicLinkSettings, PublicReach, RestorePage, RestrictKeep, RestrictPage,
+    StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
@@ -223,6 +223,15 @@ impl Writer {
                 restrict.done().await?;
             }
             Change::Inherit(page) => call("inherit_page_access", page).done().await?,
+            Change::Publish(page) => {
+                let settings = PublicLinkSettings {
+                    shows: PublicReach::PageAndBelow,
+                    ends_at: None,
+                };
+                let publish = call("create_public_link", page).body(&settings);
+                publish.get::<CreatedPublicLink>().await?;
+            }
+            Change::TakeBack(page) => call("revoke_public_link", page).done().await?,
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
                 let restore = call("restore_page", page).body(&RestorePage::Original);

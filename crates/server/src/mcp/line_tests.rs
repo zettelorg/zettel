@@ -97,6 +97,55 @@ fn a_change_says_who_can_do_what() {
     }
 }
 
+/// Whoever agrees to a change of a page that everybody can read has to know that.
+#[test]
+fn a_public_link_is_said_beside_the_people() {
+    let reads = |people: u32, is_public| Readers {
+        people,
+        guests: 0,
+        is_public,
+    };
+    for (before, after, says) in [
+        (
+            reads(3, true),
+            reads(3, true),
+            "Read by 3 people, and anybody with a public link",
+        ),
+        (
+            reads(3, false),
+            reads(5, true),
+            "Readers: 3 → 5, and anybody with a public link",
+        ),
+        (
+            reads(3, false),
+            reads(3, true),
+            "Read by 3 people, and anybody with a public link",
+        ),
+        (
+            reads(3, true),
+            reads(3, false),
+            "Read by 3 people, and no longer by anybody with a public link",
+        ),
+        (
+            reads(3, true),
+            reads(2, false),
+            "Readers: 3 → 2, and no longer by anybody with a public link",
+        ),
+    ] {
+        let readers = Change {
+            before,
+            after,
+            more: Shift::default(),
+            less: Shift::default(),
+        };
+        assert_eq!(change(&readers), says);
+    }
+    let to = at("Family", &["Party"]);
+    let readers = reads(3, true);
+    let says = "Read by 3 people, and anybody with a public link: Family / Party";
+    assert_eq!(line(&Deed::Write { to, readers }), says);
+}
+
 #[test]
 fn what_goes_along_and_what_stays_is_said() {
     let end = ". Read by 1 person. Page: Family / Recipes";
