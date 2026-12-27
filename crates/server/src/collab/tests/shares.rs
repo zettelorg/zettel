@@ -10,9 +10,9 @@ use zettel_api::UserId;
 use zettel_collab::CloseReason;
 use zettel_test_support::Browser;
 
-use super::memory::{LINES, SMALL, fill, open, why};
-use super::rig::{Rig, Tab, ms};
-use crate::collab::memory::{Load, Owner, Payer, Purpose};
+use super::memory::{LINES, SMALL, fill, moving, open, why};
+use super::rig::{Rig, Tab, everything, ms};
+use crate::collab::memory::{FOR_SAVES, Load, Owner, Payer, Purpose};
 use crate::collab::registry::Handle;
 use crate::{Lane, Memory};
 
@@ -305,34 +305,63 @@ async fn a_page_that_is_larger_than_expected_waits_for_its_memory() -> Result<()
     Ok(())
 }
 
+/// A machine on which no page may take more than some 12 MiB, or 3 MiB to be sent.
+const TINY: Memory = Memory::from_mib(64);
+
 /// A server that has moved to a smaller machine. Trying again would never help.
 #[tokio::test]
 async fn a_page_that_would_not_fit_an_empty_server_says_so_at_once() -> Result<()> {
-    let rig = Rig::with_memory(2, Memory::from_mib(256)).await?;
-    let mut ana = rig.open(0, 1).await?;
-    fill(&mut ana, 1).await?;
-    drop(ana);
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    // The same again and again, which nobody ever loads.
-    rig.store.page(rig.bodies[0].page_id(), |page| {
-        let (last, row) = page.rows.last_key_value().unwrap();
-        let (last, row) = (*last, row.clone());
-        for seq in 1..15 {
-            page.rows.insert(last + seq, row.clone());
-        }
-    });
+    let rig = Rig::new(1).await?;
+    store(&rig, [0], 4).await?;
+    let rig = rig.next_server_with(TINY);
     let before = tokio::time::Instant::now();
     let refused = why(rig.open(0, 2).await.err());
     assert_eq!(refused, "the room is over: TooLargeHere");
     assert!(before.elapsed() < ms(100), "{:?}", before.elapsed());
-    // Its long lines look too large by the bytes, and are not.
-    let mut ben = rig.open(1, 1).await?;
+    Ok(())
+}
+
+/// Its long lines look too large by the bytes.
+#[tokio::test]
+async fn a_page_that_only_looks_too_large_opens() -> Result<()> {
+    let rig = Rig::with_memory(1, Memory::from_mib(256)).await?;
+    let mut ben = rig.open(0, 1).await?;
     ben.write(&"x".repeat(7 * MIB)).await?;
     ben.saved().await?;
     drop(ben);
     tokio::time::sleep(Duration::from_secs(120)).await;
-    let ben = rig.open(1, 2).await?;
+    let ben = rig.open(0, 2).await?;
     assert_eq!(ben.lines()[0].len(), 7 * MIB);
+    Ok(())
+}
+
+/// Somebody has written a lot and deleted it, and then the server was killed. The log says how much it was, and not
+/// that nothing of it is left.
+#[tokio::test]
+async fn a_page_of_which_most_was_deleted_is_not_too_large() -> Result<()> {
+    let rig = Rig::new(3).await?;
+    let mut many = rig.open(0, 1).await?;
+    fill(&mut many, 4).await?;
+    let mut long = rig.open(1, 1).await?;
+    long.write(&"x".repeat(4 * MIB)).await?;
+    let mut unknown = rig.open(2, 1).await?;
+    fill(&mut unknown, 4).await?;
+    for tab in [&mut many, &mut long, &mut unknown] {
+        tab.browser.clear()?;
+        tab.send_all().await?;
+        tab.saved().await?;
+    }
+    let rig = rig.next_server_with(TINY);
+    for page in 0..2 {
+        let tab = rig.open(page, 2).await?;
+        assert_eq!(tab.lines().concat(), "");
+        let room = room(&rig, page).context("no room")?;
+        assert!(room.bytes() < MIB, "{}", room.bytes());
+    }
+    // As long as nobody knows, it is worth trying again.
+    rig.store.keep_logs();
+    let refused = why(rig.open(2, 2).await.err());
+    assert_eq!(refused, "the room is over: Busy");
     Ok(())
 }
 
@@ -359,5 +388,101 @@ async fn too_much_open_is_said_to_whom_it_is_about() -> Result<()> {
     assert_eq!(ben.end().await?, CloseReason::Busy);
     drop((hers, ben));
     rig.open(0, 3).await?;
+    Ok(())
+}
+
+/// She stays on it, and others want to come.
+#[tokio::test]
+async fn an_open_page_of_which_most_was_deleted_gets_small_when_it_is_settled() -> Result<()> {
+    let rig = Rig::new(1).await?;
+    let mut ana = rig.open(0, 1).await?;
+    ana.write(&"x".repeat(4 * MIB)).await?;
+    ana.saved().await?;
+    let room = room(&rig, 0).context("no room")?;
+    assert!(room.bytes() > 4 * MIB && room.has_log());
+    ana.browser.clear()?;
+    ana.send_all().await?;
+    ana.saved().await?;
+    ana.listen(Duration::from_secs(30)).await?;
+    assert!(room.bytes() < MIB && !room.has_log(), "{}", room.bytes());
+    // What comes after that counts again.
+    ana.write("a word").await?;
+    ana.saved().await?;
+    assert!(room.has_log());
+    Ok(())
+}
+
+/// Mallory reads nothing of what he and Ana get at the same time, page after page.
+#[tokio::test]
+async fn whoever_has_read_a_page_does_not_pay_for_somebody_who_has_not() -> Result<()> {
+    let rig = Rig::new(12).await?;
+    for page in 0..12 {
+        let mut tab = rig.open(page, 1).await?;
+        tab.write(&"x".repeat(3 * MIB)).await?;
+        tab.saved().await?;
+        drop(tab);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+    }
+    let (ana, mallory) = (UserId::generate(), UserId::generate());
+    let mut his = Vec::new();
+    for page in 0..12 {
+        let mut hers = rig.reserve(page, ana, Browser::new(2)?).await?;
+        let theirs = rig.reserve(page, mallory, Browser::new(3)?).await?;
+        hers.enter(everything()).await?;
+        theirs.enter(everything()).await?;
+        // Until both of them have it before them.
+        tokio::time::sleep(ms(5)).await;
+        hers.until(Tab::is_ready).await?;
+        assert!(!hers.signs.cut_token().is_cancelled());
+        drop(hers);
+        // As the socket does that is cut off.
+        if !theirs.signs.cut_token().is_cancelled() {
+            his.push(theirs);
+        }
+        a_while().await;
+        assert_eq!(moving(&rig).taken(Owner::Account(ana)), 0, "page {page}");
+        let before = tokio::time::Instant::now();
+        let letter = rig.rooms().claim_moving(payer(&rig, ana), 100, FOR_SAVES);
+        assert!(letter.await.is_ok());
+        assert_eq!(before.elapsed(), Duration::ZERO, "page {page}");
+    }
+    assert!(!his.is_empty());
+    Ok(())
+}
+
+/// Mallory pastes more into the page of a team than all of them have, and nobody else gets a page any more.
+#[tokio::test]
+async fn whoever_fills_the_page_of_a_team_does_not_put_them_out() -> Result<()> {
+    let rig = Rig::with_memory(2, SMALL).await?;
+    store(&rig, 0..2, 1).await?;
+    let mut team = Vec::new();
+    for client in 10..20 {
+        team.push(rig.open(0, client).await?);
+    }
+    let mallory = UserId::generate();
+    let _his = rig.join(1, mallory, Browser::new(2)?).await?;
+    let mut there = rig.join(0, mallory, Browser::new(3)?).await?;
+    fill(&mut there, 2).await?;
+    let _others = all_but(&rig, MIB).await;
+    let come = async || {
+        let new = payer(&rig, UserId::generate());
+        rig.rooms().claim(new, Purpose::Have, 2 * MIB).await
+    };
+    let new = come().await;
+    assert!(new.is_ok(), "his own page makes room");
+    assert_eq!(still_open(&rig, 2), [0]);
+    let _more = all_but(&rig, 0).await;
+    assert!(come().await.is_err());
+    // Also what is only for writing is used up.
+    let _writers = open(&rig).weigh(
+        payer(&rig, UserId::generate()).owners(Purpose::Write),
+        96 * MIB - open(&rig).taken(Owner::All),
+    );
+    let refused = why(fill(&mut there, 1).await.err());
+    assert_eq!(refused, "there is no room for it: TooMuchOpen");
+    assert_eq!(still_open(&rig, 2), [0]);
+    for tab in &team {
+        assert_eq!(tab.closed, None);
+    }
     Ok(())
 }

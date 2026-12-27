@@ -308,6 +308,15 @@ export async function fromBlockMenu(page: Page, ...entries: string[]): Promise<v
   }
 }
 
+/**
+ * Waits until the blocks are in the hand. The first moves only begin a drag, a frame later. A browser
+ * says again and again where a hand holds what it drags, also when it does not move. A test says it
+ * only with a move, so the moves that count come after this.
+ */
+export async function dragHasBegun(page: Page): Promise<void> {
+  await expect(page.locator("[data-drop-zone]")).toBeVisible();
+}
+
 /** Takes the block at `index` by its grip and lets it go at the top of the block at `above`. */
 export async function dragBlock(page: Page, index: number, above: number): Promise<void> {
   await blocks(page).nth(index).hover();
@@ -319,6 +328,7 @@ export async function dragBlock(page: Page, index: number, above: number): Promi
   await page.mouse.move(x, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(x, grip.y + grip.height / 2 + 12, { steps: 3 });
+  await dragHasBegun(page);
   await page.mouse.move(x, target.y + 2, { steps: 8 });
   await expect(page.locator("[data-drop-line]")).toBeVisible();
   await page.mouse.up();

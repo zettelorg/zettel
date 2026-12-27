@@ -73,11 +73,16 @@ impl Typist {
         Ok(())
     }
 
-    /// The same with pauses, in which a program that has to read the page first gets its turn.
-    pub(crate) async fn type_at_ease(&mut self, mut open: PageClient) -> Result<()> {
+    /// The same with pauses, in which a program that has to read the page first gets its turn. `usual` is what one
+    /// write takes on this machine.
+    pub(crate) async fn type_at_ease(
+        &mut self,
+        mut open: PageClient,
+        usual: Duration,
+    ) -> Result<()> {
         while open.gone.is_none() {
             self.type_one(&mut open).await?;
-            open.listen(BETWEEN_LINES * 20).await?;
+            open.listen((BETWEEN_LINES * 20).max(usual * 9)).await?;
         }
         self.leave(open);
         Ok(())

@@ -137,8 +137,9 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
         return Err(Trouble::Behind);
     }
     if let Some((room, _)) = &work.room {
-        room.resize(stored_bytes(&content));
+        room.resize(&content);
     }
+    let bytes = stored_bytes(&content);
     let at = Position::new(id.generation, last);
     let replaces = snapshot_end(&content, last);
     let wants_snapshot = work.snapshot && !content.log.is_empty();
@@ -176,6 +177,9 @@ async fn job(rooms: &Rooms, body: BodyRef, work: Work) -> Result<Settled, Troubl
         })
     });
     let news = store_snapshot(rooms, body, snapshot).await?;
+    if let (Some((room, _)), SnapshotNews::Stored { bytes: after }) = (&work.room, news) {
+        room.has_snapshot(bytes, after);
+    }
     drop(memory);
     Ok(Settled::News(SettleNews::Done(news)))
 }

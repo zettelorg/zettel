@@ -74,8 +74,12 @@ impl Rig {
 
     /// Another one on the same database, without a word to the one before.
     pub(super) fn next_server(&self) -> Self {
+        self.next_server_with(MEMORY)
+    }
+
+    pub(super) fn next_server_with(&self, memory: Memory) -> Self {
         let store = self.store.next_server();
-        Self::start(store, self.bodies.clone(), Setup::new(MEMORY))
+        Self::start(store, self.bodies.clone(), Setup::new(memory))
     }
 
     pub(super) fn rooms(&self) -> &Arc<Rooms> {
@@ -101,11 +105,7 @@ impl Rig {
     /// Somebody comes, maybe with what they have from before.
     pub(super) async fn join(&self, page: usize, account: UserId, browser: Browser) -> Result<Tab> {
         let mut tab = self.reserve(page, account, browser).await?;
-        let have = Have::Document {
-            state_vector: StateVector::new(vec![0].into()),
-            history: History::NothingToSay,
-        };
-        tab.enter(have).await?;
+        tab.enter(everything()).await?;
         tab.until(|tab| tab.is_ready() || tab.closed.is_some())
             .await?;
         if let Some(why) = tab.closed {
@@ -159,6 +159,14 @@ impl Rig {
             signs,
             closed: None,
         })
+    }
+}
+
+/// For somebody who has nothing of the page yet.
+pub(super) fn everything() -> Have {
+    Have::Document {
+        state_vector: StateVector::new(vec![0].into()),
+        history: History::NothingToSay,
     }
 }
 
@@ -218,7 +226,7 @@ impl Tab {
         sent.map_err(|why| anyhow::anyhow!("the room is over: {why:?}"))
     }
 
-    fn is_ready(&self) -> bool {
+    pub(super) fn is_ready(&self) -> bool {
         let mut said = self.browser.said.iter();
         said.any(|message| matches!(message, PageServerMessage::Ready { .. }))
     }

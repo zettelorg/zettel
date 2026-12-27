@@ -10,6 +10,7 @@ use super::footprint::{Footprint, Shares};
 use crate::collab::damage::mark_unreadable;
 use crate::collab::memory::{Load, Party, Purpose, ROOM};
 use crate::collab::registry::Handle;
+use crate::collab::settle::{self, Settled, Work};
 use crate::collab::{Rooms, USUALLY, now, stored_bytes, weigh, weigh_stored};
 use crate::{CpuPanic, Lane};
 
@@ -27,6 +28,38 @@ struct Read {
     weight: usize,
 }
 
+/// The page takes this, for which there was not enough. With a log it can be much less in the end: that is weighed as
+/// if nothing in it had been deleted.
+struct Larger {
+    weight: usize,
+    has_log: bool,
+}
+
+enum Found {
+    Page(Box<Read>),
+    /// It would not fit an empty server.
+    TooLarge {
+        weight: usize,
+    },
+    /// The same, but for its log.
+    PerhapsTooLarge,
+}
+
+impl Found {
+    /// Whether settling the page could not show that it is smaller than it seems. One that opens can still seem too
+    /// large to be sent to anybody.
+    fn is_known(&self, rooms: &Rooms) -> bool {
+        match self {
+            Self::Page(read) => {
+                let content = &read.body.content;
+                content.log.is_empty() || stored_bytes(content) <= rooms.pools.moving.most()
+            }
+            Self::TooLarge { .. } => true,
+            Self::PerhapsTooLarge => false,
+        }
+    }
+}
+
 pub(super) async fn open(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReason> {
     tokio::select! {
         opened = load(rooms, handle) => opened,
@@ -39,40 +72,30 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
     // The room before this one may have gone in the middle of a save. The database waits too, for one that
     // has got as far as that.
     rooms.saver.has_ended(handle.body.page_id()).await;
-    // Whoever waits for it shares it, and there can be more of them while it is read.
-    let party = || Party {
-        workspace: handle.body.workspace_id(),
-        accounts: handle.people(),
-    };
-    // An error would only mean that there is no limit.
-    let turn = rooms.budgets.openings.line(party().workspace).turn().await;
-    let stored = rooms.store.body_bytes(handle.body).await;
-    drop(turn);
-    let stored = stored.map_err(|error| cannot_open(handle, error))?;
-    let most = rooms.pools.open.most().saturating_sub(ROOM);
-    // Only the reading shows whether it is really too large.
-    let mut expected = (stored * USUALLY).min(most);
-    let Read { body, load, weight } = loop {
-        let bytes = ROOM + expected;
-        let load = rooms.claim_among(party, Purpose::Have, bytes).await?;
-        // Said at once. While nobody knows whose it is, whoever has the most seems to have nothing that could go, and
-        // somebody with less would lose a page instead.
-        *handle.shares() = Shares::among(&party().accounts, bytes);
-        match read(rooms, handle, load).await? {
-            Ok(read) => break read,
-            Err(weight) if weight > most => {
-                tracing::error!(page = ?handle.body.page_id().0, weight, most, "a page is too large for this server");
-                return Err(CloseReason::TooLargeHere);
-            }
-            // Once more, when there is enough for it. So nobody holds a page while they wait for memory.
-            Err(weight) => {
-                *handle.shares() = Shares::default();
-                expected = weight.max(expected);
-            }
+    let mut found = read_once_it_fits(rooms, handle).await?;
+    if !found.is_known(rooms) {
+        // Nobody holds a page while they wait for memory.
+        drop(found);
+        *handle.shares() = Shares::default();
+        // Settled, it has no log, and then it is known. In the background a page is settled only if it was changed
+        // since, so whoever waited for that could wait for ever.
+        let settled = settle::settle(rooms, handle.body, Work::of_closed_page()).await;
+        if let Settled::Ended(why) = settled {
+            return Err(why);
         }
+        found = read_once_it_fits(rooms, handle).await?;
+    }
+    let Read { body, load, weight } = match found {
+        Found::Page(read) => *read,
+        Found::TooLarge { weight } => {
+            let page = handle.body.page_id().0;
+            tracing::error!(?page, weight, "a page is too large for this server");
+            return Err(CloseReason::TooLargeHere);
+        }
+        Found::PerhapsTooLarge => return Err(CloseReason::Busy),
     };
     let id = body.body;
-    handle.resize(stored_bytes(&body.content));
+    handle.resize(&body.content);
     let (settings, now) = (rooms.settings.clone(), now());
     let made = rooms.cpu.run(Lane::Interactive, move || {
         Room::open(body, ClientId::random(), settings, now).map(Box::new)
@@ -94,12 +117,50 @@ async fn load(rooms: &Rooms, handle: &Arc<Handle>) -> Result<OpenRoom, CloseReas
     }
 }
 
+/// Reads the page when there is enough memory for it, unless there can never be.
+async fn read_once_it_fits(rooms: &Rooms, handle: &Handle) -> Result<Found, CloseReason> {
+    // Whoever waits for it shares it, and there can be more of them while it is read.
+    let party = || Party {
+        workspace: handle.body.workspace_id(),
+        accounts: handle.people(),
+    };
+    // An error would only mean that there is no limit.
+    let turn = rooms.budgets.openings.line(party().workspace).turn().await;
+    let stored = rooms.store.body_bytes(handle.body).await;
+    drop(turn);
+    let stored = stored.map_err(|error| cannot_open(handle, error))?;
+    let most = rooms.pools.open.most().saturating_sub(ROOM);
+    // Only the reading shows whether it is really too large.
+    let mut expected = (stored * USUALLY).min(most);
+    loop {
+        let bytes = ROOM + expected;
+        let load = rooms.claim_among(party, Purpose::Have, bytes).await?;
+        // Said at once. While nobody knows whose it is, whoever has the most seems to have nothing that could go, and
+        // somebody with less would lose a page instead.
+        *handle.shares() = Shares::among(&party().accounts, bytes);
+        let Larger { weight, has_log } = match read(rooms, handle, load).await? {
+            Ok(read) => return Ok(Found::Page(Box::new(read))),
+            Err(larger) => larger,
+        };
+        *handle.shares() = Shares::default();
+        if weight > most {
+            return Ok(if has_log {
+                Found::PerhapsTooLarge
+            } else {
+                Found::TooLarge { weight }
+            });
+        }
+        // Once more, when there is enough for it. So nobody holds a page while they wait for memory.
+        expected = weight.max(expected);
+    }
+}
+
 /// Reads the page, if `load` is enough for it, or else says what it takes.
 async fn read(
     rooms: &Rooms,
     handle: &Handle,
     mut load: Load,
-) -> Result<Result<Read, usize>, CloseReason> {
+) -> Result<Result<Read, Larger>, CloseReason> {
     // An error would only mean that there is no limit.
     let workspace = handle.body.workspace_id();
     let turn = rooms.budgets.openings.line(workspace).turn().await;
@@ -121,7 +182,8 @@ async fn read(
     let takes = ROOM + weight;
     // At once or not at all: this has a whole page in its hands, which others wait for.
     if takes > load.amount() && !load.grow_to(workspace, takes) {
-        return Ok(Err(weight));
+        let has_log = !body.content.log.is_empty();
+        return Ok(Err(Larger { weight, has_log }));
     }
     load.set(takes);
     Ok(Ok(Read { body, load, weight }))

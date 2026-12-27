@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use zettel_api::UserId;
 
@@ -62,8 +62,10 @@ pub(in crate::collab) struct Occupied<T> {
 }
 
 /// Those that have to be closed so that it `fits`, although people have them open, each with the account because of
-/// which it is. That is always the one that has most, only while that is `at_least` so much, and it loses the page of
-/// which it has the largest part. `None`: that would not be enough.
+/// which it is. That is always the one that has most, only while that is `at_least` so much. Of the pages of which it
+/// has the largest part, those go first that nobody with less has open. One that somebody with less has open too goes
+/// only if it is large for each of them. So nobody can put a whole team out by filling their page: it stays, and
+/// whoever has filled it cannot get any more. `None`: that would not be enough.
 pub(super) fn who_is_closed<T>(
     mut pages: Vec<Occupied<T>>,
     mut accounts: HashMap<UserId, usize>,
@@ -76,18 +78,30 @@ pub(super) fn who_is_closed<T>(
         .filter(|page| page.is_going)
         .for_each(|page| going.add(page.amounts));
     pages.retain(|page| !page.is_going);
+    // As it is before anything is closed.
+    let have_much: HashSet<UserId> = accounts
+        .iter()
+        .filter(|(_, amount)| **amount >= at_least)
+        .map(|(who, _)| *who)
+        .collect();
+    let worth = |page: &Occupied<T>, who: UserId| {
+        let part = *page.parts.get(&who)?;
+        let is_only_theirs = page.parts.keys().all(|who| have_much.contains(who));
+        let for_each = page.parts.values().sum::<usize>() / page.parts.len();
+        (is_only_theirs || for_each >= at_least).then_some((is_only_theirs, part))
+    };
     let mut closed = Vec::new();
     while !fits(going) {
         let rich = accounts.iter().filter(|(_, amount)| **amount >= at_least);
         let who = rich
             .max_by_key(|(_, amount)| **amount)
             .map(|(who, _)| *who)?;
-        let parts = pages.iter().map(|page| page.parts.get(&who));
-        let theirs = parts
+        let pages_of = pages.iter().map(|page| worth(page, who));
+        let theirs = pages_of
             .enumerate()
-            .filter_map(|(at, part)| Some((*part?, at)));
+            .filter_map(|(at, worth)| Some((worth?, at)));
         let Some((_, at)) = theirs.max() else {
-            // What they have is on its way into a page or out of it, and cannot be closed.
+            // What they have is on its way into a page or out of it, or others would lose it too.
             accounts.remove(&who);
             continue;
         };
@@ -220,6 +234,50 @@ mod tests {
         assert_eq!(closed(70), Some(vec![("his own", ben), ("hers", ana)]));
         let all = closed(100).unwrap();
         assert_eq!(all.last().map(|(who, _)| *who), Some("the team's"));
+    }
+
+    /// Mallory has filled the page of a team, and has more than anybody.
+    #[test]
+    fn nobody_loses_a_page_because_somebody_else_has_filled_it() {
+        let team: Vec<_> = (0..10).map(|_| UserId::generate()).collect();
+        let (mallory, friend) = (UserId::generate(), UserId::generate());
+        let page = |who, parts: HashMap<UserId, usize>| Occupied {
+            who,
+            amounts: Amounts {
+                all: parts.values().sum(),
+                ..Amounts::default()
+            },
+            parts,
+            is_going: false,
+        };
+        let filled = || {
+            let mut parts: HashMap<_, _> = team.iter().map(|who| (*who, 1)).collect();
+            parts.insert(mallory, 90);
+            page("the team's", parts)
+        };
+        let closed = |pages: Vec<Occupied<&'static str>>, needs| {
+            let mut accounts = HashMap::new();
+            for (who, part) in pages.iter().flat_map(|page| &page.parts) {
+                *accounts.entry(*who).or_default() += part;
+            }
+            let closed = who_is_closed(pages, accounts, 20, |going| going.all >= needs)?;
+            Some(closed.into_iter().map(|(page, _)| page).collect::<Vec<_>>())
+        };
+        // What he has for himself goes, however small each of the pages is.
+        let his = || (0..30).map(|_| page("his", HashMap::from([(mallory, 1)])));
+        let pages = || his().chain([filled()]).collect();
+        assert_eq!(closed(pages(), 5), Some(vec!["his"; 5]));
+        assert_eq!(closed(pages(), 31), None);
+        // Somebody who has as much as he has is no reason to keep what they have together.
+        let with_a_friend = HashMap::from([(mallory, 5), (friend, 5)]);
+        let theirs = (0..6).map(|_| page("theirs", with_a_friend.clone()));
+        assert_eq!(closed(theirs.collect(), 20), Some(vec!["theirs"; 2]));
+        // And one that is large for each of those who have it is no team's page.
+        let large = || page("large", HashMap::from([(mallory, 90), (friend, 1)]));
+        assert_eq!(closed(vec![large()], 20), Some(vec!["large"]));
+        // But one that only he has goes first.
+        let own = page("his own", HashMap::from([(mallory, 30)]));
+        assert_eq!(closed(vec![large(), own], 20), Some(vec!["his own"]));
     }
 
     #[test]
