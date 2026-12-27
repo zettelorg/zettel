@@ -51,6 +51,13 @@ const PER_SHARER: Rate = Rate {
     refill: Duration::from_millis(500),
 };
 
+/// For making workspaces, by one account. A request that is refused counts too, or somebody could try out which
+/// workspaces there are by their addresses.
+const PER_MAKER: Rate = Rate {
+    size: 5,
+    refill: Duration::from_secs(30),
+};
+
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
 /// that ends many sessions at once must not be refused.
@@ -117,6 +124,7 @@ pub struct Limits {
     changes_by_ai: Buckets<ApiTokenId>,
     rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
+    new_workspaces: Buckets<UserId>,
     pub(super) callers: Callers,
     connections: Connections,
 }
@@ -132,6 +140,7 @@ impl Default for Limits {
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
+            new_workspaces: Buckets::new(PER_MAKER),
             callers: Callers::default(),
             connections: Connections::default(),
         }
@@ -188,6 +197,12 @@ impl Limits {
     /// Counts a change of who may do what.
     pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.sharing.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts an attempt to make a workspace.
+    pub(crate) fn new_workspace(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.new_workspaces.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 

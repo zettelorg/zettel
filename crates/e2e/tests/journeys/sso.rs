@@ -2,7 +2,8 @@
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
-    ApiErrorCode, InstanceRole, Me, SessionState, SsoFailure, SsoRedirect, StartSso, WorkspaceRole,
+    ApiErrorCode, InstanceRole, Me, NewWorkspace, NewWorkspaces, SessionState, SsoFailure,
+    SsoRedirect, StartSso, WorkspaceRole, WorkspaceSummary,
 };
 use zettel_e2e::{Person, Provider, Settings, refused, typed};
 use zettel_test_support::TestDb;
@@ -95,6 +96,58 @@ async fn people_come_in_through_the_provider_as_far_as_its_groups_go() -> Result
     open.ends_with(4401).await?;
     drop(open);
     assert_eq!(refused(cleo.tree().await)?, ApiErrorCode::Unauthenticated);
+    server.stop().await?;
+    db.close().await
+}
+
+/// Somebody new, whom no invite and no group brings anywhere.
+#[tokio::test]
+async fn whoever_is_in_no_workspace_makes_one_and_writes_in_it() -> Result<()> {
+    let db = TestDb::new().await?;
+    World::create(&db).await?;
+    let settings = Settings::new(&db.url())?;
+    let provider = Provider::start(&settings, &["sam", "kim"]).await?;
+    let settings = provider
+        .known_to(settings)
+        .set("ZETTEL_OIDC_NEW_ACCOUNTS", "anyone");
+    let new = NewWorkspace {
+        name: typed("Sam's workspace")?,
+        slug: typed("sams-workspace")?,
+    };
+
+    let server = settings.start().await?;
+    let (sam, _) = sign_in(&provider, server.url(), "sam").await?;
+    let before = me(&sam).await?.context("signed in")?;
+    assert_eq!(before.workspaces, []);
+    assert_eq!(before.new_workspaces, NewWorkspaces::Allowed);
+    let made = sam.call("create_workspace", &[]).body(&new);
+    let made: WorkspaceSummary = made.get().await?;
+    assert_eq!(made.role, WorkspaceRole::Owner);
+    assert_eq!(
+        me(&sam).await?.context("signed in")?.workspaces,
+        std::slice::from_ref(&made)
+    );
+    let sam = sam.member_of(made.id);
+    assert_eq!(sam.titles().await?, Vec::<String>::new());
+    server.stop().await?;
+
+    // The admin of the server has changed their mind. What is there stays, and nobody makes another.
+    let server = settings
+        .set("ZETTEL_NEW_WORKSPACES", "admins")
+        .start()
+        .await?;
+    let (kim, _) = sign_in(&provider, server.url(), "kim").await?;
+    let told = me(&kim).await?.context("signed in")?.new_workspaces;
+    assert_eq!(told, NewWorkspaces::OnlyAdmins);
+    let new = NewWorkspace {
+        slug: typed("kims-workspace")?,
+        ..new
+    };
+    let answer = kim.call("create_workspace", &[]).body(&new);
+    let answer = answer.get::<WorkspaceSummary>().await;
+    assert_eq!(refused(answer)?, ApiErrorCode::WorkspacesByAdmins);
+    let (sam, _) = sign_in(&provider, server.url(), "sam").await?;
+    assert_eq!(me(&sam).await?.context("signed in")?.workspaces, [made]);
     server.stop().await?;
     db.close().await
 }

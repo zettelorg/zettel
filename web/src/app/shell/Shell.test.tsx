@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import type { NewWorkspaces } from "@/api/types";
 import { leaveFor } from "@/lib/leave";
 import { NARROW_QUERY } from "@/lib/useMediaQuery";
 import { apiFailure, mockApi } from "@/test/api-mock";
@@ -18,16 +19,20 @@ import { mockSockets } from "@/test/socket-mock";
 vi.mock("@/lib/leave", () => ({ leaveFor: vi.fn(), reload: vi.fn() }));
 
 const work = aWorkspace({ id: testId("WorkspaceId", 2), name: "Work", slug: testSlug("work") });
-const inBoth = (admin = false) => ({
+const inBoth = (admin = false, right: NewWorkspaces = { state: "allowed" }) => ({
   ...emptySettings,
   ...emptySharing,
   "GET /api/auth/methods": passwordOnly,
   "GET /api/session": () =>
-    signedIn({ workspaces: [aWorkspace(), work], instance_role: admin ? "admin" : "user" }),
+    signedIn({
+      workspaces: [aWorkspace(), work],
+      instance_role: admin ? "admin" : "user",
+      new_workspaces: right,
+    }),
 });
 
-async function open(path = "/w/family", admin = false) {
-  const api = mockApi(inBoth(admin));
+async function open(path = "/w/family", admin = false, right?: NewWorkspaces) {
+  const api = mockApi(inBoth(admin, right));
   const app = renderApp(path);
   // Not "main": the loading screen has one too, before the shell is there.
   await screen.findByRole("link", { name: "Skip to content" });
@@ -88,7 +93,7 @@ describe("the shell around a workspace", () => {
 
 describe("the workspace switcher", () => {
   it("lists the person's workspaces and no other, with the one that is open marked", async () => {
-    const { user } = await open();
+    const { user } = await open("/w/family", false, { state: "only_admins" });
     await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
     const menu = within(await screen.findByRole("menu"));
     expect(menu.getAllByRole("menuitem")).toHaveLength(2);
@@ -106,15 +111,40 @@ describe("the workspace switcher", () => {
     expect(sidebar().getByRole("button", { name: /^Work/ })).toBeInTheDocument();
   });
 
-  it("lets an admin of the server make a workspace, and opens it", async () => {
+  it("says why nobody can make another one who has made as many as they may, and asks if that is still so", async () => {
+    const { api, user } = await open("/w/family", false, { state: "limit_reached", limit: 3 });
+    await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
+    const item = await screen.findByRole("menuitem", { name: /^New workspace…/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent(
+      "You have made 3, as many as one person can have. Delete one first, or ask an admin of this server.",
+    );
+    await user.click(item);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    api.mock({
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace(), work] }),
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    await user.click(sidebar().getByRole("button", { name: /^Family/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));
+    expect(await screen.findByRole("dialog", { name: "New workspace" })).toBeInTheDocument();
+  });
+
+  it("lets whoever may make a workspace, and opens it", async () => {
     const garden = aWorkspace({
       id: testId("WorkspaceId", 3),
       name: "Garden",
       slug: testSlug("garden"),
       role: "owner",
     });
-    const { api, user, router } = await open("/w/family", true);
-    api.mock({ "POST /api/workspaces": () => garden });
+    const { api, user, router } = await open();
+    api.mock({
+      "POST /api/workspaces": () => garden,
+      // Asked once it is open, for whether there may be another one.
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace(), garden, work] }),
+    });
     await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
     await user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));
 
@@ -149,6 +179,7 @@ describe("a new workspace that somebody gave up on while the server was answerin
         await answer.promise;
         return garden;
       },
+      "GET /api/session": () => signedIn({ workspaces: [aWorkspace(), garden, work] }),
     });
     await user.click(await sidebar().findByRole("button", { name: /^Family/ }));
     await user.click(await screen.findByRole("menuitem", { name: "New workspace…" }));

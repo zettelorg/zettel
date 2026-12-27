@@ -2,18 +2,13 @@
 
 use sqlx::PgConnection;
 use zettel_api::{
-    ApiErrorCode, Made, NewWorkspace, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug,
-    WorkspaceSummary,
+    ApiErrorCode, WorkspaceId, WorkspaceName, WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
 };
 
 use crate::approval::Named;
 use crate::codec::decode;
-use crate::principal::still_admin;
 use crate::write::retry;
-use crate::{
-    Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal, Scope, WorkspaceAudit,
-    WorkspaceSignal,
-};
+use crate::{Actor, Db, DbError, InstanceAudit, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 /// The workspace as the member behind `scope` sees it.
 pub(super) async fn summary(
@@ -47,47 +42,6 @@ async fn count_pages(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<
 }
 
 impl Db {
-    /// Makes a workspace, whose first owner is `admin`.
-    ///
-    /// # Errors
-    ///
-    /// `forbidden` if `admin` is none any more, `slug_taken` if another workspace has the address.
-    /// Otherwise fails if a query fails.
-    pub async fn create_workspace(
-        &self,
-        admin: &InstanceAdmin,
-        new: &NewWorkspace,
-    ) -> Result<WorkspaceSummary, DbError> {
-        retry(|| self.create_workspace_once(admin, new)).await
-    }
-
-    async fn create_workspace_once(
-        &self,
-        admin: &InstanceAdmin,
-        new: &NewWorkspace,
-    ) -> Result<WorkspaceSummary, DbError> {
-        let owner = admin.user_id();
-        let mut tx = self.write(admin).await?;
-        // Waits for whoever changes admins, and not for others who make a workspace.
-        sqlx::query("SELECT 1 FROM instance_settings FOR SHARE")
-            .execute(tx.conn())
-            .await?;
-        still_admin(tx.conn(), admin).await?;
-        let tx = tx.new_workspace(&new.name, &new.slug, owner).await?;
-        let mut tx = tx.join(owner, WorkspaceRole::Owner).await?;
-        let created = WorkspaceSummary {
-            id: tx.scope().workspace_id(),
-            name: new.name.clone(),
-            slug: new.slug.clone(),
-            role: tx.scope().shown_role(),
-        };
-        tx.tell_made(Made::Workspace {
-            workspace_id: created.id,
-        });
-        tx.commit().await?;
-        Ok(created)
-    }
-
     /// The workspace, with the caller's role in it.
     ///
     /// # Errors

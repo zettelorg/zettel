@@ -7,8 +7,8 @@
 //!
 //! Every transaction takes its locks in this order, and skips those it does not need:
 //!
-//! 1. `instance_settings`, for whoever claims the server or changes who is an admin,
-//! 2. the workspace,
+//! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace,
+//! 2. the workspace. One that the transaction makes is no lock to wait for, so it can come after `users`,
 //! 3. `users`,
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,

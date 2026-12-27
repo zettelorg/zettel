@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 
-import type { WorkspaceSummary } from "@/api/types";
+import { keys } from "@/api/keys";
+import type { NewWorkspaces, WorkspaceSummary } from "@/api/types";
 import { Icon, Menu, MenuGroup, MenuItem, MenuSeparator, VisuallyHidden } from "@/ui";
 
 import { useMe } from "../session";
@@ -13,14 +15,57 @@ export interface WorkspaceSwitcherProps {
   onNew: () => void;
 }
 
+interface NewWorkspaceProps {
+  right: NewWorkspaces;
+  onNew: () => void;
+}
+
+/** For whoever may make workspaces. Somebody who has as many as they may have is told so in its place. */
+function NewWorkspace({ right, onNew }: NewWorkspaceProps) {
+  switch (right.state) {
+    case "only_admins":
+      return null;
+    case "allowed":
+      return (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={Plus} onClick={onNew}>
+            New workspace…
+          </MenuItem>
+        </>
+      );
+    case "limit_reached":
+      return (
+        <>
+          <MenuSeparator />
+          {/* Not faded like other items that do nothing: it is there to be read. */}
+          <MenuItem icon={Plus} disabled style={{ opacity: 1 }}>
+            New workspace…
+            <span className="block max-w-56 text-xs whitespace-normal text-ink-muted">
+              {`You have made ${right.limit}, as many as one person can have. Delete one first, or ask an admin of this server.`}
+            </span>
+          </MenuItem>
+        </>
+      );
+  }
+}
+
 /**
  * The name of the open workspace, at the top of the sidebar, and behind it the person's other
- * workspaces. An admin of the server can make another one from here.
+ * workspaces and a way to make another one.
  */
 export function WorkspaceSwitcher({ current, onNew }: WorkspaceSwitcherProps) {
-  const { workspaces, instance_role: role } = useMe();
+  const { workspaces, new_workspaces: right } = useMe();
+  const client = useQueryClient();
+  // Room for another one comes without news: when the files of a deleted one are gone, or an admin allows more.
+  const askAgain = (open: boolean) => {
+    if (open && right.state === "limit_reached") {
+      void client.invalidateQueries({ queryKey: keys.session });
+    }
+  };
   return (
     <Menu
+      onOpenChange={askAgain}
       trigger={
         <button
           type="button"
@@ -46,14 +91,7 @@ export function WorkspaceSwitcher({ current, onNew }: WorkspaceSwitcherProps) {
           </MenuItem>
         ))}
       </MenuGroup>
-      {role === "admin" && (
-        <>
-          <MenuSeparator />
-          <MenuItem icon={Plus} onClick={onNew}>
-            New workspace…
-          </MenuItem>
-        </>
-      )}
+      <NewWorkspace right={right} onNew={onNew} />
     </Menu>
   );
 }

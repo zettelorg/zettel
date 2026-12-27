@@ -54,6 +54,9 @@ controllers:
           # passwords locks all others out for a while.
           # ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
           #
+          # Who makes workspaces: anyone (default; docs/limits.md says how many) or only admins of the server.
+          # ZETTEL_NEW_WORKSPACES: admins
+          #
           # Whether AI clients can connect at /api/mcp: on (default) or off.
           # ZETTEL_MCP: "off"
           #

@@ -42,27 +42,40 @@ impl Db {
     ///
     /// Fails if a query fails, or as `unauthenticated` if the account is gone.
     pub async fn me(&self, principal: &SessionPrincipal) -> Result<Me, DbError> {
-        Ok(Me {
-            instance_role: principal.instance_role(),
-            ..self.account(principal.user_id()).await?
-        })
+        self.account_as(principal.user_id(), Some(principal.instance_role()))
+            .await
     }
 
     /// The account with the role that another admin gave it, which is the one it has after signing
     /// in with a password.
     pub(super) async fn account(&self, user_id: UserId) -> Result<Me, DbError> {
+        self.account_as(user_id, None).await
+    }
+
+    /// The account with this role, or else its own.
+    async fn account_as(&self, user_id: UserId, role: Option<InstanceRole>) -> Result<Me, DbError> {
         let row: Option<AccountRow> =
             sqlx::query_as("SELECT email, display_name, instance_role FROM users WHERE id = $1")
                 .bind(user_id.0)
                 .fetch_optional(&self.pool)
                 .await?;
         let row = row.ok_or(Refusal::SIGN_IN_FIRST)?;
+        let instance_role = match role {
+            Some(role) => role,
+            None => decode(row.instance_role.as_str())?,
+        };
+        let new_workspaces = {
+            let mut conn = self.pool.acquire().await?;
+            let rules = self.new_workspaces();
+            rules.right_of(&mut conn, user_id, instance_role).await?
+        };
         Ok(Me {
             user_id,
             email: decode(row.email)?,
             display_name: decode(row.display_name)?,
-            instance_role: decode(row.instance_role.as_str())?,
+            instance_role,
             workspaces: self.workspaces_of(user_id).await?,
+            new_workspaces,
         })
     }
 

@@ -9,6 +9,7 @@
 3 unauthenticated
 4 cross_origin
 4 forbidden
+4 workspaces_by_admins
 5 link_invalid
 5 not_found
 6 access_would_change
@@ -26,6 +27,7 @@
 6 quota_exceeded
 6 slug_taken
 6 title_changed
+6 workspace_limit
 7 page_busy
 7 rate_limited
 8 outcome_unknown

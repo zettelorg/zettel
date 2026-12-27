@@ -6,6 +6,7 @@ mod invite_accept;
 mod invites;
 mod member_rules;
 mod members;
+mod new_workspaces;
 mod page_invites;
 mod tokens;
 mod workspaces;
@@ -16,6 +17,7 @@ pub(crate) use groups::NO_GROUP;
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
 pub(crate) use members::{NO_MEMBER, person};
+pub use new_workspaces::{NewWorkspaceRules, WorkspaceMakers};
 
 pub(crate) use tokens::{TokensOf, end_tokens};
 

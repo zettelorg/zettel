@@ -10,6 +10,7 @@ mod invites;
 mod isolation;
 mod member_races;
 mod members;
+mod new_workspaces;
 mod page_invite_ends;
 mod page_invites;
 mod stale_roles;

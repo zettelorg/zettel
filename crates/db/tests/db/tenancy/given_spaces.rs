@@ -48,9 +48,7 @@ async fn a_new_workspace_has_a_space_for_everyone_and_one_for_its_owner() -> Res
         name: WorkspaceName::try_from("Family".to_owned())?,
         slug: WorkspaceSlug::try_from("family".to_owned())?,
     };
-    let made = db
-        .create_workspace(&admin.instance_admin().context("an admin")?, &new)
-        .await?;
+    let made = db.create_workspace(&admin, &new).await?;
     let owner = scope(&db, &world.instance_admin, made.id).await?;
     let spaces = db.spaces(&owner).await?;
     let [general, private] = &spaces[..] else {

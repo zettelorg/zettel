@@ -119,6 +119,10 @@ impl Caller {
     }
 }
 
+pub(super) fn id_of(actor: &Actor) -> String {
+    actor.id.0.to_string()
+}
+
 /// Whether a route with this audience asks for neither a cookie nor an API token. `None` is the server of
 /// a sign-in provider, which comes from no browser and has neither.
 pub(super) fn is_open(audience: Option<Audience>) -> bool {
@@ -138,6 +142,7 @@ pub(super) fn inside(audience: Option<Audience>, world: &World) -> Vec<&Actor> {
         None | Some(Audience::Public | Audience::Token) => Vec::new(),
         Some(Audience::Session) => vec![&world.outsider, guest],
         Some(Audience::InstanceAdmin) => vec![&world.instance_admin],
+        Some(Audience::WorkspaceMaker) => vec![&world.instance_admin, &world.outsider, guest],
         Some(Audience::Member) => vec![guest, member, admin, owner],
         Some(Audience::FullMember) => vec![member, admin, owner],
         Some(Audience::WorkspaceAdmin) => vec![admin, owner],
@@ -155,6 +160,8 @@ pub(super) fn outside(audience: Option<Audience>, world: &World) -> Vec<&Actor> 
         ..
     } = &world.a;
     match audience {
+        // On this server. See `makers.rs` for one where only admins make workspaces.
+        Some(Audience::WorkspaceMaker) => Vec::new(),
         None | Some(Audience::Public | Audience::Session | Audience::Member) => Vec::new(),
         Some(Audience::InstanceAdmin) => vec![&world.outsider, owner],
         Some(Audience::FullMember) => vec![guest],

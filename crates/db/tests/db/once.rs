@@ -266,10 +266,9 @@ async fn whoever_asks_again_is_told_what_was_made_while_they_can_see_it() -> Res
         name: WorkspaceName::try_from("Kitchen".to_owned())?,
         slug: WorkspaceSlug::from_name("Kitchen"),
     };
-    let admin = person.instance_admin().context("no admin")?;
-    let workspace_id = db.create_workspace(&admin, &new).await?.id;
+    let workspace_id = db.create_workspace(&person, &new).await?.id;
     let workspace = Made::Workspace { workspace_id };
-    assert_eq!(refused_as(db.create_workspace(&admin, &new).await), ONCE);
+    assert_eq!(refused_as(db.create_workspace(&person, &new).await), ONCE);
     let caller = Principal::from(person);
     sees(&caller, Some(workspace), "a workspace").await?;
     hide("DELETE FROM memberships m USING workspaces w WHERE w.id = m.workspace_id AND w.name = 'Kitchen'")

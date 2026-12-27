@@ -20,7 +20,7 @@ const garden = aWorkspace({
   slug: testSlug("garden"),
 });
 
-/** Ana is making a workspace when the server says that her session has ended. */
+/** Ana is making a workspace, on a page that stands outside the shell, when the server says that her session has ended. */
 async function sessionEndsWhileWriting() {
   const user = userEvent.setup();
   const api = mockApi({
@@ -29,8 +29,8 @@ async function sessionEndsWhileWriting() {
     "POST /api/workspaces": () => apiFailure("unauthenticated"),
   });
   const app = renderApp("/no-workspace");
-  await user.click(await screen.findByRole("button", { name: "Create a workspace" }));
-  await user.type(await screen.findByLabelText("Name"), "Garden");
+  await user.clear(await screen.findByLabelText("Workspace name"));
+  await user.type(screen.getByLabelText("Workspace name"), "Garden");
   await user.click(screen.getByRole("button", { name: "Create workspace" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Sign in again" }));
   // The form comes once the server has said which ways in it has.
@@ -43,7 +43,7 @@ describe("the sign-in dialog", () => {
     const { dialog } = await sessionEndsWhileWriting();
     expect(dialog.getByText(/Your session has ended/)).toBeInTheDocument();
     // Below the dialog, and out of reach until it is closed.
-    expect(screen.getByLabelText("Name")).toHaveValue("Garden");
+    expect(screen.getByLabelText("Workspace name")).toHaveValue("Garden");
     expect(screen.getByRole("heading", { level: 1, hidden: true })).toHaveTextContent(
       "You are in no workspace yet",
     );
@@ -91,7 +91,7 @@ describe("the sign-in dialog", () => {
     ]);
     // Whether to try again is the person's decision: the form is as they left it.
     expect(api.calls("POST /api/workspaces")).toHaveLength(1);
-    expect(screen.getByLabelText("Name")).toHaveValue("Garden");
+    expect(screen.getByLabelText("Workspace name")).toHaveValue("Garden");
 
     await user.click(screen.getByRole("button", { name: "Create workspace" }));
     await waitFor(() => expect(api.calls("POST /api/workspaces")).toHaveLength(2));
@@ -126,7 +126,7 @@ describe("the sign-in dialog", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument(),
     );
-    expect(screen.getByLabelText("Name")).toHaveValue("Garden");
+    expect(screen.getByLabelText("Workspace name")).toHaveValue("Garden");
   });
 
   it("closes when the person signs in in another tab", async () => {

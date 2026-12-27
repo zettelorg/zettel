@@ -15,7 +15,7 @@ use crate::{
 #[serde(rename_all = "snake_case")]
 pub enum InstanceRole {
     User,
-    /// Manages accounts and creates workspaces.
+    /// Manages accounts, and creates as many workspaces as they like.
     Admin,
 }
 
@@ -43,6 +43,20 @@ pub struct Me {
     pub instance_role: InstanceRole,
     /// Every workspace the account is a member of, by name.
     pub workspaces: Vec<WorkspaceSummary>,
+    pub new_workspaces: NewWorkspaces,
+}
+
+/// Whether the account can create another workspace now, and if not, why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum NewWorkspaces {
+    Allowed,
+    /// It has created `limit` of them, and one person cannot have more.
+    LimitReached {
+        limit: u32,
+    },
+    /// On this server only its admins create workspaces.
+    OnlyAdmins,
 }
 
 /// Makes the first account, an admin, and its first workspace.

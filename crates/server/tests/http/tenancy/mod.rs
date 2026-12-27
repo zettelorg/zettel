@@ -2,6 +2,7 @@
 //! the database, in `crates/db/tests/db/tenancy`; here is what a client sees of it.
 
 mod invites;
+mod new_workspaces;
 mod people;
 mod tokens;
 mod workspaces;

@@ -24,6 +24,7 @@ mod confined;
 mod effects;
 mod heard;
 mod levels;
+mod makers;
 mod once;
 mod promise;
 mod rooms;
@@ -38,10 +39,9 @@ use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, TokenScope, WorkspaceId};
 use zettel_ops::{Answer as Documented, Audience, Body, Effect, Place};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::Actor;
 
 use self::promise::{Promise, promises};
-use self::world::{Caller, Credential, World, swapped, tenant_rows};
+use self::world::{Caller, Credential, World, id_of, swapped, tenant_rows};
 use crate::described;
 use crate::support::{Answer, App, Call};
 
@@ -176,6 +176,9 @@ impl Sweep<'_> {
             }
         }
         self.people_outside_the_audience_are_forbidden().await?;
+        if self.promise.audience() == Some(Audience::WorkspaceMaker) {
+            makers::check(self).await?;
+        }
         self.tokens_need_their_scope().await?;
         if self.promise.effect() == Some(Effect::Read) {
             self.the_whole_audience_gets_in().await?;
@@ -592,8 +595,4 @@ fn after_the_start(_: &World) -> String {
 
 fn no_body(_: &World) -> Value {
     Value::Null
-}
-
-fn id_of(actor: &Actor) -> String {
-    actor.id.0.to_string()
 }

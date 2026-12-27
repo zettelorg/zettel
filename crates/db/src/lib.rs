@@ -53,7 +53,7 @@ pub use scope::{Authority, Scope};
 pub use secret::{Secret, SecretHash, SessionSecret};
 pub use signal::{AccountSignal, Committed, PageSet, Readers, WorkspaceSignal};
 pub use stub::NotBuilt;
-pub use tenancy::{ActivityLine, Intent, Invitee, NewReads};
+pub use tenancy::{ActivityLine, Intent, Invitee, NewReads, NewWorkspaceRules, WorkspaceMakers};
 pub use tree::{PageAccess, PageIds, PagePlace};
 pub use write::WRITE_LIMIT;
 
@@ -93,6 +93,7 @@ pub struct Db {
     queue: Queue,
     last_used: LastUsed,
     told: Told,
+    new_workspaces: NewWorkspaceRules,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
     commits: TaskTracker,
@@ -118,6 +119,7 @@ impl Db {
             queue: Queue::default(),
             last_used: LastUsed::default(),
             told: Told::default(),
+            new_workspaces: NewWorkspaceRules::default(),
             commits: TaskTracker::new(),
         }
     }

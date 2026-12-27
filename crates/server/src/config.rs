@@ -9,6 +9,7 @@ use ipnet::IpNet;
 use tracing_subscriber::EnvFilter;
 use url::Url;
 use zettel_api::PasswordSignIn;
+use zettel_db::WorkspaceMakers;
 
 use crate::memory::Memory;
 use crate::redacted::Redacted;
@@ -32,6 +33,8 @@ pub struct Config {
     pub sso: Option<SsoConfig>,
     /// Whose password signs them in (`ZETTEL_PASSWORD_SIGN_IN`).
     pub password_sign_in: PasswordSignIn,
+    /// Who makes workspaces, besides the admins of the server (`ZETTEL_NEW_WORKSPACES`).
+    pub new_workspaces: WorkspaceMakers,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
@@ -57,6 +60,14 @@ impl Mcp {
             "off" => Ok(Self::Off),
             _ => bail!("ZETTEL_MCP={raw:?} must be on or off"),
         }
+    }
+}
+
+fn parse_makers(raw: &str) -> anyhow::Result<WorkspaceMakers> {
+    match raw {
+        "anyone" => Ok(WorkspaceMakers::Anyone),
+        "admins" => Ok(WorkspaceMakers::Admins),
+        _ => bail!("ZETTEL_NEW_WORKSPACES={raw:?} must be anyone or admins"),
     }
 }
 
@@ -108,6 +119,10 @@ impl Config {
             database_url: Redacted::new(database_url),
             sso,
             password_sign_in,
+            new_workspaces: var("ZETTEL_NEW_WORKSPACES")?
+                .map(|word| parse_makers(&word))
+                .transpose()?
+                .unwrap_or_default(),
             mcp: var("ZETTEL_MCP")?
                 .map(|word| Mcp::parse(&word))
                 .transpose()?
@@ -137,6 +152,7 @@ impl Config {
             database_url: Redacted::new(String::new()),
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
+            new_workspaces: WorkspaceMakers::Anyone,
             mcp: Mcp::On,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
@@ -289,6 +305,23 @@ mod tests {
     }
 
     #[test]
+    fn everybody_makes_workspaces_unless_that_is_for_admins() {
+        for (raw, expected) in [
+            ("", WorkspaceMakers::Anyone),
+            ("anyone", WorkspaceMakers::Anyone),
+            ("admins", WorkspaceMakers::Admins),
+        ] {
+            let config = read(&[DATABASE, ("ZETTEL_NEW_WORKSPACES", raw)]).unwrap();
+            assert_eq!(config.new_workspaces, expected);
+        }
+        for bad in ["admin", "Admins", "nobody", "0"] {
+            let error = read(&[DATABASE, ("ZETTEL_NEW_WORKSPACES", bad)]).unwrap_err();
+            let error = error.to_string();
+            assert!(error.contains("must be anyone or admins"), "{error}");
+        }
+    }
+
+    #[test]
     fn the_cache_has_one_place_wherever_the_server_was_started() {
         let config = |raw| read(&[DATABASE, ("ZETTEL_CACHE_DIR", raw)]);
         assert_eq!(
@@ -316,6 +349,7 @@ mod tests {
             "ZETTEL_OIDC_ISSUER",
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
+            "ZETTEL_NEW_WORKSPACES",
             "ZETTEL_MCP",
             "ZETTEL_CACHE_DIR",
         ] {

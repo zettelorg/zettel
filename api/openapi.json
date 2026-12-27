@@ -448,6 +448,7 @@
           "reauthenticate",
           "password_sign_in_off",
           "cross_origin",
+          "workspaces_by_admins",
           "not_found",
           "unknown_route",
           "method_not_allowed",
@@ -455,6 +456,7 @@
           "already_done",
           "email_taken",
           "slug_taken",
+          "workspace_limit",
           "last_owner",
           "last_admin",
           "last_full_access",
@@ -511,7 +513,9 @@
           "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
-          "unknown_route": 404
+          "unknown_route": 404,
+          "workspace_limit": 409,
+          "workspaces_by_admins": 403
         }
       },
       "ApiToken": {
@@ -3519,6 +3523,9 @@
           "instance_role": {
             "$ref": "#/components/schemas/InstanceRole"
           },
+          "new_workspaces": {
+            "$ref": "#/components/schemas/NewWorkspaces"
+          },
           "user_id": {
             "$ref": "#/components/schemas/UserId"
           },
@@ -3535,7 +3542,8 @@
           "email",
           "display_name",
           "instance_role",
-          "workspaces"
+          "workspaces",
+          "new_workspaces"
         ],
         "type": "object"
       },
@@ -3792,6 +3800,61 @@
           "slug"
         ],
         "type": "object"
+      },
+      "NewWorkspaces": {
+        "description": "Whether the account can create another workspace now, and if not, why.",
+        "oneOf": [
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "allowed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It has created `limit` of them, and one person cannot have more.",
+            "properties": {
+              "limit": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "state": {
+                "enum": [
+                  "limit_reached"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "On this server only its admins create workspaces.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "only_admins"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "OrphanPlace": {
         "description": "What an access list belongs to.",
@@ -8826,7 +8889,7 @@
     },
     "/api/workspaces": {
       "post": {
-        "description": "`slug_taken`: another workspace has this address.",
+        "description": "Admins of the server create as many as they like. The server is set to let everybody else create\nsome too, or nobody: `new_workspaces` of the account says so.\n`slug_taken`: another workspace has this address. `workspace_limit`: the caller has created as many\nas one person can have. `workspaces_by_admins`: only admins create workspaces here.",
         "operationId": "create_workspace",
         "parameters": [
           {
@@ -8895,7 +8958,7 @@
         "tags": [
           "workspaces"
         ],
-        "x-audience": "instance_admin",
+        "x-audience": "workspace_maker",
         "x-effect": "add",
         "x-token": "none"
       }

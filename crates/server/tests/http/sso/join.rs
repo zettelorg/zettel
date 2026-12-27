@@ -1,6 +1,7 @@
 //! Getting into a workspace on the way: with an invite, and because of a group.
 
 use anyhow::{Context as _, Result};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use zettel_api::{ApiErrorCode, GroupRule, InviteRole, Me, PasswordSignIn, WorkspaceRole};
 use zettel_oidc_mock::{Misbehaviour, Persona};
@@ -152,5 +153,25 @@ async fn groups_bring_people_into_workspaces_and_never_out() -> Result<()> {
     rig.go(&mut browser, sign_in("/"), &who).await?;
     let me = rig.me(&mut browser).await?.context("signed in")?;
     assert_eq!(roles(&me), [guest]);
+    rig.db.close().await
+}
+
+/// The rule names a workspace that is not there yet, or was deleted. Whoever made one with its address would be the
+/// owner of what everybody in the group joins, and writes in.
+#[tokio::test]
+async fn nobody_makes_the_workspace_that_a_group_leads_to() -> Result<()> {
+    let rig = Rig::with(rules).await?;
+    let new = |slug: &str| json!({ "name": "Kitchen", "slug": slug });
+    let mut ana = Browser::of(&rig.ana);
+    let path = "/api/workspaces";
+    for reserved in ["nowhere", "wiki", "family"] {
+        let refused = ana.post(&rig.app, path, new(reserved)).await?;
+        assert_eq!(refused.refused_as()?, (409, ApiErrorCode::SlugTaken));
+    }
+    let own = ana.post(&rig.app, path, new("anas")).await?;
+    assert_eq!(own.status, StatusCode::CREATED);
+    let mut root = Browser::of(&rig.root);
+    let made = root.post(&rig.app, path, new("nowhere")).await?;
+    assert_eq!(made.status, StatusCode::CREATED);
     rig.db.close().await
 }

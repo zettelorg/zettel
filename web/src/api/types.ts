@@ -139,6 +139,7 @@ export type { NewPassword } from "./generated/NewPassword";
 export type { NewSpace } from "./generated/NewSpace";
 export type { NewTag } from "./generated/NewTag";
 export type { NewWorkspace } from "./generated/NewWorkspace";
+export type { NewWorkspaces } from "./generated/NewWorkspaces";
 export type { OrphanPlace } from "./generated/OrphanPlace";
 export type { OrphanedAccess } from "./generated/OrphanedAccess";
 export type { OtherName } from "./generated/OtherName";

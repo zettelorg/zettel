@@ -175,9 +175,9 @@ one transaction that commits: a second one would be told that it is done.
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
 2. `extensions(("x-audience" = json!("full_member")), ("x-token" = json!("read")))` says who may call:
-   `public`, `session`, `instance_admin`, `member` (guests included), `full_member`,
-   `workspace_admin`, `workspace_owner`; and the least token scope, or `none`. The code that enforces it
-   is the extractor, and the sweep compares the two.
+   `public`, `session`, `instance_admin`, `workspace_maker` (whom `ZETTEL_NEW_WORKSPACES` lets make one),
+   `member` (guests included), `full_member`, `workspace_admin`, `workspace_owner`; and the least token scope,
+   or `none`. The code that enforces it is the extractor, and the sweep compares the two.
    Every method but GET also has `x-effect`: `read` (only a POST), `add`, `change`, `share` (somebody can see or do more
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
@@ -186,8 +186,8 @@ one transaction that commits: a second one would be told that it is done.
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
-   `AsInstanceAdmin` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and `Body` last. Use these
-   instead of axum's own, whose errors are not typed.
+   `AsInstanceAdmin`, `AsWorkspaceMaker` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and
+   `Body` last. Use these instead of axum's own, whose errors are not typed.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
    A route that takes a file has a body of `application/octet-stream`, which is what lifts the limits on

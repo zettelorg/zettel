@@ -59,12 +59,15 @@ impl Exit {
             | ApiErrorCode::InvalidCredentials
             | ApiErrorCode::Reauthenticate
             | ApiErrorCode::PasswordSignInOff => Self::SignedOut,
-            ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => Self::Forbidden,
+            ApiErrorCode::Forbidden
+            | ApiErrorCode::CrossOrigin
+            | ApiErrorCode::WorkspacesByAdmins => Self::Forbidden,
             ApiErrorCode::NotFound | ApiErrorCode::LinkInvalid => Self::NotThere,
             ApiErrorCode::UnknownRoute | ApiErrorCode::MethodNotAllowed => Self::TooOld,
             ApiErrorCode::Conflict
             | ApiErrorCode::EmailTaken
             | ApiErrorCode::SlugTaken
+            | ApiErrorCode::WorkspaceLimit
             | ApiErrorCode::LastOwner
             | ApiErrorCode::LastAdmin
             | ApiErrorCode::LastFullAccess

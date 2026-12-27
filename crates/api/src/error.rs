@@ -42,6 +42,8 @@ pub enum ApiErrorCode {
     PasswordSignInOff,
     /// 403: a browser sent this from another site.
     CrossOrigin,
+    /// 403: on this server only its admins make workspaces.
+    WorkspacesByAdmins,
     /// 404: it does not exist, or the caller may not know that it does.
     NotFound,
     /// 404: no route of this server has this address. A client that knows the route is newer.
@@ -57,6 +59,8 @@ pub enum ApiErrorCode {
     EmailTaken,
     /// 409: another workspace has this address.
     SlugTaken,
+    /// 409: the caller has made as many workspaces as one person may have made here.
+    WorkspaceLimit,
     /// 409: the workspace would have no owner.
     LastOwner,
     /// 409: the server would have no enabled admin.
@@ -114,6 +118,7 @@ words! {
         Reauthenticate = "reauthenticate",
         PasswordSignInOff = "password_sign_in_off",
         CrossOrigin = "cross_origin",
+        WorkspacesByAdmins = "workspaces_by_admins",
         NotFound = "not_found",
         UnknownRoute = "unknown_route",
         MethodNotAllowed = "method_not_allowed",
@@ -121,6 +126,7 @@ words! {
         AlreadyDone = "already_done",
         EmailTaken = "email_taken",
         SlugTaken = "slug_taken",
+        WorkspaceLimit = "workspace_limit",
         LastOwner = "last_owner",
         LastAdmin = "last_admin",
         LastFullAccess = "last_full_access",

@@ -196,8 +196,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
         name: WorkspaceName::try_from("Another".to_owned())?,
         slug: slug("a")?,
     };
-    let admin = root.instance_admin().context("an admin")?;
-    let another = db.create_workspace(&admin, &new).await?;
+    let another = db.create_workspace(&root, &new).await?;
 
     // Another server goes on with it.
     assert_eq!(handle(&test_db).clean_up().await, None);

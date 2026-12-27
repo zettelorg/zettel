@@ -54,7 +54,7 @@ in [docs/install.md](docs/install.md) first.
 
 - [docs/install.md](docs/install.md): let others in, with HTTPS or in the home network; update, and go back.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, and the room for files.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, and how many workspaces one person makes.
 - [Configuration](#configuration): every setting.
 
 **On Kubernetes:** [docs/kubernetes.md](docs/kubernetes.md), with the Helm chart and the image
@@ -135,6 +135,7 @@ counts as unset.
 | `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                                                                             |
 | `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port                                                        |
 | `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed                                                       |
+| `ZETTEL_NEW_WORKSPACES`  | `anyone`                    | who makes workspaces: `anyone`, up to [a limit](docs/limits.md), or only `admins` of the server             |
 | `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`                                                               |
 | `ZETTEL_MEMORY`          | what the container may use  | memory for the server, such as `2GiB`; see below                                                            |
 | `ZETTEL_CACHE_DIR`       | `/tmp/zettel`               | folder for the search indexes, for this server alone. It needs no backup. In the image: `/var/cache/zettel` |

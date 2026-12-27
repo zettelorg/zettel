@@ -84,9 +84,14 @@ only a sign-in does.
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | let everyone who may open the app have an account, without an invite | `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`                                                              |
 | put them into a workspace                                            | `ZETTEL_OIDC_WORKSPACES=family=smith-family:member` (authentik group, workspace address, role) |
+| let only server admins make workspaces                               | `ZETTEL_NEW_WORKSPACES=admins`                                                                 |
 | make a group server admins                                           | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                        |
 | skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                               |
 | allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
+
+Somebody new whom no group puts into a workspace can make one of their own on the first page they see: three at most, see
+[limits.md](limits.md). With `ZETTEL_NEW_WORKSPACES=admins` that page tells them to ask a server admin, or somebody in a workspace for an
+invite link. Make the workspaces that `ZETTEL_OIDC_WORKSPACES` names yourself: nobody but a server admin can take their addresses.
 
 The admin group counts only while someone is signed in **through authentik**. Signed in with a password, they are an ordinary user, unless
 somebody also made them an admin in Zettel.

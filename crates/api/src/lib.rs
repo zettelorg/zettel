@@ -92,8 +92,9 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
-    ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
+    PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
+    SessionState, UpdateProfile,
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
