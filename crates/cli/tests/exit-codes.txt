@@ -10,6 +10,7 @@
 4 cross_origin
 4 forbidden
 4 workspaces_by_admins
+4 workspaces_not_for_guests
 5 link_invalid
 5 not_found
 6 access_would_change

@@ -24,6 +24,7 @@ interface NewWorkspaceProps {
 function NewWorkspace({ right, onNew }: NewWorkspaceProps) {
   switch (right.state) {
     case "only_admins":
+    case "not_for_guests":
       return null;
     case "allowed":
       return (

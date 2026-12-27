@@ -66,7 +66,7 @@ impl Db {
         };
         let new_workspaces = {
             let mut conn = self.pool.acquire().await?;
-            let rules = self.new_workspaces();
+            let rules = &self.new_workspaces;
             rules.right_of(&mut conn, user_id, instance_role).await?
         };
         Ok(Me {

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use tokio::task::JoinSet;
-use zettel_api::{InviteRole, InviteToken, SsoFailure, WorkspaceSlug};
-use zettel_db::sso::{NewPurpose, SsoOutcome, SsoPurpose, SsoSession};
+use zettel_api::{InviteRole, InviteToken, NewWorkspaces, SsoFailure, WorkspaceSlug};
+use zettel_db::sso::{Admit, NewPurpose, SsoOutcome, SsoPurpose, SsoSession};
 use zettel_db::{AccountSignal, Committed, Db, Readers, SecretHash, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, ISSUER, World};
@@ -297,5 +297,33 @@ async fn two_sign_ins_at_once_join_once_and_a_disabled_account_never() -> Result
     let place = wanted(&[("a", InviteRole::Member)])?;
     db.join_by_group(gone.id, &place).await?;
     assert_eq!(names(&test_db, JOINED_BY_GROUP).await?, ["Outsider"]);
+    test_db.close().await
+}
+
+/// The other way to an account by an invite. Whoever has it through a rule for a group, or by themselves, was not
+/// invited.
+#[tokio::test]
+async fn a_guest_who_joins_through_the_provider_makes_no_workspaces() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let guest = "UPDATE invites SET role = 'guest'";
+    test_db.run(guest, &[]).await?;
+    accept(&db, &Claims::of("Cy")?, &world, 1).await?;
+    let cy = by_secret(&db, &secret(1)).await?.context("signed in")?;
+    let not_for_guests = NewWorkspaces::NotForGuests;
+    assert_eq!(db.me(&cy).await?.new_workspaces, not_for_guests);
+    test_db.run("DELETE FROM memberships", &[]).await?;
+    assert_eq!(db.me(&cy).await?.new_workspaces, not_for_guests);
+
+    let dee = Claims::of("Dee")?;
+    let token = secret(2);
+    db.sso_sign_in(&dee.person(), &rules(), Admit::Anyone, session(&token))
+        .await?;
+    let dee = by_secret(&db, &token).await?.context("signed in")?;
+    assert_eq!(db.me(&dee).await?.new_workspaces, NewWorkspaces::Allowed);
+    let wiki = [(WorkspaceSlug::try_from("a".to_owned())?, InviteRole::Guest)];
+    db.join_by_group(dee.user_id(), &wiki).await?;
+    assert_eq!(db.me(&dee).await?.new_workspaces, not_for_guests);
+    test_db.run("DELETE FROM memberships", &[]).await?;
+    assert_eq!(db.me(&dee).await?.new_workspaces, NewWorkspaces::Allowed);
     test_db.close().await
 }

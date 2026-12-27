@@ -140,7 +140,8 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::Reauthenticate
         | ApiErrorCode::PasswordSignInOff
         | ApiErrorCode::CrossOrigin
-        | ApiErrorCode::WorkspacesByAdmins => StatusCode::FORBIDDEN,
+        | ApiErrorCode::WorkspacesByAdmins
+        | ApiErrorCode::WorkspacesNotForGuests => StatusCode::FORBIDDEN,
         ApiErrorCode::NotFound | ApiErrorCode::UnknownRoute => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict

@@ -159,3 +159,49 @@ async fn a_database_that_does_not_fit_is_left_alone() -> Result<()> {
     }
     Ok(())
 }
+
+/// People of a server that never kept what somebody was let in as. It is found out from what is there.
+const PEOPLE: &str = "
+    INSERT INTO workspaces (id, name, slug) SELECT gen_random_uuid(), 'Family', 'family';
+    INSERT INTO users (id, email, display_name, created_at)
+      SELECT gen_random_uuid(), name || '@example.org', name, '2026-12-01'
+        FROM unnest(ARRAY['member', 'once_member', 'guest', 'once_guest', 'promoted_once', 'later_guest', 'by_group',
+                          'nowhere']) AS name;
+    INSERT INTO memberships (workspace_id, user_id, role, joined_at)
+      SELECT w.id, u.id, p.role, p.at::timestamptz
+        FROM workspaces w, (VALUES ('member', 'member', '2026-12-01'), ('guest', 'guest', '2026-12-01'),
+                                   ('later_guest', 'guest', '2026-12-02'), ('by_group', 'guest', '2026-12-02'))
+             AS p (name, role, at) JOIN users u ON u.display_name = p.name;
+    INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, at, via)
+      SELECT w.id, gen_random_uuid(), p.action, u.id, p.detail, p.at::timestamptz, 'session'
+        FROM workspaces w, (VALUES ('once_member', 'member_joined', 'member', '2026-12-01'),
+                                   ('once_guest', 'member_joined', 'guest', '2026-12-01'),
+                                   ('promoted_once', 'member_joined', 'guest', '2026-12-01'),
+                                   ('promoted_once', 'member_role_changed', 'guest → member', '2026-12-02'),
+                                   ('later_guest', 'member_joined', 'guest', '2026-12-02'),
+                                   ('by_group', 'member_joined_by_group', 'guest', '2026-12-02'))
+             AS p (name, action, detail, at) JOIN users u ON u.display_name = p.name;";
+
+#[tokio::test]
+async fn guests_of_an_older_server_stay_guests() -> Result<()> {
+    let db = TestDb::left_at(Some(20_261_227_000_510)).await?;
+    db.load(PEOPLE).await?;
+    let migrated = Settings::new(&db.url())?.run(&["migrate"]).await?;
+    assert_eq!(migrated.code, 0, "{migrated:?}");
+    let kept = "SELECT concat_ws(' ', display_name, let_in_as) FROM users ORDER BY 1";
+    let kept: Vec<String> = db.texts(kept, &[]).await?.into_iter().flatten().collect();
+    assert_eq!(
+        kept,
+        [
+            "by_group",
+            "guest guest",
+            "later_guest",
+            "member member",
+            "nowhere",
+            "once_guest guest",
+            "once_member member",
+            "promoted_once member",
+        ]
+    );
+    db.close().await
+}

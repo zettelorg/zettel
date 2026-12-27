@@ -185,6 +185,28 @@ async fn join(
         .bind(role.as_str())
         .execute(pool)
         .await?;
+    keep_let_in(pool, actor, role).await
+}
+
+/// As if an invite had made the account. A database that is left at an older migration has no place for it.
+async fn keep_let_in(pool: &PgPool, actor: &Actor, role: WorkspaceRole) -> anyhow::Result<()> {
+    let is_kept: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_name = 'users' AND column_name = 'let_in_as')",
+    )
+    .fetch_one(pool)
+    .await?;
+    if !is_kept {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE users SET let_in_as = CASE WHEN $2 = 'guest' THEN coalesce(let_in_as, 'guest') ELSE 'member' END
+          WHERE id = $1",
+    )
+    .bind(actor.id.0)
+    .bind(role.as_str())
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

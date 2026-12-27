@@ -20,15 +20,15 @@ use crate::support::{handle, run, scope, session, world};
 const INVALID: Option<ApiErrorCode> = Some(ApiErrorCode::LinkInvalid);
 
 /// Somebody who fills in the form of an invite.
-struct Newcomer {
+pub(super) struct Newcomer {
     email: EmailAddress,
     display_name: DisplayName,
     password_hash: PasswordHash,
-    session: SecretHash<SessionSecret>,
+    pub(super) session: SecretHash<SessionSecret>,
 }
 
 impl Newcomer {
-    fn new(email: &str) -> Result<Self> {
+    pub(super) fn new(email: &str) -> Result<Self> {
         let password = NewPassword::try_from("correct horse".to_owned())?;
         Ok(Self {
             email: EmailAddress::try_from(email.to_owned())?,
@@ -38,7 +38,7 @@ impl Newcomer {
         })
     }
 
-    fn invitee(&self) -> Invitee<'_> {
+    pub(super) fn invitee(&self) -> Invitee<'_> {
         Invitee::New {
             account: NewAccount {
                 email: &self.email,

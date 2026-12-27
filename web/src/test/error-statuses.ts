@@ -10,6 +10,7 @@ export const errorStatuses = {
   password_sign_in_off: 403,
   cross_origin: 403,
   workspaces_by_admins: 403,
+  workspaces_not_for_guests: 403,
   not_found: 404,
   unknown_route: 404,
   method_not_allowed: 405,

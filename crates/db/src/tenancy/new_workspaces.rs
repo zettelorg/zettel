@@ -3,6 +3,11 @@
 //! An admin of the server makes as many as they like. Everybody else does if [`WorkspaceMakers`] says so, up to
 //! `instance_settings.workspaces_per_person`. What counts for that is who made a workspace, and not who owns it: it
 //! goes on counting when somebody else becomes its owner, and when whoever made it leaves.
+//!
+//! Guests are left out, because the owner of a workspace can bring in other people. `users.let_in_as` keeps what
+//! somebody was let in as: whoever has been a member somewhere makes workspaces, and so does somebody whom nobody
+//! invited, as long as they are in none. An account that an invite made for a guest does not, also when the guest has
+//! left.
 
 use std::sync::Arc;
 
@@ -21,7 +26,7 @@ use crate::{Constraint, Db, DbError, Refusal, SessionPrincipal};
 /// Who makes workspaces, besides the admins of the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkspaceMakers {
-    /// Every account that is not disabled, also that of somebody who is only a guest somewhere.
+    /// Every account that is not disabled, but for guests.
     #[default]
     Anyone,
     Admins,
@@ -43,6 +48,12 @@ impl Refusal {
         "only an admin of this server can make a workspace",
     );
 
+    /// For somebody who was never more than a guest.
+    pub const WORKSPACES_NOT_FOR_GUESTS: Self = Self::new(
+        ApiErrorCode::WorkspacesNotForGuests,
+        "somebody who was only ever invited as a guest cannot make a workspace",
+    );
+
     const WORKSPACE_LIMIT: Self = Self::new(
         ApiErrorCode::WorkspaceLimit,
         "you have made as many workspaces as one person can have here",
@@ -50,18 +61,6 @@ impl Refusal {
 }
 
 impl NewWorkspaceRules {
-    /// Whether somebody with this role makes workspaces at all. How many is another question.
-    ///
-    /// # Errors
-    ///
-    /// [`Refusal::WORKSPACES_BY_ADMINS`] if not.
-    pub fn let_in(&self, role: InstanceRole) -> Result<(), Refusal> {
-        match (role, self.makers) {
-            (InstanceRole::Admin, _) | (InstanceRole::User, WorkspaceMakers::Anyone) => Ok(()),
-            (InstanceRole::User, WorkspaceMakers::Admins) => Err(Refusal::WORKSPACES_BY_ADMINS),
-        }
-    }
-
     /// Whether `user`, who has this role now, can make another workspace.
     pub(crate) async fn right_of(
         &self,
@@ -69,36 +68,76 @@ impl NewWorkspaceRules {
         user: UserId,
         role: InstanceRole,
     ) -> Result<NewWorkspaces, DbError> {
-        if self.let_in(role).is_err() {
-            return Ok(NewWorkspaces::OnlyAdmins);
-        }
-        match role {
-            InstanceRole::Admin => Ok(NewWorkspaces::Allowed),
-            InstanceRole::User => within_the_limit(conn, user).await,
+        match (role, self.makers) {
+            (InstanceRole::Admin, _) => Ok(NewWorkspaces::Allowed),
+            (InstanceRole::User, WorkspaceMakers::Admins) => Ok(NewWorkspaces::OnlyAdmins),
+            (InstanceRole::User, WorkspaceMakers::Anyone) => right_of_a_person(conn, user).await,
         }
     }
 }
 
+/// Keeps that `user` is let in with this role. Call it wherever somebody gets a role in a workspace, in the
+/// transaction that gives it.
+///
+/// Being a guest is kept only for an account that this very transaction makes: it is there because somebody
+/// invited a guest. `now()` is the moment when the transaction began, for the account as well.
+pub(crate) async fn keep_let_in(
+    conn: &mut PgConnection,
+    user: UserId,
+    role: WorkspaceRole,
+) -> Result<(), DbError> {
+    let sql = match role {
+        WorkspaceRole::Guest => {
+            "UPDATE users SET let_in_as = 'guest'
+              WHERE id = $1 AND let_in_as IS NULL AND created_at = now()"
+        }
+        WorkspaceRole::Member | WorkspaceRole::Admin | WorkspaceRole::Owner => {
+            "UPDATE users SET let_in_as = 'member'
+              WHERE id = $1 AND let_in_as IS DISTINCT FROM 'member'"
+        }
+    };
+    sqlx::query(sql).bind(user.0).execute(conn).await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct Person {
+    limit: i32,
+    is_reached: bool,
+    is_guest: bool,
+}
+
 /// A workspace that was deleted counts until its files are removed, which begins at once. Otherwise somebody who
 /// fills one, deletes it and makes the next would have more on the disk than all of theirs may have.
-async fn within_the_limit(conn: &mut PgConnection, user: UserId) -> Result<NewWorkspaces, DbError> {
-    let (limit, is_reached): (i32, bool) = sqlx::query_as(
-        "SELECT s.workspaces_per_person, s.workspaces_per_person <= (
+async fn right_of_a_person(
+    conn: &mut PgConnection,
+    user: UserId,
+) -> Result<NewWorkspaces, DbError> {
+    let person: Person = sqlx::query_as(
+        "SELECT s.workspaces_per_person AS limit,
+                s.workspaces_per_person <= (
                   SELECT count(*) FROM workspaces w
-                   WHERE w.created_by = $1
+                   WHERE w.created_by = u.id
                      AND (w.deleted_at IS NULL
-                          OR EXISTS (SELECT 1 FROM blobs b WHERE b.workspace_id = w.id)))
-           FROM instance_settings s",
+                          OR EXISTS (SELECT 1 FROM blobs b WHERE b.workspace_id = w.id))) AS is_reached,
+                CASE u.let_in_as WHEN 'member' THEN FALSE WHEN 'guest' THEN TRUE
+                     ELSE EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id) END AS is_guest
+           FROM instance_settings s, users u WHERE u.id = $1",
     )
     .bind(user.0)
-    .fetch_one(conn)
-    .await?;
-    Ok(if is_reached {
-        NewWorkspaces::LimitReached {
+    .fetch_optional(conn)
+    .await?
+    .ok_or(Refusal::SIGN_IN_FIRST)?;
+    Ok(match person {
+        Person { is_guest: true, .. } => NewWorkspaces::NotForGuests,
+        Person {
+            is_reached: true,
+            limit,
+            ..
+        } => NewWorkspaces::LimitReached {
             limit: decode(limit)?,
-        }
-    } else {
-        NewWorkspaces::Allowed
+        },
+        Person { .. } => NewWorkspaces::Allowed,
     })
 }
 
@@ -113,10 +152,20 @@ impl Db {
         }
     }
 
-    /// What this server is set to.
-    #[must_use]
-    pub fn new_workspaces(&self) -> &NewWorkspaceRules {
-        &self.new_workspaces
+    /// Whether `person` makes workspaces on this server at all. That they have made as many as they may is no
+    /// refusal here. [`Db::create_workspace`] asks all of it again.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::WORKSPACES_BY_ADMINS`] or [`Refusal::WORKSPACES_NOT_FOR_GUESTS`]. Otherwise fails if a query fails.
+    pub async fn makes_workspaces(&self, person: &SessionPrincipal) -> Result<(), DbError> {
+        let mut conn = self.pool.acquire().await?;
+        let (user, role) = (person.user_id(), person.instance_role());
+        match self.new_workspaces.right_of(&mut conn, user, role).await? {
+            NewWorkspaces::Allowed | NewWorkspaces::LimitReached { .. } => Ok(()),
+            NewWorkspaces::OnlyAdmins => Err(Refusal::WORKSPACES_BY_ADMINS.into()),
+            NewWorkspaces::NotForGuests => Err(Refusal::WORKSPACES_NOT_FOR_GUESTS.into()),
+        }
     }
 
     /// Makes a workspace, whose first owner is `person`.
@@ -125,6 +174,7 @@ impl Db {
     ///
     /// - [`Refusal::SIGN_IN_FIRST`] if the session has ended meanwhile, or the account is disabled.
     /// - [`Refusal::WORKSPACES_BY_ADMINS`] if only admins make workspaces here, and `person` is none any more.
+    /// - [`Refusal::WORKSPACES_NOT_FOR_GUESTS`] if they were never more than a guest.
     /// - `workspace_limit` if they have made as many as one person may have.
     /// - `slug_taken` if another workspace has the address, or it is reserved.
     ///
@@ -183,6 +233,7 @@ impl Db {
         match self.new_workspaces.right_of(conn, user, role).await? {
             NewWorkspaces::Allowed => Ok(()),
             NewWorkspaces::OnlyAdmins => Err(Refusal::WORKSPACES_BY_ADMINS.into()),
+            NewWorkspaces::NotForGuests => Err(Refusal::WORKSPACES_NOT_FOR_GUESTS.into()),
             NewWorkspaces::LimitReached { limit: _ } => Err(Refusal::WORKSPACE_LIMIT.into()),
         }
     }

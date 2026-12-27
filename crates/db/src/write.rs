@@ -46,6 +46,7 @@ use zettel_api::{
 use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
 use crate::codec::decode;
+use crate::tenancy::keep_let_in;
 use crate::{
     AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
@@ -212,6 +213,7 @@ impl LockedTx {
         if added.rows_affected() == 0 {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
+        keep_let_in(self.conn(), user, role).await?;
         let general = self.general.take();
         let mut tx = WorkspaceTx {
             id: TxId::next(),

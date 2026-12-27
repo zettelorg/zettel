@@ -19,10 +19,11 @@ pub(crate) struct Confirm {
 
 /// Creates a workspace, whose owner is whoever creates it.
 ///
-/// Admins of the server create as many as they like. The server is set to let everybody else create
-/// some too, or nobody: `new_workspaces` of the account says so.
+/// Admins of the server create as many as they like. The server is set to let everybody else but guests
+/// create some too, or nobody: `new_workspaces` of the account says so.
 /// `slug_taken`: another workspace has this address. `workspace_limit`: the caller has created as many
 /// as one person can have. `workspaces_by_admins`: only admins create workspaces here.
+/// `workspaces_not_for_guests`: the caller was never more than a guest.
 #[utoipa::path(
     post,
     path = "/api/workspaces",

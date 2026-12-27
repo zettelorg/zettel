@@ -41,6 +41,12 @@ const leads = {
       workspace for an invite link, and open it in this browser.
     </p>
   ),
+  not_for_guests: (
+    <p>
+      Whoever was only ever invited as a guest cannot make a workspace on this server. Ask somebody
+      in a workspace for an invite link, and open it in this browser.
+    </p>
+  ),
 } as const satisfies Record<State, ReactNode>;
 
 function FirstWorkspace({ first }: { first: ReturnType<typeof useFirstWorkspace> }) {

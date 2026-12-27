@@ -1,9 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { expectSaved, text } from "./coedit-page.ts";
-import { call, claim, expectWorkspaces, newPerson, whoAmI } from "./support/app.ts";
+import {
+  call,
+  claim,
+  expectWorkspaces,
+  newPerson,
+  signIn,
+  whoAmI,
+  workspaceId,
+} from "./support/app.ts";
 import { expectAccessible, expectAccessibleAtEverySize } from "./support/axe.ts";
-import { row, titleField } from "./support/pages.ts";
+import { join, row, titleField } from "./support/pages.ts";
 import {
   known,
   NAME,
@@ -130,4 +138,33 @@ test("Cy is given the name of the provider, and may choose another one", async (
   await cys.getByRole("button", { name: "Create workspace" }).click();
   await expect(cys).toHaveURL(/\/w\/sam-workspace-[0-9a-f]{6}$/);
   await cys.context().close();
+});
+
+test("a guest makes no workspace, and reads why after leaving", async ({ page, browser }) => {
+  await signIn(page, ana);
+  const gus = { name: "Gus", email: "gus@example.org", password: "only here for the menu" };
+  const guests = await join(page, browser, gus, "guest");
+  await expect(guests).toHaveURL(/\/w\/family$/);
+  await openSwitcher(guests);
+  await expect(guests.getByRole("menuitem", { name: "Family" })).toBeVisible();
+  await expect(newWorkspace(guests)).toHaveCount(0);
+  const refused = await call(guests, "POST /api/workspaces", {
+    body: { name: "Own", slug: "own" },
+  });
+  expect(refused.status).toBe(403);
+
+  const { id } = await whoAmI(guests);
+  const path = { workspace_id: await workspaceId(guests, "family"), user_id: id };
+  const left = await call(guests, "DELETE /api/workspaces/{workspace_id}/members/{user_id}", {
+    path,
+  });
+  expect(left.status).toBe(204);
+  await guests.goto("/");
+  await expect(guests).toHaveURL(/\/no-workspace$/);
+  await expect(
+    guests.getByText(/only ever invited as a guest cannot make a workspace/),
+  ).toBeVisible();
+  await expect(guests.getByRole("button", { name: "Create workspace" })).toHaveCount(0);
+  await expectAccessibleAtEverySize(guests);
+  await guests.context().close();
 });

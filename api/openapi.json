@@ -449,6 +449,7 @@
           "password_sign_in_off",
           "cross_origin",
           "workspaces_by_admins",
+          "workspaces_not_for_guests",
           "not_found",
           "unknown_route",
           "method_not_allowed",
@@ -515,7 +516,8 @@
           "unavailable": 503,
           "unknown_route": 404,
           "workspace_limit": 409,
-          "workspaces_by_admins": 403
+          "workspaces_by_admins": 403,
+          "workspaces_not_for_guests": 403
         }
       },
       "ApiToken": {
@@ -3845,6 +3847,21 @@
               "state": {
                 "enum": [
                   "only_admins"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It was only ever invited as a guest, or is only a guest now and never was more.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_for_guests"
                 ],
                 "type": "string"
               }
@@ -8889,7 +8906,7 @@
     },
     "/api/workspaces": {
       "post": {
-        "description": "Admins of the server create as many as they like. The server is set to let everybody else create\nsome too, or nobody: `new_workspaces` of the account says so.\n`slug_taken`: another workspace has this address. `workspace_limit`: the caller has created as many\nas one person can have. `workspaces_by_admins`: only admins create workspaces here.",
+        "description": "Admins of the server create as many as they like. The server is set to let everybody else but guests\ncreate some too, or nobody: `new_workspaces` of the account says so.\n`slug_taken`: another workspace has this address. `workspace_limit`: the caller has created as many\nas one person can have. `workspaces_by_admins`: only admins create workspaces here.\n`workspaces_not_for_guests`: the caller was never more than a guest.",
         "operationId": "create_workspace",
         "parameters": [
           {

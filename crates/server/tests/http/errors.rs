@@ -20,6 +20,11 @@ fn every_error_code_round_trips_through_its_status() {
             403,
             "workspaces_by_admins",
         ),
+        (
+            ApiErrorCode::WorkspacesNotForGuests,
+            403,
+            "workspaces_not_for_guests",
+        ),
         (ApiErrorCode::NotFound, 404, "not_found"),
         (ApiErrorCode::UnknownRoute, 404, "unknown_route"),
         (ApiErrorCode::MethodNotAllowed, 405, "method_not_allowed"),

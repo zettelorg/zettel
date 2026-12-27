@@ -40,7 +40,7 @@ words! {
         Public = "public",
         Session = "session",
         InstanceAdmin = "instance_admin",
-        /// Everybody who is signed in, or only admins of the server, as it is set.
+        /// Everybody who is signed in and no guest, or only admins of the server, as it is set.
         WorkspaceMaker = "workspace_maker",
         /// Guests too.
         Member = "member",

@@ -3,20 +3,24 @@
 use anyhow::{Context as _, Result};
 use futures_util::future::join_all;
 use zettel_api::{
-    ApiErrorCode, InstanceRole, NewWorkspace, NewWorkspaces, WorkspaceName, WorkspaceRole,
-    WorkspaceSlug, WorkspaceSummary,
+    ApiErrorCode, InstanceRole, InviteRole, NewWorkspace, NewWorkspaces, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug, WorkspaceSummary,
 };
 use zettel_db::{
-    Committed, Constraint, Db, DbError, NewWorkspaceRules, Readers, WorkspaceMakers,
-    WorkspaceSignal,
+    ClientInfo, Committed, Constraint, Db, DbError, Invitee, NewWorkspaceRules, Readers,
+    WorkspaceMakers, WorkspaceSignal,
 };
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::Actor;
 
+use super::invite_accept::Newcomer;
+use super::invites::{invite, link};
 use super::{DISABLE, code, until_waiting};
 use crate::support::{handle, refused_as, run, scope, session, world};
 
 const LIMIT: Option<ApiErrorCode> = Some(ApiErrorCode::WorkspaceLimit);
+const GUEST: Option<ApiErrorCode> = Some(ApiErrorCode::WorkspacesNotForGuests);
+const NOT_FOR_GUESTS: NewWorkspaces = NewWorkspaces::NotForGuests;
 const ALL_THREE: NewWorkspaces = NewWorkspaces::LimitReached { limit: 3 };
 
 fn slug(slug: &str) -> Result<WorkspaceSlug> {
@@ -93,23 +97,94 @@ async fn creating_a_workspace_makes_its_first_owner_and_logs_both() -> Result<()
     test_db.close().await
 }
 
-/// A guest of A, and nothing more. What somebody is in one workspace says nothing about another, in either
-/// direction.
+/// Making one's own gives nothing in the others, and nobody else is in the new one.
 #[tokio::test]
-async fn a_guest_makes_a_workspace_and_gets_nothing_where_they_are_a_guest() -> Result<()> {
+async fn a_new_workspace_is_its_makers_alone() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let guest = &world.a.guest;
-    let own = make(&db, guest, "own").await??;
-    let there = scope(&db, guest, world.a.id).await?;
-    assert_eq!(there.shown_role(), WorkspaceRole::Guest);
+    let member = &world.a.member;
+    let own = make(&db, member, "own").await??;
+    let there = scope(&db, member, world.a.id).await?;
     let name = WorkspaceName::try_from("Mine".to_owned())?;
     let refused = db.rename_workspace(&there, &name).await;
     assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
-    assert!(scope(&db, guest, world.b.id).await.is_err());
-    // Nobody else is in the new one, not even an admin of the server.
+    assert!(scope(&db, member, world.b.id).await.is_err());
+    // Not even an admin of the server.
     for other in [&world.a.owner, &world.instance_admin, &world.outsider] {
         assert!(scope(&db, other, own.id).await.is_err(), "{}", other.email);
     }
+    test_db.close().await
+}
+
+/// The account is there because somebody invited a guest. That does not wear off, until somebody lets them in as
+/// more.
+#[tokio::test]
+async fn whoever_was_only_invited_as_a_guest_makes_none() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    invite(&db, &owner, InviteRole::Guest, 1).await?;
+    let gus = Newcomer::new("gus@example.org")?;
+    db.accept_invite(&link(1), gus.invitee()).await?;
+    let gus = db.principal_by_session(&gus.session, ClientInfo::default());
+    let gus = gus.await?.context("signed in")?;
+    let refused = async |why: &str| {
+        assert_eq!(db.me(&gus).await?.new_workspaces, NOT_FOR_GUESTS, "{why}");
+        let made = db.create_workspace(&gus, &named("own")?).await;
+        assert_eq!(refused_as(made), GUEST, "{why}");
+        assert_eq!(refused_as(db.makes_workspaces(&gus).await), GUEST, "{why}");
+        anyhow::Ok(())
+    };
+    refused("a guest").await?;
+    db.remove_member(&owner, gus.user_id()).await?;
+    refused("in no workspace any more").await?;
+    // A second time as a guest, and elsewhere: still nothing more.
+    let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    invite(&db, &elsewhere, InviteRole::Guest, 2).await?;
+    db.accept_invite(&link(2), Invitee::Current(&gus)).await?;
+    refused("a guest elsewhere").await?;
+
+    let role = WorkspaceRole::Member;
+    db.change_role(&elsewhere, gus.user_id(), role).await?;
+    assert_eq!(db.me(&gus).await?.new_workspaces, NewWorkspaces::Allowed);
+    // They were a member once, whatever comes after it.
+    db.change_role(&elsewhere, gus.user_id(), WorkspaceRole::Guest)
+        .await?;
+    db.create_workspace(&gus, &named("own")?).await?;
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_member_who_is_a_guest_elsewhere_makes_workspaces() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ben = &world.a.member;
+    let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
+    invite(&db, &elsewhere, InviteRole::Guest, 1).await?;
+    let person = session(&db, ben).await?.context("signed in")?;
+    db.accept_invite(&link(1), Invitee::Current(&person))
+        .await?;
+    make(&db, ben, "own").await??;
+    // Also once they are nothing but a guest.
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    db.remove_member(&owner, ben.id).await?;
+    make(&db, ben, "another").await??;
+    test_db.close().await
+}
+
+/// The outsider came through the provider: nobody has invited them.
+#[tokio::test]
+async fn somebody_who_came_by_themselves_makes_none_while_they_are_a_guest() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let ana = &world.outsider;
+    assert_eq!(told(&db, ana).await?, NewWorkspaces::Allowed);
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    invite(&db, &owner, InviteRole::Guest, 1).await?;
+    let person = session(&db, ana).await?.context("signed in")?;
+    db.accept_invite(&link(1), Invitee::Current(&person))
+        .await?;
+    assert_eq!(told(&db, ana).await?, NOT_FOR_GUESTS);
+    assert_eq!(refused_as(make(&db, ana, "own").await?), GUEST);
+    // Otherwise they would be in no workspace, and could do nothing.
+    db.remove_member(&owner, ana.id).await?;
+    make(&db, ana, "own").await??;
     test_db.close().await
 }
 

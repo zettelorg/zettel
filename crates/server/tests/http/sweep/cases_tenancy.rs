@@ -13,7 +13,7 @@ pub(super) fn cases() -> Vec<Case> {
             path: no_params,
             query: no_query,
             body: |_| json!({ "name": "Work", "slug": "work" }),
-            caller: Caller::Guest,
+            caller: Caller::Member,
             success: StatusCode::CREATED,
         },
         Case {
