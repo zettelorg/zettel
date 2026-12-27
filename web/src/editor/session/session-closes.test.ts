@@ -305,13 +305,17 @@ describe("a session that ended (4401)", () => {
 });
 
 describe("a page that may not be read any more (4403, 4404)", () => {
-  it.each([4403, 4404])("%i: shows nothing of it, and offers what was unsent", async (code) => {
+  it.each([
+    [4403, " mine"],
+    // A page that is gone is offered whole: this tab has the last of it.
+    [4404, "first mine\nsecond"],
+  ])("%i: shows nothing of it, and offers what was unsent", async (code, offered) => {
     const { server, ana } = await opened({ autosave: false });
     ana.type(0, 5, " mine");
     await server.quiet();
     server.closeAll(code);
     await server.quiet();
-    expect(ana.offers.map(({ text }) => text)).toEqual([" mine"]);
+    expect(ana.offers.map(({ text }) => text)).toEqual([offered]);
     expect(ana.session.view.body).toBeNull();
     expect(ana.hasText).toBe(false);
     ana.session.wake();
@@ -319,9 +323,9 @@ describe("a page that may not be read any more (4403, 4404)", () => {
     expect(server.sockets).toHaveLength(1);
   });
 
-  it("without unsent changes there is nothing to offer", async () => {
+  it("without unsent changes there is nothing to offer of a page that may not be read", async () => {
     const { server, ana } = await opened();
-    server.closeAll(4404);
+    server.closeAll(4403);
     await server.quiet();
     expect(ana.offers).toEqual([]);
     expect(ana.session.view.body).toBeNull();

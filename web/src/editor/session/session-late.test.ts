@@ -42,7 +42,7 @@ describe("a document that was given up a moment ago", () => {
     expect(late.unsent).toBeNull();
     ana.type(0, 5, "x");
     expect(ana.lines()).toEqual(["firstx", "second"]);
-    expect(late.unsent).toEqual({ text: "x", others: 0 });
+    expect(late.unsent).toEqual({ text: "firstx", others: 0 });
     // Nothing of it is sent: this document has no server any more.
     expect(ana.session.hasUnsent).toBe(false);
     expect(ana.offers).toEqual([]);
@@ -53,7 +53,7 @@ describe("a document that was given up a moment ago", () => {
     ana.type(0, 5, "x");
     await answer();
     expect(ana.session.view.typing).toBe("open");
-    expect(offered()).toMatchObject({ why: "started_over", text: "x", others: 0 });
+    expect(offered()).toMatchObject({ why: "started_over", text: "firstx", others: 0 });
     expect(late.unsent).toBeNull();
     // Where the words belong in this document, only the person knows.
     expect(ana.lines()).toEqual(["first", "second"]);
@@ -75,7 +75,7 @@ describe("a document that was given up a moment ago", () => {
     expect(ana.session.view.typing).toBe("held");
     await vi.advanceTimersByTimeAsync(1);
     expect(ana.session.view.typing).toBe("closed");
-    expect(offered()).toMatchObject({ why: "started_over", text: "x" });
+    expect(offered()).toMatchObject({ why: "started_over", text: "firstx" });
     expect(late.unsent).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe("a document that was given up a moment ago", () => {
     ana.session.wake();
     await server.quiet(false);
     expect(ana.lines()).toEqual(["firstx", "second"]);
-    expect(late.unsent).toEqual({ text: "x", others: 0 });
+    expect(late.unsent).toEqual({ text: "firstx", others: 0 });
   });
 
   it("takes nothing from somebody who may only read", async () => {

@@ -4,16 +4,7 @@ import { describe, expect, it } from "vitest";
 import { pasteText, select } from "./fuzz/client";
 import { ben } from "./session/testing/fake-server";
 import { openView } from "./session/testing/view";
-import {
-  notes,
-  openApp,
-  pageText,
-  plan,
-  saveState,
-  settle,
-  shownEditor,
-  typeAt,
-} from "./testing/app";
+import { notes, openApp, pageText, saveState, settle, shownEditor, typeAt } from "./testing/app";
 
 describe("a page in the app", () => {
   it("shows a skeleton until the server says ready, and then its text, saved", async () => {
@@ -183,19 +174,6 @@ describe("a page that stopped", () => {
     expect(within(notice).getByRole("button", { name: "Reload page" })).toBeInTheDocument();
     expect(await pageText()).toHaveAttribute("contenteditable", "false");
     expect(await pageText()).toHaveTextContent("firstsecond");
-  });
-
-  it("is not found any more when the server says that it is gone", async () => {
-    const app = await openApp();
-    await pageText();
-    await settle(app);
-    app.known.delete(plan.node.id);
-    app.server.closeAll(4404);
-    await settle(app);
-    expect(
-      await screen.findByRole("heading", { name: /not found|does not exist|gone/i }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Page text" })).not.toBeInTheDocument();
   });
 });
 

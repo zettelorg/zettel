@@ -92,11 +92,12 @@ describe("every way through", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("offers nothing when nothing is unsent, but all of a page that was restored", () => {
+  it("offers nothing when nothing is unsent, but all of a page that was restored or is gone", () => {
     const wrong = ways.filter(({ state, event, having }) => {
       const offers = step(state, event, having).effects.filter((effect) => effect.do === "offer");
       const isRestored = event.type === "restored" && offers.every(({ why }) => why === "restored");
-      return !having.unsent && offers.length > 0 && !isRestored;
+      const isGone = offers.every(({ why }) => why === "gone");
+      return !having.unsent && offers.length > 0 && !isRestored && !isGone;
     });
     expect(wrong).toEqual([]);
   });
@@ -307,7 +308,10 @@ describe("a close code", () => {
     const { state, effects } = step(at(live), close(code), some);
     expect(effects).toEqual([{ do: "offer", why }, { do: "hide" }]);
     expect(state.phase).toEqual({ is: "stopped", why });
-    expect(step(at(live), close(code), none).effects).toEqual([{ do: "hide" }]);
+    // Of a page that is gone, all that the tab had is offered, saved or not. Of one that the person
+    // may no longer read, nothing but their own unsent words.
+    const saved = why === "gone" ? [{ do: "offer", why }, { do: "hide" }] : [{ do: "hide" }];
+    expect(step(at(live), close(code), none).effects).toEqual(saved);
   });
 
   it.each([

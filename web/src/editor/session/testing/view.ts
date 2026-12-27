@@ -11,6 +11,7 @@ import { select } from "../../fuzz/client";
 import type { CopyOffer } from "../copy-offer";
 import type { PageAnswer } from "../machine";
 import { type Body, Session } from "../session";
+import type { Maker } from "../view";
 import { ana, type FakeServer } from "./fake-server";
 
 export const WORKSPACE = testId("WorkspaceId", 1);
@@ -18,6 +19,8 @@ export const PAGE = testId("PageId", 10);
 
 export interface Viewing {
   who?: PresentPerson;
+  /** Who made the page, as the tab has heard. */
+  maker?: Maker;
   level?: AccessLevel;
   /** What the server says when it is asked for the page. */
   answer?: PageAnswer;
@@ -29,12 +32,13 @@ export interface Viewing {
  */
 export function openView(
   server: FakeServer,
-  { who = ana, level = "edit", answer = "there" }: Viewing = {},
+  { who = ana, level = "edit", answer = "there", maker = "me" }: Viewing = {},
 ) {
   const offers: Omit<CopyOffer, "id">[] = [];
   const told = { signedOut: 0, asked: 0 };
   const session = new Session(WORKSPACE, PAGE, {
     connect: server.as(who, level),
+    maker: () => maker,
     ask: () => {
       told.asked += 1;
       return Promise.resolve(answer);

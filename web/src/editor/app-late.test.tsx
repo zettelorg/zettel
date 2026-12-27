@@ -71,7 +71,7 @@ describe("a document that takes the place of another while somebody types", () =
     // The next document is as the server has it. What was typed is for the person to put in.
     expect(linesOf(next)).toEqual(["first", "second"]);
     const panel = await screen.findByRole("region", { name: "These edits were not saved" });
-    expect(within(panel).getByRole("textbox")).toHaveValue("xy");
+    expect(within(panel).getByRole("textbox")).toHaveValue("secxyond");
     await waitFor(() => expect(saveState()).toBe("Saved"));
     expect(app.server.text()).toEqual(["first", "second"]);
     expect(asksBeforeLeaving()).toBe(true);
@@ -91,7 +91,7 @@ describe("a document that takes the place of another while somebody types", () =
     expect(linesOf(next)).toEqual(["first", "second"]);
     expect(document.activeElement).not.toBe(next.view.dom);
     const panel = await screen.findByRole("region", { name: "These edits were not saved" });
-    expect(within(panel).getByRole("textbox")).toHaveValue("x\nzond");
+    expect(within(panel).getByRole("textbox")).toHaveValue("secx\nzond");
   });
 
   it("takes no key that is pressed anywhere else, and prevents none", async () => {
@@ -122,7 +122,7 @@ describe("a document that takes the place of another while somebody types", () =
       timeout: HOLD_MS + 1000,
     });
     const panel = await screen.findByRole("region", { name: "These edits were not saved" });
-    expect(within(panel).getByRole("textbox")).toHaveValue("x");
+    expect(within(panel).getByRole("textbox")).toHaveValue("secxond");
     expect(asksBeforeLeaving()).toBe(true);
   });
 

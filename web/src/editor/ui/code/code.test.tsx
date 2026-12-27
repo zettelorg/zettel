@@ -216,9 +216,18 @@ describe("the head of a code block", () => {
     else await userEvent.keyboard(text);
   }
 
+  /** Types in the open list. What is typed sooner after the click than anybody can is the button's. */
+  async function chooseGo(): Promise<void> {
+    const list = await screen.findByRole("listbox");
+    await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard("go");
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("Go"));
+    await userEvent.keyboard("{Enter}");
+  }
+
   it.each([
     ["the mouse", async () => userEvent.click(await screen.findByRole("option", { name: "Go" }))],
-    ["the keyboard", () => userEvent.keyboard("go{Enter}")],
+    ["the keyboard", chooseGo],
   ])("gives the keyboard back to the code after a choice with %s", async (_, choose) => {
     const page = openCodePage(["codeBlock:let x"]);
     caretAt(page, [0, 3]);
