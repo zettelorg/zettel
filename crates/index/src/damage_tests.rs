@@ -20,9 +20,9 @@ use crate::Version;
 
 /// The numbers of the pages with their versions.
 pub(super) fn versions(index: &Index) -> Result<BTreeSet<(u128, u128)>, Broken> {
-    let versions = index.versions()?.into_iter();
+    let versions = index.stored()?.into_iter();
     Ok(versions
-        .map(|(PageId(page), Version(version))| (page.as_u128(), version.as_u128()))
+        .map(|it| (it.page.0.as_u128(), it.version.0.as_u128()))
         .collect())
 }
 

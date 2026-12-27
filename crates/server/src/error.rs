@@ -161,6 +161,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::PayloadTooLarge | ApiErrorCode::QuotaExceeded => {
             StatusCode::PAYLOAD_TOO_LARGE
         }
+        ApiErrorCode::SearchTooBroad => StatusCode::UNPROCESSABLE_ENTITY,
         ApiErrorCode::RateLimited | ApiErrorCode::PageBusy => StatusCode::TOO_MANY_REQUESTS,
         ApiErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         ApiErrorCode::OutcomeUnknown => StatusCode::GATEWAY_TIMEOUT,

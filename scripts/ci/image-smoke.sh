@@ -5,7 +5,8 @@
 # It starts a throwaway Postgres and the image on a private docker network, then asks
 # the running container for /api/health (the binary started, reached the database and migrated
 # it), for / (the web UI was embedded at compile time) and for the UI's script in brotli (the
-# embedded files are compressed too). The runtime image is distroless and has no shell, so the
+# embedded files are compressed too). It also asks the log where the search indexes are, in the three
+# places that a container can give the server. The runtime image is distroless and has no shell, so the
 # requests come from the Postgres container, whose Alpine base has wget. Nothing is published on a
 # host port and nothing is mounted, so it also works against a remote (Docker-in-Docker) daemon, as
 # CI runners provide.
@@ -20,14 +21,14 @@ pg_tag=$(postgres_tag)
 run="zettel-image-smoke-$$"
 server="${run}-server"
 cleanup() {
-  docker rm --force --volumes "$server" "${run}-pg" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$server" "${run}-volume" "${run}-nowhere" "${run}-pg" >/dev/null 2>&1 || true
   docker network rm "$run" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 fail() {
   echo "image-smoke: $1" >&2
-  container_logs "${run}-pg" "$server"
+  container_logs "${run}-pg" "${2:-$server}"
   exit 1
 }
 
@@ -46,5 +47,24 @@ headers=$(docker exec "${run}-pg" wget --server-response --output-document /dev/
   --header 'Accept-Encoding: br' "http://${server}:8080${script}" 2>&1)
 grep --quiet --ignore-case 'content-encoding: br' <<<"$headers" ||
   fail "${script} was not compressed: ${headers}"
+
+# says NAME TEXT: the log of this server says so, in one line and not again and again.
+says() {
+  local count
+  count=$(docker logs "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep --count --fixed-strings "$2") || true
+  [[ "$count" == 1 ]] || fail "$1 says ${count} times: $2" "$1"
+}
+
+says "$server" "the search indexes are kept in a folder place=/var/cache/zettel"
+docker stop "$server" >/dev/null
+# A volume of Kubernetes: it belongs to root, and the group of the server can write to it. No other place can be written.
+start_server "$run" "${run}-volume" zettel "$image" --read-only \
+  --tmpfs /var/cache/zettel:uid=0,gid=65532,mode=2777 || fail "it does not start with a volume" "${run}-volume"
+says "${run}-volume" "the search indexes are kept in a folder place=/var/cache/zettel"
+docker stop "${run}-volume" >/dev/null
+start_server "$run" "${run}-nowhere" zettel "$image" --read-only ||
+  fail "it does not start where it can write nothing" "${run}-nowhere"
+says "${run}-nowhere" "the search indexes live in memory"
+says "${run}-nowhere" "Read-only file system"
 
 echo "${image} works: it migrated a postgres:${pg_tag} database and serves the API and the web UI"

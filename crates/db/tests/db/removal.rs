@@ -109,7 +109,6 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     let started = start(&test_db.url()).await?;
     // Of the import that is over, in both.
     db.clean_up_dropped().await;
-    let others = tenant_rows(&test_db, world.b.id).await?;
     let everything = filled(&test_db, &world.a).await?;
     let a = &world.a;
     let actors = [&a.owner, &a.admin, &a.member, &a.guest];
@@ -127,6 +126,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     ] {
         test_db.run(sql, &[]).await?;
     }
+    let others = tenant_rows(&test_db, world.b.id).await?;
     let held = scope(&db, &a.owner, a.id).await?;
     let member = scope(&db, &a.member, a.id).await?;
     db.delete_workspace(&held, &slug("a")?).await?;
@@ -205,8 +205,6 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     let kept = count(&test_db, "SELECT count(*)::text FROM workspaces").await?;
     assert_eq!(kept, 2);
     ensure!(everything.len() > 25, "{everything:?}");
-    let undone = "UPDATE page_projection SET projector_version = 1";
-    test_db.run(undone, &[]).await?;
     let now = tenant_rows(&test_db, world.b.id).await?;
     for (before, now) in others.iter().zip(&now) {
         if before.0 != "invites" {

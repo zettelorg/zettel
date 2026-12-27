@@ -205,7 +205,9 @@ export class Engine {
     for (const hit of this.#index.search(text)) {
       const id = this.#pages[hit.number];
       // A hit is the matcher's own object: what it holds is copied, and it is given back.
-      if (id != null) hits.push({ id, name: hit.name ?? null, marks: [...hit.marks] });
+      if (id != null) {
+        hits.push({ id, name: hit.name ?? null, marks: [...hit.marks], guessed: hit.guessed });
+      }
       hit.free();
     }
     return { type: "hits", number, hits };

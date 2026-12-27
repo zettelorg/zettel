@@ -230,8 +230,8 @@ describe("what the lines say about the search in the text", () => {
     const { model, answer, texts } = searching();
     model.type("minutes");
     answer("minutes");
-    texts.found([aHit(minutes)], { index: { index: "building", percent: 40 } });
-    expect(model.view().textNote).toEqual({ note: "building", percent: 40 });
+    texts.found([aHit(minutes)], { index: { index: "building" } });
+    expect(model.view().textNote).toEqual({ note: "building" });
   });
 
   it("that it could not, while the pages found by title still work", () => {

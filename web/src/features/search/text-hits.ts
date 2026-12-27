@@ -60,7 +60,7 @@ function asRequest({ text, filters }: TextQuestion, after: SearchCursor | null):
     typing: "in_progress",
     filters: filters.slice(0, limits.search_filters),
     sort: sortFor(text),
-    after,
+    ...(after !== null && { after }),
   };
 }
 
@@ -76,10 +76,15 @@ export interface TextAnswer {
 }
 
 /**
- * Why there is no answer: the server could not be reached, or it answered that it cannot search
- * right now.
+ * Why there is no answer: the server could not be reached, it answered that it cannot search
+ * right now, or what was typed matches more than it looks through.
  */
-export type TextFailure = "unreachable" | "refused";
+export type TextFailure = "unreachable" | "refused" | "too_broad";
+
+function failureOf(error: unknown): TextFailure {
+  if (!(error instanceof ApiError)) return "unreachable";
+  return error.code === "search_too_broad" ? "too_broad" : "refused";
+}
 
 export interface TextState {
   /**
@@ -222,8 +227,7 @@ export class TextHits {
     } catch (error) {
       // An answer that nobody waits for any more failed for nobody.
       if (turn !== this.#turn) return;
-      const failure = error instanceof ApiError ? "refused" : "unreachable";
-      this.#set({ ...idle, status: "failed", failure });
+      this.#set({ ...idle, status: "failed", failure: failureOf(error) });
     } finally {
       if (turn === this.#turn) this.#flying = null;
     }

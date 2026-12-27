@@ -176,6 +176,7 @@ export const settingsScreens: readonly Screen[] = [
     open: rowDialog("Backup", "Revoke…", "alertdialog"),
   },
   { route: settings("audit") },
+  { route: settings("search") },
   { route: settings("spaces") },
   { route: settings("spaces"), name: "new", open: dialogOf("New space") },
   {

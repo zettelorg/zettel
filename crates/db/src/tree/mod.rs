@@ -26,7 +26,7 @@ pub use locate::{PageAccess, PagePlace};
 pub use locked::{Container, LivePage, LockedSpace, PageInTrash};
 pub(crate) use order::{Other, Place, place};
 pub use page_ids::{PageIds, PageIdsError};
-pub(crate) use read::{linking_part, tagged_part};
+pub(crate) use read::{NodeRow, linking_part, nodes, tagged_part};
 pub(crate) use relabel::relabel;
 
 #[cfg(test)]

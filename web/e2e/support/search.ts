@@ -48,6 +48,9 @@ export const hit = (node: unknown, more: object = {}) => ({
   path: [{ step: "space", name: "General" }],
   snippet: null,
   reason: { why: "as_typed" },
+  certainty: "complete",
+  coverage: "whole",
+  url: "https://notes.example.org/",
   ...more,
 });
 
@@ -64,4 +67,23 @@ export async function answer(page: Page, hits: (asked: unknown) => unknown[], wa
     });
   });
   return asked;
+}
+
+/**
+ * Holds every search of this page back until the result is called, and answers them with `hits`
+ * then: a server that takes as long as the test says, and no clock.
+ */
+export async function holdAnswer(page: Page, hits: () => unknown[]): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.unroute(SEARCH);
+  await page.route(SEARCH, async (route) => {
+    await released;
+    await route.fulfill({
+      json: { hits: hits(), read_as: [], index: { index: "ready" }, next: null },
+    });
+  });
+  return release;
 }

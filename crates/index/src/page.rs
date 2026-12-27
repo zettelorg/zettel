@@ -28,6 +28,14 @@ pub struct Page<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Version(pub Uuid);
 
+/// Which state of a page the index has, and on whose list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stored {
+    pub page: PageId,
+    pub version: Version,
+    pub list: AccessListId,
+}
+
 /// The id of a tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Tag(pub Uuid);

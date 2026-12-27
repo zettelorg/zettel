@@ -15,6 +15,7 @@ export const groupIds = [
   "favourites",
   "pages",
   "actions",
+  "similar",
   "text",
   "results",
   "pick_in",
@@ -31,6 +32,8 @@ export const groupLabels = {
   favourites: "Favourites",
   pages: "Pages",
   actions: "Actions",
+  // Titles in which a word is missing or was taken for another: below everything that is sure.
+  similar: "Similar titles",
   text: "In page text",
   // With filters the server lists everything, whether it found a title or the text.
   results: "Results",
@@ -55,12 +58,20 @@ export interface Found {
   visited: Timestamp | null;
 }
 
-export interface PageRow extends Found {
+/** Where a page that this browser knows stands in the list. */
+type PagePlace =
+  | { group: "recent" | "favourites" | "pages" }
+  /**
+   * Its title only resembles what was typed. `best`: the server has nothing with all of it, or
+   * could not be asked, so this is the best there is and Enter may open it by itself.
+   */
+  | { group: "similar"; best: boolean };
+
+export type PageRow = Found & {
   kind: "page";
-  group: "recent" | "favourites" | "pages";
   /** The page's id: a row is its page, wherever in the list it stands. */
   key: PageId;
-}
+} & PagePlace;
 
 /** A page the server found, by its text, its title or another of its names. */
 export interface TextRow {
@@ -109,6 +120,8 @@ export interface Groups {
   favourites: readonly Found[];
   pages: readonly Found[];
   actions: readonly Action[];
+  /** Pages whose titles only resemble what was typed, and whether they are the best there is. */
+  similar?: { pages: readonly Found[]; best: boolean };
 }
 
 const pageGroups = ["recent", "favourites", "pages"] as const;
@@ -133,6 +146,12 @@ export function switcherRows(groups: Groups): Row[] {
     if (listed.has(key)) continue;
     listed.add(key);
     rows.push({ kind: "action", group: "actions", key, action });
+  }
+  for (const found of groups.similar?.pages ?? []) {
+    if (listed.has(found.page.id)) continue;
+    listed.add(found.page.id);
+    const best = groups.similar?.best ?? false;
+    rows.push({ kind: "page", group: "similar", key: found.page.id, best, ...found });
   }
   return rows;
 }
@@ -169,7 +188,8 @@ const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? 
 
 /** The rows of one kind that count as found. */
 const kinds = {
-  pages: (row: Row) => row.kind === "page",
+  pages: (row: Row) => row.kind === "page" && row.group !== "similar",
+  similar: (row: Row) => row.kind === "page" && row.group === "similar",
   text: (row: Row) => row.kind === "text" && row.group === "text" && !row.stale,
   results: (row: Row) => row.kind === "text" && row.group === "results" && !row.stale,
   actions: (row: Row) => row.kind === "action" && !offered(row),
@@ -184,6 +204,7 @@ export function described(rows: readonly Row[]): string {
   const count = (kind: keyof typeof kinds) => rows.filter(kinds[kind]).length;
   const said: [number, string][] = [
     [count("pages"), counted(count("pages"), "page")],
+    [count("similar"), counted(count("similar"), "similar title")],
     [count("text"), `${count("text")} in page text`],
     [count("results"), counted(count("results"), "result")],
     [count("actions"), counted(count("actions"), "action")],

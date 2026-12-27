@@ -22,6 +22,7 @@ mod cases_tags;
 mod cases_tenancy;
 mod confined;
 mod effects;
+mod heard;
 mod levels;
 mod once;
 mod promise;
@@ -181,7 +182,9 @@ impl Sweep<'_> {
         }
         let caller = self.caller().await?;
         let before = effects::Rows::read(&self.db).await?;
+        let (known, mut told) = (heard::versions(&self.db).await?, self.app.commits());
         self.it_succeeds(&caller).await?;
+        heard::check(&known, &heard::versions(&self.db).await?, &mut told).await?;
         let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
     }
@@ -444,11 +447,7 @@ impl Sweep<'_> {
 /// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
 /// shorter.
 fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [
-        cases_files::NOT_BUILT,
-        cases_imports::NOT_BUILT,
-        cases_search::NOT_BUILT,
-    ];
+    let areas = [cases_files::NOT_BUILT, cases_imports::NOT_BUILT];
     areas.into_iter().flatten().copied()
 }
 

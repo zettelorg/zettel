@@ -6,6 +6,8 @@ use std::sync::{Arc, PoisonError, RwLock};
 use tokio::sync::broadcast;
 use zettel_api::{AccessListId, ApiTokenId, PageId, SessionId, UserId, WorkspaceId};
 
+use crate::search::Moves;
+
 /// What one transaction changed. Ids only: whoever acts on it reads the rest with the rights of the
 /// person it is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +131,7 @@ const CAPACITY: usize = 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct Hub {
     sender: broadcast::Sender<Arc<Committed>>,
+    pub(crate) moves: Moves,
     listeners: Arc<RwLock<Vec<Listener>>>,
 }
 
@@ -145,6 +148,7 @@ impl Hub {
     pub(crate) fn new() -> Self {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
+            moves: Moves::default(),
             listeners: Arc::default(),
         }
     }
@@ -166,6 +170,8 @@ impl Hub {
         if committed.is_silent() {
             return;
         }
+        // First of all: whoever reads a page again because of this must find it noted.
+        self.moves.note(&committed);
         let committed = Arc::new(committed);
         // In this order: whoever begins to listen in between has it from the one or from the other. An error
         // only means that nobody has subscribed.

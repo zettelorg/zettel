@@ -97,8 +97,8 @@ describe("asking the server for the text of pages", () => {
     hits.ask(asking("", [tagged]));
     await rest();
     expect(sent).toEqual([
-      { text: "soup ", typing: "in_progress", filters: [tagged], sort: "best", after: null },
-      { text: "", typing: "in_progress", filters: [tagged], sort: "edited_newest", after: null },
+      { text: "soup ", typing: "in_progress", filters: [tagged], sort: "best" },
+      { text: "", typing: "in_progress", filters: [tagged], sort: "edited_newest" },
     ]);
   });
 
@@ -167,6 +167,13 @@ describe("asking the server for the text of pages", () => {
     await rest();
     await vi.advanceTimersByTimeAsync(0);
     expect(hits.state()).toMatchObject({ status: "failed", failure: "refused", answer: null });
+
+    // Too much matches: that is about what was typed, and not about the server.
+    api.mock({ [SEARCH]: () => apiFailure("search_too_broad") });
+    hits.ask(asking("so a"));
+    await rest();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hits.state()).toMatchObject({ status: "failed", failure: "too_broad", answer: null });
 
     api.mock({ [SEARCH]: () => Promise.reject(new TypeError("Failed to fetch")) });
     hits.ask(asking("sou"));
@@ -249,7 +256,7 @@ describe("asking the server for the text of pages", () => {
     const { hits, texts, answer } = setUp();
     hits.ask(asking("so"));
     await rest();
-    await answer("so", found([aHit(soup)], { index: { index: "building", percent: 40 } }));
+    await answer("so", found([aHit(soup)], { index: { index: "building" } }));
     hits.ask(asking("sou"));
     hits.ask(asking("so"));
     // Asked again: by now the server may have read the rest.
@@ -275,7 +282,7 @@ describe("the next part of an answer", () => {
 
   it("is put below what is there, and no page is listed twice", async () => {
     const { hits, api, titles } = setUp();
-    const asked: (string | null)[] = [];
+    const asked: (string | undefined)[] = [];
     const parts = [
       found([aHit(soup)], { next: null }),
       found([aHit(soup), aHit(stew)], { next: null }),
@@ -283,8 +290,8 @@ describe("the next part of an answer", () => {
     api.mock({
       [SEARCH]: ({ body }) => {
         asked.push(body.after);
-        const part = body.after === null ? parts[0] : parts[1];
-        return { ...(part ?? found([])), next: body.after === null ? next : null };
+        const part = body.after === undefined ? parts[0] : parts[1];
+        return { ...(part ?? found([])), next: body.after === undefined ? next : null };
       },
     });
     expect(next).not.toBeNull();
@@ -299,14 +306,14 @@ describe("the next part of an answer", () => {
     expect(titles()).toEqual(["Soup", "Stew"]);
     expect(hits.state()).toMatchObject({ status: "answered", more: false, moreFailed: false });
     expect(hits.state().answer?.next).toBeNull();
-    expect(asked).toEqual([null, "more"]);
+    expect(asked).toEqual([undefined, "more"]);
   });
 
   it("says so when the next part does not come, and keeps what is listed", async () => {
     const { hits, api, titles } = setUp();
     api.mock({
       [SEARCH]: ({ body }) =>
-        body.after === null ? found([aHit(soup)], { next }) : apiFailure("unavailable"),
+        body.after === undefined ? found([aHit(soup)], { next }) : apiFailure("unavailable"),
     });
     hits.ask(asking("so"));
     await rest();

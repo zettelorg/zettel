@@ -99,8 +99,21 @@ it("finds titles, and says what to mark in them", async () => {
   await settle();
   expect(titles.state().answer).toEqual({
     text: "aple",
-    hits: [{ id: "b", name: null, marks: [0, 5] }],
+    // A letter is missing in what was typed: the title is a guess, and says so.
+    hits: [{ id: "b", name: null, marks: [0, 5], guessed: true }],
   });
+});
+
+it("says of each title whether it has all that was typed", async () => {
+  const { titles } = await opened(family);
+  titles.ask("budget plan");
+  await settle();
+  const told = titles.state().answer?.hits.map(({ id, guessed }) => [id, guessed]);
+  // "Budget 2026" has one of the two words: whoever shows it waits for the server first.
+  expect(told).toEqual([
+    ["c", false],
+    ["a", true],
+  ]);
 });
 
 it("finds a page by another of its names, and says which, with what to mark in it", async () => {
@@ -133,7 +146,11 @@ it("drops the answer to an older question, whenever it comes", async () => {
   expect(titles.state().answer?.text).toBe("budget");
   expect(found(titles)).toEqual(["a", "c"]);
   // And one that comes after the newer one does not take its place.
-  worker.say({ type: "hits", number: 1, hits: [{ id: "b", name: null, marks: [] }] });
+  worker.say({
+    type: "hits",
+    number: 1,
+    hits: [{ id: "b", name: null, marks: [], guessed: false }],
+  });
   expect(found(titles)).toEqual(["a", "c"]);
 });
 

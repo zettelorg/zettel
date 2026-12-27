@@ -3,11 +3,14 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use rustix::process::{Pid, Signal, kill_process};
+use tempfile::TempDir;
 use tokio::process::{Child, Command};
 use zettel_api::SetupToken;
 use zettel_test_support::shell::Ran;
@@ -24,6 +27,8 @@ const STOP_LIMIT: Duration = Duration::from_secs(10);
 pub struct Settings {
     address: SocketAddr,
     variables: BTreeMap<String, OsString>,
+    /// Of this server and of those that take its place.
+    home: Arc<TempDir>,
     /// The system kills the server when it takes more than so many MiB.
     limit: Option<usize>,
 }
@@ -39,12 +44,15 @@ impl Settings {
         let settings = Self {
             address,
             variables: BTreeMap::new(),
+            home: Arc::new(TempDir::new()?),
             limit: None,
         };
+        let cache = settings.cache();
         Ok(settings
             .set("DATABASE_URL", database_url)
             .set("ZETTEL_BIND", address.to_string())
             .set("ZETTEL_PUBLIC_URL", format!("http://{address}"))
+            .set("ZETTEL_CACHE_DIR", cache)
             .set("NO_COLOR", "1"))
     }
 
@@ -58,6 +66,12 @@ impl Settings {
     pub fn unset(mut self, name: &str) -> Self {
         self.variables.remove(name);
         self
+    }
+
+    /// Where the server keeps its search indexes. It goes with the last of these settings.
+    #[must_use]
+    pub fn cache(&self) -> PathBuf {
+        self.home.path().join("cache")
     }
 
     /// Puts the server into a group of its own that may take so many MiB, as a container does. It needs systemd, so

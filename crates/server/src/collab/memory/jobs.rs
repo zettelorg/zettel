@@ -1,8 +1,8 @@
 //! The memory for jobs, which load a page a second time.
 
-use std::sync::Arc;
+use tokio::sync::OwnedSemaphorePermit;
 
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use crate::places::Places;
 
 const MIB: usize = 1 << 20;
 
@@ -10,16 +10,18 @@ const MIB: usize = 1 << 20;
 /// and a snapshot that is loaded to prove that it is right. A test measures it.
 const HALVES: usize = 9;
 
-/// Where jobs wait until there is memory for them. In the order in which they came: nobody waits for one of them.
-#[derive(Debug)]
-pub(in crate::collab) struct Jobs {
+/// Where jobs wait until there is memory for them, in the order in which they came. Whoever writes a search index has
+/// its memory from here as well, and is the only one who may keep it for long: it gives it back as soon as it hears
+/// that somebody waits. Clones share it.
+#[derive(Debug, Clone)]
+pub(crate) struct Jobs {
     mib: usize,
-    places: Arc<Semaphore>,
+    places: Places,
 }
 
 /// The memory for one job. It is to be held for as long as anything of the page is there.
 #[derive(Debug)]
-pub(in crate::collab) struct Job {
+pub(crate) struct Job {
     _places: Option<OwnedSemaphorePermit>,
     bytes: usize,
 }
@@ -42,11 +44,11 @@ fn peak(weight: usize) -> usize {
 }
 
 impl Jobs {
-    pub(super) fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         let mib = size / MIB;
         Self {
             mib,
-            places: Arc::new(Semaphore::new(mib)),
+            places: Places::new(mib),
         }
     }
 
@@ -56,7 +58,7 @@ impl Jobs {
     }
 
     /// What there is for all of them.
-    pub(super) fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         self.mib * MIB
     }
 
@@ -67,19 +69,44 @@ impl Jobs {
     }
 
     /// The same for something else that takes so much.
-    pub(super) async fn claim_bytes(&self, bytes: usize) -> Job {
+    pub(crate) async fn claim_bytes(&self, bytes: usize) -> Job {
+        let mib = self.needed(bytes);
+        // An error would only mean that there is no limit.
+        self.job(mib, self.places.take(mib).await.ok())
+    }
+
+    /// The same, if it is there now.
+    pub(crate) fn claim_free(&self, bytes: usize) -> Option<Job> {
+        let mib = self.needed(bytes);
+        let places = self.places.take_free(mib)?;
+        Some(self.job(mib, Some(places)))
+    }
+
+    fn needed(&self, bytes: usize) -> u32 {
         let mib = bytes.div_ceil(MIB).clamp(1, self.mib);
-        let places = u32::try_from(mib).unwrap_or(u32::MAX);
-        let places = Arc::clone(&self.places).acquire_many_owned(places).await;
+        u32::try_from(mib).unwrap_or(u32::MAX)
+    }
+
+    fn job(&self, mib: u32, places: Option<OwnedSemaphorePermit>) -> Job {
+        let mib = usize::try_from(mib).unwrap_or(usize::MAX);
         Job {
-            // An error would only mean that there is no limit.
-            _places: places.ok(),
+            _places: places,
             bytes: if mib == self.mib {
                 usize::MAX
             } else {
                 mib * MIB
             },
         }
+    }
+
+    /// Whether a job waits for memory.
+    pub(crate) fn are_wanted(&self) -> bool {
+        self.places.are_wanted()
+    }
+
+    /// Ready when one does.
+    pub(crate) async fn wanted(&self) {
+        self.places.wanted().await;
     }
 }
 

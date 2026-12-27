@@ -120,22 +120,47 @@ fn text_cannot_pass_for_a_heading() {
     assert!(!text.to_stored().contains('\0'));
 }
 
+/// Whoever fills the index sees that there is more, and says so. If the text ended just where the index stops
+/// reading, it would call the page whole. Neither counts the ends of lines, of which a page may have many.
 #[test]
-fn long_text_is_cut_after_a_line() {
-    let line = "é".repeat(512);
-    let fits = SearchText::MAX_BYTES / (line.len() + 1);
-    let mut contents = vec![paragraph(&line); fits + 10];
-    contents.push(paragraph("the end"));
-    let text = of(contents);
-    assert!(text.to_stored().len() <= SearchText::MAX_BYTES);
-    let lines = lines(&text);
-    assert_eq!(lines.len(), fits);
-    assert!(lines.iter().all(|kept| *kept == line));
+fn a_text_that_is_cut_is_longer_than_what_is_searched() {
+    let searched = zettel_text::SEARCHED_TEXT;
+    let length = |text: &SearchText| text.lines().map(|line| line.text.len()).sum::<usize>();
+    for line in ["é".repeat(512), "é".repeat(20)] {
+        for more in [0, 1, 3000] {
+            let count = searched / line.len() + more;
+            let mut contents = vec![paragraph(&line); count];
+            contents.push(paragraph("the end"));
+            let text = of(contents);
+            let whole = count * line.len() + "the end".len();
+            assert_eq!(length(&text), whole.min(SearchText::MAX_BYTES));
+            assert!(whole <= searched || length(&text) > searched);
+        }
+    }
+}
 
-    // One huge line does not keep the rest of the page from being found.
-    let huge = "x".repeat(SearchText::MAX_BYTES + 1);
-    let text = of(vec![paragraph("a"), code(&huge), paragraph("b")]);
-    assert_eq!(self::lines(&text), ["a", "b"]);
+/// One huge line does not keep the rest of the page from being found, and is not left out without a word.
+#[test]
+fn an_endless_line_comes_last() {
+    let endless = "x".repeat(SearchText::MAX_BYTES + 1);
+    for contents in [
+        vec![paragraph("a"), code(&endless), paragraph("b")],
+        vec![
+            code(&endless),
+            paragraph("a"),
+            code(&endless),
+            paragraph("b"),
+        ],
+    ] {
+        let text = of(contents);
+        let lines = self::lines(&text);
+        assert_eq!(lines.first().map(String::as_str), Some("a"));
+        assert!(text.to_stored().len() > zettel_text::SEARCHED_TEXT);
+    }
+    let text = of(vec![paragraph("a"), code(&endless), paragraph("b")]);
+    let lines = lines(&text);
+    assert_eq!(lines[..2], ["a", "b"]);
+    assert_eq!(lines.len(), 3);
 }
 
 #[test]

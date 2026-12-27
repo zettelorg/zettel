@@ -125,6 +125,10 @@ impl<'a> Guest<'a> {
     async fn claim(&self, bytes: usize) -> Result<Load, End> {
         let visit = self.table.visit;
         let most = visit.rooms.pools.moving.most();
+        if bytes > most && self.table.seat.has_log() {
+            // Nobody knows how much of it is left. A room makes that out when it is opened or settled.
+            return Err(End::Closed(CloseReason::Busy));
+        }
         if bytes > most {
             let page = visit.body.page_id().0;
             tracing::error!(

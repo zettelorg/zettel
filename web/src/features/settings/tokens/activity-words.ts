@@ -54,6 +54,7 @@ const reasons: Record<ApiErrorCode, string> = {
   payload_too_large: "the program sent too much at once",
   quota_exceeded: "the workspace had no room for it",
   page_busy: "too much was happening on the page",
+  search_too_broad: "it matched too much to look through",
   rate_limited: "the program asked too often",
   internal: "the server failed",
   outcome_unknown: "no answer came in time",

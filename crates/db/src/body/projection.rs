@@ -17,7 +17,7 @@ use crate::{Db, DbError, PageSet, WorkspaceSignal};
 
 /// Which code made a projection. Raise it whenever the same document would give other blocks or another
 /// text, and the server makes all of them again.
-pub const PROJECTOR_VERSION: i16 = 1;
+pub const PROJECTOR_VERSION: i16 = 2;
 
 /// The content of a page, in the two forms that are stored. Making it takes a while for a large page, and
 /// cloning it does not.

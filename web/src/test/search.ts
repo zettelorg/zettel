@@ -23,6 +23,9 @@ export function aHit(page: PageNode, changes: Partial<SearchHit> = {}): SearchHi
     path: [{ step: "space", name: "Engineering" }],
     snippet: null,
     reason: { why: "as_typed" },
+    certainty: "complete",
+    coverage: "whole",
+    url: `https://notes.example.org/w/family/p/${page.id.replaceAll("-", "")}`,
     ...changes,
   };
 }

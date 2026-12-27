@@ -6,13 +6,6 @@ use serde_json::json;
 use super::world::Caller;
 use super::{Case, in_workspace, no_body, no_query};
 
-/// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "POST /api/workspaces/{workspace_id}/search",
-    "GET /api/workspaces/{workspace_id}/search/state",
-    "POST /api/workspaces/{workspace_id}/search/rebuild",
-];
-
 pub(super) fn cases() -> Vec<Case> {
     vec![
         Case {
@@ -26,7 +19,6 @@ pub(super) fn cases() -> Vec<Case> {
                     "typing": "complete",
                     "filters": [{ "filter": "tag", "tag_id": w.tags.read_me }],
                     "sort": "best",
-                    "after": null,
                 })
             },
             caller: Caller::Guest,

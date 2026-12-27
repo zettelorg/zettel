@@ -87,6 +87,18 @@ describe("“More results”", () => {
     expect(texts.source.more).toHaveBeenCalledTimes(2);
   });
 
+  it("says that the part did not come also while the index is being built", () => {
+    const { model, texts, toMore } = listing();
+    const { answer } = texts.source.state();
+    if (answer === null) throw new Error("there is no answer");
+    texts.set({ answer: { ...answer, index: { index: "building" } } });
+    expect(model.view().textNote).toEqual({ note: "building" });
+    toMore();
+    model.enter("here");
+    texts.partFailed();
+    expect(model.view().textNote).toEqual({ note: "more_failed" });
+  });
+
   it("leaves a selection that somebody moved meanwhile where they put it", () => {
     const { model, texts, toMore, sel } = listing();
     toMore();

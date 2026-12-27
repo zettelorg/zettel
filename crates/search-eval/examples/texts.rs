@@ -55,7 +55,7 @@ fn main() -> Result<()> {
         memory()?
     )?;
     let start = Instant::now();
-    let versions = index.versions()?.len();
+    let versions = index.stored()?.len();
     writeln!(out, "{versions} versions listed in {:.1?}", start.elapsed())?;
     for what in ["first", "second"] {
         let start = Instant::now();

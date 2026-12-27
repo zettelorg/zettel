@@ -391,6 +391,19 @@ impl Load {
         fits
     }
 
+    /// Whether one of those who share it could take their part now if they did not have it.
+    pub(in crate::collab) fn could_take_part(&self, payer: Payer) -> bool {
+        let part = self.amount.div_ceil(self.owners.sharing.len().max(1));
+        let theirs = Amounts {
+            account: part,
+            workspace: part,
+            all: part,
+        };
+        let taken = self.ledger.lock();
+        let need = need(&taken, &payer.into(), Purpose::Have, part);
+        self.ledger.check(&taken, need, theirs).is_ok()
+    }
+
     /// From now on it counts for these accounts in even parts, instead of those who had it before.
     pub(in crate::collab) fn share_among(&mut self, accounts: &[UserId]) {
         let mut taken = self.ledger.lock();

@@ -18,6 +18,7 @@ mod new_server;
 mod once;
 mod operator;
 mod pages;
+mod search;
 mod sent_again;
 mod settings;
 mod slow_network;

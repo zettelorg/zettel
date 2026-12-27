@@ -75,6 +75,8 @@ pub(in crate::collab) struct FakeStore {
     is_away: Arc<watch::Sender<bool>>,
     /// Whether the answer is lost when a page gets a new document.
     loses_restarts: Arc<AtomicBool>,
+    /// Whether what takes the place of a log is not stored.
+    keeps_logs: Arc<AtomicBool>,
     /// How long a part of the log is on its way after it was read.
     log_lag: Arc<Mutex<Duration>>,
     /// Reading waits while this is held back.
@@ -114,6 +116,7 @@ impl FakeStore {
             })),
             is_away: Arc::new(watch::Sender::new(false)),
             loses_restarts: Arc::default(),
+            keeps_logs: Arc::default(),
             log_lag: Arc::default(),
             reads: Arc::new(watch::Sender::new(true)),
             takes: Arc::default(),
@@ -146,6 +149,10 @@ impl FakeStore {
 
     pub(in crate::collab) fn lose_restarts(&self) {
         self.loses_restarts.store(true, Ordering::Relaxed);
+    }
+
+    pub(in crate::collab) fn keep_logs(&self) {
+        self.keeps_logs.store(true, Ordering::Relaxed);
     }
 
     pub(in crate::collab) fn delay_log(&self, lag: Duration) {
@@ -383,9 +390,11 @@ impl BodyStore for FakeStore {
     }
 
     fn store_snapshot(&self, body: BodyRef, new: NewSnapshot) -> Stored<'_, bool> {
+        let keeps_log = self.keeps_logs.load(Ordering::Relaxed);
         Box::pin(self.read(body, move |page| {
-            let is_current =
-                page.generation == new.generation && page.snapshot_at.seq == new.replaces;
+            let is_current = !keeps_log
+                && page.generation == new.generation
+                && page.snapshot_at.seq == new.replaces;
             if is_current {
                 page.snapshot = Some(new.snapshot.into_bytes().into());
                 page.snapshot_at = new.through;

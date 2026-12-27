@@ -6,10 +6,12 @@ import {
   type TextQuestion,
   type TextState,
 } from "@/features/search";
-import type { IndexState } from "@/lib/title-index";
+import type { Sources } from "@/features/home";
+import type { IndexState, TitleHit } from "@/lib/title-index";
 
-import { matchingActions, newNamed, type Typed } from "./actions";
+import { matchingActions, newNamed, type Action, type Typed } from "./actions";
 import { foundByTitle, resting } from "./found";
+import type { Guessing } from "./guesses";
 import { switcherRows, type Groups, type Row } from "./rows";
 import type { Lists, Note, TextNote } from "./view";
 
@@ -38,6 +40,8 @@ export const TITLES_FOUND = 50;
 export function selectedByItself(row: Row, typed: Typed): boolean {
   switch (row.kind) {
     case "page":
+      // A title that only resembles what was typed waits for the server, which may have better.
+      return row.group !== "similar" || row.best;
     case "choice":
       return true;
     case "text":
@@ -87,6 +91,23 @@ export function selectedAfterMore(
   return first?.key ?? (rows.some((row) => row.key === "more:text") ? "more:text" : null);
 }
 
+/**
+ * Where an arrow key puts the selection among the rows that can be chosen, or `null` when there
+ * are none: one step goes around the ends, a longer one stops at them.
+ */
+export function movedBy(
+  rows: readonly Row[],
+  selected: Row["key"] | null,
+  by: number,
+): Row["key"] | null {
+  if (rows.length === 0) return null;
+  const at = rows.findIndex(({ key }) => key === selected);
+  // From no row at all, down is the first one and up the last.
+  const from = at === -1 && by < 0 ? rows.length : at;
+  const to = Math.abs(by) === 1 ? (from + by + rows.length) % rows.length : from + by;
+  return rows[Math.min(Math.max(to, 0), rows.length - 1)]?.key ?? null;
+}
+
 export interface LocalInput {
   typed: Typed;
   lists: Lists;
@@ -104,6 +125,8 @@ export interface LocalInput {
   asked: boolean;
   /** The person asked for all pages found by title. */
   all: boolean;
+  /** What becomes of the titles that only resemble what was typed. */
+  guesses: Guessing;
 }
 
 export interface LocalAnswer {
@@ -126,7 +149,8 @@ function choices({ lists }: LocalInput, open: OpenFilter): LocalAnswer {
 
 /** The pages found by title, cut down to the first few with a row that asks for the rest. */
 function titleRows(rows: Row[], capped: boolean): Row[] {
-  const pages = rows.filter((row) => row.kind === "page");
+  const isFound = (row: Row) => row.kind === "page" && row.group === "pages";
+  const pages = rows.filter(isFound);
   if (!capped || pages.length <= TITLES_SHOWN) return rows;
   const more: Row = {
     kind: "more",
@@ -140,8 +164,35 @@ function titleRows(rows: Row[], capped: boolean): Row[] {
     busy: false,
   };
   const kept = new Set(pages.slice(0, TITLES_SHOWN));
-  const shown = rows.filter((row) => row.kind !== "page" || kept.has(row));
+  const shown = rows.filter((row) => !isFound(row) || kept.has(row));
   return [...shown.slice(0, TITLES_SHOWN), more, ...shown.slice(TITLES_SHOWN)];
+}
+
+/**
+ * The pages found by title, with the actions below them. A title that has all that was typed is
+ * a page that was found. One that only resembles it is listed below everything else, once the
+ * server has had its say: until then it is no row, and nothing that was found.
+ */
+function titlesFound(
+  { asked, all, guesses }: LocalInput,
+  sources: Sources,
+  hits: readonly TitleHit<PageId>[],
+  actions: readonly Action[],
+): LocalAnswer {
+  const capped = asked && !all;
+  const pages = foundByTitle(
+    sources,
+    hits.filter(({ guessed }) => !guessed),
+  );
+  const guessed = guesses === "held" ? [] : hits.filter((hit) => hit.guessed);
+  const similar = {
+    pages: foundByTitle(sources, guessed).slice(0, capped ? TITLES_SHOWN : undefined),
+    best: guesses === "best",
+  };
+  return {
+    rows: titleRows(switcherRows({ ...noGroups, pages, actions, similar }), capped),
+    found: pages.length + similar.pages.length > 0,
+  };
 }
 
 /**
@@ -149,7 +200,7 @@ function titleRows(rows: Row[], capped: boolean): Row[] {
  * has not answered.
  */
 export function localAnswer(input: LocalInput): LocalAnswer | null {
-  const { typed, lists, titles, open, filtered, asked, all } = input;
+  const { typed, lists, titles, open, filtered, asked } = input;
   const { sources, recent, favourites, actions, offers, onScreen } = lists;
   if (input.waits) return null;
   if (typed.only === "actions") {
@@ -173,17 +224,15 @@ export function localAnswer(input: LocalInput): LocalAnswer | null {
   // An answer from titles that are not all read yet is no answer: a page may be missing in it.
   const { status, answer } = titles;
   if (status === "loading" || sources === null || answer?.text !== typed.words) return null;
-  const pages = foundByTitle(sources, answer.hits);
-  return {
-    rows: titleRows(switcherRows({ ...noGroups, pages, actions: withNew }), asked && !all),
-    found: pages.length + matching.length > 0,
-  };
+  const withTitles = titlesFound(input, sources, answer.hits, withNew);
+  return { ...withTitles, found: withTitles.found || matching.length > 0 };
 }
 
 export interface TextInput {
   /** What the server is asked, or `null` when it is asked nothing. */
   question: TextQuestion | null;
-  state: TextState;
+  /** `undefined` where there is no server to ask. */
+  state: TextState | undefined;
   /** The pages that are listed above already. */
   listed: ReadonlySet<string>;
   /** The pages that left the workspace's tree while the list was open. */
@@ -204,6 +253,7 @@ export interface TextRows {
  * stale: they hold their place, and cannot be chosen.
  */
 export function textRows({ question, state, listed, gone }: TextInput): TextRows {
+  if (state === undefined) return { rows: [], fresh: 0, waiting: false };
   const { answer, status } = state;
   if (question === null || answer === null) {
     return { rows: [], fresh: 0, waiting: question !== null && status === "waiting" };
@@ -237,9 +287,9 @@ export function textNote(
   if (state.status === "failed" && state.failure !== null) return { note: state.failure };
   // While rows of the question before hold the place, nothing needs saying.
   if (state.status === "waiting") return shown === 0 ? { note: "searching" } : null;
-  const index = state.answer?.index;
-  if (index?.index === "building") return { note: "building", percent: index.percent };
-  return state.moreFailed ? { note: "more_failed" } : null;
+  // Before that the index is being built: somebody has just asked for more, and waits for it.
+  if (state.moreFailed) return { note: "more_failed" };
+  return state.answer?.index.index === "building" ? { note: "building" } : null;
 }
 
 export interface NoteInput {

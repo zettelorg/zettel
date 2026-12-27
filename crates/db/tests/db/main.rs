@@ -15,6 +15,7 @@ mod once;
 mod personal;
 mod principal;
 mod removal;
+mod search;
 mod spelling;
 mod sso;
 mod stored;

@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
@@ -33,6 +34,9 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
+    /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
+    /// words of all pages in them.
+    pub cache_dir: PathBuf,
     /// What the process may use (`ZETTEL_MEMORY`). By default, what its container or the machine has.
     pub memory: Memory,
 }
@@ -108,6 +112,11 @@ impl Config {
                 .map(|word| Mcp::parse(&word))
                 .transpose()?
                 .unwrap_or_default(),
+            cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
+                None => default_cache(),
+                Some(folder) if folder.is_absolute() => folder,
+                Some(folder) => bail!("ZETTEL_CACHE_DIR={folder:?} must begin with a slash"),
+            },
             memory: match var("ZETTEL_MEMORY")? {
                 Some(memory) => Memory::parse(&memory)?,
                 None => Memory::of_this_process(),
@@ -129,9 +138,14 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             mcp: Mcp::On,
+            cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
     }
+}
+
+fn default_cache() -> PathBuf {
+    std::env::temp_dir().join("zettel")
 }
 
 /// The value of the variable `name`, or `None` when it is unset or empty. A value that is not text is
@@ -274,6 +288,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_cache_has_one_place_wherever_the_server_was_started() {
+        let config = |raw| read(&[DATABASE, ("ZETTEL_CACHE_DIR", raw)]);
+        assert_eq!(
+            config("").unwrap().cache_dir,
+            std::env::temp_dir().join("zettel")
+        );
+        assert_eq!(
+            config("/var/cache/z").unwrap().cache_dir,
+            PathBuf::from("/var/cache/z")
+        );
+        let error = config("cache").unwrap_err().to_string();
+        assert!(error.contains("ZETTEL_CACHE_DIR"), "{error}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_variable_that_is_not_unicode_is_named_and_not_ignored() {
@@ -288,6 +317,7 @@ mod tests {
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
             "ZETTEL_MCP",
+            "ZETTEL_CACHE_DIR",
         ] {
             let error = Config::read(|asked| match asked {
                 _ if asked == name => Some(OsString::from_vec(b"hunter2\xff".to_vec())),

@@ -26,7 +26,7 @@ import {
   titleField,
   tree,
 } from "./support/pages.ts";
-import { answer, line } from "./support/search.ts";
+import { line } from "./support/search.ts";
 
 const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
 const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
@@ -183,9 +183,6 @@ test("8. whoever signs in after Bob in the same browser sees none of the old tit
   await expect(shared.getByRole("combobox", { name: "Find a page" })).toBeFocused();
   await expect(found(shared, "Recent")).toHaveCount(0);
   await shared.keyboard.press("Escape");
-  // The server does not search yet, and a list never says "nothing found" where nobody looked:
-  // the test answers for it. Once the server searches, its own answer belongs here.
-  await answer(shared, () => []);
   await find(shared, bobs.kept);
   await expect(line(shared, `Nothing found for “${bobs.kept}”.`)).toBeVisible();
   await shared.keyboard.press("Escape");

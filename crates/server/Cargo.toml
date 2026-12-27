@@ -38,6 +38,7 @@ getrandom = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 ipnet = { workspace = true }
+rustix = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -46,6 +47,7 @@ sha2 = { workspace = true }
 # `all`: how much may wait in the system for one connection.
 socket2 = { workspace = true, features = ["all"] }
 thiserror = { workspace = true }
+time = { workspace = true }
 # `sync`: passwords are hashed a few at a time. `time`: the health check bounds its database probe
 # with a timeout.
 tokio = { workspace = true, features = ["sync", "time"] }
@@ -65,9 +67,12 @@ zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
+zettel-find = { workspace = true }
+zettel-index = { workspace = true }
 zettel-mcp = { workspace = true }
 zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
+zettel-text = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]
@@ -75,8 +80,11 @@ zettel-tls = { workspace = true }
 allocation-counter = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-oidc-mock = { workspace = true }
+# The pages and queries that search is judged by.
+zettel-search-eval = { workspace = true }
 zettel-test-support = { workspace = true }
 proptest = { workspace = true }
+tempfile = { workspace = true }
 # `brotli`: a test decodes what the server compressed.
 reqwest = { workspace = true, features = ["brotli"] }
 # `test-util`: waiting without waiting.

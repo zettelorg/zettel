@@ -8,7 +8,7 @@ use std::num::NonZero;
 use std::sync::Arc;
 use std::thread::available_parallelism;
 
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::{JoinError, spawn_blocking};
 
 /// Who waits for the work.
@@ -16,6 +16,8 @@ use tokio::task::{JoinError, spawn_blocking};
 pub enum Lane {
     /// Somebody at a browser, or a program that has asked for something.
     Interactive,
+    /// Somebody who searches. A heavy search takes a tenth of a second, and nobody who opens a page waits for it.
+    Search,
     /// Nobody: what is made from a page after it was edited.
     Settle,
     /// Nobody: the search index, which can take many seconds when it is made anew.
@@ -28,6 +30,7 @@ pub enum Lane {
 #[derive(Debug, Clone)]
 pub struct Cpu {
     interactive: Arc<Semaphore>,
+    search: Arc<Semaphore>,
     settle: Arc<Semaphore>,
     index: Arc<Semaphore>,
     bulk: Arc<Semaphore>,
@@ -57,6 +60,7 @@ impl Cpu {
         let places = |count| Arc::new(Semaphore::new(count));
         Self {
             interactive: places(cores.clamp(1, 8)),
+            search: places(cores.clamp(1, 8)),
             settle: places((cores / 4).max(1)),
             index: places(1),
             bulk: places(1),
@@ -66,6 +70,7 @@ impl Cpu {
     fn lane(&self, lane: Lane) -> &Arc<Semaphore> {
         match lane {
             Lane::Interactive => &self.interactive,
+            Lane::Search => &self.search,
             Lane::Settle => &self.settle,
             Lane::Index => &self.index,
             Lane::Bulk => &self.bulk,
@@ -85,14 +90,93 @@ impl Cpu {
         T: Send + 'static,
         F: FnOnce() -> T + Send + 'static,
     {
-        let place = Arc::clone(self.lane(lane)).acquire_owned().await;
-        let place = place.map_err(|closed| CpuPanic(closed.into()))?;
+        let place = self.place(lane).await?;
         let done = spawn_blocking(move || {
             let done = work();
             drop(place);
             done
         });
         Ok(done.await?)
+    }
+
+    async fn place(&self, lane: Lane) -> Result<OwnedSemaphorePermit, CpuPanic> {
+        let place = Arc::clone(self.lane(lane)).acquire_owned().await;
+        place.map_err(|closed| CpuPanic(closed.into()))
+    }
+
+    /// The same for work that has to ask for something on its way, such as the database. `answer` does that,
+    /// and the work gives its place to others until it has the answer.
+    ///
+    /// Work that asks when nobody waits for it any more is told so.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `work` panics, or `answer` fails.
+    pub(crate) async fn converse<Q, A, T, E, Answered>(
+        &self,
+        lane: Lane,
+        work: impl FnOnce(&mut Asking<Q, A>) -> T + Send + 'static,
+        answer: impl Fn(Q) -> Answered,
+    ) -> Result<T, E>
+    where
+        Q: Send + 'static,
+        A: Send + 'static,
+        T: Send + 'static,
+        E: From<CpuPanic>,
+        Answered: Future<Output = Result<A, E>>,
+    {
+        let place = self.place(lane).await?;
+        let (questions, mut asked) = mpsc::channel(1);
+        let done = spawn_blocking(move || {
+            let mut asking = Asking {
+                questions,
+                place: Some(place),
+            };
+            work(&mut asking)
+        });
+        // Ends when the work does, which has the other end.
+        while let Some((question, tell)) = asked.recv().await {
+            let answer = answer(question).await?;
+            let place = self.place(lane).await?;
+            // The work waits for it, so it is there.
+            let _ = tell.send((answer, place));
+        }
+        Ok(done.await.map_err(CpuPanic::from)?)
+    }
+}
+
+type Question<Q, A> = (Q, oneshot::Sender<(A, OwnedSemaphorePermit)>);
+
+/// The way from work on the processor to whoever waits for it.
+#[derive(Debug)]
+pub(crate) struct Asking<Q, A> {
+    questions: mpsc::Sender<Question<Q, A>>,
+    place: Option<OwnedSemaphorePermit>,
+}
+
+/// Nobody waits for the work any more: whoever asked for it is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InVain;
+
+impl<Q, A> Asking<Q, A> {
+    /// Waits for an answer, without a place. Call it from the thread of the work.
+    pub(crate) fn ask(&mut self, question: Q) -> Result<A, InVain> {
+        self.place = None;
+        let (tell, told) = oneshot::channel();
+        let asked = self.questions.blocking_send((question, tell));
+        asked.map_err(|_unasked| InVain)?;
+        let (answer, place) = told.blocking_recv().map_err(|_gone| InVain)?;
+        self.place = Some(place);
+        Ok(answer)
+    }
+
+    /// Whether it is any use to go on.
+    pub(crate) fn go_on(&self) -> Result<(), InVain> {
+        if self.questions.is_closed() {
+            Err(InVain)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -101,6 +185,7 @@ mod tests {
     use std::sync::mpsc::sync_channel;
     use std::time::Duration;
 
+    use tokio::sync::Notify;
     use tokio::time::timeout;
 
     use super::*;
@@ -120,7 +205,13 @@ mod tests {
     #[tokio::test]
     async fn a_full_lane_keeps_nobody_waiting_in_another() {
         let cpu = Cpu::with_cores(1);
-        let lanes = [Lane::Interactive, Lane::Settle, Lane::Index, Lane::Bulk];
+        let lanes = [
+            Lane::Interactive,
+            Lane::Search,
+            Lane::Settle,
+            Lane::Index,
+            Lane::Bulk,
+        ];
         for busy in lanes {
             let (finish, finished) = sync_channel::<()>(1);
             let work = cpu.run(busy, move || finished.recv().ok());
@@ -149,11 +240,77 @@ mod tests {
         cpu.run(Lane::Index, || ()).await.unwrap();
     }
 
+    /// One place, and two that ask each other's questions: they would wait for ever if either kept it.
+    #[tokio::test]
+    async fn whoever_asks_gives_its_place_away_meanwhile() {
+        let cpu = Cpu::with_cores(1);
+        let double = |number: u32| async move { Ok::<_, CpuPanic>(number * 2) };
+        let sum = |asking: &mut Asking<u32, u32>| {
+            let answers: Result<Vec<u32>, InVain> = (1..=3).map(|n| asking.ask(n)).collect();
+            answers.unwrap().iter().sum::<u32>()
+        };
+        let through_the_lane = |number: u32| {
+            let cpu = cpu.clone();
+            async move { cpu.run(Lane::Search, move || number * 2).await }
+        };
+        let (one, other) = tokio::join!(
+            cpu.converse(Lane::Search, sum, double),
+            cpu.converse(Lane::Search, sum, through_the_lane),
+        );
+        assert_eq!((one.unwrap(), other.unwrap()), (12, 12));
+        assert_eq!(cpu.search.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn work_that_nobody_waits_for_is_told_when_it_asks() {
+        let cpu = Cpu::with_cores(1);
+        let (tell, told) = sync_channel(1);
+        let was_asked = Notify::new();
+        let work = cpu.converse(
+            Lane::Search,
+            move |asking: &mut Asking<(), ()>| {
+                assert_eq!(asking.go_on(), Ok(()));
+                tell.send(asking.ask(())).unwrap();
+                // Whoever goes takes the question with them first, and the way to them a moment later.
+                while asking.go_on().is_ok() {
+                    std::thread::yield_now();
+                }
+                tell.send(asking.go_on()).unwrap();
+            },
+            |()| {
+                was_asked.notify_one();
+                std::future::pending::<Result<(), CpuPanic>>()
+            },
+        );
+        tokio::select! {
+            _ = work => panic!("nobody has answered"),
+            () = was_asked.notified() => {}
+        }
+        let after = spawn_blocking(move || [told.recv().unwrap(), told.recv().unwrap()]);
+        assert_eq!(after.await.unwrap(), [Err(InVain), Err(InVain)]);
+        cpu.run(Lane::Search, || ()).await.unwrap();
+
+        let fails = cpu.converse(
+            Lane::Search,
+            |asking: &mut Asking<(), ()>| asking.ask(()),
+            |()| async { Err::<(), _>(anyhow::anyhow!("no database")) },
+        );
+        assert!(fails.await.is_err());
+        let panics = cpu.converse(
+            Lane::Search,
+            |_: &mut Asking<(), ()>| panic!("a bug"),
+            |()| async { Ok::<_, CpuPanic>(()) },
+        );
+        assert!(panics.await.is_err());
+        cpu.run(Lane::Search, || ()).await.unwrap();
+    }
+
     #[test]
     fn every_lane_has_a_place_on_the_smallest_machine_and_a_large_one_has_a_limit() {
         for (cores, interactive, settle) in [(1, 1, 1), (4, 4, 1), (16, 8, 4)] {
             let cpu = Cpu::with_cores(cores);
             assert_eq!(cpu.interactive.available_permits(), interactive);
+            assert_eq!(cpu.search.available_permits(), interactive);
             assert_eq!(cpu.settle.available_permits(), settle);
             assert_eq!(cpu.index.available_permits(), 1);
             assert_eq!(cpu.bulk.available_permits(), 1);

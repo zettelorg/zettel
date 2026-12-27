@@ -8,7 +8,9 @@ use futures_util::future::try_join_all;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use zettel_api::ImportItemFilter;
+use zettel_db::Db;
 use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
+use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
 use super::people::{Caller, Stage};
@@ -71,7 +73,30 @@ pub(super) fn without_version(text: &str) -> String {
 
 /// Fails if an answer names something that is not in `known`.
 pub(super) fn names_only(known: &Known, answer: &Answer) -> Result<()> {
-    names_only_text(known, std::str::from_utf8(&answer.body)?)
+    names_only_text(known, &whole_texts(answer)?)
+}
+
+/// An answer in which each text that a search has cut where something is marked is in one piece.
+fn whole_texts(answer: &Answer) -> Result<String> {
+    fn whole(value: Value) -> Value {
+        match value {
+            Value::Array(parts) if parts.iter().any(|part| part["emphasis"].is_string()) => {
+                let texts = parts.iter().filter_map(|part| part["text"].as_str());
+                texts.collect::<String>().into()
+            }
+            Value::Array(items) => items.into_iter().map(whole).collect(),
+            Value::Object(fields) => {
+                let fields = fields.into_iter().map(|(name, value)| (name, whole(value)));
+                Value::Object(fields.collect())
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value,
+        }
+    }
+    Ok(match serde_json::from_slice(&answer.body) {
+        Ok(json) => whole(json).to_string(),
+        // The bytes of a file, or nothing.
+        Err(_) => std::str::from_utf8(&answer.body)?.to_owned(),
+    })
 }
 
 pub(super) fn names_only_text(known: &Known, text: &str) -> Result<()> {
@@ -90,6 +115,8 @@ const ONE_SERVER: usize = 300;
 /// One reading of everything by one caller.
 struct Reading<'a> {
     db: &'a TestDb,
+    /// Made for this reading of the database. All callers search in it, each as they may.
+    search: &'a Search,
     app: App,
     /// How often this server was asked.
     asked: usize,
@@ -104,7 +131,8 @@ impl Reading<'_> {
     async fn ask(&mut self, operation: &Operation, question: &Question) -> Result<Answer> {
         let Question { uri, body, .. } = question;
         if self.asked == ONE_SERVER {
-            (self.app, self.asked) = (App::new(self.db), 0);
+            let app = App::with_search(self.db, self.search);
+            (self.app, self.asked) = (app, 0);
         }
         self.asked += 1;
         let method: http::Method = operation.method.to_string().parse()?;
@@ -123,15 +151,15 @@ impl Reading<'_> {
             })
         };
         names_only(&known, &answer)?;
-        let text = std::str::from_utf8(&answer.body)?;
+        let text = whole_texts(&answer)?;
         ensure!(
-            !has_secret(&without_version(text)),
+            !has_secret(&without_version(&text)),
             "it has a secret: {text}"
         );
         self.tally.answers += 1;
         self.tally.refusals += usize::from(refused);
         let route = self.tally.shown.entry(operation.path.as_str().to_owned());
-        *route.or_default() += marks(text).len();
+        *route.or_default() += marks(&text).len();
         Ok(answer)
     }
 
@@ -256,10 +284,7 @@ impl Reading<'_> {
 
     /// For everything there is, by its name and by its id.
     fn searches(&self) -> Vec<(Option<Uuid>, Value)> {
-        let search = |text: &str, filters: Value| {
-            json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best",
-                    "after": null })
-        };
+        let search = |text: &str, filters: Value| json!({ "text": text, "typing": "in_progress", "filters": filters, "sort": "best" });
         let truth = self.truth;
         let words = ["", "SECRET", "secret", "SECRE", "SECRTE"].into_iter();
         let titles = truth.pages.iter().map(|page| page.title.as_str());
@@ -356,10 +381,11 @@ pub(super) async fn everything(
     tally: &mut Tally,
 ) -> Result<()> {
     let mut problems = Vec::new();
+    let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
     for some in stage.callers.chunks(AT_ONCE) {
         let mut readings = Vec::new();
         for caller in some {
-            readings.push(read_as(stage, workspace, truth, caller));
+            readings.push(read_as((stage, &search), workspace, truth, caller));
         }
         for (counted, found) in try_join_all(readings).await? {
             tally.add(counted);
@@ -377,7 +403,7 @@ pub(super) async fn everything(
 
 /// What one caller reads, and what is wrong with it.
 async fn read_as(
-    stage: &Stage,
+    (stage, search): (&Stage, &Search),
     workspace: Uuid,
     truth: &Truth,
     caller: &Caller,
@@ -385,7 +411,8 @@ async fn read_as(
     let mut problems = Vec::new();
     let mut reading = Reading {
         db: &stage.db,
-        app: App::new(&stage.db),
+        search,
+        app: App::with_search(&stage.db, search),
         asked: 0,
         truth,
         caller,
@@ -453,6 +480,16 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
     ensure!(tree["next"].is_null(), "the tree has more parts");
     let tree = levels(&tree["pages"])?;
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
+
+    // The server that has made all changes: its index is behind some of them.
+    let search =
+        json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best" });
+    let uri = format!("/api/workspaces/{workspace}/search");
+    let found = caller
+        .send(&stage.app, http::Method::POST, &uri, &search)
+        .await?;
+    names_only(&truth.known(caller), &found).context("behind")?;
+    found.json::<Value>()?;
 
     let hidden_above = |page: &super::truth::Page| {
         let above = page.parent.and_then(|id| truth.page(id));
