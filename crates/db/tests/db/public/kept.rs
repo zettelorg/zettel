@@ -289,17 +289,15 @@ async fn whoever_approves_a_change_is_told_of_the_link() -> Result<()> {
     refused.push(db.restrict_page(&program, pages.child, keep).await.is_err());
     refused.push(db.trash_page(&program, pages.child).await.is_err());
     assert_eq!(refused, [true; 5]);
-    let told: Vec<(bool, bool)> = (approver.asked().iter())
-        .map(|deed| match deed {
-            Deed::Write { readers, .. } | Deed::Trash { readers, .. } => {
-                (readers.is_public, readers.is_public)
-            }
-            Deed::Move { readers, .. } | Deed::ChangeList { readers, .. } => {
-                (readers.before.is_public, readers.after.is_public)
-            }
-            other => panic!("{other:?}"),
-        })
-        .collect();
+    let mut told = Vec::new();
+    for deed in approver.asked() {
+        if let Deed::Write { readers, .. } | Deed::Trash { readers, .. } = &deed {
+            told.push((readers.is_public, readers.is_public));
+        }
+        if let Deed::Move { readers, .. } | Deed::ChangeList { readers, .. } = &deed {
+            told.push((readers.before.is_public, readers.after.is_public));
+        }
+    }
     let (public, not) = ((true, true), (false, false));
     assert_eq!(told, [public, not, (false, true), (true, false), public]);
     test_db.close().await

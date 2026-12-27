@@ -52,7 +52,8 @@ pub(crate) async fn name(mut request: Request, next: Next) -> Response {
 pub(crate) fn span(request: &Request) -> Span {
     let RequestId(id) = request.extensions().get().cloned().unwrap_or_default();
     // At `info`, so that an error that is logged during the request says which one it was.
-    tracing::info_span!("request", %id, method = %request.method(), path = %without_secrets(request.uri().path()))
+    let path = without_secrets(request.uri().path());
+    tracing::info_span!("request", %id, method = %request.method(), path = path.as_str())
 }
 
 /// The path with `…` for everything that is as long as a secret and looks like one, wherever it is, and whatever

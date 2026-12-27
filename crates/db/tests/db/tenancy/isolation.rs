@@ -9,7 +9,9 @@ use zettel_api::{
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, World};
+use zettel_test_support::fixtures::{
+    BodyWorld, Fixture, ImportWorld, PageWorld, PublicWorld, TagWorld, World,
+};
 
 use super::invites::{invite, link, made};
 use super::{EVERYWHERE, code, tenant_rows};
@@ -57,6 +59,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         BodyWorld::create(&test_db, workspace, pages).await?;
         TagWorld::create(&test_db, workspace, pages).await?;
         ImportWorld::create(&test_db, workspace, pages).await?;
+        PublicWorld::create(&test_db, workspace, pages).await?;
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;

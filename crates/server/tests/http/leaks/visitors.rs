@@ -273,12 +273,14 @@ fn words(blocks: &Value) -> Vec<String> {
     match blocks {
         Value::Array(items) => items.iter().flat_map(words).collect(),
         Value::Object(fields) => {
-            let fields = fields.iter().flat_map(|(name, value)| match value {
-                Value::String(word) if ["text", "alt", "name"].contains(&name.as_str()) => {
-                    vec![word.clone()]
-                }
-                value => words(value),
-            });
+            let fields = fields
+                .iter()
+                .flat_map(|(name, value)| match value.as_str() {
+                    Some(word) if ["text", "alt", "name"].contains(&name.as_str()) => {
+                        vec![word.to_owned()]
+                    }
+                    Some(_) | None => words(value),
+                });
             fields.collect()
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),

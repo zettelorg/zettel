@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use zettel_api::{DisplayName, EmailAddress, PageTitle, Timestamp};
+use zettel_db::approval::Shift;
 
 use super::*;
 

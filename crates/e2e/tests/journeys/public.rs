@@ -40,15 +40,17 @@ async fn open(visitor: &Person, secret: &PublicLinkSecret) -> Result<PublicPage,
 
 /// The words of every line of text.
 fn words(page: &PublicPage) -> String {
-    let lines = page.blocks.iter().filter_map(|block| match &block.content {
-        PublicContent::Paragraph { text } => Some(text),
-        _ => None,
-    });
-    let texts = lines.flatten().filter_map(|piece| match piece {
-        PublicInline::Text { text, .. } => Some(text.as_str()),
-        _ => None,
-    });
-    texts.collect::<Vec<_>>().join(" ")
+    let mut words = Vec::new();
+    for block in &page.blocks {
+        if let PublicContent::Paragraph { text } = &block.content {
+            for piece in text {
+                if let PublicInline::Text { text, .. } = piece {
+                    words.push(text.as_str());
+                }
+            }
+        }
+    }
+    words.join(" ")
 }
 
 #[tokio::test]

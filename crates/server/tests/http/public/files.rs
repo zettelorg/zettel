@@ -37,18 +37,17 @@ fn in_the_text(page: &PublicPage) -> Result<(FileId, FileId)> {
     let mut picture = None;
     let mut behind_a_word = None;
     for block in &page.blocks {
-        match &block.content {
-            PublicContent::Image { file_id, .. } => picture = *file_id,
-            PublicContent::Paragraph { text } => {
-                for piece in text {
-                    if let PublicInline::Text { marks, .. } = piece
-                        && let Some(PublicMark::File { file_id }) = marks.first()
-                    {
-                        behind_a_word = Some(*file_id);
-                    }
+        if let PublicContent::Image { file_id, .. } = &block.content {
+            picture = *file_id;
+        }
+        if let PublicContent::Paragraph { text } = &block.content {
+            for piece in text {
+                if let PublicInline::Text { marks, .. } = piece
+                    && let Some(PublicMark::File { file_id }) = marks.first()
+                {
+                    behind_a_word = Some(*file_id);
                 }
             }
-            _ => {}
         }
     }
     Ok((
