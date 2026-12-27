@@ -103,8 +103,10 @@ sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
 ### People who had a page open
 
 They need not do anything. The browser finds the server again by itself. If a tab has text that is not in the backup, it offers all the text that it
-had, with a button to copy it. That is also so for a page that was made after the backup and is not there any more. So the last hours are often not
-lost, as long as nobody closes the tab.
+had, with a button to copy it. So the last hours are often not lost, as long as nobody closes the tab.
+
+A page that was made after the backup is not there any more. The tab of whoever made it offers all of its text. Everybody else is offered only what they
+had typed and what was never saved: the browser cannot tell a page that is gone from one that they may not see any more.
 
 Whoever signed in after the backup has to sign in again. Whoever made an account after it needs a new invite.
 
