@@ -89,8 +89,9 @@ fn is_spent(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|error| error.is::<Spent>())
 }
 
-/// Whether an error says nothing about what is in a file. The system has none left that could be opened, no
-/// memory, or no permission. If the file is not there, or the disk cannot read it, that does say something.
+/// Whether an error says nothing about what is in a file. The system has none left that could be opened, or no
+/// memory. If the file is not there, or cannot be read by the disk or by this program, that does say something: it
+/// would be the same the next time, and an index is easily made anew.
 pub(crate) fn says_nothing(error: &io::Error) -> bool {
     /// The disk cannot read it, a checksum of the file system is wrong, and its own lists are damaged. The
     /// numbers are those of Linux.
@@ -101,7 +102,10 @@ pub(crate) fn says_nothing(error: &io::Error) -> bool {
     is_of_system
         && !matches!(
             error.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory
+            io::ErrorKind::NotFound
+                | io::ErrorKind::NotADirectory
+                | io::ErrorKind::IsADirectory
+                | io::ErrorKind::PermissionDenied
         )
 }
 

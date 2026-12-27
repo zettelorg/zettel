@@ -5,28 +5,24 @@
 //! with the version of the page. So nothing is lost when a server is killed: what is missing is found when the
 //! index is opened again.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use zettel_api::PageId;
-use zettel_index::{Broken, Cause, Index, Opened, RebuildReason};
+use zettel_index::{Broken, Cause, Index};
 
 use super::copy::{Copy, Difference, Role, Store, Trouble};
 use super::desk::{BATCH, Desk, Job, Progress, Rebuild, Standing};
+use super::opening::{Lives, make, open_or_make};
 use super::place::IndexFolder;
 use super::shared::Shared;
 
-/// How long to wait after something failed for the first time, the second time, and from then on.
-const AGAIN: [Duration; 3] = [
-    Duration::from_secs(1),
-    Duration::from_secs(5),
-    Duration::from_secs(30),
-];
 /// After so many failures in a row to write, the index is made anew beside the old one.
 const HOPELESS: usize = 5;
+/// An index that lacks more than one page in so many is of no use if it cannot be written.
+const NEARLY: usize = 10;
 /// How often an open index is compared with the database, whatever was heard. Nothing should be found.
 const COMPARED: Duration = Duration::from_hours(1);
 /// How often to look whether the index is still used.
@@ -53,6 +49,12 @@ struct Live {
     compared: Instant,
     /// The one before it was thrown away.
     is_remade: bool,
+    /// It could not be written the last time.
+    is_stuck: bool,
+    /// It has, or had, nearly every page.
+    is_filled: bool,
+    /// It could not be written before it had them. Then it says nothing about what there is.
+    is_of_no_use: bool,
 }
 
 /// The index that will take its place.
@@ -101,7 +103,7 @@ impl Keeper {
             match self.step().await {
                 Ok(After::GoOn) => {
                     failures = 0;
-                    self.desk.is_in_trouble(false);
+                    self.tell_trouble(false);
                 }
                 Ok(After::End) => return,
                 Ok(After::Rest) => {
@@ -111,8 +113,8 @@ impl Keeper {
                 }
                 Err(failed) => {
                     self.recover(failed, failures).await;
-                    self.desk.is_in_trouble(true);
-                    let wait = AGAIN.get(failures).or(AGAIN.last());
+                    let again = &self.shared.patience.again;
+                    let wait = again.get(failures).or(again.last());
                     tokio::time::sleep(wait.copied().unwrap_or_default()).await;
                     failures += 1;
                 }
@@ -141,6 +143,10 @@ impl Keeper {
 
     /// Reads one more batch of what is left from before.
     async fn go_on(&mut self) -> Result<After, Failed> {
+        if self.is_stuck_beside_next() {
+            self.build_next().await.map_err(Failed::Next)?;
+            return Ok(After::GoOn);
+        }
         if self.read_backlog().await.map_err(Failed::Live)? {
             return Ok(After::GoOn);
         }
@@ -183,6 +189,9 @@ impl Keeper {
             all: 0,
             compared: Instant::now(),
             is_remade,
+            is_stuck: false,
+            is_filled: false,
+            is_of_no_use: false,
         });
         self.desk.put(Some(index));
         self.compare().await
@@ -205,16 +214,19 @@ impl Keeper {
         live.compared = Instant::now();
         live.copy.backlog = difference.backlog();
         live.all = live.copy.backlog.len();
+        live.is_filled |= live.all * NEARLY <= difference.known;
         let Difference { since, other, .. } = difference;
         let mut unread = other;
         let mut read = Ok(());
-        if (1..=BATCH).contains(&live.all) {
+        let waits_for_next = live.is_stuck && self.next.is_some();
+        if (1..=BATCH).contains(&live.all) && !waits_for_next {
             let batch = live.copy.next_batch(true);
             let batch = batch.map_or_else(Vec::new, |(pages, _)| pages);
             let beside = self.next.as_mut().map(|next| &mut next.copy);
             let shared = &self.shared;
             read = live.copy.read(shared, batch, Store::Now, beside).await;
             if read.is_ok() {
+                live.is_stuck = false;
                 self.desk.is_written(OffsetDateTime::now_utc().into());
                 let (_, lists) = live.copy.lacks();
                 // What did not fit in one go. It does no harm to name a page that has been read.
@@ -229,11 +241,16 @@ impl Keeper {
     }
 
     async fn read(&mut self, pages: Vec<PageId>) -> Result<(), Trouble> {
+        if self.is_stuck_beside_next() {
+            self.are_missing(&pages).await;
+            return Ok(());
+        }
         // An index that is being made gets them at its end, when it is compared.
         if let Some(live) = &mut self.live {
             let beside = self.next.as_mut().map(|next| &mut next.copy);
             let shared = &self.shared;
             live.copy.read(shared, pages, Store::Now, beside).await?;
+            live.is_stuck = false;
             self.desk.is_written(OffsetDateTime::now_utc().into());
             self.tell_standing();
         }
@@ -251,6 +268,9 @@ impl Keeper {
         };
         let beside = self.next.as_mut().map(|next| &mut next.copy);
         live.copy.read(&self.shared, pages, store, beside).await?;
+        if store == Store::Now {
+            live.is_stuck = false;
+        }
         self.tell_standing();
         if store == Store::Now {
             self.desk.is_written(OffsetDateTime::now_utc().into());
@@ -269,11 +289,19 @@ impl Keeper {
         }
     }
 
-    fn tell_standing(&self) {
-        let Some(live) = &self.live else {
+    /// Whether the index that is searched cannot be written, and another one is being made. Then that one goes first:
+    /// whoever waited for the old one would never come to it.
+    fn is_stuck_beside_next(&self) -> bool {
+        self.next.is_some() && self.live.as_ref().is_some_and(|live| live.is_stuck)
+    }
+
+    fn tell_standing(&mut self) {
+        let Some(live) = &mut self.live else {
             return;
         };
         let (left, lists) = live.copy.lacks();
+        live.is_filled |= left == 0;
+        live.is_of_no_use &= !live.is_filled;
         self.desk.stands(match left {
             0 => Standing::Whole,
             left => Standing::Behind {
@@ -367,6 +395,22 @@ impl Keeper {
     }
 
     async fn recover(&mut self, failed: Failed, failures: usize) {
+        self.try_recover(failed, failures).await;
+        self.tell_trouble(true);
+    }
+
+    /// Whether something went wrong and is tried again, and whether anybody can search until then. If not, they are told
+    /// so at once: to wait for it could take for ever.
+    fn tell_trouble(&self, is_in_trouble: bool) {
+        let can_search = match &self.live {
+            Some(live) => !live.is_of_no_use,
+            // One that is thrown away has a new one in a moment.
+            None => !is_in_trouble || self.begins_anew,
+        };
+        self.desk.is_in_trouble(is_in_trouble, can_search);
+    }
+
+    async fn try_recover(&mut self, failed: Failed, failures: usize) {
         let workspace = self.desk.workspace.0;
         match failed {
             Failed::Next(trouble) => {
@@ -382,12 +426,15 @@ impl Keeper {
                 self.give_up().await;
             }
             Failed::Live(trouble) => {
-                let is_hopeless = matches!(trouble, Trouble::Index(Broken::NotWritten(_)))
-                    && failures == HOPELESS;
+                let is_stuck = matches!(trouble, Trouble::Index(Broken::NotWritten(_)));
+                if let Some(live) = self.live.as_mut().filter(|_| is_stuck) {
+                    live.is_stuck = true;
+                    live.is_of_no_use = !live.is_filled;
+                }
                 let error = anyhow::Error::from(trouble);
                 tracing::error!(%workspace, ?error, "a search index is behind, and is written again later");
                 self.is_behind().await;
-                if is_hopeless {
+                if is_stuck && failures == HOPELESS {
                     self.desk.ask_for_rebuild();
                 }
             }
@@ -401,10 +448,15 @@ impl Keeper {
             return;
         };
         let pages = live.copy.give_back().await;
-        match self.shared.db.lists_of(self.desk.workspace, &pages).await {
-            Ok(pages) => live.copy.backlog.extend(pages),
+        self.are_missing(&pages).await;
+    }
+
+    async fn are_missing(&mut self, pages: &[PageId]) {
+        let lists = self.shared.db.lists_of(self.desk.workspace, pages).await;
+        match (lists, &mut self.live) {
+            (Ok(pages), Some(live)) => live.copy.backlog.extend(pages),
             // Then nobody can search either. The comparison finds the same pages.
-            Err(_) => self.desk.is_unsure(),
+            (Err(_), _) | (_, None) => self.desk.is_unsure(),
         }
         self.tell_standing();
     }
@@ -514,51 +566,6 @@ impl Keeper {
             }
         }
     }
-}
-
-/// Where an index is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lives {
-    OnDisk,
-    InMemory,
-}
-
-/// The index in `folder`, or a new one and why. With `anew` whatever is there goes. If nothing can be written there,
-/// it is one in memory.
-fn open_or_make(
-    folder: Option<&IndexFolder>,
-    anew: bool,
-) -> Result<(Index, Option<RebuildReason>, Lives), Trouble> {
-    let Some(folder) = folder else {
-        return Ok((Index::in_memory()?, None, Lives::InMemory));
-    };
-    let reason = if anew {
-        RebuildReason::Damaged
-    } else {
-        match Index::open(&folder.current) {
-            Opened::Ready(index) => return Ok((*index, None, Lives::OnDisk)),
-            Opened::Rebuild(reason) => reason,
-            // It is tried again: nobody knows whether anything is wrong with it.
-            Opened::Unavailable(cause) => return Err(Broken::Unavailable(cause).into()),
-        }
-    };
-    match make(&folder.current) {
-        Ok(index) => Ok((index, Some(reason), Lives::OnDisk)),
-        Err(trouble) => {
-            let error = anyhow::Error::from(trouble);
-            tracing::error!(
-                ?error,
-                "a search index cannot be stored, and lives in memory"
-            );
-            Ok((Index::in_memory()?, Some(reason), Lives::InMemory))
-        }
-    }
-}
-
-/// An empty index in an empty folder.
-fn make(folder: &Path) -> Result<Index, Trouble> {
-    IndexFolder::prepare(folder)?;
-    Ok(Index::create(folder)?)
 }
 
 #[cfg(test)]

@@ -43,6 +43,8 @@ struct State {
     written: Option<Timestamp>,
     /// Something went wrong the last time, and is tried again.
     is_in_trouble: bool,
+    /// `false`: there is no index that is of any use, and nobody knows when there will be.
+    can_search: bool,
     /// A search made the program panic in this index, and a new one was asked for.
     is_doubted: bool,
     /// Nobody looks after it any more. Whoever has it gets another one.
@@ -160,6 +162,7 @@ impl Desk {
                 used: Instant::now(),
                 written: None,
                 is_in_trouble: false,
+                can_search: true,
                 is_doubted: false,
                 is_closed: false,
             }),
@@ -195,15 +198,24 @@ impl Desk {
 
     /// Waits for an index that somebody can search in who can read `lists`. Read these before: then no page counts
     /// for them that they could never read.
-    pub(super) async fn open(&self, db: &Db, lists: &ReadableLists) -> Result<Open, Closed> {
+    ///
+    /// `None` if nobody can search now.
+    pub(super) async fn open(
+        &self,
+        db: &Db,
+        lists: &ReadableLists,
+    ) -> Result<Option<Open>, Closed> {
         self.wait_for(|state| {
+            if !state.can_search {
+                return Some(None);
+            }
             let index = Arc::clone(state.index.as_ref()?);
             match db.moved(self.workspace, lists) {
-                Moved::Pages(moved) => Some(Open {
+                Moved::Pages(moved) => Some(Some(Open {
                     index,
                     moved,
                     standing: state.standing.clone(),
-                }),
+                })),
                 // The keeper compares, or has heard that it has to.
                 Moved::Unknown => None,
             }
@@ -211,16 +223,20 @@ impl Desk {
         .await
     }
 
-    pub(super) async fn report(&self, db: &Db) -> Result<Report, Closed> {
+    /// `None` if nobody can search now.
+    pub(super) async fn report(&self, db: &Db) -> Result<Option<Report>, Closed> {
         self.wait_for(|state| {
+            if !state.can_search {
+                return Some(None);
+            }
             let index = state.index.as_ref();
-            Some(Report {
+            Some(Some(Report {
                 // Before it is compared, what it has says little.
                 index: Arc::clone(index.filter(|_| db.knows_moves(self.workspace))?),
                 standing: state.standing.clone(),
                 rebuild: state.rebuild,
                 written: state.written,
-            })
+            }))
         })
         .await
     }
@@ -237,8 +253,11 @@ impl Desk {
             .await
     }
 
-    pub(super) fn is_in_trouble(&self, is_so: bool) {
-        self.state().is_in_trouble = is_so;
+    /// Something went wrong and is tried again, or that is over. And whether anybody can search meanwhile.
+    pub(super) fn is_in_trouble(&self, is_so: bool, can_search: bool) {
+        let mut state = self.state();
+        (state.is_in_trouble, state.can_search) = (is_so, can_search);
+        drop(state);
         self.changed.notify_waiters();
     }
 

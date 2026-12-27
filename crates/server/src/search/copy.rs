@@ -93,6 +93,8 @@ pub(super) struct Difference {
     pub(super) other: Vec<Differs>,
     /// Pages that it does not have, each with its list.
     pub(super) new: Vec<Listed>,
+    /// How many pages it has.
+    pub(super) known: usize,
 }
 
 impl Difference {
@@ -144,6 +146,7 @@ impl Copy {
             Ok::<HashMap<_, _>, Broken>(stored.collect())
         });
         let mut known = known.await??;
+        let count = known.len();
         let (mut other, mut new) = (Vec::new(), Vec::new());
         let mut after = None;
         loop {
@@ -170,7 +173,12 @@ impl Copy {
             had,
             list: None,
         }));
-        Ok(Difference { since, other, new })
+        Ok(Difference {
+            since,
+            other,
+            new,
+            known: count,
+        })
     }
 
     /// Reads pages as they are now. Those that did not fit in one go are in the backlog afterwards.

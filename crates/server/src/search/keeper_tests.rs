@@ -317,6 +317,7 @@ async fn an_index_that_nobody_uses_is_closed_and_opened_again() -> Result<()> {
         writer: Duration::ZERO,
         index: Duration::ZERO,
         crowded: Duration::ZERO,
+        ..PATIENCE
     };
     let stage = Stage::with(Some(&cache), at_once).await?;
     let member = stage.scope(&stage.world.a.member).await?;
@@ -362,7 +363,12 @@ async fn a_large_workspace_keeps_no_other_waiting() -> Result<()> {
     assert!(matches!(open.standing, Standing::Behind { .. }));
     let small = stage.search().desk(stage.world.b.id);
     small.whole().await.ok().context("closed")?;
-    let report = large.report(stage.db()).await.ok().context("closed")?;
+    let report = large
+        .report(stage.db())
+        .await
+        .ok()
+        .flatten()
+        .context("closed")?;
     assert!(
         matches!(report.standing, Standing::Behind { .. }),
         "the large one was first"

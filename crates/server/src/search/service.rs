@@ -123,7 +123,7 @@ impl Search {
             let desk = self.desk(workspace);
             // It may be closed at this very moment. Then there is another one.
             if let Ok(open) = desk.open(&self.shared.db, lists).await {
-                return Ok((desk, open));
+                return open.map(|open| (desk, open)).ok_or_else(no_index);
             }
         }
         Err(stopping())
@@ -132,11 +132,17 @@ impl Search {
     pub(super) async fn report(&self, workspace: WorkspaceId) -> Result<Report, AppError> {
         while !self.shared.stop.is_cancelled() {
             if let Ok(report) = self.desk(workspace).report(&self.shared.db).await {
-                return Ok(report);
+                return report.ok_or_else(no_index);
             }
         }
         Err(stopping())
     }
+}
+
+/// Its keeper has logged why.
+fn no_index() -> AppError {
+    let why = "the search index cannot be read or written, and is tried again";
+    AppError::SearchUnavailable(anyhow::anyhow!(why))
 }
 
 fn stopping() -> AppError {
