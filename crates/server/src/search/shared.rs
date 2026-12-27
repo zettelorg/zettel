@@ -114,16 +114,25 @@ impl Shared {
     /// The folder of the indexes. `None` if they live in memory. Waits for a server that still has it.
     pub(super) async fn folder(&self) -> Option<&Folder> {
         let folder = self.folder.get_or_init(async || {
-            let taken = self.take_folder(self.cache.clone()?).await;
-            taken
-                .inspect_err(|error| {
+            let cache = self.cache.clone()?;
+            let place = cache.display().to_string();
+            // Once, and in one line: whoever runs the server looks for it at the start.
+            match self.take_folder(cache).await {
+                Ok(folder) => {
+                    tracing::info!(%place, "the search indexes are kept in a folder");
+                    Some(folder)
+                }
+                Err(error) => {
+                    let error = format!("{error:#}");
                     tracing::error!(
-                        ?error,
-                        "the search indexes live in memory, and are made anew at each start: the folder for \
-                         them cannot be used"
+                        %place,
+                        %error,
+                        "the search indexes live in memory, and are made anew at each start: \
+                         ZETTEL_CACHE_DIR is no folder that this server can write to"
                     );
-                })
-                .ok()
+                    None
+                }
+            }
         });
         folder.await.as_ref()
     }

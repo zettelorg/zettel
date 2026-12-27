@@ -86,11 +86,17 @@ ARG ZETTEL_VERSION=0.0.0-dev
 RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
     --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
     cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
+# The runtime image has no shell that could make a folder.
+RUN install --directory --mode 0700 --owner 65532 --group 65532 /cache/zettel
 
 # --- runtime: distroless/cc = glibc + CA certificates, no shell, no package
 # manager, runs as uid 65532.
 FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
 COPY --from=builder /src/target/release/zettel /usr/local/bin/zettel
+# For the search indexes, which the server makes from the database. They are the only thing that it writes to a
+# disk. A named volume here gets the owner and the rights of this folder.
+COPY --from=builder --chown=65532:65532 /cache /var/cache
+ENV ZETTEL_CACHE_DIR=/var/cache/zettel
 # Listen on all interfaces inside the container (the binary defaults to loopback).
 # DATABASE_URL has no default and must be supplied at run time
 # (`docker run -e DATABASE_URL=postgres://...`); migrations run on startup.

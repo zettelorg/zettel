@@ -5,9 +5,9 @@
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::fs::{self, DirBuilder, File, TryLockError};
+use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -51,7 +51,7 @@ pub(super) struct IndexFolder {
 impl Folder {
     /// Takes `<cache>/search`, and makes it if need be.
     ///
-    /// Fails if it could be read or written by anybody else, or another server has it and does not give it back.
+    /// Fails if anybody else could have a part in it, or another server has it and does not give it back.
     pub(super) async fn take(cache: PathBuf) -> anyhow::Result<Self> {
         for _ in 1..TRIES {
             let cache = cache.clone();
@@ -160,12 +160,26 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work).await?
 }
 
-/// Makes the folder of the indexes and the one that it is in, and looks whether they are this server's alone.
+/// Makes the folder of the indexes and the one that it is in, and looks whether anybody else could have a part in
+/// them. `path` itself is this server's alone.
 fn secure(path: &Path) -> anyhow::Result<()> {
-    for folder in path.parent().into_iter().chain([path]) {
-        make_private(folder)
-            .and_then(|()| check(folder))
-            .with_context(|| folder.display().to_string())?;
+    if let Some(cache) = path.parent() {
+        let named = || cache.display().to_string();
+        make_private(cache).with_context(named)?;
+        let (found, me) = look(cache).with_context(named)?;
+        is_trusted(found, me).with_context(named)?;
+    }
+    let named = || path.display().to_string();
+    make_private(path).with_context(named)?;
+    let (found, me) = look(path).with_context(named)?;
+    ensure!(
+        found.owner == me,
+        "{} belongs to somebody else",
+        path.display()
+    );
+    if found.mode & OTHERS != 0 {
+        // Only its owner or root can have opened it, such as Kubernetes for the group of a volume.
+        fs::set_permissions(path, Permissions::from_mode(PRIVATE)).with_context(named)?;
     }
     Ok(())
 }
@@ -181,18 +195,37 @@ fn make_private(folder: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// Whether it is a folder of whoever runs this server, and of nobody else.
-fn check(folder: &Path) -> anyhow::Result<()> {
+/// Whose a folder is, and what it lets others do.
+#[derive(Debug, Clone, Copy)]
+struct Found {
+    owner: u32,
+    mode: u32,
+}
+
+/// Whether the folder of the indexes may be in this one. Whoever can write here could put another one in its place.
+///
+/// Root can do that anyway. So a folder that root has provided is taken as it is, whoever can write there: that is how
+/// container platforms hand out volumes.
+fn is_trusted(Found { owner, mode }: Found, me: u32) -> anyhow::Result<()> {
+    ensure!(owner == me || owner == 0, "it belongs to somebody else");
+    ensure!(owner == 0 || mode & OTHERS == 0, "others can look into it");
+    Ok(())
+}
+
+/// What a folder is like, and who this server is. Fails if it cannot write there.
+fn look(folder: &Path) -> anyhow::Result<(Found, u32)> {
     let found = fs::symlink_metadata(folder)?;
     ensure!(found.is_dir(), "it is no folder, or a link to one");
-    ensure!(found.mode() & OTHERS == 0, "others can look into it");
     // Whoever makes a file owns it. There is no other way to know who this is without `unsafe`.
     let probe = folder.join(format!("probe-{}", Uuid::now_v7()));
     let made = File::options().create_new(true).write(true).open(&probe)?;
-    let owner = made.metadata()?.uid();
+    let me = made.metadata()?.uid();
     fs::remove_file(&probe)?;
-    ensure!(found.uid() == owner, "it belongs to somebody else");
-    Ok(())
+    let found = Found {
+        owner: found.uid(),
+        mode: found.mode(),
+    };
+    Ok((found, me))
 }
 
 #[cfg(test)]

@@ -34,6 +34,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
 
@@ -51,6 +53,7 @@ spec:
               ZETTEL_PUBLIC_URL: https://notes.example.org
               ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
               ZETTEL_BIND: 0.0.0.0:8080
+              ZETTEL_CACHE_DIR: /var/cache/zettel
               MALLOC_ARENA_MAX: "2"
               MALLOC_MMAP_THRESHOLD_: "131072"
               DATABASE_URL:
@@ -98,6 +101,12 @@ spec:
               readOnlyRootFilesystem: true
               capabilities:
                 drop: [ALL]
+
+    persistence:
+      search-index:
+        type: emptyDir
+        globalMounts:
+          - path: /var/cache/zettel
 
     service:
       app:

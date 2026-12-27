@@ -67,6 +67,8 @@ impl Search {
         self.listen();
         let shared = Arc::clone(&self.shared);
         let go_through = async move {
+            // Also if there is no workspace yet: it says where the indexes are.
+            shared.folder().await;
             let all = match shared.db.all_workspaces().await {
                 Ok(all) => all,
                 Err(error) => {

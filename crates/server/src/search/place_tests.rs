@@ -1,4 +1,4 @@
-use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::os::unix::fs::symlink;
 
 use tempfile::TempDir;
 
@@ -38,15 +38,12 @@ fn one_that_others_could_have_a_part_in_is_refused() {
     let own = make("own", 0o700);
     symlink(&own, home.path().join("link")).unwrap();
     fs::write(home.path().join("file"), "").unwrap();
-    make("inner", 0o700);
-    let inner = make("inner/search", 0o750);
     let refused = [
         make("read", 0o744),
         make("entered", 0o711),
         make("group", 0o770),
         home.path().join("link"),
         home.path().join("file"),
-        inner.parent().unwrap().to_owned(),
         // Of somebody else, unless the tests are run by root.
         PathBuf::from("/proc"),
     ];
@@ -55,6 +52,39 @@ fn one_that_others_could_have_a_part_in_is_refused() {
         assert!(taken.is_err(), "{}: {taken:?}", cache.display());
     }
     assert!(try_take(&own).unwrap().is_some());
+}
+
+/// Such as an `emptyDir` in Kubernetes. A test cannot make one of root, but `scripts/ci/image-smoke.sh` does.
+#[test]
+fn one_that_root_has_provided_is_taken_whoever_can_write_there() {
+    const ME: u32 = 65532;
+    for (owner, mode, is_fine) in [
+        (ME, 0o700, true),
+        (ME, 0o2700, true),
+        (ME, 0o770, false),
+        (0, 0o2777, true),
+        (0, 0o2775, true),
+        (0, 0o755, true),
+        (1000, 0o700, false),
+        (1000, 0o2775, false),
+    ] {
+        let found = is_trusted(Found { owner, mode }, ME);
+        assert_eq!(found.is_ok(), is_fine, "{owner} {mode:o}: {found:?}");
+    }
+}
+
+/// Kubernetes may open what is in a volume to its group when it hands it out again.
+#[test]
+fn the_folder_of_the_indexes_is_closed_again() {
+    let home = TempDir::new().unwrap();
+    let folder = try_take(&home.path().join("zettel")).unwrap().unwrap();
+    fs::create_dir(folder.path.join("kept")).unwrap();
+    let path = folder.path.clone();
+    drop(folder);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o2770)).unwrap();
+    let folder = try_take(&home.path().join("zettel")).unwrap().unwrap();
+    assert_eq!(mode(&path), 0o700);
+    assert!(folder.path.join("kept").exists());
 }
 
 #[test]
