@@ -160,52 +160,72 @@ ways, and one of them is enough.
 those of `scripts/backup.sh`, so they also go from Docker to Kubernetes and back:
 
 ```sh
-kubectl apply --filename deploy/examples/backup-cronjob.yaml
+kubectl create configmap zettel-backup --from-file scripts/backup-lib.sh --dry-run=client --output yaml | kubectl apply --filename -
+sed "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" deploy/examples/backup-cronjob.yaml | kubectl apply --filename -
 ```
 
-Try it now, and look at what it says. At the end are the names of all backups:
+**Do this again after each update of Zettel**, because every night Zettel itself looks whether everything in the database is whole. If not, the Job fails: it
+has made its backup all the same, and deletes no old one. A Job that has failed is the sign to look, with `kubectl get jobs`.
+[backup.md](backup.md#is-everything-whole) says what to do then.
+
+Make one now, and look at what it says. By hand it deletes no old one either:
 
 ```sh
-kubectl create job zettel-backup-now --from cronjob/zettel-backup
-kubectl wait --for condition=Complete job/zettel-backup-now --timeout 30m
-kubectl logs job/zettel-backup-now
-kubectl delete job zettel-backup-now
+kubectl create job zettel-backup-now --from cronjob/zettel-backup && \
+  kubectl wait --for condition=Complete job/zettel-backup-now --timeout 30m && \
+  kubectl logs job/zettel-backup-now --all-containers && \
+  kubectl delete job zettel-backup-now
 ```
 
 The volume is in the same cluster. Copy the files to another place as well. They are not encrypted.
 
 ### Put a backup back
 
-**This replaces everything with what is in the backup**, and nothing of it is kept. So make a backup of what is there now first, as above. Then stop Zettel:
+Stop Zettel:
 
 ```sh
 kubectl scale deployment zettel --replicas 0
 kubectl wait --for delete pod --selector app.kubernetes.io/name=zettel --timeout 1m
 ```
 
-Put the name of the backup into the first line:
+This puts `zettel-2026-12-26-031500.dump` in the place of everything that is there now. For another one, write its date in all four places:
 
 ```sh
-sed -e "s|ZETTEL_BACKUP|zettel-2026-12-26-031500.dump|" -e "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" deploy/examples/restore-job.yaml | kubectl apply --filename -
-kubectl wait --for condition=Complete job/zettel-restore --timeout 1h
-kubectl logs job/zettel-restore
+sed -e "s|ZETTEL_DATE|2026-12-26-031500|" -e "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" deploy/examples/restore-job.yaml | kubectl create --filename - && \
+  kubectl wait --for condition=Complete job/zettel-restore-2026-12-26-031500 --timeout 1h && \
+  kubectl logs job/zettel-restore-2026-12-26-031500 --all-containers && \
+  kubectl delete job zettel-restore-2026-12-26-031500
 ```
 
-At the end Zettel says that all pages open and all files are whole. [backup.md](backup.md#is-everything-whole) says what else it can say. Only then start it again:
+At the end it says which backup is in its place. Only then start Zettel again:
 
 ```sh
-kubectl delete job zettel-restore
 kubectl scale deployment zettel --replicas 1
 ```
 
-If `kubectl get pods` shows an error, this says why:
+It needs as much room in the database again as Zettel takes. If it fails or is stopped, the old Zettel is in its place, and nothing has changed. This says why:
 
 ```sh
-kubectl logs job/zettel-restore --all-containers
+kubectl get pods
+kubectl logs job/zettel-restore-2026-12-26-031500 --all-containers
 ```
 
-If the backup could not be read or put in, the database is as it was before. If it was put in and something in it is damaged, put another one back. What
-people see who had a page open is [the same as with Docker](backup.md#people-who-had-a-page-open).
+Before you try the same backup once more, delete its Job.
+
+What was there before is kept in the same database, as a schema called `zettel_before_` and the time. The Job says how to delete it, and with CloudNativePG this
+does it:
+
+```sh
+kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 'DROP SCHEMA zettel_before_20261226_150700 CASCADE'
+```
+
+To go back to it instead, stop Zettel, and give both their other names:
+
+```sh
+kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --single-transaction --command 'ALTER SCHEMA public RENAME TO zettel_not_wanted' --command 'ALTER SCHEMA zettel_before_20261226_150700 RENAME TO public'
+```
+
+What people see who had a page open is [the same as with Docker](backup.md#people-who-had-a-page-open).
 
 ## With Flux
 

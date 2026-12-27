@@ -161,9 +161,10 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn tables(&self) -> Result<Vec<Table>, DbError> {
+        // The schema that the queries here find their tables in: a restore on Kubernetes looks into another one.
         let rows: Vec<(i64, String)> = sqlx::query_as(
             "SELECT oid::bigint, relname::text FROM pg_class
-              WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY relname",
+              WHERE relnamespace = current_schema()::regnamespace AND relkind = 'r' ORDER BY relname",
         )
         .fetch_all(&self.pool)
         .await?;

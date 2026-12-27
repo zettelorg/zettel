@@ -1,5 +1,8 @@
-# A backup of everything in Zettel, every night, into a volume of its own. It keeps the newest 14.
-# It does what scripts/backup.sh does, and the files are the same. docs/kubernetes.md says how to put one back.
+# A backup of everything in Zettel, every night, into a volume of its own. It keeps the newest 14, and deletes older
+# ones only when Zettel finds that everything in the database is whole. A Job made of it by hand deletes nothing.
+#
+# The rules are those of scripts/backup.sh: both use scripts/backup-lib.sh, which is in the ConfigMap `zettel-backup`
+# here. docs/kubernetes.md has the commands that make it and fill in ZETTEL_IMAGE, and says how to put a backup back.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -19,62 +22,98 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # A second try would only make a second backup.
+      backoffLimit: 0
       template:
         spec:
           restartPolicy: Never
           automountServiceAccountToken: false
           securityContext:
             runAsNonRoot: true
-            # `postgres` in this image.
+            # `postgres` in its image.
             runAsUser: 70
             runAsGroup: 70
             fsGroup: 70
             seccompProfile:
               type: RuntimeDefault
-          containers:
+          imagePullSecrets:
+            - name: zettel-registry
+          # One after the other, and nothing goes on after a failure.
+          initContainers:
             - name: backup
               # Not older than the database: pg_dump refuses a server that is newer than itself.
               image: postgres:18-alpine
               command: [sh, -euc]
               args:
                 - |
-                  cd /backups
-                  name=zettel-$(date -u +%Y-%m-%d-%H%M%S).dump
-                  # The name with .part goes only when all of the file was read back and it has accounts in it.
-                  pg_dump --dbname "$DATABASE_URL" --format custom --file "$name.part"
-                  pg_restore --file /dev/null "$name.part"
-                  pg_restore --data-only --table users --file - "$name.part" |
-                    awk '/^COPY public\.users / { on = 1; next } /^\\\.$/ { on = 0 } on { n++ } END { exit !n }' ||
-                    { echo "there is no account in this database"; exit 1; }
-                  mv "$name.part" "$name"
-                  echo "The backup is made and was read back: $name, $(du -h "$name" | cut -f1)."
-                  ls -1 | grep '^zettel-.*\.dump$' | sort -r | tail -n +15 | while read -r old; do
-                    rm "$old"
-                  done
-                  echo "There are:"
-                  ls -1 | grep '^zettel-.*\.dump$'
+                  . /rules/backup-lib.sh
+                  in_db() { "$@"; }
+                  make_backup /backups --dbname "$DATABASE_URL"
+                  echo "$made" > /work/made
+                  echo "If Zettel finds damage now, this Job fails, and no old backup is deleted."
               env:
-                - name: DATABASE_URL
+                - &database
+                  name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
                       name: zettel-db-app
                       key: uri
-              volumeMounts:
+              volumeMounts: &all
                 - name: backups
                   mountPath: /backups
-              resources:
+                - name: rules
+                  mountPath: /rules
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+              resources: &small
                 requests:
                   cpu: 50m
                   memory: 64Mi
                 limits:
                   memory: 512Mi
-              securityContext:
+              securityContext: &locked
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: [ALL]
+            # What is in the database, page by page and file by file.
+            - name: verify
+              image: ZETTEL_IMAGE
+              args: [verify]
+              env:
+                - *database
+              resources: *small
+              securityContext: *locked
+          containers:
+            - name: prune
+              image: postgres:18-alpine
+              command: [sh, -euc]
+              args:
+                - |
+                  . /rules/backup-lib.sh
+                  # Kubernetes calls the Jobs of the night like this, with the time in minutes.
+                  case $JOB_NAME in
+                    zettel-backup-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+                      prune_backups /backups 14 "$(cat /work/made)" ;;
+                    *) echo "This Job was made by hand, so no old backup is deleted." ;;
+                  esac
+                  echo "New: $(cat /work/made). There are:"
+                  list_backups /backups
+              env:
+                - name: JOB_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
+              volumeMounts: *all
+              resources: *small
+              securityContext: *locked
           volumes:
             - name: backups
               persistentVolumeClaim:
                 claimName: zettel-backups
+            - name: rules
+              configMap:
+                name: zettel-backup
+            - name: work
+              emptyDir: {}

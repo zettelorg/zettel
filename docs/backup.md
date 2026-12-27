@@ -13,12 +13,12 @@ sh scripts/backup.sh backups
 It takes a moment, and people can go on writing. At the end it says what it has made:
 
 ```text
-The backup is made and was read back: backups/zettel-2026-12-26-150700.dump, 209M, 3 accounts and 1204 pages.
+The backup is made and was read back: /home/ana/zettel/backups/zettel-2026-12-26-150700.dump, 209M, 3 accounts and 1204 pages.
 ```
 
 **Copy the file to another machine.** A backup on the same disk does not help when the disk breaks.
 
-If something goes wrong, it says why and makes no file. The older backups stay as they are.
+If something goes wrong, it says why and makes no file. The older backups stay as they are: by hand it never deletes one.
 
 ### Every night
 
@@ -28,7 +28,11 @@ Open your list of timed jobs with `crontab -e`, and add this line with your own 
 15 3 * * * cd /home/ana/zettel && sh scripts/backup.sh backups 14 > /dev/null
 ```
 
-It makes a backup at a quarter past three, and keeps the newest 14. The user of this list has to be allowed to use Docker.
+It makes a backup at a quarter past three, and keeps the newest 14. Before it deletes an older one, it has Zettel look at the whole database. If something there is
+damaged, it still makes the new backup, but it deletes none and ends with an error, so that damaged backups do not push out the good ones. `cron` sends that by mail
+if it is set up for it.
+
+The user of this list has to be allowed to use Docker.
 
 ### Is it still working?
 
@@ -90,8 +94,9 @@ docker compose stop zettel
 sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
 ```
 
-It reads the file to its end before it touches anything, and starts Zettel only when every page in it opens and every file is whole. If anything goes
-wrong, it puts the old database back and says so.
+It loads the backup next to what is there, and has Zettel open every page and read every file in it. Only then does it take the place of the old one, at one moment, and Zettel
+starts. If anything goes wrong before that, or somebody stops it, or the connection breaks, the old Zettel is in its place and nothing has changed. It needs as much room on
+the disk again as Zettel takes.
 
 **On a new machine**, do step 1 of [install.md](install.md#start-it), and then:
 
@@ -144,7 +149,7 @@ go on working. 100,000 pages take about a minute.
 
 With `--workspace family` at the end it names only the pages and files of the workspace with the address `family`.
 
-**If it says that a part of the disk cannot be read:** keep all backups, and stop the nightly job, so that none of them is thrown away. Put the newest one
+**If it says that a part of the disk cannot be read:** keep all backups. The nightly job deletes none as long as it is so. Put the newest one
 back that is whole, best on another disk. `backup.sh` makes no new one from such a database.
 
 **If it names a page:** open any page of the same workspace. Take the last 32 characters of the address away, and put the id there, without its hyphens. The page

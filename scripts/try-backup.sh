@@ -15,8 +15,8 @@ if [ "${1:-}" = --keep ]; then
 fi
 file=${1:?which backup? sh scripts/try-backup.sh backups/zettel-....dump}
 scripts=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=scripts/backup-lib.sh
-. "$scripts/backup-lib.sh"
+# shellcheck source=scripts/compose-lib.sh
+. "$scripts/compose-lib.sh"
 file=$(whole_path "$file")
 cd "$scripts/.."
 if [ ! -r "$file" ]; then
@@ -30,7 +30,7 @@ drop_database zettel_check || {
   exit 1
 }
 trap 'drop_database zettel_check' EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM
 if ! load_backup "$file" zettel_check || ! run_zettel zettel_check verify; then
   echo "This backup is not good. Take another one, and find out why." >&2
   exit 1
