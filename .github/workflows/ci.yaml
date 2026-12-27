@@ -119,6 +119,8 @@ jobs:
     env:
       # Not in target/, which the cache takes as it is.
       ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
+      # The tests take longer to run than to compile.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4, 5, 6]
     env:
       ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
     steps:
@@ -244,9 +246,11 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # What main has built, for the image of the next pull request. It is no gate, and nobody waits for it.
+  # What main has built, for the image of the next pull request. It is no gate and nobody waits for it, so it
+  # begins when no other job needs the runner.
   layers:
     name: Layer cache
+    needs: ci
     if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
     timeout-minutes: 40

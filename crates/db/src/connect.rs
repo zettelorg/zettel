@@ -302,5 +302,10 @@ mod tests {
         assert!(require_version(190_001).is_ok());
         let error = require_version(170_009).unwrap_err().to_string();
         assert!(error.contains("version 17"), "{error}");
+        let reference = include_str!("../../../docs/configuration.md");
+        assert!(reference.contains(&error), "{error}");
+        // One more for the lock of the server.
+        let connections = format!("Up to {} connections", POOL_SIZE + BODY_POOL_SIZE + 1);
+        assert!(reference.contains(&connections), "{connections}");
     }
 }

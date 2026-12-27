@@ -46,7 +46,7 @@ impl Memory {
         );
         let number: usize = digits
             .parse()
-            .with_context(|| format!("ZETTEL_MEMORY={raw:?} must begin with a number"))?;
+            .with_context(|| format!("ZETTEL_MEMORY={raw:?} must begin with a whole number"))?;
         let bytes = number.checked_mul(unit).map(Self);
         let bytes = bytes.filter(|bytes| *bytes >= Self::LEAST);
         bytes.with_context(|| format!("ZETTEL_MEMORY={raw:?} must be at least 256MiB"))

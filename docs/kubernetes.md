@@ -138,7 +138,7 @@ Without it, all people look like one to Zettel, and somebody who guesses passwor
 
 The proxy must let WebSockets through, and should have no limit for the size of a request or for its time.
 
-Give Helm the file again, as in [Update](#update).
+Give Helm the file again, as in [Update](#update). [configuration.md](configuration.md) has every other setting.
 
 ## What the chart does
 

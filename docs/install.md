@@ -220,7 +220,7 @@ the update is not in it.
 
 ## Other settings
 
-Every variable from the table in the [README](../README.md#configuration) can go into `.env`. Start Zettel again
+Every setting is in [configuration.md](configuration.md), with what it is for and what it is if you leave it alone. It goes into `.env`. Start Zettel again
 afterwards:
 
 ```sh
@@ -269,7 +269,7 @@ this folder.
 ## Without Docker
 
 `mise run build` makes one program, `target/release/zettel`. Give it a Postgres 18 with a database of its own, and the variables
-from the [README](../README.md#configuration). Two things that the container has by itself you have to set yourself:
+from [configuration.md](configuration.md). Two things that the container has by itself you have to set yourself:
 
 ```sh
 export MALLOC_ARENA_MAX=2

@@ -15,24 +15,8 @@
 //!
 //! `zettel health` asks the server on this machine whether it answers, for the health check of a container.
 //!
-//! - `DATABASE_URL` — Postgres connection URL (required), e.g.
-//!   `postgres://zettel:secret@localhost:5432/zettel`. Pending migrations are applied
-//!   on startup.
-//! - `ZETTEL_BIND` — listen address (default `127.0.0.1:8080`).
-//! - `ZETTEL_PUBLIC_URL` — how browsers reach the server, e.g. `https://notes.example.org`
-//!   (default: `http://` and the listen address). Links and the cross-site check use it.
-//! - `ZETTEL_TRUSTED_PROXIES` — comma-separated ranges, e.g. `10.0.0.0/8`, of the proxies whose
-//!   `X-Forwarded-For` is believed (default: none).
-//! - `ZETTEL_OIDC_ISSUER`, `ZETTEL_OIDC_CLIENT_ID` and `ZETTEL_OIDC_CLIENT_SECRET` (or `…_FILE`) —
-//!   sign-in through an OpenID Connect provider (default: none). It needs `ZETTEL_PUBLIC_URL` with
-//!   HTTPS, except on this machine. README.md lists the rest of `ZETTEL_OIDC_…`.
-//! - `ZETTEL_MEMORY` — how much memory the server may use, e.g. `2GiB` (default: the limit of its container, or
-//!   what the machine has). Open pages take their part of it.
-//! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
-//! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
-//! - `ZETTEL_CACHE_DIR` — where the search indexes are (default: `zettel` in the system's folder for temporary
-//!   files). It is made for this server alone, and needs no backup: what is missing is made again.
-//! - `RUST_LOG` — tracing filter (default `info`; the MCP library is silent unless `rmcp` is named).
+//! `docs/configuration.md` has every variable that these read, with its default. Pending migrations are applied at
+//! the start.
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
