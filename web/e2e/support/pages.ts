@@ -142,5 +142,5 @@ export async function find(page: Page, words: string): Promise<void> {
 }
 
 /** What the open switcher lists under `group`. */
-export const found = (page: Page, group: "Pages" | "Recent" | "Favourites") =>
+export const found = (page: Page, group: "Pages" | "Recent" | "Favourites" | "Similar titles") =>
   page.getByRole("group", { name: group }).getByRole("option");

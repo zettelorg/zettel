@@ -38,15 +38,20 @@ fn one_that_others_could_have_a_part_in_is_refused() {
     let own = make("own", 0o700);
     symlink(&own, home.path().join("link")).unwrap();
     fs::write(home.path().join("file"), "").unwrap();
-    let refused = [
+    let open_to_others = [
         make("read", 0o744),
         make("entered", 0o711),
         make("group", 0o770),
+    ];
+    let mut refused = vec![
         home.path().join("link"),
         home.path().join("file"),
-        // Of somebody else, unless the tests are run by root.
         PathBuf::from("/proc"),
     ];
+    // What root makes counts as provided by root, and CI runs the tests as root. The next test has the rule itself.
+    if fs::metadata(home.path()).unwrap().uid() != 0 {
+        refused.extend(open_to_others);
+    }
     for cache in refused {
         let taken = try_take(&cache);
         assert!(taken.is_err(), "{}: {taken:?}", cache.display());

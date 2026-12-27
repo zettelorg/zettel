@@ -272,9 +272,12 @@ test("10. Ana finds her last pages without a request, and a page by a misspelt t
   await find(page, "");
   // The page on the screen is not one to go to.
   await expect(found(page, "Recent").first()).toHaveText(/^Notes/);
-  await page.keyboard.type("bugdet");
-  await expect(found(page, "Pages").first()).toHaveText(/^Budget/);
   expect(sent).toEqual([]);
+  await page.keyboard.type("bugdet");
+  await expect(found(page, "Similar titles").first()).toHaveText(/^Budget/);
+  // It is what Enter opens once the server has said that no page has the word as it was typed.
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^Budget/);
+  expect(sent.filter((request) => !request.endsWith("/search"))).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(titleField(page)).toHaveValue("Budget");
   expect(pageIdOf(page)).toBe(known.budget);
