@@ -10,7 +10,7 @@
 #   ZETTEL_LISTEN           where this machine listens (default 127.0.0.1:8080, for itself alone)
 #   ZETTEL_IMAGE            which image to run (default zettel:local, which is made from this folder)
 #   ZETTEL_MEMORY_LIMIT     the memory for the server (default 1g). It stays below that by itself
-#   ZETTEL_TRUSTED_PROXIES  and every other setting of the server that README.md lists
+#   ZETTEL_TRUSTED_PROXIES  and every other setting of the server that docs/configuration.md lists
 name: zettel
 
 services:

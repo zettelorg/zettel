@@ -22,6 +22,9 @@ const AUTO_REDIRECT: &str = "ZETTEL_OIDC_AUTO_REDIRECT";
 const PASSWORD_SIGN_IN: &str = "ZETTEL_PASSWORD_SIGN_IN";
 const PUBLIC_URL: &str = "ZETTEL_PUBLIC_URL";
 
+/// What the provider is asked for unless [`SCOPES`] says something else.
+pub(crate) const USUAL_SCOPES: &str = "openid profile email";
+
 /// Every variable that means nothing without [`ISSUER`].
 const NEED_THE_ISSUER: [&str; 10] = [
     CLIENT_ID,
@@ -113,7 +116,7 @@ fn provider(
         .map(trimmed)
         .with_context(|| required(CLIENT_ID))?;
     let secret = client_secret(var(CLIENT_SECRET)?, var(CLIENT_SECRET_FILE)?)?;
-    let scopes = var(SCOPES)?.unwrap_or_else(|| "openid profile email".to_owned());
+    let scopes = var(SCOPES)?.unwrap_or_else(|| USUAL_SCOPES.to_owned());
     let registration = Registration {
         issuer: &issuer,
         client_id: &client_id,

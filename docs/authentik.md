@@ -89,9 +89,10 @@ only a sign-in does.
 | skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                               |
 | allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
 
-Somebody new whom no group puts into a workspace can make one of their own on the first page they see: three at most, see
-[limits.md](limits.md). With `ZETTEL_NEW_WORKSPACES=admins` that page tells them to ask a server admin, or somebody in a workspace for an
-invite link. Make the workspaces that `ZETTEL_OIDC_WORKSPACES` names yourself: nobody but a server admin can take their addresses.
+Somebody new whom no group puts into a workspace can make one of their own on the first page they see, unless
+[`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces) is `admins`. Make the workspaces that `ZETTEL_OIDC_WORKSPACES` names yourself: nobody but a server admin can take their addresses.
+
+[configuration.md](configuration.md#single-sign-on) has every variable, with what it can be and what Zettel says when it is wrong.
 
 The admin group counts only while someone is signed in **through authentik**. Signed in with a password, they are an ordinary user, unless
 somebody also made them an admin in Zettel.

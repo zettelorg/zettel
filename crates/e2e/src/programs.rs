@@ -9,7 +9,11 @@ use zettel_test_support::shell::Shell;
 const FOLDER: &str = "ZETTEL_E2E_PROGRAMS";
 
 /// One of the programs of this workspace.
-pub(crate) fn program(name: &str) -> Result<PathBuf> {
+///
+/// # Errors
+///
+/// Fails if it was not built.
+pub fn program(name: &str) -> Result<PathBuf> {
     let folder = std::env::var_os(FOLDER);
     let folder = folder.with_context(|| {
         format!(

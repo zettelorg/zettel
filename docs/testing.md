@@ -59,7 +59,8 @@ stage.end().await                                        // it stops cleanly, an
 - **`Writer`** (`tests/journeys/writing/`) changes pages at random and keeps a book of what was answered. Whatever
   happens to the server meanwhile, `compare` finds a change that was answered and is gone, or is there in part. Two of the
   five let an AI assistant do it (`by_assistant.rs`).
-- **`Settings`** is the environment of a server. A variable in the README without a wrong value in `settings.rs` fails a test.
+- **`Settings`** is the environment of a server. `settings.rs` gives the server every wrong value that [configuration.md](configuration.md) shows, and
+  compares what it says with what is written there, word for word.
 
 **A new feature adds** a journey if there is a new way in, such as another protocol, or something new that is stored. For
 the second, also teach `Writer` to change it (`Change`, and a line for it in `PICTURE`), so that it is written while the
@@ -77,6 +78,31 @@ seconds. For longer, with up to 40 such accounts, and a server that the system k
 
 ```sh
 ZETTEL_MEMORY_SECONDS=300 mise run test:memory
+```
+
+## The database of the tests
+
+`mise run test:rust` needs Docker and nothing else that you set up:
+
+1. nextest runs a **setup script** (`[scripts.setup.postgres]` in `.config/nextest.toml`, the `nextest-postgres` binary in
+   `crates/test-support`) once for each run, before the first test that needs a database. It starts one container with Postgres, makes and migrates the
+   database `zettel_template`, and gives the tests its address in `ZETTEL_TEST_DATABASE_URL`.
+2. Each test calls `TestDb::new()`, which copies the template in about 5 ms. `db.close().await` drops the copy again. Tests never
+   share rows.
+3. The container is removed when nextest exits, however it does. nextest cannot run anything at its end, so a process of its own
+   watches it. `crates/test-support/src/container.rs` says why it is made like that.
+
+Plain `cargo test` does not run setup scripts, so these tests fail there with a message that says so.
+
+**Another Postgres.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long as the ports that it publishes can be reached on that host.
+That is how CI runs the tests. Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for somebody who may make databases there, such as
+`postgres://postgres:postgres@postgres:5432/postgres`. No container is started then, and only the template is made anew. Two runs
+must not share one such server at the same time.
+
+If a container is ever left behind, because the machine crashed or its watcher was killed, this removes it:
+
+```sh
+docker rm -f $(docker ps -aq --filter label=zettel.test-support=nextest-postgres)
 ```
 
 ## A backup

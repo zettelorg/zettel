@@ -271,7 +271,7 @@ function Overview() {
             <code className="font-mono text-xs">ZETTEL_OIDC_ISSUER</code>,{" "}
             <code className="font-mono text-xs">ZETTEL_OIDC_CLIENT_ID</code> and{" "}
             <code className="font-mono text-xs">ZETTEL_OIDC_CLIENT_SECRET</code> in the server’s
-            environment and start it again. The README lists every setting.
+            environment and start it again. docs/configuration.md has every setting.
           </>
         }
         className="rounded-lg bg-sunken py-12"

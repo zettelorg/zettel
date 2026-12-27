@@ -1,12 +1,7 @@
 # Limits
 
-Three limits hold for the whole server. There is no page for them in the settings yet, so you change them in the database.
-
-| Name in the database    | At first | What it means                                     |
-| ----------------------- | -------- | ------------------------------------------------- |
-| `max_file_bytes`        | 256 MiB  | the largest file that can be put on a page        |
-| `workspace_quota_bytes` | 20 GiB   | how much room all files of one workspace may take |
-| `workspaces_per_person` | 3        | how many workspaces somebody can have made        |
+Three limits hold for the whole server: `max_file_bytes`, the largest file, `workspace_quota_bytes`, the room for all files of one
+workspace, and `workspaces_per_person`, how many workspaces somebody can have made. [configuration.md](configuration.md#the-limits) says what they are at first. There is no page for them in the settings yet, so you change them in the database.
 
 This shows what is set, in the folder with `compose.yaml`:
 
@@ -27,15 +22,14 @@ The files are in the database, so it grows with them, and so does every backup.
 
 ## Workspaces
 
-Everybody with an account can make workspaces, unless `ZETTEL_NEW_WORKSPACES` is `admins`. `workspaces_per_person` is how many of
-them one person can have at a time, 1 or more. Admins of the server have no limit. This allows five:
+This allows five workspaces for each person:
 
 ```sh
 docker compose exec db psql --username zettel --command 'UPDATE instance_settings SET workspaces_per_person = 5'
 ```
 
 - It counts who made a workspace, also after somebody else has become its owner. A deleted one makes room again, once its files are
-  removed. If you lower the number, nobody loses a workspace.
+  removed. If you lower the number, nobody loses a workspace. Server admins have no limit.
 - Together the limits say how much room the files of one person's workspaces can take: 3 times 20 GiB at first.
-- Whoever makes a workspace is its owner and can invite people to it, and they get accounts on your server. If that is not what you
-  want, set `ZETTEL_NEW_WORKSPACES=admins`.
+
+Who can make any at all is [`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces).
