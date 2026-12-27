@@ -75,6 +75,7 @@ async fn take(
     let answer = send(stage, caller, step).await?;
     ensure!(!answer.status.is_server_error(), "{answer:?}");
     let after = before.next(&stage.db).await?;
+    after.every_link_has_somebody_to_answer_for_it()?;
     let (made, refused) = changes.entry(step.what).or_default();
     let twin = about_nothing(step, before, steps.workspace, caller);
     // To take away what is not there succeeds, and so it does when it is hidden.
@@ -149,6 +150,8 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         if number % 40 == 39 || number + 1 == count {
             let read = everything(&stage, steps.workspace, &truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
+            let read = super::visitors::everything(&stage.db, &truth).await;
+            read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
         }
     }
     stage.app.stop().await;

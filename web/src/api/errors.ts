@@ -145,6 +145,7 @@ function doneWords(error: ApiError): string {
     case "file":
     case "files":
     case "tag":
+    case "public_link":
     case undefined:
       return lostWords[error instanceof DoneBefore ? error.lost : "news"];
   }

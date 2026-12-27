@@ -75,7 +75,23 @@ fn a_link_leads_to_what_is_shown_or_out_of_here() {
 /// Everything that a page can have, for a visitor who sees no other page, no file and nobody.
 #[test]
 fn no_id_of_anything_that_is_not_shown_is_left() {
-    let page = every_block().unwrap();
+    let mut page = every_block().unwrap();
+    let file = Some(FileId::generate());
+    page.push(Block::new(BlockContent::File {
+        file_id: file,
+        name: "plan.pdf".to_owned(),
+    }));
+    page.push(Block::new(BlockContent::Paragraph {
+        text: vec![
+            Inline::PageLink {
+                page_id: PageId::generate(),
+            },
+            Inline::Mention {
+                id: None,
+                user_id: UserId::generate(),
+            },
+        ],
+    }));
     let known = Known::new(OWN, (&[], &[], &[])).unwrap();
     let count = page.len();
     let ids = zettel_doc::blocks::links(&page);

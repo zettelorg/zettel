@@ -3,10 +3,12 @@
 //! Helpers return `anyhow::Result`: clippy's test allowances cover `#[test]` bodies, not what they
 //! call.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
@@ -129,6 +131,21 @@ impl App {
         let app = Self::with_state(AppState::new(db, Config::for_tests()));
         Self {
             router: app.router.layer(Extension(Channel::Mcp)),
+            ..app
+        }
+    }
+
+    /// One behind a proxy, which says in `X-Forwarded-For` where a request comes from.
+    pub(crate) fn behind_a_proxy(db: &TestDb) -> Self {
+        let proxy = IpAddr::from([10, 0, 0, 1]);
+        let config = Config {
+            trusted_proxies: vec![proxy.into()],
+            ..Config::for_tests()
+        };
+        let app = Self::with_config(db, config);
+        let peer = ConnectInfo(SocketAddr::new(proxy, 443));
+        Self {
+            router: app.router.layer(Extension(peer)),
             ..app
         }
     }

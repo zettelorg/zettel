@@ -1,0 +1,260 @@
+//! Who answers for a public link, and what the people of the workspace see of it.
+
+use anyhow::{Context as _, Result};
+use zettel_api::{
+    AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPage,
+    PageOrder, ParentRef, PublicAbove, PublicLinkPage, PublicLinkSettings, PublicReach, SetGrant,
+};
+use zettel_db::{Db, Scope};
+use zettel_test_support::fixtures::{PageWorld, PublicLinks, Tree};
+
+use super::{FOR_EVER, is_no_page, log, publish, secret, title, visitor};
+use crate::support::{eventually, refused_as, scope, world};
+
+fn full(to: &Scope) -> SetGrant {
+    SetGrant {
+        grantee: Grantee::User {
+            user_id: to.user_id(),
+        },
+        change: GrantChange::Set {
+            level: AccessLevel::Full,
+        },
+    }
+}
+
+#[tokio::test]
+async fn whoever_changes_a_link_answers_for_it_from_then_on() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let page = pages.restricted;
+    let (link, address) = publish(&db, &member, page).await?;
+    assert_eq!(link.kept_by.user_id, member.user_id());
+    db.set_page_grant(&member, page, full(&owner)).await?;
+
+    // With the settings as they are: that is enough to take it over.
+    let taken = db.change_public_link(&owner, page, link.settings).await?;
+    assert_eq!(taken.kept_by.user_id, owner.user_id());
+    assert_eq!(taken.made_by, link.made_by);
+    // Once more changes nothing, and is not logged.
+    db.change_public_link(&owner, page, link.settings).await?;
+    db.remove_member(&owner, member.user_id()).await?;
+    assert!(visitor(&db, &address).await?.is_some(), "nobody kept it");
+    let expected = [
+        "member-a public_link_created page_and_below",
+        "owner-a public_link_changed page_and_below",
+    ];
+    assert_eq!(log(&test_db).await?, expected);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn a_new_address_takes_the_place_of_the_old_one() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let page = pages.restricted;
+    let (link, old) = publish(&db, &member, page).await?;
+    let inside = visitor(&db, &old).await?.context("it does not work")?;
+    let new = secret();
+    let renewed = db.renew_public_link(&member, page, &new).await?;
+    assert_eq!((renewed.id, renewed.settings), (link.id, link.settings));
+    assert!(visitor(&db, &old).await?.is_none());
+    assert_eq!(title(&db, &new).await?, "Salaries");
+    // Whoever has opened the old one reads nothing more by it, though the link is the same.
+    assert!(is_no_page(db.visited_page(&inside, page).await));
+
+    let twice = db
+        .create_public_link(&member, page, FOR_EVER, &secret())
+        .await;
+    assert_eq!(refused_as(twice), Some(ApiErrorCode::Conflict));
+    db.revoke_public_link(&member, page).await?;
+    // There is nothing left to do, and nothing to change.
+    db.revoke_public_link(&member, page).await?;
+    let gone = db.renew_public_link(&member, page, &secret()).await;
+    assert_eq!(refused_as(gone), Some(ApiErrorCode::NotFound));
+    test_db.close().await
+}
+
+/// Whoever may only edit a page, and somebody who cannot see it.
+#[tokio::test]
+async fn only_full_access_makes_changes_and_ends_a_link() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let (_, of_root) = publish(&db, &owner, pages.root).await?;
+    let (_, of_restricted) = publish(&db, &member, pages.restricted).await?;
+    for (who, page, code) in [
+        (&member, pages.root, ApiErrorCode::Forbidden),
+        (&owner, pages.restricted, ApiErrorCode::NotFound),
+    ] {
+        let made = db.create_public_link(who, page, FOR_EVER, &secret()).await;
+        assert_eq!(refused_as(made), Some(code));
+        let changed = db.change_public_link(who, page, FOR_EVER).await;
+        assert_eq!(refused_as(changed), Some(code));
+        let renewed = db.renew_public_link(who, page, &secret()).await;
+        assert_eq!(refused_as(renewed), Some(code));
+        let ended = db.revoke_public_link(who, page).await;
+        assert_eq!(refused_as(ended), Some(code));
+    }
+    assert!(visitor(&db, &of_root).await?.is_some());
+    assert!(visitor(&db, &of_restricted).await?.is_some());
+    test_db.close().await
+}
+
+fn into(space: ParentRef) -> MovePage {
+    MovePage {
+        parent: space,
+        order: PageOrder::Last,
+        access_change: AccessChangeConsent::Accept,
+    }
+}
+
+async fn titles_below(db: &Db, address: &super::Hash) -> Result<Vec<String>> {
+    let visitor = visitor(db, address).await?.context("it does not work")?;
+    let below = db.visited_below(&visitor, visitor.page_id(), None).await?;
+    let titles = below.pages.into_iter();
+    Ok(titles.map(|page| page.title.into()).collect())
+}
+
+#[tokio::test]
+async fn a_page_keeps_its_link_wherever_it_goes() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let (_, address) = publish(&db, &owner, pages.root).await?;
+    assert_eq!(
+        titles_below(&db, &address).await?,
+        ["Budget", "Notes for Gus"]
+    );
+    db.move_page(&owner, pages.root, &into(pages.empty.top()))
+        .await?;
+    assert_eq!(title(&db, &address).await?, "Plan");
+    // What is below it is what is below it then.
+    db.move_page(&owner, pages.child, &into(pages.empty.top()))
+        .await?;
+    assert_eq!(titles_below(&db, &address).await?, ["Notes for Gus"]);
+    let page_id = pages.root;
+    let new = NewPage {
+        parent: ParentRef::Page { page_id },
+        order: PageOrder::Last,
+        title: "New".to_owned().try_into()?,
+        icon: None,
+    };
+    db.create_page(&owner, &new).await?;
+    assert_eq!(titles_below(&db, &address).await?, ["Notes for Gus", "New"]);
+    test_db.close().await
+}
+
+/// Whoever shares or writes on a page learns that everybody can read it, also by the link of a page above, and
+/// also if they cannot open that one.
+#[tokio::test]
+async fn a_page_says_which_links_show_it() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let owner = scope(&db, &world.a.owner, world.a.id).await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let links = PublicLinks::new(&test_db, &world.a);
+    let (below, alone) = (PublicReach::PageAndBelow, PublicReach::Page);
+    links.publish(pages.root, &world.a.owner, below).await?;
+    links.publish(pages.child, &world.a.owner, alone).await?;
+    let is_public = async |scope: &Scope, page| {
+        let audience = db.page_audience(scope, page).await?;
+        anyhow::Ok(audience.is_public)
+    };
+    for (page, expected) in [
+        (pages.root, true),
+        (pages.child, true),
+        (pages.extended, true),
+        (pages.trashed, false),
+    ] {
+        assert_eq!(is_public(&owner, page).await?, expected);
+    }
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    assert!(!is_public(&member, pages.restricted).await?);
+    let tree = Tree::new(&test_db, &world.a);
+    let page_id = pages.child;
+    let deep = tree.page(ParentRef::Page { page_id }, "Deep").await?;
+    // The link of the page right above it is for that page alone.
+    let page = db.page_access(&owner, deep, AccessLevel::Full).await?;
+    let found = db.page_public_link(&page).await?;
+    assert_eq!(found.link, None);
+    let named = PublicAbove::Page {
+        page_id: pages.root,
+        title: "Plan".to_owned().try_into()?,
+    };
+    assert_eq!(found.above, [named]);
+
+    // Somebody who has full access to a page, and cannot open the one above.
+    links.publish(pages.shared, &world.a.admin, below).await?;
+    let page_id = pages.shared;
+    let part = tree.page(ParentRef::Page { page_id }, "Part").await?;
+    let page = db.page_access(&admin, part, AccessLevel::Full).await?;
+    assert_eq!(db.page_public_link(&page).await?.above.len(), 1);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    publish(&db, &member, pages.restricted).await?;
+    let ends_at = Some(serde_json::from_value("2126-12-25T00:00:00Z".into())?);
+    let shows = PublicReach::Page;
+    let settings = PublicLinkSettings { shows, ends_at };
+    db.create_public_link(&admin, pages.shared, settings, &secret())
+        .await?;
+    let refused = db.public_links(&member, None).await;
+    assert_eq!(refused_as(refused), Some(ApiErrorCode::Forbidden));
+
+    let all = db.public_links(&admin, None).await?;
+    let shown: Vec<_> = all.links.iter().map(|it| &it.page).collect();
+    let minutes = PublicLinkPage::Page {
+        page_id: pages.shared,
+        title: "Minutes".to_owned().try_into()?,
+        icon: None,
+    };
+    assert_eq!(shown, [&minutes, &PublicLinkPage::HiddenPage]);
+    assert_eq!(all.links[0].link.settings, settings);
+    let maker = all.links[1].link.made_by.as_ref().context("nobody")?;
+    assert_eq!(maker.user_id, member.user_id());
+    let rest = db.public_links(&admin, Some(all.links[0].link.id)).await?;
+    assert_eq!((rest.links.len(), rest.next), (1, None));
+
+    // The log names the page to whoever can open it, and to whoever did it.
+    let lines = db.audit(&admin, None).await?.entries;
+    let about = lines
+        .iter()
+        .filter(|line| line.action.as_str() == "public_link_created");
+    let about: Vec<_> = about
+        .map(|line| (line.subject.is_some(), line.subject_name.as_deref()))
+        .collect();
+    assert_eq!(about, [(true, Some("Minutes")), (false, None)]);
+    test_db.close().await
+}
+
+#[tokio::test]
+async fn it_is_counted_how_often_a_link_is_opened() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let (link, address) = publish(&db, &member, pages.restricted).await?;
+    assert_eq!((link.opened, link.last_opened_at), (0, None));
+    let visitor = visitor(&db, &address).await?.context("it does not work")?;
+    for _ in 0..100 {
+        db.note_opened(&visitor);
+    }
+    let page = db
+        .page_access(&member, pages.restricted, AccessLevel::Full)
+        .await?;
+    eventually(async || {
+        let link = db.page_public_link(&page).await?.link.context("it ended")?;
+        Ok(link.opened == 100 && link.last_opened_at.is_some())
+    })
+    .await?;
+    test_db.close().await
+}

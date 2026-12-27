@@ -637,6 +637,28 @@ ZETTEL_MCP=false
 Error: ZETTEL_MCP="false" must be on or off
 ```
 
+## Pages for everybody
+
+### `ZETTEL_PUBLIC_LINKS`
+
+Whether a page can be shared with people who have no account, by a link that only shows it.
+
+- **Default:** `on`. Nothing is public by itself: somebody with full access to a page has to make the link.
+- **Values:** `on` or `off`. With `off` nobody makes a link, and those that there are open nothing. They are kept: with `on` they work again.
+- **Example:** `ZETTEL_PUBLIC_LINKS=off`
+- **Depends on:** `ZETTEL_PUBLIC_URL`, where the links lead: `https://notes.example.org/shared/…`
+
+The admins of a workspace can turn them off for that workspace as well, which ends its links for good.
+
+The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that
+log to yourself, or have the proxy leave out what comes after `/shared/` and `/api/shared/`. If a proxy asks everybody to sign in before
+they get to Zettel, it has to let `/shared/`, `/api/shared/` and `/assets/` through.
+
+```console
+ZETTEL_PUBLIC_LINKS=false
+Error: ZETTEL_PUBLIC_LINKS="false" must be on or off
+```
+
 ## Memory, files and limits
 
 ### `ZETTEL_MEMORY`

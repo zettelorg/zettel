@@ -61,6 +61,9 @@ impl Access {
                  SELECT concat_ws(' ', 'invite', id, md5(token_sha256), accepted_at) || '|' ||
                         workspace_id FROM invites
                  UNION ALL
+                 SELECT concat_ws(' ', 'public link', page_id, shows, ends_at, md5(secret_sha256)) || '|' ||
+                        concat_ws(',', workspace_id, page_id) FROM public_links
+                 UNION ALL
                  SELECT concat_ws(' ', 'account', id, instance_role, disabled_at) || '|' || id FROM users
                  UNION ALL
                  SELECT concat_ws(' ', 'connected', user_id, admin_group) || '|' || user_id

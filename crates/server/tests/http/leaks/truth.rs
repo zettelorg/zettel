@@ -11,6 +11,7 @@ use zettel_test_support::TestDb;
 
 use super::people::Caller;
 use super::texts;
+use super::visitors::PublicLink;
 
 pub(super) const VIEW: i16 = 10;
 pub(super) const EDIT: i16 = 30;
@@ -47,6 +48,8 @@ const STATE: &str = "SELECT json_build_object(
       FROM imports i),
   'invites', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'page', page_id, 'level', level) ORDER BY id), '[]') FROM invites),
+  'public_links', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
+      'page', page_id, 'shows', shows, 'kept_by', kept_by) ORDER BY id), '[]') FROM public_links),
   'tokens', (SELECT coalesce(json_agg(json_build_object('id', id, 'user', user_id, 'space', space_id)
       ORDER BY id), '[]') FROM api_tokens),
   'sessions', (SELECT coalesce(json_agg(json_build_array(id, user_id) ORDER BY id), '[]') FROM sessions),
@@ -78,9 +81,9 @@ pub(super) struct List {
     pub(super) workspace: Uuid,
     pub(super) id: Uuid,
     space: Uuid,
-    page: Option<Uuid>,
+    pub(super) page: Option<Uuid>,
     /// Nothing above it counts. True for the list of a space as well.
-    stands_alone: bool,
+    pub(super) stands_alone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -108,6 +111,12 @@ pub(super) struct File {
     pub(super) id: Uuid,
     pub(super) page: Uuid,
     name: String,
+}
+
+impl File {
+    pub(super) fn marks(&self) -> BTreeSet<String> {
+        marks(&self.name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -186,6 +195,7 @@ pub(super) struct Truth {
     pub(super) tags: Vec<Tag>,
     pub(super) imports: Vec<Import>,
     pub(super) invites: Vec<Invite>,
+    pub(super) public_links: Vec<PublicLink>,
     tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
     log: Vec<LogLine>,
@@ -447,6 +457,9 @@ impl Truth {
                 let mut invites: Vec<_> = self.invites.iter().collect();
                 invites.retain(|invite| invite.page == Some(page.id));
                 known.ids.extend(invites.iter().map(|invite| invite.id));
+                let links = self.public_links.iter();
+                let links = links.filter(|link| link.page == page.id);
+                known.ids.extend(links.map(|link| link.id));
             }
         }
         for space in self.spaces.iter().filter(|it| it.workspace == workspace) {
@@ -519,6 +532,10 @@ impl Truth {
         let invites = self.invites.iter();
         let invites = invites.filter(|it| it.workspace == workspace && it.page.is_none());
         known.ids.extend(invites.map(|invite| invite.id));
+        // Of every page, also one that they cannot open and that is not named.
+        let links = self.public_links.iter();
+        let links = links.filter(|link| link.workspace == workspace);
+        known.ids.extend(links.map(|link| link.id));
         // Where it is, so that they can go there once they have taken it over, but not what it is called.
         for list in self.lists.iter().filter(|it| it.workspace == workspace) {
             if self.is_orphaned(list) {

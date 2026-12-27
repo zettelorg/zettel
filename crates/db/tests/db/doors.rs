@@ -157,6 +157,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",
+        // The same for a public link, and how often. Nobody asks for it.
+        "public/opened.rs: add_opened",
+        // The server itself, when the end of a link has come. The second one finds none.
+        "public/ends.rs: end_expired_links",
         // No change: it asks whether Postgres is there.
         "lib.rs: ping",
         // Takes a row away. The second one finds none.

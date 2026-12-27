@@ -167,6 +167,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
@@ -232,6 +233,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
+  // Its page has one, and a new address takes the place of the one that got lost.
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
   "POST /api/workspaces/{workspace_id}/search": never,
@@ -249,8 +253,16 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/public-link": async ({ ask, input }) => {
+    const { path } = input;
+    const now = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/public-link", {
+      path,
+    });
+    return now.link ?? undefined;
+  },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
+  "PUT /api/workspaces/{workspace_id}/public-links": nothing,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,
 };
 
