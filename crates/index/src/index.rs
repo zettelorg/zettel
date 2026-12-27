@@ -37,7 +37,7 @@ pub struct Index {
 /// Changes an index. There is one at a time for each.
 ///
 /// Nobody finds a change before [`Writer::commit`]. Afterwards all are there, also after a crash. A crash
-/// before that can leave some of them, but no page in part: compare [`Index::versions`].
+/// before that can leave some of them, but no page in part: compare [`Index::stored`].
 ///
 /// After an error drop it and make another one.
 ///

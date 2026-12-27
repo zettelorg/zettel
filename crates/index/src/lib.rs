@@ -5,7 +5,7 @@
 //! | is there an index, and is it whole                  | [`Index::open`]             |
 //! | a new one                                           | [`Index::create`]           |
 //! | adding, replacing and removing pages                | [`Index::writer`]           |
-//! | which state of each page it has                     | [`Index::versions`]         |
+//! | which state of each page it has                     | [`Index::stored`]           |
 //! | what somebody may see of it                         | [`Index::view`]             |
 //! | searching for a text                                | [`ReadableView::search`]    |
 //! | pages by date                                       | [`ReadableView::by_date`]   |

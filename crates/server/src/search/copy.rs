@@ -200,27 +200,26 @@ impl Copy {
         shared: &Shared,
         mut beside: Option<&mut Self>,
     ) -> Result<(), Trouble> {
-        let mut left = vec![self.give_back().await];
-        while let Some(mut pages) = left.pop() {
-            let mut of = Of::Whole;
-            loop {
-                let (other, now) = (beside.as_deref_mut(), Store::Now);
-                let read = self.read_once(shared, pages.clone(), now, other, of).await;
-                let trouble = match read {
-                    Ok(()) => break,
-                    Err(trouble) => trouble,
-                };
-                if trouble.may_be_a_page() && pages.len() > 1 {
-                    self.give_back().await;
-                    left.push(pages.split_off(pages.len() / 2));
-                } else if let Some(less) = of.less().filter(|_| trouble.may_be_a_page()) {
-                    self.give_back().await;
-                    of = less;
-                } else {
-                    // It is the index after all, or something else.
-                    self.unstored.push((left.concat(), shared.db.mark()));
-                    return Err(trouble);
-                }
+        let mut left = vec![(self.give_back().await, Of::Whole)];
+        while let Some((mut pages, of)) = left.pop() {
+            let (other, now) = (beside.as_deref_mut(), Store::Now);
+            let read = self.read_once(shared, pages.clone(), now, other, of);
+            let Err(trouble) = read.await else {
+                continue;
+            };
+            let less = of.less().filter(|_| trouble.may_be_a_page());
+            let Some(less) = less else {
+                // It is the index after all, or something else.
+                let left = left.into_iter().flat_map(|(pages, _)| pages).collect();
+                self.unstored.push((left, shared.db.mark()));
+                return Err(trouble);
+            };
+            self.give_back().await;
+            if pages.len() > 1 {
+                left.push((pages.split_off(pages.len() / 2), of));
+                left.push((pages, of));
+            } else {
+                left.push((pages, less));
             }
         }
         Ok(())
