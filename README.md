@@ -58,7 +58,7 @@ in [docs/install.md](docs/install.md) first.
 - [Configuration](#configuration): every setting.
 
 **On Kubernetes:** [docs/kubernetes.md](docs/kubernetes.md), with the Helm chart and the image
-`git.example.org/perf3ct/zettel` that CI publishes.
+`ghcr.io/zettelorg/zettel` that CI publishes.
 
 Everything below is for people who work on Zettel.
 
@@ -91,8 +91,8 @@ The repository has:
   [Playwright](https://playwright.dev) tests drive the container image in a real browser.
 - **Automation**: [Renovate](.renovaterc.json5) waits 3 days before adopting any release, groups
   toolchain bumps, and automerges only after CI is green. [git-cliff](cliff.toml) builds the
-  changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on Gitea Actions; [docs/ci.md](docs/ci.md)
-  describes its jobs, runners and cache.
+  changelog. [lefthook](.lefthook.toml) formats on pre-commit. CI runs on GitHub Actions; [docs/ci.md](docs/ci.md)
+  describes its jobs, its caches and what it publishes.
 
 ## Quickstart
 
@@ -213,8 +213,8 @@ and `e2e.rs` serves it on a real socket and talks to it with `reqwest`. `crates/
 programs and treats them badly. [docs/testing.md](docs/testing.md) says what is tested where. Plain `cargo test` does not
 run nextest setup scripts, so the database tests fail there with a message that says so.
 
-**CI and other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long
-as the ports it publishes are reachable on that host; that is how CI runs the tests. The alternative
+**Other environments.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long
+as the ports it publishes are reachable on that host. The alternative
 is any Postgres, with `ZETTEL_TEST_DATABASE_URL` set to its admin URL (for example
 `postgres://postgres:postgres@postgres:5432/postgres`). When that variable is set, no container is
 started and only the template is rebuilt. Two runs must not share one external server at the same
@@ -226,13 +226,10 @@ If a container is ever left behind (the owner process was SIGKILLed, or the mach
 ## Repository setup
 
 - [ ] Review `deny.toml`: the allowed licenses, and any advisory ignores.
-- [ ] `cliff.toml`: set the tag pattern, and add your repository URL if you want commit links.
-- [ ] `.renovaterc.json5`: decide the automerge policy and the labels (`type/*` must exist on your
-      forge). Enable Renovate for the repository.
-- [ ] Make the `CI` job (the aggregate job in `.gitea/workflows/ci.yaml`) a required status check
-      on your default branch.
-- [ ] Set the secrets of the CI cache and the Claude review ([docs/ci.md](docs/ci.md#settings)). CI
-      passes without the cache, only slower. `ci.yaml` names the runner classes it needs.
+- [ ] `cliff.toml`: set the tag pattern, and the address of your repository.
+- [ ] `.renovaterc.json5`: decide the automerge policy, and install Renovate.
+- [ ] Protect `main` and the tags of releases, and make the packages public:
+      [docs/ci.md](docs/ci.md#settings). CI needs no secrets.
 
 ## Layout
 

@@ -265,6 +265,11 @@ strip = "debuginfo"
 # Release builds wrap silently by default; a wrong number is worse than a failed request.
 overflow-checks = true
 
+# The server is by far the largest crate, and with one unit it takes three minutes after everything else is
+# done. In parts it takes one. The optimizer still looks across them, as it does across crates (lto).
+[profile.release.package.zettel-server]
+codegen-units = 16
+
 # The wasm file of crates/find-wasm (scripts/find/build.sh). People download it, so size comes first.
 [profile.browser]
 inherits = "release"

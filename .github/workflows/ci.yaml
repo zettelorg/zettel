@@ -42,8 +42,9 @@ env:
   CARGO_TERM_COLOR: always
   # Incremental compilation only pays off across repeated local builds.
   CARGO_INCREMENTAL: 0
-  # Only line tables, which is enough for backtraces: a target/ is a third of the size, and links faster.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # A backtrace names functions, but no lines. A panic and a failed assertion say their line anyway. With line
+  # tables the tests are several times the size, and every job that runs them has to get them.
+  CARGO_PROFILE_DEV_DEBUG: 0
   # A job names its tools. Without this, the first task would install all of them.
   MISE_AUTO_INSTALL: "false"
   MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -64,6 +65,7 @@ jobs:
           tools: >-
             rust actionlint shellcheck aqua:zizmorcore/zizmor aqua:helm/helm aqua:yannh/kubeconform
             aqua:mikefarah/yq aqua:EmbarkStudios/cargo-deny aqua:nextest-rs/nextest/cargo-nextest
+          compiled: lint
       - run: mise run lint:workflows
       - run: mise run lint:shell
       - run: mise run lint:helm
@@ -114,6 +116,9 @@ jobs:
     name: Build the Rust tests
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      # Not in target/, which the cache takes as it is.
+      ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,7 +134,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tests
-          path: target/tests
+          path: /tmp/zettel-tests
           if-no-files-found: error
           # They are compressed.
           compression-level: 0
@@ -143,9 +148,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
-      ZETTEL_TEST_ARCHIVES: target/tests
+      ZETTEL_TEST_ARCHIVES: /tmp/zettel-tests
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,8 +164,31 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests
-          path: target/tests
+          path: /tmp/zettel-tests
       - run: mise run test:rust
+        env:
+          NEXTEST_STATUS_LEVEL: pass
+          ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
+
+  web-test:
+    name: Web tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+        with:
+          tools: rust node pnpm
+          compiled: find
+      - run: mise run test:ui
         env:
           ZETTEL_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
 
@@ -182,7 +210,6 @@ jobs:
       - run: mise run fmt:check
       - run: mise run lint:ui
       - run: mise run check:types
-      - run: mise run test:ui
       - run: mise run build:ui
       - run: mise run check:bundle
       - run: mise run lint:renovate
@@ -242,7 +269,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3, 4, 5, 6]
     env:
       ZETTEL_IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
     steps:
@@ -298,7 +325,7 @@ jobs:
   # failed or was cancelled: GitHub takes a required check that was skipped for one that has passed.
   ci:
     name: CI
-    needs: [lint, clippy, docs, build, test, web, image, browser, operate]
+    needs: [lint, clippy, docs, build, test, web, web-test, image, browser, operate]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -311,13 +338,14 @@ jobs:
           BUILD: ${{ needs.build.result }}
           TEST: ${{ needs.test.result }}
           WEB: ${{ needs.web.result }}
+          WEB_TEST: ${{ needs.web-test.result }}
           IMAGE: ${{ needs.image.result }}
           BROWSER: ${{ needs.browser.result }}
           OPERATE: ${{ needs.operate.result }}
         run: |
-          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB image=$IMAGE browser=$BROWSER operate=$OPERATE"
+          all="lint=$LINT clippy=$CLIPPY docs=$DOCS build=$BUILD test=$TEST web=$WEB web-test=$WEB_TEST image=$IMAGE browser=$BROWSER operate=$OPERATE"
           echo "$all"
-          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$IMAGE" "$BROWSER" "$OPERATE"; do
+          for result in "$LINT" "$CLIPPY" "$DOCS" "$BUILD" "$TEST" "$WEB" "$WEB_TEST" "$IMAGE" "$BROWSER" "$OPERATE"; do
             if [ "$result" != "success" ]; then
               echo "::error::a CI job did not succeed ($all)"
               exit 1

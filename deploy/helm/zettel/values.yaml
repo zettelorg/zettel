@@ -29,7 +29,7 @@ controllers:
     containers:
       app:
         image:
-          repository: git.example.org/perf3ct/zettel
+          repository: ghcr.io/zettelorg/zettel
           # A published chart has the exact image here that was tested with it.
           tag: "{{ .Chart.AppVersion }}"
         env:

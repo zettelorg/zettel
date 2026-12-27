@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI only (`mise run ci:tests:build`, the `build` job): compiles what `test:rust` runs, once, for all the
-# jobs that run it. They get the folder target/tests:
+# jobs that run it. They get the folder that ZETTEL_TEST_ARCHIVES names:
 #
 #   workspace.tar.zst   the nextest archive of the workspace with every feature
 #   server.tar.zst      the nextest archive of the server without features
@@ -12,8 +12,7 @@ nextest() {
   mise x aqua:nextest-rs/nextest/cargo-nextest -- cargo-nextest nextest "$@"
 }
 
-out=target/tests
-rm -rf "$out"
+out=${ZETTEL_TEST_ARCHIVES:?}
 mkdir -p "$out"
 # The same selections as scripts/ci/nextest-run.sh compiles.
 nextest archive --workspace --all-features --locked --exclude xtask --archive-file "${out}/workspace.tar.zst"

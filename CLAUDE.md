@@ -134,15 +134,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 ## CI
 
-- The workflows are in `.gitea/workflows/` (Gitea Actions, `duck-runner-*` runners); one in
-  `.github/workflows/` fails `ci:parity`. `docs/ci.md` describes the jobs, the cache and its trust.
+- The workflows are in `.github/workflows/` (GitHub Actions, GitHub's own runners), and what their jobs begin with is
+  in `.github/actions/`. `docs/ci.md` describes the jobs, the caches and what is published.
 - A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
-  prepares a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`).
-- `publish:*` tasks run in the job after `ci`, on a push alone. What is published is built without the cache, and is
-  the image that was tested (docs/ci.md, "What is published").
-- The CI cache may make a job faster and must not make one fail. Scripts reach it through
-  `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
-- The runners' docker daemon is remote: no bind mounts and no host networking.
+  prepares something for a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`). A job
+  names the tools of mise that it needs.
+- `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
+  are more or fewer numbers in `matrix.part`.
+- `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
+  the image that was tested. `mise run test:publish` tries it with a registry on this machine.
+- No job has a secret, and none but the one that publishes may write anything.
 
 ## Writing in a workspace
 

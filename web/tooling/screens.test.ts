@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { expect, it } from "vitest";
 
@@ -39,6 +39,23 @@ function shownRoutes(): string[] {
     .filter(([name, { shows }]) => shows && !parents.has(name))
     .map(([name]) => full(name));
 }
+
+it("looks at each part of the screens in a file of its own", () => {
+  const e2e = new URL("../e2e/", import.meta.url);
+  const source = readFileSync(new URL("support/a11y.ts", e2e), "utf8");
+  const parts = /^export const parts = \[(.*)\] as const;$/m.exec(source)?.[1] ?? "";
+  const files = [...parts.matchAll(/"(\w+)"/g)].map(([, part = ""]) => `a11y-${part}.spec.ts`);
+  expect(files.length).toBeGreaterThan(1);
+  expect(
+    readdirSync(e2e)
+      .filter((file) => file.startsWith("a11y"))
+      .sort(),
+  ).toEqual(files);
+  for (const file of files) {
+    const part = file.slice("a11y-".length, -".spec.ts".length);
+    expect(readFileSync(new URL(file, e2e), "utf8")).toContain(`lookAtScreens("${part}");`);
+  }
+});
 
 it("has every screen of the app among those whose accessibility is tested", async () => {
   const routes = shownRoutes();
