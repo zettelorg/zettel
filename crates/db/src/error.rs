@@ -311,6 +311,13 @@ pub(crate) fn is_corrupted(error: &sqlx::Error) -> bool {
     sql_state(error).is_some_and(|state| state == "XX001")
 }
 
+/// Whether the storage of the database is damaged, in a table or in an index: also `index_corrupted`, and what
+/// the system says of a disk that fails, `io_error` and `undefined_file`.
+pub(crate) fn is_damaged_storage(error: &sqlx::Error) -> bool {
+    let states = ["XX002", "58030", "58P01"];
+    is_corrupted(error) || sql_state(error).is_some_and(|state| states.contains(&state.as_ref()))
+}
+
 /// Whether somebody else has what this asked for: `lock_not_available`.
 pub(crate) fn is_locked(error: &sqlx::Error) -> bool {
     sql_state(error).is_some_and(|state| state == "55P03")

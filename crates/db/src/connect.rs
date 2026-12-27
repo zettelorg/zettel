@@ -61,6 +61,62 @@ pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     connect_pools(options).await
 }
 
+/// How many connections a program has that only looks.
+const INSPECTING: u32 = 6;
+
+/// Connects to look at what is stored, on connections that cannot change anything. It applies no migration: a
+/// restored backup is looked at as it is, and a database that a server is using stays as that one needs it.
+///
+/// # Errors
+///
+/// Fails if the database is unreachable or older than Postgres 18, or if its tables are not those of this
+/// version of Zettel.
+pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
+    let options = read_url(database_url)?.options([("default_transaction_read_only", "on")]);
+    let mut one = connect_one(options.clone()).await?;
+    refuse_old_server(&mut one).await?;
+    refuse_other_tables(&mut one).await?;
+    one.close().await.context("closing a connection")?;
+    let options = limited(options).options([
+        // Reading a large table once takes minutes. Reading a page has a limit of its own.
+        ("statement_timeout", "0"),
+        // To find one row in a small table Postgres likes to read all of it, and would then fail for every row if
+        // one block cannot be read.
+        ("enable_seqscan", "off"),
+    ]);
+    Ok(Db::from_pool(connect(options, INSPECTING).await?))
+}
+
+async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
+    let has_any: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(&mut *conn)
+        .await
+        .context("looking for the tables of Zettel")?;
+    ensure!(
+        has_any,
+        "there is nothing of Zettel in this database. Is it the right one, and was the backup restored into it?"
+    );
+    let applied: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations WHERE success")
+            .fetch_all(conn)
+            .await
+            .context("asking which version of Zettel the database is of")?;
+    let ours = MIGRATOR.iter();
+    let ours: Vec<(i64, Vec<u8>)> = ours
+        .map(|one| (one.version, one.checksum.to_vec()))
+        .collect();
+    ensure!(
+        applied.iter().all(|one| ours.contains(one)),
+        "this database is of a newer version of Zettel than this program"
+    );
+    ensure!(
+        applied.len() == ours.len(),
+        "this database is of an older version of Zettel. `zettel migrate` brings it up to date, as the start of \
+         a server does"
+    );
+    Ok(())
+}
+
 /// `COMMIT` is answered when it is on the disk, and not before.
 pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
 
@@ -92,11 +148,13 @@ pub(crate) async fn connect_one(options: PgConnectOptions) -> anyhow::Result<PgC
     Ok(conn.detach())
 }
 
+fn limited(options: PgConnectOptions) -> PgConnectOptions {
+    options.options(LIMITS.map(|(name, limit)| (name, format!("{}ms", limit.as_millis()))))
+}
+
 /// The connections that a server works with.
 pub(crate) async fn connect_pools(options: PgConnectOptions) -> anyhow::Result<Db> {
-    let limit =
-        |(name, limit): (&'static str, Duration)| (name, format!("{}ms", limit.as_millis()));
-    let options = options.options(LIMITS.map(limit));
+    let options = limited(options);
     let for_bodies = options.clone().options([BODY_LOCK_LIMIT]);
     Ok(Db::from_pools(
         connect(options, POOL_SIZE).await?,

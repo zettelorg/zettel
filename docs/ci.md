@@ -18,7 +18,7 @@ never runs. `ci:parity` fails when it finds one.
 | `build`   | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
 | `test`    | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
 | `web`     | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
-| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it and runs the browser tests                                          |
+| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup                       |
 | `ci`      | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
 | `publish` | `duck-runner-small` | after `ci`, and only for a push: gives the tested image its names, and publishes the Helm chart                |
 
@@ -30,7 +30,8 @@ its memory.
 A job runs in an Ubuntu container of its own, with a docker daemon next to it. That daemon is remote
 (`DOCKER_HOST`, over TLS). It cannot see the job's files, so there are no bind mounts and no host
 networking, and a file gets into a container through `docker cp` or an image. A port that a container
-publishes is reachable on `localhost`. The registry credentials are mounted read-only at
+publishes is reachable on `localhost`. Docker needs no plugin for Compose:
+`test:restore` uses the one that mise installs (`ci:compose`). The registry credentials are mounted read-only at
 `DOCKER_CONFIG`, so a job that builds an image or logs in to a registry first runs
 `mise run ci:docker-config`, which gives its later steps a writable copy.
 

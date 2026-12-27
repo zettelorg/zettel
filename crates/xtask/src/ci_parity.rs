@@ -43,6 +43,7 @@ const SETUP_TASKS: &[&str] = &[
     "ci:cache:setup",
     "ci:cache:stats",
     "ci:cargo-mirror",
+    "ci:compose",
     "ci:crates",
     "ci:docker-config",
     "ci:image:cache",

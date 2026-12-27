@@ -34,14 +34,33 @@ And also: sign-in with Authentik or another OIDC provider, groups and guests, a 
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
 notes, with your rights.
 
-**It is young.** The import from Trilium and the guide for backups are nearly there. Page
+**It is young.** The import from Trilium is nearly there. Page
 history, databases, comments and public links are planned, and
 [the issues](https://git.example.org/perf3ct/zettel/issues) say how far each of them is. Until there is a first release, keep a copy of what matters.
 
 ## Run it
 
-- [docs/kubernetes.md](docs/kubernetes.md): on Kubernetes, with the Helm chart and the image
-  `git.example.org/perf3ct/zettel` that CI publishes.
+**On one machine with Docker.** In the folder of this repository:
+
+```sh
+test -e .env || printf 'POSTGRES_PASSWORD=%s\nZETTEL_PUBLIC_URL=%s\n' "$(openssl rand -hex 24)" http://localhost:8080 > .env
+chmod 600 .env
+docker compose up --detach --wait
+docker compose logs zettel | grep "Set up Zettel" | tail -n 1
+```
+
+The last command prints a link. Open it on the same machine, and make the first account. If you sit at another machine, read "Who can reach it"
+in [docs/install.md](docs/install.md) first.
+
+- [docs/install.md](docs/install.md): let others in, with HTTPS or in the home network; update, and go back.
+- [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
+- [docs/limits.md](docs/limits.md): the largest file, and the room for files.
+- [Configuration](#configuration): every setting.
+
+**On Kubernetes:** [docs/kubernetes.md](docs/kubernetes.md), with the Helm chart and the image
+`git.example.org/perf3ct/zettel` that CI publishes.
+
+Everything below is for people who work on Zettel.
 
 ## What is in here
 
@@ -123,8 +142,8 @@ counts as unset.
 
 **Memory.** Open pages take up to half of the memory that the server may use, and it stays below the rest. It finds
 out by itself what the limit of its container is, or else what the machine has. Set `ZETTEL_MEMORY` if other programs
-need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2`, as
-the image does. 1 GiB is enough for a small team. When there is no room for
+need part of that, such as Postgres on the same machine. Without the container image, also set `MALLOC_ARENA_MAX=2` and
+`MALLOC_MMAP_THRESHOLD_=131072`, as the image does: otherwise the server keeps memory that it does not use. 1 GiB is enough for a small team. When there is no room for
 another page, those that nobody has open any more are closed first.
 
 The server needs sessions of its own in Postgres. Between the two there can be a pooler only in session mode:
@@ -159,6 +178,10 @@ If the provider's address changes, set `ZETTEL_OIDC_ISSUER` to the new one and r
 `zettel sso-move-issuer <old> <new>` before the next start: it keeps everybody connected.
 
 ## Command line
+
+The server's own program has a few commands for whoever runs it. `zettel verify` opens every page and reads every file, and
+says what is damaged: [docs/backup.md](docs/backup.md#is-everything-whole). `zettel reset-link <email>` prints a link to
+choose a new password with, for an admin who is locked out.
 
 `ztl` has a command for every route of the API, for people, scripts and AI clients: [docs/ztl.md](docs/ztl.md).
 

@@ -6,6 +6,8 @@ pub(super) const TEST_CONTAINER: &str = "crates/test-support/src/container.rs";
 pub(super) const MISE: &str = ".mise/config.toml";
 pub(super) const MISE_LOCK: &str = ".mise/mise.lock";
 pub(super) const CARGO: &str = "Cargo.toml";
+pub(super) const CARGO_CONFIG: &str = ".cargo/config.toml";
+pub(super) const COMPOSE: &str = "compose.yaml";
 pub(super) const TOOLCHAIN: &str = "rust-toolchain.toml";
 pub(super) const PLAYWRIGHT: &str = "@playwright/test";
 pub(super) const PLAYWRIGHT_IMAGE: &str = "mcr.microsoft.com/playwright";
@@ -91,6 +93,18 @@ pub(crate) fn locked_rust(text: &str) -> Result<Vec<String>> {
 }
 
 /// `workspace.package.rust-version` from the root `Cargo.toml`.
+/// The profiles in a manifest or a configuration of cargo that end the program when something panics.
+pub(crate) fn aborting_profiles(text: &str) -> Result<Vec<String>> {
+    let doc: toml::Table = toml::from_str(text).context("cannot read the profiles of cargo")?;
+    let profiles = doc.get("profile").and_then(toml::Value::as_table);
+    Ok(profiles
+        .into_iter()
+        .flatten()
+        .filter(|(_, profile)| profile.get("panic").and_then(toml::Value::as_str) == Some("abort"))
+        .map(|(name, _)| name.clone())
+        .collect())
+}
+
 pub(crate) fn cargo_rust_version(text: &str) -> Result<String> {
     let doc: toml::Table = toml::from_str(text).with_context(|| format!("cannot parse {CARGO}"))?;
     doc.get("workspace")
@@ -141,6 +155,8 @@ pub(crate) fn postgres_images(text: &str) -> Vec<String> {
         .filter(|line| !line.trim_start().starts_with('#'))
         .flat_map(str::split_whitespace)
         .filter_map(|word| word.trim_matches(['"', '\'']).strip_prefix("postgres:"))
+        // The address of a database.
+        .filter(|tag| !tag.starts_with("//"))
         .map(str::to_owned)
         .collect()
 }

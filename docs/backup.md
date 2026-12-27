@@ -1,0 +1,211 @@
+# Back up and restore
+
+This is for Docker. On Kubernetes, [kubernetes.md](kubernetes.md#backups) has the commands, and makes the same files.
+
+All commands are for the folder with `compose.yaml` and `.env`. They work in `bash` and in `fish`.
+
+## Make a backup
+
+```sh
+sh scripts/backup.sh backups
+```
+
+It takes a moment, and people can go on writing. At the end it says what it has made:
+
+```text
+The backup is made and was read back: /home/ana/zettel/backups/zettel-2026-12-26-150700.dump, 209M, 3 accounts and 1204 pages.
+```
+
+**Copy the file to another machine.** A backup on the same disk does not help when the disk breaks.
+
+If something goes wrong, it says why and makes no file. The older backups stay as they are: by hand it never deletes one.
+
+### Every night
+
+Open your list of timed jobs with `crontab -e`, and add this line with your own folder in it:
+
+```cron
+15 3 * * * cd /home/ana/zettel && sh scripts/backup.sh backups 14 > /dev/null
+```
+
+It makes a backup at a quarter past three, and keeps the newest 14. Before it deletes an older one, it has Zettel look at the whole database. If something there is
+damaged, it still makes the new backup, but it deletes none and ends with an error, so that damaged backups do not push out the good ones. `cron` sends that by mail
+if it is set up for it.
+
+The user of this list has to be allowed to use Docker.
+
+### Is it still working?
+
+Nobody tells you when the job has stopped. This says how old the newest backup is. It fails if that is older than two days, if there is none, or if the nightly job
+has found something damaged:
+
+```sh
+sh scripts/backup-age.sh backups
+```
+
+If you have something that watches over your machine already, let it run this once a day. A failure is an exit code of 1.
+
+### What is in it
+
+**Everything:** accounts, workspaces, pages with their older versions, uploaded files, and settings. It is one file for each backup, and it is
+**not encrypted**: whoever has it can read all notes. The scripts make it readable for you alone.
+
+The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
+
+**Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there.
+
+## Try a backup out
+
+```sh
+sh scripts/try-backup.sh backups/zettel-2026-12-26-150700.dump
+```
+
+This puts the backup into a second database, has Zettel open every page and read every file in it, and takes it away again. The real one is
+not touched. It needs as much room on the disk as the real one has. Do it now and then: a backup is worth something once it was restored.
+
+```text
+Tables: 46. All of them can be read.
+Pages: 1,204. All of them open.
+Files: 86, 412.0 MiB. All of them are whole.
+This backup is good.
+```
+
+### Look into it
+
+For a page that somebody has deleted, for example. Leave the second database there, and start a second Zettel on it:
+
+```sh
+sh scripts/try-backup.sh --keep backups/zettel-2026-12-26-150700.dump
+docker compose run --rm --publish 127.0.0.1:8081:8080 -e DATABASE_URL=postgres://zettel@db:5432/zettel_check -e ZETTEL_PUBLIC_URL=http://127.0.0.1:8081 zettel
+```
+
+Open `http://127.0.0.1:8081` on the same machine, sign in as always, and copy what you need. Nothing that you do there changes the real one. `Ctrl+C` ends
+it. Then take the second database away:
+
+```sh
+docker compose exec db dropdb --username zettel zettel_check
+```
+
+## Put a backup back
+
+This replaces everything with what is in the backup.
+
+```sh
+docker compose stop zettel
+sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
+```
+
+It loads the backup next to what is there, and has Zettel open every page and read every file in it. Only then does it take the place of the old one, at one moment, and Zettel
+starts. If anything goes wrong before that, or somebody stops it, or the connection breaks, the old Zettel is in its place and nothing has changed. If the disk is so full that Postgres itself does not start, make room
+first. It needs as much room on
+the disk again as Zettel takes.
+
+**On a new machine**, do step 1 of [install.md](install.md#start-it), and then:
+
+```sh
+docker compose build
+sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
+```
+
+### People who had a page open
+
+They need not do anything. The browser finds the server again by itself. If a tab has text that is not in the backup, it offers all the text that it
+had, with a button to copy it. So the last hours are often not lost, as long as nobody closes the tab.
+
+A page that was made after the backup is not there any more. The tab of whoever made it offers all of its text. Everybody else is offered only what they
+had typed and what was never saved: the browser cannot tell a page that is gone from one that they may not see any more.
+
+Whoever signed in after the backup has to sign in again. Whoever made an account after it needs a new invite.
+
+### The way back
+
+What was there before is kept, in a database called `zettel_before_` and the date. `restore.sh` says how to delete it when all is well. This shows what there is:
+
+```sh
+docker compose exec db psql --username zettel --list
+```
+
+To go back to it, put its name into the last of these:
+
+```sh
+docker compose stop zettel
+docker compose exec db dropdb --username zettel zettel
+docker compose exec db psql --username zettel --dbname postgres --command 'ALTER DATABASE zettel_before_20261226_150700 RENAME TO zettel'
+docker compose up --detach --wait
+```
+
+## Is everything whole?
+
+```sh
+docker compose run --rm zettel verify
+```
+
+It reads every table, opens every page as the server does, and compares every file with the checksum from its upload. It changes nothing, and people can
+go on working. 100,000 pages take about a minute.
+
+| It ends with | which means                                                                       |
+| ------------ | --------------------------------------------------------------------------------- |
+| 0            | Everything is whole.                                                              |
+| 1            | Something is damaged. It names each table, page and file.                         |
+| 2            | It could not look, or nobody has ever used this database. The last line says why. |
+
+With `--workspace family` at the end it names only the pages and files of the workspace with the address `family`.
+
+**If it says that a part of the disk cannot be read:** keep all backups. The nightly job deletes none as long as it is so. Put the newest one
+back that is whole, best on another disk. `backup.sh` makes no new one from such a database.
+
+**If it names a page:** open any page of the same workspace. Take the last 32 characters of the address away, and put the id there, without its hyphens. The page
+offers its last readable text, and says when that is from. Whoever may change the page can recover it with that. If that is too old, or there is none, get the
+text [out of a backup](#look-into-it).
+
+It does not look at the older versions of pages, and it cannot know about a page that is missing altogether.
+
+## To a new version of Postgres
+
+Small updates, such as from 18.7 to 18.8:
+
+```sh
+docker compose pull db
+docker compose up --detach --wait
+```
+
+A new major version, such as 19, cannot read the files of the one before. Do this only when `compose.yaml` of a new version of Zettel names another
+Postgres, because Zettel is tested with that one alone.
+
+**1. Before you get the new `compose.yaml`:**
+
+```sh
+docker compose stop zettel
+sh scripts/backup.sh backups
+```
+
+**2. With the new `compose.yaml`,** and the name of that backup:
+
+```sh
+docker compose build
+sh scripts/restore.sh backups/zettel-2026-12-26-150700.dump
+```
+
+The new version has a volume of its own, and the one of the old version stays. With the old `compose.yaml` you are back where you were. If you forget
+step 1, Zettel comes up empty and asks to be set up. Nothing is lost: go back to the old `compose.yaml`, and begin with step 1.
+
+## Without the scripts
+
+This is what they do, for somebody who wants to do it another way. A backup, and reading it back:
+
+```sh
+docker compose exec -T db pg_dump --username zettel --format custom zettel > backups/new.dump
+docker compose exec -T db pg_restore --file /dev/null < backups/new.dump
+```
+
+Both have to end without an error. `pg_dump` can break off without a word, and the first line has thrown away what was in the file before. So give a file its real
+name only after the second. Putting it into an empty database `zettel_check`:
+
+```sh
+docker compose exec db createdb --username zettel zettel_check
+docker compose exec -T db pg_restore --username zettel --dbname zettel_check --no-owner --no-privileges --exit-on-error --single-transaction < backups/new.dump
+docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
+docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel verify
+```
+
+`zettel migrate` brings a backup from an older version up to date, as the start of a server does.

@@ -82,6 +82,9 @@ async fn a_large_workspace_is_gone_at_once_and_removed_also_by_the_next_server()
         last = count(&stage, PAGES).await?;
         ensure!(last > 0, "it was removed before the server was killed");
         let settings = stage.server.settings().clone();
+        // Half of it is there, which is no damage.
+        let looked = settings.run(&["verify"]).await?;
+        ensure!(looked.code == 0, "{looked:?}");
         stage.server = settings.start().await?;
         typing = bea.come().await?;
 

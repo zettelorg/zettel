@@ -17,7 +17,9 @@
 //!   `FROM mcr.microsoft.com/playwright:v…` (the image holds the browsers of one Playwright version,
 //!   and another version does not find them)
 //! - postgres: `crates/test-support/src/container.rs` `POSTGRES_TAG` (tests and the scripts of CI) ⇔
-//!   `.mise/config.toml` `postgres:…` (the task `dev:db`)
+//!   `.mise/config.toml` `postgres:…` (the task `dev:db`) ⇔ `compose.yaml` `postgres:…` (what people run)
+//! - panic: no profile in `Cargo.toml` or `.cargo/config.toml` says `panic = "abort"`. The document engine
+//!   and the stemmer panic on some input, and the server catches that: with `abort`, one page would end it.
 //! - soak: every `minimumReleaseAge` in `.renovaterc.json5` ⇔ `web/pnpm-workspace.yaml`
 //!   `minimumReleaseAge` (minutes) — the supply-chain waiting period must be the same for both
 //!   bots that pick up new releases.
@@ -29,10 +31,11 @@ use std::path::Path;
 use anyhow::{Result, anyhow, bail};
 
 use super::pin_parsers::{
-    CARGO, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT, PLAYWRIGHT_IMAGE, TEST_CONTAINER,
-    TOOLCHAIN, cargo_rust_version, docker_args, duration_minutes, locked_rust, lower_bound,
-    mise_tool, package_json, parse_version, playwright_images, pnpm_from_package_manager,
-    postgres_images, postgres_tag, renovate_ages, toolchain_channel, yaml_top_scalar,
+    CARGO, CARGO_CONFIG, COMPOSE, DevEngine, MISE, MISE_LOCK, PACKAGE_JSON, PLAYWRIGHT,
+    PLAYWRIGHT_IMAGE, TEST_CONTAINER, TOOLCHAIN, aborting_profiles, cargo_rust_version,
+    docker_args, duration_minutes, locked_rust, lower_bound, mise_tool, package_json,
+    parse_version, playwright_images, pnpm_from_package_manager, postgres_images, postgres_tag,
+    renovate_ages, toolchain_channel, yaml_top_scalar,
 };
 use crate::repo;
 use crate::report::{Report, Section};
@@ -61,6 +64,8 @@ pub(crate) struct Pins {
     pub(crate) docker_playwright: Vec<String>,
     pub(crate) test_postgres: String,
     pub(crate) mise_postgres: Vec<String>,
+    pub(crate) compose_postgres: Vec<String>,
+    pub(crate) aborting_profiles: Vec<String>,
     pub(crate) renovate_ages: Vec<String>,
     pub(crate) pnpm_min_age: String,
 }
@@ -214,11 +219,26 @@ fn postgres_section(pins: &Pins) -> Section {
         pins.test_postgres.clone(),
     )];
     entries.extend(located(&format!("{MISE} postgres"), &pins.mise_postgres));
+    entries.extend(located(
+        &format!("{COMPOSE} postgres"),
+        &pins.compose_postgres,
+    ));
     agreement(
         "postgres pin(s) disagree",
         &entries,
-        "Development and tests run on the same Postgres: set POSTGRES_TAG and the image of \
-         `dev:db` to the same tag in one commit.",
+        "Development, tests and people run the same Postgres: set POSTGRES_TAG, the image of \
+         `dev:db` and the one in compose.yaml to the same tag in one commit. People get to a new \
+         major version by a backup (docs/backup.md).",
+    )
+}
+
+fn panic_section(pins: &Pins) -> Section {
+    let profiles = pins.aborting_profiles.iter();
+    Section::new(
+        "profile(s) that abort on a panic",
+        profiles.map(|name| format!("[profile.{name}]")).collect(),
+        "Take out `panic = \"abort\"`: the server catches panics of the document engine and of the \
+         stemmer, and would otherwise end with everybody's pages because of one of them.",
     )
 }
 
@@ -293,6 +313,7 @@ pub(crate) fn evaluate(pins: &Pins) -> Report {
     report.push(pnpm_section(pins));
     report.push(playwright_section(pins));
     report.push(postgres_section(pins));
+    report.push(panic_section(pins));
     report.push(npm_guard_section(pins));
     report.push(soak_section(pins));
     report
@@ -349,6 +370,15 @@ fn collect(root: &Path) -> Result<Pins> {
             postgres_images(&mise),
             ".mise/config.toml `postgres:...` in a task",
         )?,
+        compose_postgres: non_empty(
+            postgres_images(&repo::read(root, COMPOSE)?),
+            "compose.yaml `image: postgres:...`",
+        )?,
+        aborting_profiles: [CARGO, CARGO_CONFIG]
+            .map(|file| aborting_profiles(&repo::read(root, file)?))
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?
+            .concat(),
         renovate_ages: non_empty(
             renovate_ages(&repo::read(root, RENOVATE)?),
             ".renovaterc.json5 `minimumReleaseAge`",

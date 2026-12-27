@@ -1,9 +1,17 @@
-# Puts a backup of backup-cronjob.yaml back, in the place of everything that is there now. Zettel has to be
-# stopped (docs/kubernetes.md). Either all of it is replaced or nothing.
+# Puts a backup in the place of what is in Zettel now, in the steps of scripts/restore.sh. It takes the files of
+# backup-cronjob.yaml and of scripts/backup.sh, and uses the same rules (scripts/backup-lib.sh, in the ConfigMap
+# `zettel-backup`).
+#
+# The account of the database may not make another one. So the backup goes into a schema of its own, `zettel_new_` and
+# the id of the pod, and at the end two schemas change their names, at one moment. Whenever this is stopped, either the old Zettel is in its
+# place or the whole backup. The old one stays, as `zettel_before_` and the date.
+#
+# docs/kubernetes.md has the command that fills in ZETTEL_DATE, the date in the name of the file, and ZETTEL_IMAGE.
+# Each backup has a Job of its own.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: zettel-restore
+  name: zettel-restore-ZETTEL_DATE
 spec:
   backoffLimit: 0
   template:
@@ -12,56 +20,145 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        # `postgres` in this image.
+        # `postgres` in its image.
         runAsUser: 70
         runAsGroup: 70
         fsGroup: 70
         seccompProfile:
           type: RuntimeDefault
-      containers:
-        - name: restore
+      imagePullSecrets:
+        - name: zettel-registry
+      # One after the other, and nothing goes on after a failure.
+      initContainers:
+        - name: load
           image: postgres:18-alpine
           command: [sh, -euc]
           args:
             - |
-              cd /backups
-              backup=${BACKUP:-$(ls -1 | grep '^zettel-.*\.dump$' | sort | tail -n 1)}
-              echo "putting back $backup"
-              pg_restore --file /dev/null "$backup"
+              . /rules/backup-lib.sh
+              in_db() { "$@"; }
+              ask() { psql --dbname "$DATABASE_URL" --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 "$@"; }
+              refuse() { echo "Nothing was changed: $1" >&2; exit 1; }
+              file=/backups/$BACKUP
+              [ -r "$file" ] || refuse "there is no backup $BACKUP."
+              ! zettel_runs --dbname "$DATABASE_URL" || refuse "Zettel is running, or the database does not answer. Stop Zettel first."
+              check_backup "$file" || refuse "$fault. Take another one."
+              echo "$BACKUP is whole. It has $contents."
+              # To know it again at the end.
+              ask --command "SELECT 'public'::regnamespace::oid" > /work/place
+              # Of other runs. One that was stopped a day ago does not go on.
+              ask --command "DO \$\$ DECLARE other TEXT; BEGIN
+                  FOR other IN SELECT nspname FROM pg_namespace WHERE nspname LIKE 'zettel\_new\_%'
+                    AND substring(obj_description(oid) FROM '^restore begun ([0-9]+)$')::bigint < extract(epoch FROM now()) - 86400
+                  LOOP EXECUTE format('DROP SCHEMA %I CASCADE', other); END LOOP;
+                END \$\$"
+              ask --command "SELECT 'There is ' || quote_ident(nspname) || ', of another restore. If that does not go on any more, delete it.'
+                FROM pg_namespace WHERE nspname LIKE 'zettel\_new\_%'"
+              # A backup names the schema `public`, so that is free for as long as this transaction lasts. If anything
+              # breaks off, the last line is missing, and Postgres undoes all of it.
               {
-                echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
-                # An error at the end if this breaks off: psql would keep the half that it got.
-                pg_restore --no-owner --file - "$backup" || printf '\nSELECT 1/0;\n'
-              } | psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 > /dev/null
-              echo "done"
-          env:
-            # The name of a file in the volume. Without it, the newest.
+                echo 'BEGIN; ALTER SCHEMA public RENAME TO zettel_old; CREATE SCHEMA public;'
+                pg_restore --no-owner --no-privileges --file - "$file" &&
+                  echo "ALTER SCHEMA public RENAME TO \"$NEW\"; ALTER SCHEMA zettel_old RENAME TO public;
+                    COMMENT ON SCHEMA \"$NEW\" IS 'restore begun $(date +%s)'; COMMIT;"
+              } | ask > /dev/null || refuse "the backup could not be restored."
+              [ "$(ask --command "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '$NEW')")" = t ] ||
+                refuse "the backup could not be restored."
+          env: &backup # The name of a file in the volume.
             - name: BACKUP
-              value: ""
-            # Not a line for every table that is replaced.
+              value: zettel-ZETTEL_DATE.dump
+            - &pod
+              name: POD
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            # Of this run alone.
+            - name: NEW
+              value: zettel_new_$(POD)
+            # Not a line for every table that is deleted.
             - name: PGOPTIONS
               value: --client-min-messages=warning
-            - name: DATABASE_URL
+            - &database
+              name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: zettel-db-app
                   key: uri
-          volumeMounts:
+          volumeMounts: &files
             - name: backups
               mountPath: /backups
               readOnly: true
-          resources:
+            - name: rules
+              mountPath: /rules
+              readOnly: true
+            - name: work
+              mountPath: /work
+          resources: &small
             requests:
               cpu: 50m
               memory: 64Mi
             limits:
               memory: 512Mi
-          securityContext:
+          securityContext: &locked
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+        # For a backup from an older version.
+        - name: migrate
+          image: ZETTEL_IMAGE
+          args: [migrate]
+          env: &new
+            - *pod
+            - name: PGOPTIONS
+              value: -c search_path=zettel_new_$(POD)
+            - *database
+          resources: *small
+          securityContext: *locked
+        # If somebody has no better backup than a damaged one: take this one out.
+        - name: verify
+          image: ZETTEL_IMAGE
+          args: [verify]
+          env: *new
+          resources: *small
+          securityContext: *locked
+      containers:
+        - name: swap
+          image: postgres:18-alpine
+          command: [sh, -euc]
+          args:
+            - |
+              . /rules/backup-lib.sh
+              in_db() { "$@"; }
+              if zettel_runs --dbname "$DATABASE_URL"; then
+                echo "Nothing was changed: Zettel was started meanwhile, or the database does not answer." >&2
+                exit 1
+              fi
+              old=zettel_before_$(date +%Y%m%d_%H%M%S)
+              # One after the other, and only in the place of what was there when this began.
+              psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 > /dev/null \
+                --command "SELECT pg_advisory_xact_lock(hashtext('restore.sh'))" \
+                --command "DO \$\$ BEGIN
+                    IF 'public'::regnamespace::oid <> $(cat /work/place) THEN
+                      RAISE 'another restore has put something else in its place meanwhile';
+                    END IF;
+                  END \$\$" \
+                --command "ALTER SCHEMA public RENAME TO $old" --command "ALTER SCHEMA \"$NEW\" RENAME TO public" \
+                --command "COMMENT ON SCHEMA public IS 'standard public schema'" ||
+                { echo "Nothing was changed by this restore." >&2; exit 1; }
+              echo "The backup is in its place: $BACKUP. Zettel can be started."
+              echo "What was there before is kept as $old. When all is well, this deletes it:"
+              echo "  DROP SCHEMA $old CASCADE"
+          env: *backup
+          volumeMounts: *files
+          resources: *small
+          securityContext: *locked
       volumes:
         - name: backups
           persistentVolumeClaim:
             claimName: zettel-backups
+        - name: rules
+          configMap:
+            name: zettel-backup
+        - name: work
+          emptyDir: {}

@@ -27,6 +27,12 @@ pub struct BlobRef {
 }
 
 impl BlobRef {
+    /// To know it again. No client learns it.
+    #[must_use]
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
     #[must_use]
     pub fn store(&self) -> &BlobStore {
         &self.store

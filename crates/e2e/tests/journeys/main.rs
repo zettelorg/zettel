@@ -8,6 +8,7 @@ mod deleting;
 #[cfg(test)]
 mod desk;
 mod dying;
+mod failing_disk;
 mod family;
 mod files;
 mod harness;
@@ -27,5 +28,6 @@ mod tags;
 mod two_servers;
 mod typing;
 mod upgrade;
+mod verify;
 #[cfg(test)]
 mod writing;

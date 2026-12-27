@@ -45,7 +45,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
-  area. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
+  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
   written yet.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
@@ -80,6 +80,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `test:rust:e2e`                                                         | only the journeys of `crates/e2e`              |
 | `test:leaks`                                                            | random requests by everybody, for long         |
 | `test:e2e`                                                              | Playwright against the container image         |
+| `test:restore`                                                          | a backup of a busy server, put back and tested |
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
@@ -114,6 +115,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `rdeps(zettel-test-support) - package(zettel-test-support)` in `.config/nextest.toml`, which
   also puts them in the `postgres` test group (16 at a time). `zettel-cli` is not among them.
 - `docs/testing.md` says what is tested on which level.
+- Whatever is stored so that it can be damaged is looked at by `zettel verify`: `inspect.rs` in `crates/db/src`, `body/`
+  and `files/`. It writes nothing, what is only unfinished or being removed is no damage, and it goes on after what the
+  disk does not give back.
 - **Journeys** (`crates/e2e/tests/journeys/`, run by `test:rust`, by themselves with `test:rust:e2e`) start
   `zettel` and `ztl` as processes: from the setup link to a full workspace, stopping, SIGKILL in the middle
   of writes, Postgres gone, a broken network, upgrades, settings, single sign-on, an AI assistant. Begin with

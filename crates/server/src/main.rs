@@ -6,6 +6,15 @@
 //! `zettel sso-move-issuer <old> <new>` keeps people connected to a sign-in provider whose address has
 //! changed. Both are written exactly as `ZETTEL_OIDC_ISSUER` was and is.
 //!
+//! `zettel verify [--workspace <address>]` opens every page and reads every file, beside a running server or on a
+//! restored backup, and changes nothing. It ends with 0 if all is well, 1 if something is damaged, and 2 if it
+//! could not look or nobody has ever used the database.
+//!
+//! `zettel migrate` brings the database up to date without starting a server, as each start does. It is for a
+//! backup from an older version, before it is looked at.
+//!
+//! `zettel health` asks the server on this machine whether it answers, for the health check of a container.
+//!
 //! - `DATABASE_URL` — Postgres connection URL (required), e.g.
 //!   `postgres://zettel:secret@localhost:5432/zettel`. Pending migrations are applied
 //!   on startup.
@@ -28,6 +37,7 @@
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
 mod cleanup;
+mod cli;
 mod open_files;
 mod serve;
 mod stall;
@@ -36,6 +46,7 @@ mod writer;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::pin::pin;
+use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail, ensure};
@@ -53,7 +64,7 @@ use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, Search, log_filter
 use crate::serve::Patience;
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
-                     or zettel sso-move-issuer <old> <new>";
+                     or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health";
 
 /// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
 /// that is less than the 10 seconds that Docker waits.
@@ -70,7 +81,14 @@ const WORK_LIMIT: Duration = Duration::from_millis(300);
 enum Command {
     Serve,
     ResetLink(EmailAddress),
-    MoveIssuer { old: String, new: String },
+    MoveIssuer {
+        old: String,
+        new: String,
+    },
+    /// Reads its own arguments, because a wrong one is not to end as if something were damaged.
+    Verify(Vec<String>),
+    Migrate,
+    Health,
 }
 
 impl Command {
@@ -88,36 +106,54 @@ impl Command {
                 old: old.clone(),
                 new: new.clone(),
             }),
+            [command, arguments @ ..] if command == "verify" => {
+                Ok(Self::Verify(arguments.to_vec()))
+            }
+            [command] if command == "migrate" => Ok(Self::Migrate),
+            [command] if command == "health" => Ok(Self::Health),
             _ => bail!(USAGE),
         }
     }
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ExitCode> {
     let runtime = tokio::runtime::Runtime::new()?;
     let done = runtime.block_on(run());
     runtime.shutdown_timeout(WORK_LIMIT);
     done
 }
 
-async fn run() -> anyhow::Result<()> {
-    let command = Command::read(std::env::args_os().skip(1))?;
-    let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
-    match command {
+async fn run() -> anyhow::Result<ExitCode> {
+    match Command::read(std::env::args_os().skip(1))? {
         Command::Serve => {
+            let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
             log.init();
-            run_server().await
+            run_server().await?;
         }
         Command::ResetLink(email) => {
-            // Only the link goes to stdout.
-            log.with_writer(std::io::stderr).init();
-            print_reset_link(&email).await
+            log_to_stderr()?;
+            print_reset_link(&email).await?;
         }
         Command::MoveIssuer { old, new } => {
-            log.with_writer(std::io::stderr).init();
-            move_issuer(&old, &new).await
+            log_to_stderr()?;
+            move_issuer(&old, &new).await?;
         }
+        // This one and the next two say in their own words how it went, without a log.
+        Command::Migrate => {
+            connect(&Config::from_env()?).await?.close().await;
+            writeln!(std::io::stdout(), "The database is up to date.")?;
+        }
+        Command::Verify(arguments) => return Ok(cli::verify::run(&arguments).await),
+        Command::Health => cli::health::run().await?,
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// For a command whose answer is on stdout.
+fn log_to_stderr() -> anyhow::Result<()> {
+    let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
+    log.with_writer(std::io::stderr).init();
+    Ok(())
 }
 
 async fn connect(config: &Config) -> anyhow::Result<Db> {
