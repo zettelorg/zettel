@@ -64,6 +64,13 @@ fn asked() -> BTreeSet<String> {
     asked.into_inner()
 }
 
+/// What a file has before its tests.
+fn code_in(file: &Path) -> String {
+    let text = std::fs::read_to_string(file).unwrap();
+    let code = text.split("\nmod tests {").next().unwrap_or_default();
+    code.to_owned()
+}
+
 /// The sources of the server without their tests, by their path in `crates/`.
 fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -76,17 +83,13 @@ fn sources() -> Vec<(String, String)> {
         .collect();
     let mut found = Vec::new();
     while let Some(folder) = open.pop() {
-        for entry in std::fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
+        let entries = std::fs::read_dir(folder).unwrap();
+        for path in entries.map(|entry| entry.unwrap().path()) {
             let name = path.strip_prefix(root).unwrap().display().to_string();
-            if name.contains("test") {
-                continue;
-            } else if path.is_dir() {
+            if path.is_dir() && !name.contains("test") {
                 open.push(path);
-            } else if name.ends_with(".rs") {
-                let text = std::fs::read_to_string(&path).unwrap();
-                let code = text.split("\nmod tests {").next().unwrap_or_default();
-                found.push((name, code.to_owned()));
+            } else if name.ends_with(".rs") && !name.contains("test") {
+                found.push((name, code_in(&path)));
             }
         }
     }

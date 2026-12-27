@@ -60,7 +60,7 @@ struct Mistake {
 }
 
 /// Every block of the reference that shows one: what was given, and below that the last words of the server.
-fn mistakes() -> Vec<Mistake> {
+fn mistakes() -> Result<Vec<Mistake>> {
     let sections = REFERENCE.split("\n### ").skip(1);
     let blocks = sections.flat_map(|text| {
         let section = text.lines().next().unwrap_or_default().trim_matches('`');
@@ -69,13 +69,13 @@ fn mistakes() -> Vec<Mistake> {
     });
     blocks
         .map(|(section, block)| {
-            let (block, _) = block.split_once("\n```").expect("an end of the block");
-            let (given, answer) = block.split_once("\nError: ").expect("an error");
-            Mistake {
+            let (block, _) = block.split_once("\n```").context("no end of the block")?;
+            let (given, answer) = block.split_once("\nError: ").context("no error")?;
+            Ok(Mistake {
                 section,
                 given,
                 answer,
-            }
+            })
         })
         .collect()
 }
@@ -89,7 +89,11 @@ fn last_words(said: &str) -> Result<&str> {
 
 #[test]
 fn there_is_a_wrong_value_for_everything_that_can_be_set() {
-    let given: Vec<&str> = mistakes().iter().flat_map(|it| it.given.lines()).collect();
+    let given: Vec<&str> = mistakes()
+        .unwrap()
+        .iter()
+        .flat_map(|it| it.given.lines())
+        .collect();
     let given = given
         .iter()
         .filter_map(|line| Some(line.split_once('=')?.0));
@@ -102,7 +106,7 @@ async fn a_mistake_ends_with_the_words_that_the_reference_has() -> Result<()> {
     let db = TestDb::new().await?;
     let url = db.url();
     let (url, _) = url.split_once('?').unwrap_or((&url, ""));
-    for mistake in mistakes() {
+    for mistake in mistakes()? {
         let mut settings = match mistake.section {
             section if section.starts_with("ZETTEL_OIDC_") => complete()?,
             _ => nowhere()?,
@@ -157,7 +161,7 @@ async fn the_settings_in_the_database_begin_as_the_reference_says() -> Result<()
 /// The words of its usage, which another test compares with the program, and the sections about them.
 #[test]
 fn every_command_of_the_program_has_a_section() {
-    let mistakes = mistakes();
+    let mistakes = mistakes().unwrap();
     let usage = mistakes.iter().find(|it| it.given == "zettel --help");
     let usage = usage.expect("the usage").answer;
     let known = usage.split("zettel ").skip(1);
