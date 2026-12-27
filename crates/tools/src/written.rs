@@ -196,10 +196,10 @@ pub(crate) fn is_compact(json: &[u8]) -> bool {
 
 /// How long something is once it is written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Length {
-    pub(crate) plain: usize,
+pub struct Length {
+    pub plain: usize,
     /// The same as a text within JSON.
-    pub(crate) as_text: usize,
+    pub as_text: usize,
 }
 
 impl Length {
@@ -212,7 +212,8 @@ impl Length {
 }
 
 /// A piece of JSON as a part of a text within JSON. There are no line breaks and the like in it.
-pub(crate) fn as_text(piece: &[u8]) -> Bytes {
+#[must_use]
+pub fn as_text(piece: &[u8]) -> Bytes {
     let mut text = Vec::with_capacity(piece.len() + piece.len() / 4);
     for byte in piece {
         if is_escaped(byte) {

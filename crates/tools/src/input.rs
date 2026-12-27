@@ -1,8 +1,8 @@
 //! The arguments of a tool: what its schema says about them, and how they become a request.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use rmcp::model::JsonObject;
 use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 use uuid::Uuid;
@@ -11,6 +11,7 @@ use zettel_ops::{
     SchemaRef, Schemas,
 };
 
+use crate::JsonObject;
 use crate::approval::{self, Approval};
 use crate::brief::shorten;
 use crate::consent::{Consent, Question, is_asked};
@@ -40,7 +41,7 @@ pub enum Fault {
 /// The arguments of one tool.
 #[derive(Debug, Clone)]
 pub(crate) struct Input {
-    pub(crate) schema: JsonObject,
+    pub(crate) schema: Arc<JsonObject>,
     parameters: Vec<Parameter>,
     body: Shape,
     question: Option<Question>,
@@ -101,7 +102,7 @@ impl Input {
             arguments.add(CONTINUE, excerpt::argument(), false)?;
         }
         let mut input = Self {
-            schema: JsonObject::new(),
+            schema: Arc::default(),
             parameters,
             body: Shape::None,
             question: None,
@@ -110,7 +111,7 @@ impl Input {
         if let Body::Json(body) = &operation.body {
             input.take_body(body, schemas, &mut arguments)?;
         }
-        input.schema = arguments.into_schema();
+        input.schema = Arc::new(arguments.into_schema());
         Ok(input)
     }
 
@@ -134,6 +135,9 @@ impl Input {
         if let Some(question) = &self.question {
             question.leave_out(&mut written.schema);
         }
+        // Whether `serde_json` keeps the order of fields depends on what else is built with it, and then a field
+        // that is taken out leaves its place to the last one. The list of what is required follows that order.
+        written.schema.sort_all_objects();
         arguments.defs.extend(written.defs);
         let Some(properties) = written.schema["properties"].as_object() else {
             self.body = Shape::Whole;
@@ -265,7 +269,10 @@ impl Arguments {
         if !self.defs.is_empty() {
             schema["$defs"] = self.defs.into_iter().collect();
         }
+        // `shorten` goes by the order of fields, and leaves another one behind.
+        schema.sort_all_objects();
         shorten(&mut schema);
+        schema.sort_all_objects();
         // It is an object, as is to be seen above.
         schema
             .as_object_mut()

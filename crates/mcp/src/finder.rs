@@ -6,17 +6,15 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rmcp::model::{JsonObject, Tool as Definition};
+use rmcp::model::Tool as Definition;
 use serde_json::{Value, json};
 use zettel_api::TokenScope;
 use zettel_ops::Effect;
+use zettel_tools::{
+    Api, Caller, Failure, JsonObject, Reached, Reply, Tool, ToolProblem, Tools, capped,
+};
 
-use crate::Caller;
-use crate::api::Api;
-use crate::failure::{Failure, ToolProblem};
-use crate::reply::Reply;
-use crate::text::capped;
-use crate::tools::{Reached, Tool, Tools, hints};
+use crate::definition::hints;
 
 /// How many tools an answer has at most.
 const FOUND: usize = 8;
@@ -82,7 +80,7 @@ impl Finder {
                 Effect::Change,
             ),
         };
-        let schema = match self {
+        let mut schema = match self {
             Self::Find => json!({
                 "type": "object",
                 "properties": {
@@ -101,6 +99,8 @@ impl Finder {
                 "additionalProperties": false,
             }),
         };
+        // In the order that all definitions have, whatever `serde_json` keeps.
+        schema.sort_all_objects();
         // It is an object, as is to be seen above.
         let schema = schema.as_object().cloned().unwrap_or_default();
         Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints(effect, false))
@@ -116,10 +116,8 @@ impl Finder {
             Self::Find => &["query"],
             Self::Run(_) => &["name", "arguments"],
         };
-        if let Some(name) = arguments
-            .keys()
-            .find(|name| !known.contains(&name.as_str()))
-        {
+        let unknown = arguments.keys().filter(|it| !known.contains(&it.as_str()));
+        if let Some(name) = unknown.min() {
             let name = capped(name);
             let message = format!("this tool has no argument `{name}`");
             return Err(Failure::bad_request(message, &name));
@@ -162,7 +160,7 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
 
 fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     let name = tool.name();
-    let message = match (tool.reached, tool.effect, runs) {
+    let message = match (tool.reached(), tool.effect(), runs) {
         (Reached::ByName, _, _) | (_, Effect::Share | Effect::Destroy, _) => format!(
             "`{name}` shares something, deletes it for good, or changes what everybody sees, so it runs only \
              under its own name, where a person sees what they approve. If you do not have it, this token may \
@@ -208,8 +206,8 @@ impl Text {
     fn of(tool: &Tool) -> Self {
         Self {
             name: words(tool.name()),
-            summary: words(&tool.route.summary),
-            details: words(&tool.route.details),
+            summary: words(&tool.route().summary),
+            details: words(&tool.route().details),
         }
     }
 
@@ -245,8 +243,8 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
     let (call, schema) = if !tool.is_for(caller) {
         (out_of_reach(tool, caller), None)
     } else {
-        let schema = Some(Value::Object(tool.definition.input_schema.as_ref().clone()));
-        match (tool.reached, tool.effect) {
+        let schema = Some(Value::Object(tool.schema().as_ref().clone()));
+        match (tool.reached(), tool.effect()) {
             (Reached::ByName, _) | (_, Effect::Share | Effect::Destroy) => (
                 "only by its own name, which is in your list".to_owned(),
                 None,
@@ -257,8 +255,8 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
     };
     let mut described = json!({
         "name": tool.name(),
-        "description": tool.definition.description,
-        "effect": tool.effect.to_string(),
+        "description": tool.text(),
+        "effect": tool.effect().to_string(),
         "call": call,
     });
     if let Some(schema) = schema {
@@ -268,11 +266,11 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
 }
 
 fn out_of_reach(tool: &Tool, caller: &Caller) -> String {
-    let why = if tool.needs > caller.scope {
+    let why = if tool.needs() > caller.scope {
         format!(
             "it takes a token with the scope `{}`, and one that its owner lets AI clients write with. This \
              one has the scope `{}` here",
-            tool.needs.as_str(),
+            tool.needs().as_str(),
             caller.scope.as_str()
         )
     } else {

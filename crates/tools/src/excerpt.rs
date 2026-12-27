@@ -28,6 +28,7 @@ pub(crate) fn list_in(route: &Operation) -> Option<String> {
         Answer::Json(Shape::One(_))
         | Answer::Nothing
         | Answer::Bytes(_)
+        | Answer::Events(_)
         | Answer::Socket
         | Answer::Redirect => None,
     }

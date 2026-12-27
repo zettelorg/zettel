@@ -2,9 +2,7 @@
 //! because some clients cut it.
 
 use zettel_api::TokenScope;
-
-use crate::Caller;
-use crate::tools::Tools;
+use zettel_tools::{Caller, Tools};
 
 pub(crate) fn instructions(tools: &Tools, caller: &Caller) -> String {
     let place = match caller.reach {

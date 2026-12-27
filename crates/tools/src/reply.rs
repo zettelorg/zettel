@@ -12,7 +12,7 @@ use crate::written::{Length, Writer, is_compact};
 /// An object, because clients want one. Its fields are JSON, and parts of the same bytes for as long as nobody
 /// puts others in their place.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Reply {
+pub struct Reply {
     fields: BTreeMap<String, Bytes>,
 }
 
@@ -44,7 +44,7 @@ impl Reply {
         self.fields.get(name)
     }
 
-    pub(crate) fn insert(&mut self, name: &str, value: impl Into<Value>) {
+    pub fn insert(&mut self, name: &str, value: impl Into<Value>) {
         let value = value.into().to_string().into();
         self.fields.insert(name.to_owned(), value);
     }
@@ -71,7 +71,7 @@ impl Reply {
     }
 
     /// All of it as it is sent, in pieces.
-    pub(crate) fn written(self) -> impl Iterator<Item = Bytes> + Send + 'static {
+    pub fn written(self) -> impl Iterator<Item = Bytes> + Send + 'static {
         let fields = self.fields.into_iter().enumerate();
         let fields = fields.flat_map(|(at, (name, value))| {
             once(before(at, &name).into()).chain(Writer::new(value))
@@ -86,7 +86,8 @@ impl Reply {
     }
 
     /// What [`Reply::written`] gives will have this length.
-    pub(crate) fn length(&self) -> Length {
+    #[must_use]
+    pub fn length(&self) -> Length {
         let mut length = Length::default();
         length.add(BEGIN.as_bytes());
         for (at, (name, value)) in self.fields.iter().enumerate() {

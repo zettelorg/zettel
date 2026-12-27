@@ -75,6 +75,7 @@ zettel-oidc = { workspace = true }
 zettel-ops = { workspace = true }
 zettel-text = { workspace = true }
 zettel-tls = { workspace = true }
+zettel-tools = { workspace = true }
 
 [dev-dependencies]
 # How much memory an open page takes.

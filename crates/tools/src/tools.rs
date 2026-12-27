@@ -3,14 +3,12 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rmcp::model::{JsonObject, MetaObject, Tool as Definition, ToolAnnotations};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::TokenScope;
-use zettel_ops::{Catalog, Effect, Exposure, Method, Operation, OperationId, TokenNeed};
+use zettel_ops::{Catalog, Effect, Exposure, Operation, OperationId, TokenNeed};
 
-use crate::Caller;
 use crate::api::Api;
 use crate::approval::{self, Approval, Standing};
 use crate::check::check;
@@ -18,10 +16,9 @@ use crate::consent::Consent;
 use crate::destination;
 use crate::excerpt::{self, CONTINUE};
 use crate::failure::{Failure, ToolProblem};
-use crate::finder;
 use crate::input::{Call, Fault, Input};
-use crate::options::{Options, Shown};
 use crate::reply::Reply;
+use crate::{Caller, JsonObject};
 
 /// Answers about one page, with the line that a change of it has to have as its destination.
 const WITH_DESTINATION: [&str; 3] = ["create_page", "get_page", "read_page"];
@@ -36,19 +33,19 @@ pub struct NotATool {
 
 /// All tools, by name.
 #[derive(Debug)]
-pub(crate) struct Tools {
+pub struct Tools {
     all: Vec<Tool>,
 }
 
 /// One route, as a tool. A route that asks for consent is two.
 #[derive(Debug)]
-pub(crate) struct Tool {
-    pub(crate) definition: Definition,
-    pub(crate) route: Operation,
-    pub(crate) effect: Effect,
-    /// The least scope with which it can succeed.
-    pub(crate) needs: TokenScope,
-    pub(crate) reached: Reached,
+pub struct Tool {
+    name: String,
+    text: String,
+    route: Operation,
+    effect: Effect,
+    needs: TokenScope,
+    reached: Reached,
     in_space: bool,
     input: Input,
     consent: Consent,
@@ -58,18 +55,23 @@ pub(crate) struct Tool {
 
 /// How a client gets to a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Reached {
-    /// It is in the short list.
+pub enum Reached {
+    /// It is one of the few that a model has before it all the time.
     InCore,
-    /// It is in the long list, and can be found and run from the short one.
+    /// There are too many of these to show them all. It can be found, and be run by another tool.
     ByFinding,
-    /// It is in both, and nothing else runs it: whoever allows a tool that runs others for good must not
+    /// It is always shown, and nothing else runs it: whoever allows a tool that runs others for good must not
     /// have allowed this.
     ByName,
 }
 
 impl Tools {
-    pub(crate) fn read(catalog: &Catalog) -> Result<Self, NotATool> {
+    /// A tool for every route that takes an API token.
+    ///
+    /// # Errors
+    ///
+    /// If a route cannot be made into one.
+    pub fn read(catalog: &Catalog) -> Result<Self, NotATool> {
         let mut all = Vec::new();
         for route in catalog.operations() {
             let Some((reached, needs)) = reach(route) else {
@@ -87,31 +89,15 @@ impl Tools {
         Ok(Self { all })
     }
 
-    pub(crate) fn all(&self) -> &[Tool] {
+    /// By name.
+    #[must_use]
+    pub fn all(&self) -> &[Tool] {
         &self.all
     }
 
-    pub(crate) fn find(&self, name: &str) -> Option<&Tool> {
+    #[must_use]
+    pub fn find(&self, name: &str) -> Option<&Tool> {
         self.all.iter().find(|tool| tool.name() == name)
-    }
-
-    /// What `tools/list` answers: always in the same order, and by token and address alone.
-    pub(crate) fn listed(&self, caller: &Caller, options: Options) -> Vec<Definition> {
-        let is_shown = |tool: &&Tool| match (options.tools, tool.reached) {
-            (Shown::All, _) | (Shown::Core, Reached::InCore | Reached::ByName) => true,
-            (Shown::Core, Reached::ByFinding) => false,
-        };
-        let offered = self.all.iter().filter(|tool| tool.is_for(caller));
-        let mut listed: Vec<_> = offered
-            .filter(is_shown)
-            .map(|tool| tool.definition.clone())
-            .collect();
-        match options.tools {
-            Shown::All => {}
-            Shown::Core => listed.extend(finder::definitions(caller)),
-        }
-        listed.sort_by(|one, other| one.name.cmp(&other.name));
-        listed
     }
 }
 
@@ -142,7 +128,8 @@ impl Tool {
     ) -> Result<Self, Fault> {
         let input = Input::of(route, route.effect, catalog.schemas())?;
         let mut tool = Self {
-            definition: Definition::default(),
+            name: route.id.to_string(),
+            text: String::new(),
             route: route.clone(),
             effect: route.effect,
             needs,
@@ -152,8 +139,7 @@ impl Tool {
             list: excerpt::list_in(route),
             input,
         };
-        let text = tool.text();
-        tool.define(route.id.to_string(), text);
+        tool.text = tool.described();
         Ok(tool)
     }
 
@@ -165,7 +151,8 @@ impl Tool {
         }
         let effect = Effect::Share;
         let mut tool = Self {
-            definition: Definition::default(),
+            name: agreeing_name(&self.route.id),
+            text: String::new(),
             route: self.route.clone(),
             effect,
             needs: self.needs.max(TokenScope::Full),
@@ -175,27 +162,68 @@ impl Tool {
             list: None,
             input: Input::of(&self.route, effect, catalog.schemas())?,
         };
-        let text = tool.text();
-        tool.define(agreeing_name(&self.route.id), text);
+        tool.text = tool.described();
         Ok(Some(tool))
     }
 
-    pub(crate) fn name(&self) -> &str {
-        &self.definition.name
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// What it does, for a model: in one sentence, and then its conditions.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Its arguments, as a JSON Schema. The fields of every object are in the order of their names.
+    #[must_use]
+    pub fn schema(&self) -> &Arc<JsonObject> {
+        &self.input.schema
+    }
+
+    #[must_use]
+    pub fn route(&self) -> &Operation {
+        &self.route
+    }
+
+    #[must_use]
+    pub fn effect(&self) -> Effect {
+        self.effect
+    }
+
+    /// The least scope with which it can succeed.
+    #[must_use]
+    pub fn needs(&self) -> TokenScope {
+        self.needs
+    }
+
+    #[must_use]
+    pub fn reached(&self) -> Reached {
+        self.reached
+    }
+
+    /// Whether a token for one space may call it.
+    #[must_use]
+    pub fn in_space(&self) -> bool {
+        self.in_space
     }
 
     /// Whether a call can succeed with this token. The route decides whether it does.
-    pub(crate) fn is_for(&self, caller: &Caller) -> bool {
+    #[must_use]
+    pub fn is_for(&self, caller: &Caller) -> bool {
         self.needs <= caller.scope && (caller.reach.is_none() || self.in_space)
     }
 
     /// Whether it is one of the tools that only exist here, beside the one of its route.
-    pub(crate) fn agrees_to_new_readers(&self) -> bool {
+    #[must_use]
+    pub fn agrees_to_new_readers(&self) -> bool {
         self.consent == Consent::Given
     }
 
-    /// What it does, in one sentence, and then its conditions.
-    fn text(&self) -> String {
+    /// See [`Tool::text`].
+    fn described(&self) -> String {
         let Operation {
             id,
             summary,
@@ -222,32 +250,24 @@ impl Tool {
         parts.join("\n\n")
     }
 
-    fn define(&mut self, name: String, text: String) {
-        let is_repeatable = matches!(self.route.method, Method::Put | Method::Delete)
-            && !ADDS_EACH_TIME.contains(&self.route.id.as_str());
-        let hints = hints(self.effect, is_repeatable);
-        let schema = Arc::new(self.input.schema.clone());
-        let definition = Definition::new(name, text, schema).with_annotations(hints);
-        self.definition = match self.reached {
-            Reached::InCore | Reached::ByFinding => definition,
-            Reached::ByName => definition.with_meta(a_person_decides()),
-        };
-    }
-
     pub(crate) fn call(&self, arguments: JsonObject, workspace: Uuid) -> Result<Call, Failure> {
         self.input
             .call(&self.route, arguments, workspace, self.consent)
     }
 
     /// Does what the model asked for, as `api` lets it.
-    pub(crate) async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Reply, Failure> {
+    ///
+    /// # Errors
+    ///
+    /// What the route refuses, and arguments that are not what the schema says. Both are for the model to read.
+    pub async fn run(&self, arguments: JsonObject, api: &Api<'_>) -> Result<Reply, Failure> {
         self.run_as(arguments, api, Standing::Open).await
     }
 
     /// Asks the route for something that no call can do with the token of this caller, so that it is
     /// written down where every refused attempt is. Nothing is done, and whatever comes back is not the
     /// answer: who calls this knows it already.
-    pub(crate) async fn try_in_vain(&self, arguments: JsonObject, api: &Api<'_>) {
+    pub async fn try_in_vain(&self, arguments: JsonObject, api: &Api<'_>) {
         if self.run_as(arguments, api, Standing::InVain).await.is_ok() {
             tracing::error!(
                 tool = self.name(),
@@ -269,8 +289,10 @@ impl Tool {
                 .entry(line)
                 .or_insert_with(|| approval::ASK.into());
         }
-        let arguments = Value::Object(arguments);
-        check(&self.definition.input_schema, &arguments)?;
+        let mut arguments = Value::Object(arguments);
+        // Of several wrong ones the first is named, by the order of their names.
+        arguments.sort_all_objects();
+        check(self.schema(), &arguments)?;
         let Value::Object(mut arguments) = arguments else {
             return Err(Failure::internal());
         };
@@ -335,35 +357,8 @@ fn not_approved(argument: &str, line: String) -> Failure {
     failure.and("field", argument).and(argument, line)
 }
 
-/// These replace what is there, or add something to it, by what they are told. What is added twice is there twice.
-const ADDS_EACH_TIME: [&str; 2] = ["write_page", "write_page_blocks"];
-
 fn agreeing_name(id: &OperationId) -> String {
     format!("{id}_changing_access")
-}
-
-pub(crate) fn hints(effect: Effect, is_repeatable: bool) -> ToolAnnotations {
-    let (reads, may_destroy) = match effect {
-        Effect::Read => (true, false),
-        Effect::Add => (false, false),
-        Effect::Change | Effect::Share | Effect::Destroy => (false, true),
-    };
-    let hints = ToolAnnotations::new()
-        .read_only(reads)
-        .destructive(may_destroy)
-        .open_world(false);
-    // Without the word it is not: every definition is shorter by that.
-    if is_repeatable {
-        return hints.idempotent(true);
-    }
-    hints
-}
-
-/// Asks Claude Code for a prompt that no setting and no earlier "always" answers.
-fn a_person_decides() -> MetaObject {
-    let mut meta = MetaObject::new();
-    meta.insert("anthropic/requiresUserInteraction".to_owned(), true.into());
-    meta
 }
 
 impl fmt::Display for Reached {

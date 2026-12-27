@@ -16,7 +16,8 @@ pub(crate) fn is_ordinary(operation: &Operation) -> bool {
     }
     match (&operation.body, &operation.answer) {
         (Body::None | Body::Json(_), Answer::Nothing | Answer::Json(_)) => true,
-        (Body::Bytes, _) | (_, Answer::Bytes(_) | Answer::Socket | Answer::Redirect) => false,
+        (Body::Bytes, _)
+        | (_, Answer::Bytes(_) | Answer::Events(_) | Answer::Socket | Answer::Redirect) => false,
     }
 }
 

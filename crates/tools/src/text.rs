@@ -11,7 +11,8 @@ const TITLE_CHARS: usize = 60;
 const NAME_CHARS: usize = 40;
 
 /// A name that a client has sent, for a message or the log: no longer than any real one.
-pub(crate) fn capped(name: &str) -> String {
+#[must_use]
+pub fn capped(name: &str) -> String {
     name.chars().take(128).collect()
 }
 

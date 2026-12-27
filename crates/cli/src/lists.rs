@@ -24,6 +24,7 @@ pub(crate) fn items(schemas: &Schemas, operation: &Operation) -> Option<SchemaRe
         Answer::Json(Shape::One(_))
         | Answer::Nothing
         | Answer::Bytes(_)
+        | Answer::Events(_)
         | Answer::Socket
         | Answer::Redirect => None,
     }
@@ -95,7 +96,11 @@ fn uses(catalog: &Catalog, item: &SchemaRef) -> usize {
         .iter()
         .filter_map(|it| match &it.answer {
             Answer::Json(shape) => Some(shape.schema()),
-            Answer::Nothing | Answer::Bytes(_) | Answer::Socket | Answer::Redirect => None,
+            Answer::Nothing
+            | Answer::Bytes(_)
+            | Answer::Events(_)
+            | Answer::Socket
+            | Answer::Redirect => None,
         });
     answers
         .filter(|answer| catalog.schemas().reachable(answer).contains(item))

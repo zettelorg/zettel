@@ -37,10 +37,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
-- `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, with a tool for every route that takes a token.
-  It gets the whole router and the catalog, and knows neither the server nor the database. It is the only
+- `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
+  that, and the call inside the process. It gets the whole router and the catalog, and knows neither the server nor
+  the database, nor how a model gets to know of the tools.
+- `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. Nothing
+  uses it yet. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
+  (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
   `api/openapi.json` when it starts, so a new route needs no code here, but its line in
   `crates/cli/tests/commands.txt`. All that it prints goes through `Clean` (`text.rs`).

@@ -17,9 +17,7 @@ use axum::response::{IntoResponse as _, Response};
 use futures_util::stream;
 use serde_json::{Map, Value};
 use uuid::Uuid;
-
-use crate::reply::Reply;
-use crate::written::as_text;
+use zettel_tools::{Reply, as_text};
 
 /// The place of a request for the answer of its tool. Clones share it.
 #[derive(Debug, Clone, Default)]

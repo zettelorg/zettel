@@ -124,6 +124,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "anthropic"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54d8cbcce1b727cb8ae735542a34955073bc35cb2ae5f0dd758fd60de349f06f"
+dependencies = [
+ "anthropic-wire-derive",
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
+ "hmac",
+ "http",
+ "http-body",
+ "http-body-util",
+ "httpdate",
+ "js-sys",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.3",
+ "sync_wrapper",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "web-time",
+]
+
+[[package]]
+name = "anthropic-wire-derive"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b3bb975f2b98e56660868461888d5ca2a848a3513d9cb4099dc6864ed4a62a0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5600,6 +5640,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zettel-ai"
+version = "0.0.0"
+dependencies = [
+ "anthropic",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "zettel-api"
 version = "0.0.0"
 dependencies = [
@@ -5790,20 +5840,17 @@ dependencies = [
  "allocation-counter",
  "axum",
  "futures-util",
- "proptest",
  "rmcp",
- "serde",
  "serde_json",
  "thiserror",
  "tokio",
  "tower",
  "tracing",
- "unicode-normalization",
  "url",
- "utoipa",
  "uuid",
  "zettel-api",
  "zettel-ops",
+ "zettel-tools",
 ]
 
 [[package]]
@@ -5917,6 +5964,7 @@ dependencies = [
  "zettel-test-support",
  "zettel-text",
  "zettel-tls",
+ "zettel-tools",
  "zip",
 ]
 
@@ -5958,6 +6006,25 @@ dependencies = [
  "ring",
  "rustls",
  "rustls-webpki",
+]
+
+[[package]]
+name = "zettel-tools"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "uuid",
+ "zettel-api",
+ "zettel-ops",
 ]
 
 [[package]]

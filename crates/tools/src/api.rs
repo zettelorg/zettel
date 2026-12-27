@@ -24,11 +24,12 @@ const FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 
 /// The API as one caller sees it.
 #[derive(Debug)]
-pub(crate) struct Api<'a> {
-    pub(crate) router: &'a Router,
-    pub(crate) caller: &'a Caller,
+pub struct Api<'a> {
+    /// The whole application, with everything around it.
+    pub router: &'a Router,
+    pub caller: &'a Caller,
     /// The request that brought the call. It says where the caller is.
-    pub(crate) outer: &'a Parts,
+    pub outer: &'a Parts,
 }
 
 impl Api<'_> {

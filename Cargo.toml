@@ -78,6 +78,7 @@ zettel-search-eval = { path = "crates/search-eval" }
 zettel-test-support = { path = "crates/test-support" }
 zettel-text = { path = "crates/text" }
 zettel-tls = { path = "crates/tls" }
+zettel-tools = { path = "crates/tools" }
 
 # --- runtime + http ---
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "signal"] }
@@ -107,6 +108,13 @@ rmcp = { version = "3.17.0", default-features = false, features = [
   "server",
   "transport-streamable-http-server",
 ] }
+
+# --- language models (crates/ai) ---
+# The official SDK of the Claude API. Exact on purpose: before 1.0 every minor release may change it, and
+# the tests of crates/ai hold it to what we count on. Without its own HTTP client, so it brings no second one
+# and no TLS. It turns on `preserve_order` of serde_json for whatever is built with it: code that writes a map
+# down sorts it first.
+anthropic = { version = "=0.5.0", default-features = false, features = ["rt-tokio"] }
 
 # --- observability ---
 tracing = "0.1.45"

@@ -193,6 +193,7 @@ fn secret(operation: &Operation, schemas: &Schemas) -> Option<Broken> {
 fn answered(answer: &Answer) -> Option<&SchemaRef> {
     match answer {
         Answer::Json(shape) => Some(shape.schema()),
+        Answer::Events(event) => Some(event),
         Answer::Nothing | Answer::Bytes(_) | Answer::Socket | Answer::Redirect => None,
     }
 }

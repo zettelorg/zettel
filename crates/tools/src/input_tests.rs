@@ -17,7 +17,7 @@ async fn sent(name: &str, arguments: Value) -> Result<(String, Value), Failure> 
         FakeApi::default(),
     );
     let caller = caller(TokenScope::Admin);
-    let line = approval::argument(tools.find(name).unwrap().effect);
+    let line = approval::argument(tools.find(name).unwrap().effect());
     let mut arguments = arguments;
     if let Some(line) = line {
         arguments[line] = LINE.into();

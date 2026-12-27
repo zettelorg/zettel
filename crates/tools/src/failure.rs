@@ -7,11 +7,11 @@ use crate::reply::Reply;
 
 /// The body of a failed call: that of a failed request to the API, perhaps with more fields.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Failure(Map<String, Value>);
+pub struct Failure(Map<String, Value>);
 
 /// What can only go wrong here, and has no code in the API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToolProblem {
+pub enum ToolProblem {
     /// The line that says what a change does is not the true one.
     DestinationChanged,
     /// What was cut is not the same any more.
@@ -23,7 +23,8 @@ pub(crate) enum ToolProblem {
 }
 
 impl ToolProblem {
-    pub(crate) fn as_str(self) -> &'static str {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::DestinationChanged => "destination_changed",
             Self::ChangedMeanwhile => "changed_meanwhile",
@@ -34,12 +35,12 @@ impl ToolProblem {
 }
 
 impl Failure {
-    pub(crate) fn new(problem: ToolProblem, message: impl Into<String>) -> Self {
+    pub fn new(problem: ToolProblem, message: impl Into<String>) -> Self {
         Self::with_code(problem.as_str(), message.into(), None)
     }
 
     /// The arguments are wrong, and `field` is the one to change.
-    pub(crate) fn bad_request(message: impl Into<String>, field: &str) -> Self {
+    pub fn bad_request(message: impl Into<String>, field: &str) -> Self {
         Self::with_code(
             ApiErrorCode::BadRequest.as_str(),
             message.into(),
@@ -48,7 +49,8 @@ impl Failure {
     }
 
     /// As the API says it. The cause is in the log.
-    pub(crate) fn internal() -> Self {
+    #[must_use]
+    pub fn internal() -> Self {
         let message = "internal server error".to_owned();
         Self::with_code(ApiErrorCode::Internal.as_str(), message, None)
     }
@@ -76,14 +78,16 @@ impl Failure {
         self
     }
 
-    pub(crate) fn code(&self) -> &str {
+    #[must_use]
+    pub fn code(&self) -> &str {
         let code = self.0.get("code").and_then(Value::as_str);
         code.unwrap_or_default()
     }
 
-    #[cfg(test)]
-    pub(crate) fn field(&self) -> Option<&str> {
-        self.0["field"].as_str()
+    /// The argument that has to change, if it is about one.
+    #[must_use]
+    pub fn field(&self) -> Option<&str> {
+        self.0.get("field").and_then(Value::as_str)
     }
 
     #[cfg(test)]
