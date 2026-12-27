@@ -716,7 +716,7 @@ How much the server writes into its log.
 
 ```console
 RUST_LOG=zettel=loud
-Error: RUST_LOG="zettel=loud,rmcp=off" is not a log filter such as info,zettel_db=debug
+Error: RUST_LOG="zettel=loud,rmcp=off,html5ever=off,markup5ever=off" is not a log filter such as info,zettel_db=debug
 
 Caused by:
     0: error parsing level filter: expected one of "off", "error", "warn", "info", "debug", "trace", or a number 0-5
@@ -725,7 +725,8 @@ Caused by:
 
 A level that is misspelled and stands alone, such as `RUST_LOG=inof`, is taken for the name of a part, and then the log is empty.
 
-The server adds `rmcp=off` itself, unless you name `rmcp`: that part writes several lines for each request of an AI assistant. The log goes to standard output, so `docker compose logs zettel` and
+The server adds `rmcp=off`, `html5ever=off` and `markup5ever=off` itself, each unless you name it: the first writes several lines for each request of an AI
+assistant, and the others one for each word of the notes that somebody imports. The log goes to standard output, so `docker compose logs zettel` and
 `kubectl logs deployment/zettel` show it.
 
 ### Is it well?
