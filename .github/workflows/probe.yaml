@@ -1,0 +1,102 @@
+name: Probe
+on:
+  push:
+    branches: ["ci/**"]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  MISE_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+jobs:
+  machine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: nproc; free -g; df -h / /mnt; lscpu | head -20; docker version; docker info | head -40; docker images; ls ~/.rustup/toolchains; id
+      - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install: false
+          cache: false
+      - run: time mise install --locked rust
+      - run: time mise install --locked
+      - run: du -sh ~/.local/share/mise ~/.rustup; du -sh ~/.local/share/mise/installs/* ; du -sh ~/.rustup/toolchains/*
+      - run: time cargo fetch --locked; du -sh ~/.cargo/registry/*
+      - run: time mise run ratchet:lines
+      - run: for t in lint:workflows lint:shell lint:helm ratchet:suppressions ratchet:complexity ratchet:pins ratchet:sql ratchet:test check:lock check:deny; do echo "== $t"; time mise run $t; done
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install_args: rust aqua:nextest-rs/nextest/cargo-nextest
+          cache: false
+      - run: mkdir -p web/dist; time cargo-nextest nextest archive --workspace --all-features --locked --exclude xtask --archive-file /tmp/w.tar.zst --timings
+      - run: df -h /; du -sh target target/debug/*; ls -la /tmp/w.tar.zst
+      - run: time cargo-nextest nextest archive --workspace --locked --exclude xtask -E 'package(zettel-server)' --archive-file /tmp/s.tar.zst
+      - run: df -h /; du -sh target target/debug/*; ls -la /tmp/s.tar.zst
+      - run: time tar -C target -cf - . | zstd -T0 -3 | wc -c
+      - run: time CI=true mise run test:rust
+      - run: df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings
+          path: target/cargo-timings
+      - run: time mise run check:gen
+      - run: time mise run check:docs
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install_args: rust
+          cache: false
+      - run: time mise run lint:rust
+      - run: du -sh target target/debug/*; time tar -C target -cf - . | zstd -T0 -3 | wc -c
+      - run: time mise run check:docs
+      - run: du -sh target target/debug/*
+      - run: time mise run check:gen
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install_args: rust node pnpm npm:oxfmt
+          cache: false
+      - run: for t in web:install build:find fmt:check lint:ui check:types test:ui build:ui check:bundle lint:renovate; do echo "== $t"; time mise run $t; done
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install_args: node aqua:docker/compose aqua:mikefarah/yq
+          cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: time docker buildx build --progress plain --load --tag zettel:dev .
+      - run: time bash scripts/ci/image-smoke.sh
+      - run: time bash scripts/ci/e2e.sh
+      - if: always()
+        run: time bash scripts/ci/restore-drill.sh
+      - if: always()
+        run: df -h /; time docker buildx build --output type=cacheonly --cache-to type=local,dest=/tmp/layers,mode=max,compression=zstd . ; du -sh /tmp/layers
