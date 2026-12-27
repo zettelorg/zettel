@@ -106,6 +106,17 @@ setup = "postgres"
 filter = "package(zettel-e2e)"
 setup = "programs"
 
+# The overrides of the default profile hold here too, and what they allow is less than what a runner needs.
+[[profile.ci.overrides]]
+filter = "package(zettel-server) and (binary(search) or test(=leaks::whatever_happens_nobody_learns_what_they_cannot_open))"
+slow-timeout = { period = "60s", terminate-after = 12 }
+
+# These say that nobody has to wait while hundreds of connections are open. With other tests beside them they would
+# measure those, so each has the runner to itself.
+[[profile.ci.overrides]]
+filter = "package(zettel-e2e) and test(files::crowds::)"
+threads-required = "num-test-threads"
+
 [[profile.ci.overrides]]
 filter = "package(zettel-e2e)"
 test-group = "e2e"

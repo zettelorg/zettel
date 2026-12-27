@@ -1,6 +1,8 @@
 //! How much Postgres reads for tags in a large workspace. Not how long it takes, which depends on the machine:
 //! a statement that begins to look at every page is found here, whatever the planner knows about the tables.
 
+use std::time::Duration;
+
 use anyhow::{Context as _, Result, ensure};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -33,6 +35,24 @@ impl Counter {
                       WHERE relname IN ('pages', 'property_values'))::bigint",
         );
         Ok(read.fetch_one(&self.pool).await?)
+    }
+}
+
+/// Ends all other connections to the database. Each says what it has read when it ends, or else up to ten seconds
+/// later, when it would be counted for something else.
+async fn end_all_others(stage: &Stage, pool: &PgPool) -> Result<()> {
+    stage.test_db.pool().close().await;
+    loop {
+        let others: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
+        )
+        .fetch_one(pool)
+        .await?;
+        if others == 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -87,6 +107,7 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
         .fetch_one(&pool)
         .await?;
     let middle = PageId(middle);
+    end_all_others(&stage, &pool).await?;
     // Before the first `ANALYZE`, the ids of all pages with a tag are sorted.
     for (knows, part_of_many) in [("nothing", 2 * all), ("everything", 1000)] {
         if knows == "everything" {
