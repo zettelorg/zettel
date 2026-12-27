@@ -64,7 +64,7 @@ check_settings() {
     "$(yq 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].image' "$examples/backup-cronjob.yaml")" \
     "postgres:${postgres}"
   same "Postgres of the restore and of the tests" \
-    "$(yq '.spec.template.spec.containers[0].image' "$examples/restore-job.yaml")" "postgres:${postgres}"
+    "$(yq '.spec.template.spec.initContainers[0].image' "$examples/restore-job.yaml")" "postgres:${postgres}"
   same "Postgres of the example and of the tests" \
     "$(yq '.spec.imageName' "$examples/postgres-cloudnative-pg.yaml")" "ghcr.io/cloudnative-pg/postgresql:${postgres%%-*}"
   for name in ZETTEL_BIND MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_; do

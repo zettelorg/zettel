@@ -150,18 +150,20 @@ Every chart has the one image in it that was tested, by its digest. So the versi
 
 ## Backups
 
-Everything is in the database, files too. The chart makes no backups. There are two good ways, and one of them is enough.
+Everything is in the database, files too, and [backup.md](backup.md#what-is-in-it) says what that means. The chart makes no backups. There are two good
+ways, and one of them is enough.
 
 **CloudNativePG** can write its whole log to an object store, and go back to any minute:
 [its documentation](https://cloudnative-pg.io/documentation/current/backup/) says how.
 
-**Or a file every night.** This makes one at a quarter past three, reads it back, and keeps the newest 14, in a volume of its own:
+**Or a file every night.** This makes one at a quarter past three, reads it back, and keeps the newest 14, in a volume of its own. The files are the same as
+those of `scripts/backup.sh`, so they also go from Docker to Kubernetes and back:
 
 ```sh
 kubectl apply --filename deploy/examples/backup-cronjob.yaml
 ```
 
-Try it now, and look at what it says:
+Try it now, and look at what it says. At the end are the names of all backups:
 
 ```sh
 kubectl create job zettel-backup-now --from cronjob/zettel-backup
@@ -170,23 +172,40 @@ kubectl logs job/zettel-backup-now
 kubectl delete job zettel-backup-now
 ```
 
-The volume is in the same cluster. Copy the files to another place as well. They are not encrypted, and whoever has one can read all notes.
+The volume is in the same cluster. Copy the files to another place as well. They are not encrypted.
 
 ### Put a backup back
 
-This replaces everything with what is in the newest backup. For another one, write its name into the file first.
+**This replaces everything with what is in the backup**, and nothing of it is kept. So make a backup of what is there now first, as above. Then stop Zettel:
 
 ```sh
 kubectl scale deployment zettel --replicas 0
 kubectl wait --for delete pod --selector app.kubernetes.io/name=zettel --timeout 1m
-kubectl apply --filename deploy/examples/restore-job.yaml
+```
+
+Put the name of the backup into the first line:
+
+```sh
+sed -e "s|ZETTEL_BACKUP|zettel-2026-12-26-031500.dump|" -e "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.template.spec.containers[0].image}')|" deploy/examples/restore-job.yaml | kubectl apply --filename -
 kubectl wait --for condition=Complete job/zettel-restore --timeout 1h
 kubectl logs job/zettel-restore
+```
+
+At the end Zettel says that all pages open and all files are whole. [backup.md](backup.md#is-everything-whole) says what else it can say. Only then start it again:
+
+```sh
 kubectl delete job zettel-restore
 kubectl scale deployment zettel --replicas 1
 ```
 
-If it fails, the database is as it was before, and `kubectl logs job/zettel-restore` says why.
+If `kubectl get pods` shows an error, this says why:
+
+```sh
+kubectl logs job/zettel-restore --all-containers
+```
+
+If the backup could not be read or put in, the database is as it was before. If it was put in and something in it is damaged, put another one back. What
+people see who had a page open is [the same as with Docker](backup.md#people-who-had-a-page-open).
 
 ## With Flux
 

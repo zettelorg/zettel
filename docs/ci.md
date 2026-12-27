@@ -18,7 +18,7 @@ never runs. `ci:parity` fails when it finds one.
 | `build`   | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
 | `test`    | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
 | `web`     | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
-| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup |
+| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup                       |
 | `ci`      | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
 | `publish` | `duck-runner-small` | after `ci`, and only for a push: gives the tested image its names, and publishes the Helm chart                |
 

@@ -1,6 +1,6 @@
 # Run Zettel at home
 
-This is for one machine with Docker: a small server, a NAS, or an old laptop. Zettel needs its own program and one
+This is for one machine with Docker: a small server, a NAS, or an old laptop. For Kubernetes see [kubernetes.md](kubernetes.md). Zettel needs its own program and one
 Postgres database. The file `compose.yaml` starts both.
 
 You need Docker Engine 25 or newer with Compose 2.24 or newer. These two commands show what you have:

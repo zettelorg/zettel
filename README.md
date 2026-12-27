@@ -53,7 +53,7 @@ in [docs/install.md](docs/install.md) first.
 - [Configuration](#configuration): every setting.
 
 **On Kubernetes:** [docs/kubernetes.md](docs/kubernetes.md), with the Helm chart and the image
-  `git.example.org/perf3ct/zettel` that CI publishes.
+`git.example.org/perf3ct/zettel` that CI publishes.
 
 Everything below is for people who work on Zettel.
 

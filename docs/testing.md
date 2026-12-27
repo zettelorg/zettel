@@ -84,7 +84,7 @@ ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 `scripts/ci/restore-drill.sh` (`mise run test:restore`) does what [install.md](install.md) and [backup.md](backup.md) tell people to do, with
 `compose.yaml`, the scripts for people in `scripts/` and the container image. Somebody types in a browser (`web/e2e/drill/`) while the backup
 is made, and goes on after it. The drill also has backups that are cut off, damaged, old or of the wrong server, and a restore that
-fails: each time what was good has to be left as it was. At the end a backup is compared with the database, every row of every table. It takes
+fails: each time what was good has to be left as it was. At the end a backup is compared with the database, every row of every table. The scripts of the Kubernetes examples run there too, on the same files. It takes
 a minute once the images are there. **Whoever changes a command in those two files looks for it in the drill as well.**
 
 ## Upgrades

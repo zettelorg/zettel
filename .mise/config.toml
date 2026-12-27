@@ -453,8 +453,8 @@ description = "CI: put web/node_modules in the S3 cache when it is not there"
 run = "bash scripts/ci/web-cache.sh save"
 
 [tasks."ci:compose"]
-description = "CI: install Compose alone, for test:restore, in the job that needs no other tool"
-run = "mise install --locked aqua:docker/compose"
+description = "CI: install Compose and yq alone, for test:restore, in the job that begins without tools"
+run = "mise install --locked aqua:docker/compose aqua:mikefarah/yq"
 
 [tasks."ci:docker-config"]
 description = "CI: point DOCKER_CONFIG at a writable copy of the runner's read-only one"

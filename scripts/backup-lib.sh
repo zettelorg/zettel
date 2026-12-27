@@ -50,10 +50,11 @@ in_words() {
 }
 
 # load_backup FILE DATABASE: makes the database and puts the backup into it, all of it or nothing. One from an older
-# version of Zettel is brought up to date. `run_zettel DATABASE verify` then looks at everything in it.
+# version of Zettel is brought up to date, and one from Kubernetes may name accounts that Postgres has not here. `run_zettel DATABASE verify` then looks at everything in it.
 load_backup() {
   in_db createdb --username zettel "$2" &&
-    in_db pg_restore --username zettel --dbname "$2" --exit-on-error --single-transaction <"$1" &&
+    in_db pg_restore --username zettel --dbname "$2" --no-owner --no-privileges --exit-on-error \
+      --single-transaction <"$1" &&
     run_zettel "$2" migrate
 }
 

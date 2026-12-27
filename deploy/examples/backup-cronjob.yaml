@@ -1,5 +1,5 @@
 # A backup of everything in Zettel, every night, into a volume of its own. It keeps the newest 14.
-# docs/kubernetes.md says how to put one back.
+# It does what scripts/backup.sh does, and the files are the same. docs/kubernetes.md says how to put one back.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -41,14 +41,19 @@ spec:
                 - |
                   cd /backups
                   name=zettel-$(date -u +%Y-%m-%d-%H%M%S).dump
-                  # The name with .new goes only when the file could be read back.
-                  pg_dump --dbname "$DATABASE_URL" --format custom --file "$name.new"
-                  pg_restore --file /dev/null "$name.new"
-                  mv "$name.new" "$name"
-                  echo "made $name, $(du -h "$name" | cut -f1)"
+                  # The name with .part goes only when all of the file was read back and it has accounts in it.
+                  pg_dump --dbname "$DATABASE_URL" --format custom --file "$name.part"
+                  pg_restore --file /dev/null "$name.part"
+                  pg_restore --data-only --table users --file - "$name.part" |
+                    awk '/^COPY public\.users / { on = 1; next } /^\\\.$/ { on = 0 } on { n++ } END { exit !n }' ||
+                    { echo "there is no account in this database"; exit 1; }
+                  mv "$name.part" "$name"
+                  echo "The backup is made and was read back: $name, $(du -h "$name" | cut -f1)."
                   ls -1 | grep '^zettel-.*\.dump$' | sort -r | tail -n +15 | while read -r old; do
                     rm "$old"
                   done
+                  echo "There are:"
+                  ls -1 | grep '^zettel-.*\.dump$'
               env:
                 - name: DATABASE_URL
                   valueFrom:

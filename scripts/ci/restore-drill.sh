@@ -13,8 +13,10 @@
 #     deleted page is back, with its file.
 #  5. A backup of the stopped server has every row of every table, whichever tables there are. `down` and `up`:
 #     all of it is still there.
+#  6. The scripts in deploy/examples, which people run on Kubernetes, take the files of backup.sh, and it takes
+#     theirs, also where Postgres has other accounts.
 #
-# Nothing is mounted, and the one published port is any that is free, so it works against a remote
+# Nothing of this machine is mounted, and the one published port is any that is free, so it works against a remote
 # (Docker-in-Docker) daemon too. Compose is a tool of mise here, the same one everywhere, and not the plugin that
 # docker may have.
 #
@@ -28,8 +30,8 @@ source scripts/ci/lib.sh
 image=${ZETTEL_IMAGE:-zettel:dev}
 search=${ZETTEL_DRILL_SEARCH:-0}
 # Looked up here: in the folder below, mise knows no tools of this repository.
-if ! compose_program=$(mise which docker-cli-plugin-docker-compose); then
-  echo "drill: Compose is not installed; \`mise run ci:compose\` does it" >&2
+if ! compose_program=$(mise which docker-cli-plugin-docker-compose) || ! yq_program=$(mise which yq); then
+  echo "drill: Compose or yq is not installed; \`mise run ci:compose\` does it" >&2
   exit 2
 fi
 if ! docker image inspect "$image" >/dev/null; then
@@ -46,6 +48,8 @@ folder=$(mktemp -d)
 mkdir "$folder/bin" "$folder/scripts"
 cp compose.yaml "$folder/"
 cp scripts/*.sh "$folder/scripts/"
+cp deploy/examples/{backup-cronjob,restore-job}.yaml "$folder/"
+postgres=postgres:$(postgres_tag)
 # `docker compose`, as people call it, with the program of mise. With DRILL_CUT, a dump ends after so many bytes,
 # and nobody is told: so it is when a container is killed.
 cat >"$folder/bin/docker" <<DOCKER
@@ -74,6 +78,7 @@ export PATH COMPOSE_PROJECT_NAME=$run COMPOSE_PROGRESS=quiet
 cleanup() {
   docker rm --force --volumes "$browser" >/dev/null 2>&1 || true
   docker compose down --volumes >/dev/null 2>&1 || true
+  docker volume rm "${run}_kubernetes" >/dev/null 2>&1 || true
   rm -rf "$folder"
 }
 trap cleanup EXIT
@@ -234,6 +239,32 @@ docker compose down
 docker compose up --detach --wait --no-build || fail "it did not start again"
 expect 0 "Files: 1, " verify zettel
 [[ "$said" == *"Pages: 2. All of them open."* ]] || fail "a page is gone"
+
+step "the examples for Kubernetes"
+backup_job=$("$yq_program" 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].args[0]' backup-cronjob.yaml)
+restore_job=$("$yq_program" '.spec.template.spec.initContainers[0].args[0]' restore-job.yaml)
+# An account that may do nothing but in its own database, as CloudNativePG makes one.
+sql postgres "CREATE ROLE cluster LOGIN PASSWORD 'cluster'"
+sql postgres "CREATE DATABASE zettel_cluster OWNER cluster"
+# as_job SCRIPT [DOCKER-ARG...]: what a Job runs, with the volume of the backups.
+as_job() {
+  docker run --rm --interactive --user 70:70 --network "${run}_default" --volume "${run}_kubernetes:/backups" \
+    -e DATABASE_URL=postgres://cluster:cluster@db:5432/zettel_cluster "${@:2}" "$postgres" sh -euc "$1"
+}
+docker run --rm --volume "${run}_kubernetes:/backups" "$postgres" chown 70:70 /backups
+as_job 'cat > /backups/zettel-2020-01-01-000000.dump' <"$newest"
+as_job 'cat > /backups/zettel-2020-01-02-000000.dump' <cut.dump
+as_job "psql --quiet --dbname \"\$DATABASE_URL\" --command 'CREATE TABLE before (id INT)'"
+expect 1 "end of file" as_job "$restore_job" -e BACKUP=zettel-2020-01-02-000000.dump
+[[ "$(sql zettel_cluster "SELECT to_regclass('before') IS NOT NULL")" == t ]] || fail "a cut backup was put in"
+expect 0 "The backup is in its place" as_job "$restore_job" -e BACKUP=zettel-2020-01-01-000000.dump
+expect 0 "Pages: 2. All of them open." verify zettel_cluster
+expect 0 "was read back" as_job "$backup_job"
+made=$(tail -n 1 <<<"$said")
+as_job "cat '/backups/$made'" >cluster.dump
+expect 0 "This backup is good." sh scripts/try-backup.sh cluster.dump
+expect 1 "Zettel is running" as_job "$restore_job" -e BACKUP="$made" \
+  -e "DATABASE_URL=postgres://zettel@db:5432/zettel" -e "PGPASSWORD=$(docker compose exec -T db printenv POSTGRES_PASSWORD)"
 
 step "somebody who has no better backup than a damaged one"
 docker compose stop zettel

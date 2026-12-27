@@ -1,5 +1,7 @@
 # Back up and restore
 
+This is for Docker. On Kubernetes, [kubernetes.md](kubernetes.md#backups) has the commands, and makes the same files.
+
 All commands are for the folder with `compose.yaml` and `.env`. They work in `bash` and in `fish`.
 
 ## Make a backup
@@ -42,6 +44,8 @@ If you have something that watches over your machine already, let it run this on
 
 **Everything:** accounts, workspaces, pages with their older versions, uploaded files, and settings. It is one file for each backup, and it is
 **not encrypted**: whoever has it can read all notes. The scripts make it readable for you alone.
+
+The search index needs no backup: Zettel makes it anew.
 
 **Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there.
 
@@ -190,7 +194,7 @@ name only after the second. Putting it into an empty database `zettel_check`:
 
 ```sh
 docker compose exec db createdb --username zettel zettel_check
-docker compose exec -T db pg_restore --username zettel --dbname zettel_check --exit-on-error --single-transaction < backups/new.dump
+docker compose exec -T db pg_restore --username zettel --dbname zettel_check --no-owner --no-privileges --exit-on-error --single-transaction < backups/new.dump
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
 docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel verify
 ```
