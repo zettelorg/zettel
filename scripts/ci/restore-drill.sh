@@ -234,7 +234,8 @@ expect 1 "Nothing was changed: this backup is not whole" sh scripts/restore.sh c
 expect 1 "Nothing was changed: there is no account in it" sh scripts/restore.sh other.dump
 expect 1 "Nothing was changed: something in the backup is damaged" sh scripts/restore.sh damaged.dump
 as_it_was zettel
-expect 1 "The old Zettel is in its place" env DRILL_SIGNAL=HUP sh scripts/restore.sh "$good"
+# Whoever runs this may ignore the signal, as `nohup` does, and a shell cannot change that.
+expect 1 "The old Zettel is in its place" env --default-signal=HUP DRILL_SIGNAL=HUP sh scripts/restore.sh "$good"
 [[ "$said" == *"Nothing was changed: this was stopped"* ]] || fail "it did not say that it was stopped"
 as_it_was zettel
 # Nobody can say anything then. The next run takes away what is left.

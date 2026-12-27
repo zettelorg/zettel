@@ -165,7 +165,8 @@ sed "s|ZETTEL_IMAGE|$(kubectl get deployment zettel --output jsonpath='{.spec.te
 ```
 
 **Do this again after each update of Zettel**, because every night Zettel itself looks whether everything in the database is whole. If not, the Job fails: it
-has made its backup all the same, and deletes no old one. A Job that has failed is the sign to look, with `kubectl get jobs`.
+has made its backup all the same, and deletes no old one. `kubectl get jobs` shows that, and
+`kubectl logs job/<its name> --all-containers --ignore-errors` says what is damaged.
 [backup.md](backup.md#is-everything-whole) says what to do then.
 
 Make one now, and look at what it says. By hand it deletes no old one either:
@@ -207,7 +208,7 @@ It needs as much room in the database again as Zettel takes. If it fails or is s
 
 ```sh
 kubectl get pods
-kubectl logs job/zettel-restore-2026-12-26-031500 --all-containers
+kubectl logs job/zettel-restore-2026-12-26-031500 --all-containers --ignore-errors
 ```
 
 Before you try the same backup once more, delete its Job.
