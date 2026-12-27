@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-action.json
+#
+# What the jobs of ci.yaml begin with, after the checkout: mise with the tools that the job names, and what an
+# earlier run has compiled. docs/ci.md describes the caches.
+name: Set up
+description: Installs tools with mise, and brings back what an earlier run has compiled
+
+inputs:
+  tools:
+    description: The tools of .mise/config.toml that the job needs, by their names there. Without any it gets only mise
+    default: ""
+  compiled:
+    description: The name of the target/ to bring back. Every job that compiles something else has one of its own
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # mise is pinned, so that a release of it cannot change CI without a commit (Renovate tracks `version`). The
+    # tools are what .mise/mise.lock says, with its checksums. All of them take less time to download than a
+    # cache of them would.
+    - uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+      with:
+        version: 2026.10.13
+        install: ${{ inputs.tools != '' }}
+        install_args: ${{ inputs.tools }}
+        cache: false
+
+    # Only a push to a branch of this repository writes caches, which is one to main. Everybody else reads them.
+    # A target/ is only continued with the same crates and the same compiler, or it would grow for ever. Who
+    # does not write it can begin with an older one.
+    - if: inputs.compiled != '' && github.event_name == 'push' && github.ref_type == 'branch'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ inputs.compiled }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}-${{ hashFiles('crates/**', 'migrations/**') }}
+        restore-keys: ${{ inputs.compiled }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}-
+    - if: inputs.compiled != '' && !(github.event_name == 'push' && github.ref_type == 'branch')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target
+        key: ${{ inputs.compiled }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}-${{ hashFiles('crates/**', 'migrations/**') }}
+        restore-keys: |
+          ${{ inputs.compiled }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'rust-toolchain.toml') }}-
+          ${{ inputs.compiled }}-
+    - if: inputs.compiled != ''
+      shell: bash
+      run: bash scripts/ci/compiled.sh

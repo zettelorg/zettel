@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # What a CI run publishes, and where to. Sourced after lib.sh. docs/ci.md, "What is published", explains it.
 #
-# It goes by what the runner says about the run (GITHUB_…), by REGISTRY (a host; default: this forge's
-# own), and by the tags of releases, which are bare versions (cliff.toml). So a script that asks for a
-# version of the chart needs the tags of the repository.
+# It goes by what the runner says about the run (GITHUB_…), by REGISTRY (a host, which only a test sets;
+# default: ghcr.io), and by the tags of releases, which are bare versions (cliff.toml). So a script that asks
+# for a version of the chart needs the tags of the repository.
 
 # The image as an OCI image layout: what the tests ran, byte for byte.
 # shellcheck disable=SC2034 # The scripts that source this use it.
@@ -13,10 +13,14 @@ layout_digest() {
   yq --input-format json --output-format yaml '.manifests[0].digest' "${image_layout}/index.json"
 }
 
-# need_tools TOOL...: puts these on the PATH in the image job, which begins without any (ci.yaml).
-need_tools() {
-  mise install --locked "$@"
-  PATH="$(mise bin-paths "$@" | paste -sd:):$PATH"
+# check_layout DIGEST: fails unless this is the image in the layout.
+check_layout() {
+  local found
+  found=$(layout_digest)
+  if [[ "$found" != "$1" ]]; then
+    annotate error "${image_layout} has the image ${found}, and not ${1}"
+    return 1
+  fi
 }
 
 # The version, when the run is for the tag of a release.
@@ -55,8 +59,7 @@ chart_version() {
 }
 
 registry_host() {
-  local host=${GITHUB_SERVER_URL#*://}
-  echo "${REGISTRY:-${host%%/*}}"
+  echo "${REGISTRY:-ghcr.io}"
 }
 
 # Where the image goes, without a tag.
@@ -74,7 +77,7 @@ charts_name() {
 # for this script alone: the file with the password goes when the script ends.
 registry_login() {
   if [[ -z "${REGISTRY_PASSWORD:-}" ]]; then
-    annotate error "the secret REGISTRY_PASSWORD is missing: docs/ci.md, \"Settings\""
+    annotate error "REGISTRY_PASSWORD is missing: the job has to pass its GITHUB_TOKEN"
     return 1
   fi
   DOCKER_CONFIG=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zettel-registry.XXXXXX")

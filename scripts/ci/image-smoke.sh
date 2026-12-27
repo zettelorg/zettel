@@ -17,6 +17,10 @@ cd "$(dirname "$0")/../.."
 source scripts/ci/lib.sh
 
 image=${ZETTEL_IMAGE:-zettel:dev}
+if [[ -n "${ZETTEL_IMAGE_DIGEST:-}" ]]; then
+  echo "the job that built ${image} has tried it"
+  exit 0
+fi
 pg_tag=$(postgres_tag)
 run="zettel-image-smoke-$$"
 server="${run}-server"
