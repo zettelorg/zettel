@@ -5,7 +5,15 @@ import { connect, createServer } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 
 import { call, claim, fetchAs, ORIGIN, read, whoAmI, workspaceId } from "../support/app.ts";
-import { makePage, menuOf, pageAddress, pageIdOf, row, teamSpace, titleField } from "../support/pages.ts";
+import {
+  makePage,
+  menuOf,
+  pageAddress,
+  pageIdOf,
+  row,
+  teamSpace,
+  titleField,
+} from "../support/pages.ts";
 
 /**
  * Somebody who has a page open while the server's backup is made and later put back. Not one of the specs
