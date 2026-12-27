@@ -1,7 +1,7 @@
 //! Three people type, and two programs write on the same page.
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use tokio::sync::watch;
@@ -19,6 +19,7 @@ const LINES: usize = 5;
 async fn type_until(
     mut open: PageClient,
     name: &str,
+    pause: Duration,
     is_over: watch::Receiver<bool>,
 ) -> Result<(PageClient, Vec<String>)> {
     let mut typed = Vec::new();
@@ -26,8 +27,7 @@ async fn type_until(
         let line = format!("{name} {}.", typed.len());
         open.write(&line).await?;
         typed.push(line);
-        // Somebody who types a line in half a second is fast, and there are pauses for the programs.
-        open.listen(Duration::from_millis(400)).await?;
+        open.listen(pause).await?;
     }
     open.saved().await?;
     ensure!(open.gone.is_none(), "{:?}", open.gone);
@@ -44,7 +44,13 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
         expected: None,
     };
     let start = owner.call("write_page", &[&page]).body(&start);
+    let began = Instant::now();
     start.get::<WrittenMarkdown>().await?;
+    let read = owner.call("read_page", &[&page]);
+    read.get::<MarkdownBody>().await?;
+    // Somebody who types a line in half a second is fast. A program is refused if the page changes between its
+    // reading and its writing, so there have to be pauses that are long enough for that on this machine.
+    let pause = (began.elapsed() * 8).max(Duration::from_millis(400));
 
     let script = AtAShell::new(&stage, &a.admin, page).await?;
     let mut helper = Helper::new(&stage, &a.member, page).await?;
@@ -56,7 +62,7 @@ async fn three_people_type_while_a_script_and_an_assistant_write() -> Result<()>
         (&a.member, "Mia", 3),
     ] {
         let open = PageClient::open(at(&stage, page), who, Browser::new(client)?).await?;
-        people.push(type_until(open, name, over.subscribe()));
+        people.push(type_until(open, name, pause, over.subscribe()));
     }
     let programs = async {
         let adding = async {

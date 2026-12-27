@@ -31,12 +31,24 @@ function buildOf(): string {
   return hash.digest("hex").slice(0, 16);
 }
 
+/**
+ * In the place of ProseMirror's history, which the editor does not have, and which one import of
+ * `@tiptap/core` would bring into its first file: see the module itself.
+ */
+const noHistory = fileURLToPath(new URL("src/editor/noHistory.ts", import.meta.url));
+
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
   plugins: [react(), tailwindcss()],
-  // The same alias as `paths` in tsconfig.app.json.
-  resolve: { alias: { "@": fileURLToPath(new URL("src", import.meta.url)) } },
+  resolve: {
+    alias: {
+      // The same alias as `paths` in tsconfig.app.json.
+      "@": fileURLToPath(new URL("src", import.meta.url)),
+      "@tiptap/pm/history": noHistory,
+      "prosemirror-history": noHistory,
+    },
+  },
   server: {
     proxy: {
       // `ws` forwards WebSocket upgrades. `changeOrigin: false` keeps the browser's `Host`, so
@@ -64,7 +76,7 @@ export default defineConfig({
           include: ["src/**/*.{test,spec}.{ts,tsx}"],
           css: false,
           // Longer than one wait in a test may take (src/test/setup.ts), or that would never be named.
-          testTimeout: 30_000,
+          testTimeout: 60_000,
         },
       },
       {

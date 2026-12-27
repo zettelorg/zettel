@@ -15,15 +15,22 @@
 # one entry in `[tasks.ci].depends`. (Comments in this file avoid spelling out the step syntax,
 # because the parity check greps for it.) The same check requires every job holding such a step to be
 # in the `ci` job's `needs` and in its result loop, and refuses continue-on-error anywhere here: each
-# would let a gate fail without failing the required check.
+# would let a gate fail without failing the required check. A job that publishes comes after `ci` instead,
+# and the check wants it to need `ci`, to run on a push alone, and to have no gate.
 #
 # The jobs:
 #   lint    linters, ratchets, clippy, codegen drift, docs, cargo-deny
 #   build   compiles every Rust test binary once, into the cache
 #   test    runs them against a Postgres container
 #   web     formatting, eslint, tsc, vitest, vite build and its size, the Renovate config
-#   image   docker only: the Dockerfile built, smoke-tested and driven by a browser (never pushed)
+#   image   docker only: the Dockerfile built, smoke-tested and driven by a browser
 #   ci      one stable name to mark as the required status check in branch protection
+#   publish on a push only, after `ci`: names for the tested image, and the Helm chart for it
+#
+# What a push to main or the tag of a release publishes is what `image` has built and tested. For those
+# two it builds from nothing, without the cache and without its credentials (docs/ci.md, "Trust"), and
+# puts the image into the registry under its digest alone. A pull request gets empty text in the place of
+# the registry's password, and the scripts publish nothing for it anyway.
 #
 # The cache only makes jobs faster: without the secrets (a fork's pull request) or with the server
 # down, every job does its work the plain way. The credentials reach the jobs that compile Rust
@@ -42,6 +49,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Releases (cliff.toml).
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
 permissions:
@@ -50,8 +59,8 @@ permissions:
 concurrency:
   # One run per PR (newer pushes cancel older ones). A push to main is a group of its own, by its
   # commit: in a shared group a third push cancels the one that waits, cancel-in-progress or not, and
-  # that commit would never get a verdict.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  # that commit would never get a verdict. The tag of a release has another name for the same commit.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && format('{0}-{1}', github.ref_name, github.sha)) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -98,6 +107,7 @@ jobs:
       - run: mise run ci:cache:setup
       - run: mise run lint:workflows
       - run: mise run lint:shell
+      - run: mise run lint:helm
       - run: mise run ratchet:lines
       - run: mise run ratchet:suppressions
       - run: mise run ratchet:complexity
@@ -244,9 +254,12 @@ jobs:
   # at release time. The toolchains live in the image's build stages; the job itself needs only docker
   # and bash, so mise installs no tools here.
   image:
-    name: Container image (build, smoke test and browser tests, no push)
+    name: Container image (build, smoke test and browser tests)
     runs-on: duck-runner-big
-    timeout-minutes: 45
+    # A push builds without the layer cache, which takes twice as long or more.
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       MISE_AUTO_INSTALL: "false"
       MISE_TASK_RUN_AUTO_INSTALL: "false"
@@ -266,18 +279,35 @@ jobs:
       - run: mise run ci:docker-config
       - name: Setup buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Neither the mirror nor the cache for an image that gets published.
       - run: mise run ci:cargo-mirror
         env:
-          CARGO_MIRROR_INDEX: ${{ vars.CARGO_MIRROR_INDEX }}
-          KELLNR_TOKEN: ${{ secrets.KELLNR_TOKEN }}
+          CARGO_MIRROR_INDEX: ${{ github.event_name != 'push' && vars.CARGO_MIRROR_INDEX || '' }}
+          KELLNR_TOKEN: ${{ github.event_name != 'push' && secrets.KELLNR_TOKEN || '' }}
       - run: mise run build:image
+        env:
+          ZETTEL_CACHE_S3_ENDPOINT: ${{ github.event_name != 'push' && secrets.S3_CACHE_ENDPOINT || '' }}
+          AWS_ACCESS_KEY_ID: ${{ github.event_name != 'push' && secrets.S3_SECRET_ACCESS_KEY_ID || '' }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.event_name != 'push' && secrets.S3_SECRET_ACCESS_KEY || '' }}
+          MISE_GITHUB_TOKEN: ${{ github.event_name == 'push' && secrets.MISE_GITHUB_TOKEN || '' }}
+      # Asks for the image again, which the builder or target/image still has. Without the credentials: a
+      # browser test needs none.
+      - run: mise run test:e2e
+      # Does nothing but on a push. No step before it has the password, and no step after it.
+      - id: push
+        run: mise run ci:image:push
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          REGISTRY_USERNAME: ${{ github.event_name == 'push' && secrets.REGISTRY_USERNAME || '' }}
+          REGISTRY_PASSWORD: ${{ github.event_name == 'push' && secrets.REGISTRY_PASSWORD || '' }}
+          MISE_GITHUB_TOKEN: ${{ github.event_name == 'push' && secrets.MISE_GITHUB_TOKEN || '' }}
+      # The branches start from what main has built. The published image is finished by now, so nothing in
+      # the cache can reach it.
+      - run: mise run ci:image:cache
         env:
           ZETTEL_CACHE_S3_ENDPOINT: ${{ secrets.S3_CACHE_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_SECRET_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-      # Asks for the image again, which the builder still has. Without the credentials: a browser test
-      # needs none.
-      - run: mise run test:e2e
 
   # The single required status check. `if: always()` so it reports (red) even when a dependency
   # failed or was cancelled — a skipped required check reads as "pending" forever on some forges,
@@ -305,3 +335,40 @@ jobs:
               exit 1
             fi
           done
+
+  # Gives the image that `image` has tested its public names, and publishes the chart for it. It builds
+  # nothing, and gets its few tools as they are in mise.lock, never from the cache.
+  publish:
+    name: Publish the image and the Helm chart
+    needs: [ci, image]
+    if: github.event_name == 'push'
+    runs-on: duck-runner-small
+    timeout-minutes: 30
+    env:
+      MISE_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      # With the whole history: the tags of releases, and which commit comes after which.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Setup mise
+        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
+        with:
+          version: 2026.10.13
+          install_args: --locked aqua:helm/helm aqua:mikefarah/yq aqua:google/go-containerregistry
+          cache: false
+          github_token: ${{ secrets.MISE_GITHUB_TOKEN }}
+      - run: mise run publish:image
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      - run: mise run publish:chart
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}

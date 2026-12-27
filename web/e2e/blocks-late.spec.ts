@@ -23,6 +23,27 @@ for (const [step, { page: typed, act, then, late }] of Object.entries(ROWS)) {
       await release();
       expect(await shown(page)).toEqual(before);
     });
+  } else if (typeof late === "object" && "control" in late) {
+    test(`"${step}" has nothing to press before the handle has come, and is there afterwards`, async ({
+      page,
+    }) => {
+      const release = await holdParts(page);
+      await openPage(page);
+      await lines(page, ...typed);
+      await late.reach(page);
+      await expect(late.control(page)).toHaveCount(0);
+      // Writing goes on without the handle, at the top of the page.
+      await page.keyboard.press("ControlOrMeta+Home");
+      await page.keyboard.type("Z");
+      const before = await shown(page);
+      await release();
+      // Its coming does nothing to the page, and it stands at the block the pointer comes to next.
+      expect(await shown(page)).toEqual(before);
+      await late.reach(page);
+      await expect(late.control(page)).toBeVisible();
+      await page.keyboard.type("X");
+      await expect(blocks(page).first()).toContainText("ZX");
+    });
   } else if (late !== "drawn later") {
     test(`"${step}" shows that it waits, and what comes later leaves the page alone`, async ({
       page,

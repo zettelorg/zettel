@@ -29,14 +29,13 @@ describe("HTML that is nested deeper than any document", () => {
     expect(cut.endsWith("<p>after</p>")).toBe(true);
   });
 
-  it("costs milliseconds for a hundred thousand elements in each other", () => {
+  // Without a clock, which other work on the machine would upset: what looks at all elements for each of them
+  // takes minutes here, and runs into the limit of a test.
+  it("is cut down with one look at each of a hundred thousand elements in each other", () => {
     const html = `${"<div>".repeat(100_000)}deep<img src="https://example.org/deep.png">`;
-    const start = performance.now();
     const cleaned = cleanHtml(html);
-    const took = performance.now() - start;
     expect(count(cleaned, "<div>")).toBe(DEEPEST);
     expect(cleaned).toContain("deep");
-    expect(took).toBeLessThan(1000);
   });
 
   it("is pasted as its words", () => {
