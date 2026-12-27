@@ -53,8 +53,8 @@ ZETTEL_OIDC_NAME=authentik
 docker compose up --detach --wait
 ```
 
-This starts Zettel again if anything has changed. Put a value into single quotes if it has a `$`, a `#` or a space in it: without them Compose
-leaves a part of it out.
+This starts Zettel again if anything has changed. Put a value into single quotes if it has a `$` or a `#` in it: without them Compose may leave
+a part of it out.
 
 `compose.yaml` itself decides `DATABASE_URL` and `ZETTEL_BIND`, so these two do nothing in `.env`. Do not put `ZETTEL_CACHE_DIR` there: it would lead away from
 the volume that is meant for it. Some more names are only for `compose.yaml`:
@@ -420,7 +420,7 @@ Error: ZETTEL_PASSWORD_SIGN_IN=admins needs ZETTEL_OIDC_ISSUER: nobody else coul
 
 ### Single sign-on
 
-People can sign in through a provider that speaks OpenID Connect, such as authentik, Keycloak or Authelia. [authentik.md](authentik.md) goes through it step by step, and
+People can sign in through a provider that speaks OpenID Connect, such as authentik. [authentik.md](authentik.md) goes through it step by step for that one, and
 says what it does not do for you. It needs three variables: the issuer, the client id and the secret.
 
 The provider wants to know this address, to send people back to: `https://notes.example.org/api/auth/sso/oidc/callback`, with your own name. If it can tell others
@@ -849,7 +849,7 @@ Error: usage: zettel, to start the server, or zettel reset-link <email>, or zett
 
 ### `zettel reset-link`
 
-Prints a link to choose a new password with, for a server admin who is locked out. It is good for 24 hours, and the server can go on running.
+Prints a link to choose a new password with, for any account: mostly for a server admin who is locked out. It is good for 24 hours, and the server can go on running.
 
 ```sh
 docker compose exec zettel zettel reset-link ana@example.org

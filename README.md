@@ -74,7 +74,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/install.md](docs/install.md): run it with Docker, let others in, update it, and go back.
 - [docs/kubernetes.md](docs/kubernetes.md): the same on Kubernetes, with Helm or Flux.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
-- [docs/authentik.md](docs/authentik.md): sign in with authentik, or another provider that speaks OpenID Connect.
+- [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, and the room for files.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
