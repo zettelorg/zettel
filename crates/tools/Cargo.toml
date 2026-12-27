@@ -1,0 +1,31 @@
+[package]
+name = "zettel-tools"
+description = "The routes of the API as tools for a model: what each takes, and calls inside the process."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Neither the server nor the database, as for the MCP endpoint. And no protocol: whoever shows the tools to a
+# model says how.
+[dependencies]
+axum = { workspace = true }
+serde = { workspace = true }
+# `raw_value`: what a route answers is passed on, and not made into a tree.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+tracing = { workspace = true }
+unicode-normalization = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+zettel-api = { workspace = true }
+zettel-ops = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

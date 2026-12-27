@@ -96,8 +96,11 @@ pub(crate) async fn title(client: &Client<'_>, path: &[(&str, Segment)]) -> Opti
 /// What a body says, by the names that its flags have. A secret is only named, and so is what may be one: a
 /// field that this program does not know.
 pub(crate) fn details(flags: &[Flag], body: &Value) -> Vec<Detail> {
+    // By their names, whatever order `serde_json` keeps.
+    let mut body = body.clone();
+    body.sort_all_objects();
     let mut all = Vec::new();
-    collect(flags, body, "", &mut all);
+    collect(flags, &body, "", &mut all);
     all
 }
 

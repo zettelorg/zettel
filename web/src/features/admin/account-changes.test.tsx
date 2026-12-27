@@ -140,7 +140,7 @@ describe("changing an account", () => {
     await user.click(within(dialog).getByRole("button", { name: "Enable account" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The account of Cy was not changed.",
+      "We don't know if the account of Cy was changed.",
     );
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });

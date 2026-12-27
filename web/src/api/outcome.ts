@@ -17,6 +17,13 @@ export const LOOK_FIRST =
   "The server did not say. What is shown here was asked for again: check it before you do anything else.";
 
 /**
+ * The same when the screen could not ask either: the server was still away. What is shown is as
+ * old as it was, and nothing says so but this.
+ */
+export const NOT_ASKED =
+  "The server did not say, and what is shown here could not be asked for again. Reload the page and check it before you do anything else.";
+
+/**
  * An answer that never came, in the shape of one that did, so that whatever says a failure by its
  * code finds one here and does not fall back to "try again": trying again is the one thing not
  * to do before looking. It keeps what really happened as its `cause`.

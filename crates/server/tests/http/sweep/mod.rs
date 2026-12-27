@@ -223,6 +223,7 @@ impl Sweep<'_> {
             Documented::Nothing
             | Documented::Json(_)
             | Documented::Bytes(_)
+            | Documented::Events(_)
             | Documented::Redirect => operation.status,
         };
         ensure!(

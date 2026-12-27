@@ -43,7 +43,7 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
   const typed = name.trim();
   const problem = problemIn(
     save.error,
-    { inputs: { name: "name" } },
+    { inputs: { name: "name" }, unknown: save.lost },
     whileHere(nameRefusals.about(save.variables ?? typed)),
   );
   return (

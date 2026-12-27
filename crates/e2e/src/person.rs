@@ -208,6 +208,7 @@ ids!(
     zettel_api::ApiTokenId,
     zettel_api::FileId,
     zettel_api::GroupId,
+    zettel_api::ImportId,
     zettel_api::PageId,
     zettel_api::SpaceId,
     zettel_api::TagId,

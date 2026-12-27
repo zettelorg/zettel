@@ -2,6 +2,8 @@ import { Field } from "@base-ui/react/field";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { copyOutcome, copyText, type CopyOutcome } from "@/lib/clipboard";
+
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -24,24 +26,6 @@ export interface CopyFieldProps {
   className?: string;
 }
 
-type Outcome = "none" | "copied" | "selected";
-
-const outcomeText: Record<Outcome, string> = {
-  none: "",
-  copied: "Copied",
-  selected: "Press Ctrl+C, or Cmd+C on a Mac, to copy.",
-};
-
-/** `false` when the browser refuses. It offers no clipboard at all to a page without HTTPS. */
-async function copy(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Text to take elsewhere, with a button that copies it. The text stays selectable, because the
  * button cannot work over plain HTTP. It then selects the text and says which keys copy it.
@@ -55,7 +39,7 @@ export function CopyField({
   className,
 }: CopyFieldProps) {
   const input = useRef<HTMLInputElement>(null);
-  const [outcome, setOutcome] = useState<Outcome>("none");
+  const [outcome, setOutcome] = useState<CopyOutcome>("none");
   // Counts the presses that the browser refused: each of them selects the text anew.
   const [refused, setRefused] = useState(0);
   // The value itself is in the field only after a copy that the browser refused.
@@ -70,7 +54,7 @@ export function CopyField({
   }, [refused]);
 
   const onCopy = async () => {
-    const copied = await copy(value);
+    const copied = await copyText(value);
     setOutcome(copied ? "copied" : "selected");
     if (!copied) setRefused((times) => times + 1);
   };
@@ -97,7 +81,7 @@ export function CopyField({
         </span>
       </FieldFrame>
       <p role="status" className={cx(fieldHint, outcome === "none" && "sr-only")}>
-        {outcomeText[outcome]}
+        {copyOutcome[outcome]}
       </p>
     </div>
   );

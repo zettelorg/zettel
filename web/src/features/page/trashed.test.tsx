@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { keys } from "@/api/keys";
 import type { Page } from "@/api/types";
 import { apiFailure } from "@/test/api-mock";
+import { deferred } from "@/test/deferred";
 import { setClientHeight } from "@/test/dom";
+import { signedIn } from "@/test/people";
 import { general } from "@/test/sharing";
 
 import { addressOf, open, P, plan, roadmap, serve, trashed, W } from "./testing";
@@ -16,7 +19,7 @@ const withLevel = (level: Page["node"]["level"]): Page => ({
 
 async function openTrashed(page: Page = inTrash, served = serve({ pages: [roadmap, page] })) {
   served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
-  const app = await open(addressOf(page.node), served);
+  const app = await open(addressOf(page.node, "plan"), served);
   await screen.findByText("This page is in the trash");
   return { ...app, served };
 }
@@ -121,6 +124,33 @@ describe("a page in the trash", () => {
     await user.click(within(question).getByRole("button", { name: "Delete for good" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();
     expect(served.api.calls(`DELETE ${P}`)).toHaveLength(1);
+    expect(router.state.location.pathname).toBe("/w/family/trash");
+  });
+
+  it("leads to the trash also when the page is known to be gone before the trash is there", async () => {
+    const { user, served, router, queryClient } = await openTrashed();
+    // On the way to every screen it is asked who is signed in, when that may have changed.
+    const session = deferred();
+    served.api.mock({
+      "GET /api/session": async () => {
+        await session.promise;
+        return signedIn();
+      },
+      [`DELETE ${P}`]: () => {
+        served.remove(inTrash);
+        void queryClient.invalidateQueries({ queryKey: keys.session });
+        return null;
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Delete for good…" }));
+    const question = await screen.findByRole("alertdialog", { name: "Delete “Plan” for good?" });
+    await user.click(within(question).getByRole("button", { name: "Delete for good" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/w/family/trash"));
+    // Something asks for the page once more, and it goes from the screen when the server says "not found".
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    await waitFor(() => expect(document.body).not.toHaveTextContent("Plan"));
+    session.resolve();
+    expect(await screen.findByRole("heading", { level: 1, name: "Trash" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/w/family/trash");
   });
 

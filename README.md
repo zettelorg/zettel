@@ -1,4 +1,4 @@
-# Zettel
+# <img src="web/public/icon.svg" alt="" width="40" height="40" align="top"> Zettel
 
 A notes app that you host yourself, for a family, a group of friends or a small team. Pages in pages, live editing
 together, and nothing to run but one container and Postgres.
@@ -36,8 +36,8 @@ notes, with your rights.
 
 ## How far it is
 
-**It is young, and there is no release yet.** What is above works today. What is not there: bringing notes from Trilium or other
-programs, looking at older versions of a page, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
+**It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
+their tree, pictures, files, links and labels. What is not there: bringing notes from other programs, looking at older versions of a page, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it
@@ -76,7 +76,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, and the room for files.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, and what a large import needs.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
 

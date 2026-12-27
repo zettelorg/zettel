@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::newtypes::wire_id;
-use crate::{ApiTokenId, FileId, GroupId, InviteId, PageId, SpaceId, TagId, WorkspaceId};
+use crate::{ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, SpaceId, TagId, WorkspaceId};
 
 /// The header with the [`ChangeKey`] of a request.
 pub const CHANGE_KEY: &str = "Change-Key";
@@ -77,6 +77,8 @@ made! {
     /// On a page, copied from another one.
     Files { page_id: PageId, copied: u32 } = "files",
     Tag { tag_id: TagId } = "tag",
+    /// Of an export that was uploaded.
+    Import { import_id: ImportId } = "import",
     /// Its link was in the answer, and nobody can see it again.
     Invite { invite_id: InviteId } = "invite",
     /// Its secret was in the answer, and nobody can see it again.
@@ -98,6 +100,7 @@ impl Made {
             | Self::Workspace { .. }
             | Self::File { .. }
             | Self::Tag { .. }
+            | Self::Import { .. }
             | Self::Invite { .. }
             | Self::Token { .. } => 0,
         }

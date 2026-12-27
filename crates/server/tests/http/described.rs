@@ -121,6 +121,13 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
             "leads nowhere"
         ),
         Documented::Bytes(_) | Documented::Socket => {}
+        Documented::Events(event) => {
+            let lines = std::str::from_utf8(&answer.body)?.lines();
+            for data in lines.filter_map(|line| line.strip_prefix("data: ")) {
+                let json = serde_json::from_str(data).context("an event is not JSON")?;
+                fits(event, &json).context("an event is not what the document says")?;
+            }
+        }
         Documented::Json(shape) => {
             let json: Value =
                 serde_json::from_slice(&answer.body).context("the document says JSON")?;
@@ -155,6 +162,7 @@ pub(crate) fn has_items(operation: &Operation, answer: &Answer) -> Result<bool> 
         Documented::Json(Shape::One(_))
         | Documented::Nothing
         | Documented::Bytes(_)
+        | Documented::Events(_)
         | Documented::Socket
         | Documented::Redirect => return Ok(true),
     };

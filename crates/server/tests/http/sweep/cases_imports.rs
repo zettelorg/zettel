@@ -7,19 +7,19 @@ use super::world::{Caller, World};
 use super::{Case, in_workspace, no_body, no_query};
 
 /// The routes here whose handler is a stub.
-pub(super) const NOT_BUILT: &[&str] = &[
-    "GET /api/workspaces/{workspace_id}/imports",
-    "POST /api/workspaces/{workspace_id}/imports",
-    "GET /api/workspaces/{workspace_id}/imports/{import_id}",
-    "DELETE /api/workspaces/{workspace_id}/imports/{import_id}",
-    "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
-    "POST /api/workspaces/{workspace_id}/imports/{import_id}/start",
-];
+pub(super) const NOT_BUILT: &[&str] = &[];
 
 /// One of the member that waits to be started. Admins see it as well.
 fn ready(world: &World) -> Vec<(&'static str, String)> {
     let mut path = in_workspace(world);
     path.push(("import_id", world.imports.ready.0.to_string()));
+    path
+}
+
+/// One of the owner that is over.
+fn done(world: &World) -> Vec<(&'static str, String)> {
+    let mut path = in_workspace(world);
+    path.push(("import_id", world.imports.done.0.to_string()));
     path
 }
 
@@ -59,9 +59,17 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::NO_CONTENT,
         },
         Case {
+            op: "DELETE /api/workspaces/{workspace_id}/imports/{import_id}/record",
+            path: done,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Owner,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
             op: "GET /api/workspaces/{workspace_id}/imports/{import_id}/items",
             path: ready,
-            query: |_| "?state=skipped&after=0".to_owned(),
+            query: |_| "?state=pending&warning=damaged_content&after=0".to_owned(),
             body: no_body,
             caller: Caller::Member,
             success: StatusCode::OK,

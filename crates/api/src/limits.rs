@@ -20,6 +20,9 @@ pub struct WireLimits {
     pub page_blocks: usize,
     /// Bytes of a request that writes the body of a page, and of the Markdown in one.
     pub body_request_bytes: usize,
+    /// Bytes of the archive of an import, as a server is set up at first. It is a setting of its own there, so a
+    /// server where somebody has changed that says `payload_too_large` earlier or later.
+    pub import_bytes: usize,
     /// Of the name of an uploaded file. In the block of a file the name is a text of the page like any
     /// other, and only the size of the page limits it.
     pub file_name_chars: usize,
@@ -43,6 +46,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     document_bytes: 16 * MIB,
     page_blocks: 20_000,
     body_request_bytes: 8 * MIB,
+    import_bytes: 8192 * MIB,
     file_name_chars: FileName::MAX_CHARS,
     link_chars: LinkHref::MAX_CHARS,
     tag_name_chars: TagName::MAX_CHARS,
@@ -65,6 +69,7 @@ mod tests {
             "document_bytes": 16_777_216,
             "page_blocks": 20_000,
             "body_request_bytes": 8_388_608,
+            "import_bytes": 8_589_934_592_u64,
             "file_name_chars": 255,
             "link_chars": 2048,
             "tag_name_chars": 100,

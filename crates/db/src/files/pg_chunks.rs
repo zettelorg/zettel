@@ -69,11 +69,12 @@ async fn turn(db: &Db) -> Result<SemaphorePermit<'_>, DbError> {
 /// the pieces waits for all that was committed before it, and without that one they are of no use.
 ///
 /// Holds on to the blob, which nothing else ties the pieces to: either it is there still, or whoever deletes it
-/// waits, and sees them.
+/// waits, and sees them. For why the state is said like this see `give_up` in `incoming.rs`.
 async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), DbError> {
     let _turn = turn(db).await?;
     let stored = sqlx::query(
-        "WITH blob AS (SELECT 1 FROM blobs b WHERE b.workspace_id = $1 AND b.id = $2 AND b.state = 'uploading'
+        "WITH blob AS (SELECT 1 FROM blobs b WHERE b.workspace_id = $1 AND b.id = $2
+                          AND b.state NOT IN ('ready', 'archive')
                           AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $1 AND w.deleted_at IS NULL)
                           FOR KEY SHARE OF b)
          INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)

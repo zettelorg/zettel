@@ -8,6 +8,8 @@ export interface Made {
   page: string;
   trashed: string;
   restricted: string;
+  /** The screen of a tag that is on `page`. */
+  tag: string;
 }
 
 /** One thing that a person can have in front of them. */

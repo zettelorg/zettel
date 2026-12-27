@@ -115,8 +115,8 @@ async fn neither_runs_what_shares_or_deletes_whatever_the_token() {
     let by_name = Some("call_by_name".to_owned());
     let mut grave = 0;
     for tool in tools().all() {
-        match tool.effect {
-            _ if tool.reached == Reached::ByName => {
+        match tool.effect() {
+            _ if tool.reached() == Reached::ByName => {
                 grave += 1;
                 for with in ["run_tool", "run_read_tool"] {
                     assert_eq!(
@@ -161,14 +161,8 @@ async fn both_run_what_they_may_with_its_own_arguments() {
         .await
         .unwrap();
     let got = fake.got();
-    assert!(
-        got[0].route.ends_with(&format!("/pages/{id}/access")),
-        "{got:?}"
-    );
-    assert!(
-        got[1].route.ends_with(&format!("/pages/{id}/trash")),
-        "{got:?}"
-    );
+    assert!(got[0].ends_with(&format!("/pages/{id}/access")), "{got:?}");
+    assert!(got[1].ends_with(&format!("/pages/{id}/trash")), "{got:?}");
 }
 
 #[tokio::test]

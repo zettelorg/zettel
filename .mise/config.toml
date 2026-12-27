@@ -309,6 +309,13 @@ description = "Regenerate api/openapi.json and web/src/api/generated/ from the R
 # Never hand-edit the outputs; change the Rust types and re-run this. `check:gen` fails CI on drift.
 run = "cargo run -q -p zettel-server --bin gen"
 
+[tasks."gen:icons"]
+description = "Write every file of the icon from its one drawing, web/src/lib/app-icon/drawing.ts"
+# Never edit the files it writes (web/scripts/icons/files.ts lists them); `test:ui` fails on a difference.
+depends = ["web:install"]
+dir = "web"
+run = "node scripts/make-icons.ts"
+
 # ── Build & dev ───────────────────────────────────────────────────────────────────────────────
 
 [tasks."build:find"]

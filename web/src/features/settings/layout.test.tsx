@@ -25,12 +25,14 @@ const everyPage = [
   "Search index",
   "Spaces",
   "Pages without an owner",
+  "Import",
 ];
 
 describe("the pages of a workspace's settings", () => {
   it.each<[WorkspaceRole, string[]]>([
     ["guest", ["General", "API tokens", "Spaces"]],
-    ["member", ["General", "Members", "Groups", "API tokens", "Spaces"]],
+    // Whoever may add pages may bring notes in. A guest may not.
+    ["member", ["General", "Members", "Groups", "API tokens", "Spaces", "Import"]],
     ["admin", everyPage],
     ["owner", everyPage],
   ])("offer a %s what they may open", async (role, pages) => {

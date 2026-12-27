@@ -118,9 +118,10 @@ pub use ids::{
     PageId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
 };
 pub use import::{
-    Import, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportOutcome,
-    ImportProblem, ImportReport, ImportSkip, ImportStatus, ImportWarning, ItemOrdinal, StartImport,
-    TagCandidate, TypeCount, UnlinkedChoice, WarningCount,
+    Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
+    ImportOutcome, ImportProblem, ImportReport, ImportRoom, ImportSkip, ImportStatus,
+    ImportWarning, ImportedNote, ItemOrdinal, ReportedLabels, SkipCount, StartImport, TagCandidate,
+    TypeCount, UnlinkedChoice, WarningCount, WarningTotal,
 };
 pub use invite::{
     AcceptInvite, CreatedInvite, GuestLevel, Invite, InviteGrant, InviteLifetime, InvitePreview,

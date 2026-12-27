@@ -15,9 +15,9 @@ export { pageIdOf, pagePath, pageRef } from "./page-ref";
 export { favoritesQuery, recentQuery, spacesQuery } from "./queries";
 // For whatever lists pages outside the tree: a row's parts, and what things are called.
 export { PageGlyph, RowTitle } from "./row-parts";
-export { called, sentenceStart, SHARED_WITH_ME, spaceLabel, UNTITLED } from "./names";
+export { called, isOwnSpace, sentenceStart, SHARED_WITH_ME, spaceLabel, UNTITLED } from "./names";
 export { copyPageLink } from "./copy-link";
-export { useSpaces } from "./places";
+export { usePlace, usePlaceState, useSpaces, type Place, type PlaceState } from "./places";
 export { useNewPage, useNewPagePlaces, type NewPagePlace } from "./use-new-page";
 export { usePageAnswers, type PageAnswer } from "./answers";
 export { useWorkspaceEvents } from "./workspace-events";

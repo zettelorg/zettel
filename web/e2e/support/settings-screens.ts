@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import { call, read } from "./app.ts";
 import { alert, dialogOf, press, rowDialog, type Screen } from "./screen.ts";
+import { importScreens } from "./screens-import.ts";
 
 const SETTINGS = "/w/$slug/settings";
 const settings = (page: string) => `${SETTINGS}/${page}`;
@@ -201,6 +202,7 @@ export const settingsScreens: readonly Screen[] = [
   },
   { route: settings("orphans") },
   { route: settings("orphans"), name: "taking over", open: dialogOf(/^Take over/) },
+  ...importScreens,
 
   // ── The account, and the server ─────────────────────────────────────────────────────────────────
   { route: "/account/profile" },

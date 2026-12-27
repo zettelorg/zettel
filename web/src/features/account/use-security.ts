@@ -58,6 +58,12 @@ export function useChangePassword() {
       }
     },
     notDone: () => "Your password was not changed.",
+    unknown: () => "We don't know if your password was changed.",
+    // Nothing on the screen shows a password. Trying the old one again would be refused if it
+    // was changed, and read as a wrong password.
+    look: "The server did not say. Try to sign in with the new one: if that works, it was changed.",
+    // If it was, the other devices are signed out, which the list of them shows.
+    settled: (_nothing, error) => settle(client, error, ...(error === null ? [] : [keys.devices])),
     known: () => passwordRefusals,
     done: () => client.invalidateQueries({ queryKey: keys.devices }),
   });
@@ -87,6 +93,10 @@ export function useSignOut() {
       device === "others"
         ? "The other devices were not signed out."
         : `${describeDevice(device.user_agent)} was not signed out.`,
+    unknown: (device) =>
+      device === "others"
+        ? "We don't know if the other devices were signed out."
+        : `We don't know if ${describeDevice(device.user_agent)} was signed out.`,
     // "No such session" is what was wanted. The list, asked again, shows it.
     wanted: ["not_found"],
     // After a failure too: a device that was gone already is why it failed.

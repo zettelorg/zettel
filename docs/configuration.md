@@ -811,11 +811,11 @@ What belongs to one workspace, such as its members, groups, invites and API toke
 
 They are in the database, in the only row of the table `instance_settings`. There is no page for them yet. [limits.md](limits.md) shows how to change them with Docker.
 
-| Name in the database    | At first               | Least and most | What it means                                                                            |
-| ----------------------- | ---------------------- | -------------- | ---------------------------------------------------------------------------------------- |
-| `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB | the largest file that can be put on a page                                               |
-| `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0         | how much room all files of one workspace may take                                        |
-| `max_import_bytes`      | `2147483648` (2 GiB)   | 1 MiB to 4 GiB | nothing yet: it is for bringing notes from other programs, which Zettel cannot do so far |
+| Name in the database    | At first               | Least and most  | What it means                                                          |
+| ----------------------- | ---------------------- | --------------- | ---------------------------------------------------------------------- |
+| `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB  | the largest file that can be put on a page                             |
+| `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0          | how much room all files of one workspace may take                      |
+| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export that can be uploaded to bring notes in from Trilium |
 
 On Kubernetes with CloudNativePG, this allows files of 1 GiB:
 

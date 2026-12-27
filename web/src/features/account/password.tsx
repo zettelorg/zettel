@@ -19,7 +19,11 @@ export function PasswordSection() {
   const problem = problemIn(
     change.error,
     // A wrong password is about the first field, whether or not the server names it.
-    { inputs: { current: "current", new: "new" }, about: { invalid_credentials: "current" } },
+    {
+      inputs: { current: "current", new: "new" },
+      about: { invalid_credentials: "current" },
+      unknown: change.lost,
+    },
     passwordRefusals,
   );
 

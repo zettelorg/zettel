@@ -110,8 +110,8 @@ mod tests {
     use tower::ServiceExt as _;
     use zettel_api::{TokenScope, WorkspaceId};
     use zettel_db::Db;
-    use zettel_mcp::Caller;
     use zettel_test_support::unreachable_pool;
+    use zettel_tools::Caller;
 
     use super::*;
     use crate::Config;

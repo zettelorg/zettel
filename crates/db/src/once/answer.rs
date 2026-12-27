@@ -121,7 +121,8 @@ impl Db {
     }
 
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
-    /// what kind it looks for. `$6` is whether a person asks: no program sees an invite or a token.
+    /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite or a
+    /// token.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -141,6 +142,9 @@ impl Db {
                     WHERE f.workspace_id = $1 AND f.id = $5
                    UNION ALL
                    SELECT 1 FROM seen WHERE id = $5
+                   UNION ALL
+                   SELECT 1 FROM imports i
+                    WHERE i.workspace_id = $1 AND i.id = $5 AND i.created_by = $2 AND $6
                    UNION ALL
                    SELECT 1 WHERE $1 = $5
                    UNION ALL

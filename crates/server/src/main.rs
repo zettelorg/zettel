@@ -43,7 +43,9 @@ use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
 use zettel_server::collab::WriterDb;
 use zettel_server::sso::SsoConfig;
-use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, Search, log_filter_from_env};
+use zettel_server::{
+    AppState, Collab, Config, Cpu, PublicUrl, Search, log_filter_from_env, run_imports,
+};
 
 use crate::serve::Patience;
 
@@ -226,7 +228,7 @@ async fn run_server() -> anyhow::Result<()> {
     let cpu = Cpu::default();
     let collab = Collab::new(store, cpu.clone(), config.memory);
     open_files::allow_many();
-    let search = Search::new(db.clone(), cpu, config.cache_dir.clone(), &collab);
+    let search = Search::new(db.clone(), cpu.clone(), config.cache_dir.clone(), &collab);
     search.begin();
     let state = AppState::new(db.clone(), config)
         .with_collab(collab.clone())
@@ -235,6 +237,8 @@ async fn run_server() -> anyhow::Result<()> {
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
     jobs.spawn(zettel_server::keep_token_reads(state.clone()));
+    let stopping = state.shutdown().clone();
+    jobs.spawn(run_imports(state.clone(), writer.clone(), cpu, stopping));
     // Until the last save.
     let has_saved = CancellationToken::new();
     let mut keeping = JoinSet::new();

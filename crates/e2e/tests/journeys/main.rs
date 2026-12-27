@@ -12,6 +12,7 @@ mod failing_disk;
 mod family;
 mod files;
 mod harness;
+mod imports;
 mod mcp;
 mod memory;
 mod new_server;

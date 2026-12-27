@@ -12,6 +12,7 @@ import { safeNext } from "@/lib/local-path";
 import { signedOutHere } from "@/lib/signed-out";
 
 import { askEarly } from "./ask-early";
+import { importSearch } from "./import-search";
 import { landing } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
 import { forgetCopies, restoreCache } from "./persist";
@@ -34,6 +35,8 @@ const page = () => import("@/features/page");
 const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
+const tags = () => import("@/features/tags");
+const imports = () => import("@/features/imports");
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
@@ -201,6 +204,12 @@ const trashed = createRoute({
   component: lazyRouteComponent(trash, "TrashPage"),
 });
 
+const tagged = createRoute({
+  getParentRoute: () => found,
+  path: "/tags/$tagId",
+  component: lazyRouteComponent(tags, "TagPage"),
+});
+
 const settingsLayout = createRoute({
   getParentRoute: () => found,
   path: "/settings",
@@ -269,6 +278,14 @@ const orphaned = createRoute({
   component: lazyRouteComponent(orphans, "OrphansPage"),
 });
 
+const importing = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/import",
+  // Which import the screen shows, when it is not the one that waits for the reader.
+  validateSearch: importSearch,
+  component: lazyRouteComponent(imports, "ImportPage"),
+});
+
 const profile = createRoute({
   getParentRoute: () => framed,
   path: "/account/profile",
@@ -329,6 +346,7 @@ const settingsPages = [
   searchIndex,
   spaceSettings,
   orphaned,
+  importing,
 ];
 
 export const routeTree = root.addChildren([
@@ -343,7 +361,13 @@ export const routeTree = root.addChildren([
     framed.addChildren([
       workspace.addChildren([
         pages.addChildren([
-          found.addChildren([home, pageScreen, trashed, settingsLayout.addChildren(settingsPages)]),
+          found.addChildren([
+            home,
+            pageScreen,
+            trashed,
+            tagged,
+            settingsLayout.addChildren(settingsPages),
+          ]),
         ]),
       ]),
       profile,

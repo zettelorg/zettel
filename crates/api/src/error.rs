@@ -81,6 +81,8 @@ pub enum ApiErrorCode {
     BodyChanged,
     /// 409: one import at a time.
     ImportRunning,
+    /// 403: only whoever uploaded an import can start it. An admin can see it and cancel it.
+    NotYourImport,
     /// 410: a setup, invite or reset link that is unknown, used or expired.
     /// One code for all three, so an answer gives nothing away.
     LinkInvalid,
@@ -132,6 +134,7 @@ words! {
         PageDamaged = "page_damaged",
         BodyChanged = "body_changed",
         ImportRunning = "import_running",
+        NotYourImport = "not_your_import",
         LinkInvalid = "link_invalid",
         PayloadTooLarge = "payload_too_large",
         QuotaExceeded = "quota_exceeded",

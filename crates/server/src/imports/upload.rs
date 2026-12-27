@@ -3,15 +3,16 @@
 use axum::Json;
 use axum::body::Body as Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use zettel_api::{FileName, Import, WorkspaceId};
+use zettel_db::imports::ImportUpload;
 
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
-use crate::http::{FileBytes, Place, Query};
-use crate::stub::not_built;
+use crate::files::receive;
+use crate::http::{FileBytes, Place, Query, announced};
 use crate::{ApiError, AppState};
 
 /// `?name=`
@@ -24,8 +25,9 @@ pub(crate) struct Named {
 ///
 /// The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the
 /// import is started. `import_running`: the caller has one already that is not started. `bad_request`: the
-/// length is missing or wrong. `payload_too_large`: the file is larger than this server takes.
-/// `quota_exceeded`: the workspace has no room for it.
+/// length is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this
+/// server takes for an import. `quota_exceeded`: the workspace has no room for it. `conflict`: the import was
+/// cancelled meanwhile. `rate_limited`: send three files at a time.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/imports",
@@ -47,13 +49,19 @@ pub(crate) struct Named {
     )
 )]
 pub(crate) async fn upload_import(
-    State(_state): State<AppState>,
-    Scoped(_scope, _): Scoped<FullMemberSession>,
-    Query(Named { name: _name }): Query<Named>,
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<FullMemberSession>,
+    Query(Named { name }): Query<Named>,
+    headers: HeaderMap,
     place: Place,
-    _file: Bytes,
+    file: Bytes,
 ) -> Result<(StatusCode, Json<Import>), AppError> {
-    // The file may take minutes.
+    let size = announced(&headers)?;
+    // The file may take hours.
     place.give_back();
-    Err(not_built())
+    let (db, user) = (state.db(), scope.user_id());
+    let begin = async || db.begin_import(&scope, &name, size).await;
+    let (upload, stored) = receive(&state, user, (size, file), begin, ImportUpload::blob).await?;
+    let import = db.finish_import_upload(&scope, upload, stored).await?;
+    Ok((StatusCode::CREATED, Json(import)))
 }

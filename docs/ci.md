@@ -13,21 +13,25 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 
 ## Jobs
 
-| Job        | What it runs                                                                                           | Without caches | With them |
-| ---------- | ------------------------------------------------------------------------------------------------------ | -------------- | --------- |
-| `lint`     | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny                                    | TIME           | TIME      |
-| `clippy`   | `lint:rust`                                                                                            | TIME           | TIME      |
-| `docs`     | `check:gen` and `check:docs`                                                                           | TIME           | TIME      |
-| `web`      | formatting, eslint, tsc, the UI build and its size, the Renovate file                                  | TIME           | TIME      |
-| `web-test` | `test:ui`, shared by three jobs                                                                        | TIME           | TIME      |
-| `build`    | compiles the Rust tests once                                                                           | TIME           | TIME      |
-| `test`     | `test:rust` with what `build` compiled, shared by N jobs, each with a Postgres container               | TIME           | TIME      |
-| `image`    | builds the container image and smoke-tests it                                                          | TIME           | TIME      |
-| `browser`  | `test:e2e` against that image, shared by N jobs                                                        | TIME           | TIME      |
-| `operate`  | restores a backup with that image, and publishes image and chart to a registry of its own              | TIME           | TIME      |
-| `ci`       | fails unless every job above succeeded: the one required status check                                  | seconds        | seconds   |
-| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry               | TIME           | TIME      |
-| `layers`   | for `main` only, beside the others: writes the layers of the image into the cache. Nobody waits for it | TIME           | TIME      |
+| Job        | What it runs                                                                                     | Without caches | With them    |
+| ---------- | ------------------------------------------------------------------------------------------------ | -------------- | ------------ |
+| `lint`     | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny                              | 1:00           | 0:40         |
+| `clippy`   | `lint:rust`                                                                                      | 2:10           | 1:00         |
+| `docs`     | `check:gen` and `check:docs`                                                                     | 4:20           | 1:00         |
+| `web`      | formatting, eslint, tsc, the UI build and its size, the Renovate file                            | 2:10           | 1:40         |
+| `web-test` | `test:ui`, shared by three jobs                                                                  | 3:10 to 3:45   | 2:45 to 3:00 |
+| `build`    | compiles the Rust tests once                                                                     | 10:10          | 2:10         |
+| `test`     | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                   | 3:30 to 7:00   | the same     |
+| `image`    | builds the container image and tries it                                                          | 7:10           | 6:00         |
+| `browser`  | after `image`: `test:e2e`, shared by six jobs                                                    | 2:10 to 4:30   | the same     |
+| `operate`  | after `image`: restores a backup with it, and publishes image and chart to a registry of its own | 2:20           | the same     |
+| `ci`       | fails unless every job above succeeded: the one required status check                            | 0:05           | the same     |
+| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry         |                |              |
+| `layers`   | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it  | 10:00          | LAYERS       |
+|            | **Until `ci` is there**                                                                          | **17:00**      | **10:45**    |
+
+The times are minutes and seconds from December 2026. "With caches" is a commit that changes one file of the server. The image for `main` is
+always built without them ([Trust](#trust)).
 
 Every gate is one step that runs one mise task, so CI and `mise run ci` cannot differ. The other
 steps only prepare the job. The tasks that do are `ci:*`, listed as `SETUP_TASKS` in
@@ -35,13 +39,17 @@ steps only prepare the job. The tasks that do are `ci:*`, listed as `SETUP_TASKS
 
 **Gates that take long are shared** between jobs that run at the same time. `ZETTEL_SHARD=1/3` tells `test:rust`, `test:ui` and
 `test:e2e` to run the second third of their tests, and GitHub fills it in from the number of jobs. For more or fewer jobs,
-change the list `part` in `ci.yaml` and nothing else. GitHub runs 20 jobs at once for the organisation, and the others wait.
+change the list `part` in `ci.yaml` and nothing else. GitHub's free plan allows 20 jobs at once for
+the organisation, and the others wait. In its first hours this organisation got no more than 6 to 12.
 
 **What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
 at the bottom of the page of the run, under _Artifacts_.
 
+**The tests run on dependencies that are optimized a little** (`scripts/ci/nextest-archive.sh`). They take half the time so. The own crates are compiled
+as on your machine, and the image as `[profile.release]` says, no different from one that you build.
+
 **Backtraces have no lines.** The tests are compiled without debug information (`CARGO_PROFILE_DEV_DEBUG`), which makes what
-the jobs hand to each other several times smaller. A failed assertion and a panic say their line all the same.
+the jobs hand to each other less than half the size. A failed assertion and a panic say their line all the same.
 
 ## What is published
 
@@ -109,8 +117,9 @@ the room is not used up by branches.
 
 **A `target/` in the cache is worth something because of the times of the files.** Cargo compiles a crate again when a file of it is newer than
 what was made of it, and a checkout makes every file new. `scripts/ci/compiled.sh` gives each file the time at which its content came
-into that `target/`. So a job compiles what has changed, as on your own machine. With other crates or another compiler, `main` begins
-with an empty one, so that they do not grow for ever. That run takes as long as without a cache.
+into that `target/`. So a job compiles what has changed, as on your own machine. With other crates, another compiler or another `ci.yaml`,
+`main` begins with an empty one, so that they do not grow for ever. That run takes as long as without a cache. A pull request takes the old one then,
+and compiles what does not fit.
 
 **Everything else is downloaded.** All tools of mise take 4 seconds, Rust 12, the crates 5 and `node_modules` 3. A cache of them would take
 as long, and without it each one is compared with the checksum in its lockfile every time.

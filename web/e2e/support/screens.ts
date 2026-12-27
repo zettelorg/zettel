@@ -4,6 +4,7 @@ import { call, signIn } from "./app.ts";
 import { menuOf } from "./pages.ts";
 import { dialogOf, type Made, press, rowDialog, type Screen } from "./screen.ts";
 import { settingsScreens } from "./settings-screens.ts";
+import { tagScreens, tagsOnPage } from "./screens-tags.ts";
 
 export type { Made, Screen };
 
@@ -215,8 +216,11 @@ export const screens: readonly Screen[] = [
       return page.getByRole("alertdialog");
     },
   },
+  ...tagsOnPage,
   { route: PAGE, name: "in the trash", address: ({ trashed }) => trashed },
   { route: PAGE, name: "not found", address: () => `/w/family/p/${"0".repeat(32)}` },
+
+  ...tagScreens,
 
   // ── The trash ───────────────────────────────────────────────────────────────────────────────────
   { route: TRASH },

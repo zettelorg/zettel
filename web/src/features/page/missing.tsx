@@ -19,6 +19,9 @@ export interface MissingProps {
  * An address holds the title of its page for people to read. A page that was taken away must
  * leave nothing behind, so the address is first replaced by one without the title: in the address
  * bar, and in the entry of the browser's history that Back leads to.
+ *
+ * Not while the person is on their way to another screen, as to the trash after they deleted the
+ * page: replacing the address then would be a navigation of its own, and theirs would be dropped.
  */
 export function Missing({ id, address }: MissingProps) {
   const router = useRouter();
@@ -33,13 +36,13 @@ export function Missing({ id, address }: MissingProps) {
   });
 
   useLayoutEffect(() => {
-    if (clean) return;
+    if (clean || !arrived) return;
     void router.navigate({
       to: "/w/$slug/p/$pageRef",
       params: { slug, pageRef: bare },
       replace: true,
     });
-  }, [router, slug, bare, clean]);
+  }, [router, slug, bare, clean, arrived]);
 
   if (clean && arrived) throw notFound();
   // Empty for a moment, until the address is the bare one.
