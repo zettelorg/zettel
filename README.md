@@ -16,6 +16,11 @@ and files. Markdown works too.
 
 ![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
 
+**Find it again.** `Ctrl K` looks in titles and in the text of pages, in spite of typos, and shows the words around each
+hit. You only ever find what you may open.
+
+![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
+
 **Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. Several
 workspaces on one server know nothing of each other.
 
@@ -25,11 +30,11 @@ workspaces on one server know nothing of each other.
 
 ![The same page with dark colors](docs/images/page-dark.png)
 
-And also: sign-in with Authentik or another OIDC provider, groups and guests, a switcher that finds pages in spite of
-typos (`Ctrl K`), a REST API with a [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that
-AI assistants can work with your notes, with your rights.
+And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
+[command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
+notes, with your rights.
 
-**It is young.** Search in the text of pages, the import from Trilium and the guide for backups are nearly there. Page
+**It is young.** The import from Trilium and the guide for backups are nearly there. Page
 history, databases, comments and public links are planned, and
 [the issues](https://git.example.org/perf3ct/zettel/issues) say how far each of them is. Until there is a first release, keep a copy of what matters.
 
