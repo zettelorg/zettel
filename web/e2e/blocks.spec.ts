@@ -1,6 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-import { addPicture, blocks, lines, menu, openPage, paste, shown } from "./blocks-page.ts";
+import {
+  addPicture,
+  blocks,
+  dragHasBegun,
+  lines,
+  menu,
+  openPage,
+  paste,
+  shown,
+} from "./blocks-page.ts";
 import { expectFits } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 
@@ -109,6 +118,7 @@ test("a block is dragged by its handle, with its children, to where the line sho
   const top = await blocks(page).nth(0).boundingBox();
   if (!top) throw new Error("The first block is not drawn");
   await page.mouse.move(top.x + 80, top.y + 40, { steps: 3 });
+  await dragHasBegun(page);
   await page.mouse.move(top.x + 80, top.y + 2, { steps: 6 });
   await expect(page.locator("[data-drop-line]")).toBeVisible();
   // No menu while the button is held: it would be in the way of the drop.

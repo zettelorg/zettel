@@ -5,6 +5,7 @@ import {
   blocks,
   compose,
   dragBlock,
+  dragHasBegun,
   lines,
   menu,
   openPage,
@@ -76,6 +77,7 @@ test("a block is dragged past the edge of the screen, and the handle is there ag
   if (!text) throw new Error("The first block is not drawn");
   const x = text.x + 60;
   await page.mouse.move(x, 300, { steps: 4 });
+  await dragHasBegun(page);
   // Held at the lower edge, the page scrolls under the pointer until its end is in view.
   await page.mouse.move(x, height - 6, { steps: 4 });
   await expect(blocks(page).last()).toBeInViewport({ timeout: 15_000 });
