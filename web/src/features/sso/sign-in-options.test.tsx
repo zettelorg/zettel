@@ -68,6 +68,38 @@ describe("the ways to sign in", () => {
     expect(api.calls(START)).toEqual([]);
   });
 
+  it("have the password form in the dialog above the page of an admin", async () => {
+    mockApi({ [METHODS]: () => methods({ password: "admins" }) });
+    renderAt("/w/family", options({ place: "dialog", forAdmin: true }));
+
+    await providerButton();
+    expect(passwordForm()).toBeInTheDocument();
+    expect(screen.getByText(/^Only admins of this server sign in/)).toBeInTheDocument();
+  });
+
+  it("lead somebody without an account to the form, in case they have one with another address", async () => {
+    const user = userEvent.setup();
+    mockApi({ [METHODS]: () => methods({ password: "admins" }) });
+    renderAt("/login?sso=no_account", options());
+
+    await providerButton();
+    expect(passwordForm()).not.toBeInTheDocument();
+    const way = screen.getByText(/an account here already, under another email address/);
+    expect(way).toHaveTextContent(/Type its password to connect it to authentik\./);
+    await user.click(screen.getByRole("link", { name: "Type its password" }));
+    expect(await screen.findByRole("form", { name: "Password sign-in" })).toBeInTheDocument();
+    expect(way).not.toBeInTheDocument();
+  });
+
+  it("need no such way where the form is there anyway", async () => {
+    mockApi({ [METHODS]: () => methods() });
+    renderAt("/login?sso=no_account", options());
+
+    await providerButton();
+    expect(passwordForm()).toBeInTheDocument();
+    expect(screen.queryByText(/under another email address/)).not.toBeInTheDocument();
+  });
+
   it("are the provider alone in the dialog where only admins may use a password, whatever the address", async () => {
     mockApi({ [METHODS]: () => methods({ password: "admins" }) });
     renderAt("/account/security?password", options({ place: "dialog" }));

@@ -83,7 +83,10 @@ describe("setting the server up", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Zettel is set up" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?password=true",
+    );
     expect(screen.queryByText(/Somebody else/)).not.toBeInTheDocument();
   });
 

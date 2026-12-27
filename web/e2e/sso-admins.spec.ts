@@ -50,7 +50,7 @@ test("an admin finds the password form at its own address only", async ({ page }
   await signInAtTheForm(page, ana.password);
 });
 
-test("a reset link leads to the form, and the dialog above a page has none", async ({
+test("a reset link leads to the form, and an admin whose session has ended loses nothing", async ({
   page,
   browser,
 }) => {
@@ -61,15 +61,26 @@ test("a reset link leads to the form, and the dialog above a page has none", asy
     path: { user_id: id },
   });
   expect(made.status).toBe(201);
+  // Something that is nowhere but on this page.
+  await page.getByRole("button", { name: /switch workspace$/ }).click();
+  await page.getByRole("menuitem", { name: "New workspace…" }).click();
+  const unsaved = page.getByRole("dialog", { name: "New workspace" }).getByLabel("Name");
+  await unsaved.fill("Garden");
 
   const elsewhere = await newPerson(browser);
   await elsewhere.goto(pathOf(read(made.body, "url")));
   await elsewhere.getByLabel("New password").fill(newPassword);
   await elsewhere.getByRole("button", { name: "Change password" }).click();
 
-  // The reset has ended the session of the page that is still open.
-  await expect(page.getByRole("dialog", { name: "Sign in again" })).toBeVisible();
-  await expectProviderAlone(page);
+  // The reset has ended the session of the page that is still open. It is an admin's, and with the provider
+  // gone the password is the only way back to it.
+  const prompt = page.getByRole("dialog", { name: "Sign in again" });
+  await expect(prompt).toBeVisible();
+  await expectAccessibleAtEverySize(page);
+  await passwordField(page).fill(newPassword);
+  await prompt.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(prompt).toBeHidden();
+  await expect(unsaved).toHaveValue("Garden");
 
   await elsewhere.getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(elsewhere).toHaveURL(/\/login\?password/);

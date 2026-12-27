@@ -17,9 +17,10 @@ export interface FailureWords {
   say: (provider: ProviderName) => string;
   /**
    * Where the way on is: `password` when it is the password form of the sign-in page, which is
-   * then shown also where it is left out. `elsewhere`: another try, an invite, an admin.
+   * then shown also where it is left out. `other_address`: an invite, or the password of an account
+   * with another email address. `elsewhere`: another try, an admin.
    */
-  next: "password" | "elsewhere";
+  next: "password" | "other_address" | "elsewhere";
 }
 
 /** One entry for each reason the server gives. `tsc` fails here when it learns a new one. */
@@ -62,7 +63,7 @@ const sentences = {
   },
   no_account: {
     tone: "warn",
-    next: "elsewhere",
+    next: "other_address",
     say: (provider) =>
       `You are known to ${provider}, but you have no account here yet. Ask someone in a workspace for an invite link, and open it to join.`,
   },
