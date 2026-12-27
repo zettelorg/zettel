@@ -195,7 +195,7 @@ subtle = "2.6.1"
 #
 # `ring` is load-bearing: it is the TLS backend for the Docker client. Without it testcontainers
 # IGNORES `DOCKER_TLS_VERIFY` and speaks plain HTTP to a `tcp://` DOCKER_HOST, so against a
-# TLS-only daemon (dind on :2376, as the k8s CI runners provide) container creation fails with
+# TLS-only daemon (dind on :2376, as on many CI runners in Kubernetes) container creation fails with
 # "Client sent an HTTP request to an HTTPS server" (surfaced as "error reading a body from
 # connection"). It is the crate's default; it is spelled out so `default-features = false` can
 # never silently drop it.

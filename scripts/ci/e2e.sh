@@ -11,7 +11,7 @@
 # the start. The browser runs in a container (web/e2e/Dockerfile) in the network namespace of the
 # server: the page is at http://localhost:8080, which browsers treat as a secure origin. Nothing is
 # published on a host port and nothing is mounted, so it also works against a remote
-# (Docker-in-Docker) daemon, as CI runners provide.
+# (Docker-in-Docker) daemon.
 #
 # A spec with a web/e2e/<spec>.seed gets a server that Ana has claimed, with that many pages in it.
 # `perf` compares times with budgets: ZETTEL_E2E_FACTOR=1 allows no more than the budget itself, where a

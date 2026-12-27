@@ -8,8 +8,7 @@
 # embedded files are compressed too). It also asks the log where the search indexes are, in the three
 # places that a container can give the server. The runtime image is distroless and has no shell, so the
 # requests come from the Postgres container, whose Alpine base has wget. Nothing is published on a
-# host port and nothing is mounted, so it also works against a remote (Docker-in-Docker) daemon, as
-# CI runners provide.
+# host port and nothing is mounted, so it also works against a remote (Docker-in-Docker) daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
