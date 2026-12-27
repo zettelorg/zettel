@@ -8,7 +8,7 @@ import { changedByRoundTrip } from "./roundTrip";
 import { AfterCommit, type Trouble } from "./socket/afterCommit";
 import type { MixName } from "./operations";
 import { generateTrace, plainTrace, type Trace } from "./trace";
-import { type Failure, type MakeNetwork, runTrace } from "./world";
+import { type Failure, type MakeNetwork, isSerious, runTrace } from "./world";
 
 /**
  * Random edits by two or three people at once. A few traces guard every run of the tests. For many,
@@ -59,6 +59,7 @@ const MIXES: readonly MixName[] = [
   "undoing",
   "bursts",
   "holding",
+  "copying",
 ];
 
 /** Every mix in a long run. In a short one only for the variant with the most trouble. */
@@ -132,6 +133,17 @@ const KNOWN: readonly (readonly [why: string, variant: string, mix: MixName, see
   ["two blocks of one name", "afterCommitCrash", "undoing", 125_428],
 ];
 
+/** The same for traces with lines that say the same, and with edits where the caret is. */
+const KNOWN_VARIED: typeof KNOWN = [
+  ["a caret behind the end of a page that is being repaired", "allPutBack", "bursts", 31_010_367],
+  [
+    "a text of one that says the same as that of another one",
+    "afterCommitCrash",
+    "copying",
+    31_040_123,
+  ],
+];
+
 describe("people editing at the same time lose nothing", () => {
   const lines: string[] = [];
   const cases = NAMES.flatMap((name) => {
@@ -144,8 +156,7 @@ describe("people editing at the same time lose nothing", () => {
     const findings = await findFailures(makeNetwork, mix);
     const described = report(`${name}, ${mix}`, makeNetwork, findings);
     lines.push(...described);
-    // Yjs has no way to say that two people moved the same text, so some copies remain.
-    const serious = findings.filter(({ failure }) => failure.class !== "duplicated");
+    const serious = findings.filter(({ failure }) => isSerious(failure));
     if (serious.length > 0) expect.fail(described.join("\n"));
   });
 
@@ -172,7 +183,14 @@ describe("people editing at the same time lose nothing", () => {
     if (!makeNetwork) throw new Error(`There is no variant ${name}`);
     const length = mix === "bursts" ? 45 : 40;
     const failures = runTrace(makeNetwork, plainTrace(seed, mix, length));
-    expect(failures.filter((failure) => failure.class !== "duplicated")).toEqual([]);
+    expect(failures.filter(isSerious)).toEqual([]);
+  });
+
+  it.each(KNOWN_VARIED)("%s", (_why, name, mix, seed) => {
+    const makeNetwork = variants.get(name);
+    if (!makeNetwork) throw new Error(`There is no variant ${name}`);
+    const failures = runTrace(makeNetwork, generateTrace(seed, mix, 45));
+    expect(failures.filter(isSerious)).toEqual([]);
   });
 
   afterAll(() => {

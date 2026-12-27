@@ -1,0 +1,32 @@
+# Zettel's own chart in Flux.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: zettel
+spec:
+  interval: 1h
+  url: oci://git.example.org/perf3ct/charts/zettel
+  secretRef:
+    name: zettel-registry
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    # Every push to main. For releases only: "*"
+    semver: ">=0.0.0-0"
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: zettel
+spec:
+  interval: 1h
+  # A start that changes a large database can take longer than the 5 minutes that Flux waits otherwise.
+  timeout: 1h
+  chartRef:
+    kind: OCIRepository
+    name: zettel
+  valuesFrom:
+    # Your values, such as those in values-gateway.yaml. They can be under `values:` here just as well.
+    - kind: ConfigMap
+      name: zettel-values

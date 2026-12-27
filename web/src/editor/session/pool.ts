@@ -9,6 +9,7 @@ import { board, type Elsewhere, isNoWork, type UnsavedWork, type WayOut } from "
 import { leaveWhenSaved } from "./leaving";
 import type { PageAnswer } from "./machine";
 import { type Connect, Session } from "./session";
+import type { Maker } from "./view";
 import { hasWork, workOf } from "./work";
 
 /** How many pages are kept open at most, the ones on screen among them. */
@@ -58,6 +59,8 @@ export class Pool {
   private ahead: { page: PageId; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly stop = new AbortController();
   private readonly listeners = new Set<() => void>();
+  /** Who made each page that a page view has told of. Not forgotten when the page is closed. */
+  private readonly makers = new Map<PageId, Maker>();
 
   constructor(hooks: PoolHooks = { connect: openPageSocket, ask: askPage }) {
     this.hooks = hooks;
@@ -109,6 +112,11 @@ export class Pool {
       this.makeRoom();
     };
     return { session: entry.session, release };
+  }
+
+  /** The tab has heard who made the page. It decides what is offered of a page that is gone. */
+  heard(page: PageId, maker: Maker): void {
+    this.makers.set(page, maker);
   }
 
   /** One more looks at the page, or one less. Others see somebody while anybody does. */
@@ -178,6 +186,7 @@ export class Pool {
     this.close(page);
     const session = new Session(workspace, page, {
       connect: this.hooks.connect,
+      maker: () => this.makers.get(page) ?? "another",
       ask: () => this.hooks.ask(workspace, page),
       offer: (offer) => board.offer(offer),
       signedOut: sessionHasEnded,
@@ -294,6 +303,7 @@ export class Pool {
   /** Closes every page without a question: the person at this browser is another one now. */
   drop(): void {
     this.forgetAhead();
+    this.makers.clear();
     for (const page of [...this.entries.keys()]) this.close(page);
   }
 

@@ -12,23 +12,27 @@ interface Placement {
 const key = (id: Y.ID | undefined, offset = 0): string =>
   id ? `${id.client}:${id.clock + offset}` : "root";
 
-function placements(
-  parent: Y.XmlFragment,
-  into = new Map<string, Placement>(),
-): Map<string, Placement> {
+interface Placed extends Placement {
+  char: string;
+}
+
+/** Every character that is there, as often as it is, with its place. */
+function* charactersIn(parent: Y.XmlFragment): Generator<Placed> {
   const container = key(parent._item?.id);
   for (const child of parent.toArray()) {
-    if (child instanceof Y.XmlElement) placements(child, into);
+    if (child instanceof Y.XmlElement) yield* charactersIn(child);
     if (!(child instanceof Y.XmlText)) continue;
     for (const { item, text } of textItems(child, () => false)) {
       if (item.deleted || text === null) continue;
       for (const { 0: char, index } of text.matchAll(TRACKED)) {
-        into.set(char, { item: key(item.id, index), container });
+        yield { char, item: key(item.id, index), container };
       }
     }
   }
-  return into;
 }
+
+const placements = (page: Y.XmlFragment): Map<string, Placement> =>
+  new Map(Array.from(charactersIn(page), ({ char, ...place }) => [char, place]));
 
 /**
  * Explains failures by what each operation did to the shared document rather than by which change

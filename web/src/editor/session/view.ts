@@ -8,9 +8,16 @@ import type { SaveState } from "./save-state";
 
 export type Connect = (workspace: WorkspaceId, page: PageId, on: PageSocketHandlers) => PageSocket;
 
+/**
+ * Who made a page, as the tab last heard it from the page's own answer. `another`: also when it has
+ * heard nothing, or the account that made it is deleted.
+ */
+export type Maker = "me" | "another";
+
 /** What a session needs from outside, and tells it. */
 export interface SessionHooks {
   connect: Connect;
+  maker: () => Maker;
   /** Asks the server for the page, when its socket keeps closing without a reason. */
   ask: () => Promise<PageAnswer>;
   /** Shows text for copying until the person closes it. */

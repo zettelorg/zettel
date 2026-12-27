@@ -1,0 +1,18 @@
+apiVersion: v2
+name: zettel
+description: Zettel, a self-hosted notes app for several people. It brings no database.
+type: application
+# These two are for this folder as it is in the repository. scripts/ci/publish-chart.sh puts the real ones
+# into the chart that it publishes.
+version: 0.0.0
+appVersion: main
+kubeVersion: ">=1.31.0-0"
+home: https://git.example.org/perf3ct/zettel
+sources:
+  - https://git.example.org/perf3ct/zettel
+  - https://github.com/bjw-s-labs/helm-charts
+dependencies:
+  # The library behind app-template. It is in charts/, and docs/ci.md says how to get a newer one.
+  - name: common
+    version: 5.4.0
+    repository: oci://ghcr.io/bjw-s-labs/helm

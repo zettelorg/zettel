@@ -26,7 +26,7 @@ pub(crate) struct Jobs {
     pub(crate) continue_on_error: Vec<String>,
 }
 
-fn is_comment(line: &str) -> bool {
+pub(crate) fn is_comment(line: &str) -> bool {
     line.trim_start().starts_with('#')
 }
 
@@ -62,8 +62,8 @@ fn needs_value(value: &str) -> Option<BTreeSet<String>> {
     )
 }
 
-/// Reads the `needs:` of [`CI_JOB`] from the lines of that job.
-fn ci_needs<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTreeSet<String>> {
+/// Reads the `needs:` of a job from its lines.
+pub(crate) fn needs_of<'a>(lines: impl Iterator<Item = &'a str>) -> Option<BTreeSet<String>> {
     let mut lines = lines.filter(|line| !is_comment(line));
     let value = lines.find_map(|line| line.trim().strip_prefix("needs:"))?;
     if let Some(needs) = needs_value(value) {
@@ -144,7 +144,7 @@ fn checked_results(body: &[&str]) -> BTreeSet<String> {
 }
 
 /// Splits the workflow's `jobs:` mapping into `(id, lines)` per job.
-fn job_bodies(text: &str) -> Vec<(&str, Vec<&str>)> {
+pub(crate) fn job_bodies(text: &str) -> Vec<(&str, Vec<&str>)> {
     let mut jobs: Vec<(&str, Vec<&str>)> = Vec::new();
     let mut in_jobs = false;
     for line in text.lines() {
@@ -169,7 +169,7 @@ pub(crate) fn read(text: &str) -> Jobs {
     let mut jobs = Jobs::default();
     for (id, body) in job_bodies(text) {
         if id == CI_JOB {
-            jobs.needs = ci_needs(body.iter().copied());
+            jobs.needs = needs_of(body.iter().copied());
             jobs.checked = checked_results(&body);
         } else if body
             .iter()

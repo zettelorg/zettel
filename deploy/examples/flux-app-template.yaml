@@ -1,0 +1,121 @@
+# Zettel with app-template itself in Flux, for somebody who runs everything that way. It is the same as
+# Zettel's own chart with values-gateway.yaml (`mise run lint:helm` compares them). What the settings are
+# for is said in deploy/helm/zettel/values.yaml.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: zettel
+spec:
+  interval: 1h
+  url: oci://ghcr.io/bjw-s-labs/helm/app-template
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    tag: 5.4.0
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: zettel
+spec:
+  interval: 1h
+  # A start that changes a large database can take longer than the 5 minutes that Flux waits otherwise.
+  timeout: 1h
+  chartRef:
+    kind: OCIRepository
+    name: zettel
+  values:
+    defaultPodOptions:
+      terminationGracePeriodSeconds: 15
+      imagePullSecrets:
+        - name: zettel-registry
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+
+    controllers:
+      zettel:
+        replicas: 1
+        strategy: Recreate
+        containers:
+          app:
+            image:
+              repository: git.example.org/perf3ct/zettel
+              # Better one that stays, with its digest: main-1a2b3c4@sha256:…
+              tag: main
+            env:
+              ZETTEL_PUBLIC_URL: https://notes.example.org
+              ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
+              ZETTEL_BIND: 0.0.0.0:8080
+              MALLOC_ARENA_MAX: "2"
+              MALLOC_MMAP_THRESHOLD_: "131072"
+              DATABASE_URL:
+                valueFrom:
+                  secretKeyRef:
+                    name: zettel-db-app
+                    key: uri
+            probes:
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: &health
+                    path: /api/health
+                    port: 8080
+                  periodSeconds: 2
+                  timeoutSeconds: 5
+                  failureThreshold: 1800
+              liveness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: *health
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 6
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/ready
+                    port: 8080
+                  periodSeconds: 5
+                  timeoutSeconds: 5
+                  failureThreshold: 2
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+
+    service:
+      app:
+        controller: zettel
+        ports:
+          http:
+            port: 8080
+
+    route:
+      app:
+        hostnames: [notes.example.org]
+        parentRefs:
+          - name: external
+            namespace: gateway
+            sectionName: https
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: http
+            timeouts:
+              request: 0s

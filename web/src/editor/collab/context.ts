@@ -1,6 +1,7 @@
 import { align, type Alignment } from "./align";
+import { charactersOf, sizeOf } from "./characters";
 
-/** How far around a place its surroundings are compared. */
+/** How many characters around a place its surroundings are compared. */
 const REACH = 32;
 
 /**
@@ -15,29 +16,13 @@ export interface Context {
   offset: number;
 }
 
-export const contextAt = (units: readonly string[], offset: number): Context => ({
-  before: units.slice(Math.max(offset - REACH, 0), offset),
-  after: units.slice(offset, offset + REACH),
-  offset,
-});
-
-/** Joins the two halves of each emoji: many share their first half, and no place is inside one. */
-function charactersOf(units: readonly string[]): string[] {
-  const characters: string[] = [];
-  for (const unit of units) {
-    const last = characters.at(-1);
-    const isSecondHalf = /^[\ud800-\udbff]$/.test(last ?? "") && /^[\udc00-\udfff]$/.test(unit);
-    if (isSecondHalf) characters.push(`${characters.pop() ?? ""}${unit}`);
-    else characters.push(unit);
-  }
-  return characters;
+export function contextAt(units: readonly string[], offset: number): Context {
+  const [before, after] = [units.slice(0, offset), units.slice(offset)];
+  // Whole ones, or a place could be found by half an emoji.
+  const left = sizeOf(charactersOf(before).slice(-REACH));
+  const right = sizeOf(charactersOf(after).slice(0, REACH));
+  return { before: before.slice(before.length - left), after: after.slice(0, right), offset };
 }
-
-const isEmoji = (character: string): boolean => /^[\ud800-\udbff][\udc00-\udfff]$/.test(character);
-
-/** An inline node is one unit, whatever stands for it. */
-const sizeOf = (characters: readonly string[]): number =>
-  characters.reduce((size, character) => size + (isEmoji(character) ? 2 : 1), 0);
 
 /** What was right next to a place tells more than so many letters further away. */
 const NEXT = 8;
@@ -52,7 +37,7 @@ const DENSE =
 
 /** A letter or a digit of a word that has more of them. */
 const isInWord = (character = ""): boolean =>
-  /^[\p{L}\p{N}\p{M}]$/u.test(character) && !DENSE.test(character);
+  /^[\p{L}\p{N}\p{M}]+$/u.test(character) && !DENSE.test(character);
 
 /** Fewer letters or spaces than that are found anywhere. */
 const TELLING = 3;

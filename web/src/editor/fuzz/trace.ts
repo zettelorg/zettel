@@ -17,28 +17,48 @@ export interface Trace {
   clientIds: number[];
   blocks: SeedBlock[];
   steps: Step[];
+  /** Whether some of the characters that people type have an accent. */
+  hasAccents?: boolean;
 }
 
 const FIRST_LETTER = 0x4e00;
 const FIRST_EMOJI = 0x1f300;
 
+/** An accent that is written behind its letter. Both together are one character to whoever reads it. */
+export const ACCENT = "\u0301";
+
 /**
- * Characters that are used only once, now and then an emoji, which takes two units. Those of the page
- * and those typed later never meet.
+ * Characters that are used only once, now and then an emoji, which takes two units, or one with an
+ * accent. Those of the page and those typed later never meet.
  */
-export function characters(from: "page" | "typing"): (length: number) => string {
+export function characters(
+  from: "page" | "typing",
+  { hasAccents = false } = {},
+): (length: number) => string {
   let next = from === "page" ? 0 : 1000;
   return (length) => {
-    const codes = Array.from({ length }, () => {
+    const all = Array.from({ length }, () => {
       next += 1;
-      return next + (next % 5 === 0 ? FIRST_EMOJI : FIRST_LETTER);
+      const char = String.fromCodePoint(next + (next % 5 === 0 ? FIRST_EMOJI : FIRST_LETTER));
+      return hasAccents && next % 3 === 0 ? `${char}${ACCENT}` : char;
     });
-    return String.fromCodePoint(...codes);
+    return all.join("");
   };
 }
 
 /** Everything `characters` makes. */
 export const TRACKED = /[\u4e00-\u9fff\u{1f300}-\u{1ffff}]/gu;
+
+/** The letters in a text that have lost their accent, or got one that is not theirs. */
+export function tornIn(text: string, hasAccents: boolean): string[] {
+  const all = text.matchAll(/([\u4e00-\u9fff\u{1f300}-\u{1ffff}])?(\u0301?)/gu);
+  return Array.from(all).flatMap(([whole, letter = "", accent]) => {
+    const code = letter.codePointAt(0) ?? 0;
+    const number = code - (code >= FIRST_EMOJI ? FIRST_EMOJI : FIRST_LETTER);
+    const wanted = hasAccents && letter !== "" && number > 1000 && number % 3 === 0;
+    return wanted === (accent === ACCENT) ? [] : [whole];
+  });
+}
 
 function randomBlocks(rng: Rng, mix: MixName): SeedBlock[] {
   const newText = characters("page");
@@ -95,23 +115,30 @@ function* burstSteps(rng: Rng, length: number): Generator<Step> {
 }
 
 /**
- * Lines that say the same, as in a checklist, and operations so close to each other that they are
- * undone together.
+ * Lines that say the same, as in a checklist, and people who type a text once more that is there.
+ * Operations so close to each other that they are undone together, and such that are done wherever the
+ * caret has got to.
  */
 function vary(trace: Trace, rng: Rng): Trace {
   const quick = rng.pick([0, 0, 0.3, 0.6]);
-  const hasEqualLines = rng.chance(0.4);
+  const isCopying = trace.mix === "copying";
+  const hasEqualLines = rng.chance(0.4) || isCopying;
+  const more = new Rng(trace.seed ^ 0x3c6ef372);
+  const here = more.pick([0, 0.3, 0.7]);
   const blocks = trace.blocks.map((block) => {
-    if (!hasEqualLines || rng.chance(0.3)) return block;
+    if (!hasEqualLines || (rng.chance(0.3) && !isCopying)) return block;
     const line = rng.pick(EQUAL_LINES);
     return { ...block, text: block.table === true ? line.repeat(2).slice(0, 4) : line };
   });
-  const steps = trace.steps.map((step) =>
-    step.type === "operation"
-      ? { ...step, operation: { ...step.operation, isQuick: rng.chance(quick) } }
-      : step,
-  );
-  return { ...trace, blocks, steps };
+  const steps = trace.steps.map((step): Step => {
+    if (step.type !== "operation") return step;
+    const { operation } = step;
+    const isAgain = operation.name === "type" && hasEqualLines && more.chance(0.4);
+    const name = isAgain ? "typeAgain" : operation.name;
+    const isHere = more.chance(here);
+    return { ...step, operation: { ...operation, name, isHere, isQuick: rng.chance(quick) } };
+  });
+  return { ...trace, blocks, steps, hasAccents: rng.chance(0.4) };
 }
 
 /** Two or three people, `length` operations. */

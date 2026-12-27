@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { call, claim, expectFits, newPerson, read, signIn, workspaceId } from "./support/app.ts";
 import { expectAccessible } from "./support/axe.ts";
 import { heading, join, makePage, menuOf, pageAddress, teamSpace, tree } from "./support/pages.ts";
+import { comeToRest } from "./support/rest.ts";
 import {
   answer,
   box,
@@ -44,6 +45,7 @@ test.describe("with answers that the test gives", () => {
     await openSwitcher(page);
     await page.keyboard.type("apple");
     await expect(selected(page)).toHaveText(/^Apple pie/);
+    await comeToRest(page);
     const before = await selected(page).boundingBox();
     // The answer arrives: one row below, the page found by its title not again, nothing moved.
     await expect(inText(page)).toHaveText([/^Minutes of May/]);

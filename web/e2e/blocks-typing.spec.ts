@@ -96,6 +96,26 @@ test.describe("a letter lands where a key has just put the caret", () => {
     expect(await misplaced(page, 0)).toEqual([]);
   });
 
+  test("although something is drawn between the key and the letter", async ({ page }) => {
+    await openPage(page);
+    await lines(page, LINE, "end");
+    await clickInto(page, 0);
+    // The browser moves the caret as for the key, and tells the page a moment later. Before that the page is
+    // drawn, as when the caret of somebody else moves.
+    const isDrawn = await page.evaluate(`(() => {
+      const { view, state } = document.querySelector('[aria-label="Page text"]').editor;
+      let draws = 0;
+      view.setProps({ attributes: () => ({ "data-draws": String(draws) }) });
+      getSelection().modify("move", "backward", "word");
+      draws += 1;
+      view.dispatch(view.state.tr.setMeta("drawn", true));
+      return view.dom.dataset.draws === "1" && state.doc === view.state.doc;
+    })()`);
+    expect(isDrawn).toBe(true);
+    await page.keyboard.type("Z");
+    await expect(text(page, 0)).toHaveText("one Ztwo three");
+  });
+
   test("while somebody else is typing", async ({ page }) => {
     await openPage(page, "typing");
     await lines(page, LINE, LINE, "end");

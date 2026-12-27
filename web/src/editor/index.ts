@@ -23,6 +23,7 @@ export type { UnsentText } from "./session/copy-offer";
 export type { StopReason } from "./session/machine";
 export type { SaveState } from "./session/save-state";
 export type { PageBodyProps } from "./PageBody";
+export type { Maker } from "./session/view";
 export type { PageDirectory, PageEntry } from "./ui/pages/directory";
 
 type Chunk = typeof Code;

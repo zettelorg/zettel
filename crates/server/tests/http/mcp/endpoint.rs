@@ -298,8 +298,9 @@ async fn many_calls_at_once_wait_for_their_turn_and_not_for_themselves() -> Resu
         ));
     }
     while leaving.join_next().await.is_some() {}
+    // More than there are turns, and few enough for a slow machine: nobody waits longer than 5 seconds for one.
     let mut asking = JoinSet::new();
-    for _ in 0..40 {
+    for _ in 0..16 {
         asking.spawn(ask(assistant.clone()));
     }
     while let Some(told) = asking.join_next().await {

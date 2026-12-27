@@ -1,0 +1,67 @@
+# Puts a backup of backup-cronjob.yaml back, in the place of everything that is there now. Zettel has to be
+# stopped (docs/kubernetes.md). Either all of it is replaced or nothing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zettel-restore
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # `postgres` in this image.
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: restore
+          image: postgres:18-alpine
+          command: [sh, -euc]
+          args:
+            - |
+              cd /backups
+              backup=${BACKUP:-$(ls -1 | grep '^zettel-.*\.dump$' | sort | tail -n 1)}
+              echo "putting back $backup"
+              pg_restore --file /dev/null "$backup"
+              {
+                echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+                # An error at the end if this breaks off: psql would keep the half that it got.
+                pg_restore --no-owner --file - "$backup" || printf '\nSELECT 1/0;\n'
+              } | psql --dbname "$DATABASE_URL" --quiet --single-transaction --set ON_ERROR_STOP=1 > /dev/null
+              echo "done"
+          env:
+            # The name of a file in the volume. Without it, the newest.
+            - name: BACKUP
+              value: ""
+            # Not a line for every table that is replaced.
+            - name: PGOPTIONS
+              value: --client-min-messages=warning
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: zettel-db-app
+                  key: uri
+          volumeMounts:
+            - name: backups
+              mountPath: /backups
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: backups
+          persistentVolumeClaim:
+            claimName: zettel-backups

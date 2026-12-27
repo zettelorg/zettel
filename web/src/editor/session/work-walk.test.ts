@@ -12,11 +12,14 @@ import { board } from "./board";
 import { isKept } from "./given-up";
 import type { Pool } from "./pool";
 import type { FakeSite } from "./testing/fake-site";
+import { ben } from "./testing/fake-server";
 import { openPool, page, W } from "./testing/pool";
+import { openView, type PageView } from "./testing/view";
 
 /**
  * Many ways through what can happen to an open page, taken at random, and through what somebody
- * can do to its lines: type, move them up, down, in and out, split, join and delete them. After
+ * can do to its lines: type, move them up, down, in and out, split, join and delete them, while
+ * somebody else types in the same lines. After
  * every step, each word that was typed and not deleted is stored, or in a document that still
  * sends, or in an offer that is open, and the browser asks before the tab goes. A seed names a walk, so one that fails can be taken again.
  */
@@ -45,6 +48,9 @@ interface World {
   typed: number;
   /** A number below `below`, at random. */
   pick: (below: number) => number;
+  /** Somebody else who has the page open, and what they have typed. */
+  other: PageView;
+  theirs: number;
 }
 
 /**
@@ -98,6 +104,18 @@ const STEPS_BY_NAME: Record<string, (world: World) => void | Promise<void>> = {
       caretIn(world, editor, (text) => text.length);
       editor.view.dispatch(editor.state.tr.insertText(word));
     });
+  },
+  // Two people in one line: his words reach her through the server, and stand among hers.
+  "somebody else types in one of the lines": (world) => {
+    const { other } = world;
+    if (!other.hasText || other.session.view.typing !== "open") return;
+    const lines = other.lines();
+    const line = world.pick(lines.length);
+    // At one end of the line, or in front of one of its words: never through a word.
+    const starts = [...(lines[line] ?? "").matchAll(/(?<=\s)\S/g)].map(({ index }) => index);
+    const places = [0, (lines[line] ?? "").length, ...starts];
+    world.theirs += 1;
+    other.type(line, places[world.pick(places.length)] ?? 0, `b${world.theirs} `);
   },
   "a line is moved up": changes(moveUp),
   "a line is moved down": changes(moveDown),
@@ -189,6 +207,13 @@ function lost(world: World): string[] {
   );
 }
 
+/** The words of which an offer shows some letters and not all: no word is ever shown with a hole. */
+function broken({ words }: World): string[] {
+  const texts = board.offers().map(({ text }) => text);
+  const letters = (text: string, word: string) => text.split(word.charAt(0)).length - 1;
+  return words.filter((word) => texts.some((text) => letters(text, word) % word.length !== 0));
+}
+
 /** Whether the browser asks before the tab goes. */
 function asks(): boolean {
   const leaving = new Event("beforeunload", { cancelable: true });
@@ -207,7 +232,8 @@ async function walk(seed: number, first: readonly string[], among: readonly stri
   const next = random(seed);
   const { site, pool } = openPool();
   const pick = (below: number) => Math.floor(next() * below);
-  const world: World = { site, pool, words: [], typed: 0, pick };
+  const other = openView(site.server(P), { who: ben });
+  const world: World = { site, pool, words: [], typed: 0, pick, other, theirs: 0 };
   pool.hold(W, P);
   await site.quiet(false);
   const taken: string[] = [];
@@ -221,8 +247,11 @@ async function walk(seed: number, first: readonly string[], among: readonly stri
     const unstored = world.words.filter((word) => !stored.includes(word));
     const told = `seed ${seed}: ${taken.join(", ")}`;
     if (missing.length > 0) return `${told}: lost ${missing.join(",")}`;
+    const torn = broken(world);
+    if (torn.length > 0) return `${told}: an offer has a part of ${torn.join(",")}`;
     if (unstored.length > 0 && !asks()) return `${told}: nobody asks about ${unstored.join(",")}`;
   }
+  other.close();
   pool.destroy();
   board.erase();
   sessionOver.set(false);
@@ -265,6 +294,7 @@ describe("whatever happens to a page, in whatever order", () => {
         ...AT_THE_KEYBOARD,
         "a second passes",
         "the server answers",
+        "somebody else types in one of the lines",
       ];
       expect(await walks(WALKS / 2, first, then)).toEqual([]);
     },

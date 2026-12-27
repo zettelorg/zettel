@@ -1,0 +1,75 @@
+# A backup of everything in Zettel, every night, into a volume of its own. It keeps the newest 14.
+# docs/kubernetes.md says how to put one back.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zettel-backups
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: zettel-backup
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            # `postgres` in this image.
+            runAsUser: 70
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              # Not older than the database: pg_dump refuses a server that is newer than itself.
+              image: postgres:18-alpine
+              command: [sh, -euc]
+              args:
+                - |
+                  cd /backups
+                  name=zettel-$(date -u +%Y-%m-%d-%H%M%S).dump
+                  # The name with .new goes only when the file could be read back.
+                  pg_dump --dbname "$DATABASE_URL" --format custom --file "$name.new"
+                  pg_restore --file /dev/null "$name.new"
+                  mv "$name.new" "$name"
+                  echo "made $name, $(du -h "$name" | cut -f1)"
+                  ls -1 | grep '^zettel-.*\.dump$' | sort -r | tail -n +15 | while read -r old; do
+                    rm "$old"
+                  done
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: zettel-db-app
+                      key: uri
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: zettel-backups

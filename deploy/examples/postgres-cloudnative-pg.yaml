@@ -1,0 +1,27 @@
+# A Postgres for Zettel, made by CloudNativePG (https://cloudnative-pg.io). It puts the address with the
+# password into the Secret `zettel-db-app`, under the key `uri`, where the chart looks for it.
+#
+# No Pooler in between, or only one with `poolMode: session`: Zettel does not start behind one that shares
+# sessions (`transaction`).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: zettel-db
+spec:
+  # 18 is the version that Zettel is tested with.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  # 2 or 3 keep Zettel going when a machine fails.
+  instances: 1
+  bootstrap:
+    initdb:
+      database: zettel
+      owner: zettel
+  storage:
+    # Uploaded files are in the database too.
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
