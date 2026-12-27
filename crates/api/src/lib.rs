@@ -72,6 +72,7 @@ mod newtypes;
 mod once;
 mod page;
 mod personal;
+mod public;
 mod search;
 mod secret;
 mod sharing;
@@ -115,7 +116,7 @@ pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, File
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
-    PageId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
+    PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
 };
 pub use import::{
     Import, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportOutcome,
@@ -137,13 +138,21 @@ pub use page::{
     TrashCursorError, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
+pub use public::{
+    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicContent, PublicInline,
+    PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch,
+    PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell,
+    PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
+};
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
     SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchPlace,
     SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
     TextPart, Typing,
 };
-pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
+pub use secret::{
+    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,
+};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
@@ -235,6 +244,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     tree::export(&config)?;
     page::export(&config)?;
     personal::export(&config)?;
+    public::export(&config)?;
     sso::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;

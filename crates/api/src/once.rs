@@ -11,7 +11,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::newtypes::wire_id;
-use crate::{ApiTokenId, FileId, GroupId, InviteId, PageId, SpaceId, TagId, WorkspaceId};
+use crate::{
+    ApiTokenId, FileId, GroupId, InviteId, PageId, PublicLinkId, SpaceId, TagId, WorkspaceId,
+};
 
 /// The header with the [`ChangeKey`] of a request.
 pub const CHANGE_KEY: &str = "Change-Key";
@@ -81,6 +83,8 @@ made! {
     Invite { invite_id: InviteId } = "invite",
     /// Its secret was in the answer, and nobody can see it again.
     Token { token_id: ApiTokenId } = "token",
+    /// Its address was in the answer, and nobody can see it again.
+    PublicLink { public_link_id: PublicLinkId } = "public_link",
 }
 
 impl Made {
@@ -99,7 +103,8 @@ impl Made {
             | Self::File { .. }
             | Self::Tag { .. }
             | Self::Invite { .. }
-            | Self::Token { .. } => 0,
+            | Self::Token { .. }
+            | Self::PublicLink { .. } => 0,
         }
     }
 }
