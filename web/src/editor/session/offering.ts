@@ -3,9 +3,10 @@ import type * as Y from "yjs";
 import type { PageId } from "@/api/types";
 
 import { bodyOf } from "../collab/body";
-import { type CopyOffer, textToOffer, unsentIn, type UnsentText } from "./copy-offer";
+import { type CopyOffer, textToOffer, unsentIn, type UnsentText, wholeText } from "./copy-offer";
 import { givesUp } from "./given-up";
 import type { OfferReason } from "./machine";
+import type { Maker } from "./view";
 
 export interface OfferHost {
   page: PageId;
@@ -15,6 +16,9 @@ export interface OfferHost {
   updates: () => Uint8Array[];
   /** Another number whenever those, or the text around them, may have changed. */
   revision: () => number;
+  /** Whether text of the page has been on screen in this tab. */
+  seen: () => boolean;
+  maker: () => Maker;
   /** Shows text for copying until the person closes it. */
   offer: (offer: Omit<CopyOffer, "id">) => void;
 }
@@ -57,14 +61,33 @@ export class Offering {
    * Puts what is unsent on screen, or all of the page when the server was put back under it. The
    * board knows whether just this was shown before, or put away.
    */
-  make(why: OfferReason): void {
+  make(reason: OfferReason): void {
     const doc = this.host.doc();
+    const why = reason === "gone" ? this.gone() : reason;
+    if (why === null) return;
     const kept = givesUp(why);
     if (kept) this.given = { doc, why };
     this.following = kept ? null : why;
     this.madeAt = this.host.revision();
     const unsent = textToOffer(bodyOf(doc), why, this.host.updates());
     this.host.offer({ page: this.host.page, document: doc.clientID, why, ...unsent });
+  }
+
+  /**
+   * How a page that is gone is offered. The server says "gone" also of a page that the person may
+   * not read any more, so all of its text is only for whoever made it. Of anybody else's page the
+   * unsent words are offered and no more, as when it may not be read.
+   *
+   * Of an own page: with something that was never saved, as that. Else as text that was saved, and
+   * only if it has been on screen here: nobody is shown a page out of nowhere. It need not be on
+   * screen now. A request may have found no page a moment before the socket did, and the page view
+   * is gone by then.
+   */
+  private gone(): OfferReason | null {
+    const isUnsent = this.host.updates().length > 0;
+    if (this.host.maker() !== "me") return isUnsent ? "gone" : null;
+    if (isUnsent) return "gone_own";
+    return this.host.seen() && wholeText(bodyOf(this.host.doc())) !== "" ? "gone_saved" : null;
   }
 
   /** Keeps an offer for a document that stays at what is unsent now: more, less, or nothing. */

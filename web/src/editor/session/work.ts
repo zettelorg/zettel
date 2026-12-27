@@ -1,6 +1,6 @@
 import { uploadsOf } from "../ui/files/uploads";
 import { board, type UnsavedWork, type UnsentPage } from "./board";
-import { isKept } from "./given-up";
+import { isUnsaved } from "./given-up";
 import type { Session } from "./session";
 
 /**
@@ -35,7 +35,7 @@ const uploading = (session: Session): number => uploadsOf(session.document).pend
 export const hasWork = (session: Session): boolean => hasUnsent(session) || uploading(session) > 0;
 
 /** The offers whose text is nowhere else. */
-const kept = () => board.offers().filter(isKept);
+const kept = () => board.offers().filter(isUnsaved);
 
 /** Everything unsent of the tab in words, for copying: of its documents, then of its kept offers. */
 export function unsentOf(sessions: readonly Session[]): UnsentPage[] {

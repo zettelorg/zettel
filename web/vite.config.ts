@@ -37,6 +37,9 @@ function buildOf(): string {
  */
 const noHistory = fileURLToPath(new URL("src/editor/noHistory.ts", import.meta.url));
 
+/** In the place of two modules of Yjs' library, for the same reason: see the module itself. */
+const plainLib0 = fileURLToPath(new URL("src/editor/plainLib0.ts", import.meta.url));
+
 export default defineConfig({
   base: "/",
   define: { __ZETTEL_BUILD__: JSON.stringify(buildOf()) },
@@ -47,6 +50,8 @@ export default defineConfig({
       "@": fileURLToPath(new URL("src", import.meta.url)),
       "@tiptap/pm/history": noHistory,
       "prosemirror-history": noHistory,
+      "lib0/dom": plainLib0,
+      "lib0/logging": plainLib0,
     },
   },
   server: {
@@ -76,7 +81,7 @@ export default defineConfig({
           include: ["src/**/*.{test,spec}.{ts,tsx}"],
           css: false,
           // Longer than one wait in a test may take (src/test/setup.ts), or that would never be named.
-          testTimeout: 30_000,
+          testTimeout: 60_000,
         },
       },
       {

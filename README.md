@@ -1,6 +1,46 @@
 # Zettel
 
-A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. The repository has:
+A notes app that you host yourself, for a family, a group of friends or a small team. Pages in pages, live editing
+together, and nothing to run but one container and Postgres.
+
+![A page in Zettel: a tree of pages on the left, and a page with to-dos, a table and a quote](docs/images/page-light.png)
+
+## What it does
+
+**Write together.** Everybody sees what the others type, as they type it, with a name at each cursor.
+
+![Two people type in the same page at the same time, and each sees the other's cursor and text](docs/images/together.gif)
+
+**Write quickly.** `/` offers every kind of block: headings, lists, to-dos, toggles, callouts, tables, code, pictures
+and files. Markdown works too.
+
+![A heading, a callout and a table are made with the keyboard alone](docs/images/writing.gif)
+
+**Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. Several
+workspaces on one server know nothing of each other.
+
+![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)
+
+**In the dark, too.**
+
+![The same page with dark colors](docs/images/page-dark.png)
+
+And also: sign-in with Authentik or another OIDC provider, groups and guests, a switcher that finds pages in spite of
+typos (`Ctrl K`), a REST API with a [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that
+AI assistants can work with your notes, with your rights.
+
+**It is young.** Search in the text of pages, the import from Trilium and the guide for backups are nearly there. Page
+history, databases, comments and public links are planned, and
+[the issues](https://git.example.org/perf3ct/zettel/issues) say how far each of them is. Until there is a first release, keep a copy of what matters.
+
+## Run it
+
+- [docs/kubernetes.md](docs/kubernetes.md): on Kubernetes, with the Helm chart and the image
+  `git.example.org/perf3ct/zettel` that CI publishes.
+
+## What is in here
+
+The repository has:
 
 - **API**: [axum](https://github.com/tokio-rs/axum) with OpenAPI via utoipa, and Swagger UI at
   `/api/docs`.
@@ -21,7 +61,7 @@ A self-hosted, multi-user notes app: a Rust HTTP API with a TypeScript web UI. T
   `.mise/mise.lock`, and every task is defined there. CI steps are only `mise run <task>`, so
   local runs and CI run the same commands.
 - **Quality gates**: clippy with strict workspace lints, cargo-deny, nextest, eslint, tsc, vitest,
-  oxfmt, actionlint, zizmor, shellcheck, the Renovate config validator, and forward-only
+  oxfmt, actionlint, zizmor, shellcheck, helm lint and kubeconform, the Renovate config validator, and forward-only
   [ratchets](docs/ratchets.md) for file length, cognitive complexity, lint suppressions,
   agreement between pins, and SQL built at run time. The built UI has size caps, and
   [Playwright](https://playwright.dev) tests drive the container image in a real browser.
@@ -57,7 +97,8 @@ mise run ci
 
 `mise tasks` lists every task. `mise run build` produces a release binary with the UI embedded, and
 `docker build .` produces a distroless image. `mise run build:image` builds it and smoke-tests it
-against a throwaway Postgres; CI runs that on every pull request.
+against a throwaway Postgres; CI runs that on every pull request, and publishes the image and the chart from `main`
+([docs/ci.md](docs/ci.md#what-is-published)).
 
 ## Configuration
 
@@ -182,6 +223,7 @@ crates/server        zettel-server        axum router, Swagger UI, SPA embedding
 crates/test-support  zettel-test-support  test Postgres: nextest setup script, per-test TestDb
 crates/xtask         xtask                ratchets and ci-parity (see docs/ratchets.md)
 migrations/                               SQL migrations, embedded into `zettel-db`
+deploy/                                   the Helm chart, and examples for Kubernetes
 web/                 zettel-web           React + Vite UI, browser tests in web/e2e
 api/openapi.json                          generated, committed
 .mise/config.toml                         tool pins and all tasks

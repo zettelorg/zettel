@@ -10,6 +10,12 @@ import { isKept } from "./given-up";
 import type { OfferReason } from "./machine";
 
 const NOT_SAVED = "These edits were not saved";
+const NOT_SAVED_TEXT = "Text that was not saved";
+/**
+ * Said of whatever screen is shown, so not "this page". And with the other reason for which a page
+ * is not found: the server does not tell the two apart.
+ */
+const NO_PAGE = "A page that was open here does not exist any more, or you may not see it";
 
 /** Why the text is shown, and what to do with it. */
 const words = {
@@ -60,6 +66,14 @@ const words = {
   gone: {
     title: NOT_SAVED,
     text: "You can no longer open the page they were typed on. This is what the server did not get.",
+  },
+  gone_own: {
+    title: NO_PAGE,
+    text: "This is its text as this tab had it, with what was never saved. Copy what you need.",
+  },
+  gone_saved: {
+    title: NO_PAGE,
+    text: "This is its text as this tab had it. Copy what you need.",
   },
   unreadable: {
     title: NOT_SAVED,
@@ -122,6 +136,14 @@ function Unsent({ unsent, label }: { unsent: UnsentText; label: string }) {
   );
 }
 
+/** What the box of an offer holds. Of an own page that is gone it is all of it, saved or not. */
+const boxOf = ({ why }: CopyOffer): string =>
+  why === "gone_own" || why === "gone_saved" ? "Text of the page" : NOT_SAVED_TEXT;
+
+/** What the offers are, in a word. Text that was saved before its page went is not called unsaved. */
+const nameOf = (offers: readonly CopyOffer[]): string =>
+  offers.every(({ why }) => why === "gone_saved") ? "Text of a page that is gone" : NOT_SAVED_TEXT;
+
 function Offer({ offer }: { offer: CopyOffer }) {
   const { title, text } = words[offer.why];
   return (
@@ -143,7 +165,7 @@ function Offer({ offer }: { offer: CopyOffer }) {
           onClick={() => board.closeOffer(offer.id)}
         />
       </div>
-      <Unsent unsent={offer} label="Text that was not saved" />
+      <Unsent unsent={offer} label={boxOf(offer)} />
     </section>
   );
 }
@@ -263,13 +285,13 @@ export function Notices() {
     <>
       <VisuallyHidden>
         <span role="status">
-          {offers.length > 0 && "Text that was not saved is shown above the page, ready to copy."}
+          {offers.length > 0 && `${nameOf(offers)} is shown above the page, ready to copy.`}
         </span>
       </VisuallyHidden>
       {offers.length > 0 && (
         <div
           role="region"
-          aria-label="Text that was not saved"
+          aria-label={nameOf(offers)}
           className="sticky top-0 z-10 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto bg-canvas px-gutter py-3"
         >
           {offers.map((offer) => (

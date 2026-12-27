@@ -6,6 +6,7 @@ import { whenTestEnds } from "@/test/rest";
 import { pageBodyOptions } from "../../collab/body";
 import { select } from "../../fuzz/client";
 import { board } from "../board";
+import type { PageAnswer } from "../machine";
 import { Pool } from "../pool";
 import type { Session } from "../session";
 import { FakeSite } from "./fake-site";
@@ -13,9 +14,10 @@ import { FakeSite } from "./fake-site";
 export const W = testId("WorkspaceId", 1);
 export const page = (n: number) => testId("PageId", n);
 
-export function openPool() {
+/** `answer`: what the server says when it is asked for a page whose socket keeps closing. */
+export function openPool(answer: PageAnswer = "there") {
   const site = new FakeSite();
-  const pool = new Pool({ connect: site.connect, ask: () => Promise.resolve("there") });
+  const pool = new Pool({ connect: site.connect, ask: () => Promise.resolve(answer) });
   whenTestEnds(() => {
     pool.destroy();
     board.erase();

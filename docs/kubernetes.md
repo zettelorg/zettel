@@ -1,0 +1,229 @@
+# Run Zettel on Kubernetes
+
+There is a Helm chart, and a container image that it uses. Both come from every push to `main`, after all tests have passed. The
+chart is built on [the library behind bjw-s' app-template](https://bjw-s-labs.github.io/helm-charts/docs/app-template/),
+so whoever knows that one knows this one: all its settings are there, under the same names.
+
+You need:
+
+- Kubernetes 1.31 or newer, `kubectl` and Helm 3.18 or newer.
+- A Postgres 18 with a database for Zettel alone. The chart does not bring one.
+- An Ingress controller or a Gateway with a certificate. For a first look you need neither.
+
+The files that are named here are in this repository, and the commands are meant for its folder. They work in `bash` and in
+`fish`. Everything goes into one namespace:
+
+```sh
+kubectl create namespace zettel
+kubectl config set-context --current --namespace zettel
+```
+
+## 1. Get at the image and the chart
+
+The registry only answers people who have an account there. Make a token with the one scope `read:package`, under **Settings →
+Applications**, and give it to Helm and to Kubernetes, with your own name in the place of `ana`. The first command asks for the token, and the
+second passes it on without showing it:
+
+```sh
+helm registry login git.example.org --username ana
+kubectl create secret generic zettel-registry --type kubernetes.io/dockerconfigjson \
+  --from-file .dockerconfigjson="$(helm env HELM_REGISTRY_CONFIG)"
+```
+
+That file has every registry that Helm knows. If there are others in it, do this instead:
+
+```sh
+kubectl create secret docker-registry zettel-registry --docker-server git.example.org --docker-username ana --docker-password 'the token'
+```
+
+## 2. Postgres
+
+With [CloudNativePG](https://cloudnative-pg.io) in the cluster, this makes one:
+
+```sh
+kubectl apply --filename deploy/examples/postgres-cloudnative-pg.yaml
+kubectl wait --for condition=Ready cluster/zettel-db --timeout 10m
+```
+
+It writes the address with the password into a Secret, `zettel-db-app`, under the key `uri`. The chart looks there by itself.
+
+**Any other Postgres** works as well. Put its address into a Secret of the same name, and there is nothing to set:
+
+```sh
+kubectl create secret generic zettel-db-app --from-literal uri='postgres://zettel:password@db.example.org:5432/zettel'
+```
+
+With another name, set it under `DATABASE_URL` in your values, as in [values.yaml](../deploy/helm/zettel/values.yaml).
+
+Zettel does not start with some addresses:
+
+- **A pooler that shares sessions**, such as PgBouncer or a CloudNativePG `Pooler` with `transaction`. Connect to Postgres itself
+  (`zettel-db-rw`), or use `session`.
+- **An address that insists on TLS**, with `sslmode=require` or more. Zettel speaks to Postgres without encryption, so keep the way
+  between them inside the cluster.
+
+## 3. Install it
+
+Write a file `my-values.yaml`. For a first look this is enough:
+
+```yaml
+defaultPodOptions:
+  imagePullSecrets:
+    - name: zettel-registry
+controllers:
+  zettel:
+    containers:
+      app:
+        env:
+          ZETTEL_PUBLIC_URL: http://localhost:8080
+```
+
+Then:
+
+```sh
+helm install zettel oci://git.example.org/perf3ct/charts/zettel --devel --values my-values.yaml --wait --timeout 10m
+```
+
+`--devel` asks for the newest build of `main`. There is no release yet. Once there is one, leave it out.
+
+Get the setup link:
+
+```sh
+kubectl logs deployment/zettel | grep "Set up Zettel" | tail -n 1
+```
+
+Whoever opens it first makes the first account and the first workspace, and is the admin of the server. Every start prints a new link until
+somebody has, and only the last one works. To open it at `http://localhost:8080`, keep this running:
+
+```sh
+kubectl port-forward service/zettel 8080
+```
+
+### With its real address
+
+`ZETTEL_PUBLIC_URL` has to be exactly what people have in the address bar: `https`, the name, and the port if there is one. Copy one of these
+into your `my-values.yaml`, and put your own names in:
+
+- [values-ingress.yaml](../deploy/examples/values-ingress.yaml), for an Ingress
+- [values-gateway.yaml](../deploy/examples/values-gateway.yaml), for a Gateway (Gateway API)
+- [values-authentik.yaml](../deploy/examples/values-authentik.yaml), for single sign-on in addition. [authentik.md](authentik.md) has the
+  rest of it. Secrets are never in the values, only their names.
+
+`ZETTEL_TRUSTED_PROXIES` has to name the addresses of the proxy, which are mostly the ones that the cluster gives to pods. This shows them for each
+machine:
+
+```sh
+kubectl get nodes --output jsonpath='{.items[*].spec.podCIDR}{"\n"}'
+```
+
+Without it, all people look like one to Zettel, and somebody who guesses passwords locks everybody out for a while.
+
+The proxy must let WebSockets through, and should have no limit for the size of a request or for its time.
+
+Give Helm the file again, as in [Update](#update).
+
+## What the chart does
+
+- **One server, never two.** `replicas` stays 1. A second one on the same database waits for half a minute and stops, so that nobody overwrites what
+  another has typed. An update first stops the old one, and Zettel is away for some seconds. Open pages come back by themselves.
+- **It may take an hour to start.** An update can change the whole database, and Kubernetes must not end it in the middle.
+- **Restarts and the database.** Kubernetes restarts Zettel when it does not answer (`/api/health`), and not because Postgres is down. As long as that
+  is so, it gets no requests (`/api/ready`).
+- **1 GiB of memory.** That is enough for a small team. The server finds out by itself what `resources.limits.memory` is, and stays below.
+- **No rights.** It is not root, cannot write to its own disk, and has no token for the cluster.
+
+## Update
+
+```sh
+helm upgrade zettel oci://git.example.org/perf3ct/charts/zettel --devel --values my-values.yaml --wait --timeout 1h
+```
+
+Make a backup first: an update can change the database, and an older Zettel does not start with a newer one. If nothing has changed there, this
+goes back:
+
+```sh
+helm rollback zettel --wait
+```
+
+Every chart has the one image in it that was tested, by its digest. So the version of the chart decides everything, and
+`helm list` shows it. To choose a version, add `--version 0.1.0-main.57` instead of `--devel`.
+
+## Backups
+
+Everything is in the database, files too. The chart makes no backups. There are two good ways, and one of them is enough.
+
+**CloudNativePG** can write its whole log to an object store, and go back to any minute:
+[its documentation](https://cloudnative-pg.io/documentation/current/backup/) says how.
+
+**Or a file every night.** This makes one at a quarter past three, reads it back, and keeps the newest 14, in a volume of its own:
+
+```sh
+kubectl apply --filename deploy/examples/backup-cronjob.yaml
+```
+
+Try it now, and look at what it says:
+
+```sh
+kubectl create job zettel-backup-now --from cronjob/zettel-backup
+kubectl wait --for condition=Complete job/zettel-backup-now --timeout 30m
+kubectl logs job/zettel-backup-now
+kubectl delete job zettel-backup-now
+```
+
+The volume is in the same cluster. Copy the files to another place as well. They are not encrypted, and whoever has one can read all notes.
+
+### Put a backup back
+
+This replaces everything with what is in the newest backup. For another one, write its name into the file first.
+
+```sh
+kubectl scale deployment zettel --replicas 0
+kubectl wait --for delete pod --selector app.kubernetes.io/name=zettel --timeout 1m
+kubectl apply --filename deploy/examples/restore-job.yaml
+kubectl wait --for condition=Complete job/zettel-restore --timeout 1h
+kubectl logs job/zettel-restore
+kubectl delete job zettel-restore
+kubectl scale deployment zettel --replicas 1
+```
+
+If it fails, the database is as it was before, and `kubectl logs job/zettel-restore` says why.
+
+## With Flux
+
+- [flux-chart.yaml](../deploy/examples/flux-chart.yaml): this chart.
+- [flux-app-template.yaml](../deploy/examples/flux-app-template.yaml): app-template itself, with the same settings. New defaults of this chart do not come by
+  themselves then.
+
+Both need the Secrets from above. Flux would start Zettel again while you put a backup back, so stop it first with
+`flux suspend helmrelease zettel`.
+
+## If it does not start
+
+```sh
+kubectl get pods
+kubectl describe pod --selector app.kubernetes.io/name=zettel
+kubectl logs deployment/zettel --tail 20
+```
+
+| It says                                                          | which means                                                                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ZETTEL_PUBLIC_URL is missing` (Helm)                            | The address is not in your values.                                                                   |
+| `ErrImagePull`, `ImagePullBackOff`                               | The registry did not accept the Secret `zettel-registry`, or `imagePullSecrets` does not name it.    |
+| `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                 |
+| `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                   |
+| `TLS upgrade required`                                           | The address insists on TLS, with `sslmode=require` or more.                                          |
+| `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices. |
+| `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                               |
+
+## Remove it
+
+```sh
+helm uninstall zettel
+```
+
+The database and the backups stay. **These delete all notes and files for good:**
+
+```sh
+kubectl delete --filename deploy/examples/postgres-cloudnative-pg.yaml
+kubectl delete --filename deploy/examples/backup-cronjob.yaml
+```
