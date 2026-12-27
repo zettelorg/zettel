@@ -530,7 +530,11 @@ async fn completions_know_the_routes() {
     }
 }
 
-/// A server whose first connection breaks after the request has arrived. How many there were.
+/// Nobody else asks for anything in it: a server of another test may have had the same port a moment ago, and what
+/// still looks for that one arrives here too.
+const ELSEWHERE: &str = "0192f3a4-5b6c-7d8e-9f00-665544332211";
+
+/// A server whose first connection for [`ELSEWHERE`] breaks after the request has arrived. How many there were.
 async fn breaks_once() -> (String, Arc<AtomicUsize>, JoinSet<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -540,9 +544,12 @@ async fn breaks_once() -> (String, Arc<AtomicUsize>, JoinSet<()>) {
     serving.spawn(async move {
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let before = connections.fetch_add(1, Ordering::SeqCst);
             let mut request = [0; 4096];
-            let _ = socket.read(&mut request).await;
+            let read = socket.read(&mut request).await.unwrap_or(0);
+            if !String::from_utf8_lossy(&request[..read]).contains(ELSEWHERE) {
+                continue;
+            }
+            let before = connections.fetch_add(1, Ordering::SeqCst);
             if before > 0 {
                 let answer = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n[]";
                 socket.write_all(answer.as_bytes()).await.unwrap();
@@ -559,7 +566,7 @@ async fn a_connection_that_breaks_is_tried_again_only_for_reading() {
         let home = Home::new()
             .set("ZTL_SERVER", &address)
             .set("ZTL_TOKEN", &token())
-            .set("ZTL_WORKSPACE", ID);
+            .set("ZTL_WORKSPACE", ELSEWHERE);
         let ran = home.run(command).await;
         assert_eq!(ran.code, code, "{ran:?}");
         assert_eq!(count.load(Ordering::SeqCst), connections, "{command}");

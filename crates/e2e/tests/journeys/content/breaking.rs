@@ -67,7 +67,13 @@ async fn add_line(member: &Member, page: PageId, line: &str, key: ChangeKey) -> 
 }
 
 /// Adds lines until the server has gone.
-async fn add(member: &Member, page: PageId, book: &mut Book, round: u32) -> Result<()> {
+async fn add(
+    member: &Member,
+    page: PageId,
+    book: &mut Book,
+    round: u32,
+    usual: Duration,
+) -> Result<()> {
     for number in 0_u32.. {
         let line = format!("program {round}/{number}.");
         let key = ChangeKey::generate();
@@ -81,7 +87,7 @@ async fn add(member: &Member, page: PageId, book: &mut Book, round: u32) -> Resu
             }
         }
         // Whoever has to read the page before they change it gets a turn.
-        tokio::time::sleep(Duration::from_millis(40)).await;
+        tokio::time::sleep(Duration::from_millis(40).max(usual * 3)).await;
     }
     Ok(())
 }
@@ -179,17 +185,17 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
                 ..Book::default()
             };
             let typing = typists.iter_mut().zip(open);
-            let typing = typing.map(|(typist, open)| typist.type_at_ease(open));
+            let typing = typing.map(|(typist, open)| typist.type_at_ease(open, usual));
             let typing = futures_util::future::try_join_all(typing);
             let server = &mut stage.server;
             let kill = async {
                 let moment = Duration::from_millis(250 + u64::from(round % 8) * 41);
-                tokio::time::sleep(moment.max(usual * (8 + round % 8))).await;
+                tokio::time::sleep(moment.max(usual * (16 + round % 8))).await;
                 server.kill().await
             };
             tokio::try_join!(
                 typing,
-                add(&adding, page, &mut book, round),
+                add(&adding, page, &mut book, round, usual),
                 count(&counting, page, &mut other),
                 kill
             )?;
