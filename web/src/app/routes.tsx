@@ -251,6 +251,12 @@ const audit = createRoute({
   component: lazyRouteComponent(settings, "AuditPageView"),
 });
 
+const searchIndex = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/search",
+  component: lazyRouteComponent(settings, "SearchIndexPage"),
+});
+
 const spaceSettings = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/spaces",
@@ -320,6 +326,7 @@ const settingsPages = [
   invites,
   tokens,
   audit,
+  searchIndex,
   spaceSettings,
   orphaned,
 ];

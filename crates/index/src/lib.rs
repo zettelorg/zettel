@@ -5,7 +5,7 @@
 //! | is there an index, and is it whole                  | [`Index::open`]             |
 //! | a new one                                           | [`Index::create`]           |
 //! | adding, replacing and removing pages                | [`Index::writer`]           |
-//! | which state of each page it has                     | [`Index::versions`]         |
+//! | which state of each page it has                     | [`Index::stored`]           |
 //! | what somebody may see of it                         | [`Index::view`]             |
 //! | searching for a text                                | [`ReadableView::search`]    |
 //! | pages by date                                       | [`ReadableView::by_date`]   |
@@ -88,7 +88,7 @@ pub use index::{Index, Size, WRITER_MEMORY, Writer};
 pub use lists::ReadableLists;
 pub use matches::{Candidate, Matches, Respelling};
 pub use open::{Opened, RebuildReason};
-pub use page::{Moment, Page, Tag, Version};
+pub use page::{Moment, Page, Stored, Tag, Version};
 pub use people::People;
 pub use schema::INDEX_FORMAT;
 pub use search::Search;

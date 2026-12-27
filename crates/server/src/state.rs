@@ -15,6 +15,7 @@ use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
 use crate::http::Limits;
+use crate::search::Search;
 use crate::sso::SsoProviderState;
 
 /// Everything a handler can reach. Cheap to clone, and clones share everything.
@@ -30,6 +31,7 @@ pub struct AppState {
     files: Files,
     content_turns: ContentTurns,
     read_counts: Arc<ReadCounts>,
+    search: Search,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
@@ -59,6 +61,7 @@ impl AppState {
         let cpu = Cpu::default();
         Self {
             collab: Collab::closed(cpu.clone()),
+            search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             files: Files::default(),
             content_turns: ContentTurns::default(),
@@ -90,6 +93,12 @@ impl AppState {
             collab,
             ..self
         }
+    }
+
+    /// The same with these search indexes.
+    #[must_use]
+    pub fn with_search(self, search: Search) -> Self {
+        Self { search, ..self }
     }
 
     /// The same with event sockets that a test can hold back and announce things to.
@@ -142,6 +151,12 @@ impl AppState {
     #[must_use]
     pub fn files(&self) -> &Files {
         &self.files
+    }
+
+    /// The search indexes.
+    #[must_use]
+    pub fn search(&self) -> &Search {
+        &self.search
     }
 
     /// Whose turn it is to read, change or copy large pages for the API.

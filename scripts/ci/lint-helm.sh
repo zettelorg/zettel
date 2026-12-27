@@ -7,6 +7,7 @@
 #   - the settings that the image has too are the same in both, and Postgres is the one of the tests;
 #   - the chart that gets published, with a made-up image, passes `helm lint` with the values of every
 #     example, and Kubernetes knows everything in what it makes;
+#   - the search indexes have a volume that the server can write to;
 #   - without an address it says what is missing;
 #   - app-template makes the same out of its example as the chart does;
 #   - the versions of what is published sort as they should.
@@ -67,7 +68,7 @@ check_settings() {
     "$(yq '.spec.template.spec.containers[0].image' "$examples/restore-job.yaml")" "postgres:${postgres}"
   same "Postgres of the example and of the tests" \
     "$(yq '.spec.imageName' "$examples/postgres-cloudnative-pg.yaml")" "ghcr.io/cloudnative-pg/postgresql:${postgres%%-*}"
-  for name in ZETTEL_BIND MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_; do
+  for name in ZETTEL_BIND ZETTEL_CACHE_DIR MALLOC_ARENA_MAX MALLOC_MMAP_THRESHOLD_; do
     same "${name} in the Dockerfile and in the chart" "$(sed -n "s/^ENV ${name}=//p" Dockerfile)" \
       "$(name=$name yq '.controllers.zettel.containers.app.env[strenv(name)]' "$chart/values.yaml")"
   done
@@ -89,6 +90,19 @@ try_values() {
   helm lint "$out/zettel" --strict --quiet "${values[@]}" || fail "helm lint, with $*"
   render "$out/zettel" "${values[@]}" >"$out/${name}.yaml"
   known "$out/${name}.yaml"
+}
+
+# The root of the container cannot be written, so without this volume the indexes would live in memory.
+check_cache() {
+  local pod folder volume
+  pod=$(yq 'select(.kind == "Deployment") | .spec.template.spec' "$1")
+  folder=$(yq '.containers[0].env[] | select(.name == "ZETTEL_CACHE_DIR") | .value' <<<"$pod")
+  volume=$(folder=$folder yq '.containers[0].volumeMounts[] | select(.mountPath == strenv(folder)) | .name' <<<"$pod")
+  [[ -n "$folder" && -n "$volume" ]] || fail "$1 has no volume for ZETTEL_CACHE_DIR"
+  same "the volume for ZETTEL_CACHE_DIR in $1" \
+    "$(volume=$volume yq '.volumes[] | select(.name == strenv(volume)) | has("emptyDir")' <<<"$pod")" true
+  same "the group of the volume and the user of the server in $1" \
+    "$(yq '.securityContext.fsGroup' <<<"$pod")" "$(yq '.securityContext.runAsUser' <<<"$pod")"
 }
 
 check_missing_address() {
@@ -151,6 +165,7 @@ stage_chart "$out/zettel" "$image" "$tag"
 check_missing_address
 try_values ingress values-ingress.yaml
 try_values gateway values-gateway.yaml
+check_cache "$out/ingress.yaml"
 try_values authentik values-ingress.yaml values-authentik.yaml
 check_app_template
 known "$examples"/{postgres-cloudnative-pg,backup-cronjob,restore-job,flux-chart,flux-app-template}.yaml

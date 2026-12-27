@@ -36,6 +36,7 @@ describe("errorBehaviour", () => {
       link_invalid: "inline",
       payload_too_large: "toast",
       quota_exceeded: "toast",
+      search_too_broad: "inline",
       rate_limited: "inline",
       page_busy: "toast",
       internal: "toast",

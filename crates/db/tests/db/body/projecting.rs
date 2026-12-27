@@ -8,7 +8,7 @@ use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
 use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId};
 use zettel_collab::{LogSeq, Position};
-use zettel_db::body::{PageContent, Projection};
+use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
 use zettel_doc::engine::{DocEngine as _, Element, Node, TextRun};
 use zettel_test_support::fixtures::{Tree, paragraph};
@@ -365,12 +365,13 @@ async fn the_version_of_the_code_that_runs_makes_its_own_projection() -> Result<
     let server = Server::start().await?;
     let page = server.pages.extended;
     let last = end(&server.read(page).await?);
-    for version in ["0", "2"] {
+    for version in [PROJECTOR_VERSION - 1, PROJECTOR_VERSION + 1] {
+        let version = version.to_string();
         let set =
             "UPDATE page_projection SET projector_version = $2::smallint WHERE page_id = $1::uuid";
         server
             .test_db
-            .run(set, &[&page.0.to_string(), version])
+            .run(set, &[&page.0.to_string(), &version])
             .await?;
         assert!(
             project(&server, page, last, text(&["a"])).await?,

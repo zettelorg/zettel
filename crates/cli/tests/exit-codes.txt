@@ -2,6 +2,7 @@
 10 already_done
 2 bad_request
 2 payload_too_large
+2 search_too_broad
 3 invalid_credentials
 3 password_sign_in_off
 3 reauthenticate

@@ -5,12 +5,23 @@ import type { SearchSort } from "./SearchSort";
 import type { SearchText } from "./SearchText";
 import type { Typing } from "./Typing";
 
-export type SearchRequest = { text: SearchText, typing: Typing, 
 /**
- * At most 20. Filters of one kind widen each other, and different kinds narrow.
+ * Only the text is needed. A program, or somebody at a shell, seldom has more to say.
  */
-filters: Array<SearchFilter>, sort: SearchSort, 
+export type SearchRequest = { text: SearchText, 
 /**
- * The `next` of the part before this one; `null` for the first part.
+ * Left out, it is `complete`.
  */
-after: SearchCursor | null, };
+typing: Typing, 
+/**
+ * At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
+ */
+filters: Array<SearchFilter>, 
+/**
+ * Left out, it is `best`.
+ */
+sort: SearchSort, 
+/**
+ * The `next` of the part before this one. Left out, it is the first part.
+ */
+after?: SearchCursor, };

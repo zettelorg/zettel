@@ -11,14 +11,15 @@ use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tokio::runtime::Handle;
+use tokio::sync::broadcast::Receiver;
 use tokio::task::spawn_blocking;
 use tower::ServiceExt as _;
 use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
 use zettel_db::body::{ServerLock, Started};
-use zettel_db::{Channel, Db, NotBuilt};
+use zettel_db::{Channel, Committed, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu, Memory};
+use zettel_server::{AppState, Collab, Config, Cpu, Memory, Search};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -33,6 +34,8 @@ pub(crate) const CHANGE_KEY: HeaderName = HeaderName::from_static("change-key");
 #[derive(Debug, Clone)]
 pub(crate) struct App {
     router: Router,
+    /// The handle that it works with.
+    db: Db,
     /// What keeps the right to write the text of pages, for as long as the application is there.
     rooms: Option<Arc<Rooms>>,
 }
@@ -48,6 +51,13 @@ impl App {
         Self::with_config(db, Config::for_tests())
     }
 
+    /// One of several that have their search indexes in common.
+    pub(crate) fn with_search(db: &TestDb, search: &Search) -> Self {
+        let db = Db::from_pool(db.pool().clone());
+        let state = AppState::new(db, Config::for_tests());
+        Self::with_state(state.with_search(search.clone()))
+    }
+
     pub(crate) fn with_config(db: &TestDb, config: Config) -> Self {
         let db = Db::from_pool(db.pool().clone());
         Self::with_state(AppState::new(db, config))
@@ -55,6 +65,7 @@ impl App {
 
     pub(crate) fn with_state(state: AppState) -> Self {
         Self {
+            db: state.db().clone(),
             router: zettel_server::router(state),
             rooms: None,
         }
@@ -68,12 +79,15 @@ impl App {
         let (url, runtime) = (db.url(), Handle::current());
         let started = spawn_blocking(move || runtime.block_on(zettel_db::body::start(&url)));
         let Started { db, lock, writer } = started.await??;
+        let cpu = Cpu::default();
         let collab = Collab::new(
             WriterDb::new(db.clone(), writer),
-            Cpu::default(),
+            cpu.clone(),
             Memory::from_mib(1024),
         );
-        let state = AppState::new(db, Config::for_tests()).with_collab(collab);
+        let search = Search::in_memory(db.clone(), cpu);
+        let state = AppState::new(db, Config::for_tests());
+        let state = state.with_collab(collab).with_search(search);
         let app = Self::with_state(state.clone());
         let rooms = Rooms { state, _lock: lock };
         Ok(Self {
@@ -92,6 +106,7 @@ impl App {
     pub(crate) async fn stop(self) {
         if let Some(rooms) = &self.rooms {
             rooms.state.collab().stop().await;
+            rooms.state.search().stop().await;
             rooms.state.db().close().await;
         }
     }
@@ -122,6 +137,11 @@ impl App {
     pub(crate) fn without_database() -> Result<Self> {
         let db = Db::from_pool(unreachable_pool()?);
         Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+    }
+
+    /// What this server announces from now on.
+    pub(crate) fn commits(&self) -> Receiver<Arc<Committed>> {
+        self.db.signals()
     }
 
     pub(crate) async fn get(&self, uri: &str) -> Result<Answer> {

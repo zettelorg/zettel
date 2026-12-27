@@ -1,0 +1,252 @@
+//! What an answer says about the pages that were found.
+
+use std::collections::BTreeSet;
+
+use anyhow::{Context as _, Result};
+use axum::http::Method;
+use serde_json::json;
+use zettel_api::{
+    ApiErrorCode, Edge, IndexState, PathStep, SearchCertainty, SearchCoverage, SearchHit,
+    SearchReason, SearchResponse,
+};
+use zettel_test_support::fixtures::TagWorld;
+
+use super::{Library, filtered, query, shown, titles, with};
+
+fn only(answer: &SearchResponse) -> Result<&SearchHit> {
+    assert_eq!(answer.hits.len(), 1, "{answer:?}");
+    answer.hits.first().context("nothing found")
+}
+
+#[tokio::test]
+async fn a_result_says_where_the_page_is_what_was_found_and_how() -> Result<()> {
+    let library = Library::new().await?;
+    let below = zettel_api::ParentRef::Page {
+        page_id: library.pages.root,
+    };
+    let lines = [
+        "Cut back in autumn.",
+        "The Quince tree needs pruning in February, and quinces are ripe in October.",
+    ];
+    let page = library.page(below, "Garden", &lines).await?;
+    let answer = library.search(library.member(), &query("quince")).await?;
+    assert_eq!((answer.index, answer.next), (IndexState::Ready, None));
+    assert_eq!(answer.read_as, []);
+    let hit = only(&answer)?;
+    assert_eq!(hit.page.id, page);
+    let slug = &library.world.a.slug;
+    let url = format!("http://localhost:8080/w/{slug}/p/{}", page.0.simple());
+    assert_eq!(hit.url, url);
+    let steps: Vec<_> = hit
+        .path
+        .iter()
+        .map(|step| match step {
+            PathStep::Space { name } => name.as_str(),
+            PathStep::Page { title } => title.as_str(),
+            PathStep::Hidden => "?",
+        })
+        .collect();
+    assert_eq!(steps, ["General", "Plan"]);
+    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec![]));
+    let snippet = hit.snippet.as_ref().context("no snippet")?;
+    let (text, marked) = shown(&snippet.parts);
+    assert_eq!(text, lines.join("\n"));
+    assert_eq!(marked, ["Quince", "quinces"]);
+    assert_eq!((snippet.start, snippet.end), (Edge::Whole, Edge::Whole));
+    assert_eq!(hit.reason, SearchReason::AsTyped);
+    assert_eq!(hit.certainty, SearchCertainty::Complete);
+    assert_eq!((hit.coverage, &hit.name), (SearchCoverage::Whole, &None));
+
+    // In the title only.
+    let answer = library.search(library.member(), &query("gard")).await?;
+    let hit = only(&answer)?;
+    assert_eq!(shown(&hit.title), ("Garden".to_owned(), vec!["Garden"]));
+    assert_eq!(hit.snippet, None);
+    library.close().await
+}
+
+/// What stands for a typed word is marked, and not only the word itself.
+#[tokio::test]
+async fn whatever_a_page_was_found_by_is_marked() -> Result<()> {
+    let library = Library::new().await?;
+    let top = library.pages.team.top();
+    let lines = ["Whoever is abroad on 2026-12-24 tells the secretary."];
+    let page = library.page(top, "Annual leave rules", &lines).await?;
+    let names = json!({ "edit": "set_other_names", "names": ["Vacation", "Días libres"] });
+    let at = format!("/pages/{}", page.0);
+    let owner = &library.world.a.owner;
+    library.act(owner, Method::PATCH, &at, names).await?;
+
+    let find = async |text: &str| {
+        let answer = library.search(library.member(), &query(text)).await?;
+        let hit = answer.hits.first().context("nothing found")?.clone();
+        assert_eq!(hit.page.id, page, "{text}: {answer:?}");
+        anyhow::Ok((hit, answer.read_as))
+    };
+    let (hit, read_as) = find("secretery").await?;
+    assert_eq!(hit.reason, SearchReason::Respelled);
+    assert_eq!(hit.certainty, SearchCertainty::Guessed);
+    let snippet = hit.snippet.context("no snippet")?;
+    assert_eq!(shown(&snippet.parts).1, ["secretary"]);
+    let [read] = read_as.as_slice() else {
+        anyhow::bail!("{read_as:?}");
+    };
+    assert_eq!(
+        (read.typed.as_str(), &read.words),
+        ("secretery", &vec!["secretary".to_owned()])
+    );
+
+    let (hit, read_as) = find("24 December 2026").await?;
+    let snippet = hit.snippet.context("no snippet")?;
+    assert_eq!(shown(&snippet.parts).1, ["2026-12-24"]);
+    assert_eq!((hit.reason, read_as), (SearchReason::AsTyped, vec![]));
+
+    let (hit, _) = find("dias").await?;
+    let name = hit.name.context("no other name")?;
+    assert_eq!(shown(&name), ("Días libres".to_owned(), vec!["Días"]));
+    assert_eq!(shown(&hit.title).1, Vec::<&str>::new());
+
+    // A word that is nowhere, as it was typed.
+    let (hit, _) = find("annual rules Übermut,").await?;
+    let words = vec!["Übermut".to_owned()];
+    assert_eq!(hit.reason, SearchReason::Without { words });
+    assert_eq!(hit.certainty, SearchCertainty::Guessed);
+    library.close().await
+}
+
+#[tokio::test]
+async fn parts_follow_each_other_without_a_gap_and_without_repeating() -> Result<()> {
+    let library = Library::new().await?;
+    let top = library.pages.team.top();
+    for number in 0..47 {
+        let title = format!("Soup {number}");
+        // Different lengths, so that they do not all fit equally well.
+        let text = "with salt ".repeat(number % 7);
+        library
+            .page(top, &title, &[&format!("Soup {text}")])
+            .await?;
+    }
+    library
+        .db
+        .run(
+            "UPDATE pages p SET updated_at = now() - make_interval(hours => n.number::int % 5),
+                    created_at = now() - make_interval(hours => n.number::int)
+               FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n
+              WHERE n.id = p.id AND p.title LIKE 'Soup%'",
+            &[],
+        )
+        .await?;
+    let sorts = [
+        "best",
+        "edited_newest",
+        "edited_oldest",
+        "created_newest",
+        "created_oldest",
+    ];
+    for (text, sort) in sorts.iter().flat_map(|sort| [("soup", sort), ("", sort)]) {
+        let search = with(query(text), &json!({ "sort": sort }));
+        let mut found = Vec::new();
+        let mut sizes = Vec::new();
+        let mut after = None;
+        loop {
+            let place = after.map_or_else(|| json!({}), |after| json!({ "after": after }));
+            let part = with(search.clone(), &place);
+            let part = library.search(library.member(), &part).await?;
+            sizes.push(part.hits.len());
+            found.extend(part.hits.iter().map(|hit| hit.page.clone()));
+            after = part.next;
+            if after.is_none() {
+                break;
+            }
+        }
+        let count = if text.is_empty() { 47 + 6 } else { 47 };
+        let ids: BTreeSet<_> = found.iter().map(|page| page.id).collect();
+        assert_eq!(
+            (found.len(), ids.len()),
+            (count, count),
+            "{text:?} {sort} {sizes:?}"
+        );
+        assert_eq!(sizes, [20, 20, count - 40]);
+        let is_sorted = match *sort {
+            "edited_newest" => found.is_sorted_by_key(|page| std::cmp::Reverse(page.updated_at)),
+            "edited_oldest" => found.is_sorted_by_key(|page| page.updated_at),
+            _ => true,
+        };
+        assert!(is_sorted, "{sort}");
+    }
+    library.close().await
+}
+
+#[tokio::test]
+async fn filters_narrow_what_is_found_and_list_pages_without_words() -> Result<()> {
+    let library = Library::new().await?;
+    let (p, a) = (&library.pages, &library.world.a);
+    let tags = TagWorld::create(&library.db, a, p).await?;
+    let member = library.member();
+    let tag = |tag: zettel_api::TagId| json!({ "filter": "tag", "tag_id": tag });
+    let below = json!({ "filter": "below", "page_id": p.root });
+    let mine = json!({ "filter": "created_by", "user_id": member.id });
+    let space = json!({ "filter": "space", "space_id": p.closed.id });
+    let today = json!({ "filter": "edited", "within": { "range": "today" } });
+    let old = json!({ "filter": "created", "within": { "range": "between", "from": "2020-01-01", "to": "2020-12-31" } });
+    let sorted = |mut titles: Vec<String>| {
+        titles.sort_unstable();
+        titles
+    };
+    for (text, filters, expected) in [
+        (
+            "",
+            json!([tag(tags.read_me)]),
+            vec!["Budget", "Notes for Gus"],
+        ),
+        ("notes", json!([tag(tags.read_me)]), vec!["Notes for Gus"]),
+        (
+            "",
+            json!([tag(tags.read_me), tag(tags.personnel)]),
+            vec!["Budget", "Notes for Gus", "Salaries"],
+        ),
+        ("", json!([below, tag(tags.personnel)]), vec!["Salaries"]),
+        ("", json!([mine]), vec!["Diary"]),
+        ("", json!([mine, below]), vec![]),
+        // The member reads one page there, and not the space.
+        ("", json!([space]), vec![]),
+        (
+            "plan",
+            json!([today, { "filter": "title_only" }]),
+            vec!["Plan"],
+        ),
+        ("", json!([old]), vec![]),
+    ] {
+        let found = library.titles(member, &filtered(text, &filters)).await?;
+        assert_eq!(sorted(found), expected, "{text:?} {filters}");
+    }
+    let wrong = with(
+        query("x"),
+        &json!({ "after": format!("02{}", "0".repeat(64)) }),
+    );
+    let refused = library.ask(member, &wrong).await?;
+    assert_eq!(refused.refused_as()?, (400, ApiErrorCode::BadRequest));
+    assert_eq!(refused.error()?.field.as_deref(), Some("after"));
+    library.close().await
+}
+
+/// Far down in a page longer than what a snippet is made from.
+#[tokio::test]
+async fn a_word_far_down_in_a_long_page_is_shown() -> Result<()> {
+    let library = Library::new().await?;
+    let filling = "nothing of interest stands here ".repeat(20);
+    let mut lines = vec![filling.as_str(); 300];
+    lines.push("Then the lighthouse keeper came home.");
+    lines.extend([filling.as_str(); 10]);
+    library
+        .page(library.pages.team.top(), "Novel", &lines)
+        .await?;
+    let answer = library
+        .search(library.member(), &query("lighthouse"))
+        .await?;
+    let snippet = only(&answer)?.snippet.as_ref().context("no snippet")?;
+    assert_eq!(shown(&snippet.parts).1, ["lighthouse"]);
+    assert_eq!((snippet.start, snippet.end), (Edge::Cut, Edge::Cut));
+    assert_eq!(titles(&answer), ["Novel"]);
+    library.close().await
+}

@@ -1,6 +1,7 @@
 //! The text of a page, for search.
 
 use zettel_api::{Block, BlockContent, Inline};
+use zettel_text::BlockKind;
 
 use super::line::{clean, single_line};
 
@@ -15,19 +16,25 @@ const HEADING: char = '\u{1}';
 pub struct SearchText(String);
 
 impl SearchText {
-    /// Longer text is cut after the last line that fits. A single line longer than this is left out
-    /// alone.
-    pub const MAX_BYTES: usize = 2 << 20;
+    /// How much text is kept, in bytes, without the ends of lines. Longer text is cut. A search looks at
+    /// [`SEARCHED_TEXT`](zettel_text::SEARCHED_TEXT), counted in the same way, and says so of a page that has more.
+    /// So this keeps a little more than that: of a text that ends just there nobody could tell that it went on.
+    pub const MAX_BYTES: usize = zettel_text::SEARCHED_TEXT + 1024;
 
+    /// A line that is longer than all that is kept, such as a file somebody pasted, comes last, as far as there is
+    /// room. So the rest of the page can be found.
     #[must_use]
     pub fn of(blocks: &[Block]) -> Self {
-        let mut text = Self::default();
+        let mut draft = Draft::default();
         for block in blocks {
-            if !text.add(&block.content) {
+            if !draft.add(&block.content) {
                 break;
             }
         }
-        text
+        if let Some(line) = draft.endless.take() {
+            draft.push(&line, BlockKind::Text);
+        }
+        Self(draft.stored)
     }
 
     /// The text to store in the database. It has no NUL character.
@@ -46,56 +53,78 @@ impl SearchText {
     pub fn lines(&self) -> impl Iterator<Item = zettel_text::Block<'_>> {
         self.0.lines().map(|line| {
             let (kind, text) = match line.strip_prefix(HEADING) {
-                Some(heading) => (zettel_text::BlockKind::Heading, heading),
-                None => (zettel_text::BlockKind::Text, line),
+                Some(heading) => (BlockKind::Heading, heading),
+                None => (BlockKind::Text, line),
             };
             zettel_text::Block { kind, text }
         })
     }
+}
 
+/// A text that is being put together.
+#[derive(Debug, Default)]
+struct Draft {
+    stored: String,
+    /// The bytes of the lines in there, as a search counts them.
+    length: usize,
+    /// The first line that is too long for any page.
+    endless: Option<String>,
+}
+
+impl Draft {
     /// Adds what a block says. `false` means that the text is full.
     fn add(&mut self, content: &BlockContent) -> bool {
         match content {
-            BlockContent::Heading { text, .. } => {
-                let line = plain(text);
-                line.trim().is_empty() || self.add_line(&format!("{HEADING}{}", line.trim()))
-            }
+            BlockContent::Heading { text, .. } => self.add_line(&plain(text), BlockKind::Heading),
             BlockContent::Paragraph { text }
             | BlockContent::Bulleted { text }
             | BlockContent::Numbered { text, .. }
             | BlockContent::Todo { text, .. }
             | BlockContent::Toggle { text }
             | BlockContent::Quote { text }
-            | BlockContent::Callout { text, .. } => self.add_line(&plain(text)),
+            | BlockContent::Callout { text, .. } => self.add_line(&plain(text), BlockKind::Text),
             BlockContent::Code { text, .. }
             | BlockContent::Unsupported { text, .. }
             | BlockContent::Image { alt: text, .. }
             | BlockContent::File { name: text, .. } => {
                 let text = clean(text);
-                text.lines().all(|line| self.add_line(&unmarked(line)))
+                let mut lines = text.lines();
+                lines.all(|line| self.add_line(&unmarked(line), BlockKind::Text))
             }
             BlockContent::Table { rows } => rows
                 .iter()
                 .flat_map(|row| &row.cells)
-                .all(|cell| self.add_line(&plain(&cell.text))),
+                .all(|cell| self.add_line(&plain(&cell.text), BlockKind::Text)),
             BlockContent::Divider | BlockContent::PageLink { .. } => true,
         }
     }
 
-    fn add_line(&mut self, line: &str) -> bool {
+    fn add_line(&mut self, line: &str, kind: BlockKind) -> bool {
         let line = line.trim();
-        if line.is_empty() || line.len() > Self::MAX_BYTES {
+        if line.len() > SearchText::MAX_BYTES && self.endless.is_none() {
+            self.endless = Some(line.to_owned());
             return true;
         }
-        let end = usize::from(!self.0.is_empty());
-        if self.0.len() + end + line.len() > Self::MAX_BYTES {
+        line.is_empty() || self.push(line, kind)
+    }
+
+    /// Adds as much of a line as there is room for. `false`: that is not all of it.
+    fn push(&mut self, line: &str, kind: BlockKind) -> bool {
+        let room = SearchText::MAX_BYTES.saturating_sub(self.length);
+        let end = line.floor_char_boundary(room);
+        if end == 0 {
             return false;
         }
-        if end > 0 {
-            self.0.push('\n');
+        if !self.stored.is_empty() {
+            self.stored.push('\n');
         }
-        self.0.push_str(line);
-        true
+        match kind {
+            BlockKind::Heading => self.stored.push(HEADING),
+            BlockKind::Text => {}
+        }
+        self.stored.push_str(line.get(..end).unwrap_or_default());
+        self.length += end;
+        end == line.len()
     }
 }
 

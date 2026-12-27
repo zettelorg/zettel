@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use zettel_api::PageId;
 use zettel_find::Typing;
-use zettel_index::{Broken, Filters, Index, Opened, People, Size, Version};
+use zettel_index::{Broken, Filters, Index, Opened, People, Size};
 
 use crate::support::{Sheet, asker, id, index, lists};
 
@@ -29,11 +29,11 @@ fn number(PageId(page): PageId) -> u32 {
 }
 
 fn versions(index: &Index) -> BTreeMap<u32, u128> {
-    let versions = index.versions().unwrap();
+    let versions = index.stored().unwrap();
     let count = versions.len();
     let versions = versions
         .into_iter()
-        .map(|(page, Version(version))| (number(page), version.as_u128()));
+        .map(|it| (number(it.page), it.version.0.as_u128()));
     let versions: BTreeMap<_, _> = versions.collect();
     assert_eq!(versions.len(), count, "a page is there twice");
     versions
@@ -119,12 +119,7 @@ fn what_was_stored_is_there_after_opening_it_again() {
         panic!("nothing is wrong with it");
     };
     assert_eq!(found(&index, "garden"), [1]);
-    let Size {
-        pages,
-        bytes,
-        in_part,
-    } = index.size().unwrap();
-    assert_eq!(in_part, 0);
+    let Size { pages, bytes } = index.size().unwrap();
     assert_eq!(pages, 1);
     assert!(bytes > 100);
     let mut writer = index.writer().unwrap();
@@ -162,4 +157,36 @@ fn a_very_long_page_is_found_by_its_last_words() {
     assert_eq!(found(&index, "\"crossing zebra\""), [0; 0]);
     assert_eq!(found(&index, "narrow"), [2]);
     assert_eq!(found(&index, &format!("{word} narrow")), [2]);
+}
+
+/// A new index is put in the place of an old one, which is still searched. Writing in the old one would remove the
+/// files of the new one.
+#[test]
+fn an_index_whose_place_another_one_has_is_not_written() {
+    let home = tempfile::TempDir::new().unwrap();
+    let [place, next, old] = ["index", "next", "old"].map(|name| home.path().join(name));
+    let make = |folder: &std::path::Path, title| {
+        let index = Index::create(folder).unwrap();
+        let mut writer = index.writer().unwrap();
+        Sheet::new(1, title).put(&mut writer);
+        writer.commit().unwrap();
+        writer.close().unwrap();
+        index
+    };
+    let before = make(&place, "Winter");
+    drop(make(&next, "Summer"));
+    assert!(before.writer().is_ok());
+    std::fs::rename(&place, &old).unwrap();
+    assert!(
+        matches!(before.writer(), Err(Broken::Elsewhere)),
+        "nothing is there"
+    );
+    std::fs::rename(&next, &place).unwrap();
+    assert!(matches!(before.writer(), Err(Broken::Elsewhere)));
+    assert_eq!(found(&before, "winter"), [1]);
+    let Opened::Ready(now) = Index::open(&place) else {
+        panic!("the new one is damaged");
+    };
+    assert_eq!(found(&now, "summer"), [1]);
+    assert!(now.writer().is_ok());
 }

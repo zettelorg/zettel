@@ -105,15 +105,16 @@ against a throwaway Postgres; CI runs that on every pull request, and publishes 
 The server reads these at startup, and stops with a message when it cannot read one. An empty one
 counts as unset.
 
-| Variable                 | Default                     | Meaning                                               |
-| ------------------------ | --------------------------- | ----------------------------------------------------- |
-| `DATABASE_URL`           | required                    | Postgres connection URL                               |
-| `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                       |
-| `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port  |
-| `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed |
-| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`         |
-| `ZETTEL_MEMORY`          | what the container may use  | memory for the server, such as `2GiB`; see below      |
-| `RUST_LOG`               | `info`                      | log filter                                            |
+| Variable                 | Default                     | Meaning                                                                                                     |
+| ------------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | required                    | Postgres connection URL                                                                                     |
+| `ZETTEL_BIND`            | `127.0.0.1:8080`            | where to listen                                                                                             |
+| `ZETTEL_PUBLIC_URL`      | `http://` and `ZETTEL_BIND` | how browsers reach the server: scheme, host and port                                                        |
+| `ZETTEL_TRUSTED_PROXIES` | none                        | ranges of proxies whose `X-Forwarded-For` is believed                                                       |
+| `ZETTEL_MCP`             | `on`                        | whether AI clients can connect: `on` or `off`                                                               |
+| `ZETTEL_MEMORY`          | what the container may use  | memory for the server, such as `2GiB`; see below                                                            |
+| `ZETTEL_CACHE_DIR`       | `/tmp/zettel`               | folder for the search indexes, for this server alone. It needs no backup. In the image: `/var/cache/zettel` |
+| `RUST_LOG`               | `info`                      | log filter                                                                                                  |
 
 **Memory.** Open pages take up to half of the memory that the server may use, and it stays below the rest. It finds
 out by itself what the limit of its container is, or else what the machine has. Set `ZETTEL_MEMORY` if other programs

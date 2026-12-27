@@ -1,0 +1,128 @@
+//! What the server reads for its index.
+
+use anyhow::Result;
+use zettel_api::PageId;
+use zettel_db::search::PageToIndex;
+
+use super::{Library, sorted};
+
+const TEXT: usize = 16 << 20;
+
+#[tokio::test]
+async fn an_index_gets_everything_about_a_live_page_and_the_ids_of_the_others() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let (db, workspace) = (&stage.db, stage.world.a.id);
+    library.write(p.child, &["First line", "second"]).await?;
+    let elsewhere = PageId::generate();
+    let asked = [p.child, p.trashed, elsewhere, p.diary];
+    let read = db.pages_to_index(workspace, &asked, TEXT).await?;
+    assert_eq!(sorted(read.gone.clone()), sorted([p.trashed, elsewhere]));
+    assert_eq!(read.left, []);
+    let ids = read.pages.iter().map(|page| page.id);
+    assert_eq!(sorted(ids), sorted([p.child, p.diary]));
+    let child = read.pages.iter().find(|page| page.id == p.child);
+    let PageToIndex {
+        list,
+        space,
+        author,
+        tags,
+        title,
+        names,
+        text,
+        version,
+        ..
+    } = child.unwrap().clone();
+    assert_eq!((list, space), (p.team.list, p.team.id));
+    assert_eq!(author, Some(stage.world.a.owner.id));
+    let mut expected = [library.tags.read_me, library.tags.internal];
+    expected.sort_unstable();
+    assert_eq!(tags, expected);
+    assert_eq!((title.as_str(), names.len()), ("Budget", 0));
+    let lines: Vec<_> = text.lines().map(|line| line.text).collect();
+    assert_eq!(lines, ["First line", "second"]);
+
+    let versions = db.search_versions(workspace, None).await?;
+    assert!(versions.contains(&(p.child, version, p.team.list)));
+    let live = library.all().into_iter();
+    let live = live.filter(|page| ![p.trashed, p.trashed_child].contains(page));
+    let ids: Vec<PageId> = versions.iter().map(|(page, ..)| *page).collect();
+    assert_eq!(ids, sorted(live), "in the order of their ids");
+    let last = ids.last().copied();
+    assert_eq!(db.search_versions(workspace, last).await?, []);
+    assert!(db.all_workspaces().await?.contains(&workspace));
+    let mut lists = db
+        .lists_of(workspace, &[p.child, p.trashed, elsewhere])
+        .await?;
+    lists.sort_by_key(|(page, _)| *page != p.child);
+    assert_eq!(lists[0], (p.child, Some(p.team.list)));
+    assert!(lists.len() == 3 && lists[1..].iter().all(|(_, list)| list.is_none()));
+    // In another workspace there is no such page.
+    let other = db.pages_to_index(stage.world.b.id, &asked, TEXT).await?;
+    assert_eq!((other.pages.len(), other.gone.len()), (0, asked.len()));
+    library.stage.close().await
+}
+
+/// Its rows are still there for a while. No index gets them, also after the server was started again.
+#[tokio::test]
+async fn an_index_gets_nothing_of_a_deleted_workspace() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, page) = (&library.stage, library.stage.pages.child);
+    let (db, workspace) = (&stage.db, stage.world.a.id);
+    assert_eq!(
+        db.pages_to_index(workspace, &[page], TEXT)
+            .await?
+            .pages
+            .len(),
+        1
+    );
+    let delete = "UPDATE workspaces SET deleted_at = now() WHERE id = $1::uuid";
+    stage
+        .test_db
+        .run(delete, &[&workspace.0.to_string()])
+        .await?;
+
+    let left = db.all_workspaces().await?;
+    assert!(!left.contains(&workspace) && left.contains(&stage.world.b.id));
+    assert_eq!(db.search_versions(workspace, None).await?, []);
+    let read = db.pages_to_index(workspace, &[page], TEXT).await?;
+    assert!(read.pages.is_empty() && read.left.is_empty());
+    assert_eq!(read.gone, [page]);
+    library.stage.close().await
+}
+
+/// Two texts of 10 MB do not come at once, and one that is alone does whatever its length.
+#[tokio::test]
+async fn as_much_text_is_read_at_once_as_has_room() -> Result<()> {
+    let library = Library::new().await?;
+    let (stage, p) = (&library.stage, &library.stage.pages);
+    let long = "UPDATE page_projection SET search_text = repeat('0123456789abcde ', $2::int / 16)
+                 WHERE page_id = $1::uuid";
+    let pages = [p.root, p.child, p.diary];
+    for (page, bytes) in pages.iter().zip(["10000000", "10000000", "20000000"]) {
+        library.write(*page, &["x"]).await?;
+        stage
+            .test_db
+            .run(long, &[&page.0.to_string(), bytes])
+            .await?;
+    }
+    let mut left = sorted(pages);
+    let mut turns = Vec::new();
+    while !left.is_empty() {
+        let read = stage
+            .db
+            .pages_to_index(stage.world.a.id, &left, TEXT)
+            .await?;
+        assert_eq!(read.gone, []);
+        turns.push(read.pages.len());
+        for (page, list) in &read.left {
+            let on = stage.db.lists_of(stage.world.a.id, &[*page]).await?;
+            assert_eq!(on, [(*page, Some(*list))]);
+        }
+        left = read.left.into_iter().map(|(page, _)| page).collect();
+        assert!(turns.len() <= 3, "it does not end: {turns:?}");
+    }
+    assert_eq!(turns.iter().sum::<usize>(), 3);
+    assert!(turns.len() > 1, "{turns:?}");
+    library.stage.close().await
+}

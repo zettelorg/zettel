@@ -402,6 +402,10 @@ impl WorkspaceTx {
         Ok(())
     }
 
+    pub(crate) fn tell_rebuild(&mut self) {
+        self.tell(Deed::RebuildSearch);
+    }
+
     pub(crate) async fn tell_new_tag(&mut self) -> Result<(), DbError> {
         self.tell_name(Named::NewTag).await
     }

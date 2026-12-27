@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tantivy::index::SegmentId;
 use tantivy::schema::IndexRecordOption;
-use tantivy::{Opstamp, Searcher, SegmentReader};
-
-use zettel_api::PageId;
+use tantivy::{DocId, Opstamp, Searcher, SegmentReader};
+use uuid::Uuid;
+use zettel_api::{AccessListId, PageId};
 
 use crate::docs::Docs;
 use crate::effort::{Effort, MOST};
@@ -211,6 +211,26 @@ fn in_lists(
         }
     }
     Ok(docs)
+}
+
+/// Every page of a segment with the list that it is on, also those that are deleted.
+pub(crate) fn each_with_list(
+    reader: &SegmentReader,
+    fields: &Fields,
+    mut found: impl FnMut(DocId, AccessListId),
+) -> tantivy::Result<()> {
+    let index = reader.inverted_index(fields.list)?;
+    let mut lists = index.terms().stream()?;
+    while lists.advance() {
+        // Nothing else is written there.
+        let Ok(list) = Uuid::from_slice(lists.key()) else {
+            continue;
+        };
+        let options = IndexRecordOption::Basic;
+        let postings = index.read_block_postings_from_terminfo(lists.value(), options)?;
+        each_doc(postings, |doc| found(doc, AccessListId(list)));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

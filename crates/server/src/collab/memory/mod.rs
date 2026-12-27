@@ -26,7 +26,7 @@ mod slow;
 
 pub(super) use claim::{FOR_READERS, FOR_SAVES};
 pub(crate) use content::ForContent;
-pub(super) use jobs::{Job, Jobs};
+pub(crate) use jobs::{Job, Jobs};
 pub(super) use ledger::{Amounts, Ledger, Load, Owner, Party, Payer, Purpose};
 pub(super) use making_way::{Candidate, Occupied};
 pub(super) use slow::SlowReaders;

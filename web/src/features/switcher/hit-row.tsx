@@ -29,13 +29,24 @@ export function reasonWords(reason: SearchReason): string | null {
 }
 
 /**
+ * What a page says of itself beside its title, in few words: why it is listed although it is not
+ * quite what was typed, and that the search did not reach all of it. The server's own reason
+ * comes first, where it has one: it says more than that the page is only similar.
+ */
+export function hintsOf({ reason, certainty, coverage }: SearchHit): string[] {
+  const why = reasonWords(reason) ?? (certainty === "guessed" ? "Similar to what you typed" : null);
+  const part = coverage === "in_part" ? "Only the first part of this long page is searched" : null;
+  return [why, part].flatMap((hint) => (hint === null ? [] : [hint]));
+}
+
+/**
  * A page the server found: its title, with another name of it when that is what fitted, where it
  * is, and the piece of its text around what was found. A step of the way that the reader may not
  * open is three dots: they are told that something is there, and not what.
  */
 export function HitRow({ hit }: { hit: SearchHit }) {
-  const { page, title, name, path, snippet, reason } = hit;
-  const why = reasonWords(reason);
+  const { page, title, name, path, snippet } = hit;
+  const hints = hintsOf(hit);
   return (
     <>
       <PageGlyph icon={page.icon} />
@@ -69,7 +80,11 @@ export function HitRow({ hit }: { hit: SearchHit }) {
           {snippet.end === "cut" && " …"}
         </span>
       )}
-      {why !== null && <span className="col-span-2 col-start-2 text-xs text-ink-muted">{why}</span>}
+      {hints.length > 0 && (
+        <span className="col-span-2 col-start-2 text-xs text-pretty text-ink-muted">
+          {hints.join(" · ")}
+        </span>
+      )}
     </>
   );
 }

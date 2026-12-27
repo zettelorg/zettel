@@ -27,17 +27,23 @@ wire_text! {
 }
 
 /// Whether somebody is still typing. With `in_progress` the last word may be only the beginning of one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Typing {
     InProgress,
+    #[default]
     Complete,
 }
 
 /// What comes first. `best` goes by how well a page fits; the others by when it was edited or made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SearchSort {
+    #[default]
     Best,
     EditedNewest,
     EditedOldest,
@@ -77,6 +83,7 @@ pub enum SearchFilter {
 #[serde(tag = "range", rename_all = "snake_case")]
 pub enum DateRange {
     Today,
+    /// Today and the days before it, so many in all.
     LastDays {
         days: u32,
     },
@@ -90,48 +97,101 @@ pub enum DateRange {
 wire_bytes! {
     /// A place in the results of a search. Send back what `next` says, with the same search.
     SearchCursor {
-        bytes: 24,
-        digits: 48,
-        pattern: "^[0-9a-f]{48}$",
+        bytes: 33,
+        digits: 66,
+        pattern: "^[0-9a-f]{66}$",
         what: "a place in the results of a search",
     }
 }
 
-impl SearchCursor {
-    const RANK_BYTES: usize = 8;
+/// By what a page has its place in the results. Of two pages with the same rank the one with the lower id
+/// comes first.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SearchRank {
+    Best {
+        certainty: SearchCertainty,
+        score: f64,
+    },
+    /// Microseconds since 1970.
+    Date { at: i64 },
+}
 
-    /// After the page `page_id`. `rank` is the score or the date that the results are sorted by, in whatever
-    /// form the search gives it.
-    #[must_use]
-    pub fn after(rank: [u8; 8], page_id: PageId) -> Self {
+/// What a [`SearchCursor`] is made of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SearchPlace {
+    /// When the first part was asked for, in seconds since 1970. A page loses a little of its score with every
+    /// second, so all parts have to be of the same moment.
+    pub as_of: i64,
+    /// Of the last page of the part before.
+    pub rank: SearchRank,
+    pub page_id: PageId,
+}
+
+impl From<SearchPlace> for SearchCursor {
+    fn from(place: SearchPlace) -> Self {
+        let (kind, rank) = match place.rank {
+            SearchRank::Best {
+                certainty: SearchCertainty::Complete,
+                score,
+            } => (0, score.to_be_bytes()),
+            SearchRank::Best {
+                certainty: SearchCertainty::Guessed,
+                score,
+            } => (1, score.to_be_bytes()),
+            SearchRank::Date { at } => (2, at.to_be_bytes()),
+        };
+        let as_of = place.as_of.to_be_bytes();
         let mut bytes = [0; Self::BYTES];
-        bytes[..Self::RANK_BYTES].copy_from_slice(&rank);
-        bytes[Self::RANK_BYTES..].copy_from_slice(page_id.0.as_bytes());
+        bytes.copy_from_slice(&[&[kind][..], &rank, &as_of, place.page_id.0.as_bytes()].concat());
         Self(bytes)
-    }
-
-    #[must_use]
-    pub fn rank(self) -> [u8; 8] {
-        let [a, b, c, d, e, f, g, h, ..] = self.0;
-        [a, b, c, d, e, f, g, h]
-    }
-
-    #[must_use]
-    pub fn page_id(self) -> PageId {
-        let [_, _, _, _, _, _, _, _, id @ ..] = self.0;
-        PageId(Uuid::from_bytes(id))
     }
 }
 
+impl SearchCursor {
+    /// What it was made of. `None` for one that no server has made.
+    #[must_use]
+    pub fn read(self) -> Option<SearchPlace> {
+        let (kind, rest) = self.0.split_first()?;
+        let (rank, rest) = rest.split_first_chunk::<8>()?;
+        let (as_of, id) = rest.split_first_chunk::<8>()?;
+        let best = |certainty| {
+            let score = f64::from_be_bytes(*rank);
+            score
+                .is_finite()
+                .then_some(SearchRank::Best { certainty, score })
+        };
+        Some(SearchPlace {
+            as_of: i64::from_be_bytes(*as_of),
+            rank: match kind {
+                0 => best(SearchCertainty::Complete)?,
+                1 => best(SearchCertainty::Guessed)?,
+                2 => SearchRank::Date {
+                    at: i64::from_be_bytes(*rank),
+                },
+                _ => return None,
+            },
+            page_id: PageId(Uuid::from_slice(id).ok()?),
+        })
+    }
+}
+
+/// Only the text is needed. A program, or somebody at a shell, seldom has more to say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchRequest {
     pub text: SearchText,
+    /// Left out, it is `complete`.
+    #[serde(default)]
     pub typing: Typing,
-    /// At most 20. Filters of one kind widen each other, and different kinds narrow.
-    #[serde(deserialize_with = "some_filters")]
+    /// At most 20. Filters of one kind widen each other, and different kinds narrow. Left out, there are none.
+    #[serde(default, deserialize_with = "some_filters")]
     pub filters: Vec<SearchFilter>,
+    /// Left out, it is `best`.
+    #[serde(default)]
     pub sort: SearchSort,
-    /// The `next` of the part before this one; `null` for the first part.
+    /// The `next` of the part before this one. Left out, it is the first part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    #[ts(optional)]
     pub after: Option<SearchCursor>,
 }
 
@@ -186,6 +246,24 @@ pub enum SearchReason {
     },
 }
 
+/// Whether a page has all that was typed. All `complete` ones come before the first `guessed` one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchCertainty {
+    /// It has every word as typed, or in a form that is certainly the same word.
+    Complete,
+    /// Something is taken for what was typed, or missing: see `reason`.
+    Guessed,
+}
+
+/// How much of a page can be searched. `in_part`: it is very long, and only what comes first is found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchCoverage {
+    Whole,
+    InPart,
+}
+
 /// A step on the way down to a page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "step", rename_all = "snake_case")]
@@ -196,7 +274,7 @@ pub enum PathStep {
     Page {
         title: PageTitle,
     },
-    /// Something that the reader cannot open.
+    /// Something that the reader cannot open, one or several.
     Hidden,
 }
 
@@ -212,6 +290,10 @@ pub struct SearchHit {
     /// `null` if nothing in the text of the page was found.
     pub snippet: Option<SearchSnippet>,
     pub reason: SearchReason,
+    pub certainty: SearchCertainty,
+    pub coverage: SearchCoverage,
+    /// Where a browser opens the page.
+    pub url: String,
 }
 
 /// How a word was read, if not as it was typed. Every word is on a page of this part.
@@ -221,14 +303,21 @@ pub struct ReadAs {
     pub words: Vec<String>,
 }
 
+/// Whether the reader can find every page that they can open. It says nothing about others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "index", rename_all = "snake_case")]
 pub enum IndexState {
     Ready,
-    /// Not every page can be found yet.
-    Building {
-        percent: u32,
-    },
+    /// Not yet: the index is being made, or is behind.
+    Building,
+}
+
+/// The same for all pages of the workspace, for its admins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "index", rename_all = "snake_case")]
+pub enum IndexProgress {
+    Ready,
+    Building { percent: u32 },
 }
 
 /// Up to 20 pages. There is no total: it would count pages that the reader cannot see.
@@ -241,12 +330,11 @@ pub struct SearchResponse {
     pub next: Option<SearchCursor>,
 }
 
-/// The search index of a workspace.
+/// The search index of a workspace. How many pages it has is not said: an admin would learn how many private ones
+/// there are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct SearchIndexInfo {
-    pub state: IndexState,
-    /// How many pages are in it.
-    pub pages: u32,
+    pub state: IndexProgress,
     pub size_kib: u32,
     /// When something was last written to it; `null` if nothing was since the server started.
     pub written_at: Option<Timestamp>,
@@ -265,22 +353,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_place_in_the_results_is_a_rank_and_a_page() {
-        let page = PageId::generate();
-        let place = SearchCursor::after([1, 2, 3, 4, 5, 6, 7, 8], page);
-        assert_eq!(place.rank(), [1, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(place.page_id(), page);
-        let written = serde_json::to_value(place).unwrap();
-        assert_eq!(
-            written,
-            json!(format!("0102030405060708{}", page.0.simple()))
-        );
-        assert_eq!(
-            serde_json::from_value::<SearchCursor>(written).unwrap(),
-            place
-        );
-        for bad in ["", "0102030405060708", "next"] {
+    fn a_place_in_the_results_is_a_rank_a_moment_and_a_page() {
+        let page_id = PageId::generate();
+        let id = page_id.0.simple();
+        let best = |certainty, score| SearchRank::Best { certainty, score };
+        for (rank, text) in [
+            (best(SearchCertainty::Complete, 1.5), "003ff8000000000000"),
+            (best(SearchCertainty::Guessed, -2.0), "01c000000000000000"),
+            (SearchRank::Date { at: 258 }, "020000000000000102"),
+            (SearchRank::Date { at: -1 }, "02ffffffffffffffff"),
+        ] {
+            let place = SearchPlace {
+                as_of: 17,
+                rank,
+                page_id,
+            };
+            let cursor = SearchCursor::from(place);
+            assert_eq!(cursor.read(), Some(place));
+            let written = serde_json::to_value(cursor).unwrap();
+            assert_eq!(written, json!(format!("{text}0000000000000011{id}")));
+            let read = serde_json::from_value::<SearchCursor>(written);
+            assert_eq!(read.unwrap(), cursor);
+        }
+        for bad in ["", "003ff8000000000000", "next"] {
             assert!(serde_json::from_value::<SearchCursor>(json!(bad)).is_err());
+        }
+        // Another kind, and no number.
+        for made_up in ["03", "007ff8", "01fff0"] {
+            let text = format!("{made_up:0<66}");
+            let read = serde_json::from_value::<SearchCursor>(json!(text));
+            assert_eq!(read.unwrap().read(), None, "{text}");
         }
     }
 
@@ -293,6 +395,23 @@ mod tests {
             let read = serde_json::from_value::<SearchRequest>(search);
             assert_eq!(read.is_ok(), is_fine, "{count}: {read:?}");
         }
+    }
+
+    #[test]
+    fn a_text_is_enough() {
+        let read: SearchRequest = serde_json::from_value(json!({ "text": "soup" })).unwrap();
+        let expected = SearchRequest {
+            text: SearchText::try_from("soup".to_owned()).unwrap(),
+            typing: Typing::Complete,
+            filters: Vec::new(),
+            sort: SearchSort::Best,
+            after: None,
+        };
+        assert_eq!(read, expected);
+        let null = json!({ "text": "soup", "after": null });
+        let read: SearchRequest = serde_json::from_value(null).unwrap();
+        assert_eq!(read, expected);
+        assert!(serde_json::from_value::<SearchRequest>(json!({})).is_err());
     }
 
     /// Whether a word is whole can be seen at its end, so nothing is trimmed.

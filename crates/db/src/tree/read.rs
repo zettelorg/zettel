@@ -66,10 +66,11 @@ macro_rules! nodes {
         )
     };
 }
+pub(crate) use nodes;
 
 /// `parent_id` may be hidden from the reader, and `space_id` and `position` are `None` if they are.
 #[derive(FromRow)]
-struct NodeRow {
+pub(crate) struct NodeRow {
     id: Uuid,
     space_id: Option<Uuid>,
     parent_id: Option<Uuid>,

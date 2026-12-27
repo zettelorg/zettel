@@ -18,7 +18,7 @@ use crate::tokens::tokenizers;
 #[derive(Debug)]
 #[must_use]
 pub enum Opened {
-    /// It is whole. Compare its [`Index::versions`] with the database before anybody searches it.
+    /// It is whole. Compare what it has, [`Index::stored`], with the database before anybody searches it.
     Ready(Box<Index>),
     /// Throw the folder away, whatever is in it, and fill a new index.
     Rebuild(RebuildReason),
@@ -87,7 +87,9 @@ fn opened(folder: &Path) -> Result<Index, Opened> {
 fn because(reason: RebuildReason) -> impl Fn(Broken) -> Opened {
     move |broken| match broken {
         Broken::Unavailable(cause) => Opened::Unavailable(cause),
-        Broken::Damaged(_) | Broken::NotWritten(_) | Broken::TooMuch => Opened::Rebuild(reason),
+        Broken::Damaged(_) | Broken::NotWritten(_) | Broken::Elsewhere | Broken::TooMuch => {
+            Opened::Rebuild(reason)
+        }
     }
 }
 

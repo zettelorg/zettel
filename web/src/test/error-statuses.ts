@@ -30,6 +30,7 @@ export const errorStatuses = {
   link_invalid: 410,
   payload_too_large: 413,
   quota_exceeded: 413,
+  search_too_broad: 422,
   rate_limited: 429,
   page_busy: 429,
   internal: 500,

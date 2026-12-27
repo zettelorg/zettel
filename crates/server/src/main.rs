@@ -21,11 +21,14 @@
 //!   what the machine has). Open pages take their part of it.
 //! - `ZETTEL_PASSWORD_SIGN_IN` — whose password signs them in: `everyone` (default) or `admins`.
 //! - `ZETTEL_MCP` — whether AI clients can connect at `/api/mcp`: `on` (default) or `off`.
+//! - `ZETTEL_CACHE_DIR` — where the search indexes are (default: `zettel` in the system's folder for temporary
+//!   files). It is made for this server alone, and needs no backup: what is missing is made again.
 //! - `RUST_LOG` — tracing filter (default `info`; the MCP library is silent unless `rmcp` is named).
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
 mod cleanup;
+mod open_files;
 mod serve;
 mod stall;
 mod writer;
@@ -45,7 +48,7 @@ use zettel_db::{Db, ResetIssuer, SecretHash, SetupState};
 use zettel_server::auth::random_bytes;
 use zettel_server::collab::WriterDb;
 use zettel_server::sso::SsoConfig;
-use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, log_filter_from_env};
+use zettel_server::{AppState, Collab, Config, Cpu, PublicUrl, Search, log_filter_from_env};
 
 use crate::serve::Patience;
 
@@ -55,6 +58,13 @@ const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <e
 /// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
 /// that is less than the 10 seconds that Docker waits.
 const CLOSE_LIMIT: Duration = Duration::from_millis(1500);
+
+/// How long the search index has to finish what it is doing.
+const SEARCH_LIMIT: Duration = Duration::from_millis(700);
+
+/// How long work that nobody waits for may go on after that. It is work on search indexes, which joins files or
+/// writes what the next server finds missing.
+const WORK_LIMIT: Duration = Duration::from_millis(300);
 
 /// What the binary is asked to do.
 enum Command {
@@ -83,8 +93,14 @@ impl Command {
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let done = runtime.block_on(run());
+    runtime.shutdown_timeout(WORK_LIMIT);
+    done
+}
+
+async fn run() -> anyhow::Result<()> {
     let command = Command::read(std::env::args_os().skip(1))?;
     let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
     match command {
@@ -187,8 +203,14 @@ async fn run_server() -> anyhow::Result<()> {
     let mib = config.memory.bytes() >> 20;
     tracing::info!(mib, "memory that this server may use");
     let store = WriterDb::new(db.clone(), writer.clone());
-    let collab = Collab::new(store, Cpu::default(), config.memory);
-    let state = AppState::new(db.clone(), config).with_collab(collab.clone());
+    let cpu = Cpu::default();
+    let collab = Collab::new(store, cpu.clone(), config.memory);
+    open_files::allow_many();
+    let search = Search::new(db.clone(), cpu, config.cache_dir.clone(), &collab);
+    search.begin();
+    let state = AppState::new(db.clone(), config)
+        .with_collab(collab.clone())
+        .with_search(search.clone());
     let app = zettel_server::router(state.clone());
     let mut jobs = JoinSet::new();
     jobs.spawn(cleanup::run(db.clone(), state.shutdown().clone()));
@@ -214,6 +236,13 @@ async fn run_server() -> anyhow::Result<()> {
         has_saved.cancel();
         // It goes last: the next server begins when it is free.
         let lock = keeping.join_next().await;
+        // What it still does with its files can be left at any point, and may take several seconds.
+        if tokio::time::timeout(SEARCH_LIMIT, search.stop())
+            .await
+            .is_err()
+        {
+            tracing::debug!("the search index is left as it was stored last");
+        }
         while jobs.join_next().await.is_some() {}
         state.store_token_reads().await;
         db.close().await;

@@ -24,6 +24,7 @@ rmcp = { workspace = true, features = ["client", "transport-streamable-http-clie
 rustix = { workspace = true, features = ["process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "io-util", "process", "sync", "time"] }
 zettel-api = { workspace = true }

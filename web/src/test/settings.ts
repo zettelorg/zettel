@@ -18,6 +18,11 @@ export const emptySettings: MockHandlers = {
   [`GET ${W}/token-reads`]: () => [],
   [`GET ${W}/spaces`]: () => [],
   [`GET ${W}/audit`]: noEntries,
+  [`GET ${W}/search/state`]: () => ({
+    state: { index: "ready" },
+    size_kib: 0,
+    written_at: null,
+  }),
   "GET /api/me/sessions": () => [],
   "GET /api/me/sign-in": () => ({ password: "set", providers: [] }),
   "GET /api/admin/users": () => [],

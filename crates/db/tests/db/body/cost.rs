@@ -68,7 +68,7 @@ async fn crowd(server: &Server, pages: i32, entries: i32) -> Result<()> {
     sqlx::query(
         "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version,
                                       blocks, search_text)
-         SELECT d.workspace_id, d.page_id, 1, $1, d.snapshot_writer, 1, '[]', ''
+         SELECT d.workspace_id, d.page_id, 1, $1, d.snapshot_writer, 2, '[]', ''
            FROM page_doc d JOIN pages p ON p.id = d.page_id WHERE p.title LIKE 'Page %'",
     )
     .bind(entries)

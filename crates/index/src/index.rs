@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use tantivy::indexer::{IndexWriterOptions, LogMergePolicy};
-use tantivy::{DocId, IndexReader, IndexWriter, ReloadPolicy, TantivyError};
+use tantivy::{IndexReader, IndexWriter, ReloadPolicy, TantivyError};
 use zettel_api::PageId;
 
 use crate::bounds::Coverage;
@@ -13,10 +13,10 @@ use crate::broken::{Broken, reading, writing};
 use crate::columns::Columns;
 use crate::files::Files;
 use crate::lists::ReadableLists;
-use crate::page::{Page, Version};
+use crate::page::{Page, Stored};
 use crate::people::People;
-use crate::readable::{Limits, Views};
-use crate::schema::{Fields, id_term, number};
+use crate::readable::{Limits, Views, each_with_list};
+use crate::schema::{Fields, id_term};
 use crate::stamp::Stamp;
 use crate::view::ReadableView;
 
@@ -37,7 +37,7 @@ pub struct Index {
 /// Changes an index. There is one at a time for each.
 ///
 /// Nobody finds a change before [`Writer::commit`]. Afterwards all are there, also after a crash. A crash
-/// before that can leave some of them, but no page in part: compare [`Index::versions`].
+/// before that can leave some of them, but no page in part: compare [`Index::stored`].
 ///
 /// After an error drop it and make another one.
 ///
@@ -58,8 +58,6 @@ pub struct Writer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub pages: u64,
-    /// How many of these are only indexed in part, see [`Coverage::InPart`].
-    pub in_part: u64,
     pub bytes: u64,
 }
 
@@ -92,8 +90,11 @@ impl Index {
         Self { views, ..self }
     }
 
-    /// Fails with [`Broken::NotWritten`] while there is another one.
+    /// Fails with [`Broken::NotWritten`] while there is another one, and with [`Broken::Elsewhere`] once the folder
+    /// has another place. A writer from before that goes on, and spoils whatever is in the folder's place: so end it
+    /// first.
     pub fn writer(&self) -> Result<Writer, Broken> {
+        self.files.at_home()?;
         let writer = writing(|| {
             let options = IndexWriterOptions::builder()
                 .memory_budget_per_thread(WRITER_MEMORY)
@@ -144,18 +145,25 @@ impl Index {
         })
     }
 
-    /// Every page with the version that the index has of it, in no order.
-    pub fn versions(&self) -> Result<Vec<(PageId, Version)>, Broken> {
+    /// Every page that the index has, in no order.
+    pub fn stored(&self) -> Result<Vec<Stored>, Broken> {
         self.files.whole()?;
         reading(|| {
             let searcher = self.reader.searcher();
-            let mut versions = Vec::new();
+            let mut stored = Vec::new();
             for segment in searcher.segment_readers() {
                 let columns = Columns::open(segment)?;
-                let pages = segment.doc_ids_alive();
-                versions.extend(pages.map(|doc| (columns.page(doc), columns.version(doc))));
+                each_with_list(segment, &self.fields, |doc, list| {
+                    if !segment.is_deleted(doc) {
+                        stored.push(Stored {
+                            page: columns.page(doc),
+                            version: columns.version(doc),
+                            list,
+                        });
+                    }
+                })?;
             }
-            Ok(versions)
+            Ok(stored)
         })
     }
 
@@ -163,15 +171,8 @@ impl Index {
         reading(|| {
             let searcher = self.reader.searcher();
             let bytes = searcher.space_usage()?.total().get_bytes();
-            let mut in_part = 0;
-            for segment in searcher.segment_readers() {
-                let columns = Columns::open(segment)?;
-                let is_in_part = |doc: &DocId| columns.coverage(*doc) == Coverage::InPart;
-                in_part += number(segment.doc_ids_alive().filter(is_in_part).count());
-            }
             Ok(Size {
                 pages: searcher.num_docs(),
-                in_part,
                 bytes,
             })
         })
@@ -182,11 +183,20 @@ impl Writer {
     /// Adds a page, or replaces what the index has of it.
     /// Says whether all of the page can be found.
     pub fn put(&mut self, page: &Page<'_>) -> Result<Coverage, Broken> {
+        self.put_as(page, Coverage::Whole)
+    }
+
+    /// The same for a page of which something was left out. Whoever finds it is told so.
+    pub fn put_in_part(&mut self, page: &Page<'_>) -> Result<Coverage, Broken> {
+        self.put_as(page, Coverage::InPart)
+    }
+
+    fn put_as(&mut self, page: &Page<'_>, most: Coverage) -> Result<Coverage, Broken> {
         self.files.whole()?;
         let texts = page.body.iter().map(|block| block.text.len());
         self.waiting += page.title.len() + texts.sum::<usize>();
         writing(|| {
-            let (document, coverage) = self.fields.document(page);
+            let (document, coverage) = self.fields.document(page, most);
             let replaced = id_term(self.fields.page, page.id.0);
             let tantivy = self.tantivy()?;
             tantivy.delete_term(replaced);

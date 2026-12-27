@@ -52,7 +52,9 @@ impl Exit {
 
     pub(crate) const fn of_code(code: ApiErrorCode) -> Self {
         match code {
-            ApiErrorCode::BadRequest | ApiErrorCode::PayloadTooLarge => Self::Usage,
+            ApiErrorCode::BadRequest
+            | ApiErrorCode::PayloadTooLarge
+            | ApiErrorCode::SearchTooBroad => Self::Usage,
             ApiErrorCode::Unauthenticated
             | ApiErrorCode::InvalidCredentials
             | ApiErrorCode::Reauthenticate

@@ -7,11 +7,13 @@ import {
   canBeSelected,
   firstByItself,
   localAnswer,
+  movedBy,
   selectedAfterMore,
   textRows,
 } from "./answer";
 import { Asked } from "./asked";
 import { announcementFor, viewOf, type Shown } from "./draw";
+import { Guesses, placeIsFree, verdictOf } from "./guesses";
 import { initialRows, lastRows, type LastRows, type RowsEvent } from "./last-rows";
 import type { Row } from "./rows";
 import {
@@ -37,7 +39,7 @@ export const ANNOUNCE_MS = 500;
  * outside React: the screen draws its `view()`.
  *
  * Titles come from the index in this browser, at once. What the server finds comes later and is
- * put below everything else: it never moves a row.
+ * put below everything else: it never moves a row. A title that is only a guess waits for it.
  *
  * Two rules hold for every kind of row. The selection moves by a key, by the pointer, or because
  * its row is gone, and by nothing else. And Enter waits for everything that belongs to what was
@@ -51,6 +53,7 @@ export class SwitcherModel {
   #lists = noLists;
   /** What is asked: the text, the filters, and the one that is being typed. */
   readonly #asked = new Asked();
+  readonly #guesses: Guesses;
   /** The person asked for every page found by title, and not only the first few. */
   #allTitles = false;
   /** How many text hits were listed when more were asked for, until those are there. */
@@ -80,6 +83,7 @@ export class SwitcherModel {
     this.#titles = titles;
     this.#clock = clock;
     this.#texts = texts;
+    this.#guesses = new Guesses(clock, this.#refresh);
   }
 
   /** Follows the index and the server's answers until the result is called. */
@@ -147,13 +151,9 @@ export class SwitcherModel {
 
   /** The arrow keys: one step goes around the ends, a longer one stops at them. */
   move(by: number): void {
-    const rows = this.#choosable();
-    if (rows.length === 0) return;
-    const at = rows.findIndex(({ key }) => key === this.view().selected);
-    // From no row at all, down is the first one and up the last.
-    const from = at === -1 && by < 0 ? rows.length : at;
-    const to = Math.abs(by) === 1 ? (from + by + rows.length) % rows.length : from + by;
-    this.#selected = rows[Math.min(Math.max(to, 0), rows.length - 1)]?.key ?? null;
+    const to = movedBy(this.#choosable(), this.view().selected, by);
+    if (to === null) return;
+    this.#selected = to;
     // Whoever chooses a row is not waiting for another one.
     this.#held = null;
     this.#changed();
@@ -211,6 +211,7 @@ export class SwitcherModel {
     this.#allTitles = false;
     this.#growing = null;
     this.#none = false;
+    this.#guesses.asked();
     this.#apply({ type: "typed", at: this.#clock.now() });
     this.#stopAnnounce?.();
     this.#stopAnnounce = this.#clock.after(ANNOUNCE_MS, this.#announce);
@@ -243,12 +244,12 @@ export class SwitcherModel {
       void this.#texts?.more();
       return;
     }
-    const rows = this.view().rows.filter((row) => row.kind === "page");
+    const pages = () => this.view().rows.filter((row) => row.group === "pages");
+    // Without the row that asked: the first of the pages that were not shown takes its place.
+    const shown = pages().length - 1;
     this.#allTitles = true;
     this.#refresh();
-    // The first of the pages that were not shown takes the place of the row that asked for them.
-    this.#selected =
-      this.view().rows.filter((row) => row.kind === "page")[rows.length]?.key ?? null;
+    this.#selected = pages()[shown]?.key ?? null;
     this.#changed();
   }
 
@@ -281,6 +282,7 @@ export class SwitcherModel {
   }
 
   #stopTimers(): void {
+    this.#guesses.forget();
     this.#stopWake?.();
     this.#stopAnnounce?.();
     this.#stopWake = null;
@@ -298,6 +300,7 @@ export class SwitcherModel {
   readonly #refresh = (): void => {
     const typed = this.#asked.typed();
     const question = this.#question();
+    const state = this.#texts?.state();
     const local = localAnswer({
       typed,
       lists: this.#lists,
@@ -307,6 +310,7 @@ export class SwitcherModel {
       filtered: this.#asked.chips.length > 0,
       asked: question !== null,
       all: this.#allTitles,
+      guesses: this.#guesses.now(verdictOf(question, state), placeIsFree(state)),
     });
     this.#pending = local === null;
     // An Enter that waits ends where a written filter turns out not to be one.
@@ -315,11 +319,7 @@ export class SwitcherModel {
     if (this.#asked.waits()) this.#apply({ type: "waiting" });
     if (local !== null) {
       const listed = new Set<string>(local.rows.map(({ key }) => key));
-      const state = this.#texts?.state();
-      const text =
-        state === undefined
-          ? { rows: [], fresh: 0, waiting: false }
-          : textRows({ question, state, listed, gone: this.#gone });
+      const text = textRows({ question, state, listed, gone: this.#gone });
       this.#waiting = text.waiting;
       const rows = [...local.rows, ...text.rows];
       if (local.found || text.fresh > 0) this.#apply({ type: "found", rows });

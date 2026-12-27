@@ -130,7 +130,36 @@ Give Helm the file again, as in [Update](#update).
 - **Restarts and the database.** Kubernetes restarts Zettel when it does not answer (`/api/health`), and not because Postgres is down. As long as that
   is so, it gets no requests (`/api/ready`).
 - **1 GiB of memory.** That is enough for a small team. The server finds out by itself what `resources.limits.memory` is, and stays below.
-- **No rights.** It is not root, cannot write to its own disk, and has no token for the cluster.
+- **No rights.** It is not root, has no token for the cluster, and can write to one place only: the volume for the search indexes.
+- **The search indexes are in an `emptyDir`**, at `/var/cache/zettel`. The server makes them from the database, so they need no storage of their own and
+  no backup. Every update begins with an empty one: see [below](#the-search-indexes).
+
+### The search indexes
+
+They are a copy of the words of all pages, in the form that a search needs. If they are gone, the server makes them again by itself. Until a page is in
+there, a search does not find it by its text, and says that something may be missing. Everything else works meanwhile.
+
+|                                          | 5,000 pages | 100,000 pages |
+| ---------------------------------------- | ----------- | ------------- |
+| Room on the disk                         | 15 MB       | 250 MB        |
+| The same while an admin has it made anew | 30 MB       | 500 MB        |
+| Time until every page is there           | 1 second    | half a minute |
+
+Every update begins with an empty volume, and half a minute is not worth storage that somebody has to look after. So the chart takes an `emptyDir`. It
+is a matter of minutes with 500,000 pages (1.2 GB), or with a slow Postgres. Put a claim in its place then, and the server only reads what has changed
+while it was away:
+
+```yaml
+persistence:
+  search-index:
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    size: 2Gi
+```
+
+The folder must belong to the user of the server (65532), or to root with the group of the server allowed to write, which `fsGroup` does. If the server
+cannot use it, it says so once at the start (`the search indexes live in memory`), and goes on without it. They then take as much memory as the table says
+for the disk, on top of everything else, so raise `resources.limits.memory` in that case.
 
 ## Update
 
@@ -212,6 +241,7 @@ kubectl logs deployment/zettel --tail 20
 | `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                 |
 | `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                   |
 | `TLS upgrade required`                                           | The address insists on TLS, with `sslmode=require` or more.                                          |
+| `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                    |
 | `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices. |
 | `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                               |
 

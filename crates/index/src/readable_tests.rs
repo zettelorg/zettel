@@ -10,7 +10,7 @@ use zettel_find::{Errors, FirstLetter, Stage, Typing, Vocabulary, WordEnd};
 
 use super::*;
 use crate::testing::words_looked_at;
-use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Size, Version};
+use crate::{Asker, Broken, Coverage, Filters, Index, Opened, Order, Page, Version};
 
 fn id(number: u32) -> Uuid {
     Uuid::from_u128(number.into())
@@ -222,7 +222,7 @@ fn what_is_stored_in_between_can_be_opened() {
     let Opened::Ready(index) = Index::open(folder.path()) else {
         panic!("it is whole");
     };
-    let stored = index.versions().unwrap().len();
+    let stored = index.stored().unwrap().len();
     assert!((50..60).contains(&stored), "{stored}");
 }
 
@@ -410,6 +410,24 @@ fn places_on_a_page_are_work_too() {
     assert!(work("\"ab cd\"") > 10_000, "{}", work("\"ab cd\""));
 }
 
+/// Of each page once, and as it was written last.
+#[test]
+fn an_index_says_on_which_list_it_has_a_page() {
+    let index = Index::in_memory().unwrap();
+    let mut writer = index.writer().unwrap();
+    for (number, list) in [(1, 1), (2, 2), (3, 2)] {
+        writer.put(&page(number, list, "Log", &[])).unwrap();
+    }
+    writer.commit().unwrap();
+    writer.put(&page(1, 3, "Log", &[])).unwrap();
+    writer.remove(PageId(id(3))).unwrap();
+    writer.commit().unwrap();
+    let mut stored = index.stored().unwrap();
+    stored.sort_by_key(|it| it.page);
+    let on: Vec<_> = stored.iter().map(|it| (it.page.0, it.list.0)).collect();
+    assert_eq!(on, [(id(1), id(3)), (id(2), id(2))]);
+}
+
 /// Of a page that is far too long only the beginning is indexed, and a search says so.
 #[test]
 fn a_page_in_part_says_so() {
@@ -448,32 +466,4 @@ fn a_page_in_part_says_so() {
     assert_eq!(found("log"), [(1, Coverage::InPart), (2, Coverage::Whole)]);
     assert_eq!(found("zebra"), [(2, Coverage::Whole)]);
     assert_eq!(found("n40000"), [(1, Coverage::InPart)]);
-}
-
-#[test]
-fn an_index_says_how_many_pages_are_in_part() {
-    let folder = tempfile::tempdir().unwrap();
-    let index = Index::create(folder.path()).unwrap();
-    let mut writer = index.writer().unwrap();
-    let numbers: String = (0..210_000).map(|number| format!("n{number} ")).collect();
-    let long = text(&numbers);
-    for (number, body) in [(1, &long[..]), (2, &[]), (3, &long)] {
-        writer.put(&page(number, 1, "Log", body)).unwrap();
-        writer.commit().unwrap();
-    }
-    let sizes = |index: &Index| {
-        let Size { pages, in_part, .. } = index.size().unwrap();
-        (pages, in_part)
-    };
-    assert_eq!(sizes(&index), (3, 2));
-    writer.put(&page(1, 1, "Log", &[])).unwrap();
-    writer.remove(PageId(id(2))).unwrap();
-    writer.commit().unwrap();
-    writer.close().unwrap();
-    assert_eq!(sizes(&index), (2, 1));
-    drop(index);
-    let Opened::Ready(index) = Index::open(folder.path()) else {
-        panic!("it is whole");
-    };
-    assert_eq!(sizes(&index), (2, 1));
 }

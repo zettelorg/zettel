@@ -54,6 +54,7 @@ describe("where a path leads", () => {
     ["/w/family/settings/invites", "Invites"],
     ["/w/family/settings/tokens", "API tokens"],
     ["/w/family/settings/audit", "Audit log"],
+    ["/w/family/settings/search", "Search index"],
     ["/account/profile", "Profile"],
     ["/account/security", "Security"],
     ["/admin/users", "Users"],
