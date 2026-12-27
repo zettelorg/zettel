@@ -1,7 +1,13 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { slowParts } from "../format/testing";
 import type { OpenPage } from "../testing";
+import * as handleParts from "./handleParts";
+import type { HandleParts } from "./lazy";
+
+/** The handle beside a block, fetched when the test says so. A page gets it as `loadHandle`. */
+export const slowHandle = () => slowParts<HandleParts>(handleParts);
 
 /** Moves the pointer onto the block at `index`, as far as a page without a layout can say so. */
 export async function hover(page: OpenPage, index: number): Promise<void> {

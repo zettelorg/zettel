@@ -6,14 +6,14 @@ import * as formatParts from "./formatParts";
 import type { FormatParts } from "./lazy";
 
 /**
- * A way to fetch what draws the bar over marked text, the link editor and the entries of a block's
- * menu that the test ends when it wants to. A page gets it as `loadFormat`.
+ * A way to fetch a part of the editor that the test ends when it wants to: `parts` come when it
+ * says so, or fail to. A page gets `load` in place of its own way to fetch them.
  */
-export function slowFormat() {
-  const ends: { arrive: (parts: FormatParts) => void; fail: (error: unknown) => void }[] = [];
+export function slowParts<Parts>(parts: Parts) {
+  const ends: { arrive: (parts: Parts) => void; fail: (error: unknown) => void }[] = [];
   const load = vi.fn(
     () =>
-      new Promise<FormatParts>((arrive, fail) => {
+      new Promise<Parts>((arrive, fail) => {
         ends.push({ arrive, fail });
       }),
   );
@@ -26,11 +26,17 @@ export function slowFormat() {
   return {
     load,
     /** They have come. */
-    arrive: () => end(({ arrive }) => arrive(formatParts)),
+    arrive: () => end(({ arrive }) => arrive(parts)),
     /** They could not be fetched, as without a connection. */
     fail: () => end(({ fail }) => fail(new TypeError("Failed to fetch"))),
   };
 }
+
+/**
+ * What draws the bar over marked text, the link editor and the entries of a block's menu, fetched
+ * when the test says so. A page gets it as `loadFormat`.
+ */
+export const slowFormat = () => slowParts<FormatParts>(formatParts);
 
 /**
  * A browser that says when it has nothing else to do only when the test lets it. The test that

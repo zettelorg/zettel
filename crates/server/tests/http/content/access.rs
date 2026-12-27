@@ -1,6 +1,6 @@
 //! Every route about the text of a page, with people who may read it, edit it or do neither, and with programs.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use axum::http::Method;
@@ -107,13 +107,21 @@ async fn whoever_hangs_up_has_written_all_the_same_and_it_is_written_down() -> R
     let stage = Stage::new().await?;
     let (a, page) = (&stage.world.a, stage.pages.restricted);
     let secret = a.api_token(&stage.db, &a.member, TokenScope::Write).await?;
-    // Until some are written although nobody waited, at whatever moment that is on this machine.
+    // Until some are written although nobody waited. When that is depends on the machine, so each is left at
+    // another part of the time that the last answer took.
     let (mut answers, mut number) = (0, 0);
+    let mut usual = Duration::from_millis(150);
     while number < 40 || stage.lines(page).await?.len() <= answers {
         let write = append(&format!("Line {number}."));
         let write = stage.ask_with(&secret, Method::PUT, (page, "/markdown"), write);
-        let moment = Duration::from_millis(5 + number % 50 * 3);
-        answers += usize::from(tokio::time::timeout(moment, write).await.is_ok());
+        let began = Instant::now();
+        if tokio::time::timeout(usual * (number % 24) / 20, write)
+            .await
+            .is_ok()
+        {
+            answers += 1;
+            usual = began.elapsed();
+        }
         number += 1;
         ensure!(
             number < 200,

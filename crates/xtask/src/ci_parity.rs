@@ -12,7 +12,8 @@
 //! The steps themselves must have the one form in which a failing gate fails its step (`ci_steps`).
 //!
 //! The steps that only prepare a job (`SETUP_TASKS`: the tools, the CI cache) check nothing, so they
-//! are left out of the comparison. A workflow file where Gitea or the linters do not look
+//! are left out of the comparison, and so are those that publish (`PUBLISH_TASKS`), which have rules of
+//! their own (`ci_publish`). A workflow file where Gitea or the linters do not look
 //! (`misplaced_workflows`) fails too: it would sit there and gate nothing.
 //!
 //! Both sets are checked for emptiness first: a renamed workflow or a reshaped `depends` would
@@ -24,6 +25,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result, anyhow, bail};
 
 use crate::ci_jobs::{self, CI_JOB, Jobs};
+use crate::ci_publish::{self, Publishing};
 use crate::ci_steps;
 use crate::repo;
 use crate::report::{Report, Section};
@@ -44,6 +46,8 @@ const SETUP_TASKS: &[&str] = &[
     "ci:compose",
     "ci:crates",
     "ci:docker-config",
+    "ci:image:cache",
+    "ci:image:push",
     "ci:tests:build",
     "ci:tests:fetch",
     "ci:tools",
@@ -52,6 +56,10 @@ const SETUP_TASKS: &[&str] = &[
     // The UI gates depend on it. CI runs it on its own, without the credentials of the steps around it.
     "web:install",
 ];
+
+/// The tasks that give something to other people. They run only after everything has passed, and never
+/// locally.
+const PUBLISH_TASKS: &[&str] = &["publish:chart", "publish:image"];
 
 pub(crate) fn is_task_char(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, ':' | '_' | '-')
@@ -110,6 +118,7 @@ pub(crate) struct Workflow {
     /// Every task the workflow runs, set-up tasks included.
     pub(crate) tasks: BTreeSet<String>,
     pub(crate) jobs: Jobs,
+    pub(crate) publishing: Publishing,
     /// Workflow files in a place where they do not run, or are not linted.
     pub(crate) misplaced: Vec<String>,
     /// Lines that let a gate fail unseen, or not run.
@@ -153,6 +162,17 @@ fn setup_sections(
     ]
 }
 
+fn publish_section(publishing: &Publishing) -> Section {
+    Section::new(
+        format!("publishing in {WORKFLOW} that is missing, or could come too early"),
+        publishing.wrong.clone(),
+        format!(
+            "A job that runs one of `PUBLISH_TASKS` (crates/xtask/src/ci_parity.rs) has \
+             `needs: [{CI_JOB}, …]` and `if: github.event_name == 'push'`, and runs no gate."
+        ),
+    )
+}
+
 /// Decides the outcome. Pure. Empty inputs, or a workflow without a `ci` job that needs
 /// something, are an error, never a pass.
 pub(crate) fn evaluate(
@@ -161,7 +181,8 @@ pub(crate) fn evaluate(
     setup: &BTreeSet<String>,
 ) -> Result<Report> {
     let jobs = &workflow.jobs;
-    let gates: BTreeSet<String> = workflow.tasks.difference(setup).cloned().collect();
+    let gates = &workflow.tasks - setup;
+    let gates = &gates - &publish_tasks();
     if gates.is_empty() {
         bail!(
             "found no `mise run <task>` steps for a gate in {WORKFLOW}; refusing to compare an empty set"
@@ -202,6 +223,7 @@ pub(crate) fn evaluate(
     for section in setup_sections(&workflow.tasks, local, setup) {
         report.push(section);
     }
+    report.push(publish_section(&workflow.publishing));
     report.push(Section::new(
         "workflow file(s) that do not run or are not linted",
         workflow.misplaced.clone(),
@@ -212,7 +234,9 @@ pub(crate) fn evaluate(
     ));
     report.push(Section::new(
         format!("job(s) with a `mise run` step that the `{CI_JOB}` job does not need"),
-        jobs.gated.difference(needs).cloned().collect(),
+        (&(&jobs.gated - needs) - &workflow.publishing.jobs)
+            .into_iter()
+            .collect(),
         format!(
             "Add each job to `needs:` of the `{CI_JOB}` job in {WORKFLOW} and to its result loop; \
              the `{CI_JOB}` job is the required status check, so a job outside it can \
@@ -249,11 +273,19 @@ fn setup_tasks() -> BTreeSet<String> {
     SETUP_TASKS.iter().map(|task| (*task).to_owned()).collect()
 }
 
+fn publish_tasks() -> BTreeSet<String> {
+    PUBLISH_TASKS
+        .iter()
+        .map(|task| (*task).to_owned())
+        .collect()
+}
+
 fn read_workflow(root: &Path) -> Result<Workflow> {
     let text = repo::read(root, WORKFLOW)?;
     Ok(Workflow {
         tasks: workflow_tasks(&text),
         jobs: ci_jobs::read(&text),
+        publishing: ci_publish::read(&text, &publish_tasks(), &setup_tasks()),
         misplaced: misplaced_workflows(&repo::listed_files(root)?),
         loose: ci_steps::loose(&text, &setup_tasks()),
     })
@@ -287,6 +319,7 @@ mod tests {
         Workflow {
             tasks: set(tasks),
             jobs,
+            publishing: Publishing::default(),
             misplaced: Vec::new(),
             loose: Vec::new(),
         }
@@ -398,6 +431,25 @@ mod tests {
     }
 
     #[test]
+    fn a_publishing_job_is_outside_ci_needs_and_its_faults_fail() {
+        let jobs = Jobs {
+            gated: set(&["a", "last"]),
+            ..needed()
+        };
+        let mut workflow = Workflow {
+            publishing: Publishing {
+                jobs: set(&["last"]),
+                wrong: Vec::new(),
+            },
+            ..workflow(&["a", "publish:image"], jobs)
+        };
+        let report = |workflow: &Workflow| evaluate(workflow, &set(&["a"]), &set(&[]));
+        assert!(report(&workflow).is_ok_and(|r| r.ok()));
+        workflow.publishing.wrong = vec!["last: does not need `ci`".to_owned()];
+        assert!(report(&workflow).is_ok_and(|r| !r.ok()));
+    }
+
+    #[test]
     fn a_needed_job_whose_result_is_not_checked_fails() {
         let jobs = Jobs {
             needs: Some(set(&["a", "forgotten"])),
@@ -459,7 +511,10 @@ mod tests {
         let jobs = workflow.jobs;
         assert!(!jobs.gated.is_empty(), "{jobs:?}");
         let needs = jobs.needs.clone().unwrap_or_default();
-        assert!(jobs.gated.is_subset(&needs), "{jobs:?}");
+        let publishing = workflow.publishing;
+        assert!(!publishing.jobs.is_empty());
+        assert_eq!(publishing.wrong, Vec::<String>::new());
+        assert_eq!(&jobs.gated - &needs, publishing.jobs, "{jobs:?}");
         assert_eq!(jobs.checked, needs, "{jobs:?}");
         assert!(jobs.continue_on_error.is_empty(), "{jobs:?}");
         assert_eq!(workflow.misplaced, Vec::<String>::new());

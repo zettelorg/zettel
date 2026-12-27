@@ -60,6 +60,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `web/` (`zettel-web`): React, TanStack Router and Query. In `web/src/`: `lib`, `ui` (primitives),
   `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
+- `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
+  `examples/`. A new variable of the server gets its comment in the chart's `values.yaml`.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
   editor compare it with) are **generated and committed**.
 
@@ -70,6 +72,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `dev:db`, `dev:server`, `dev:ui`                                        | Postgres (Docker) / API (:8080) / Vite         |
 | `fmt`, `fmt:check`                                                      | cargo fmt + oxfmt                              |
 | `lint:rust`, `lint:ui`, `lint:workflows`, `lint:shell`, `lint:renovate` | linters                                        |
+| `lint:helm`                                                             | the Helm chart and deploy/examples             |
 | `check:types`, `check:lock`, `check:deny`, `check:gen`                  | typecheck, lockfile, cargo-deny, codegen drift |
 | `check:docs`                                                            | rustdoc without warnings, doc examples         |
 | `check:bundle`                                                          | gzipped size caps of the built UI              |
@@ -135,6 +138,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `.github/workflows/` fails `ci:parity`. `docs/ci.md` describes the jobs, the cache and its trust.
 - A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
   prepares a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`).
+- `publish:*` tasks run in the job after `ci`, on a push alone. What is published is built without the cache, and is
+  the image that was tested (docs/ci.md, "What is published").
 - The CI cache may make a job faster and must not make one fail. Scripts reach it through
   `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
 - The runners' docker daemon is remote: no bind mounts and no host networking.

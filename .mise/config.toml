@@ -44,6 +44,13 @@ actionlint = "1.7.12"
 # For `test:restore`, which runs compose.yaml. The program of its own and not the plugin of docker, which a
 # runner need not have.
 "aqua:docker/compose" = "5.8.1"
+# The Helm chart (deploy/helm/zettel): helm renders and packages it, kubeconform compares what comes out
+# with the schemas of Kubernetes, yq reads and writes the YAML around it. crane (go-containerregistry)
+# puts an image into a registry, and gives it tags, without changing a byte of it.
+"aqua:helm/helm" = "4.3.3"
+"aqua:yannh/kubeconform" = "0.8.0"
+"aqua:mikefarah/yq" = "4.55.1"
+"aqua:google/go-containerregistry" = "0.22.1"
 # Renders CHANGELOG.md from conventional commits (cliff.toml). `mise run changelog`.
 git-cliff = "2.14.2"
 
@@ -160,6 +167,10 @@ if [ -z "$(git ls-files '*.sh')" ]; then
 fi
 git ls-files -z '*.sh' | xargs -0 shellcheck -x
 '''
+
+[tasks."lint:helm"]
+description = "The Helm chart and the files in deploy/examples: helm lint, and the schemas of Kubernetes (CI gate)"
+run = "bash scripts/ci/lint-helm.sh"
 
 [tasks."lint:renovate"]
 description = "Validate .renovaterc.json5 with Renovate's own validator (CI gate)"
@@ -344,7 +355,7 @@ depends = ["build:ui"]
 run = "cargo build --locked --release -p zettel-server --features embed-ui"
 
 [tasks."build:image"]
-description = "Build the container image (docker buildx build --load, never pushed) and smoke-test it (CI gate). Needs Docker"
+description = "Build the container image into docker and smoke-test it (CI gate). Needs Docker"
 # ZETTEL_IMAGE names the result (default zettel:dev). The smoke test runs the image against a throwaway
 # Postgres on a private docker network, with no published port and no mount, so it works against a
 # remote Docker-in-Docker daemon too.
@@ -449,10 +460,29 @@ run = "mise install --locked aqua:docker/compose"
 description = "CI: point DOCKER_CONFIG at a writable copy of the runner's read-only one"
 run = "bash scripts/ci/docker-config.sh"
 
+[tasks."ci:image:push"]
+description = "CI: put the tested image into the registry, without a name yet, when this run publishes"
+run = "bash scripts/ci/image-push.sh"
+
+[tasks."ci:image:cache"]
+description = "CI: write main's layer cache after an image that was built without one"
+run = "bash scripts/ci/image-build.sh cache"
+
+# ── Publishing (docs/ci.md, "What is published") ──────────────────────────────────────────────
+# Only for a job that needs the `ci` job and runs on a push: `ci:parity` checks that (PUBLISH_TASKS).
+
+[tasks."publish:image"]
+description = "CI: give the tested image its public names"
+run = "bash scripts/ci/publish-image.sh"
+
+[tasks."publish:chart"]
+description = "CI: package the Helm chart for that image, and push it"
+run = "bash scripts/ci/publish-chart.sh"
+
 # ── The gate list ─────────────────────────────────────────────────────────────────────────────
 
 [tasks."ci:parity"]
-description = "Fail if ci.yaml's `mise run` steps and [tasks.ci].depends differ, a job is outside the ci job's needs or its result loop, a step may fail, or a workflow is left in .github/workflows (CI gate)"
+description = "Fail if ci.yaml's `mise run` steps and [tasks.ci].depends differ, a job is outside the ci job's needs or its result loop, a step may fail, something is published before CI has passed, or a workflow is left in .github/workflows (CI gate)"
 run = "cargo xtask ci-parity"
 
 [tasks.ci]
@@ -471,6 +501,7 @@ depends = [
   "fmt:check",
   "lint:workflows",
   "lint:shell",
+  "lint:helm",
   "lint:renovate",
   "ratchet:lines",
   "ratchet:suppressions",

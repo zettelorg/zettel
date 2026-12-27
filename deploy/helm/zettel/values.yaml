@@ -1,0 +1,116 @@
+# The values of bjw-s' app-template, with defaults that are right for Zettel. Whatever its library knows
+# can be set here: https://bjw-s-labs.github.io/helm-charts/docs/app-template/
+# docs/kubernetes.md goes through an installation, and deploy/examples/ has files to copy from.
+#
+# Two things are yours to set: ZETTEL_PUBLIC_URL, and the Secret with DATABASE_URL.
+
+defaultPodOptions:
+  automountServiceAccountToken: false
+  # Otherwise Kubernetes adds variables of its own, such as ZETTEL_PORT for a Service named `zettel`.
+  enableServiceLinks: false
+  # The server saves what people have typed and tells their browsers, which takes 10 seconds at most.
+  terminationGracePeriodSeconds: 15
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+
+controllers:
+  zettel:
+    # There is one server for a database, never two: a second one waits for half a minute, and stops. So the
+    # old one has to be gone before the new one starts, and an update takes Zettel away for some seconds.
+    replicas: 1
+    strategy: Recreate
+    containers:
+      app:
+        image:
+          repository: git.example.org/perf3ct/zettel
+          # A published chart has the exact image here that was tested with it.
+          tag: "{{ .Chart.AppVersion }}"
+        env:
+          # How people reach the server: a scheme, a name and perhaps a port. The chart asks for it.
+          # ZETTEL_PUBLIC_URL: https://notes.example.org
+          #
+          # Postgres 18, with a database for Zettel alone. This is the Secret that CloudNativePG makes for a
+          # Cluster named `zettel-db`. What is in it begins with postgres:// or postgresql://.
+          DATABASE_URL:
+            valueFrom:
+              secretKeyRef:
+                name: zettel-db-app
+                key: uri
+          # As in the image. `[::]:8080` for a cluster that has only IPv6.
+          ZETTEL_BIND: 0.0.0.0:8080
+          MALLOC_ARENA_MAX: "2"
+          MALLOC_MMAP_THRESHOLD_: "131072"
+          # The ranges of the proxies in front, whose X-Forwarded-For is believed: mostly the addresses that
+          # the cluster gives to pods. Without it everybody looks like one visitor, and somebody who guesses
+          # passwords locks all others out for a while.
+          # ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
+          #
+          # Whether AI clients can connect at /api/mcp: on (default) or off.
+          # ZETTEL_MCP: "off"
+          #
+          # Not needed: the server finds the memory limit below by itself, and stays under it.
+          # ZETTEL_MEMORY: 1GiB
+          #
+          # Single sign-on: deploy/examples/values-authentik.yaml. README.md lists every ZETTEL_OIDC_…
+          # ZETTEL_PASSWORD_SIGN_IN: admins
+          #
+          # What to log (default info).
+          # RUST_LOG: info,zettel_db=debug
+        probes:
+          # The server answers after its migrations, which can change every table. Kubernetes ends one that
+          # takes longer than this (an hour), and it would begin again from nothing.
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: &health
+                path: /api/health
+                port: 8080
+              periodSeconds: 2
+              timeoutSeconds: 5
+              failureThreshold: 1800
+          # Fine as long as the process answers, with or without its database.
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: *health
+              periodSeconds: 10
+              timeoutSeconds: 5
+              failureThreshold: 6
+          # Only while the database answers too.
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /api/ready
+                port: 8080
+              periodSeconds: 5
+              timeoutSeconds: 5
+              failureThreshold: 2
+        # Enough for a small team. Open pages take up to half of the limit. No limit for the processor: it
+        # would only make people wait.
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        # The server writes nothing to its disk, not even temporary files, so it needs no volume.
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+
+service:
+  app:
+    controller: zettel
+    ports:
+      http:
+        port: 8080

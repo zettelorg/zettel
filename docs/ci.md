@@ -4,7 +4,7 @@ CI runs on Gitea Actions, on self-hosted runners. The workflows are in `.gitea/w
 
 | File            | What it does                                                 | Required |
 | --------------- | ------------------------------------------------------------ | -------- |
-| `ci.yaml`       | every gate of `mise run ci`                                  | yes      |
+| `ci.yaml`       | every gate of `mise run ci`, and publishing after them       | yes      |
 | `pr-title.yaml` | the pull request title is a Conventional Commit (`pr:title`) | yes      |
 
 Gitea ignores `.github/workflows/` as soon as `.gitea/workflows/` exists, so a workflow left there
@@ -12,14 +12,15 @@ never runs. `ci:parity` fails when it finds one.
 
 ## Jobs
 
-| Job     | Runner              | What it runs                                                                                                   |
-| ------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `lint`  | `duck-runner-big`   | linters, ratchets, parity, clippy, codegen drift, docs, cargo-deny                                             |
-| `build` | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
-| `test`  | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
-| `web`   | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
-| `image` | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup; nothing is pushed    |
-| `ci`    | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
+| Job       | Runner              | What it runs                                                                                                   |
+| --------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `lint`    | `duck-runner-big`   | linters, the Helm chart, ratchets, parity, clippy, codegen drift, docs, cargo-deny                             |
+| `build`   | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
+| `test`    | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
+| `web`     | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
+| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup |
+| `ci`      | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
+| `publish` | `duck-runner-small` | after `ci`, and only for a push: gives the tested image its names, and publishes the Helm chart                |
 
 The runner classes differ in memory: small has 4 GiB (nothing that compiles), big 12 GiB, huge 20 GiB.
 Their labels are declared for actionlint in `.gitea/actionlint.yaml`. `CARGO_BUILD_JOBS` is 4 and debug
@@ -38,6 +39,57 @@ Every gate is one step that runs one mise task, so CI and `mise run ci` cannot d
 steps only prepare the job. They are the `ci:*` tasks and `web:install`, listed as `SETUP_TASKS` in
 `crates/xtask/src/ci_parity.rs`; the details of `ci:parity` are in
 [ratchets.md](ratchets.md#ciparity).
+
+## What is published
+
+Only a push publishes something: one to `main`, or the tag of a release, which is a bare version such as `1.2.3`. It goes to the
+registry of this forge, or to the one in the variable `REGISTRY`.
+
+|       | A push to `main`                                       | The tag `1.2.3`                   |
+| ----- | ------------------------------------------------------ | --------------------------------- |
+| Image | `perf3ct/zettel:main-1a2b3c4` (the commit) and `:main` | `perf3ct/zettel:1.2.3`, `:latest` |
+| Chart | `perf3ct/charts/zettel:1.2.4-main.57` (the run)        | `perf3ct/charts/zettel:1.2.3`     |
+
+**The image that is published is the one that was tested**, byte for byte:
+
+1. `image` builds it once, from nothing, and keeps it in `target/image`. The smoke test and the browser tests run what was loaded from there.
+2. Then `ci:image:push` puts it into the registry under its digest alone, without a name. It first compares it with the one that docker has.
+3. `publish` starts when every other job has succeeded. `publish:image` gives that digest its names. It builds nothing.
+4. `publish:chart` makes sure that the registry has this image under this name, and only then packages the chart. The digest is in the chart, as its default
+   image, so a chart always installs what was tested with it.
+
+If one of the jobs fails, the image stays behind in the registry without a name. The forge lists it by its digest, and no chart and no tag leads to it.
+
+The chart of `main` has the last released version with one more at the end, `-main.` and the number of the run. So it sorts after that release and before the
+next one, and a later run sorts after an earlier one. Before the first release it is `0.1.0-main.57`. `main` and `latest` never go back: not when an older run ends
+after a newer one, and not when an older version gets a correction.
+
+**To run it again** after the registry was away, use "Re-run failed jobs". A run that starts all over builds another image, and moves the names of this commit to it.
+
+**A release** needs nothing but its tag on a commit: `git tag 1.2.3 && git push origin 1.2.3`. Whoever may push tags can make one, so protect the pattern
+`*.*.*` in the settings of the repository, as `main` is.
+
+**The platform** is `linux/amd64`. For another one, add it to `--platform` in `scripts/ci/image-build.sh`, and give the builder a machine or an emulator for it. The rest
+passes on whatever the build made. The tests run on the platform of the runner.
+
+**The library of the chart** is in the repository, in `deploy/helm/zettel/charts/`, so neither a gate nor an installation depends on another registry. Renovate
+proposes new versions, and somebody has to read them. By hand it is: change the version in `Chart.yaml` and in `deploy/examples/flux-app-template.yaml`, then
+
+```sh
+helm dependency update deploy/helm/zettel
+mise run lint:helm
+```
+
+### Old images
+
+CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. The forge can clean up by itself, with a
+rule under the settings of the owner → **Packages → Cleanup rules**, for the type _Container_:
+
+- keep the 30 most recent versions, and those that match `(charts/)?zettel/(main|latest|\d+\.\d+\.\d+)`;
+- remove those that match `(charts/)?zettel/(.*main[-.].*|sha256:.*)` and are older than 30 days;
+- **apply the patterns to the full package name.** A rule is for all packages of the owner, and would take away the ones of other projects otherwise.
+
+The preview there shows what it would delete. Whoever still runs an image that is gone gets no new pod when a machine fails, so leave enough time for updates.
 
 ## The cache
 
@@ -85,7 +137,7 @@ token the narrowest scopes that work ([Settings](#settings)). A pull request fro
 secrets.
 
 For the cache this means that someone with write access can also plant an object that a later run on
-`main` uses. Those runs only test: they publish nothing.
+`main` uses. It could make a test pass there. It cannot get into what is published:
 
 - Crates are safe regardless, because cargo checks each against `Cargo.lock`. The other objects are not
   checked again after they are restored.
@@ -95,9 +147,12 @@ For the cache this means that someone with write access can also plant an object
 - The `web` job never holds the token of the crates.io mirror either. `ci:cargo-mirror` leaves it in
   `CARGO_HOME`, where every later step can read it, and such a token may be allowed to publish crates.
   That job gets its crates from the cache or from crates.io.
-- **Nothing that is published may be built from this cache.** A release workflow has to install its
-  tools cold, compile without sccache, build the image with `--no-cache`, and never see the cache
-  credentials.
+- **Nothing that is published is built from this cache.** For a push, the image job builds with `--no-cache`, in a
+  builder that it has just made, and gets neither the cache credentials nor the mirror for that. It writes `main`'s layers into the cache only
+  after the image has left. The `publish` job installs its tools from `.mise/mise.lock`.
+
+The password of the registry reaches two places: the step that pushes the image after all its tests, and the job `publish`. For a pull request the
+first one gets empty text, and the second does not run.
 
 ### Retention
 
@@ -112,11 +167,13 @@ missing object is only a slower job.
 
 Under Settings → Actions, of the repository or of its owner:
 
-| Name                                              | Kind             | Used for                                                         |
-| ------------------------------------------------- | ---------------- | ---------------------------------------------------------------- |
-| `S3_CACHE_ENDPOINT`                               | secret           | the S3 server of the cache, as a URL or a host the runners reach |
-| `S3_SECRET_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | secret           | read and write access to the bucket `zettel-ci-cache`            |
-| `CARGO_MIRROR_INDEX`, `KELLNR_TOKEN`              | variable, secret | the crates.io mirror                                             |
-| `MISE_GITHUB_TOKEN`                               | secret           | a github.com token with no scopes, against its rate limit        |
+| Name                                              | Kind             | Used for                                                                                                   |
+| ------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `S3_CACHE_ENDPOINT`                               | secret           | the S3 server of the cache, as a URL or a host the runners reach                                           |
+| `S3_SECRET_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | secret           | read and write access to the bucket `zettel-ci-cache`                                                      |
+| `CARGO_MIRROR_INDEX`, `KELLNR_TOKEN`              | variable, secret | the crates.io mirror                                                                                       |
+| `MISE_GITHUB_TOKEN`                               | secret           | a github.com token with no scopes, against its rate limit                                                  |
+| `REGISTRY_USERNAME`, `REGISTRY_PASSWORD`          | secret           | an account of the registry, and its token with the scope `write:package`. The token of the job cannot push |
+| `REGISTRY`                                        | variable         | another registry than this forge's own                                                                     |
 
-None of them is needed for something to work at all: without them CI is slower.
+Only `REGISTRY_PASSWORD` has to be there, or a push to `main` fails when it comes to publishing. Without the others CI is slower.

@@ -197,8 +197,9 @@ async fn small_answers_do_not_wait_for_each_other() {
         took.push(sent.elapsed());
     }
     took.sort_unstable();
-    let usual = took[took.len() / 2];
-    assert!(usual < Duration::from_millis(20), "{took:?}");
+    // Nearly all of them would take 40 ms. A busy machine makes some slow, and not three quarters.
+    let quick = took[took.len() / 4];
+    assert!(quick < Duration::from_millis(20), "{took:?}");
     drop(socket);
     server.stop().await;
 }

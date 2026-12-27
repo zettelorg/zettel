@@ -1,6 +1,6 @@
 //! The server is killed while people type and programs write.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{
@@ -158,7 +158,10 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
         };
         let owner = stage.member(&a.owner)?;
         let start = owner.call("write_page", &[&page]).body(&start);
+        let began = Instant::now();
         start.get::<WrittenMarkdown>().await?;
+        // What a write takes on this machine. A program has time for some of them before the server is killed.
+        let usual = began.elapsed();
         let mut typists = Vec::new();
         for (number, actor) in [(1, &a.owner), (2, &a.admin), (3, &a.member)] {
             typists.push(Typist::new(actor, at(&stage, page), number)?);
@@ -180,8 +183,8 @@ async fn what_a_program_was_told_is_written_is_there_after_a_crash() -> Result<(
             let typing = futures_util::future::try_join_all(typing);
             let server = &mut stage.server;
             let kill = async {
-                let moment = 250 + u64::from(round % 8) * 41;
-                tokio::time::sleep(Duration::from_millis(moment)).await;
+                let moment = Duration::from_millis(250 + u64::from(round % 8) * 41);
+                tokio::time::sleep(moment.max(usual * (8 + round % 8))).await;
                 server.kill().await
             };
             tokio::try_join!(

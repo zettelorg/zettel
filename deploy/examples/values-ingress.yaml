@@ -1,0 +1,31 @@
+# Zettel behind an Ingress. cert-manager makes the certificate.
+controllers:
+  zettel:
+    containers:
+      app:
+        env:
+          ZETTEL_PUBLIC_URL: https://notes.example.org
+          # The addresses that this cluster gives to pods, the proxy's among them.
+          ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
+
+ingress:
+  app:
+    className: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt
+      # For nginx instead. It would refuse a file over 1 MiB, and end a quiet WebSocket after a minute:
+      # nginx.ingress.kubernetes.io/proxy-body-size: "0"
+      # nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+      # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+      # nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    hosts:
+      - host: notes.example.org
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              identifier: app
+              port: http
+    tls:
+      - secretName: zettel-tls
+        hosts: [notes.example.org]
