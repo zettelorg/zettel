@@ -512,3 +512,52 @@ fn five_hundred_paragraphs_with_a_letter_more_are_found() {
         .collect();
     assert_eq!(left(&texts, &claims, &added).concat(), "");
 }
+
+/// Somebody types a letter into a sentence. Both die unseen, and before their page has put them back, somebody
+/// else deletes a word of the sentence on purpose. The page puts back what it saw, with that word, and names all.
+#[test]
+fn a_letter_beside_a_sentence_that_has_lost_a_word_since_doubles_nothing() {
+    // "w5;w3;w1;" was under 11..20. Of "w3;" there is no note any more.
+    let claims = [(21, 1), (11, 9)];
+    let (first, last, letter) = ((11, "w5;"), (17, "w1;"), (21, "1"));
+    let mut doubled = Vec::new();
+    for (note, copy) in [
+        ([letter, first, last], "1w5;w3;w1;"),
+        ([first, letter, last], "w5;1w3;w1;"),
+        ([first, letter, last], "w5;w3;1w1;"),
+        ([first, last, letter], "w5;w3;w1;1"),
+    ] {
+        let left = left(&[unseen(&note)], &claims, &[(23, copy)]);
+        doubled.push((copy, left));
+    }
+    doubled.retain(|(_, left)| left != &[""]);
+    assert_eq!(doubled, []);
+}
+
+/// The same with every letter at every place, and every stretch deleted since.
+#[test]
+fn a_letter_in_a_sentence_that_has_lost_letters_since_doubles_nothing() {
+    let sentence = "the letter e here";
+    let mut doubled = Vec::new();
+    for at in 0..=sentence.len() {
+        for letter in "abehlrt ".chars() {
+            let letter = letter.to_string();
+            let copy = format!("{}{letter}{}", &sentence[..at], &sentence[at..]);
+            for gone in
+                (0..sentence.len()).flat_map(|from| (1..5).map(move |many| from..from + many))
+            {
+                if gone.end > sentence.len() {
+                    continue;
+                }
+                let before = (1, &sentence[..gone.start]);
+                let after = (1 + gone.end as u64, &sentence[gone.end..]);
+                let texts = [unseen(&[before, after]), unseen(&[(50, &letter)])];
+                let claims = [(1, sentence.len() as u64), (50, 1)];
+                if !left(&texts, &claims, &[(60, &copy)]).concat().is_empty() {
+                    doubled.push((copy.clone(), gone));
+                }
+            }
+        }
+    }
+    assert_eq!(doubled.len(), 0, "{:?}", &doubled[..doubled.len().min(12)]);
+}

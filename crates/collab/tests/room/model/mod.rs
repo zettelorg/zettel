@@ -32,7 +32,7 @@ use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunne
 
 use browser::Guard;
 use steps::{
-    Spot, Step, a_hostile_step, a_step, a_step_among_programs, a_step_of_a_dying_room,
+    Attack, Spot, Step, a_hostile_step, a_step, a_step_among_programs, a_step_of_a_dying_room,
     a_step_of_honest_people, a_step_of_those_who_undo,
 };
 use world::{Checked, World};
@@ -349,6 +349,67 @@ fn the_server_leaves_honest_pages_to_themselves() {
             Some(_) => Err("the server has put back what a page was to put back".to_owned()),
         }
     });
+}
+
+/// Somebody moves a block, so that its sentence is theirs in one piece, and types a letter in front of it. The
+/// block is deleted by somebody who names nothing of that. Before the page of the author has put both back,
+/// a third person deletes a word of the sentence, which that page cannot know: it puts back what it saw.
+#[test]
+fn a_page_puts_back_a_sentence_that_has_lost_a_word_since_and_the_server_adds_nothing() {
+    let start = Spot::Start;
+    let steps = [
+        // "w3;w2;w1;" in one block, and another block, so that there is something to move.
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Type {
+            who: 0,
+            at: 0,
+            spot: start,
+        },
+        Step::Add { who: 0, at: 1 },
+        Step::Sync { who: 0 },
+        Step::Down { who: 1, frames: 1 },
+        Step::Move {
+            who: 1,
+            from: 0,
+            to: 1,
+        },
+        Step::Letter {
+            who: 1,
+            at: 1,
+            spot: start,
+        },
+        Step::Sync { who: 1 },
+        // The third person sees that, and deletes "w2;". Nobody has heard of it when the block dies.
+        Step::Down { who: 3, frames: 2 },
+        Step::Erase {
+            who: 3,
+            at: 2,
+            rescued: false,
+        },
+        Step::Attack {
+            attack: Attack::Kill,
+            at: 1,
+        },
+        Step::Save,
+        // The author's page puts back "1w3;w2;w1;". The deleted word is stored before that arrives.
+        Step::Down { who: 1, frames: 1 },
+        Step::Sync { who: 3 },
+        Step::Sync { who: 1 },
+    ];
+    let mut world = World::new();
+    world.many_clients = 1_000;
+    run(&mut world, &steps).unwrap();
+    let trace = world.trace.join("\n");
+    assert_eq!(world.counts.get("put back"), None, "{trace}");
 }
 
 /// However few bytes somebody sends, the room says how much memory it needs because of them, and every
