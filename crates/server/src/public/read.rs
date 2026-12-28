@@ -31,7 +31,11 @@ pub(crate) struct PublicFilePath {
 /// The page with its text, as the link shows it. What it took to make it is kept until the answer is.
 async fn page(
     state: &AppState,
-    Visiting { visitor, visit }: &Visiting,
+    Visiting {
+        visitor,
+        visit,
+        haste,
+    }: &Visiting,
     page: PageId,
 ) -> Result<Response, AppError> {
     let db = state.db();
@@ -63,7 +67,7 @@ async fn page(
         people: people.into_iter().map(|(_, name)| name).collect(),
         files,
     };
-    state.unread().answer(visit.network, &answer)
+    state.unread().answer((visit.network, haste), &answer)
 }
 
 /// Opens a public link: the page that it was made for.
@@ -143,12 +147,18 @@ pub(crate) async fn get_public_page(
 )]
 pub(crate) async fn list_public_pages(
     State(state): State<AppState>,
-    Visiting { visitor, visit }: Visiting,
+    Visiting {
+        visitor,
+        visit,
+        haste,
+    }: Visiting,
     PathParams(PublicPath { page_id }): PathParams<PublicPath>,
     Query(After { after }): Query<After>,
 ) -> Result<Response, AppError> {
     let below = state.db().visited_below(&visitor, page_id, after);
-    state.unread().answer(visit.network, &below.await?)
+    state
+        .unread()
+        .answer((visit.network, &haste), &below.await?)
 }
 
 /// Downloads a file that is in the text of a page that a public link shows, or a part of it.
@@ -179,7 +189,11 @@ pub(crate) async fn list_public_pages(
 )]
 pub(crate) async fn download_public_file(
     State(state): State<AppState>,
-    Visiting { visitor, visit }: Visiting,
+    Visiting {
+        visitor,
+        visit,
+        haste,
+    }: Visiting,
     PathParams(PublicFilePath { page_id, file_id }): PathParams<PublicFilePath>,
     Query(Shown { disposition }): Query<Shown>,
     asked: Asked,
@@ -192,7 +206,7 @@ pub(crate) async fn download_public_file(
         // Pictures that wait must not hold up a page.
         let network = visit.network;
         drop(visit);
-        state.files().visit(network).await
+        state.files().visit(network, &haste).await
     };
     answer(db, (reader, file), &asked, disposition, turn).await
 }

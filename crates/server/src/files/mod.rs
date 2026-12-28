@@ -23,10 +23,10 @@ pub(crate) use read::Shown;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::http::Network;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::Room;
+use crate::http::{Haste, Hurry, Network};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::receive;
@@ -42,6 +42,7 @@ const UPLOADS: Size = Size {
         running: 3,
         waiting: 7,
     },
+    around: &[],
     crowd: 0,
 };
 
@@ -56,21 +57,24 @@ const DOWNLOADS: Size = Size {
         running: 32,
         waiting: 96,
     },
+    around: &[],
     // As many as there are connections. Everything else then waits a moment for one as well.
     crowd: TOTAL - 280,
 };
 
 /// For visitors with public links, who have places of their own: they never wait for somebody who is signed in, nor
-/// the other way round.
+/// the other way round. Whatever addresses somebody has, at most a sixth is theirs, and less than that for a /56, so that
+/// the others in the same /48 find some.
 const VISITS: Size = Size {
     in_all: Room {
-        running: 30,
-        waiting: 70,
+        running: 48,
+        waiting: 52,
     },
     for_each: Room {
-        running: 8,
-        waiting: 64,
+        running: 6,
+        waiting: 48,
     },
+    around: &[7, 8],
     crowd: 200,
 };
 
@@ -90,8 +94,13 @@ type Upload = Place<UserId>;
 /// The right to receive one.
 #[derive(Debug)]
 pub(crate) enum FileTurn {
-    OfMember { _place: Place<UserId> },
-    OfVisitor { _place: Place<Network> },
+    OfMember {
+        _place: Place<UserId>,
+    },
+    OfVisitor {
+        _place: Place<Network>,
+        _hurry: Hurry,
+    },
 }
 
 /// What the uploads and downloads of a server share. Clones share it.
@@ -122,9 +131,17 @@ impl Files {
         Ok(FileTurn::OfMember { _place: place })
     }
 
-    pub(crate) async fn visit(&self, network: Network) -> Result<FileTurn, AppError> {
+    /// For somebody at `network`, who has to take the file on this connection without delay once it is their turn.
+    pub(crate) async fn visit(
+        &self,
+        network: Network,
+        connection: &Haste,
+    ) -> Result<FileTurn, AppError> {
         let place = self.visits.turn(network, PATIENCE).await?;
-        Ok(FileTurn::OfVisitor { _place: place })
+        Ok(FileTurn::OfVisitor {
+            _place: place,
+            _hurry: connection.hurry(),
+        })
     }
 }
 

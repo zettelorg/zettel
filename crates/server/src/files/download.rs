@@ -1,5 +1,6 @@
 //! The bytes of a file on their way to somebody, which can take hours.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -33,6 +34,18 @@ impl Reader {
     }
 }
 
+/// A piece that is on its way to a visitor, with the turn that it is a part of.
+struct Taken {
+    bytes: bytes::Bytes,
+    _turn: Arc<FileTurn>,
+}
+
+impl AsRef<[u8]> for Taken {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
 /// A download that is under way.
 pub(super) struct Download {
     db: Db,
@@ -43,8 +56,9 @@ pub(super) struct Download {
     looked: Instant,
     look_again: Duration,
     /// Until all of it was given out, or nobody wants it any more. A picture is taken at once, whether or not its
-    /// reader is slow: it fits into what the connection keeps for them.
-    _turn: FileTurn,
+    /// reader is slow: it fits into what the connection keeps for them. For visitors the connection has it as well, until
+    /// the last byte is written.
+    turn: Arc<FileTurn>,
 }
 
 impl Download {
@@ -63,7 +77,7 @@ impl Download {
             bytes: file.blob.store().read(&file.blob, range),
             looked: Instant::now(),
             look_again: LOOK_AGAIN,
-            _turn: turn,
+            turn: Arc::new(turn),
         }
     }
 
@@ -82,7 +96,15 @@ impl Download {
             self.reader.look_again(&self.db, self.file).await?;
             self.looked = Instant::now();
         }
-        Ok(piece)
+        Ok(match self.reader {
+            Reader::Member(_) => piece,
+            Reader::Visitor(..) => piece.map(|bytes| {
+                bytes::Bytes::from_owner(Taken {
+                    bytes,
+                    _turn: Arc::clone(&self.turn),
+                })
+            }),
+        })
     }
 }
 

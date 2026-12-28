@@ -20,6 +20,7 @@ use crate::AppState;
 use crate::app_error::AppError;
 use crate::collab::{Collab, ForContent};
 use crate::http::Network;
+use crate::http::fair::Key as _;
 use crate::http::lines::{Line, Lines, Places, Turn};
 use crate::http::turns::Lanes;
 
@@ -225,7 +226,7 @@ pub(crate) async fn claim_for_visitor(
     json: &str,
 ) -> Result<Claim, AppError> {
     let bytes = Work::Blocks.takes(Size::of_json(json));
-    let line = state.content_turns().visits.line(network);
+    let line = state.content_turns().visits.line(network.largest());
     claim_in(state, line, (workspace, None), bytes).await
 }
 

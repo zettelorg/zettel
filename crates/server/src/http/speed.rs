@@ -1,4 +1,5 @@
-//! How fast the body of a request has to come, where one that is slow keeps something from others.
+//! How fast the body of a request has to come, where one that is slow keeps something from others. How fast an answer
+//! has to be taken is counted in the same way: see `haste.rs`.
 
 use std::time::Duration;
 
@@ -68,14 +69,19 @@ impl Speed {
         Ok(Some(bytes))
     }
 
-    fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), Stopped> {
+    /// How long it can still be waited for until it is looked at how much has come.
+    pub(super) fn look_in(&self) -> Duration {
+        self.patience.window.saturating_sub(self.waited)
+    }
+
+    pub(super) fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), Stopped> {
         self.waited += waited;
         self.came += bytes;
         if self.waited < self.patience.window {
             return Ok(());
         }
-        let least = self.patience.window.as_secs() * u64::from(LEAST_SPEED);
-        if (self.came as u64) < least {
+        let least = self.patience.window.as_millis() * u128::from(LEAST_SPEED) / 1000;
+        if (self.came as u128) < least {
             return Err(Stopped::TooSlow);
         }
         (self.waited, self.came) = (Duration::ZERO, 0);

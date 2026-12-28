@@ -18,7 +18,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::task::JoinSet;
 use tower::ServiceExt as _;
-use zettel_server::AppState;
+use zettel_server::{AppState, Taking};
 
 use crate::stall::StallLimit;
 
@@ -29,6 +29,9 @@ pub(crate) struct Patience {
     /// one on a connection that is kept open, and one that does not read its answer. The body of a
     /// request has a limit of its own (`http/layers.rs`).
     pub(crate) idle: Duration,
+    /// For a visitor who takes an answer that keeps something from others. Whenever the server has waited so long for
+    /// them in all, they have to have taken what a line of 128 kbit/s carries in that time.
+    pub(crate) slow: Duration,
     /// For everything that is still under way when the server is told to stop.
     pub(crate) stop: Duration,
 }
@@ -37,6 +40,8 @@ impl Patience {
     /// Docker kills a container 10 seconds after it asked it to stop.
     pub(crate) const DEFAULT: Self = Self {
         idle: Duration::from_secs(30),
+        // As for uploads. A train may go through a tunnel.
+        slow: Duration::from_secs(60),
         stop: Duration::from_secs(8),
     };
 }
@@ -95,12 +100,15 @@ pub(crate) async fn serve(
             },
         };
         let app = app.clone();
+        let taking = Taking::new(patience.slow);
+        let haste = taking.haste();
         let service = service_fn(move |mut request: Request<Incoming>| {
             // For sessions and limits.
             request.extensions_mut().insert(ConnectInfo(peer));
+            request.extensions_mut().insert(haste.clone());
             app.clone().oneshot(request)
         });
-        let stream = TokioIo::new(StallLimit::new(stream, patience.idle));
+        let stream = TokioIo::new(StallLimit::new(stream, patience.idle, taking));
         let served = http.serve_connection(stream, service).with_upgrades();
         let stopping = state.shutdown().clone();
         tasks.spawn(async move {

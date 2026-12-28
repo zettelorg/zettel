@@ -1,10 +1,16 @@
 //! The answers to visitors, for as long as they are here.
 //!
 //! What makes a page takes a place and memory, and gives both back when it is made. But the answer stays here until
-//! whoever asked has taken it, which they may never do. So it moves from the one account to the other: before the work
-//! gives its place back, the answer has room among those that are on their way, and it keeps that room until the last
-//! byte is written or the visitor is gone. Somebody who has no room left there is refused, and nothing waits: whoever
-//! waits would keep a place from others meanwhile.
+//! whoever asked has taken it. So it moves from the one account to the other: before the work gives its place back, the
+//! answer has room among those that are on their way, and it keeps that room until the last byte is written or the visitor
+//! is gone. Somebody who has no room left there is refused, and nothing waits: whoever waits would keep a place from others
+//! meanwhile.
+//!
+//! - **Nobody can have much of it**, whatever addresses they have: a share counts for the /64 of an IPv6 address, and for
+//!   the /56 and the /48 around it, which is what a provider gives to one customer. See [`SHARES`].
+//! - **Nobody can have it for long:** as long as an answer has room, its connection has to move ([`Haste`]).
+//! - **What is larger than the share of one address has room of its own**, one at a time for each /48. It counts for all
+//!   that it takes. So a few very large pages keep out others like them, and no usual page.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -17,8 +23,9 @@ use serde::Serialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::app_error::AppError;
-use crate::http::Network;
+use crate::http::fair::Key as _;
 use crate::http::turns::{COME_BACK, Lanes};
+use crate::http::{Haste, Hurry, Network};
 use crate::memory::Memory;
 
 const KIB: usize = 1 << 10;
@@ -27,22 +34,27 @@ const MIB: usize = 1 << 20;
 /// What is counted. An answer takes at least one, whatever its size, because the connection takes some as well.
 const UNIT: usize = 64 * KIB;
 
-/// How many visitors at different addresses can have all that one may have.
-const SHARES: usize = 4;
+/// The part of the room for one IPv4 address or one /64, for one /56 and for one /48: a sixteenth, a twelfth and an
+/// eighth. So eight customers of providers have to come together to fill it, and one who has a /56 leaves something for the
+/// others in the same /48.
+const SHARES: [usize; 3] = [16, 12, 8];
 
 /// The room for answers that are on their way. Clones share it.
 #[derive(Debug, Clone)]
 pub(crate) struct Unread {
-    all: Arc<Semaphore>,
     units: usize,
+    usual: Arc<Semaphore>,
     by_network: Lanes<Network>,
+    /// As much once more, for what is larger than a share.
+    large: Arc<Semaphore>,
+    large_by_network: Lanes<Network>,
 }
 
 /// An answer with the room that it takes. It is gone when nobody has a piece of it any more.
 struct Kept {
     json: Vec<u8>,
-    _of_all: OwnedSemaphorePermit,
-    _own: OwnedSemaphorePermit,
+    _room: Vec<OwnedSemaphorePermit>,
+    _hurry: Hurry,
 }
 
 impl AsRef<[u8]> for Kept {
@@ -52,17 +64,19 @@ impl AsRef<[u8]> for Kept {
 }
 
 impl Unread {
-    /// A sixteenth of what the process may use.
+    /// A sixteenth of what the process may use, and as much for large ones.
     pub(crate) fn with(memory: Memory) -> Self {
         let units = (memory.bytes() / 16).clamp(16 * MIB, 128 * MIB) / UNIT;
         Self {
-            all: Arc::new(Semaphore::new(units)),
             units,
+            usual: Arc::new(Semaphore::new(units)),
             by_network: Lanes::default(),
+            large: Arc::new(Semaphore::new(units)),
+            large_by_network: Lanes::default(),
         }
     }
 
-    /// Makes the answer to somebody at `network`. Whoever calls it gives back what the work has taken when this has
+    /// Makes the answer to somebody at `network`, on the connection of `haste`. Whoever calls it gives back what the work has taken when this has
     /// returned, and not before.
     ///
     /// # Errors
@@ -70,28 +84,44 @@ impl Unread {
     /// `rate_limited` if they have too much already that they have not taken, or all visitors together.
     pub(super) fn answer(
         &self,
-        network: Network,
+        (network, haste): (Network, &Haste),
         answer: &impl Serialize,
     ) -> Result<Response, AppError> {
         let mut json =
             serde_json::to_vec(answer).map_err(|error| AppError::Internal(error.into()))?;
         json.shrink_to_fit();
-        // One that is larger than all that somebody may have goes alone.
-        let share = self.units / SHARES;
-        let units = json.len().div_ceil(UNIT).clamp(1, share);
-        let units = u32::try_from(units).map_err(|error| AppError::Internal(error.into()))?;
-        let take = |room: Arc<Semaphore>| {
-            let taken = room.try_acquire_many_owned(units);
-            taken.map_err(|_full| AppError::RateLimited { wait: COME_BACK })
-        };
-        let own = take(self.by_network.lane(network, share))?;
+        let units = json.len().div_ceil(UNIT).max(1);
         let kept = Bytes::from_owner(Kept {
             json,
-            _of_all: take(Arc::clone(&self.all))?,
-            _own: own,
+            _room: self.room(network, units)?,
+            _hurry: haste.hurry(),
         });
         Ok(respond(kept))
     }
+
+    fn room(&self, network: Network, units: usize) -> Result<Vec<OwnedSemaphorePermit>, AppError> {
+        let is_large = units > self.units / SHARES[0];
+        if is_large {
+            let own = self.large_by_network.lane(network.largest(), 1);
+            // One that takes more than all of it goes alone.
+            let units = units.min(self.units);
+            return Ok(vec![take(own, 1)?, take(Arc::clone(&self.large), units)?]);
+        }
+        let networks = network.and_around().zip(SHARES);
+        let shares = networks.map(|(network, part)| {
+            let share = self.by_network.lane(network, self.units / part);
+            take(share, units)
+        });
+        let mut taken = shares.collect::<Result<Vec<_>, _>>()?;
+        taken.push(take(Arc::clone(&self.usual), units)?);
+        Ok(taken)
+    }
+}
+
+fn take(room: Arc<Semaphore>, units: usize) -> Result<OwnedSemaphorePermit, AppError> {
+    let units = u32::try_from(units).map_err(|error| AppError::Internal(error.into()))?;
+    let taken = room.try_acquire_many_owned(units);
+    taken.map_err(|_full| AppError::RateLimited { wait: COME_BACK })
 }
 
 /// In pieces, so that something that makes others of them, such as a compression, does so while it is taken and not all
@@ -115,52 +145,113 @@ fn respond(kept: Bytes) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{IpAddr, Ipv6Addr};
+
     use axum::body::to_bytes;
 
     use super::*;
+    use crate::http::Taking;
 
     fn network(last: u8) -> Network {
         Network::nearest(Some([192, 0, 2, last].into()))
     }
 
+    /// The /64 with this number in the /56 with that one, all in one /48.
+    fn inside(large: u16, small: u16) -> Network {
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, 1, large << 8 | small, 0, 0, 0, 1);
+        Network::nearest(Some(IpAddr::V6(ip)))
+    }
+
+    fn unread() -> Unread {
+        Unread::with(Memory::from_mib(256))
+    }
+
+    /// As many answers of so many bytes as somebody gets who reads none.
+    fn hoard(
+        unread: &Unread,
+        networks: impl Iterator<Item = Network>,
+        bytes: usize,
+    ) -> Vec<Response> {
+        let text = "a".repeat(bytes);
+        let haste = Haste::default();
+        let mut kept = Vec::new();
+        for network in networks {
+            while let Ok(answer) = unread.answer((network, &haste), &text) {
+                kept.push(answer);
+            }
+        }
+        kept
+    }
+
     #[tokio::test]
     async fn an_answer_has_its_room_until_it_is_taken() {
-        let unread = Unread::with(Memory::from_mib(256));
-        let long = "a".repeat(3 * MIB);
-        let mut kept = Vec::new();
-        while let Ok(answer) = unread.answer(network(1), &long) {
-            kept.push(answer);
-        }
-        assert_eq!(kept.len(), 1, "4 MiB are for one address");
-        assert!(unread.answer(network(2), &long).is_ok());
+        let (unread, haste) = (unread(), Haste::default());
+        let text = "a".repeat(MIB - KIB);
+        let mut kept = hoard(&unread, [network(1)].into_iter(), text.len());
+        assert_eq!(kept.len(), 1, "1 MiB is for one address");
+        assert!(unread.answer((network(2), &haste), &text).is_ok());
 
         let answer = kept.pop().unwrap();
-        assert_eq!(
-            answer.headers()[header::CONTENT_LENGTH],
-            (3 * MIB + 2).to_string()
-        );
+        let length = (text.len() + 2).to_string();
+        assert_eq!(answer.headers()[header::CONTENT_LENGTH], length);
         let taken = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
-        assert_eq!(serde_json::from_slice::<String>(&taken).unwrap(), long);
-        assert!(unread.answer(network(1), &long).is_ok());
+        assert_eq!(serde_json::from_slice::<String>(&taken).unwrap(), text);
+        assert!(unread.answer((network(1), &haste), &text).is_ok());
+    }
+
+    /// Somebody has a /48, or a /56 of one, and asks from every network in it.
+    #[tokio::test]
+    async fn one_customer_has_a_small_part_whatever_addresses_they_use() {
+        for size in [100, 300 * KIB] {
+            let unread = unread();
+            let has = |unread: &Unread| (unread.units - unread.usual.available_permits()) * 100;
+            let _household = hoard(&unread, (0..=255).map(|small| inside(1, small)), size);
+            assert!(has(&unread) <= unread.units * 100 / 12, "{size}");
+            let _neighbour = hoard(&unread, [inside(2, 0)].into_iter(), size);
+            assert!(!_neighbour.is_empty(), "nothing for others in the /48");
+            let _all = hoard(&unread, (0..=255).map(|large| inside(large, 1)), size);
+            assert!(has(&unread) <= unread.units * 100 / 8, "{size}");
+            assert!(!hoard(&unread, [network(1)].into_iter(), size).is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_answer_counts_for_all_that_it_takes_and_keeps_out_only_others_like_it() {
+        let (unread, haste) = (unread(), Haste::default());
+        // All in one /48, and then one address after the other. There are 16 MiB.
+        let household = hoard(&unread, (0..4).map(|large| inside(large, 0)), 7 * MIB);
+        assert_eq!(household.len(), 1);
+        let others = hoard(&unread, (0..9).map(network), 7 * MIB);
+        assert_eq!(others.len(), 1, "more is here than there is room for");
+        assert!(unread.answer((network(1), &haste), &"usual").is_ok());
+        drop((household, others));
+
+        // Larger than all of it, so nothing else like it is here meanwhile.
+        let alone = hoard(&unread, (0..9).map(network), 17 * MIB);
+        assert_eq!(alone.len(), 1);
+        assert!(hoard(&unread, (0..9).map(network), 2 * MIB).is_empty());
+        assert!(unread.answer((network(1), &haste), &"usual").is_ok());
+        drop(alone);
+        assert_eq!(unread.large.available_permits(), unread.units);
     }
 
     /// The bytes that hyper has taken from the body, and not written yet, are still there.
     #[tokio::test]
-    async fn a_piece_keeps_the_room_of_the_whole() {
+    async fn a_piece_keeps_the_room_of_the_whole_and_the_hurry() {
         use futures_util::StreamExt as _;
 
-        let unread = Unread::with(Memory::from_mib(256));
-        let larger = "a".repeat(9 * MIB);
-        let mut pieces = unread
-            .answer(network(1), &larger)
-            .unwrap()
-            .into_body()
-            .into_data_stream();
+        let unread = unread();
+        let mut taking = Taking::new(std::time::Duration::from_secs(60));
+        let haste = taking.haste();
+        let text = "a".repeat(MIB - KIB);
+        let answer = unread.answer((network(1), &haste), &text).unwrap();
+        let mut pieces = answer.into_body().into_data_stream();
         let piece = pieces.next().await.unwrap().unwrap();
         drop(pieces);
-        assert!(unread.answer(network(1), &"small").is_err());
+        assert!(unread.answer((network(1), &haste), &"small").is_err());
+        assert!(!taking.is_fast_enough(std::time::Duration::from_secs(60), 100));
         drop(piece);
-        assert_eq!(unread.all.available_permits(), unread.units);
-        assert!(unread.answer(network(1), &larger).is_ok(), "it goes alone");
+        assert_eq!(unread.usual.available_permits(), unread.units);
+        assert!(taking.is_fast_enough(std::time::Duration::from_secs(60), 100));
     }
 }

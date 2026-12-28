@@ -60,6 +60,7 @@ const LINE: Size = Size {
         running: 4,
         waiting: 16,
     },
+    around: &[],
     crowd: 200,
 };
 

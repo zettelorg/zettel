@@ -1,3 +1,5 @@
+use std::net::{IpAddr, Ipv6Addr};
+
 use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, PublicLinkSecret, UserId};
 use zettel_db::{ClientInfo, SecretHash, SessionSecret};
@@ -6,7 +8,7 @@ use zettel_test_support::fixtures::{BodyWorld, PageWorld, PublicWorld, World};
 
 use super::super::{Files, TOTAL};
 use super::*;
-use crate::http::Network;
+use crate::http::{Network, Taking};
 
 /// A download by the member that is looked at again before every piece, after its first one.
 async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
@@ -101,7 +103,10 @@ async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
         let file = db
             .visited_file(&visitor, public.open, public.picture)
             .await?;
-        let turn = Files::default().visit(Network::nearest(None)).await;
+        let taking = Taking::new(Duration::from_secs(60));
+        let turn = Files::default()
+            .visit(Network::nearest(None), &taking.haste())
+            .await;
         let turn = turn.map_err(|error| anyhow::anyhow!(error))?;
         let (start, end) = (0, file.size);
         let reader = Reader::Visitor(visitor, public.open);
@@ -112,9 +117,40 @@ async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
         let ended = matches!(next, Err(DbError::Refused(_)));
         assert_eq!(ended, is_over, "{change}: {next:?}");
         drop(download);
+        // A piece that is not written yet has the place still, and has to be taken.
+        assert_eq!(taking.look_in().is_none(), ended, "{change}");
+        drop(next);
+        assert!(taking.look_in().is_none(), "{change}");
         test_db.close().await?;
     }
     Ok(())
+}
+
+/// Somebody asks for files from every network of a /48, and takes none.
+#[tokio::test(start_paused = true)]
+async fn one_household_leaves_places_for_the_files_of_others() {
+    let files = Files::default();
+    let taking = Taking::new(Duration::from_secs(60));
+    let haste = taking.haste();
+    let visit = async |ip: Ipv6Addr| {
+        let network = Network::nearest(Some(IpAddr::V6(ip)));
+        let turn = tokio::time::timeout(Duration::from_secs(1), files.visit(network, &haste));
+        turn.await.ok()?.ok()
+    };
+    let mut held = Vec::new();
+    for number in 0..40 {
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, 1, number << 6, 0, 0, 0, 1);
+        held.extend(visit(ip).await);
+    }
+    assert_eq!(held.len(), 8);
+    for number in 2..7 {
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, number, 0, 0, 0, 0, 1);
+        held.extend(visit(ip).await);
+    }
+    assert_eq!(held.len(), 13);
+    assert!(taking.look_in().is_some(), "they may take their time");
+    held.clear();
+    assert!(taking.look_in().is_none());
 }
 
 /// The queries are for downloads that go on for a while, not for every piece.

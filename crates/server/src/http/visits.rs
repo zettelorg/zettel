@@ -23,6 +23,8 @@ const AT_ONCE: Size = Size {
         running: 3,
         waiting: 128,
     },
+    // A /56 and a /48: somebody has 65,536 networks as easily as one.
+    around: &[3, 4],
     // Many open the same page when somebody sends its link around.
     crowd: 300,
 };

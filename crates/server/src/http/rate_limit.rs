@@ -16,6 +16,7 @@ use super::Client;
 use super::buckets::{Buckets, Rate};
 use super::callers::Callers;
 use super::connections::Connections;
+use super::fair::Key;
 use super::visits::Visits;
 use crate::AppState;
 use crate::app_error::AppError;
@@ -97,6 +98,11 @@ impl Network {
         })
     }
 
+    /// It and the wider ones around it, the narrowest first. IPv4 has only itself.
+    pub(crate) fn and_around(self) -> impl Iterator<Item = Self> {
+        Self::around(self.ip).map(|(_, network)| network)
+    }
+
     /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
     /// the limit applies. IPv4 has only the first.
     pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
@@ -119,6 +125,12 @@ impl Network {
                 });
                 (times, Self { ip, prefix })
             })
+    }
+}
+
+impl Key for Network {
+    fn around(self) -> impl Iterator<Item = Self> {
+        self.and_around()
     }
 }
 
