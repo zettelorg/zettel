@@ -140,8 +140,7 @@ run_spec() {
 
   # `set -e` does nothing in here, because the caller checks what this returns.
   if ! docker exec "${run}-pg" createdb --username zettel "$spec" ||
-    ! start_server "$run" "$server" "$spec" "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080 \
-      "${wanted[@]}"; then
+    ! start_server "$run" "$server" "$spec" "$image_id" "${wanted[@]}"; then
     report "the server for ${spec} did not answer /api/health"
     return 1
   fi
@@ -171,7 +170,7 @@ check_seed() {
   server="${run}-server-seed"
   containers+=("$server")
   if ! docker exec "${run}-pg" createdb --username zettel seed ||
-    ! start_server "$run" "$server" seed "$image_id" -e ZETTEL_PUBLIC_URL=http://localhost:8080; then
+    ! start_server "$run" "$server" seed "$image_id"; then
     report "the server for the seeded database did not answer /api/health"
     return 1
   fi

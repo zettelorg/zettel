@@ -54,7 +54,7 @@ grep --quiet --ignore-case 'content-encoding: br' <<<"$headers" ||
 # says NAME TEXT: the log of this server says so, in one line and not again and again.
 says() {
   local count
-  count=$(docker logs "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep --count --fixed-strings "$2") || true
+  count=$(docker logs "$1" 2>&1 | grep --count --fixed-strings "$2") || true
   [[ "$count" == 1 ]] || fail "$1 says ${count} times: $2" "$1"
 }
 

@@ -19,7 +19,7 @@ const REQUEST: &[u8] = b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnecti
 const WELL: &[u8] = b"HTTP/1.1 200 ";
 
 pub(crate) async fn run() -> Result<()> {
-    check(reachable(Config::from_env()?.bind)).await
+    check(reachable(Config::bind_from_env()?)).await
 }
 
 async fn check(address: SocketAddr) -> Result<()> {

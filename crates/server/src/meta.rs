@@ -18,7 +18,7 @@ const DB_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The version of this build. A release is built with `ZETTEL_VERSION` from its git tag; the versions of
 /// the crates say nothing.
-pub(crate) const VERSION: &str = match option_env!("ZETTEL_VERSION") {
+pub const VERSION: &str = match option_env!("ZETTEL_VERSION") {
     Some(version) => version,
     None => "0.0.0-dev",
 };

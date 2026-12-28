@@ -104,9 +104,11 @@ function rowElement(tree: HTMLElement | null, key: string): HTMLElement | null {
   return tree?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
 }
 
-/** Puts focus on a row, wherever it is in the document: after a dialog or a field has closed. */
-export function focusRow(key: string): void {
-  rowElement(document.body, key)?.focus({ preventScroll: true });
+/** Puts focus on a row, wherever it is in the document, and says whether the row was there. */
+export function focusRow(key: string): boolean {
+  const row = rowElement(document.body, key);
+  row?.focus({ preventScroll: true });
+  return row !== null;
 }
 
 /** The row at `at`, or the nearest one before or after it that focus can be on. */

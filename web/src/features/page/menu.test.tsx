@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +8,7 @@ import { setClientHeight } from "@/test/dom";
 import { testId } from "@/test/ids";
 import { aWorkspace } from "@/test/people";
 import { aPage, general, positions } from "@/test/sharing";
+import { holdClosing, holdTurns, turnOrders } from "@/test/turns";
 
 import { addressOf, budget, open, P, plan, roadmap, serve, trashed, type Served } from "./testing";
 
@@ -194,6 +195,32 @@ describe("moving", () => {
     });
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
+});
+
+describe("what an entry of the page's menu gives focus to", () => {
+  it.each(turnOrders)(
+    "is the dialog after “Move to…” while the menu fades, when a %s comes before a %s",
+    async (...order) => {
+      const { menu } = await openMenu(budget, serve());
+      await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+      const closed = holdClosing();
+      const turns = holdTurns();
+      await act(async () => {
+        fireEvent.click(within(menu).getByRole("menuitem", { name: "Move to…" }));
+        await Promise.resolve();
+      });
+      // Before anything of them is drawn: the slowest a browser can be.
+      await act(async () => {
+        for (const turn of order) turns.run(turn);
+        await Promise.resolve();
+      });
+      await closed();
+      act(() => turns.release());
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+      const dialog = await screen.findByRole("dialog", { name: "Move “Budget” to" });
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    },
+  );
 });
 
 describe("moving to the trash", () => {

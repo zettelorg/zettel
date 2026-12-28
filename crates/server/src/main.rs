@@ -15,8 +15,10 @@
 //!
 //! `zettel health` asks the server on this machine whether it answers, for the health check of a container.
 //!
+//! `zettel --help` says which of these there are, and `zettel --version` which version this is.
+//!
 //! `docs/configuration.md` has every variable that these read, with its default. Pending migrations are applied at
-//! the start.
+//! the start, and by `zettel migrate` alone of the commands.
 //!
 //! A variable that cannot be read stops the server at startup. An empty one counts as unset.
 
@@ -28,7 +30,7 @@ mod stall;
 mod writer;
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{IsTerminal, Write};
 use std::pin::pin;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -44,13 +46,14 @@ use zettel_server::auth::random_bytes;
 use zettel_server::collab::WriterDb;
 use zettel_server::sso::SsoConfig;
 use zettel_server::{
-    AppState, Collab, Config, Cpu, PublicUrl, Search, log_filter_from_env, run_imports,
+    AppState, Collab, Config, Cpu, PublicUrl, Search, VERSION, log_filter_from_env, run_imports,
 };
 
 use crate::serve::Patience;
 
 const USAGE: &str = "usage: zettel, to start the server, or zettel reset-link <email>, \
-                     or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health";
+                     or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health, \
+                     or zettel --version";
 
 /// How long the database has to finish once nobody is served any more. Together with [`Patience::DEFAULT`]
 /// that is less than the 10 seconds that Docker waits.
@@ -75,6 +78,8 @@ enum Command {
     Verify(Vec<String>),
     Migrate,
     Health,
+    /// Something to say, and nothing to do.
+    Say(String),
 }
 
 impl Command {
@@ -97,6 +102,8 @@ impl Command {
             }
             [command] if command == "migrate" => Ok(Self::Migrate),
             [command] if command == "health" => Ok(Self::Health),
+            [option] if option == "--help" || option == "-h" => Ok(Self::Say(USAGE.to_owned())),
+            [option] if option == "--version" => Ok(Self::Say(format!("zettel {VERSION}"))),
             _ => bail!(USAGE),
         }
     }
@@ -112,40 +119,47 @@ fn main() -> anyhow::Result<ExitCode> {
 async fn run() -> anyhow::Result<ExitCode> {
     match Command::read(std::env::args_os().skip(1))? {
         Command::Serve => {
-            let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
-            log.init();
+            write_log(std::io::stdout)?;
             run_server().await?;
         }
         Command::ResetLink(email) => {
-            log_to_stderr()?;
+            write_log(std::io::stderr)?;
             print_reset_link(&email).await?;
         }
         Command::MoveIssuer { old, new } => {
-            log_to_stderr()?;
+            write_log(std::io::stderr)?;
             move_issuer(&old, &new).await?;
         }
-        // This one and the next two say in their own words how it went, without a log.
+        // This one and the next ones say in their own words how it went, without a log.
         Command::Migrate => {
-            connect(&Config::from_env()?).await?.close().await;
+            let url = Config::database_url_from_env()?;
+            let db = zettel_db::connect_and_migrate(url.expose()).await?;
+            db.close().await;
             writeln!(std::io::stdout(), "The database is up to date.")?;
         }
         Command::Verify(arguments) => return Ok(cli::verify::run(&arguments).await),
         Command::Health => cli::health::run().await?,
+        Command::Say(text) => writeln!(std::io::stdout(), "{text}")?,
     }
     Ok(ExitCode::SUCCESS)
 }
 
-/// For a command whose answer is on stdout.
-fn log_to_stderr() -> anyhow::Result<()> {
+/// Writes the log to `output`: stdout for the server, and stderr for a command whose answer is on stdout. Colors are for
+/// somebody who sits at a terminal, and in a file would only be in the way. There `NO_COLOR` turns them off.
+fn write_log<W: Write + IsTerminal + 'static>(output: fn() -> W) -> anyhow::Result<()> {
     let log = tracing_subscriber::fmt().with_env_filter(log_filter_from_env()?);
-    log.with_writer(std::io::stderr).init();
+    let log = log.with_writer(output);
+    if output().is_terminal() {
+        log.init();
+    } else {
+        log.with_ansi(false).init();
+    }
     Ok(())
 }
 
+/// For a command that changes accounts.
 async fn connect(config: &Config) -> anyhow::Result<Db> {
-    let db = zettel_db::connect_and_migrate(config.database_url.expose()).await?;
-    tracing::info!("database connected and migrated");
-    Ok(db)
+    zettel_db::connect_to_change(config.database_url.expose()).await
 }
 
 async fn print_reset_link(email: &EmailAddress) -> anyhow::Result<()> {

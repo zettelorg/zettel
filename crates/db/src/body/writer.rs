@@ -13,7 +13,7 @@ use zettel_doc::schema::DOC_SCHEMA_VERSION;
 
 use super::sessions::require_sessions;
 use crate::connect::{
-    SIGN_OF_LIFE, connect_one, connect_pools, migrate, read_url, refuse_old_server,
+    SIGN_OF_LIFE, connect_first, connect_pools, migrate, read_url, refuse_old_server,
 };
 use crate::error::is_locked;
 use crate::{Db, DbError};
@@ -171,7 +171,7 @@ pub(super) async fn start_with(database_url: &str, patience: Patience) -> anyhow
     let options = read_url(database_url)?;
     let for_lock = options.clone().options(VANISHED);
     let mut lock = ServerLock {
-        conn: connect_one(for_lock.clone()).await?,
+        conn: connect_first(database_url, &for_lock).await?,
         options: for_lock,
     };
     let db = connect_pools(options).await?;

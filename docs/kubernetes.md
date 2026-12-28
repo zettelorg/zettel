@@ -299,7 +299,9 @@ kubectl logs deployment/zettel --tail 20
 | `ErrImagePull`, `ImagePullBackOff`                               | The image is not public yet: [step 1](#1-whether-you-need-an-account). Or there is no way to `ghcr.io`. |
 | `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                    |
 | `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                      |
-| `TLS upgrade required`                                           | The address insists on TLS, with `sslmode=require` or more.                                             |
+| `ZETTEL_PUBLIC_URL must be set`                                  | The same, without the chart.                                                                            |
+| `asks for TLS`                                                   | The address of the database has `sslmode=require` or more. Zettel cannot do that yet.                   |
+| `nothing answers at`                                             | Postgres does not run there, or a NetworkPolicy is in between.                                          |
 | `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                       |
 | `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices.    |
 | `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                  |
