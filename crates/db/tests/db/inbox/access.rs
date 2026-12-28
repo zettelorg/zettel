@@ -7,7 +7,7 @@
 use anyhow::Result;
 use zettel_api::{
     AccessChangeConsent, AccessLevel, GrantChange, Grantee, MovePage, PageId, PageOrder,
-    RestorePage, RestrictKeep, SetGrant, WorkspaceRole,
+    PublicLinksSwitch, RestorePage, RestrictKeep, SetGrant, WorkspaceRole,
 };
 use zettel_test_support::fixtures::Tree;
 
@@ -191,6 +191,22 @@ async fn a_grant_that_is_taken_away_takes_the_page_out_of_the_inbox() -> Result<
     db.set_space_grant(&stage.owner, team, grant(Grantee::Everyone, edit))
         .await?;
     assert_eq!(pages_told(&stage, &stage.member).await?, all);
+    assert_eq!(stored(&stage).await?, 7);
+    stage.close().await
+}
+
+/// The switch of a workspace for public links ends what visitors read, and nothing of an inbox: no visitor
+/// has one, and whoever was told reads the page as before.
+#[tokio::test]
+async fn the_switch_for_public_links_changes_no_inbox() -> Result<()> {
+    let (stage, all) = told().await?;
+    let [extended, ..] = all;
+    for switch in [PublicLinksSwitch::Off, PublicLinksSwitch::On] {
+        stage.db.set_public_links(&stage.owner, switch).await?;
+        assert_eq!(pages_told(&stage, &stage.owner).await?, all);
+        assert_eq!(pages_told(&stage, &stage.member).await?, all);
+        assert_eq!(pages_told(&stage, &stage.guest).await?, [extended]);
+    }
     assert_eq!(stored(&stage).await?, 7);
     stage.close().await
 }
