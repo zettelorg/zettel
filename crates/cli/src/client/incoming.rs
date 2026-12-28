@@ -2,6 +2,7 @@
 
 use reqwest::header::{self, HeaderMap};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
+use zettel_ops::Media;
 
 use super::{Client, ClientError, Failed, MAX_ANSWER, MAX_REFUSAL, Reply};
 
@@ -31,9 +32,9 @@ impl Incoming {
 
     /// Whether it is the file that was asked for. Anything else that comes with success is from a proxy or
     /// from another site.
-    fn is_a(&self, kind: &str) -> bool {
+    fn is_a(&self, kind: Media) -> bool {
         let sent = self.headers().get(header::CONTENT_TYPE);
-        self.status().is_success() && sent.is_some_and(|sent| sent == kind)
+        self.status().is_success() && sent.is_some_and(|sent| sent == kind.to_string().as_str())
     }
 
     /// The next piece of the body, and `None` after the last one. A body that ends before the server has said
@@ -77,11 +78,12 @@ impl Incoming {
 impl Client<'_> {
     /// Asks for a file of `kind` that may be larger than memory, and answers when it begins. It only reads, so
     /// it is asked for again as any other request that does.
-    pub(crate) async fn download(&self, url: &Url, kind: &str) -> Result<Incoming, ClientError> {
+    pub(crate) async fn download(&self, url: &Url, kind: Media) -> Result<Incoming, ClientError> {
         let address = self.address_of_server();
         let once = async || {
             let request = self.request(Method::GET, url.clone());
-            let incoming = Incoming::of(request.header(header::ACCEPT, kind), &address).await?;
+            let request = request.header(header::ACCEPT, kind.to_string());
+            let incoming = Incoming::of(request, &address).await?;
             if incoming.is_a(kind) {
                 return Ok(Ok(incoming));
             }

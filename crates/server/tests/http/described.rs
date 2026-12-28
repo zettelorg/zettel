@@ -11,7 +11,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, header};
 use serde_json::Value;
 use zettel_ops::{
-    Answer as Documented, Body, Catalog, Operation, Place, SchemaRef, Shape, Written,
+    Answer as Documented, Body, Catalog, Media, Operation, Place, SchemaRef, Shape, Written,
 };
 
 use crate::support::Answer;
@@ -120,7 +120,19 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
             answer.headers.contains_key(header::LOCATION),
             "leads nowhere"
         ),
-        Documented::Bytes(_) | Documented::Socket => {}
+        Documented::Socket => {}
+        // A file says itself what it is. Of anything else the document says it, and the answer says the same.
+        Documented::Bytes(bytes) => match bytes.media {
+            Media::File => {}
+            Media::Zip => {
+                let said = answer.headers.get(header::CONTENT_TYPE);
+                let media = bytes.media.to_string();
+                ensure!(
+                    said.is_some_and(|said| said == media.as_str()),
+                    "it is {said:?}, and the document says {media}"
+                );
+            }
+        },
         Documented::Events(event) => {
             let lines = std::str::from_utf8(&answer.body)?.lines();
             for data in lines.filter_map(|line| line.strip_prefix("data: ")) {

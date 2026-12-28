@@ -4,8 +4,8 @@ use crate::testing::{
     ROUTE, answers, complaints, content, document, good, only, parameter, read, reference, with,
 };
 use crate::{
-    Answer, Audience, Body, Catalog, Effect, Exposure, Extent, Method, Named, Operation, Place,
-    Reason, Shape, TokenNeed,
+    Answer, Audience, Body, Bytes, Catalog, Effect, Exposure, Extent, Media, Method, Named,
+    Operation, Place, Reason, Shape, TokenNeed,
 };
 
 #[test]
@@ -103,7 +103,7 @@ fn an_answer_is_one_thing_or_a_list_or_nothing() {
     assert_eq!(answer(nothing), Answer::Nothing);
     let bytes =
         json!({ "200": { "description": "", "content": { "application/octet-stream": {} } } });
-    assert_eq!(answer(bytes), Answer::Bytes(Extent::Whole));
+    assert_eq!(answer(bytes), Answer::Bytes(whole(Media::File)));
     assert_eq!(
         answer(json!({ "101": { "description": "" } })),
         Answer::Socket
@@ -121,7 +121,12 @@ fn bytes_can_be_had_in_ranges() {
     let page = json!({ "description": "", "content": content(&reference("Page")) });
     let both = json!({ "200": bytes, "206": bytes, "304": { "description": "" } });
     let found = only(ROUTE, with(good(), &json!({ "responses": both })));
-    assert_eq!(found.answer, Answer::Bytes(Extent::WholeOrRange));
+    let extent = Extent::WholeOrRange;
+    let in_parts = Bytes {
+        extent,
+        ..whole(Media::File)
+    };
+    assert_eq!(found.answer, Answer::Bytes(in_parts));
     assert_eq!(found.tool, Exposure::Off(Reason::Bytes));
 
     for responses in [
@@ -145,6 +150,11 @@ fn bytes_can_be_had_in_ranges() {
     let found = complaints(&json!({ "responses": three }), &json!({}));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("both 200 and 201"), "{found:?}");
+}
+
+fn whole(media: Media) -> Bytes {
+    let extent = Extent::Whole;
+    Bytes { media, extent }
 }
 
 #[test]

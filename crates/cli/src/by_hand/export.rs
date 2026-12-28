@@ -11,7 +11,7 @@ use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
 use zettel_api::ExportFormat;
-use zettel_ops::Catalog;
+use zettel_ops::{Catalog, Media};
 
 use super::login::to_json;
 use crate::arguments::{WORKSPACE, is_id};
@@ -29,9 +29,6 @@ const SPACE: &str = "space";
 const PAGE: &str = "page";
 const FORMAT: &str = "format";
 const OVERWRITE: &str = "overwrite";
-
-/// What the server calls an archive.
-const ZIP: &str = "application/zip";
 
 /// What the last 22 bytes of an archive begin with: the end of its directory, which has no comment.
 const END: &[u8] = b"PK\x05\x06";
@@ -176,7 +173,7 @@ pub(super) async fn run(
     if let Some(format) = format {
         url.query_pairs_mut().append_pair(FORMAT, format.as_str());
     }
-    let mut incoming = client.download(&url, ZIP).await?;
+    let mut incoming = client.download(&url, Media::Zip).await?;
     let mut unfinished = Unfinished::begin(to, in_place_of)?;
     let bytes = match receive(&mut incoming, &mut unfinished).await {
         Ok(bytes) => bytes,
@@ -292,7 +289,7 @@ impl Drop for Unfinished {
 mod tests {
     use std::collections::BTreeSet;
 
-    use zettel_ops::Answer;
+    use zettel_ops::{Answer, Bytes, Extent};
 
     use super::*;
     use crate::by_hand::{INSTEAD, Instead};
@@ -308,7 +305,12 @@ mod tests {
         assert_eq!(exports, BTreeSet::from(ROUTES));
         for id in ROUTES {
             let operation = catalog.find(id).unwrap();
-            assert!(matches!(operation.answer, Answer::Bytes(_)), "{id}");
+            let (media, extent) = (Media::Zip, Extent::Whole);
+            assert_eq!(
+                operation.answer,
+                Answer::Bytes(Bytes { media, extent }),
+                "{id}"
+            );
             let formats = operation.parameters.iter().find(|it| it.name == FORMAT);
             assert!(formats.is_some(), "{id} takes no format");
             assert!(INSTEAD.contains(&(id, Instead::Command("export"))), "{id}");

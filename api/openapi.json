@@ -11915,7 +11915,7 @@
     },
     "/api/workspaces/{workspace_id}/export": {
       "get": {
-        "description": "Folders are as the tree is, with the files of a page beside it, and `zettel/` has what Markdown and HTML\ncannot say (`docs/export.md`). It is written while it is read: the answer has no length, and it is whole\nonly if its last entry is `zettel/export.json`. An admin gets no private page of somebody else. Pages that\nwent away while it ran are named in `Left out.txt`. `rate_limited`: one export at a time for an account, and\nfour on a server. `conflict`: more pages than this server has memory to export at once. The connection ends\nearly for somebody whose access was taken away meanwhile.",
+        "description": "Folders are as the tree is, with the files of a page in a folder `_files` below it, and `zettel/` has what\nMarkdown and HTML cannot say (`docs/export.md`). It is written while it is read: the answer has no length,\nand it is whole only if its last entry is `zettel/export.json`. An admin gets no private page of somebody\nelse. Pages that went away while it ran are named in `Left out.txt`. `rate_limited`: one export at a time for\nan account, and four on a server. `conflict`: more pages than this server has memory to export at once. The\nconnection ends early, with no end of the archive, for somebody who is no longer let in, for a reader who\ntakes less than 16 KiB a second, and after twelve hours.",
         "operationId": "download_workspace_export",
         "parameters": [
           {
@@ -11939,7 +11939,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "application/zip": {}
             },
             "description": "The archive"
           },
@@ -14973,7 +14973,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "application/zip": {}
             },
             "description": "The archive"
           },
@@ -18651,7 +18651,7 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {}
+              "application/zip": {}
             },
             "description": "The archive"
           },

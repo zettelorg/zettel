@@ -70,7 +70,7 @@ pub enum Broken {
     #[error("the body is optional; take one always, or never")]
     OptionalBody,
     #[error(
-        "{0}: needs one application/json or application/octet-stream body, or, for an answer, a text/event-stream or the status 204"
+        "{0}: needs one application/json or application/octet-stream body, or, for an answer, an application/zip, a text/event-stream or the status 204"
     )]
     Content(String),
     #[error("{0}: the schema has no name of its own; make it a type in crates/api")]

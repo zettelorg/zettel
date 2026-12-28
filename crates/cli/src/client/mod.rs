@@ -13,7 +13,7 @@ use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, 
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
-use zettel_ops::{Answer, Catalog, Operation};
+use zettel_ops::{Answer, Catalog, Media, Operation};
 
 pub(crate) use self::call::{
     Call, END_SESSION, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
@@ -292,7 +292,7 @@ impl<'a> Client<'a> {
     /// or from another site.
     pub(crate) fn file<'r>(&self, reply: &'r Reply) -> Result<&'r [u8], ClientError> {
         let kind = reply.headers.get(header::CONTENT_TYPE);
-        if kind.is_some_and(|kind| kind == "application/octet-stream") {
+        if kind.is_some_and(|kind| kind == Media::File.to_string().as_str()) {
             return Ok(&reply.body);
         }
         Err(self.foreign(reply))

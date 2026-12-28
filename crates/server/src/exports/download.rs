@@ -27,12 +27,13 @@ pub(crate) struct As {
 
 /// Downloads all pages of the workspace that the caller can open, as one ZIP.
 ///
-/// Folders are as the tree is, with the files of a page beside it, and `zettel/` has what Markdown and HTML
-/// cannot say (`docs/export.md`). It is written while it is read: the answer has no length, and it is whole
-/// only if its last entry is `zettel/export.json`. An admin gets no private page of somebody else. Pages that
-/// went away while it ran are named in `Left out.txt`. `rate_limited`: one export at a time for an account, and
-/// four on a server. `conflict`: more pages than this server has memory to export at once. The connection ends
-/// early for somebody whose access was taken away meanwhile.
+/// Folders are as the tree is, with the files of a page in a folder `_files` below it, and `zettel/` has what
+/// Markdown and HTML cannot say (`docs/export.md`). It is written while it is read: the answer has no length,
+/// and it is whole only if its last entry is `zettel/export.json`. An admin gets no private page of somebody
+/// else. Pages that went away while it ran are named in `Left out.txt`. `rate_limited`: one export at a time for
+/// an account, and four on a server. `conflict`: more pages than this server has memory to export at once. The
+/// connection ends early, with no end of the archive, for somebody who is no longer let in, for a reader who
+/// takes less than 16 KiB a second, and after twelve hours.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/export",
@@ -48,7 +49,7 @@ pub(crate) struct As {
         ("format" = Option<ExportFormat>, Query, description = "What the pages are written as; `markdown` if left out"),
     ),
     responses(
-        (status = 200, description = "The archive", content(("application/octet-stream"))),
+        (status = 200, description = "The archive", content(("application/zip"))),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -83,7 +84,7 @@ pub(crate) async fn download_workspace_export(
         ("format" = Option<ExportFormat>, Query, description = "What the pages are written as; `markdown` if left out"),
     ),
     responses(
-        (status = 200, description = "The archive", content(("application/octet-stream"))),
+        (status = 200, description = "The archive", content(("application/zip"))),
         Refusals,
         (status = 409, response = ApiError),
     )
@@ -120,7 +121,7 @@ pub(crate) async fn download_space_export(
         ("format" = Option<ExportFormat>, Query, description = "What the pages are written as; `markdown` if left out"),
     ),
     responses(
-        (status = 200, description = "The archive", content(("application/octet-stream"))),
+        (status = 200, description = "The archive", content(("application/zip"))),
         Refusals,
         (status = 409, response = ApiError),
     )
