@@ -4,17 +4,18 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, ApiTokenSecret, ChangeKey, DisplayName, GroupName, InviteLabel, InviteLifetime,
-    InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage, NewPassword, NewTag,
-    NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy, TagName, TokenLifetime, TokenName,
-    TokenReach, TokenScope, WorkspaceName, WorkspaceSlug,
+    ApiErrorCode, ApiTokenSecret, ChangeKey, CommentBody, DisplayName, GroupName, InviteLabel,
+    InviteLifetime, InviteRole, InviteToken, Made, McpWrites, NewApiToken, NewInvite, NewPage,
+    NewPassword, NewTag, NewThread, NewWorkspace, PageOrder, PageTitle, ResetToken, SubpageCopy,
+    TagName, ThreadTarget, TokenLifetime, TokenName, TokenReach, TokenScope, WorkspaceName,
+    WorkspaceSlug,
 };
 use zettel_db::approval::{Approver, Deed};
 use zettel_db::{
     Channel, Db, DbError, DoneAlready, Invitee, NamedChange, PasswordHash, Principal, Scope,
     SecretHash,
 };
-use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::fixtures::{Actor, PageWorld, World, words};
 use zettel_test_support::{MIGRATOR, TestDb};
 
 use crate::support::{copy_pages, principal, refused_as, session, world};
@@ -458,6 +459,40 @@ async fn a_tag_is_made_once_and_named_to_those_who_know_it() -> Result<()> {
         .run(guest, &[&member.id.0.to_string()])
         .await?;
     assert_eq!(db.done_already(&caller).await?, made(None));
+    stage.test_db.close().await
+}
+
+/// The id of a thread or a comment is for whoever reads the comments of its page, like the words in it.
+#[tokio::test]
+async fn a_thread_and_a_comment_are_named_to_those_who_read_the_page() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, guest) = (&stage.db, &stage.world.a.guest);
+    let page = stage.pages.extended;
+    let body = CommentBody::try_from(words("Who brings the map?"))?;
+    let new = NewThread {
+        target: ThreadTarget::Page,
+        text: body.clone(),
+    };
+    let began = asks(db, guest, change(ChangeKey::generate(), "a thread")).await?;
+    let scope = stage.enter(&began).await?;
+    let thread_id = db.create_thread(&scope, page, &new).await?.id;
+    assert_eq!(refused_as(db.create_thread(&scope, page, &new).await), ONCE);
+    let answered = asks(db, guest, change(ChangeKey::generate(), "a comment")).await?;
+    let scope = stage.enter(&answered).await?;
+    let at = (page, thread_id);
+    let comment_id = db.add_comment(&scope, at, &body).await?.id;
+    assert_eq!(refused_as(db.add_comment(&scope, at, &body).await), ONCE);
+    let made = |made| Some(DoneAlready { made });
+    let thread = Made::Thread { thread_id };
+    assert_eq!(db.done_already(&began).await?, made(Some(thread)));
+    let comment = Made::Comment { comment_id };
+    assert_eq!(db.done_already(&answered).await?, made(Some(comment)));
+    // The guest is taken off the page, and is in the workspace as before.
+    let off = "DELETE FROM access_grants WHERE user_id = $1::uuid";
+    stage.test_db.run(off, &[&guest.id.0.to_string()]).await?;
+    for caller in [&began, &answered] {
+        assert_eq!(db.done_already(caller).await?, made(None));
+    }
     stage.test_db.close().await
 }
 

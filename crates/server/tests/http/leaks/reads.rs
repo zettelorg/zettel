@@ -14,9 +14,11 @@ use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
 use super::archives;
+use super::complete::complete;
 use super::known::{Known, ids_in, marks};
 use super::people::{Caller, Stage};
-use super::truth::{File, Truth, VIEW};
+use super::said::{self, Thread};
+use super::truth::{File, Truth};
 use super::visitors;
 use crate::described;
 use crate::support::{Answer, App};
@@ -116,6 +118,8 @@ struct Reading<'a> {
     /// How often this server was asked.
     asked: usize,
     truth: &'a Truth,
+    /// What is said about the pages, at this moment.
+    threads: &'a [Thread],
     caller: &'a Caller,
     known: Known,
     workspace: Uuid,
@@ -203,6 +207,8 @@ impl Reading<'_> {
                 .zip(others)
                 .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
                 .collect()
+        } else if path.contains("{thread_id}") {
+            said::addresses(self.threads, &truth.pages)
         } else if path.contains("{version_id}") {
             // One of each page: another one of it says the same to everybody.
             let versions: BTreeMap<_, _> = truth.versions.iter().map(|it| (it.page, it)).collect();
@@ -247,6 +253,7 @@ impl Reading<'_> {
                     queries.extend(parts);
                 }
                 (Place::Query, "before" | "after") => queries.push(String::new()),
+                (Place::Query, "state") if said::lists(operation) => queries.extend(said::states()),
                 (Place::Query, "state") => {
                     let states = ImportItemFilter::ALL.iter();
                     queries.extend(states.map(|state| format!("?state={}", state.as_str())));
@@ -367,6 +374,9 @@ impl Reading<'_> {
                     "{} can tell {uri} {body} from nothing: {answer:?}",
                     self.caller.name
                 );
+            } else {
+                let reader = (self.truth, self.workspace, self.caller);
+                said::all_there(self.threads, reader, id, (operation, uri), &answer)?;
             }
         }
         Ok(())
@@ -396,10 +406,12 @@ pub(super) async fn everything(
 ) -> Result<()> {
     let mut problems = Vec::new();
     let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
+    let threads = said::threads(&stage.db).await?;
     let readers: Vec<_> = stage.callers.iter().chain(&stage.assistants).collect();
     for some in readers.chunks(AT_ONCE) {
         let mut readings = Vec::new();
         for caller in some {
+            let truth = (truth, threads.as_slice());
             readings.push(read_as((stage, &search), workspace, truth, caller));
         }
         for (counted, found) in try_join_all(readings).await? {
@@ -420,7 +432,7 @@ pub(super) async fn everything(
 async fn read_as(
     (stage, search): (&Stage, &Search),
     workspace: Uuid,
-    truth: &Truth,
+    (truth, threads): (&Truth, &[Thread]),
     caller: &Caller,
 ) -> Result<(Tally, Vec<String>)> {
     let mut problems = Vec::new();
@@ -430,8 +442,11 @@ async fn read_as(
         app: App::with_search(&stage.db, search),
         asked: 0,
         truth,
+        threads,
         caller,
-        known: truth.known(caller),
+        known: truth
+            .known(caller)
+            .and(said::tokens(threads, truth, caller)),
         workspace,
         tally: Tally::default(),
     };
@@ -451,116 +466,6 @@ async fn read_as(
     Ok((reading.tally, problems))
 }
 
-/// The id and the level of everything in a list.
-fn levels(items: &Value) -> Result<BTreeMap<Uuid, String>> {
-    let items = items.as_array().context("it is not a list")?;
-    let entry = |item: &Value| {
-        let (id, level) = (item["id"].as_str()?, item["level"].as_str()?);
-        Some((Uuid::try_parse(id).ok()?, level.to_owned()))
-    };
-    let entries = items.iter().map(entry);
-    entries.collect::<Option<_>>().context("without a level")
-}
-
-fn word(level: i16) -> String {
-    let word = match level {
-        10 => "view",
-        20 => "comment",
-        30 => "edit",
-        40 => "full",
-        _ => "nothing",
-    };
-    word.to_owned()
-}
-
-/// The other side: nothing is missing from the lists that are supposed to have everything, and each thing
-/// is there with what the caller may do.
-async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller) -> Result<()> {
-    let is_in = truth.role(workspace, caller.user).is_some()
-        && caller.only_with.is_none_or(|only| only == workspace)
-        && truth.is_signed_in(caller)
-        && truth.is_asked_for(workspace, caller);
-    if !is_in {
-        return Ok(());
-    }
-    let list = async |rest: &str| -> Result<Value> {
-        let uri = format!("/api/workspaces/{workspace}{rest}");
-        let answer = caller.get(&stage.app, &uri).await?;
-        answer.json().context(uri)
-    };
-    let pages = || truth.pages.iter().filter(|it| it.workspace == workspace);
-    let level = |page| truth.on_page(caller, page);
-    let live: BTreeMap<_, _> = pages()
-        .filter(|page| page.trash_root.is_none() && level(page) >= VIEW)
-        .map(|page| (page.id, word(level(page))))
-        .collect();
-    let tree = list("/tree").await?;
-    ensure!(tree["next"].is_null(), "the tree has more parts");
-    let tree = levels(&tree["pages"])?;
-    ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
-    let export = format!("/api/workspaces/{workspace}/export");
-    let export = caller.get(&stage.app, &export).await?;
-    if caller.is_assistant {
-        archives::is_refused(export.status)?;
-    } else {
-        archives::has_only(&export.body, live.keys().copied().collect())?;
-    }
-
-    // The server that has made all changes: its index is behind some of them.
-    let search =
-        json!({ "text": "SECRET TEXT", "typing": "in_progress", "filters": [], "sort": "best" });
-    let uri = format!("/api/workspaces/{workspace}/search");
-    let found = caller
-        .send(&stage.app, http::Method::POST, &uri, &search)
-        .await?;
-    names_only(&truth.known(caller), &found).context("behind")?;
-    found.json::<Value>()?;
-
-    let hidden_above = |page: &super::truth::Page| {
-        let above = page.parent.and_then(|id| truth.page(id));
-        above.is_none_or(|above| level(above) == 0)
-    };
-    let trashed: BTreeMap<_, _> = pages()
-        .filter(|page| page.trash_root.is_some() && level(page) >= VIEW)
-        .filter(|page| page.trash_root == Some(page.id) || hidden_above(page))
-        .map(|page| (page.id, word(level(page))))
-        .collect();
-    let trash = levels(&list("/trash").await?["pages"])?;
-    ensure!(
-        trash == trashed,
-        "the trash is {trash:?} and not {trashed:?}"
-    );
-
-    let mine: BTreeMap<_, _> = (truth.spaces.iter())
-        .filter(|space| space.workspace == workspace && truth.on_space(caller, space) >= VIEW)
-        .map(|space| (space.id, word(truth.on_space(caller, space))))
-        .collect();
-    let spaces = levels(&list("/spaces").await?)?;
-    ensure!(spaces == mine, "the spaces are {spaces:?} and not {mine:?}");
-
-    // Whoever knows of a tag finds all pages with it that they can read.
-    let known: Vec<_> = (truth.tags.iter())
-        .filter(|tag| tag.workspace == workspace && truth.knows_tag(caller, tag))
-        .collect();
-    let tags = ids_in(&list("/tags").await?.to_string());
-    let expected: BTreeSet<_> = known.iter().map(|tag| tag.id).collect();
-    ensure!(
-        tags == expected,
-        "the tags are {tags:?} and not {expected:?}"
-    );
-    for tag in known {
-        let found = levels(&list(&format!("/tags/{}/pages", tag.id)).await?["pages"])?;
-        let has_it = |(page, _): &(&Uuid, &String)| tag.pages.contains(page);
-        let expected = live.iter().filter(has_it);
-        let expected: BTreeMap<_, _> = expected.map(|(id, level)| (*id, level.clone())).collect();
-        ensure!(
-            found == expected,
-            "{found:?} have the tag, and not {expected:?}"
-        );
-    }
-    Ok(())
-}
-
 /// Every route that shows names of pages, spaces and what is on them, but for those that are not written yet, to
 /// compare with what a [`Tally`] saw.
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
@@ -578,6 +483,8 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/link-previews",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
+        "/pages/{page_id}/threads",
+        "/pages/{page_id}/threads/{thread_id}",
         "/public-links",
         "/pages/{page_id}/versions",
         "/pages/{page_id}/versions/{version_id}",

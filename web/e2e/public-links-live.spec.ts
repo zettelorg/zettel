@@ -79,7 +79,6 @@ test("1. whoever has a page open sees that it becomes public and stops being pub
   // Ana makes the link in the share dialog.
   await page.goto(pageAddress(known.plan));
   await expect(heading(page, "Plan")).toBeVisible();
-  await expect(page).toHaveURL(/\/p\/plan-[0-9a-f]{32}$/);
   const part = await publicPart(page, "Plan");
   await toggle(part).click();
   const once = page.getByRole("dialog", { name: "Copy the public link" });
@@ -250,4 +249,38 @@ test("5. the list in the settings offers an admin no ending that the server woul
   const refused = await call(dans, `DELETE ${P}/public-link`, { path: await path(dans, wishes) });
   expect(refused.status).toBe(403);
   await dans.context().close();
+});
+
+test("6. the address of a new link stays on the screen, unasked, while the address of the page follows its title", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const letters = await makePage(page, "Letters", general);
+  // By an address without the title: the app puts the title into it a moment after the page is
+  // there, and by then the dialog with the address of the link is open.
+  await page.goto(pageAddress(letters));
+  await expect(heading(page, "Letters")).toBeVisible();
+  await toggle(await publicPart(page, "Letters")).click();
+  const once = page.getByRole("dialog", { name: "Copy the public link" });
+  await expect(once).toBeVisible();
+  await expect(page).toHaveURL(/\/p\/letters-[0-9a-f]{32}$/);
+
+  // And once more when the page gets another title, from whomever.
+  const renamed = await call(page, `PATCH ${P}`, {
+    path: await path(page, letters),
+    body: { edit: "set_title", title: "Letters to Lisbon" },
+  });
+  expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+  await expect(page).toHaveURL(/\/p\/letters-to-lisbon-[0-9a-f]{32}$/);
+
+  // The app did both by itself. Nobody left, so nobody is asked whether to give the address up.
+  await expect(once.getByRole("alert")).toHaveCount(0);
+  await expect(once.getByRole("textbox", { name: "Public link" })).toHaveValue(/\/shared\/[^/]+$/);
+  await once.getByRole("button", { name: "I have copied it" }).click();
+  await expect(once).toBeHidden();
+  const part = page
+    .getByRole("dialog", { name: "Share “Letters to Lisbon”" })
+    .getByRole("region", { name: "Public link" });
+  await expect(toggle(part)).toBeChecked();
 });

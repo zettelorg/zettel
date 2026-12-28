@@ -30,6 +30,7 @@ function singleLines(): Map<string, TextSchema> {
 it("the document says for every text of one line which characters it may hold", () => {
   const lines = singleLines();
   expect([...lines.keys()].sort()).toEqual([
+    "CommentQuote",
     "InviteLabel",
     "PageTitle",
     "PreviewDescription",

@@ -7,6 +7,7 @@ mod assistant;
 mod audience;
 pub mod auth;
 pub mod collab;
+mod comments;
 mod compression;
 mod config;
 mod content;

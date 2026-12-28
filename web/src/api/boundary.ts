@@ -10,6 +10,7 @@ import type {
   AuditEntryId,
   BlockId,
   ChangeKey,
+  CommentId,
   ConnectionId,
   Day,
   EditRefusal,
@@ -59,6 +60,7 @@ export interface WireIds {
   AiConnectionId: AiConnectionId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
+  CommentId: CommentId;
   ConnectionId: ConnectionId;
   FileId: FileId;
   GroupId: GroupId;
@@ -227,6 +229,8 @@ const idOfMade = {
   token: "token_id",
   ai_connection: "connection_id",
   public_link: "public_link_id",
+  thread: "thread_id",
+  comment: "comment_id",
 } as const satisfies Record<Made["kind"], string>;
 
 /** Those that come with a number. */

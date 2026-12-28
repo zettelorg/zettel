@@ -3,6 +3,8 @@ import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
   AiConnectionId,
+  Comment,
+  CommentId,
   FileId,
   FileList,
   GroupId,
@@ -15,6 +17,8 @@ import type {
   SpaceId,
   StoredFile,
   TagId,
+  ThreadId,
+  ThreadWithComments,
   WorkspaceId,
 } from "./types";
 
@@ -69,6 +73,8 @@ const idOf = {
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
   connection: (made: Made | null) =>
     made?.kind === "ai_connection" ? made.connection_id : undefined,
+  thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
+  comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
 };
 
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
@@ -103,6 +109,38 @@ async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefine
     query: { name: null },
   });
   return all.find(({ id }) => id === tag_id);
+}
+
+/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
+async function thread(
+  ask: Ask,
+  page: { workspace_id: WorkspaceId; page_id: PageId },
+  thread_id: ThreadId | undefined,
+  after: CommentId | null = null,
+): Promise<ThreadWithComments | undefined> {
+  if (thread_id === undefined) return undefined;
+  const path = { ...page, thread_id };
+  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
+    path,
+    query: { after },
+  });
+}
+
+/** One comment of a thread, as it reads now, in whichever part of the thread it is. */
+async function comment(
+  ask: Ask,
+  { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
+  comment_id: CommentId | undefined,
+): Promise<Comment | undefined> {
+  if (comment_id === undefined) return undefined;
+  let after: CommentId | null = null;
+  do {
+    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
+    const found = part?.comments.find(({ id }) => id === comment_id);
+    if (found !== undefined) return found;
+    after = part?.next ?? null;
+  } while (after !== null);
+  return undefined;
 }
 
 /** A file on a page, in the list of all that are there: there is no other place that tells of it. */
@@ -209,6 +247,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
+    nothing,
   "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": nothing,
@@ -284,6 +325,13 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
+    (await thread(ask, input.path, idOf.thread(made)))?.thread,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": ({
+    ask,
+    input,
+    made,
+  }) => comment(ask, input.path, idOf.comment(made)),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
@@ -313,6 +361,14 @@ const answers: { [Route in Change]: Again<Route> } = {
     return now.link ?? undefined;
   },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
+    ask,
+    input: { path },
+  }) => comment(ask, path, path.comment_id),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": async ({
+    ask,
+    input: { path },
+  }) => (await thread(ask, path, path.thread_id))?.thread,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,

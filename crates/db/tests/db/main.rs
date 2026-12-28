@@ -6,6 +6,7 @@ mod approver;
 mod assistant;
 mod body;
 mod cleanup;
+mod comments;
 mod connect;
 mod doors;
 mod errors;

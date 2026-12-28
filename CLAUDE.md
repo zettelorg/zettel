@@ -304,6 +304,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
 - **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
   with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
+  (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
+  page, is nobody leaving: it navigates with `ignoreBlocker: true`.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request
