@@ -212,7 +212,8 @@ function ways(): void {
     await expect(page.getByRole("textbox", { name: "Page text" })).toBeFocused();
     await typeIn(page, 0, " goes on");
     await expect(line(page, 0)).toHaveText("one goes on");
-    await expect(seen).toHaveText("change:none first:none later:none next:none");
+    // The key that the reader pressed in the block is the block's own, and all that it ever saw.
+    await expect(seen).toHaveText("change:keydown change:none first:none later:none next:none");
   });
 
   test("the word HTML stays in sight over a block that looks like something else", async ({

@@ -1,16 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import {
-  goInto,
-  line,
-  LISTENS,
-  openRun,
-  putBlocks,
-  result,
-  sayYes,
-  typeIn,
-} from "./blocks-html-page.ts";
-import { openPage } from "./blocks-page.ts";
+import { goInto, line, LISTENS, openRun, result, typeIn } from "./blocks-html-page.ts";
 
 /** The keyboard is the reader's: `blocks-html-walls.ts` says where these are run. */
 
@@ -142,9 +132,11 @@ export function keyboard(): void {
       await route.fulfill({ response, body: shell.replace(lock, "focus(this, options);") });
     });
     const takes = `${LISTENS}<script>setInterval(() => i.focus(), 10);</script>`;
-    await openPage(page);
-    await putBlocks(page, [{ html: takes }, { line: "one" }]);
-    await sayYes(page);
+    await openRun(page, [{ html: takes }, { line: "one" }]);
+    // The reader was in the block just now, which is when a browser lets its scripts ask for more.
+    await goInto(page);
+    await result(page).locator("#j").click();
+    await line(page, 0).click();
     await expect(page.getByText(/they took the keyboard/)).toBeVisible();
     await typeIn(page, 0, " stays");
     await expect(line(page, 0)).toHaveText("one stays");
