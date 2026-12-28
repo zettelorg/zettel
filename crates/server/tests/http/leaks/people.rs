@@ -6,7 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use zettel_api::{SpaceId, TokenScope, WorkspaceRole};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, World};
+use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, World};
 
 use super::truth::{EDIT, FULL, VIEW};
 use crate::support::{Answer, App, Call};
@@ -32,6 +32,8 @@ pub(super) struct Caller {
     /// The space of a token that may go nowhere else.
     pub(super) only_in: Option<Uuid>,
     pub(super) runs_the_server: bool,
+    /// The assistant of the server asks, with the session of this person.
+    pub(super) is_assistant: bool,
 }
 
 impl Caller {
@@ -44,6 +46,17 @@ impl Caller {
             only_with: None,
             only_in: None,
             runs_the_server: false,
+            is_assistant: false,
+        }
+    }
+
+    /// The assistant of the server, which asks for somebody who is at a browser. It reads and does nothing else.
+    fn assistant_of(person: &Self) -> Self {
+        Self {
+            name: format!("the assistant of {}", person.name),
+            ceiling: VIEW,
+            is_assistant: true,
+            ..person.clone()
         }
     }
 
@@ -79,13 +92,23 @@ impl Caller {
         uri: &str,
         body: &Value,
     ) -> Result<Answer> {
-        let call = self.sign(app.call(method, uri));
+        let asked = if self.is_assistant {
+            app.as_the_assistant()
+        } else {
+            app.clone()
+        };
+        let call = self.sign(asked.call(method, uri));
         let call = if body.is_null() {
             call
         } else {
             call.json(body.to_string())
         };
-        let sent = call.send().await;
+        // The document says what clients get, and the assistant is none.
+        let sent = if self.is_assistant {
+            call.undescribed().await
+        } else {
+            call.send().await
+        };
         sent.with_context(|| format!("{} asks for {uri}", self.name))
     }
 
@@ -100,6 +123,9 @@ pub(super) struct Stage {
     pub(super) app: App,
     pub(super) world: World,
     pub(super) callers: Vec<Caller>,
+    /// The assistant of the server for some of them. It reads with everybody, and is not among those who
+    /// change something.
+    pub(super) assistants: Vec<Caller>,
 }
 
 impl Stage {
@@ -139,12 +165,36 @@ impl Stage {
         for caller in &mut callers {
             caller.runs_the_server = caller.user == world.instance_admin.id.0;
         }
+        let is_asked_for = |caller: &&Caller| {
+            let people = [&a.owner, &a.member, &mia, &a.guest, &world.both];
+            people.iter().any(|actor| actor.id.0 == caller.user)
+        };
+        let assistants = callers.iter().filter(is_asked_for);
+        let assistants = assistants.map(Caller::assistant_of).collect();
         Ok(Self {
             app: App::new(&db),
             db,
             world,
             callers,
+            assistants,
         })
+    }
+
+    /// Opens these spaces to the assistant, and has the member of A and the owner of both agree to where their
+    /// text goes. The owner of each workspace has agreed, and nobody else: see `AssistantWorld`.
+    pub(super) async fn let_the_assistant_read(&self, spaces: &[SpaceId]) -> Result<()> {
+        for space in spaces {
+            AssistantWorld::open(&self.db, *space).await?;
+        }
+        let agreed = "INSERT INTO ai_agreements (workspace_id, user_id, origin)
+                      SELECT w.workspace_id, $1::uuid, c.origin
+                        FROM ai_workspaces w JOIN ai_connections c ON c.id = w.connection_id
+                       WHERE w.workspace_id = $2::uuid";
+        let a = self.world.a.id.0.to_string();
+        for actor in [&self.world.a.member, &self.world.both] {
+            self.db.run(agreed, &[&actor.id.0.to_string(), &a]).await?;
+        }
+        Ok(())
     }
 
     /// Tokens of people in A: for all of it with every scope, and for `space` alone.

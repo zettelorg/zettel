@@ -6,15 +6,15 @@ use axum::extract::{FromRequestParts, MatchedPath, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
 use serde::Deserialize;
-use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
-use zettel_db::{Authority, Channel, Credential, DbError, Principal, Refusal, Scope};
+use zettel_api::{ApiErrorCode, TokenScope, TokenVia, WorkspaceId, WorkspaceRole};
+use zettel_db::{Authority, Credential, DbError, Principal, Reach, Refusal, Scope};
 use zettel_ops::Effect;
 use zettel_tools::Approval;
 
 use super::principal::principal;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity, mcp};
+use crate::{AppState, activity, http, mcp};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -22,12 +22,13 @@ use crate::{AppState, activity, mcp};
 /// or that the caller is not in, always with the same body; 403 for a role or a token that is not
 /// enough. List it before anything else that can fail, so that nobody learns more than that.
 ///
-/// It also refuses an API token for one space. A route for those takes [`PageScoped`].
+/// It also refuses an API token for one space, and the assistant of the server. A route for those takes
+/// [`PageScoped`].
 #[derive(Debug)]
 pub(crate) struct Scoped<G>(pub(crate) Scope, pub(crate) PhantomData<G>);
 
 /// The same for a route that an API token for one space may use, which the document says with
-/// `x-in-space`.
+/// `x-in-space`. The assistant passes where such a token passes that only reads, and nowhere else.
 ///
 /// Whatever its handler knows about pages and spaces has to come through `readable_cte!`, which leaves
 /// out what is outside of the space, and it says nothing about the rest of the workspace. If you are
@@ -134,6 +135,10 @@ async fn enter<G: Gate>(
     let caller = principal(parts, state)
         .await?
         .ok_or(Refusal::SIGN_IN_FIRST)?;
+    // The routes of the assistant are a list, and it holds here as well as in front of every route.
+    if let Credential::Assistant { .. } = caller.credential() {
+        http::on_its_list(&parts.method, &parts.extensions)?;
+    }
     // Something that is no id names no workspace.
     let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
     else {
@@ -198,8 +203,8 @@ enum Standing {
     InVain,
 }
 
-/// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their token
-/// may do, and by where it may go.
+/// Whether somebody who is in the workspace gets through the gate `G`: by their role, by what their
+/// credential may do, and by where it may go.
 fn pass<G: Gate>(
     scope: &Scope,
     method: &Method,
@@ -207,13 +212,27 @@ fn pass<G: Gate>(
     standing: Standing,
 ) -> Result<(), Refusal> {
     scope.require(G::MIN_ROLE)?;
-    if standing == Standing::InVain || !goes_far_enough(scope.authority(), G::TOKENS, method) {
+    if standing == Standing::InVain {
         return Err(Refusal::TOKEN_TOO_WEAK);
     }
-    if scope.is_confined() && one_space == OneSpace::IsNotEnough {
-        return Err(Refusal::CONFINED);
+    if !goes_far_enough(scope.authority(), G::TOKENS, method) {
+        return Err(scope.authority().too_weak());
     }
-    Ok(())
+    match (one_space, held_back(scope.reach())) {
+        (OneSpace::IsNotEnough, Some(refusal)) => Err(refusal),
+        (OneSpace::IsEnough, Some(_)) | (OneSpace::IsEnough | OneSpace::IsNotEnough, None) => {
+            Ok(())
+        }
+    }
+}
+
+/// What a caller is told who does not go everywhere, on a route that is about the whole workspace.
+fn held_back(reach: Reach) -> Option<Refusal> {
+    match reach {
+        Reach::Workspace => None,
+        Reach::Space(_) => Some(Refusal::CONFINED),
+        Reach::OpenToAssistant => Some(Refusal::ASSISTANT_ONLY_READS),
+    }
 }
 
 /// Counts what somebody is about to change, if there is a limit for that: for AI clients, whatever it is, and for
@@ -228,7 +247,7 @@ fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(
     }
     if let Credential::Token {
         id,
-        channel: Channel::Mcp,
+        via: TokenVia::Mcp,
         ..
     } = caller.credential()
         && effect != Some(Effect::Read)
@@ -238,10 +257,13 @@ fn count_change(caller: &Principal, parts: &Parts, state: &AppState) -> Result<(
     Ok(())
 }
 
-/// Whether a credential passes `rule`. A session always does.
+/// Whether a credential passes `rule`. A session always does, and the assistant where a token does that
+/// only reads.
 fn goes_far_enough(authority: Authority, rule: TokenRule, method: &Method) -> bool {
-    let Authority::Token(scope) = authority else {
-        return true;
+    let scope = match authority {
+        Authority::Session => return true,
+        Authority::Token(scope) => scope,
+        Authority::Assistant => TokenScope::Read,
     };
     let needed = match rule {
         TokenRule::Read => TokenScope::Read,

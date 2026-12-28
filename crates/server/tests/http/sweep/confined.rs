@@ -86,7 +86,7 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
 }
 
 /// The same world in which every page that a case is about is `page`.
-fn with_page(world: &World, page: PageId) -> World {
+pub(super) fn with_page(world: &World, page: PageId) -> World {
     let mut world = world.clone();
     let pages = &mut world.pages;
     for about in [
@@ -111,7 +111,7 @@ async fn send(
 }
 
 /// Names what `world` names, first in the path and everywhere, then only after it.
-async fn what_is_outside_is_unknown(
+pub(super) async fn what_is_outside_is_unknown(
     sweep: &Sweep<'_>,
     token: &Credential,
     world: &World,

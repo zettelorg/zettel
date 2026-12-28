@@ -41,3 +41,14 @@ pub(super) fn marks(text: &str) -> BTreeSet<String> {
     }
     found
 }
+
+/// Every id in a text, whatever is around it.
+pub(super) fn ids_in(text: &str) -> BTreeSet<Uuid> {
+    const LENGTH: usize = 36;
+    let is_id = |start: usize| text.get(start..start + LENGTH);
+    (0..text.len())
+        .filter_map(is_id)
+        .filter(|word| word.as_bytes().get(8) == Some(&b'-'))
+        .filter_map(|word| Uuid::try_parse(word).ok())
+        .collect()
+}

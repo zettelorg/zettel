@@ -176,9 +176,25 @@ describe("the spaces it may read", () => {
     await user.click(await screen.findByRole("button", { name: "Open Ana" }));
     const question = await screen.findByRole("alertdialog");
     expect(question).toHaveTextContent("what was sent before stays with the provider");
+    // A page of it that is shared with somebody is theirs to ask about, too.
+    expect(question).toHaveTextContent(
+      "A page of this space that you have shared with somebody is read for them as well",
+    );
+    expect(question).not.toHaveTextContent("for nobody else");
     await user.click(within(question).getByRole("button", { name: "Open to the assistant" }));
     expect(await screen.findByRole("button", { name: "Close Ana" })).toBeInTheDocument();
     expect(sent).toEqual([{ assistant: "open" }]);
+  });
+
+  it("says before a team space is opened that a page is read for whoever can open that page", async () => {
+    const closed: Space = { ...team, assistant: "closed" };
+    const { user } = open("owner", { [SPACES]: () => [closed] });
+    await user.click(await screen.findByRole("button", { name: "Open Engineering" }));
+    const question = await screen.findByRole("alertdialog");
+    expect(question).toHaveTextContent("every page of this space that they can open");
+    expect(question).toHaveTextContent(
+      "A page that only some people can open is read for those people",
+    );
   });
 });
 

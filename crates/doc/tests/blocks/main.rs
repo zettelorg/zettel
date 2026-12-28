@@ -38,6 +38,8 @@ mod markdown_support;
 #[cfg(test)]
 mod media;
 #[cfg(test)]
+mod people;
+#[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod read;
