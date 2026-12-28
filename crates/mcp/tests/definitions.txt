@@ -1012,7 +1012,7 @@ The workspace, and the caller's role in it.
 === inherit_page_access
 Removes a page's own access list, so that whoever can open what is above it can open the page.
 
-`page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.
+`page_trashed`: the page is in the trash.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -1382,8 +1382,7 @@ Moves a page, and everything below it, to another place.
 
 It takes `edit` on the page and on where it goes. A move that changes who can see the page
 takes `full` on it as well, and consent: without that it answers `access_would_change` and moves
-nothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is
-`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new
+nothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new
 parent is in the trash.
 
 It never agrees to a change of who can see the page: that takes `move_page_changing_access` and a token that may share.
@@ -1736,7 +1735,7 @@ Takes a page out of the trash, with the pages that went there together with it.
 
 `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
 `into`: to the end of another page or space, by the rules of a move, `access_would_change`
-included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+included. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 
 It never agrees to a change of who can see the page: that takes `restore_page_changing_access` and a token that may share.
 

@@ -19,8 +19,6 @@ pub use check::{Confirmed, PageFilters};
 pub use feed::{PageToIndex, PagesToIndex, SearchVersion};
 pub(crate) use moves::Moves;
 pub use moves::{Differs, Mark, Moved};
-#[cfg(test)]
-pub(crate) use reader::tests::looked_at;
 pub use reader::{OwnPage, Searcher};
 pub use shown::FoundPage;
 

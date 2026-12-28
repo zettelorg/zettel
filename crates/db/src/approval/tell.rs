@@ -6,16 +6,18 @@ use std::collections::BTreeSet;
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, UserId,
-    WorkspaceRole,
+    AccessLevel, AccessListId, Grantee, GroupId, PageId, SharingMode, SpaceId, SpaceName, TagEdit,
+    TagId, TagName, UserId, WorkspaceRole,
 };
 
 use super::deed::{
-    Change, Deed, Hidden, InGroup, Named, Opens, People, Place, Readers, Returned, Thing, Who,
+    Change, Deed, Hidden, InGroup, Label, Named, Opens, People, Place, Readers, Returned, Thing,
+    Who,
 };
 use super::measure::{
-    Along, Lists, below, is_public, label_of_group, lists_of, lists_of_pages, lists_with, members,
-    opens, people_on, people_on_any, place_of, seen_lists, space_label, spot_of, who,
+    Along, Lists, below, label_of_group, label_of_tag, lists_of, lists_of_pages, lists_with,
+    members, opens, pages_with, people_on, people_on_any, place_of, seen_lists, space_label,
+    spot_of, who, who_sees,
 };
 use crate::DbError;
 use crate::access::{level_on, private_list, stored_list};
@@ -24,11 +26,8 @@ use crate::write::WorkspaceTx;
 /// A page or a space as it was before a change.
 #[derive(Debug)]
 pub(crate) struct Before {
-    /// `None` for a space.
-    page: Option<PageId>,
     thing: Thing,
     people: People,
-    is_public: bool,
     /// The lists of what goes along with it.
     lists: Vec<Uuid>,
 }
@@ -92,32 +91,12 @@ impl WorkspaceTx {
             Some(page) => spot_of(self, page).await?.list(),
             None => stored_list(self, space, None).await?,
         };
-        let people = people_on(self, list).await?;
         let deed = Deed::Write {
             to: place_of(self, (space, page)).await?,
-            readers: self.readers(page, &people).await?,
+            readers: Readers::of(&people_on(self, list).await?),
         };
         self.tell(deed);
         Ok(())
-    }
-
-    /// Whoever reads a page, or the top of a space for `None`: `people`, and perhaps anybody with a public link.
-    async fn readers(&mut self, page: Option<PageId>, people: &People) -> Result<Readers, DbError> {
-        Ok(Readers {
-            is_public: match page {
-                Some(page) => is_public(self, page).await?,
-                None => false,
-            },
-            ..Readers::of(people)
-        })
-    }
-
-    /// What has become of whoever read something `before`, now that `people` do.
-    async fn change(&mut self, before: &Before, people: &People) -> Result<Change, DbError> {
-        let mut change = Change::between(&before.people, people);
-        change.before.is_public = before.is_public;
-        change.after = self.readers(before.page, people).await?;
-        Ok(change)
     }
 
     /// A page, and all that goes along when it is moved or put in the trash. For one in the trash, `root` is
@@ -146,8 +125,6 @@ impl WorkspaceTx {
         let (space, _) = spot.container();
         let below = below(self, page, along).await?;
         Ok(Some(Before {
-            page: Some(page),
-            is_public: is_public(self, page).await?,
             thing: Thing {
                 place: place_of(self, (space, Some(page))).await?,
                 below: below.seen,
@@ -167,8 +144,6 @@ impl WorkspaceTx {
         }
         let list = stored_list(self, space, None).await?;
         Ok(Some(Before {
-            page: None,
-            is_public: false,
             thing: Thing {
                 place: place_of(self, (space, None)).await?,
                 below: 0,
@@ -203,9 +178,8 @@ impl WorkspaceTx {
         if let Some(before) = before {
             let (to, now) = self.now(page).await?;
             let only_below = self.only_below(page, &now).await?;
-            let readers = self.change(&before, &now).await?;
             self.tell(Deed::Move {
-                readers,
+                readers: Change::between(&before.people, &now),
                 page: before.thing,
                 to,
                 only_below,
@@ -222,9 +196,8 @@ impl WorkspaceTx {
         if let Some(before) = before {
             let (to, now) = self.now(page).await?;
             let only_below = self.only_below(page, &now).await?;
-            let readers = self.change(&before, &now).await?;
             self.tell(Deed::Restore {
-                readers,
+                readers: Change::between(&before.people, &now),
                 page: before.thing,
                 to,
                 only_below,
@@ -242,7 +215,6 @@ impl WorkspaceTx {
     ) -> Result<(), DbError> {
         if let Some(before) = before {
             let (to, people) = self.now(copy).await?;
-            let readers = self.readers(Some(copy), &people).await?;
             self.tell(Deed::Copy {
                 from: Thing {
                     below: number(copied)?,
@@ -251,7 +223,7 @@ impl WorkspaceTx {
                 },
                 left_out: number(left_out)?,
                 to,
-                readers,
+                readers: Readers::of(&people),
             });
         }
         Ok(())
@@ -271,32 +243,26 @@ impl WorkspaceTx {
         let from = place_of(self, (above, Some(from))).await?;
         let spot = spot_of(self, to).await?;
         let people = people_on(self, spot.list()).await?;
-        let readers = self.readers(Some(to), &people).await?;
         let to = place_of(self, (spot.container().0, Some(to))).await?;
         self.tell(Deed::CopyFiles {
             count: number(count)?,
             from,
             to,
-            readers,
+            readers: Readers::of(&people),
         });
         Ok(())
     }
 
     pub(crate) async fn tell_trash(&mut self, before: Option<Before>) -> Result<(), DbError> {
         if let Some(Before {
-            page: _,
             thing,
             mut people,
-            is_public,
             lists,
         }) = before
         {
             people.extend(people_on_any(self, &lists).await?);
             self.tell(Deed::Trash {
-                readers: Readers {
-                    is_public,
-                    ..Readers::of(&people)
-                },
+                readers: Readers::of(&people),
                 page: thing,
             });
         }
@@ -361,7 +327,7 @@ impl WorkspaceTx {
                 who,
                 before: level,
                 after: level_on(self, list, grantee).await?,
-                readers: self.change(&on, &now).await?,
+                readers: Change::between(&on.people, &now),
                 on: on.thing,
             };
             self.tell(deed);
@@ -377,10 +343,9 @@ impl WorkspaceTx {
     ) -> Result<(), DbError> {
         if let Some(before) = before {
             let now = people_on(self, list).await?;
-            let readers = self.change(&before, &now).await?;
             self.tell(Deed::ChangeList {
                 to,
-                readers,
+                readers: Change::between(&before.people, &now),
                 page: before.thing,
             });
         }
@@ -429,7 +394,7 @@ impl WorkspaceTx {
                 Named::Workspace(_) => all,
                 Named::Group(_) | Named::NewGroup | Named::NewTag => Readers {
                     people: all.people.saturating_sub(all.guests),
-                    ..Readers::default()
+                    guests: 0,
                 },
             };
             self.tell(Deed::Name { of, seen_by });
@@ -439,6 +404,75 @@ impl WorkspaceTx {
 
     pub(crate) fn tell_rebuild(&mut self) {
         self.tell(Deed::RebuildSearch);
+    }
+
+    pub(crate) async fn tell_new_tag(&mut self) -> Result<(), DbError> {
+        self.tell_name(Named::NewTag).await
+    }
+
+    /// Before it gets another name or colour.
+    pub(crate) async fn tell_tag_edit(
+        &mut self,
+        tag: TagId,
+        edit: &TagEdit,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (name, seen_by) = (label_of_tag(self, tag).await?, who_sees(self, tag).await?);
+            self.tell(match edit {
+                TagEdit::Rename { .. } => Deed::RenameTag { tag: name, seen_by },
+                TagEdit::SetColor { .. } => Deed::ColorTag { tag: name, seen_by },
+            });
+        }
+        Ok(())
+    }
+
+    /// Before it is deleted.
+    pub(crate) async fn tell_tag_gone(&mut self, tag: TagId) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let pages = pages_with(self, tag).await?;
+            let tag = label_of_tag(self, tag).await?;
+            self.tell(Deed::DeleteTag { tag, pages });
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn tell_tagging(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (tag, to, readers) = self.tag_and_page(tag, space, page).await?;
+            self.tell(Deed::TagPage { tag, to, readers });
+        }
+        Ok(())
+    }
+
+    /// Before it is taken off.
+    pub(crate) async fn tell_untagging(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(), DbError> {
+        if self.needs_approval() {
+            let (tag, from, readers) = self.tag_and_page(tag, space, page).await?;
+            self.tell(Deed::UntagPage { tag, from, readers });
+        }
+        Ok(())
+    }
+
+    async fn tag_and_page(
+        &mut self,
+        tag: TagId,
+        space: SpaceId,
+        page: PageId,
+    ) -> Result<(Label<TagName>, Place, Readers), DbError> {
+        let tag = label_of_tag(self, tag).await?;
+        let list = spot_of(self, page).await?.list();
+        let readers = Readers::of(&people_on(self, list).await?);
+        Ok((tag, place_of(self, (space, Some(page))).await?, readers))
     }
 
     /// Before it gets another name.

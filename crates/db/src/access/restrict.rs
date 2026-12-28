@@ -105,9 +105,7 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// As [`Db::restrict_page`], `last_full_access` if nobody has full access to what is above, and
-    /// [`Refusal::WOULD_BE_PUBLIC`](crate::Refusal::WOULD_BE_PUBLIC) if a public link shows the page then and the
-    /// caller has not agreed.
+    /// As [`Db::restrict_page`], and `last_full_access` if nobody has full access to what is above.
     pub async fn inherit_page_access(&self, scope: &Scope, page: PageId) -> Result<(), DbError> {
         retry(|| self.inherit_page_access_once(scope, page)).await
     }
@@ -117,10 +115,7 @@ impl Db {
         let mut page = tx.live_page(page, AccessLevel::Full).await?;
         let seen = tx.look_at_readers(page.page_id()).await?;
         let before = page.list().effective();
-        let shown = tx.publicity(page.page_id()).await?;
         change_mode(&mut tx, &mut page, SharingMode::Inherited).await?;
-        tx.agree_to_publish(page.page_id(), shown, page.level())
-            .await?;
         let now = page.list().effective();
         tx.tell_list(seen, now, SharingMode::Inherited).await?;
         commit_access(tx, now, Readers::Of(vec![before, now])).await

@@ -23,7 +23,6 @@ function aPage(node: PageNode): Page {
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
-    is_public: false,
   };
 }
 

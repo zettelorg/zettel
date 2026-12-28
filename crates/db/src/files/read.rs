@@ -2,7 +2,7 @@
 
 use sqlx::FromRow;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, ApiErrorCode, FileId, FileList, FileName, StoredFile, WorkspaceId};
+use zettel_api::{AccessLevel, ApiErrorCode, FileId, FileList, FileName, StoredFile};
 use zettel_doc::media::MediaType;
 
 use super::store::{BlobRef, BlobStore};
@@ -43,7 +43,7 @@ pub(super) fn stored_file(
 }
 
 #[derive(FromRow)]
-pub(crate) struct FileRow {
+pub(super) struct FileRow {
     pub(super) id: Uuid,
     pub(super) name: String,
     pub(super) media_type: String,
@@ -51,41 +51,19 @@ pub(crate) struct FileRow {
 }
 
 impl FileRow {
-    pub(crate) fn read(self) -> Result<StoredFile, DbError> {
+    pub(super) fn read(self) -> Result<StoredFile, DbError> {
         let media = MediaType::from_mime(&self.media_type);
         let (name, size) = (decode(self.name)?, decode(self.size_bytes)?);
         stored_file(FileId(self.id), name, media, size)
     }
 }
 
-/// A file with the place of its bytes.
 #[derive(FromRow)]
-pub(crate) struct ServedRow {
+struct ServedRow {
     #[sqlx(flatten)]
     file: FileRow,
     blob_id: Uuid,
     kind: String,
-}
-
-impl ServedRow {
-    pub(crate) fn read(self, workspace: WorkspaceId, db: &Db) -> Result<FileOnPage, DbError> {
-        let Self {
-            file,
-            blob_id,
-            kind,
-        } = self;
-        Ok(FileOnPage {
-            id: FileId(file.id),
-            name: decode(file.name)?,
-            media: MediaType::from_mime(&file.media_type),
-            size: decode(file.size_bytes)?,
-            blob: BlobRef {
-                workspace,
-                id: blob_id,
-                store: BlobStore::of_kind(&kind, db)?,
-            },
-        })
-    }
 }
 
 impl Db {
@@ -143,7 +121,22 @@ impl Db {
         .bind(file.0)
         .fetch_optional(&self.pool)
         .await?;
-        row.ok_or(Refusal::NO_FILE)?.read(workspace, self)
+        let ServedRow {
+            file,
+            blob_id,
+            kind,
+        } = row.ok_or(Refusal::NO_FILE)?;
+        Ok(FileOnPage {
+            id: FileId(file.id),
+            name: decode(file.name)?,
+            media: MediaType::from_mime(&file.media_type),
+            size: decode(file.size_bytes)?,
+            blob: BlobRef {
+                workspace,
+                id: blob_id,
+                store: BlobStore::of_kind(&kind, self)?,
+            },
+        })
     }
 
     /// Whether what somebody downloads is still theirs to read: they are signed in, are a member, and can open

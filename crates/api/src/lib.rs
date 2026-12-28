@@ -53,6 +53,7 @@
 mod account;
 mod activity;
 mod admin;
+mod ai;
 mod audience;
 mod audit;
 mod blocks;
@@ -72,7 +73,6 @@ mod newtypes;
 mod once;
 mod page;
 mod personal;
-mod public;
 mod search;
 mod secret;
 mod sharing;
@@ -98,6 +98,13 @@ pub use account::{
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
 pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use ai::{
+    AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
+    AiConnectionInput, AiConnectionName, AiDestination, AiFailure, AiKey, AiKeyChange, AiKeyState,
+    AiLongText, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
+    AiOverview, AiPlace, AiProvider, AiReach, AiSecretKey, AiSettings, AiSettingsInput, AiStanding,
+    AiTools, AiTrouble, AiWorkspace,
+};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
@@ -115,8 +122,8 @@ pub use event::WorkspaceEvent;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
-    AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
-    PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
+    AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId,
+    ImportId, InviteId, PageId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -142,27 +149,21 @@ pub use page::{
     TrashCursorError, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
-pub use public::{
-    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,
-    PublicInline, PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed,
-    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
-    PublicTableCell, PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
-};
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,
     SearchCoverage, SearchCursor, SearchFilter, SearchHit, SearchIndexInfo, SearchPlace,
     SearchRank, SearchReason, SearchRequest, SearchResponse, SearchSnippet, SearchSort, SearchText,
     TextPart, Typing,
 };
-pub use secret::{
-    ApiTokenSecret, InviteToken, PublicLinkSecret, ResetToken, SecretUrl, SetupToken,
-};
+pub use secret::{ApiTokenSecret, InviteToken, ResetToken, SecretUrl, SetupToken};
 pub use sharing::{
     AccessEntry, AccessLevel, AccessSource, AccessStanding, DirectGrant, GrantChange, Grantee,
     NewGuestInvite, OrphanPlace, OrphanedAccess, PageSharing, RestrictKeep, RestrictPage, SetGrant,
     SharingMode, SpaceSharing, Takeover,
 };
-pub use space::{NewSpace, Space, SpaceEdit, SpaceKind, SpaceOrder};
+pub use space::{
+    NewSpace, Space, SpaceAssistant, SpaceAssistantInput, SpaceEdit, SpaceKind, SpaceOrder,
+};
 pub use sso::{
     AccountSignIn, ConfirmConnection, ConnectionKind, Disconnect, GroupEffect, GroupFill,
     GroupRule, LinkState, Loss, NewAccounts, PasswordSignIn, PasswordState, PendingConnection,
@@ -248,7 +249,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     tree::export(&config)?;
     page::export(&config)?;
     personal::export(&config)?;
-    public::export(&config)?;
     sso::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
@@ -257,5 +257,6 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     tags::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;
+    ai::export(&config)?;
     event::export(&config)
 }

@@ -153,7 +153,6 @@ export function useRestore({ onQuestion, onRestored }: RestoreEvents) {
       try {
         await request(`POST ${W}/pages/{page_id}/restore`, {
           path: { workspace_id: id, page_id: asked.page.id },
-          query: { public: null },
           body: asked.to,
         });
       } catch (error) {

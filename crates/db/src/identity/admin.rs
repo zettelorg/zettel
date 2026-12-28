@@ -9,10 +9,9 @@ use zettel_api::{
 };
 
 use super::resets::{forget_links_made_by, forget_own_link};
-use crate::audit::{LinkEnd, PAGE_ROWS, older_than, page};
+use crate::audit::{PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
-use crate::public::end_links_of;
 use crate::sso::accounts::{clear_admin_grant, end_password_sessions, forget_attempts};
 use crate::write::{WriteTx, retry};
 use crate::{AccountSignal, Actor, Db, DbError, InstanceAdmin, InstanceAudit, Refusal};
@@ -141,8 +140,7 @@ impl Db {
     /// already does nothing, and is not logged again.
     ///
     /// - `Disable` ends the account's sessions, its open reset link and its attempts to connect to a
-    ///   provider. Its API tokens and the invites it made stop while it is disabled. The public links that it
-    ///   keeps end for good.
+    ///   provider. Its API tokens and the invites it made stop while it is disabled.
     /// - `Disable` and `RemoveAdmin` delete the open reset links that the account made for others.
     /// - `MakeAdmin` and `RemoveAdmin` also take back what the provider's group gave, until the
     ///   person signs in there again.
@@ -255,7 +253,6 @@ async fn disable(
     forget_own_link(tx.conn(), user).await?;
     forget_links_made_by(tx.conn(), user).await?;
     forget_attempts(tx.conn(), user).await?;
-    end_links_of(tx.conn(), user, LinkEnd::KeeperDisabled, None).await?;
     tx.signal(AccountSignal::UserDisabled(user));
     record(tx, admin, InstanceAudit::UserDisabled { user }).await
 }

@@ -5,11 +5,10 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
-use zettel_api::ApiTokenSecret;
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, PublicWorld, TagWorld,
+    self, Actor, AssistantWorld, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, TagWorld,
 };
 
 use crate::support::Call;
@@ -31,36 +30,8 @@ pub(super) struct World {
     /// None of them runs, so another one can be started.
     pub(super) imports: ImportWorld,
     imports_of_b: ImportWorld,
-    /// Beside `pages`, and by a link for everybody.
-    pub(super) public: Public,
-    public_of_b: Public,
-}
-
-/// Pages with a public link.
-#[derive(Debug, Clone)]
-pub(super) struct Public(PublicWorld);
-
-impl Deref for Public {
-    type Target = PublicWorld;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Public {
-    /// The secret of the link in every place where the secret of somebody who is signed in goes.
-    pub(super) fn shown_as_a_credential(&self) -> [Credential; 3] {
-        let secret = &self.secret;
-        // As an API token of the same bytes is written, checksum and all.
-        let byte = |at: usize| u8::from_str_radix(&secret[2 * at..2 * at + 2], 16).unwrap_or(0);
-        let token = ApiTokenSecret::from_bytes(&std::array::from_fn(byte));
-        [
-            Credential::Cookie(format!("zettel_session={secret}")),
-            Credential::Token(secret.clone()),
-            Credential::Token(token.expose().to_owned()),
-        ]
-    }
+    pub(super) assistant: AssistantWorld,
+    assistant_of_b: AssistantWorld,
 }
 
 impl Deref for World {
@@ -85,8 +56,8 @@ impl World {
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
-            public: Public(PublicWorld::create(db, &people.a, &pages).await?),
-            public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
+            assistant: AssistantWorld::create(db, &people.a).await?,
+            assistant_of_b: AssistantWorld::create(db, &people.b).await?,
             pages,
             pages_of_b,
             people,
@@ -238,20 +209,19 @@ pub(super) fn swapped(world: &World) -> World {
         tags_of_b: world.tags,
         imports: world.imports_of_b,
         imports_of_b: world.imports,
-        public: world.public_of_b.clone(),
-        public_of_b: world.public.clone(),
+        assistant: world.assistant_of_b,
+        assistant_of_b: world.assistant,
     }
 }
 
 /// Every row there is, each with the name of its table. Without the times that a request may leave behind
-/// whatever it does, and how often a public link was opened.
+/// whatever it does.
 pub(super) async fn all_rows(db: &TestDb) -> Result<BTreeSet<String>> {
     let rows = db
         .texts(
             "SELECT c.relname || ' ' || row::text
                FROM pg_class c, unnest(xpath('//r/text()', query_to_xml(format(
-                      'SELECT to_jsonb(t) - ''last_used_at'' - ''last_seen_at'' - ''opened'' - ''last_opened_at'' AS r
-                         FROM %I t',
+                      'SELECT to_jsonb(t) - ''last_used_at'' - ''last_seen_at'' AS r FROM %I t',
                       c.relname), true, false, ''))) AS row
               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'",
             &[],

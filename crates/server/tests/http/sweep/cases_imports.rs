@@ -77,7 +77,7 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "POST /api/workspaces/{workspace_id}/imports/{import_id}/start",
             path: ready,
-            query: |_| "?public=accept".to_owned(),
+            query: no_query,
             body: |w| {
                 json!({
                     "parent": { "in": "page", "page_id": w.pages.child },

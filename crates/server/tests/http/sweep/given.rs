@@ -1,4 +1,4 @@
-//! What many cases send.
+//! What many cases send, or leave out.
 
 use serde_json::Value;
 use zettel_test_support::fixtures::Actor;

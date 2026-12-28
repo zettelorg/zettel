@@ -178,7 +178,7 @@ impl Rig {
 
     /// So much of what an import takes its memory from, for somebody else, if nobody has it.
     async fn others(&self, bytes: usize) -> Option<crate::collab::ForContent> {
-        let whose = (self.world.a.id, None);
+        let whose = (self.world.a.id, zettel_api::UserId(uuid::Uuid::nil()));
         let now = Duration::ZERO;
         self.collab.claim_for_content(whose, bytes, now).await
     }

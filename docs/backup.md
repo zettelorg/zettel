@@ -52,7 +52,8 @@ If you have something that watches over your machine already, let it run this on
 
 The search index needs no backup. It is in a volume of its own, `search-index`, and Zettel makes whatever is missing there from the database.
 
-**Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there.
+**Not in it:** the file `.env`. Keep a copy, above all if single sign-on is set up in there. If it has a `ZETTEL_SECRET_KEY`, keep that copy in
+another place than the backup: whoever has both can read the keys of your providers.
 
 ## Try a backup out
 
@@ -116,13 +117,6 @@ A page that was made after the backup is not there any more. The tab of whoever 
 had typed and what was never saved: the browser cannot tell a page that is gone from one that they may not see any more.
 
 Whoever signed in after the backup has to sign in again. Whoever made an account after it needs a new invite.
-
-### Public links
-
-**A link that somebody has withdrawn since the backup works again**, for everybody who has its address, and so does one that ended because of something else. The log
-that said so is gone as well. If there may be one, start Zettel with public links turned off: `ZETTEL_PUBLIC_LINKS=off` in `.env`, before `restore.sh`. Then no link
-opens anything. Go through the list of public links in the settings of each workspace, and withdraw those that should not be there. To be sure
-without looking, turn public links off for the workspace and on again: that ends all of its links for good. Take the line out of `.env` when you are done, and run `docker compose up --detach --wait`.
 
 ### The way back
 

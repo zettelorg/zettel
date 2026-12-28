@@ -88,8 +88,7 @@ impl Input {
     ) -> Result<Self, Fault> {
         let mut arguments = Arguments::default();
         let mut parameters = Vec::new();
-        // Only a person can agree that anybody may read a page, so nobody else has to hear of the question.
-        let ours = |it: &&Described| it.name != WORKSPACE && !for_a_person(it);
+        let ours = |it: &&Described| it.name != WORKSPACE;
         for parameter in operation.parameters.iter().filter(ours) {
             let read = Parameter::read(parameter, schemas)?;
             arguments.add(&read.name, described(parameter, schemas), read.required)?;
@@ -279,12 +278,6 @@ impl Arguments {
             .as_object_mut()
             .map(std::mem::take)
             .unwrap_or_default()
-    }
-}
-
-fn for_a_person(parameter: &Described) -> bool {
-    match &parameter.value {
-        Named::One(schema) | Named::List(schema) => schema.name() == "PublicConsent",
     }
 }
 

@@ -27,8 +27,6 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
                 },
             )
         }
-        // Its page has one link, and a new address takes the place of the one before.
-        Some(Made::PublicLink { .. }) => ANOTHER_LINK.to_owned(),
         Some(
             it @ (Made::File { .. }
             | Made::Tag { .. }
@@ -37,7 +35,8 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Copy { .. }
             | Made::Space { .. }
             | Made::Group { .. }
-            | Made::Workspace { .. }),
+            | Made::Workspace { .. }
+            | Made::AiConnection { .. }),
         ) => format!(
             "Do not repeat it: it is about the {} {}",
             it.kind(),
@@ -53,18 +52,13 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
     }
 }
 
-const ANOTHER_LINK: &str = "Nobody has seen the address of the link. In the browser, where the page is shared, a new \
-                            address takes its place";
-
 /// What it made has no id, or is gone, or the server could not say.
 fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
     let Some((schemas, operation)) = route else {
         return "Do not repeat it";
     };
-    match operation.id.as_str() {
-        "change_password" => return "Sign in with the new password: `ztl login --password`",
-        "renew_public_link" => return ANOTHER_LINK,
-        _ => {}
+    if operation.id.as_str() == "change_password" {
+        return "Sign in with the new password: `ztl login --password`";
     }
     match &operation.answer {
         // A link and nothing else: it belongs to something that was there before, and has one at a time.
@@ -90,7 +84,7 @@ fn is_about_a_page(operation: &Operation) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use zettel_api::{ApiTokenId, FileId, InviteId, PageId, PublicLinkId, TagId};
+    use zettel_api::{ApiTokenId, FileId, InviteId, PageId, TagId};
 
     use super::*;
     use crate::{document, tree};
@@ -109,18 +103,6 @@ mod tests {
                 format!("Do not repeat it: it is about the page {}", page_id.0),
             ),
             ("trash_page", None, "Do not repeat it".to_owned()),
-            (
-                "create_public_link",
-                Some(Made::PublicLink {
-                    public_link_id: PublicLinkId::generate(),
-                }),
-                "In the browser, where the page is shared, a new address".to_owned(),
-            ),
-            (
-                "renew_public_link",
-                None,
-                "In the browser, where the page is shared, a new address".to_owned(),
-            ),
             (
                 "duplicate_page",
                 Some(Made::Copy {

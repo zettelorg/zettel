@@ -60,8 +60,11 @@ controllers:
           # Whether AI clients can connect at /api/mcp: on (default) or off.
           # ZETTEL_MCP: "off"
           #
-          # Whether a page can be shared by a link with people who have no account: on (default) or off.
-          # ZETTEL_PUBLIC_LINKS: "off"
+          # What the keys of language model providers are sealed with before they are stored: 64 hexadecimal digits,
+          # which `openssl rand -hex 32` makes. From a Secret, or in a file. Not needed without such a key.
+          # ZETTEL_SECRET_KEY:
+          #   valueFrom: { secretKeyRef: { name: zettel, key: secret-key } }
+          # ZETTEL_SECRET_KEY_FILE: /run/secrets/zettel-key
           #
           # Not needed: the server finds the memory limit below by itself, and stays under it.
           # ZETTEL_MEMORY: 1GiB

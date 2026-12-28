@@ -25,7 +25,7 @@ async fn read(scope: TokenScope, pages: usize, top: Value, audience: Value) -> (
         });
         let page = json!({
             "node": node, "state": { "state": "live" }, "created_by": null,
-            "created_at": "2026-12-25T15:00:00.000000Z", "is_public": false,
+            "created_at": "2026-12-25T15:00:00.000000Z",
         });
         fake = fake.answers(at(id(n)), 200, page);
     }
@@ -36,7 +36,7 @@ async fn read(scope: TokenScope, pages: usize, top: Value, audience: Value) -> (
 }
 
 fn family(readers: u32, guests: u32) -> Value {
-    json!({ "space": "Family", "readers": readers, "guests": guests, "is_public": false })
+    json!({ "space": "Family", "readers": readers, "guests": guests })
 }
 
 #[tokio::test]
@@ -55,11 +55,10 @@ async fn whoever_may_write_reads_the_line_with_the_page() {
 /// Somebody can read a page in a space that they cannot open, below a page that they cannot see.
 #[tokio::test]
 async fn what_the_caller_cannot_see_is_not_named() {
-    let hidden = json!({ "space": null, "readers": 3, "guests": 0, "is_public": true });
+    let hidden = json!({ "space": null, "readers": 3, "guests": 0 });
     let detached = json!({ "at": "detached" });
     let (page, _) = read(TokenScope::Write, 1, detached, hidden).await;
-    let line = "Read by 3 people, and anybody with a public link: ‹a space you cannot open› / … / P0 ‹made on \
-                2026-12-25 15:00:00›";
+    let line = "Read by 3 people: ‹a space you cannot open› / … / P0 ‹made on 2026-12-25 15:00:00›";
     assert_eq!(page["destination"], line);
 }
 

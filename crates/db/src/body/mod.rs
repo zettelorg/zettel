@@ -53,7 +53,6 @@ pub use behind::{Behind, Needs};
 pub use catch_up::LogPage;
 pub use damage::{Damage, DamagedBody};
 pub use inspect::{FollowUp, Inspected};
-pub(crate) use json::read_blocks;
 pub use open::{Opened, ReadBody};
 pub use projection::{PROJECTOR_VERSION, PageContent, ProjectedBody, Projection};
 pub use revisions::{NewRevision, RevisionCause};

@@ -12,16 +12,15 @@ mod removed;
 mod steps;
 mod texts;
 mod truth;
-mod visitors;
 
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
-use zettel_api::{ApiErrorCode, PublicReach};
+use zettel_api::ApiErrorCode;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    BodyWorld, Fixture, ImportWorld, PageWorld, PublicLinks, PublicWorld, TagWorld,
+    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld,
 };
 
 use self::people::Stage;
@@ -70,11 +69,7 @@ async fn furnish(db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     let pages = PageWorld::create(db, workspace).await?;
     BodyWorld::create(db, workspace, &pages).await?;
     TagWorld::create(db, workspace, &pages).await?;
-    PublicWorld::create(db, workspace, &pages).await?;
-    let links = PublicLinks::new(db, workspace);
-    let (below, alone) = (PublicReach::PageAndBelow, PublicReach::Page);
-    links.publish(pages.root, &workspace.owner, below).await?;
-    links.publish(pages.shared, &workspace.admin, alone).await?;
+    AssistantWorld::create(db, workspace).await?;
     Ok(pages)
 }
 
@@ -96,7 +91,6 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
         ensure!(shown > 0, "nobody read anything at {route}: {tally:?}");
     }
     ensure!(tally.refusals > 500, "{tally:?}");
-    visitors::everything(&stage.db, &truth).await?;
     stage.db.close().await
 }
 
@@ -179,7 +173,6 @@ fn stage_is_varied(changes: &Changes) -> Result<()> {
         "come in",
         "tag",
         "untag",
-        "publish",
         "delete a tag",
         "write",
         "write anew",

@@ -69,9 +69,6 @@ pub enum ApiErrorCode {
     /// 409: the move changes who can see the page. Ask, then repeat it with
     /// consent.
     AccessWouldChange,
-    /// 409: anybody could read the page afterwards, without an account, by the public link of a page above it. Ask,
-    /// then repeat it with `public=accept`. A program cannot agree to that.
-    WouldBePublic,
     /// 409: the page or its destination is in the trash.
     PageTrashed,
     /// 409: the page has a title by now that the change did not expect. Read it, then decide.
@@ -131,7 +128,6 @@ words! {
         LastFullAccess = "last_full_access",
         InheritedAccessIsWider = "inherited_access_is_wider",
         AccessWouldChange = "access_would_change",
-        WouldBePublic = "would_be_public",
         PageTrashed = "page_trashed",
         TitleChanged = "title_changed",
         ParentTrashed = "parent_trashed",

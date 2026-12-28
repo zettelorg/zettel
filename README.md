@@ -78,6 +78,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
 - [docs/limits.md](docs/limits.md): the largest file, the room for files, and what a large import needs.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
+- [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
 
 A server describes its API itself, at `/api/docs`.

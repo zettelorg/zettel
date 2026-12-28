@@ -8,14 +8,20 @@ import { renderApp } from "@/test/render-app";
 import { act, actionsFor, ana, ben, dee, eli, path, row, secret, serve, url } from "./users-setup";
 
 describe("the pages about the server", () => {
-  it("are Users, Audit log and Single sign-on", async () => {
+  it("are Users, Audit log, Single sign-on and Assistant", async () => {
     serve();
     renderApp(path);
     const nav = await screen.findByRole("navigation", { name: "This server" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Users", "Audit log", "Single sign-on"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Users",
+      "Audit log",
+      "Single sign-on",
+      "Assistant",
+    ]);
     expect(links[1]).toHaveAttribute("href", "/admin/audit");
     expect(links[2]).toHaveAttribute("href", "/admin/sso");
+    expect(links[3]).toHaveAttribute("href", "/admin/assistant");
   });
 });
 

@@ -7,14 +7,12 @@ use proptest::test_runner::{RngAlgorithm, TestRng};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, CreatedPublicLink, DuplicatePage,
-    DuplicatedPage, Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder,
-    ParentRef, PublicLinkSettings, PublicReach, RestorePage, RestrictKeep, RestrictPage,
-    StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, WriteMarkdown, WrittenMarkdown,
+    AccessChangeConsent, AccessLevel, ApiErrorCode, BlockColor, DuplicatePage, DuplicatedPage,
+    Grantee, Group, GroupInput, MovePage, NewTag, Page, PageEdit, PageOrder, ParentRef,
+    RestorePage, RestrictKeep, RestrictPage, StoredFile, SubpageCopy, Tag, TagEdit, TokenScope,
+    WriteMarkdown, WrittenMarkdown,
 };
-use zettel_e2e::{
-    Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
-};
+use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
@@ -217,28 +215,18 @@ impl Writer {
                     order: PageOrder::First,
                     access_change: AccessChangeConsent::Accept,
                 };
-                let to = call("move_page", page).body(&to);
-                agreed(to).get::<Page>().await?;
+                call("move_page", page).body(&to).get::<Page>().await?;
             }
             Change::Restrict(page) => {
                 let keep = RestrictKeep::OnlyMe;
                 let restrict = call("restrict_page", page).body(&RestrictPage { keep });
                 restrict.done().await?;
             }
-            Change::Inherit(page) => agreed(call("inherit_page_access", page)).done().await?,
-            Change::Publish(page) => {
-                let settings = PublicLinkSettings {
-                    shows: PublicReach::PageAndBelow,
-                    ends_at: None,
-                };
-                let publish = call("create_public_link", page).body(&settings);
-                publish.get::<CreatedPublicLink>().await?;
-            }
-            Change::TakeBack(page) => call("revoke_public_link", page).done().await?,
+            Change::Inherit(page) => call("inherit_page_access", page).done().await?,
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
                 let restore = call("restore_page", page).body(&RestorePage::Original);
-                agreed(restore).get::<Page>().await?;
+                restore.get::<Page>().await?;
             }
             Change::Delete(page) => call("delete_page", page).done().await?,
             Change::Duplicate(page) => {
@@ -389,11 +377,6 @@ pub(crate) async fn everybody_writes(
     })
     .await?;
     Ok(writers)
-}
-
-/// By a person who agrees that anybody may read the page then.
-fn agreed(change: Call<'_>) -> Call<'_> {
-    change.query("public", "accept")
 }
 
 fn difference(stored: &[String], book: &Book) -> String {

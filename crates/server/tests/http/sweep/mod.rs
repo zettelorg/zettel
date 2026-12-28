@@ -9,13 +9,13 @@
 //! A new route needs a case in the file of its area. While its handler is a stub, the case is also in
 //! that file's `NOT_BUILT`; take it out when the handler is written.
 
+mod cases_assistant;
 mod cases_bodies;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
 mod cases_live;
 mod cases_pages;
-mod cases_public;
 mod cases_search;
 mod cases_spaces;
 mod cases_sso;
@@ -171,7 +171,6 @@ impl Sweep<'_> {
             let nobody = &Credential::None;
             self.refuses(nobody, ApiErrorCode::Unauthenticated, "nobody")
                 .await?;
-            self.a_public_link_opens_nothing_else().await?;
         }
         if self.is_in_workspace() {
             self.strangers_learn_nothing().await?;
@@ -192,15 +191,6 @@ impl Sweep<'_> {
         heard::check(&known, &heard::versions(&self.db).await?, &mut told).await?;
         let after = effects::Rows::read(&self.db).await?;
         effects::check(self.promise.effect(), &before, &after)
-    }
-
-    /// Whoever has the secret of a public link is nobody here, however they show it.
-    async fn a_public_link_opens_nothing_else(&self) -> Result<()> {
-        for credential in self.world.public.shown_as_a_credential() {
-            self.refuses(&credential, ApiErrorCode::Unauthenticated, "a visitor")
-                .await?;
-        }
-        Ok(())
     }
 
     /// Whether what is sent is documented, and the case sends everything that can be in the query, so that
@@ -508,9 +498,9 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_bodies::cases(),
         cases_files::cases(),
         cases_tags::cases(),
+        cases_assistant::cases(),
         cases_imports::cases(),
         cases_search::cases(),
-        cases_public::cases(),
     ];
     for case in areas.iter().flatten() {
         assert!(
@@ -569,6 +559,11 @@ async fn sweep_tags() -> Result<()> {
 }
 
 #[tokio::test]
+async fn sweep_assistant() -> Result<()> {
+    sweep(cases_assistant::cases()).await
+}
+
+#[tokio::test]
 async fn sweep_imports() -> Result<()> {
     sweep(cases_imports::cases()).await
 }
@@ -576,11 +571,6 @@ async fn sweep_imports() -> Result<()> {
 #[tokio::test]
 async fn sweep_search() -> Result<()> {
     sweep(cases_search::cases()).await
-}
-
-#[tokio::test]
-async fn sweep_public() -> Result<()> {
-    sweep(cases_public::cases()).await
 }
 
 #[tokio::test]

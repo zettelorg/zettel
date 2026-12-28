@@ -7,6 +7,7 @@ use tokio_util::task::TaskTracker;
 use zettel_db::Db;
 
 use crate::activity::ReadCounts;
+use crate::assistant::Assistant;
 use crate::auth::{PasswordHasher, SessionCookie};
 use crate::collab::Collab;
 use crate::config::Config;
@@ -15,7 +16,6 @@ use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
 use crate::http::Limits;
-use crate::public::Unread;
 use crate::search::Search;
 use crate::sso::SsoProviderState;
 
@@ -28,10 +28,10 @@ pub struct AppState {
     limits: Arc<Limits>,
     event_sockets: EventSockets,
     cpu: Cpu,
+    assistant: Arc<Assistant>,
     collab: Collab,
     files: Files,
     content_turns: ContentTurns,
-    unread: Unread,
     read_counts: Arc<ReadCounts>,
     search: Search,
     sso: Option<Arc<SsoProviderState>>,
@@ -65,10 +65,10 @@ impl AppState {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
+            assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
             files: Files::default(),
             content_turns: ContentTurns::default(),
-            unread: Unread::with(config.memory),
-            db: db.with_public_links(config.public_links.into()),
+            db,
             sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
@@ -150,6 +150,10 @@ impl AppState {
         &self.collab
     }
 
+    pub(crate) fn assistant(&self) -> &Assistant {
+        &self.assistant
+    }
+
     /// What uploads and downloads share.
     #[must_use]
     pub fn files(&self) -> &Files {
@@ -165,11 +169,6 @@ impl AppState {
     /// Whose turn it is to read, change or copy large pages for the API.
     pub(crate) fn content_turns(&self) -> &ContentTurns {
         &self.content_turns
-    }
-
-    /// The answers that visitors have not taken yet.
-    pub(crate) fn unread(&self) -> &Unread {
-        &self.unread
     }
 
     /// What programs have read, until it is stored.

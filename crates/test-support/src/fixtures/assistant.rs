@@ -1,0 +1,67 @@
+//! The assistant of a workspace.
+
+use zettel_api::AiConnectionId;
+
+use super::{Actor, Fixture};
+use crate::TestDb;
+
+/// A workspace that uses a connection of its own, which asks for no key. Its owner has agreed.
+#[derive(Debug, Clone, Copy)]
+pub struct AssistantWorld {
+    pub connection: AiConnectionId,
+}
+
+impl AssistantWorld {
+    /// Where the connection goes. Nobody is there.
+    pub const ORIGIN: &'static str = "http://127.0.0.1:9";
+    /// The model that the workspace uses.
+    pub const MODEL: &'static str = "made-up-large";
+
+    /// Switches the assistant of a workspace on.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement does.
+    pub async fn create(db: &TestDb, workspace: &Fixture) -> anyhow::Result<Self> {
+        let connection = AiConnectionId::generate();
+        let (id, in_workspace) = (connection.0.to_string(), workspace.id.0.to_string());
+        db.run(
+            "WITH connection AS (
+               INSERT INTO ai_connections (id, name, provider, address, origin, for_all,
+                                           person_daily_tokens, workspace_daily_tokens)
+               VALUES ($1::uuid, 'At home', 'compatible', $2 || '/v1', $2, FALSE, 300000, 3000000)
+             ) INSERT INTO ai_models (connection_id, model, tools) VALUES ($1::uuid, $3, 'yes')",
+            &[&id, Self::ORIGIN, Self::MODEL],
+        )
+        .await?;
+        db.run(
+            "WITH offered AS (
+               INSERT INTO ai_connection_workspaces (workspace_id, connection_id)
+               VALUES ($1::uuid, $2::uuid)
+             ) INSERT INTO ai_workspaces (workspace_id, connection_id, model)
+               VALUES ($1::uuid, $2::uuid, $3)",
+            &[&in_workspace, &id, Self::MODEL],
+        )
+        .await?;
+        let made = Self { connection };
+        made.agree(db, workspace, &workspace.owner).await?;
+        Ok(made)
+    }
+
+    /// `member` agrees that their text goes there.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn agree(
+        &self,
+        db: &TestDb,
+        workspace: &Fixture,
+        member: &Actor,
+    ) -> anyhow::Result<()> {
+        let (workspace, member) = (workspace.id.0.to_string(), member.id.0.to_string());
+        let sql = "INSERT INTO ai_agreements (workspace_id, user_id, origin) VALUES ($1::uuid, $2::uuid, $3)";
+        db.run(sql, &[&workspace, &member, Self::ORIGIN]).await?;
+        Ok(())
+    }
+}

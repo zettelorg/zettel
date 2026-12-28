@@ -18,10 +18,6 @@ wire_secret! {
     /// Lets its holder choose a new password for one account.
     ResetToken
 }
-wire_secret! {
-    /// Lets whoever has it read one page and what its public link shows with it, and nothing else.
-    PublicLinkSecret
-}
 
 /// What a program sends as `Authorization: Bearer …`: `ztl_pat_`, 64 hexadecimal digits, and the
 /// first 8 digits of their SHA-256, by which a mistyped token is refused without a query.
@@ -92,8 +88,8 @@ impl From<ApiTokenSecret> for String {
     }
 }
 
-/// An address that holds a secret. Whoever opens it joins a workspace or chooses a new password, once, with the
-/// secret in the fragment; or reads a page by its public link, where the secret is in the path.
+/// An address that lets whoever opens it do something once: join a workspace, or choose a new password.
+/// Its secret is in the fragment.
 #[derive(
     Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema, ts_rs::TS,
 )]
@@ -120,7 +116,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     SetupToken::export_all(config)?;
     InviteToken::export_all(config)?;
     ResetToken::export_all(config)?;
-    PublicLinkSecret::export_all(config)?;
     ApiTokenSecret::export_all(config)?;
     SecretUrl::export_all(config)
 }

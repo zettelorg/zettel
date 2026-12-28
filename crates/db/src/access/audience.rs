@@ -1,11 +1,10 @@
 //! How many people can read something.
 
 use uuid::Uuid;
-use zettel_api::{Audience, PageId, PublicLinksSwitch, SpaceId};
+use zettel_api::{Audience, PageId, SpaceId};
 
 use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
-use crate::public::shows_page_cte;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// Whoever is on a list of `chain` (see `chain_cte`): each person once, by whatever way they are on it, whether
@@ -41,9 +40,8 @@ macro_rules! people_cte {
 pub(crate) use people_cte;
 
 /// Counts whoever is on the list of `$place`, or on one that it adds to: see `people_cte`. `$place` finds the `list` and the `space_id` of what the caller can read, or nothing.
-/// `$is_public` says whether a public link shows it, as `, shown AS (…)`.
 macro_rules! audience_of {
-    ($place:literal, $is_public:expr) => {
+    ($place:literal) => {
         concat!(
             readable_cte!(),
             ", place AS (",
@@ -54,31 +52,28 @@ macro_rules! audience_of {
             people_cte!(),
             ", counted AS (
                SELECT count(*) AS readers, count(*) FILTER (WHERE is_guest) AS guests FROM people
-             )",
-            $is_public,
-            "
+             )
              SELECT (SELECT s.name FROM spaces s
                        JOIN access_lists top ON top.workspace_id = $1 AND top.space_id = s.id
                                             AND top.page_id IS NULL
                        JOIN readable r ON r.id = top.id
                       WHERE s.workspace_id = $1 AND s.id = place.space_id),
-                    counted.readers, counted.guests, shown.is_public
-               FROM place CROSS JOIN counted CROSS JOIN shown"
+                    counted.readers, counted.guests
+               FROM place CROSS JOIN counted"
         )
     };
 }
 
-/// The name of the space, everybody, the guests among them, and whether anybody else can read it.
-type Counted = (Option<String>, i64, i64, bool);
+/// The name of the space, everybody, and the guests among them.
+type Counted = (Option<String>, i64, i64);
 
 fn audience(found: Option<Counted>, hidden: Refusal) -> Result<Audience, DbError> {
-    let (space, readers, guests, is_public) = found.ok_or(hidden)?;
+    let (space, readers, guests) = found.ok_or(hidden)?;
     let number = |count: i64| u32::try_from(count).map_err(|error| DbError::Internal(error.into()));
     Ok(Audience {
         space: space.map(decode).transpose()?,
         readers: number(readers)?,
         guests: number(guests)?,
-        is_public,
     })
 }
 
@@ -93,18 +88,9 @@ impl Db {
         let sql = audience_of!(
             "SELECT p.access_list_id AS list, p.space_id FROM pages p
                JOIN readable r ON r.id = p.access_list_id
-              WHERE p.workspace_id = $1 AND p.id = $5",
-            concat!(
-                ", ",
-                shows_page_cte!("$5"),
-                ", shown AS (SELECT EXISTS (SELECT 1 FROM public) AS is_public)"
-            )
+              WHERE p.workspace_id = $1 AND p.id = $5"
         );
-        let found = audience(self.counted(sql, scope, page.0).await?, Refusal::NO_PAGE)?;
-        Ok(Audience {
-            is_public: found.is_public && scope.public_links() == PublicLinksSwitch::On,
-            ..found
-        })
+        audience(self.counted(sql, scope, page.0).await?, Refusal::NO_PAGE)
     }
 
     /// How many people can read the pages of a space that have no access list of their own.
@@ -116,8 +102,7 @@ impl Db {
     pub async fn space_audience(&self, scope: &Scope, space: SpaceId) -> Result<Audience, DbError> {
         let sql = audience_of!(
             "SELECT l.id AS list, l.space_id FROM access_lists l JOIN readable r ON r.id = l.id
-              WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NULL",
-            ", shown AS (SELECT FALSE AS is_public)"
+              WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NULL"
         );
         audience(self.counted(sql, scope, space.0).await?, Refusal::NO_SPACE)
     }

@@ -34,7 +34,8 @@ const COMPLETE: [(&str, &str); 5] = [
 ];
 
 /// Crates that are no part of the server. A new crate counts as one until it is listed here.
-const NOT_IN_THE_SERVER: [&str; 7] = [
+const NOT_IN_THE_SERVER: [&str; 8] = [
+    "ai-mock",
     "cli",
     "e2e",
     "find-wasm",
@@ -249,15 +250,9 @@ fn defaults() -> BTreeMap<String, String> {
             "ZETTEL_PASSWORD_SIGN_IN",
             bare.password_sign_in.as_str().to_owned(),
         ),
-        (
-            "ZETTEL_PUBLIC_LINKS",
-            match bare.public_links {
-                PublicLinks::On => "on",
-                PublicLinks::Off => "off",
-            }
-            .to_owned(),
-        ),
         ("ZETTEL_PUBLIC_URL", bare.public_url.origin().to_owned()),
+        ("ZETTEL_SECRET_KEY", none(bare.secret_key.is_none())),
+        ("ZETTEL_SECRET_KEY_FILE", needed("ZETTEL_SECRET_KEY_FILE")),
         (
             "ZETTEL_TRUSTED_PROXIES",
             none(bare.trusted_proxies.is_empty()),
@@ -313,7 +308,7 @@ fn every_section_says_the_same_things_and_its_example_works() {
         let (named, example) = example.split_once('=').unwrap();
         assert_eq!(named, name);
         // A file that is not there, and the log is not among the settings of `Config`.
-        if name == "ZETTEL_OIDC_CLIENT_SECRET_FILE" {
+        if name.ends_with("_FILE") {
             continue;
         } else if name == "RUST_LOG" {
             log_filter(Some(example.into())).unwrap();

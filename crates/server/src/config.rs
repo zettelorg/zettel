@@ -7,10 +7,12 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use url::Url;
-use zettel_api::{PasswordSignIn, PublicLinksSwitch};
+use zettel_api::PasswordSignIn;
 
+use crate::assistant::SecretKey;
 use crate::memory::Memory;
 use crate::redacted::Redacted;
+use crate::secret_setting::secret_setting;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
 
@@ -34,8 +36,8 @@ pub struct Config {
     pub password_sign_in: PasswordSignIn,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
-    /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
-    pub public_links: PublicLinks,
+    /// What keys of providers are sealed with (`ZETTEL_SECRET_KEY`). Without it the server keeps none.
+    pub secret_key: Option<SecretKey>,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
@@ -50,24 +52,6 @@ pub enum Mcp {
     On,
     /// There is no such address, as on a server that does not know it.
     Off,
-}
-
-/// Public links, in every workspace of the server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PublicLinks {
-    #[default]
-    On,
-    /// Nobody makes one, and those that there are open nothing. They are kept, for when this is on again.
-    Off,
-}
-
-impl From<PublicLinks> for PublicLinksSwitch {
-    fn from(links: PublicLinks) -> Self {
-        match links {
-            PublicLinks::On => Self::On,
-            PublicLinks::Off => Self::Off,
-        }
-    }
 }
 
 impl Config {
@@ -144,13 +128,7 @@ impl Config {
             sso,
             password_sign_in,
             mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
-            public_links: switch(
-                "ZETTEL_PUBLIC_LINKS",
-                var("ZETTEL_PUBLIC_LINKS")?,
-                PublicLinks::On,
-                PublicLinks::Off,
-            )?
-            .unwrap_or_default(),
+            secret_key: secret_key(var("ZETTEL_SECRET_KEY")?, var("ZETTEL_SECRET_KEY_FILE")?)?,
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -177,11 +155,20 @@ impl Config {
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
             mcp: Mcp::On,
-            public_links: PublicLinks::On,
+            secret_key: None,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
     }
+}
+
+fn secret_key(value: Option<String>, file: Option<String>) -> anyhow::Result<Option<SecretKey>> {
+    let (name, file_name) = ("ZETTEL_SECRET_KEY", "ZETTEL_SECRET_KEY_FILE");
+    let in_file = file.is_some();
+    let secret = secret_setting((name, value), (file_name, file))?;
+    let name = if in_file { file_name } else { name };
+    let key = secret.map(|secret| SecretKey::parse(name, &secret));
+    key.transpose()
 }
 
 fn default_cache() -> PathBuf {
@@ -358,24 +345,6 @@ mod tests {
     }
 
     #[test]
-    fn there_are_public_links_unless_they_are_turned_off() {
-        for (raw, expected) in [
-            ("", PublicLinks::On),
-            ("on", PublicLinks::On),
-            ("off", PublicLinks::Off),
-            ("true", PublicLinks::On),
-            ("false", PublicLinks::Off),
-        ] {
-            let config = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", raw)]).unwrap();
-            assert_eq!(config.public_links, expected);
-        }
-        for bad in ["no", "Off", "0"] {
-            let error = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", bad)]).unwrap_err();
-            assert!(error.to_string().contains("ZETTEL_PUBLIC_LINKS"), "{error}");
-        }
-    }
-
-    #[test]
     fn the_cache_has_one_place_wherever_the_server_was_started() {
         let config = |raw| read(&[DATABASE, ("ZETTEL_CACHE_DIR", raw)]);
         assert_eq!(
@@ -404,7 +373,8 @@ mod tests {
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
             "ZETTEL_MCP",
-            "ZETTEL_PUBLIC_LINKS",
+            "ZETTEL_SECRET_KEY",
+            "ZETTEL_SECRET_KEY_FILE",
             "ZETTEL_CACHE_DIR",
         ] {
             let error = Config::read(|asked| match asked {

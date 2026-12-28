@@ -79,6 +79,14 @@ pub struct InstanceAdmin {
 }
 
 impl InstanceAdmin {
+    /// The same person, for something that they did not ask for by itself.
+    pub(crate) fn unnamed(&self) -> Self {
+        Self {
+            change: None,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn change(&self) -> Option<NamedChange> {
         self.change
     }

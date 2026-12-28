@@ -13,7 +13,7 @@ const KEY: &str = "sk-made-up-0123456789";
 #[derive(Debug, Clone)]
 struct Sent {
     address: String,
-    key: http::HeaderValue,
+    headers: http::HeaderMap,
 }
 
 /// A provider that always answers the same, and what it was asked.
@@ -49,7 +49,7 @@ impl Provider {
     fn answer(&self, request: &http::Request<Body>) -> http::Response<String> {
         self.sent.lock().unwrap().push(Sent {
             address: request.uri().to_string(),
-            key: request.headers()[http::header::AUTHORIZATION].clone(),
+            headers: request.headers().clone(),
         });
         let mut response = http::Response::builder().status(self.status);
         for (name, value) in &self.headers {
@@ -64,7 +64,7 @@ impl Provider {
             Ok::<_, TransportError>(provider.answer(&request))
         });
         let key = ProviderKey::new(KEY.to_owned());
-        client(&Url::parse(BASE).unwrap(), &key, connection).unwrap()
+        client(&Url::parse(BASE).unwrap(), Some(&key), connection).unwrap()
     }
 
     fn sent(&self) -> Vec<Sent> {
@@ -155,9 +155,67 @@ async fn everything_goes_to_our_address_and_the_key_is_marked_as_a_secret() {
     let addresses: Vec<_> = sent.iter().map(|sent| sent.address.as_str()).collect();
     assert_eq!(addresses.len(), 1);
     assert!(addresses[0].starts_with(BASE), "{addresses:?}");
-    assert!(sent[0].key.to_str().unwrap().ends_with(KEY));
+    let key = &sent[0].headers[http::header::AUTHORIZATION];
+    assert!(key.to_str().unwrap().ends_with(KEY));
     assert!(!format!("{sent:?} {client:?}").contains(KEY));
     assert!(!format!("{:?}", ProviderKey::new(KEY.to_owned())).contains(KEY));
+}
+
+/// Whoever answers gets what is needed for the answer. The SDK would add its version, the system, the processor
+/// and the version of Rust.
+#[tokio::test]
+async fn nothing_tells_what_machine_a_request_is_from() {
+    let events: Vec<_> = [begins()].into_iter().chain(ends("end_turn")).collect();
+    let provider = Provider::streams(&events);
+    let client = provider.client();
+    ask(&client).await.unwrap();
+    // It gets no list, but the request has gone out.
+    drop(client.models().list(ModelListParams::new()).await);
+    let sent = provider.sent();
+    assert_eq!(sent.len(), 2);
+    let needed = [
+        "accept",
+        "anthropic-version",
+        "authorization",
+        "content-type",
+        "user-agent",
+    ];
+    for request in sent {
+        for (name, value) in &request.headers {
+            assert!(needed.contains(&name.as_str()), "{name}: {value:?}");
+        }
+        assert_eq!(request.headers[http::header::USER_AGENT], "zettel");
+        assert!(request.headers[http::header::AUTHORIZATION].is_sensitive());
+        let all = format!("{:?}", request.headers).to_lowercase();
+        for telling in [
+            std::env::consts::OS,
+            "rust",
+            "stainless",
+            "x64",
+            "x86",
+            "arm",
+        ] {
+            assert!(!all.contains(telling), "{telling}: {all}");
+        }
+    }
+}
+
+/// An address is often copied with what the SDK adds by itself.
+#[test]
+fn the_version_in_an_address_is_not_doubled() {
+    for base in [
+        "https://models.example.org",
+        "https://models.example.org/v1",
+    ] {
+        let connection = client_fn(|_: http::Request<Body>, _| async {
+            Err::<http::Response<String>, _>(TransportError::other("nobody is there"))
+        });
+        let client = client(&Url::parse(base).unwrap(), None, connection).unwrap();
+        assert_eq!(
+            client.base_url().trim_end_matches('/'),
+            "https://models.example.org"
+        );
+    }
 }
 
 /// Once, whatever comes back: a second time costs again, and another address is not the one that was agreed to.

@@ -7,8 +7,8 @@ use utoipa::ToSchema;
 use crate::words::words;
 use crate::{AuditEntryId, Person, Timestamp, TokenName};
 
-/// Everything that is logged. Sharing a single page with people is not: the line itself would tell an admin
-/// that a private page exists. A public link is, because it opens a page to anybody.
+/// Everything that is logged. Sharing of single pages is not: the line itself would tell an admin
+/// that a private page exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditAction {
@@ -26,6 +26,12 @@ pub enum AuditAction {
     SsoAccountCreated,
     SsoConnected,
     SsoDisconnected,
+    /// A connection to a provider of language models.
+    AiConnectionAdded,
+    AiConnectionChanged,
+    /// Another key was entered, or it was taken out.
+    AiConnectionKeyChanged,
+    AiConnectionDeleted,
     /// The provider's group makes the account an admin, in sessions that begin there.
     SsoAdminGranted,
     SsoAdminRevoked,
@@ -71,19 +77,14 @@ pub enum AuditAction {
     PrivateSpaceReturned,
     /// Off every page that had it. The other changes of tags are not logged.
     TagDeleted,
+    /// With the model and where it is.
+    AssistantSwitchedOn,
+    AssistantSwitchedOff,
+    /// Only of team spaces. What somebody does with their private one is their own business.
+    SpaceOpenedToAssistant,
+    SpaceClosedToAssistant,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
-    /// Anybody who has the address can read a page from now on. This line and the three after it name the page
-    /// to whoever can open it, and to whoever did it.
-    PublicLinkCreated,
-    PublicLinkChanged,
-    /// It has another address now, and the one before leads nowhere.
-    PublicLinkRenewed,
-    /// Somebody ended it, or it ended by itself. The detail says why.
-    PublicLinkEnded,
-    /// For the whole workspace.
-    PublicLinksTurnedOn,
-    PublicLinksTurnedOff,
 }
 
 words! {
@@ -100,6 +101,10 @@ words! {
         SsoAccountCreated = "sso_account_created",
         SsoConnected = "sso_connected",
         SsoDisconnected = "sso_disconnected",
+        AiConnectionAdded = "ai_connection_added",
+        AiConnectionChanged = "ai_connection_changed",
+        AiConnectionKeyChanged = "ai_connection_key_changed",
+        AiConnectionDeleted = "ai_connection_deleted",
         SsoAdminGranted = "sso_admin_granted",
         SsoAdminRevoked = "sso_admin_revoked",
         WorkspaceRenamed = "workspace_renamed",
@@ -134,13 +139,11 @@ words! {
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
         TagDeleted = "tag_deleted",
+        AssistantSwitchedOn = "assistant_switched_on",
+        AssistantSwitchedOff = "assistant_switched_off",
+        SpaceOpenedToAssistant = "space_opened_to_assistant",
+        SpaceClosedToAssistant = "space_closed_to_assistant",
         AccessTakenOver = "access_taken_over",
-        PublicLinkCreated = "public_link_created",
-        PublicLinkChanged = "public_link_changed",
-        PublicLinkRenewed = "public_link_renewed",
-        PublicLinkEnded = "public_link_ended",
-        PublicLinksTurnedOn = "public_links_turned_on",
-        PublicLinksTurnedOff = "public_links_turned_off",
     }
 }
 
@@ -160,16 +163,16 @@ pub enum AuditVia {
 pub struct AuditEntry {
     pub id: AuditEntryId,
     pub at: Timestamp,
-    /// `null` for the command line and for what happened by itself, or once the account is deleted.
+    /// `null` for the command line, or once the account is deleted.
     pub actor: Option<Person>,
     pub via: AuditVia,
     pub action: AuditAction,
     /// The id of what was changed: an account, a group, a space and so on, which is why it has no
-    /// id type of its own. `null` for an invite to a page, and for a space, or a page with a public link, that
-    /// the reader can neither open nor has changed themselves in this entry.
+    /// id type of its own. `null` for an invite to a page, and for a space that the reader can neither
+    /// open nor has changed themselves in this entry.
     pub subject: Option<String>,
     /// What `subject` is called now, if it is an account, also one that has left the workspace, a group,
-    /// or a space or page that the reader can open. `null` for everything else, and once it is deleted.
+    /// or a space that the reader can open. `null` for everything else, and once it is deleted.
     pub subject_name: Option<String>,
     /// Never holds a page title. `null` also for the name of a space whose `subject` is `null`.
     pub detail: Option<String>,

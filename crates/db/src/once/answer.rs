@@ -50,10 +50,11 @@ struct DoneRow {
 }
 
 impl DoneRow {
-    fn made(self) -> Option<(Made, WorkspaceId)> {
+    /// What is new, and in which workspace if it is in one.
+    fn made(self) -> Option<(Made, Option<WorkspaceId>)> {
         let count = u32::try_from(self.made_count?).ok()?;
         let made = Made::read(&self.made_kind?, self.made_id?, count)?;
-        Some((made, WorkspaceId(self.made_in?)))
+        Some((made, self.made_in.map(WorkspaceId)))
     }
 }
 
@@ -111,8 +112,14 @@ impl Db {
         &self,
         caller: &Principal,
         made: Made,
-        workspace: WorkspaceId,
+        workspace: Option<WorkspaceId>,
     ) -> Result<bool, DbError> {
+        let Some(workspace) = workspace else {
+            // They made it as an admin of the server. If they are none any more, its id is of no use to them.
+            let sql = "SELECT EXISTS (SELECT 1 FROM ai_connections WHERE id = $1)";
+            let is_there = sqlx::query_scalar(sql).bind(made.id());
+            return Ok(is_there.fetch_one(&self.pool).await?);
+        };
         match self.enter(caller, workspace).await {
             Ok(scope) => self.sees(&scope, made).await,
             Err(DbError::Refused(_)) => Ok(false),
@@ -121,8 +128,8 @@ impl Db {
     }
 
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
-    /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite, a public link
-    /// or a token.
+    /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite or a
+    /// token.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -154,10 +161,6 @@ impl Db {
                     WHERE i.workspace_id = $1 AND i.id = $5 AND $6
                       AND CASE WHEN i.page_id IS NULL THEN me.role IN ('owner', 'admin')
                                ELSE r.level = 40 END
-                   UNION ALL
-                   SELECT 1 FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
-                     JOIN readable r ON r.id = p.access_list_id AND r.level = 40
-                    WHERE l.workspace_id = $1 AND l.id = $5 AND $6
                    UNION ALL
                    SELECT 1 FROM api_tokens t
                     WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6

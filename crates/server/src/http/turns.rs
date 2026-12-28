@@ -13,7 +13,7 @@ use super::shares::{Share, Shares};
 use crate::app_error::AppError;
 
 /// After how long somebody who was refused should come back. By then the queue has moved on.
-pub(crate) const COME_BACK: Duration = Duration::from_secs(1);
+pub(super) const COME_BACK: Duration = Duration::from_secs(1);
 
 /// One semaphore for each key that somebody uses. Clones share them, and a key that nobody uses is
 /// forgotten.

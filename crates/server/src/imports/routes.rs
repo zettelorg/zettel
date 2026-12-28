@@ -5,14 +5,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    Import, ImportId, ImportItemFilter, ImportItems, ImportWarning, ItemOrdinal, PublicConsent,
-    StartImport, WorkspaceId,
+    Import, ImportId, ImportItemFilter, ImportItems, ImportWarning, ItemOrdinal, StartImport,
+    WorkspaceId,
 };
 
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams, Publishing, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::{ApiError, AppState};
 
 /// `{import_id}` in the path, with the workspace left to `Scoped`.
@@ -120,7 +120,6 @@ pub(crate) async fn list_import_items(
 /// their page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.
 /// `bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.
 /// `quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.
-/// `would_be_public`: a public link would show everything that is imported there.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/imports/{import_id}/start",
@@ -134,7 +133,6 @@ pub(crate) async fn list_import_items(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("import_id" = ImportId, Path),
-        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program"),
     ),
     request_body = StartImport,
     responses(
@@ -147,10 +145,8 @@ pub(crate) async fn start_import(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
     PathParams(ImportPath { import_id }): PathParams<ImportPath>,
-    Query(Publishing { public }): Query<Publishing>,
     Body(start): Body<StartImport>,
 ) -> Result<Json<Import>, AppError> {
-    let scope = scope.publishing(public);
     let started = state.db().start_import(&scope, import_id, &start);
     Ok(Json(started.await?))
 }

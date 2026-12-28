@@ -196,7 +196,6 @@ export function useStart(shown: Import) {
     send: (body) =>
       request(`POST ${W}/imports/{import_id}/start`, {
         path: { workspace_id: workspace.id, import_id: shown.id },
-        query: { public: null },
         body,
       }),
     notDone: () => "The import was not started.",

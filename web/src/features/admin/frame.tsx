@@ -7,6 +7,7 @@ const items: readonly FrameItem[] = [
   { label: "Users", link: { to: "/admin/users" } },
   { label: "Audit log", link: { to: "/admin/audit" } },
   { label: "Single sign-on", link: { to: "/admin/sso" } },
+  { label: "Assistant", link: { to: "/admin/assistant" } },
 ];
 
 /** What every page for the server's admins sits in. */

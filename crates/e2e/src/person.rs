@@ -205,6 +205,7 @@ macro_rules! ids {
 ids!(
     WorkspaceId,
     SessionId,
+    zettel_api::AiConnectionId,
     zettel_api::ApiTokenId,
     zettel_api::FileId,
     zettel_api::GroupId,
@@ -214,13 +215,6 @@ ids!(
     zettel_api::TagId,
     zettel_api::UserId
 );
-
-/// What a visitor has.
-impl Segment for zettel_api::PublicLinkSecret {
-    fn segment(&self) -> String {
-        self.expose().to_owned()
-    }
-}
 
 /// What goes along with a request.
 #[derive(Debug)]

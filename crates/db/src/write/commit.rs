@@ -38,8 +38,8 @@ pub(super) struct Open {
     pub(super) row: Row,
     /// The name of the change, if whoever asked for it gave it one.
     naming: Naming,
-    /// What is new, and in which workspace.
-    pub(super) made: Option<(Made, WorkspaceId)>,
+    /// What is new, and in which workspace if it is in one.
+    pub(super) made: Option<(Made, Option<WorkspaceId>)>,
     /// When the caller began to wait for this transaction.
     pub(super) began: Instant,
 }

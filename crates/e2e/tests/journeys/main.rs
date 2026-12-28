@@ -1,6 +1,7 @@
 //! What people and operators do with Zettel from beginning to end, with the programs they do it with.
 
 mod access_ends;
+mod assistant;
 mod command_line;
 mod content;
 mod database_gone;
@@ -19,7 +20,6 @@ mod new_server;
 mod once;
 mod operator;
 mod pages;
-mod public;
 mod search;
 mod sent_again;
 mod settings;

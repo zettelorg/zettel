@@ -12,7 +12,6 @@
 mod deed;
 mod measure;
 mod tell;
-mod tell_tags;
 mod tell_text;
 
 use std::fmt::Debug;

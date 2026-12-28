@@ -36,6 +36,7 @@ const trash = () => import("@/features/trash");
 const spaces = () => import("@/features/spaces");
 const orphans = () => import("@/features/orphans");
 const tags = () => import("@/features/tags");
+const assistant = () => import("@/features/ai-settings");
 const imports = () => import("@/features/imports");
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
@@ -272,6 +273,12 @@ const spaceSettings = createRoute({
   component: lazyRouteComponent(spaces, "SpacesPage"),
 });
 
+const assistantSettings = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/assistant",
+  component: lazyRouteComponent(assistant, "AssistantPage"),
+});
+
 const orphaned = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/orphans",
@@ -335,6 +342,12 @@ const adminSso = createRoute({
   component: lazyRouteComponent(sso, "SsoAdminPage"),
 });
 
+const adminAssistant = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/assistant",
+  component: lazyRouteComponent(assistant, "AssistantAdminPage"),
+});
+
 const settingsPages = [
   settingsStart,
   general,
@@ -345,6 +358,7 @@ const settingsPages = [
   audit,
   searchIndex,
   spaceSettings,
+  assistantSettings,
   orphaned,
   importing,
 ];
@@ -372,7 +386,7 @@ export const routeTree = root.addChildren([
       ]),
       profile,
       security,
-      instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso]),
+      instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso, adminAssistant]),
     ]),
   ]),
 ]);

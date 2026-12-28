@@ -3,6 +3,7 @@
 
 mod activity;
 mod app_error;
+mod assistant;
 mod audience;
 pub mod auth;
 pub mod collab;
@@ -25,10 +26,10 @@ mod openapi;
 mod pages;
 mod personal;
 mod places;
-mod public;
 mod redacted;
 mod router;
 mod search;
+mod secret_setting;
 mod setting_names;
 mod sharing;
 mod spa;
@@ -40,8 +41,9 @@ mod tenancy;
 pub mod verify;
 
 pub use activity::keep_token_reads;
+pub use assistant::SecretKey;
 pub use collab::Collab;
-pub use config::{Config, Mcp, PublicLinks, PublicUrl};
+pub use config::{Config, Mcp, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
 pub use files::Files;

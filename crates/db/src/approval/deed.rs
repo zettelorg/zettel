@@ -18,8 +18,6 @@ pub struct Readers {
     /// All of them, the caller and the guests included.
     pub people: u32,
     pub guests: u32,
-    /// Whether a public link shows it, so that anybody who has the address reads it as well.
-    pub is_public: bool,
 }
 
 impl Readers {

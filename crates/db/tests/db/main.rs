@@ -3,6 +3,7 @@
 
 mod access;
 mod approver;
+mod assistant;
 mod body;
 mod cleanup;
 mod connect;
@@ -14,7 +15,6 @@ mod imports;
 mod once;
 mod personal;
 mod principal;
-mod public;
 mod removal;
 mod search;
 mod spelling;

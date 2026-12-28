@@ -33,7 +33,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/` and `imports/`. Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -43,8 +43,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
-- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. Nothing
-  uses it yet. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. So far
+  it only checks a connection. What a provider is told is held to a list of headers in its tests. `crates/ai-mock` is
+  the provider for tests, never a dependency of an app crate but for those. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
   (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
   `api/openapi.json` when it starts, so a new route needs no code here, but its line in
@@ -53,8 +54,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
-  programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
-  public link gets), and one for the handlers of each area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
+  area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
+  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
@@ -238,14 +240,6 @@ one transaction that commits: a second one would be told that it is done.
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
-
-**For a visitor with a public link** there are only the routes under `/api/shared/{secret}`. Their handlers take
-`Visiting`, never a `Scope`, and what they ask the database begins with `visited_cte!` (`crates/db/src/public/shown.rs`), which
-says what the link shows. What a visitor gets has types of its own (`crates/api/src/public.rs`): a new kind of block is
-decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
-ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
-(`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
-in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
 
 ## UI
 

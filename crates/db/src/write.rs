@@ -40,15 +40,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessListId, AuditEntryId, GroupRule, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    AccessListId, AuditEntryId, GroupRule, Made, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
     WorkspaceSlug,
 };
 
 use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
-use crate::audit::record_apart;
 use crate::codec::decode;
-use crate::public::{end_dead_links, may_end_links};
 use crate::{
     AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
@@ -78,6 +76,11 @@ impl WriteTx {
     /// Announces `signal` if, and only if, the transaction is committed.
     pub(crate) fn signal(&mut self, signal: AccountSignal) {
         self.signals.push(signal);
+    }
+
+    /// Says what is new on the server, for whoever asks for the same change a second time.
+    pub(crate) fn tell_made(&mut self, made: Made) {
+        self.open.made = Some((made, None));
     }
 
     pub(crate) async fn commit(self) -> Result<(), DbError> {
@@ -149,18 +152,7 @@ impl LockedTx {
         self.signals.push(signal);
     }
 
-    pub(crate) async fn commit(mut self) -> Result<(), DbError> {
-        if may_end_links(&self.signals) {
-            let workspace = self.workspace;
-            for ended in end_dead_links(self.conn(), workspace).await? {
-                record_apart(self.conn(), workspace, &ended, None).await?;
-            }
-        }
-        self.store().await
-    }
-
-    /// Commits what has been looked at already.
-    async fn store(self) -> Result<(), DbError> {
+    pub(crate) async fn commit(self) -> Result<(), DbError> {
         let committed = Committed::Workspace {
             id: self.workspace,
             signals: self.signals,
@@ -320,18 +312,11 @@ impl WorkspaceTx {
         &mut self.told
     }
 
-    /// Ends the public links that nobody answers for after it, whatever it was that it did: see
-    /// [`crate::public`]. Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
+    /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
         let made = approval::conclude(&mut self).await?;
-        self.locked.open.made = made.map(|made| (made, self.locked.workspace));
-        if may_end_links(&self.locked.signals) {
-            let workspace = self.scope.workspace_id();
-            for ended in end_dead_links(self.conn(), workspace).await? {
-                self.audit(&ended).await?;
-            }
-        }
-        self.locked.store().await
+        self.locked.open.made = made.map(|made| (made, Some(self.locked.workspace)));
+        self.locked.commit().await
     }
 
     /// Ends the part of the transaction that is in this member's name, for [`LockedTx::go_on_as`] to go on

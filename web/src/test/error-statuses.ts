@@ -21,7 +21,6 @@ export const errorStatuses = {
   last_full_access: 409,
   inherited_access_is_wider: 409,
   access_would_change: 409,
-  would_be_public: 409,
   page_trashed: 409,
   title_changed: 409,
   parent_trashed: 409,

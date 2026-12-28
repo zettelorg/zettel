@@ -4,12 +4,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{Page, PageId, PublicConsent, RestorePage, TrashCursor, TrashPart, WorkspaceId};
+use zettel_api::{Page, PageId, RestorePage, TrashCursor, TrashPart, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams, Publishing, Query};
+use crate::http::{Body, PathParams, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -85,7 +85,7 @@ pub(crate) async fn trash_page(
 ///
 /// `original`: back to where it was. `parent_trashed`: that is not possible, choose a place.
 /// `into`: to the end of another page or space, by the rules of a move, `access_would_change`
-/// included. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
+/// included. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/restore",
@@ -100,7 +100,6 @@ pub(crate) async fn trash_page(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
-        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program"),
     ),
     request_body = RestorePage,
     responses(
@@ -113,10 +112,8 @@ pub(crate) async fn restore_page(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
-    Query(Publishing { public }): Query<Publishing>,
     Body(to): Body<RestorePage>,
 ) -> Result<Json<Page>, AppError> {
-    let scope = scope.publishing(public);
     Ok(Json(state.db().restore_page(&scope, page_id, &to).await?))
 }
 

@@ -66,7 +66,7 @@ pub(super) fn cases() -> Vec<Case> {
                     ("page_id", w.pages.child.0.to_string()),
                 ]
             },
-            query: |_| "?public=accept".to_owned(),
+            query: no_query,
             body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.team.id }, "order": { "to": "first" }, "access_change": "ask" }),
             caller: Caller::Member,
             success: StatusCode::OK,
@@ -105,7 +105,7 @@ pub(super) fn cases() -> Vec<Case> {
                     ("page_id", w.pages.trashed.0.to_string()),
                 ]
             },
-            query: |_| "?public=accept".to_owned(),
+            query: no_query,
             body: |_| json!({ "to": "original" }),
             caller: Caller::Member,
             success: StatusCode::OK,
@@ -147,7 +147,7 @@ pub(super) fn consenting() -> Vec<Case> {
                     ("page_id", w.pages.child.0.to_string()),
                 ]
             },
-            query: |_| "?public=accept".to_owned(),
+            query: no_query,
             body: |w| json!({ "parent": { "in": "space", "space_id": w.pages.closed.id }, "order": { "to": "last" }, "access_change": "accept" }),
             caller: Caller::Owner,
             success: StatusCode::OK,
@@ -160,7 +160,7 @@ pub(super) fn consenting() -> Vec<Case> {
                     ("page_id", w.pages.trashed.0.to_string()),
                 ]
             },
-            query: |_| "?public=accept".to_owned(),
+            query: no_query,
             body: |w| json!({ "to": "into", "parent": { "in": "space", "space_id": w.pages.closed.id }, "access_change": "accept" }),
             caller: Caller::Owner,
             success: StatusCode::OK,

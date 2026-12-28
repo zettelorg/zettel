@@ -26,7 +26,7 @@ pub(crate) async fn of_page(page: Uuid, api: &Api<'_>) -> Result<String, Failure
     let place = words::place(space, path.is_cut, titles);
     Ok(words::writes_to(
         &place,
-        (audience.readers, audience.guests, audience.is_public),
+        (audience.readers, audience.guests),
     ))
 }
 

@@ -50,6 +50,7 @@ export function aSpace(n: number, changes: Partial<Space> = {}): Space {
     icon: null,
     position: testPosition(n.toString(36).padStart(6, "0")),
     level: "edit",
+    assistant: "open",
     ...changes,
   };
 }

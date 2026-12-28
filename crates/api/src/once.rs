@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::newtypes::wire_id;
 use crate::{
-    ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, PublicLinkId, SpaceId, TagId,
+    AiConnectionId, ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, SpaceId, TagId,
     WorkspaceId,
 };
 
@@ -86,8 +86,7 @@ made! {
     Invite { invite_id: InviteId } = "invite",
     /// Its secret was in the answer, and nobody can see it again.
     Token { token_id: ApiTokenId } = "token",
-    /// Its address was in the answer, and nobody can see it again.
-    PublicLink { public_link_id: PublicLinkId } = "public_link",
+    AiConnection { connection_id: AiConnectionId } = "ai_connection",
 }
 
 impl Made {
@@ -108,7 +107,7 @@ impl Made {
             | Self::Import { .. }
             | Self::Invite { .. }
             | Self::Token { .. }
-            | Self::PublicLink { .. } => 0,
+            | Self::AiConnection { .. } => 0,
         }
     }
 }

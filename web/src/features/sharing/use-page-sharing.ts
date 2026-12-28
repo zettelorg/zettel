@@ -103,10 +103,7 @@ export function useInherit(page_id: PageId) {
   const { id } = useWorkspace();
   return useSureChange({
     send: (_nothing: null) =>
-      request(`POST ${P}/access/inherit`, {
-        path: { workspace_id: id, page_id },
-        query: { public: null },
-      }),
+      request(`POST ${P}/access/inherit`, { path: { workspace_id: id, page_id } }),
     lists: listsOf(id, page_id),
     notDone: () => "The page is still restricted.",
     known: () => inheritRefusals,

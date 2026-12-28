@@ -11,7 +11,6 @@ use super::moves::relocate;
 use super::order::position_in;
 use super::{edit, position};
 use crate::DbError;
-use crate::public::Publicity;
 use crate::write::tests::{scope, world};
 
 fn is_a_bug<T>(result: Result<T, DbError>) -> bool {
@@ -52,9 +51,7 @@ async fn nothing_changes_by_what_another_transaction_read() -> Result<()> {
     assert!(is_a_bug(trashed.trash(&mut tx).await));
     assert!(is_a_bug(restored.restore(&mut tx).await));
     assert!(is_a_bug(deleted.delete(&mut tx).await));
-    assert!(is_a_bug(
-        relocate(&mut tx, moved, &to, Publicity::NotPublic).await
-    ));
+    assert!(is_a_bug(relocate(&mut tx, moved, &to).await));
     assert!(is_a_bug(insert(&mut tx, &place, draft).await));
     let last = PageOrder::Last;
     assert!(is_a_bug(position_in(&mut tx, &place, last, None).await));

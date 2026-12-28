@@ -93,7 +93,6 @@ async fn a_program_is_asked_what_it_does_and_nothing_is_done_yet() -> Result<()>
         let everybody = Readers {
             people: 4,
             guests: 0,
-            is_public: false,
         };
         let (place, readers) = match (deed, change) {
             (Deed::Write { to, readers }, TextChange::Append) => (to, readers),

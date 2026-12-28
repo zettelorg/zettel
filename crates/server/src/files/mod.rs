@@ -2,7 +2,6 @@
 //! database while it waits for them.
 
 mod add;
-mod answer;
 mod download;
 mod findings;
 mod name;
@@ -17,13 +16,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zettel_api::UserId;
 
-pub(crate) use answer::{Asked, answer};
-pub(crate) use download::Reader;
-pub(crate) use read::Shown;
-
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::http::Network;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::Room;
@@ -50,56 +44,33 @@ const UPLOADS: Size = Size {
 const DOWNLOADS: Size = Size {
     in_all: Room {
         running: 200,
-        waiting: 280,
+        waiting: 380,
     },
     for_each: Room {
         running: 32,
         waiting: 96,
     },
     // As many as there are connections. Everything else then waits a moment for one as well.
-    crowd: TOTAL - 280,
-};
-
-/// For visitors with public links, who have places of their own: they never wait for somebody who is signed in, nor
-/// the other way round.
-const VISITS: Size = Size {
-    in_all: Room {
-        running: 30,
-        waiting: 70,
-    },
-    for_each: Room {
-        running: 8,
-        waiting: 64,
-    },
-    crowd: 200,
+    crowd: TOTAL - 380,
 };
 
 /// Each of them holds a connection. A hundred are left for everything else, but in a crowd.
 const _: () = {
-    let (up, down, visits) = (UPLOADS.in_all, DOWNLOADS.in_all, VISITS.in_all);
-    let members = up.running + up.waiting + down.running + down.waiting;
-    assert!(members + visits.running + visits.waiting + 100 <= TOTAL);
+    let (up, down) = (UPLOADS.in_all, DOWNLOADS.in_all);
+    assert!(up.running + up.waiting + down.running + down.waiting + 100 <= TOTAL);
 };
 
 /// How long somebody waits. Many proxies wait 60 seconds for an answer.
 const PATIENCE: Duration = Duration::from_secs(50);
 
-/// The right to send a file, until it is dropped.
-type Upload = Place<UserId>;
-
-/// The right to receive one.
-#[derive(Debug)]
-pub(crate) enum FileTurn {
-    OfMember { _place: Place<UserId> },
-    OfVisitor { _place: Place<Network> },
-}
+/// The right to send or to receive a file, until it is dropped.
+type FileTurn = Place<UserId>;
 
 /// What the uploads and downloads of a server share. Clones share it.
 #[derive(Debug, Clone)]
 pub struct Files {
     uploads: FairLine<UserId>,
     downloads: FairLine<UserId>,
-    visits: FairLine<Network>,
 }
 
 impl Default for Files {
@@ -107,24 +78,17 @@ impl Default for Files {
         Self {
             uploads: FairLine::new(UPLOADS),
             downloads: FairLine::new(DOWNLOADS),
-            visits: FairLine::new(VISITS),
         }
     }
 }
 
 impl Files {
-    async fn upload(&self, user: UserId) -> Result<Upload, AppError> {
+    async fn upload(&self, user: UserId) -> Result<FileTurn, AppError> {
         self.uploads.turn(user, PATIENCE).await
     }
 
     async fn download(&self, user: UserId) -> Result<FileTurn, AppError> {
-        let place = self.downloads.turn(user, PATIENCE).await?;
-        Ok(FileTurn::OfMember { _place: place })
-    }
-
-    pub(crate) async fn visit(&self, network: Network) -> Result<FileTurn, AppError> {
-        let place = self.visits.turn(network, PATIENCE).await?;
-        Ok(FileTurn::OfVisitor { _place: place })
+        self.downloads.turn(user, PATIENCE).await
     }
 }
 

@@ -9,8 +9,10 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 16] = [
+const GLOBAL: [&str; 18] = [
     "_sqlx_migrations",
+    "ai_connections",
+    "ai_models",
     "blob_stores",
     "done_changes",
     // Of workspaces that may be gone.
@@ -31,9 +33,12 @@ const GLOBAL: [&str; 16] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 33] = [
+const TENANT: [&str; 35] = [
     "access_grants",
     "access_lists",
+    "ai_agreements",
+    "ai_connection_workspaces",
+    "ai_workspaces",
     "api_tokens",
     "audit_log",
     "blob_chunks",
@@ -60,7 +65,6 @@ const TENANT: [&str; 33] = [
     "properties",
     "property_options",
     "property_values",
-    "public_links",
     "spaces",
     "token_activity",
     "token_reads",
@@ -248,6 +252,12 @@ const ONLY_A_BUG: [&str; 90] = [
     "access_lists.access_lists_space_fkey",
     "access_lists.access_lists_space_id_key",
     "access_lists.access_lists_workspace_id_fkey",
+    "ai_agreements.ai_agreements_member_fkey",
+    "ai_connection_workspaces.ai_connection_workspaces_connection_id_fkey",
+    "ai_connection_workspaces.ai_connection_workspaces_workspace_id_fkey",
+    "ai_models.ai_models_connection_id_fkey",
+    "ai_workspaces.ai_workspaces_model_fkey",
+    "ai_workspaces.ai_workspaces_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",
     "api_tokens.api_tokens_space_fkey",
     "api_tokens.api_tokens_token_key",
@@ -304,12 +314,6 @@ const ONLY_A_BUG: [&str; 90] = [
     "properties.properties_workspace_id_fkey",
     "property_options.property_options_property_fkey",
     "property_values.property_values_page_fkey",
-    "public_links.public_links_kept_by_fkey",
-    "public_links.public_links_made_by_fkey",
-    "public_links.public_links_page_fkey",
-    "public_links.public_links_page_key",
-    "public_links.public_links_secret_key",
-    "public_links.public_links_workspace_id_fkey",
     "sessions.sessions_token_key",
     "sessions.sessions_user_id_fkey",
     "spaces.spaces_one_private_per_member",

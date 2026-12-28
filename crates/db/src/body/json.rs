@@ -45,7 +45,7 @@ impl ContentColumns {
     }
 }
 
-pub(crate) async fn read_blocks(json: String) -> Result<Vec<Block>, DbError> {
+pub(super) async fn read_blocks(json: String) -> Result<Vec<Block>, DbError> {
     beside_others(json.len(), move || {
         let blocks = serde_json::from_str(&json);
         blocks.map_err(|error| DbError::Internal(error.into()))

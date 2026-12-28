@@ -4,6 +4,7 @@ import type { RouteTable } from "./route";
 import type {
   AccessLevel,
   AccessListId,
+  AiConnectionId,
   ApiTokenId,
   AuditEntryId,
   BlockId,
@@ -22,8 +23,6 @@ import type {
   PageServerMessage,
   PageVersion,
   Position,
-  PublicLinkId,
-  PublicLinkSecret,
   ResetToken,
   SearchCursor,
   SessionId,
@@ -52,6 +51,7 @@ import type {
  */
 export interface WireIds {
   AccessListId: AccessListId;
+  AiConnectionId: AiConnectionId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
   ConnectionId: ConnectionId;
@@ -60,7 +60,6 @@ export interface WireIds {
   ImportId: ImportId;
   InviteId: InviteId;
   PageId: PageId;
-  PublicLinkId: PublicLinkId;
   SessionId: SessionId;
   SpaceId: SpaceId;
   TagId: TagId;
@@ -110,7 +109,6 @@ interface WireTexts {
   InviteToken: InviteToken;
   PageVersion: PageVersion;
   Position: Position;
-  PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
@@ -131,7 +129,6 @@ const shapes = {
   // A version of a page, as a test holds one: 24 bytes in hex.
   PageVersion: /^[0-9a-f]{48}$/,
   Position: /^[0-9A-Za-z]{2,200}$/,
-  PublicLinkSecret: token,
   ResetToken: token,
   // The server makes every one, and reads its own. Here it is only what a test's server answers with.
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
@@ -214,7 +211,7 @@ const idOfMade = {
   import: "import_id",
   invite: "invite_id",
   token: "token_id",
-  public_link: "public_link_id",
+  ai_connection: "connection_id",
 } as const satisfies Record<Made["kind"], string>;
 
 /** Those that come with a number. */

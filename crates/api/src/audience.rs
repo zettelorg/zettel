@@ -16,9 +16,6 @@ pub struct Audience {
     pub readers: u32,
     /// How many of `readers` are guests.
     pub guests: u32,
-    /// Whether a public link shows it: then anybody who has the address reads it as well, without an account.
-    /// Never for a space.
-    pub is_public: bool,
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

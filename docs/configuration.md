@@ -664,30 +664,49 @@ ZETTEL_MCP=no
 Error: ZETTEL_MCP="no" must be on or off, or true or false
 ```
 
-## Pages for everybody
+## The assistant
 
-### `ZETTEL_PUBLIC_LINKS`
+Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
+what leaves your server then. Here is only what the server needs to keep the key of such a provider.
 
-Whether a page can be shared with people who have no account, by a link that only shows it.
+### `ZETTEL_SECRET_KEY`
 
-- **Default:** `on`. Nothing is public by itself: somebody with full access to a page has to make the link.
-- **Values:** `on` or `off`, or `true` or `false`. With `off` nobody makes a link, and those that there are open nothing. They are kept: with `on` they work again.
-- **Example:** `ZETTEL_PUBLIC_LINKS=off`
-- **Depends on:** `ZETTEL_PUBLIC_URL`, where the links lead: `https://notes.example.org/shared/…`
+What the server seals the keys of providers with before it stores them. It is not in the database, so a copy of the database, such as a backup, gives nobody
+these keys.
 
-The admins of a workspace can turn them off for that workspace as well, which ends its links for good.
+- **Default:** none. The server keeps no keys then. A provider that asks for none, such as a model on your own machine, works without it.
+- **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
+- **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
+- **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
-A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
-`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
-backup is put back, links that were withdrawn since are there again: see [backup.md](backup.md#public-links).
-
-The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that
-log to yourself, or have the proxy leave out what comes after `/shared/` and `/api/shared/`. If a proxy asks everybody to sign in before
-they get to Zettel, it has to let `/shared/`, `/api/shared/` and `/assets/` through.
+With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
 
 ```console
-ZETTEL_PUBLIC_LINKS=no
-Error: ZETTEL_PUBLIC_LINKS="no" must be on or off, or true or false
+ZETTEL_SECRET_KEY=hunter2
+Error: ZETTEL_SECRET_KEY must be 64 hexadecimal digits. Make one with `openssl rand -hex 32`
+```
+
+### `ZETTEL_SECRET_KEY_FILE`
+
+A file that has the secret key in it, for whoever does not want it in a variable.
+
+- **Default:** none
+- **Values:** the path of a file with the 64 digits. A line break at its end does not count.
+- **Example:** `ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key`
+- **Depends on:** `ZETTEL_SECRET_KEY` must not be there. The user of the server has to be able to read the file, which in the container is 65532.
+
+```console
+ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key
+Error: ZETTEL_SECRET_KEY_FILE does not name a file that can be read
+
+Caused by:
+    No such file or directory (os error 2)
+```
+
+```console
+ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
+ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key
+Error: set ZETTEL_SECRET_KEY or ZETTEL_SECRET_KEY_FILE, not both
 ```
 
 ## Memory, files and limits
@@ -849,14 +868,15 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                           | In the browser                                                                    | At first                                     |
-| ------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                    | whoever opened the setup link                |
-| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                           | it can                                       |
-| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                     | nobody has one                               |
-| Another workspace              | the menu with the workspaces, then _New workspace…_                               | the one that was made with the first account |
-| What happened                  | **Audit log**                                                                     | it is kept from the first day                |
-| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them | off                                          |
+| What                            | In the browser                                                                    | At first                                     |
+| ------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
+| Who is a server admin           | **Users**, then _Make server admin…_ or _Remove server admin…_                    | whoever opened the setup link                |
+| Whether an account can be used  | **Users**, then _Disable account…_ or _Enable account…_                           | it can                                       |
+| A new password for somebody     | **Users**, then _Make a reset link…_. It is good for 24 hours                     | nobody has one                               |
+| Another workspace               | the menu with the workspaces, then _New workspace…_                               | the one that was made with the first account |
+| What happened                   | **Audit log**                                                                     | it is kept from the first day                |
+| Which language models there are | **Assistant**. [assistant.md](assistant.md) goes through it                       | none                                         |
+| Whether single sign-on works    | **Single sign-on**. It shows the settings, and only the variables can change them | off                                          |
 
 The same with `ztl`:
 
