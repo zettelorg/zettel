@@ -118,6 +118,9 @@ async fn a_batch_is_stored_as_a_whole_and_once() -> Result<()> {
     assert_eq!(commit().await?, Progress::Stored);
     let once = picture(&stage).await?;
     assert_eq!(once, [before + 2, 3, 2, 1, 1]);
+    // Also the page that everything is in. Nobody has edited them, and whoever imported them has made them.
+    let made = "SELECT id::text FROM pages WHERE edited_via = 'import' AND edited_by = created_by";
+    assert_eq!(stage.texts(made).await?.len(), 3);
     // The answer was lost, and it is sent again.
     assert_eq!(commit().await?, Progress::Stored);
     assert_eq!(picture(&stage).await?, once);

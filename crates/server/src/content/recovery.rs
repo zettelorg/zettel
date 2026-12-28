@@ -3,12 +3,12 @@
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody, WorkspaceId,
-    WrittenBody,
+    AccessLevel, ApiErrorCode, Block, LastGoodBody, PageId, PageVersion, RecoverBody, VersionCause,
+    WorkspaceId, WrittenBody,
 };
 use zettel_collab::StoredBody;
 use zettel_db::Refusal;
-use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery, RevisionCause};
+use zettel_db::body::{Beginning, NewBody, NewRevision, PageContent, Recovery};
 use zettel_doc::blocks::{SeedError, read, seed_again};
 use zettel_doc::engine::{DocEngine as _, SnapshotError};
 
@@ -69,8 +69,8 @@ pub(crate) async fn get_page_recovery(
 
 /// Starts a damaged page again with the content that was offered, or empty.
 ///
-/// Whatever it begins with, the bytes that could not be read stay stored, and so does the text that could. There is
-/// no way to look at either here yet. `conflict`: the page is not damaged, or another version is offered by now.
+/// Whatever it begins with, the text that can still be read is kept as a version of the page. The bytes that
+/// cannot are kept too, and there is no way to look at them here yet. `conflict`: the page is not damaged, or another version is offered by now.
 /// `page_trashed`: the page is in the trash.
 #[utoipa::path(
     post,
@@ -114,7 +114,7 @@ pub(crate) async fn recover_page(
     let offered = state.db().last_good(&body).await?;
     let kept = offered.as_ref().map(|good| NewRevision {
         at: good.version.on(page_id).into(),
-        cause: RevisionCause::BeforeRestart,
+        cause: VersionCause::BeforeRestart,
         content: PageContent::new(good.blocks.clone()),
     });
     let (beginning, blocks) = match from {

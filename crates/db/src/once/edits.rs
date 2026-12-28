@@ -2,10 +2,11 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::WorkspaceId;
-use zettel_collab::{EditName, Receipt};
+use zettel_api::{AuditAction, AuditEntryId};
+use zettel_collab::{BodyId, EditName, LoggedEdit, Receipt};
 
 use super::{NamedChange, answer};
+use crate::audit::record_edit;
 use crate::{Db, DbError, Scope};
 
 impl Scope {
@@ -22,7 +23,22 @@ impl Scope {
         Receipt {
             name: self.change().map(name),
             line: self.activity().map(|line| line.id),
-            turn: None,
+            through: self.through(),
+            ..Receipt::default()
+        }
+    }
+
+    /// The same for an edit that is written to the log of the workspace as well.
+    #[must_use]
+    pub fn logged_receipt(&self, action: AuditAction) -> Receipt {
+        let logged = LoggedEdit {
+            entry: AuditEntryId::generate(),
+            action,
+            account: self.user_id(),
+        };
+        Receipt {
+            logged: Some(logged),
+            ..self.receipt()
         }
     }
 }
@@ -62,7 +78,7 @@ impl Db {
 /// is left out.
 pub(crate) async fn store_receipts(
     conn: &mut PgConnection,
-    receipts: &[(WorkspaceId, &Receipt)],
+    receipts: &[(BodyId, &Receipt)],
 ) -> Result<(), DbError> {
     let names: Vec<EditName> = receipts.iter().filter_map(|(_, it)| it.name).collect();
     if !names.is_empty() {
@@ -86,10 +102,16 @@ pub(crate) async fn store_receipts(
     }
     let lines = receipts
         .iter()
-        .filter_map(|(workspace, it)| Some((workspace.0, it.line?.0)));
+        .filter_map(|(body, it)| Some((body.workspace.0, it.line?.0)));
     let (workspaces, lines): (Vec<Uuid>, Vec<Uuid>) = lines.unzip();
     if !lines.is_empty() {
-        crate::tenancy::mark_done(conn, &workspaces, &lines).await?;
+        crate::tenancy::mark_done(&mut *conn, &workspaces, &lines).await?;
+    }
+    // Few edits have one.
+    for (body, receipt) in receipts {
+        if let Some(edit) = &receipt.logged {
+            record_edit(&mut *conn, *body, edit, receipt.through).await?;
+        }
     }
     Ok(())
 }

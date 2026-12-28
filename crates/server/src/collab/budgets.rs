@@ -202,15 +202,18 @@ impl Budgets {
 
     /// The same for about so many bytes, or how long it takes until there is room for them again.
     pub(super) fn store(&self, user: UserId, bytes: usize, now: Instant) -> Result<(), Duration> {
-        let kib = u32::try_from(bytes.div_ceil(KIB)).unwrap_or(u32::MAX);
-        self.over_time.logged.take_many(&user, kib, now)
+        self.over_time.logged.take_many(&user, kib(bytes), now)
+    }
+
+    /// Gives that back, because nothing was stored after all.
+    pub(super) fn store_nothing(&self, user: UserId, bytes: usize) {
+        self.over_time.logged.give_back_many(&user, kib(bytes));
     }
 
     /// Counts what an account made the server do for nothing. `false`: it was too much.
     pub(super) fn repeat(&self, user: UserId, bytes: usize, now: Instant) -> bool {
-        let kib = u32::try_from(bytes.div_ceil(KIB)).unwrap_or(u32::MAX);
         let repeated = &self.over_time.repeated;
-        repeated.take_many(&user, kib, now).is_ok()
+        repeated.take_many(&user, kib(bytes), now).is_ok()
     }
 
     /// Whether an account may send anything at the moment.
@@ -253,6 +256,10 @@ impl Budgets {
     pub(super) fn changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
     }
+}
+
+fn kib(bytes: usize) -> u32 {
+    u32::try_from(bytes.div_ceil(KIB)).unwrap_or(u32::MAX)
 }
 
 /// Whether there is an attempt left, without taking it.

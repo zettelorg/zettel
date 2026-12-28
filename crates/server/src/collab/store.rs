@@ -11,8 +11,8 @@ use zettel_collab::{
     Batch, BatchOutcome, Generation, LogSeq, LogView, OpenBody, Position, WriterEpoch,
 };
 use zettel_db::body::{
-    Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Recovery, Restart, SaveError, Writer,
+    Behind, BodyRef, DamagedBody, Kept, LogPage, NewBody, NewRevision, NewSnapshot, Opened,
+    Projection, ReadBody, Recovery, Restart, SaveError, Writer,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -54,7 +54,8 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
 
     fn store_projection(&self, body: BodyRef, projection: Projection) -> Stored<'_, bool>;
     fn store_snapshot(&self, body: BodyRef, new: NewSnapshot) -> Stored<'_, bool>;
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, ()>;
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>>;
+    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()>;
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool>;
     fn start_over(
         &self,
@@ -72,6 +73,7 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
 
     fn bodies_behind(&self, after: Option<PageId>, limit: u32) -> Stored<'_, Vec<Behind>>;
     fn clean_log(&self) -> Stored<'_, u64>;
+    fn thin_versions(&self) -> Stored<'_, usize>;
 }
 
 /// The database, with the right to write bodies in it.
@@ -146,11 +148,15 @@ impl BodyStore for WriterDb {
         Box::pin(async move { self.db.store_snapshot(&self.writer, &body, &new).await })
     }
 
-    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, ()> {
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
         Box::pin(async move {
             let captured = self.db.capture_revision(&self.writer, &body, &revision);
             captured.await
         })
+    }
+
+    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()> {
+        Box::pin(async move { self.db.forget_revision(&self.writer, &body, kept).await })
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {
@@ -187,5 +193,9 @@ impl BodyStore for WriterDb {
 
     fn clean_log(&self) -> Stored<'_, u64> {
         Box::pin(self.db.clean_log(&self.writer))
+    }
+
+    fn thin_versions(&self) -> Stored<'_, usize> {
+        Box::pin(self.db.thin_versions(&self.writer))
     }
 }

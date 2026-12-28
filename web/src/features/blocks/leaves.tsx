@@ -1,0 +1,135 @@
+import { File as FileIcon, ImageOff } from "lucide-react";
+import { useState } from "react";
+
+import type { BlockContent, FileId, TableCell } from "@/api/types";
+import { Icon } from "@/ui";
+
+import { InlineText, PageName } from "./inline";
+import { ScrollStop } from "./scroll-stop";
+import type { BlockSources } from "./sources";
+
+type Of<Type extends BlockContent["type"]> = Extract<BlockContent, { type: Type }>;
+
+interface LeafProps<Type extends BlockContent["type"]> {
+  content: Of<Type>;
+  sources: BlockSources;
+}
+
+/**
+ * Code as it was typed, with its language above it. A line that is longer than the page is broken
+ * where it ends, so nothing has to be scrolled sideways. The colours are the editor's alone.
+ */
+export function CodeLeaf({ content }: LeafProps<"code">) {
+  return (
+    <div className="rb-code">
+      {content.language !== null && <div className="rb-code-language">{content.language}</div>}
+      <pre dir="ltr">
+        <code>{content.text}</code>
+      </pre>
+    </div>
+  );
+}
+
+const NO_PICTURE = "This picture is not here";
+const NO_FILE = "This file is not here";
+
+function Missing({ icon, words }: { icon: typeof FileIcon; words: string }) {
+  return (
+    <div className="rb-file" data-missing="">
+      <Icon icon={icon} />
+      {words}
+    </div>
+  );
+}
+
+function addressOfFile(
+  id: FileId | null,
+  sources: BlockSources,
+  disposition: "inline" | "attachment",
+): string | null {
+  return id === null ? null : sources.file(id, disposition);
+}
+
+/**
+ * A picture, as wide as its share of the line says. One that was never uploaded, that this reader
+ * cannot have, or that does not load says so in its place.
+ */
+export function ImageLeaf({ content, sources }: LeafProps<"image">) {
+  const [failed, setFailed] = useState(false);
+  const address = addressOfFile(content.file_id, sources, "inline");
+  if (address === null || failed) return <Missing icon={ImageOff} words={NO_PICTURE} />;
+  const { width } = content;
+  return (
+    <figure
+      className="rb-figure"
+      data-sized={width === null ? undefined : ""}
+      style={width === null ? undefined : { inlineSize: `${width}%` }}
+    >
+      <img
+        src={address}
+        alt={content.alt}
+        loading="lazy"
+        decoding="async"
+        className="rb-picture"
+        onError={() => setFailed(true)}
+      />
+    </figure>
+  );
+}
+
+/** A file, as a link that saves it. */
+export function FileLeaf({ content, sources }: LeafProps<"file">) {
+  const address = addressOfFile(content.file_id, sources, "attachment");
+  if (address === null) return <Missing icon={FileIcon} words={NO_FILE} />;
+  return (
+    <a href={address} download={content.name} className="rb-file">
+      <Icon icon={FileIcon} className="text-ink-muted" />
+      <bdi className="rb-file-name">{content.name}</bdi>
+    </a>
+  );
+}
+
+export function PageLeaf({ content, sources }: LeafProps<"page_link">) {
+  return <PageName page={content.page_id} sources={sources} className="rb-page" />;
+}
+
+function Cell({ cell, sources }: { cell: TableCell; sources: BlockSources }) {
+  const Tag = cell.kind === "header" ? "th" : "td";
+  return (
+    <Tag colSpan={cell.columns} rowSpan={cell.rows} dir="auto">
+      <InlineText text={cell.text} sources={sources} />
+    </Tag>
+  );
+}
+
+/** A table in a box of its own, which scrolls sideways where the table is wider than the page. */
+export function TableLeaf({ content, sources }: LeafProps<"table">) {
+  return (
+    <div className="rb-table" data-scrolls="">
+      <ScrollStop label="Table. The arrow keys scroll it." />
+      <table>
+        <tbody>
+          {content.rows.map((row, at) => (
+            <tr key={at}>
+              {row.cells.map((cell, column) => (
+                <Cell key={column} cell={cell} sources={sources} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A block that this version of the app does not know: its text, and that it is more than that. */
+export function UnknownLeaf({ content }: LeafProps<"unsupported">) {
+  return (
+    <div className="rb-unknown">
+      <span className="rb-unknown-note">
+        A block that this version of Zettel cannot show ({content.name}). Its text:
+      </span>
+      {content.text}
+    </div>
+  );
+}

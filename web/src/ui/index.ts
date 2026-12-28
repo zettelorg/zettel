@@ -48,6 +48,7 @@ export {
   MenuCheckboxItem,
   MenuGroup,
   MenuItem,
+  MenuNote,
   MenuSeparator,
   MenuSub,
   type MenuCheckboxItemProps,
