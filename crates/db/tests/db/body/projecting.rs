@@ -207,6 +207,52 @@ async fn what_the_server_writes_by_itself_is_no_edit_of_the_page() -> Result<()>
     server.close().await
 }
 
+/// Whose edit the last one was is asked of the log alone: the last entry up to the projected one that somebody
+/// wrote. Whether that entry changed a block nobody asks, as nobody did before the server wrote marks for
+/// comments. So a person whose entry left the blocks as they were is named, at the time of that entry, once
+/// the server has written something after it.
+#[tokio::test]
+async fn the_last_editor_is_who_wrote_last_whatever_that_entry_changed() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let thread = comment(&server, page).await?;
+    typed_at(&server, page, &[10, 11, 12, 13]).await?;
+    let id = page.0.to_string();
+    let last = end(&server.read(page).await?);
+    assert_eq!(last.seq, LogSeq::new(4));
+    // The third entry is another person's, and changes no block.
+    let other = server.world.a.admin.id;
+    sqlx::query("UPDATE page_doc_update SET author_id = $2 WHERE page_id = $1 AND seq = 3")
+        .bind(page.0)
+        .bind(other.0)
+        .execute(server.test_db.pool())
+        .await?;
+    let editor = async || {
+        let editor = "SELECT edited_by::text FROM pages WHERE id = $1::uuid";
+        server.test_db.texts(editor, &[&id]).await
+    };
+
+    assert!(project(&server, page, at(last, 2), text(&["a"])).await?);
+    let edited = marks(&server, page).await?;
+    assert_eq!(hour(edited.0), (2027, 11));
+    assert_eq!(editor().await?, [Some(server.member().0.to_string())]);
+    assert!(project(&server, page, at(last, 3), text(&["a"])).await?);
+    assert_eq!(marks(&server, page).await?, edited);
+    assert_eq!(editor().await?, [Some(server.member().0.to_string())]);
+
+    // The mark of the comment is projected: other content, and the last entry of a person is the third.
+    let text = vec![Inline::Text {
+        text: "a".to_owned(),
+        marks: vec![Mark::Comment { thread_id: thread }],
+    }];
+    let commented = vec![Block::new(BlockContent::Paragraph { text })];
+    assert!(project(&server, page, last, commented).await?);
+    assert_eq!(hour(marks(&server, page).await?.0), (2027, 12));
+    assert_eq!(editor().await?, [Some(other.0.to_string())]);
+    server.close().await
+}
+
 /// What was announced since the last time.
 fn told(signals: &mut Receiver<Arc<Committed>>) -> Vec<WorkspaceSignal> {
     let mut told = Vec::new();

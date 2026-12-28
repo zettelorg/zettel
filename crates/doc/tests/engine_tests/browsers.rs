@@ -1,7 +1,9 @@
 //! Documents that real Yjs and y-tiptap wrote.
 
 use zettel_doc::blocks::COMMENT_RANGE;
-use zettel_doc::engine::{Anchor, ApplyError, DocEngine, Edit, Mark, MarkName, Refusal, TextRange};
+use zettel_doc::engine::{
+    Anchor, ApplyError, DocEngine, Edit, Mark, MarkName, Node, RangeLimit, Refusal, TextRange,
+};
 
 use crate::documents::{apply, empty, is_unchanged, loaded, writer};
 use crate::fixtures::{Fixture, tree_json};
@@ -108,8 +110,7 @@ fn overlapping_marks_have_the_names_y_tiptap_gives_them() {
 
 /// The text under a mark, with `|` between the texts it covers.
 fn marked(engine: &impl DocEngine, name: &MarkName) -> String {
-    fn collect(nodes: &[zettel_doc::engine::Node], name: &MarkName, texts: &mut Vec<String>) {
-        use zettel_doc::engine::Node;
+    fn collect(nodes: &[Node], name: &MarkName, texts: &mut Vec<String>) {
         for node in nodes {
             match node {
                 Node::Element(element) => collect(&element.children, name, texts),
@@ -172,6 +173,57 @@ fn a_mark_covers_the_text_selected_in_the_browser() {
             assert_eq!(engine.tree().unwrap(), before);
         }
     }
+}
+
+/// The texts of a page that the binding of the editor wrote, each with the name of the element it is in and
+/// whether some of it has the mark.
+fn texts_with(nodes: &[Node], holder: &str, name: &MarkName, found: &mut Vec<(String, bool)>) {
+    for node in nodes {
+        match node {
+            Node::Element(element) => texts_with(&element.children, &element.name, name, found),
+            Node::Text(runs) if runs.iter().all(|run| run.text.is_empty()) => {}
+            Node::Text(runs) => {
+                let has = runs.iter().any(|run| run.marks.contains_key(name));
+                found.push((holder.to_owned(), has));
+            }
+            Node::Foreign => {}
+        }
+    }
+}
+
+/// A mark from the first letter of a page to its last, on a page with every node as the editor stores it:
+/// it is on every line and in every cell, and not on the code, which the editor would delete with it.
+#[test]
+fn a_mark_over_all_of_a_browsers_page_is_on_its_lines_and_not_on_its_code() {
+    let fixture = Fixture::load("every-node");
+    let log: Vec<_> = fixture
+        .all("update")
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect();
+    let mut engine = loaded(None, &log);
+    let mark = Mark::overlapping("comment", &[("threadId", Some("t"))]);
+    let add = Edit::AddMark {
+        range: TextRange::everything(),
+        mark: mark.clone(),
+        most: RangeLimit {
+            units: 10_000,
+            texts: 1_000,
+            ..COMMENT_RANGE
+        },
+    };
+    assert!(engine.edit(engine.revision(), &add).unwrap().is_some());
+    let mut texts = Vec::new();
+    texts_with(&engine.tree().unwrap().children, "", &mark.name, &mut texts);
+    let holders = |has: bool| {
+        let with = texts.iter().filter(|(_, with)| *with == has);
+        let mut names: Vec<_> = with.map(|(holder, _)| holder.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
+    assert_eq!(holders(false), ["codeBlock"]);
+    assert_eq!(holders(true), ["tableCell", "tableHeader", "textBlock"]);
 }
 
 /// Browsers send again what they do not know to be saved.

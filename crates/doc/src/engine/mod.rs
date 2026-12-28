@@ -99,7 +99,7 @@ use std::ops::Range;
 pub use anchor::{Anchor, RangeLimit, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
 pub use client::ClientId;
-pub use config::{Config, TextHolders};
+pub use config::{Config, MarkHolders, TextHolders};
 pub use edit::{Edit, NodePath};
 pub use error::{
     ApplyError, DiffError, EditError, EditRefusal, Fault, LoadError, Refusal, SnapshotError,

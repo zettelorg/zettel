@@ -37,6 +37,9 @@ pub struct WireLimits {
     pub comment_range_units: usize,
     /// and the pieces of text that they are in. A line has one, and one more after each line break and mention.
     pub comment_range_texts: usize,
+    /// How many comments may be about the same letter. Of more than that, which only a document written by hand
+    /// has, a reader gets the first by their ids.
+    pub comment_overlap: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -60,6 +63,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     search_filters: SearchRequest::MAX_FILTERS,
     comment_range_units: 5_000,
     comment_range_texts: 100,
+    comment_overlap: 20,
 };
 
 #[cfg(test)]
@@ -85,6 +89,7 @@ mod tests {
             "search_filters": 20,
             "comment_range_units": 5_000,
             "comment_range_texts": 100,
+            "comment_overlap": 20,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

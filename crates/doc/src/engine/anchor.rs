@@ -98,6 +98,9 @@ pub struct RangeLimit {
     pub units: usize,
     /// Texts that have a part of the range. A line has one, and one more after each line break and mention.
     pub texts: usize,
+    /// Marks of one type on the same letter, the new one among them. Each lies over the others, and whoever reads
+    /// the text gets every one of them with each piece that it is cut into.
+    pub overlap: usize,
 }
 
 impl RangeLimit {

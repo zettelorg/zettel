@@ -92,7 +92,8 @@ fn not_taken(refusal: &EditRefusal) -> AppError {
         | EditRefusal::NumberInMark(_)
         | EditRefusal::RangeGone
         | EditRefusal::EmptyRange
-        | EditRefusal::RangeTooLong { .. } => AppError::Internal(anyhow::anyhow!(
+        | EditRefusal::RangeTooLong { .. }
+        | EditRefusal::TooManyMarks { .. } => AppError::Internal(anyhow::anyhow!(
             "a change of a page does not fit the page: {refusal}"
         )),
     }

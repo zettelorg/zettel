@@ -21,4 +21,5 @@ export const limits = {
   search_filters: 20,
   comment_range_units: 5_000,
   comment_range_texts: 100,
+  comment_overlap: 20,
 } as const satisfies WireLimits;

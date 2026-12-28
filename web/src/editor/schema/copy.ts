@@ -1,4 +1,4 @@
-import { Fragment, type Node } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, type Node, type Schema } from "@tiptap/pm/model";
 
 import { createRandomId, type CreateId } from "./ids";
 
@@ -24,4 +24,14 @@ function copyOf(node: Node, createId: CreateId): Node {
 export function asCopy(content: Fragment, createId: CreateId = createRandomId): Fragment {
   // It joins the pieces of text that only a comment held apart.
   return Fragment.fromArray(content.content.map((node) => copyOf(node, createId)));
+}
+
+/**
+ * How the marks of copied text are written for the clipboard: as the schema writes them, and the mark
+ * of a comment not at all. Another program gets the words, and neither which of them somebody
+ * commented on nor the id of the thread, which says when it began.
+ */
+export function marksOfCopy(schema: Schema): ReturnType<typeof DOMSerializer.marksFromSchema> {
+  const written = Object.entries(DOMSerializer.marksFromSchema(schema));
+  return Object.fromEntries(written.filter(([name]) => name !== COMMENT));
 }

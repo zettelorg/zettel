@@ -11,7 +11,7 @@ use zettel_api::{
     Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
 };
 
-use super::comment::thread_text;
+use super::comment::comment_mark;
 use super::line::{Line, canonical_marks, clean, single_line};
 use super::outline::Outline;
 use crate::engine::{AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Tree};
@@ -283,7 +283,7 @@ pub(super) fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
             background: attributes.word(attribute::BACKGROUND),
         },
         MarkKind::Comment => Mark::Comment {
-            thread_id: attributes.thread()?,
+            thread_id: attributes.thread(name)?,
         },
     })
 }
@@ -337,11 +337,13 @@ impl<'a> Reader<'a> {
         T::deserialize(text).ok()
     }
 
-    /// The thread of a comment mark, only in the letters that the server writes it in. The name of the
-    /// mark is made from them, so a thread has one mark and no second one in another spelling.
-    fn thread(self) -> Option<ThreadId> {
+    /// The thread of the comment mark `name`, only if the mark is the one that the server writes for it, to
+    /// the letter. A thread has that one name, and a mark with its id under another name, in another spelling
+    /// or with more in it is no mark of the thread.
+    fn thread(self, name: &MarkName) -> Option<ThreadId> {
         let id: ThreadId = self.id(attribute::THREAD_ID)?;
-        (self.text(attribute::THREAD_ID)? == thread_text(id)).then_some(id)
+        let ours = comment_mark(id);
+        (*name == ours.name && *self.0 == ours.attributes).then_some(id)
     }
 
     fn whole(self, name: &str) -> Option<i64> {

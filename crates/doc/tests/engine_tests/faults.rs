@@ -338,7 +338,11 @@ fn a_mark_never_cuts_a_character_in_two() {
         end: behind(3),
     };
     let mark = Mark::plain("bold");
-    let most = RangeLimit { units: 4, texts: 1 };
+    let most = RangeLimit {
+        units: 4,
+        texts: 1,
+        overlap: 1,
+    };
     engine
         .edit(engine.revision(), &Edit::AddMark { range, mark, most })
         .unwrap();

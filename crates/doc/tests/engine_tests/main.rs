@@ -20,6 +20,8 @@ mod limits;
 #[cfg(test)]
 mod messages;
 #[cfg(test)]
+mod overlap;
+#[cfg(test)]
 mod peers;
 #[cfg(test)]
 mod plain_text;

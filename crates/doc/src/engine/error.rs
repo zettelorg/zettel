@@ -107,6 +107,8 @@ pub enum EditRefusal {
         "the range has more text than one mark may be put on: {} UTF-16 units in {} texts", most.units, most.texts
     )]
     RangeTooLong { most: RangeLimit },
+    #[error("some of the text in the range has {} marks of this kind already", most.overlap)]
+    TooManyMarks { most: RangeLimit },
 }
 
 /// Why an edit was not made.

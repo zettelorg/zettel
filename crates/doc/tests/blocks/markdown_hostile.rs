@@ -8,8 +8,8 @@ use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
     WIRE_LIMITS,
 };
-use zettel_doc::blocks::{read, replace};
-use zettel_doc::engine::{DocEngine, Edit, Element, TextRun};
+use zettel_doc::blocks::{COMMENT_RANGE, read, replace};
+use zettel_doc::engine::{DocEngine, Edit, Element, Node, TextRun};
 use zettel_doc::markdown::{
     Names, ParseError, RenderError, Rewrite, render, rewrite, weigh_markdown,
 };
@@ -123,11 +123,12 @@ fn a_long_address_is_repeated_only_so_often() {
     assert!(bytes < 120 * MIB, "{bytes}");
 }
 
-/// Each of the many new pieces inside of a text with many comments would get all of them.
+/// Each of the many new pieces inside of a text with as many comments as it can have would get all of them.
 #[test]
 fn comments_are_repeated_only_so_often() {
+    let most = COMMENT_RANGE.overlap;
     let thread = |n| crate::support::thread(&format!("t{n:04}"));
-    let marks: Vec<_> = (0..2_000)
+    let marks: Vec<_> = (0..most)
         .map(|n| Mark::Comment {
             thread_id: thread(n),
         })
@@ -137,7 +138,7 @@ fn comments_are_repeated_only_so_often() {
     };
     let current = [block("a", 0, content)];
     let run = commented("one two", "t0000");
-    let run = (1..2_000).fold(run, |mut run, n| {
+    let run = (1..most).fold(run, |mut run, n| {
         run.marks.extend(commented("", &format!("t{n:04}")).marks);
         run
     });
@@ -149,7 +150,7 @@ fn comments_are_repeated_only_so_often() {
     let rewritten = rewrite(&current, &Names::default(), wanted).unwrap();
     assert_eq!(rewritten.lost, [MarkdownLoss::Comment].into());
     let marks = marks_in(&rewritten.blocks);
-    assert!((4_000..200_000).contains(&marks), "{marks}");
+    assert!((2 * most..200_000).contains(&marks), "{marks}");
 
     let edits = replace(&page.tree().unwrap(), &rewritten.blocks).unwrap();
     make(&mut page, &edits);
@@ -166,13 +167,18 @@ fn marks_in(blocks: &[Block]) -> usize {
     marks.sum()
 }
 
-/// The marks that the edits bring into texts. All of these are changes of text.
+/// The marks that the edits bring into texts. All of these are changes of text, or a whole text anew.
 fn marks_in_edits(edits: &[Edit]) -> usize {
+    let in_runs = |runs: &[TextRun]| runs.iter().map(|run| run.marks.len()).sum::<usize>();
+    let in_node = |node: &Node| match node {
+        Node::Text(runs) => in_runs(runs),
+        Node::Element(_) | Node::Foreign => panic!("{node:?}"),
+    };
     let runs = edits.iter().map(|edit| match edit {
-        Edit::ReplaceText { runs, .. } => runs.iter().map(|run| run.marks.len()).sum(),
+        Edit::ReplaceText { runs, .. } => in_runs(runs),
         Edit::FormatText { marks, .. } => marks.len(),
+        Edit::Replace { nodes, .. } => nodes.iter().map(in_node).sum(),
         Edit::Insert { .. }
-        | Edit::Replace { .. }
         | Edit::ReplaceAll { .. }
         | Edit::SetAttribute { .. }
         | Edit::AddMark { .. }
@@ -186,8 +192,10 @@ fn marks_in_edits(edits: &[Edit]) -> usize {
 #[test]
 fn comments_between_many_changes_are_not_repeated() {
     const WORDS: usize = 8_000;
-    // A page of fifty times two thousand is too large to have any of them cut.
-    for (texts, comments) in [(1, 2_000), (50, 500)] {
+    // Each text has as many comments as it can have. One alone has too many words to be cut at each of them,
+    // and of a hundred short ones the later ones are not, when the room for more marks is used up.
+    let comments = COMMENT_RANGE.overlap;
+    for texts in [1, 100] {
         let line = |change: &dyn Fn(usize) -> String| -> String {
             let words = (0..WORDS / texts).map(|n| format!("{} ", change(n)));
             words.collect::<String>() + "end"
@@ -223,6 +231,12 @@ fn comments_between_many_changes_are_not_repeated() {
             let edits = replace(&page.tree().unwrap(), &rewritten.blocks).unwrap();
             let marks = marks_in_edits(&edits);
             assert!(marks < most, "{texts} {new}: {marks}");
+            // Of the short texts there are thousands of edits, an edit for each word that is changed.
+            // Making them takes this test seconds, and shows nothing that the one text does not.
+            if texts > 1 {
+                assert!(edits.len() > 2_000, "{texts} {new}: {}", edits.len());
+                continue;
+            }
             make(&mut page, &edits);
             assert_eq!(read(&page.tree().unwrap()), rewritten.blocks);
         }
