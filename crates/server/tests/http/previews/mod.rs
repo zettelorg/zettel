@@ -3,6 +3,7 @@
 mod failing;
 mod life;
 mod turns;
+mod visitors;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;

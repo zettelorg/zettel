@@ -12,8 +12,8 @@ use crate::body::decided;
 use crate::words::words;
 use crate::{
     AccessLevel, BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel,
-    HtmlHeight, Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId,
-    SecretUrl, StoredFile, Timestamp, TodoState,
+    HtmlHeight, Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PreviewDescription,
+    PreviewHost, PreviewTitle, PublicLinkId, SecretUrl, StoredFile, Timestamp, TodoState, WebLink,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
@@ -253,6 +253,17 @@ pub enum PublicContent {
         /// title and leads nowhere.
         page_id: Option<PageId>,
     },
+    /// A link to another site on a line of its own, as a card.
+    LinkPreview {
+        href: WebLink,
+        /// What the server found behind the link when somebody who writes the page asked it to look. `null` if
+        /// that never worked: the card is the link alone. Nothing is fetched because a visitor reads the page.
+        shown: Option<PublicLinkPreview>,
+    },
+    /// A link to a video, a map or a recording on a line of its own. A visitor gets the link, and no player.
+    Embed {
+        href: WebLink,
+    },
     Table {
         rows: Vec<PublicTableRow>,
     },
@@ -260,6 +271,17 @@ pub enum PublicContent {
     Unsupported {
         text: String,
     },
+}
+
+/// What a link leads to, as [`LinkPreviewContent`](crate::LinkPreviewContent) says it, without the time when it
+/// was fetched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct PublicLinkPreview {
+    pub title: Option<PreviewTitle>,
+    pub description: Option<PreviewDescription>,
+    pub host: PreviewHost,
+    /// To download like one of `files`. It is not in that list.
+    pub picture: Option<FileId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

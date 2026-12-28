@@ -83,6 +83,18 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
             "\n[Other](Other.md)\n",
             "<p class=\"page\"><a href=\"Other.html\">Other</a></p>",
         ),
+        // The link in both, and nothing that the other site has: no picture of it and no frame. The word behind the
+        // address is how Zettel knows the block again; every other program reads a link.
+        "link_preview" => (
+            "\n[https://example.org/trip](https://example.org/trip \"preview\")\n",
+            "<p class=\"link\"><a href=\"https://example.org/trip\" rel=\"noopener noreferrer\">\
+             https://example.org/trip</a></p>",
+        ),
+        "embed" => (
+            "\n[https://vimeo.com/76979871](https://vimeo.com/76979871 \"embed\")\n",
+            "<p class=\"link\"><a href=\"https://vimeo.com/76979871\" rel=\"noopener noreferrer\">\
+             https://vimeo.com/76979871</a></p>",
+        ),
         "table" => (
             "| | |\n| --- | --- |\n",
             "<table><tr><th colspan=\"2\"></th></tr></table>",
@@ -137,6 +149,10 @@ fn every_kind_of_block_is_exported_and_read_back() {
             "{kind}: {in_html:?} is not in\n{html_page}"
         );
     }
+
+    // Nothing of another site is shown or loaded by a page of the archive: the one picture is the page's own.
+    assert!(!html_page.contains("<iframe"), "{html_page}");
+    assert_eq!(html_page.matches("<img").count(), 1, "{html_page}");
 
     // The file for Zettel has the blocks themselves, whatever the pages are written as: ids, colours, the width
     // of the picture, where the comment is, the merged cell, the unknown block.

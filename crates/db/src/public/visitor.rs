@@ -11,6 +11,7 @@ use zettel_api::{
     PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
+use super::previews::shows_preview;
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
 use crate::body::read_blocks;
@@ -109,7 +110,10 @@ pub struct Visited {
 }
 
 /// A statement that begins with `visited_cte!`.
-fn as_visitor<T>(sql: &'static str, visitor: &Visitor) -> QueryAs<'static, Postgres, T, PgArguments>
+pub(super) fn as_visitor<T>(
+    sql: &'static str,
+    visitor: &Visitor,
+) -> QueryAs<'static, Postgres, T, PgArguments>
 where
     T: for<'r> FromRow<'r, PgRow>,
 {
@@ -372,7 +376,7 @@ impl Db {
 
     /// A file that the settled text of a page has in it, if the link shows the page: as a picture or a file of
     /// its own, or behind a link in a line. One that was taken out of the text is still a file of the page, and is
-    /// not given out.
+    /// not given out. The picture of a preview is one too, while the text shows its link as a preview.
     ///
     /// # Errors
     ///
@@ -387,13 +391,21 @@ impl Db {
         let sql = concat!(
             shown_cte!("ARRAY[$7::uuid]"),
             "SELECT f.id, f.name, f.blob_id, b.media_type, b.size_bytes, s.kind FROM shown
-               JOIN files f ON f.workspace_id = $1 AND f.page_id = shown.id AND f.id = $8
-               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = 'ready'
-               JOIN blob_stores s ON s.id = b.store_id
                JOIN page_projection t ON t.workspace_id = $1 AND t.page_id = shown.id
-              WHERE t.blocks @> jsonb_build_array(jsonb_build_object('content', jsonb_build_object('file_id', $8)))
-                 OR EXISTS (SELECT 1 FROM jsonb_path_query(t.blocks, '$.**.href') AS href
-                             WHERE lower(href #>> '{}') = 'zettel:file/' || $8::text)"
+              CROSS JOIN LATERAL (
+                SELECT id, name, blob_id, 'ready' AS state FROM files
+                 WHERE workspace_id = $1 AND page_id = shown.id AND id = $8
+                   AND (t.blocks @> jsonb_build_array(jsonb_build_object('content', jsonb_build_object('file_id', $8)))
+                        OR EXISTS (SELECT 1 FROM jsonb_path_query(t.blocks, '$.**.href') AS href
+                                    WHERE lower(href #>> '{}') = 'zettel:file/' || $8::text))
+                UNION ALL
+                (SELECT v.picture_id, 'preview', v.picture_id, 'picture' FROM link_previews v
+                  WHERE v.workspace_id = $1 AND v.page_id = shown.id AND v.picture_id = $8 AND ",
+            shows_preview!("t", "v"),
+            " LIMIT 1)
+              ) f
+               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = f.state
+               JOIN blob_stores s ON s.id = b.store_id"
         );
         let row = as_visitor::<ServedRow>(sql, visitor)
             .bind(page.0)

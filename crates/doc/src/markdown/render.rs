@@ -7,6 +7,7 @@ use zettel_api::{
 
 use super::escape::{Position, longest_run, push_address, push_text};
 use super::names::Book;
+use super::shown::Shown;
 use super::spans::{Place, line, page_link};
 use super::table::{MAX_FILLERS, table};
 use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, toggle};
@@ -217,6 +218,8 @@ impl Writer<'_> {
                 self.add(&file_link(name, address.as_deref()));
             }
             BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.book)),
+            BlockContent::LinkPreview { href } => self.add(&Shown::Preview.link(href)),
+            BlockContent::Embed { href } => self.add(&Shown::Embed.link(href)),
             BlockContent::Table { rows } => self.table(rows)?,
             BlockContent::Unsupported { text, .. } => self.unknown(text),
         }

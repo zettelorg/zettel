@@ -63,7 +63,8 @@ function Leaves({ host }: { host: string }) {
   );
 }
 
-function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNode {
+/** What a link to that address is drawn as for this reader: a link, or only its words. */
+export function linked(href: string, inner: ReactNode, sources: BlockSources): ReactNode {
   const address = addressOf(href, sources);
   // A link that leads nowhere for this reader is its words.
   if (address === null) return inner;

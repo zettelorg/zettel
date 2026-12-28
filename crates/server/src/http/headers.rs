@@ -10,6 +10,11 @@ use super::is_api;
 /// For the documentation, which is somebody else's page with scripts and styles of its own.
 const DOCS_POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
 
+/// What a tab that was opened from a page of ours knows of that page: nothing, unless it is a page of this server
+/// too. A frame of another site can open tabs, and Firefox lets such a tab send the one that it came from
+/// elsewhere: with this it has nothing to send. Browsers heed it over `https` and on `localhost` only.
+const OPENER: HeaderName = HeaderName::from_static("cross-origin-opener-policy");
+
 /// Asks search engines not to list something.
 const ROBOTS: HeaderName = HeaderName::from_static("x-robots-tag");
 
@@ -27,6 +32,7 @@ pub(crate) async fn describe(
     let headers = response.headers_mut();
     let nosniff = HeaderValue::from_static("nosniff");
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
+    headers.insert(OPENER, HeaderValue::from_static("same-origin"));
     let referrer = if is_shared {
         // Its address is a secret, and nobody needs to know it but whoever has it.
         headers.insert(ROBOTS, HeaderValue::from_static("noindex, nofollow"));

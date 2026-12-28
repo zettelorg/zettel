@@ -6,10 +6,12 @@ import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
 import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
+import { LinkLeaf, PreviewLeaf } from "./link-leaves";
 import type { Look } from "./looks";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
-type TextContent = Extract<ReadContent, { type: TextKind }>;
+/** A line with words of its own. One that shows a link has none: it is a leaf. */
+type TextContent = Extract<ReadContent, { type: Exclude<TextKind, "link_preview" | "embed"> }>;
 type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
@@ -138,6 +140,11 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
       return <FileLeaf content={content} sources={sources} />;
     case "page_link":
       return <PageLeaf content={content} sources={sources} />;
+    case "link_preview":
+      return <PreviewLeaf content={content} sources={sources} />;
+    // The link, and no frame: nothing of another site is loaded for somebody who only reads.
+    case "embed":
+      return <LinkLeaf href={content.href} sources={sources} />;
     case "table":
       return <TableLeaf content={content} sources={sources} />;
     case "unsupported":

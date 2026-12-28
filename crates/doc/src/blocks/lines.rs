@@ -26,6 +26,8 @@ pub(crate) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Unsupported { .. } => Vec::new(),
     }
 }
@@ -51,6 +53,8 @@ pub fn lines_mut(content: &mut BlockContent) -> Vec<&mut Vec<Inline>> {
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
         | BlockContent::PageLink { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Unsupported { .. } => Vec::new(),
     }
 }

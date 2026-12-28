@@ -10,6 +10,7 @@ import type { Inline } from "./Inline";
 import type { PageId } from "./PageId";
 import type { TableRow } from "./TableRow";
 import type { TodoState } from "./TodoState";
+import type { WebLink } from "./WebLink";
 
 export type BlockContent = { "type": "paragraph", text: Array<Inline>, } | { "type": "heading", level: HeadingLevel, text: Array<Inline>, } | { "type": "bulleted", text: Array<Inline>, } | { "type": "numbered", 
 /**
@@ -31,4 +32,4 @@ file_id: FileId | null, alt: string, width: ImageWidth | null, } | { "type": "fi
 /**
  * `null` while the file is uploaded, or when it is lost.
  */
-file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };
+file_id: FileId | null, name: string, } | { "type": "page_link", page_id: PageId, } | { "type": "link_preview", href: WebLink, } | { "type": "embed", href: WebLink, } | { "type": "table", rows: Array<TableRow>, } | { "type": "unsupported", name: string, text: string, };

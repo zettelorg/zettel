@@ -2255,6 +2255,44 @@
             "type": "object"
           },
           {
+            "description": "A link on a line of its own, shown as a card with what the server has fetched from its address: the title,\nthe description and a picture. The card is in the answer of `list_previews`, not here.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A link on a line of its own to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -7232,6 +7270,55 @@
             "type": "object"
           },
           {
+            "description": "A link to another site on a line of its own, as a card.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "shown": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PublicLinkPreview",
+                    "description": "What the server found behind the link when somebody who writes the page asked it to look. `null` if\nthat never worked: the card is the link alone. Nothing is fetched because a visitor reads the page."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "enum": [
+                  "link_preview"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A link to a video, a map or a recording on a line of its own. A visitor gets the link, and no player.",
+            "properties": {
+              "href": {
+                "$ref": "#/components/schemas/WebLink"
+              },
+              "type": {
+                "enum": [
+                  "embed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "href",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "rows": {
                 "items": {
@@ -7479,6 +7566,49 @@
             "type": "object"
           }
         ]
+      },
+      "PublicLinkPreview": {
+        "description": "What a link leads to, as [`LinkPreviewContent`](crate::LinkPreviewContent) says it, without the time when it\nwas fetched.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "$ref": "#/components/schemas/PreviewHost"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "To download like one of `files`. It is not in that list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
       },
       "PublicLinkSecret": {
         "description": "Lets whoever has it read one page and what its public link shows with it, and nothing else.",
@@ -9526,7 +9656,7 @@
         "type": "object"
       },
       "TextKind": {
-        "description": "The kinds of blocks that are a line of text.",
+        "description": "The kinds of blocks that are a line of text in the document. The last two are a line that is one link, and\nare shown as something else than their text: see [`BlockContent::as_shown_link`].",
         "enum": [
           "paragraph",
           "heading",
@@ -9535,7 +9665,9 @@
           "todo",
           "toggle",
           "quote",
-          "callout"
+          "callout",
+          "link_preview",
+          "embed"
         ],
         "type": "string"
       },

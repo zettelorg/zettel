@@ -410,6 +410,9 @@ impl<'a> Builder<'a> {
                     self.add(block_of(image))?;
                     return Ok(());
                 }
+                self.state
+                    .lost
+                    .extend(alone.and_then(|it| it.loss_as_text()));
                 let content = self.blocks.get_mut(host).map(|block| &mut block.content);
                 let line = content.and_then(|content| lines_mut(content).into_iter().next());
                 if let Some(line) = line {
@@ -431,9 +434,9 @@ impl<'a> Builder<'a> {
     /// A line that is text whatever it consists of.
     fn read_text(&mut self, pieces: Vec<Piece<'_>>) -> Vec<Inline> {
         let ReadLine { text, alone } = read_line(pieces, &mut self.state);
-        if matches!(alone, Some(Alone::Image { .. })) {
-            self.state.lost.insert(MarkdownLoss::Image);
-        }
+        self.state
+            .lost
+            .extend(alone.and_then(|it| it.loss_as_text()));
         text
     }
 
@@ -568,6 +571,7 @@ fn block_of(alone: Alone) -> BlockContent {
         },
         Alone::File { file_id, name } => BlockContent::File { file_id, name },
         Alone::PageLink(page_id) => BlockContent::PageLink { page_id },
+        Alone::Shown { shown, href } => shown.around(href),
     }
 }
 

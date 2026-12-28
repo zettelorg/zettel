@@ -8,9 +8,11 @@ use super::align::{Alignment, adopt_mention_ids, align};
 use super::change_line::{Changes, MAX_STEPS, is_sound_code};
 use super::change_table::NewRows;
 use super::outline::canonical;
-use super::read::{placed, stored_indent};
+use super::read::{one_link, placed, stored_indent};
 use super::sequence::Pair;
-use super::write::{ReadOnly, Threads, WriteError, node, node_name, own_attributes, threads};
+use super::write::{
+    ReadOnly, Threads, WriteError, link_line, node, node_name, own_attributes, threads,
+};
 use crate::engine::{AttrValue, Attributes, Edit, Element, Node, NodePath, Tree};
 use crate::schema::{NodeKind, attribute, own_attribute_names};
 
@@ -111,6 +113,14 @@ fn same_body(have: &BlockContent, want: &BlockContent) -> bool {
     if let (Some((_, have)), Some((_, want))) = (have.as_line(), want.as_line()) {
         return have == want;
     }
+    // Of a block that is one link only the address is known here, not what its line says. The line stays
+    // while the address does, also when it was a line of another kind before.
+    if let Some((_, want)) = want.as_shown_link() {
+        return one_link(have).as_ref() == Some(want);
+    }
+    if have.as_shown_link().is_some() {
+        return false;
+    }
     match (have, want) {
         (
             BlockContent::Code { text: have, .. } | BlockContent::Html { text: have, .. },
@@ -133,6 +143,12 @@ impl Changes<'_> {
     ) -> Result<(), ReadOnly> {
         if let Some((_, line)) = want.as_line() {
             return self.line(path, element, line);
+        }
+        if let Some((_, href)) = want.as_shown_link() {
+            if one_link(have).as_ref() == Some(href) {
+                return Ok(());
+            }
+            return self.line(path, element, &link_line(href));
         }
         match (have, want) {
             (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) => {

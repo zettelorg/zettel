@@ -19,4 +19,5 @@ mod work;
 pub use ask::{AskedPreview, MOST_ON_A_PAGE};
 pub use finish::{FoundPreview, LedTo, PreviewCost, PreviewOutcome};
 pub use life::UNLINKED_MINUTES;
+pub(crate) use read::PreviewRow;
 pub use work::{BusyWith, MOST_TRIES, PreviewJob};

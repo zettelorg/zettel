@@ -21,6 +21,8 @@ import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
 import type { FileStore, PageDirectory } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
+import type { LinkShows } from "./ui/shown/link/links";
+import { pageLinks } from "./ui/shown/link/pageLinks";
 import { blockWithId, idAt } from "./ui/steps";
 
 export interface PageBodyProps {
@@ -151,6 +153,7 @@ interface TextProps {
   typing: Typing;
   pages: PageDirectory;
   files: FileStore;
+  links: LinkShows;
 }
 
 /** Where the caret was when the text had the focus and lost it by no doing of the person. */
@@ -198,7 +201,7 @@ function comeBack(editor: Editor, left: Left): void {
  * was given up takes typing for a moment more, so the focus stays in the text, and no key is caught
  * anywhere. Nothing of that is typed again in the next document: it is put on offer.
  */
-function Text({ body, typing, pages, files }: TextProps) {
+function Text({ body, typing, pages, files, links }: TextProps) {
   const place = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const left = useRef<Left | null>(null);
@@ -207,7 +210,7 @@ function Text({ body, typing, pages, files }: TextProps) {
     const made = new Editor({
       ...pageEditorOptions,
       element: place.current,
-      extensions: pageExtensions(body, { pages, files }),
+      extensions: pageExtensions(body, { pages, files, links }),
       editable: false,
     });
     editor.current = made;
@@ -217,7 +220,7 @@ function Text({ body, typing, pages, files }: TextProps) {
       editor.current = null;
       made.destroy();
     };
-  }, [body, pages, files]);
+  }, [body, pages, files, links]);
   useEffect(() => {
     const [now, text] = [editor.current, place.current];
     if (now === null || text === null) return undefined;
@@ -235,7 +238,7 @@ function Text({ body, typing, pages, files }: TextProps) {
     };
     document.addEventListener("focusin", elsewhere);
     return () => document.removeEventListener("focusin", elsewhere);
-  }, [typing, body, pages, files]);
+  }, [typing, body, pages, files, links]);
   // No ancestor of the text may have a transform: what is drawn around the blocks is placed by the
   // window's own coordinates.
   return <div ref={place} className="mt-6" />;
@@ -324,6 +327,8 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
     () => session.view,
   );
   const files = useMemo(() => pageFiles(workspace, page), [workspace, page]);
+  const client = useQueryClient();
+  const links = useMemo(() => pageLinks(client, workspace, page), [client, workspace, page]);
   const stopped = stoppedFor(view);
   const waiting = waitingFor(view);
   const isGone = stopped === "gone" || stopped === "forbidden";
@@ -342,6 +347,7 @@ function Open({ session, workspace, page, level, pages }: OpenProps) {
             typing={mayWrite(level) ? view.typing : "closed"}
             pages={pages}
             files={files}
+            links={links}
           />
         </Shown>
       )}

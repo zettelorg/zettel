@@ -189,6 +189,14 @@ fn example_pages() -> [(&'static str, Value); 2] {
         (0, json!({ "type": "page_link", "page_id": PAGE })),
         (
             0,
+            json!({ "type": "link_preview", "href": "https://example.org/trip" }),
+        ),
+        (
+            1,
+            json!({ "type": "embed", "href": "https://vimeo.com/76979871" }),
+        ),
+        (
+            0,
             json!({ "type": "table", "rows": [
             { "cells": [cell("header", 1, words("Name")), cell("header", 1, words("Age"))] },
             { "cells": [cell("data", 2, json!([]))] },

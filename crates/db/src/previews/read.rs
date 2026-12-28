@@ -16,8 +16,9 @@ use crate::{Db, DbError, PageAccess};
 /// How many one part of the list has. The API says so too, at [`LinkPreviewList`].
 const PART: u16 = 100;
 
+/// The columns `id, href, state, fetched_at, host, title, description, picture_id` of `link_previews`.
 #[derive(FromRow)]
-pub(super) struct PreviewRow {
+pub(crate) struct PreviewRow {
     id: Uuid,
     href: String,
     state: String,
@@ -33,7 +34,7 @@ impl PreviewRow {
     /// older rule and has a character in it that the rule no longer takes is so shown without it, and cannot keep
     /// anybody from the previews of its page. A host that is none by the rule of today shows nothing, until the link
     /// is fetched again.
-    pub(super) fn read(self) -> Result<LinkPreview, DbError> {
+    pub(crate) fn read(self) -> Result<LinkPreview, DbError> {
         let found = self
             .fetched_at
             .zip(self.host.as_deref().and_then(PreviewHost::of));

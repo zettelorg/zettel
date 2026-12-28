@@ -16,6 +16,8 @@ pub struct Links {
     /// Each address as it is written. A preview is kept for as long as its link is among these, so a new kind of
     /// block that has an address of its own adds it here.
     pub web: BTreeSet<WebLink>,
+    /// Those of `web` that a block shows as a preview of where they lead.
+    pub previews: BTreeSet<WebLink>,
 }
 
 /// Everything that `blocks` refer to: through blocks of their own, inside a line, and in links on
@@ -40,6 +42,13 @@ impl Links {
             }
             BlockContent::PageLink { page_id } => {
                 self.pages.insert(*page_id);
+            }
+            BlockContent::LinkPreview { href } => {
+                self.web.insert(href.clone());
+                self.previews.insert(href.clone());
+            }
+            BlockContent::Embed { href } => {
+                self.web.insert(href.clone());
             }
             BlockContent::Paragraph { .. }
             | BlockContent::Heading { .. }

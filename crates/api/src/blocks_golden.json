@@ -69,6 +69,16 @@
     "content": { "type": "page_link", "page_id": "0190b2f0-7c3a-7e4b-9a51-0242ac120002" }
   },
   {
+    "id": "o",
+    "indent": 0,
+    "content": { "type": "link_preview", "href": "https://example.org/trip" }
+  },
+  {
+    "id": "p",
+    "indent": 0,
+    "content": { "type": "embed", "href": "https://vimeo.com/76979871" }
+  },
+  {
     "id": "m",
     "indent": 0,
     "content": {

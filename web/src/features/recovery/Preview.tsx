@@ -168,6 +168,10 @@ function Content({ content, number, level, names }: ContentProps) {
     );
   }
   if (content.type === "table") return <Table rows={content.rows} names={names} />;
+  // The address, as text: nothing here leads anywhere.
+  if (content.type === "link_preview" || content.type === "embed") {
+    return <p className="break-all">{content.href}</p>;
+  }
   return <LineBlock content={content} number={number} level={level} names={names} />;
 }
 

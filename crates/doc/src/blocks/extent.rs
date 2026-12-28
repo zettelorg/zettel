@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use zettel_api::{Block, BlockContent, Inline, Mark, PageId};
+use zettel_api::{Block, BlockContent, Inline, Mark, PageId, TextKind};
 
 use super::compare::{Fate, fates};
 use super::difference::{Gap, Unit, difference};
@@ -113,6 +113,8 @@ fn letters(content: &BlockContent) -> impl Iterator<Item = Unit> {
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.as_str(),
+        // Its line is the link, written out.
+        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => href.as_str(),
         BlockContent::Paragraph { .. }
         | BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }
@@ -150,6 +152,10 @@ impl Things {
         let mut things = Self::default();
         match content {
             BlockContent::PageLink { page_id } => things.add_page(page_id),
+            BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
+                let link = href.as_str().to_owned();
+                things.links.push((link.clone(), link));
+            }
             BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } => {
                 things.files.extend(file_id.map(|file| file.0.to_string()));
             }
@@ -334,8 +340,10 @@ fn formats<'a>(content: &'a BlockContent, numbers: &mut HashMap<Vec<&'a Mark>, u
     letters
 }
 
-/// The block without all that is counted elsewhere: its texts, and which files and pages it has.
-fn bare(content: &BlockContent) -> BlockContent {
+/// The block without all that is counted elsewhere: its texts, and which files and pages it has. Of a block that
+/// shows a link as something else, as what it does.
+fn bare(content: &BlockContent) -> (Option<TextKind>, BlockContent) {
+    let shown = content.as_shown_link().map(|(kind, _)| kind);
     let mut content = content.clone();
     for line in lines_mut(&mut content) {
         line.clear();
@@ -352,8 +360,10 @@ fn bare(content: &BlockContent) -> BlockContent {
             *file_id = None;
             name.clear();
         }
-        // Which page that is, is counted as a link.
-        BlockContent::PageLink { .. } => content = BlockContent::Divider,
+        // Where it leads is counted as a link.
+        BlockContent::PageLink { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. } => content = BlockContent::Divider,
         BlockContent::Paragraph { .. }
         | BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }
@@ -365,7 +375,7 @@ fn bare(content: &BlockContent) -> BlockContent {
         | BlockContent::Divider
         | BlockContent::Table { .. } => {}
     }
-    content
+    (shown, content)
 }
 
 fn letters_gone(have: &Block, want: &Block) -> usize {

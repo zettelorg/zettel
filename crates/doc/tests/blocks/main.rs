@@ -46,6 +46,8 @@ mod read;
 #[cfg(test)]
 mod replace;
 #[cfg(test)]
+mod shown_links;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod text;

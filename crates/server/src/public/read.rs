@@ -54,9 +54,12 @@ async fn page(
     let linked = db.visited_links(visitor, &named.pages).await?;
     let people = db.visited_people(visitor, &named.people).await?;
     let files = db.visited_files(visitor, page, &named.files).await?;
+    // Only what is stored: nothing is fetched from another site because a visitor reads a page.
+    let previews = db.visited_previews(visitor, page, &named.previews);
     let known = Known::new(
         state.config().public_url.origin(),
         (&linked, &people, &files),
+        previews.await?,
     )?;
     let answer = PublicPage {
         page: itself,

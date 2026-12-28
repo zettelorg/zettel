@@ -22,6 +22,7 @@ fn of_content(content: &BlockContent) -> usize {
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.len(),
+        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => href.as_str().len(),
         BlockContent::Table { rows } => {
             let cells = rows.iter().map(|row| row.cells.len()).sum::<usize>();
             size_of_val(rows.as_slice()) + cells * size_of::<TableCell>()

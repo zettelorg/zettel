@@ -14,7 +14,7 @@ const PICTURES: &str = "SELECT count(*)::text FROM blobs WHERE state = 'picture'
 
 impl Stage {
     /// Changes the Markdown of a page in the way that `body` says.
-    async fn write(&self, page: PageId, body: serde_json::Value) -> Result<()> {
+    pub(super) async fn write(&self, page: PageId, body: serde_json::Value) -> Result<()> {
         let call = self.app.call(Method::PUT, &self.address(page, "markdown"));
         let member = &self.world.a.member;
         let written = call.cookie(member).json(body.to_string()).send().await?;
@@ -40,7 +40,7 @@ impl Stage {
     }
 
     /// Waits until the server has read the text of a page, and found so many links to other sites in it.
-    async fn until_read(&self, page: PageId, links: usize) -> Result<()> {
+    pub(super) async fn until_read(&self, page: PageId, links: usize) -> Result<()> {
         let read =
             "SELECT cardinality(web_links)::text FROM page_projection WHERE page_id = $1::uuid";
         let page = page.0.to_string();
@@ -68,7 +68,7 @@ impl Stage {
     }
 }
 
-fn site(path: &str) -> Reply {
+pub(super) fn site(path: &str) -> Reply {
     match path {
         "/a.png" => Reply::ok("image/png", PNG),
         "/never-written" => Reply::html("<title>Not in the text</title>"),

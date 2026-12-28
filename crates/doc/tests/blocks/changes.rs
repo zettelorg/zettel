@@ -458,6 +458,12 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
             text.insert_str(at, new);
             return;
         }
+        // It leads elsewhere.
+        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
+            let other = format!("https://example.org/{what}/{}", place.index(100));
+            *href = zettel_api::WebLink::try_from(other).unwrap();
+            return;
+        }
         BlockContent::Divider
         | BlockContent::Image { .. }
         | BlockContent::File { .. }

@@ -7,6 +7,7 @@ use proptest::sample::select;
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, HtmlHeight,
     Icon, ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
+    WebLink,
 };
 
 use zettel_doc::blocks::write;
@@ -87,6 +88,17 @@ fn href() -> impl Strategy<Value = LinkHref> {
     ]
 }
 
+/// The address of a block that shows its link as something else, with what Markdown has to write around.
+fn web() -> impl Strategy<Value = WebLink> {
+    let fixed = [
+        "https://example.org",
+        "https://example.org/a_(b)?c=<d>&amp;e=*f*|`g`\\",
+        "http://example.org/\"preview\"#[x](y)",
+        "https://vimeo.com/76979871",
+    ];
+    select(fixed.to_vec()).prop_map(|address| WebLink::try_from(address.to_owned()).unwrap())
+}
+
 fn color() -> impl Strategy<Value = BlockColor> {
     select(BlockColor::ALL)
 }
@@ -134,9 +146,9 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
         true => BlockColor::Blue,
         false => color,
     });
-    let details = (level, start, done, icon, color);
+    let details = (level, start, done, icon, color, web());
     (select(TextKind::ALL), details, line(lossy)).prop_map(
-        |(kind, (level, start, state, icon, color), text)| match kind {
+        |(kind, (level, start, state, icon, color, href), text)| match kind {
             TextKind::Paragraph => BlockContent::Paragraph { text },
             TextKind::Heading => BlockContent::Heading { level, text },
             TextKind::Bulleted => BlockContent::Bulleted { text },
@@ -149,6 +161,8 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
                 color,
                 text,
             },
+            TextKind::LinkPreview => BlockContent::LinkPreview { href },
+            TextKind::Embed => BlockContent::Embed { href },
         },
     )
 }
@@ -409,6 +423,8 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
+            | BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
             | BlockContent::Unsupported { .. } => {}
         }
     }

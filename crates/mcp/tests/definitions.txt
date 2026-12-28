@@ -3251,6 +3251,52 @@ get too large. `page_busy` (429): nothing was changed, and the same can be sent 
               "type": "object"
             },
             {
+              "description": "A link on a line of its own, shown as a card with what the server has fetched from its address: the title,\nthe description and a picture. The card is in the answer of `list_previews`, not here.",
+              "properties": {
+                "href": {
+                  "description": "A link to somewhere else on the web: a [`LinkHref`] that begins with `http://` or `https://`. Only such a\nlink has a preview, and whatever fetches something for a link takes this and no other address.",
+                  "format": "web-address",
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "link_preview"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "href",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "A link on a line of its own to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link.",
+              "properties": {
+                "href": {
+                  "description": "A link to somewhere else on the web: a [`LinkHref`] that begins with `http://` or `https://`. Only such a\nlink has a preview, and whatever fetches something for a link takes this and no other address.",
+                  "format": "web-address",
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "embed"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "href",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
               "properties": {
                 "rows": {
                   "items": {

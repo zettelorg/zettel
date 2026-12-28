@@ -25,6 +25,7 @@
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
 //! | HTML block                       | a fence with `html preview` behind it                         |
+//! | link preview, embed              | `[…](https://… "preview")`, `[…](https://… "embed")`, each alone in a paragraph |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |
 //! | line break                       | `\` at the end of a line, or `<br>` where there is one line only |
@@ -55,6 +56,7 @@ mod pairs;
 mod parse;
 mod render;
 mod rewrite;
+mod shown;
 mod spans;
 mod table;
 mod toggle;

@@ -177,8 +177,11 @@ export function caret({ editor }: OpenPage): [number, number] {
 }
 
 /** Two people on one page. Each edits alone until `sync`. */
-export function openPair(lines: readonly string[], ui: PageOptions["ui"] = []) {
-  const page = pageFrom(lines);
+export const openPair = (lines: readonly string[], ui: PageOptions["ui"] = []) =>
+  openPairOn(pageFrom(lines), ui);
+
+/** The same on a page as it is stored. */
+export function openPairOn(page: Uint8Array, ui: PageOptions["ui"] = []) {
   const a = openStored(page, { clientId: 100, ui });
   const b = openStored(page, { clientId: 200, ui });
   const outbox: { a: Uint8Array[]; b: Uint8Array[] } = { a: [], b: [] };

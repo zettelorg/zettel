@@ -1,8 +1,16 @@
 import { routeUrl } from "@/api/route";
-import type { PublicLinkSecret, PublicPage } from "@/api/types";
+import type { FileId, PublicLinkSecret, PublicPage } from "@/api/types";
 import type { BlockSources } from "@/features/blocks";
 
 import { hrefOf, leavingOf } from "./address";
+
+/** The pictures of what its links lead to, which came with the page: files of this server. */
+function previewPictures({ blocks }: PublicPage): FileId[] {
+  return blocks.flatMap(({ content }) => {
+    const picture = content.type === "link_preview" ? content.shown?.picture : null;
+    return picture ? [picture] : [];
+  });
+}
 
 /**
  * What the blocks of a page are drawn with for a visitor: only what came with the page. A linked
@@ -11,7 +19,7 @@ import { hrefOf, leavingOf } from "./address";
  */
 export function sourcesOf(secret: PublicLinkSecret, shown: PublicPage): BlockSources {
   const linked = new Map(shown.linked.map((page) => [page.page_id, page]));
-  const files = new Set(shown.files.map(({ id }) => id));
+  const files = new Set([...shown.files.map(({ id }) => id), ...previewPictures(shown)]);
   const { page_id } = shown.page;
   return {
     page: (id) => {

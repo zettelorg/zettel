@@ -160,6 +160,9 @@ fn text_of(content: &BlockContent) -> Vec<char> {
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.chars().collect(),
+        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
+            href.as_str().chars().collect()
+        }
         BlockContent::Paragraph { .. }
         | BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }

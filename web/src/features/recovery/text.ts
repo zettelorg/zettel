@@ -71,6 +71,8 @@ function contentText(content: BlockContent, number: number, names: Names): strin
   if (content.type === "file") return `[File: ${content.name}]`;
   if (content.type === "page_link") return pageName(content.page_id, names);
   if (content.type === "table") return tableText(content.rows, names);
+  // Shown as a preview or a player, it is the link that it is.
+  if (content.type === "link_preview" || content.type === "embed") return content.href;
   return lineOf(content, number, names);
 }
 

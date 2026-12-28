@@ -101,6 +101,10 @@ impl Draft {
                 .iter()
                 .flat_map(|row| &row.cells)
                 .all(|cell| self.add_line(&plain(&cell.text), BlockKind::Text)),
+            // The address, as somebody wrote it. What the other site says about itself is not this page's text.
+            BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
+                self.add_line(&unmarked(href.as_str()), BlockKind::Text)
+            }
             BlockContent::Divider | BlockContent::PageLink { .. } => true,
         }
     }
