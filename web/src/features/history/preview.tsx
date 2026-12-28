@@ -6,13 +6,14 @@ import { errorCode, errorMessage } from "@/api/errors";
 import { keys } from "@/api/keys";
 import type { ApiErrorCode, BlockChange, CompareWith, KeptVersion } from "@/api/types";
 import { ScrollStop, type BlockSources } from "@/features/blocks";
+import { momentOf } from "@/lib/from-now";
 import { Button, Callout, Icon, Skeleton, Switch } from "@/ui";
 
 import { countsOf } from "./changes";
 import { ChangedText } from "./changes-view";
 import { changesQuery, pageTextQuery, type Where } from "./queries";
 import { Summary } from "./summary";
-import { causeWords, changeWords, contributorNames, momentOf } from "./words";
+import { causeWords, changeWords, contributorNames } from "./words";
 
 interface FrameProps {
   /** What is shown, as the heading of this side. */

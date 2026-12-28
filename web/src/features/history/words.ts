@@ -7,6 +7,7 @@ import type {
   VersionCause,
   VersionChange,
 } from "@/api/types";
+import { momentOf } from "@/lib/from-now";
 
 /**
  * What a program is called that wrote for somebody: the name its owner gave the token, where the
@@ -69,13 +70,9 @@ export const changeWords: Record<VersionChange, string | null> = {
 const times = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const days = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
 const otherYears = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
-const moments = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** "14:02" */
 export const timeOf = (at: Timestamp): string => times.format(new Date(at));
-
-/** "3 Dec 2026, 14:02": the day and the time, for a sentence about one version. */
-export const momentOf = (at: Timestamp): string => moments.format(new Date(at));
 
 const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
 

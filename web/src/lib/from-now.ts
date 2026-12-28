@@ -1,4 +1,5 @@
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const moments = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const distances = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 const minute = 60;
@@ -14,6 +15,9 @@ const units: readonly (readonly [upTo: number, unit: Intl.RelativeTimeFormatUnit
     [365 * day, "month", 30 * day],
     [Infinity, "year", 365 * day],
   ];
+
+/** "3 Dec 2026, 14:02": the day and the time of `at`, which is a time as the server writes it. */
+export const momentOf = (at: string): string => moments.format(new Date(at));
 
 /**
  * "3 days ago", "in 2 months", "just now": how far `at` is from `now`. Both are times as the

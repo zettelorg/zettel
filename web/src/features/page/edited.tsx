@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { timestamp } from "@/api/boundary";
 import type { PageNode, Timestamp } from "@/api/types";
 import { lastEditedBy, preparePageHistory } from "@/features/history";
-import { brieflyFromNow } from "@/lib/from-now";
+import { brieflyFromNow, momentOf } from "@/lib/from-now";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Popover, Tooltip, VisuallyHidden } from "@/ui";
 
@@ -16,8 +16,6 @@ export const NO_ROOM_QUERY = "(width < 1000px)";
 /** How often the distance from now is counted anew, so that "just now" does not stay for an hour. */
 const TICK_MS = 30_000;
 
-const moments = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 /** The clock, in the server's form, at most half a minute behind. */
 function useNow(): Timestamp {
   const [now, setNow] = useState(() => timestamp(new Date()));
@@ -29,8 +27,7 @@ function useNow(): Timestamp {
 }
 
 /** Exactly when the page was last edited: "3 Dec 2026, 14:02". */
-export const editedMoment = ({ updated_at }: PageNode): string =>
-  moments.format(new Date(updated_at));
+export const editedMoment = ({ updated_at }: PageNode): string => momentOf(updated_at);
 
 /**
  * Who last edited the page, through what if a program did it, and exactly when: "Last edited by
