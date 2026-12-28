@@ -161,8 +161,11 @@ fn whatever_is_in_a_list_has_an_id() {
             Shape::One(_) => continue,
             Shape::List(item) => catalog.schemas().written_out(item).schema,
             Shape::Part { whole, items, .. } => {
-                let whole = catalog.schemas().written_out(whole).schema;
-                whole["properties"][items]["items"].clone()
+                let whole = catalog.schemas().written_out(whole);
+                let item = whole.schema["properties"][items]["items"].clone();
+                // A type that the answer has in other places too is written beside it.
+                let shared = item["$ref"].as_str().and_then(|it| it.rsplit('/').next());
+                shared.map_or(item.clone(), |name| whole.defs[name].clone())
             }
         };
         count += 1;

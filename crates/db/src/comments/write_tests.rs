@@ -55,7 +55,7 @@ fn a_body_is_stored_in_its_one_form() -> Result<(), Box<dyn std::error::Error>> 
         text("boots", vec![Mark::Bold, Mark::Italic]),
         text(".", Vec::new()),
     ];
-    let (stored, json) = to_store(&CommentBody::try_from(pieces)?)?;
+    let stored = CommentBody::try_from(pieces)?;
     let [
         Inline::Text { text: joined, .. },
         Inline::Text { text: rest, .. },
@@ -64,9 +64,8 @@ fn a_body_is_stored_in_its_one_form() -> Result<(), Box<dyn std::error::Error>> 
         return Err(format!("{stored:?}").into());
     };
     assert_eq!((joined.as_str(), rest.as_str()), ("Bring boots", "."));
-    assert_eq!(read_body(&json)?, stored);
-    let (again, same) = to_store(&stored)?;
-    assert_eq!((again, same), (stored, json));
+    let json = to_store(&stored)?;
+    assert_eq!(read_body(&json), Some(stored));
     Ok(())
 }
 

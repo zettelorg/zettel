@@ -4,7 +4,7 @@ import type { Thread } from "./Thread";
 import type { ThreadId } from "./ThreadId";
 
 /**
- * Up to 50 threads of a page, oldest first.
+ * Up to 25 threads of a page, oldest first.
  */
 export type ThreadList = { threads: Array<Thread>, 
 /**

@@ -2370,14 +2370,14 @@
           "id": {
             "$ref": "#/components/schemas/CommentId"
           },
-          "text": {
-            "$ref": "#/components/schemas/CommentBody"
+          "said": {
+            "$ref": "#/components/schemas/CommentSaid"
           }
         },
         "required": [
           "id",
           "by",
-          "text",
+          "said",
           "created_at"
         ],
         "type": "object"
@@ -2432,7 +2432,7 @@
         ]
       },
       "CommentBody": {
-        "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+        "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped.",
         "items": {
           "$ref": "#/components/schemas/Inline"
         },
@@ -2464,6 +2464,45 @@
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
+      },
+      "CommentSaid": {
+        "description": "What a comment says, as far as it can be read.",
+        "oneOf": [
+          {
+            "description": "What its author wrote.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "$ref": "#/components/schemas/CommentBody"
+              }
+            },
+            "required": [
+              "text",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "What is stored of it is damaged, and nobody can read it. Its author can say it again, and whoever has\nfull access to the page can delete it.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unreadable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "CompareWith": {
         "description": "What a version is compared with.",
@@ -9571,7 +9610,7 @@
         "type": "string"
       },
       "ThreadList": {
-        "description": "Up to 50 threads of a page, oldest first.",
+        "description": "Up to 25 threads of a page, oldest first.",
         "properties": {
           "named": {
             "$ref": "#/components/schemas/NamedInComments"
@@ -9676,7 +9715,7 @@
         ]
       },
       "ThreadWithComments": {
-        "description": "A thread with everything that was said in it, oldest first.",
+        "description": "A thread with up to 50 of the comments in it, oldest first.",
         "properties": {
           "comments": {
             "items": {
@@ -9686,6 +9725,17 @@
           },
           "named": {
             "$ref": "#/components/schemas/NamedInComments"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CommentId",
+                "description": "The last of `comments` if more follow it; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "thread": {
             "$ref": "#/components/schemas/Thread"
@@ -18917,7 +18967,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/threads": {
       "get": {
-        "description": "Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in\nthe trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages\nthat the comments link to, of those that the caller can open.",
+        "description": "Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in\nthe trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages\nthat the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is\ndamaged where it is stored.",
         "operationId": "list_threads",
         "parameters": [
           {
@@ -18991,7 +19041,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the comment threads of a page, oldest first and 50 at a time.",
+        "summary": "Lists the comment threads of a page, oldest first and 25 at a time.",
         "tags": [
           "comments"
         ],
@@ -19174,7 +19224,7 @@
         "x-token": "full"
       },
       "get": {
-        "description": "A thread of another page is `not_found`, like one that is not there.",
+        "description": "Each part has the thread itself, with its first comment and its newest. A thread of another page is\n`not_found`, like one that is not there.",
         "operationId": "get_thread",
         "parameters": [
           {
@@ -19200,6 +19250,15 @@
             "schema": {
               "$ref": "#/components/schemas/ThreadId"
             }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CommentId"
+            }
           }
         ],
         "responses": {
@@ -19211,7 +19270,7 @@
                 }
               }
             },
-            "description": "The thread and its comments"
+            "description": "The thread and one part of its comments"
           },
           "400": {
             "$ref": "#/components/responses/ApiError"
@@ -19238,7 +19297,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets a comment thread with everything that was said in it, oldest first.",
+        "summary": "Gets a comment thread with what was said in it, oldest first and 50 comments at a time.",
         "tags": [
           "comments"
         ],

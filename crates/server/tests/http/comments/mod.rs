@@ -1,6 +1,7 @@
 //! Comments over HTTP: a thread from its first comment to its last, and what is refused, and how. Who may call what
 //! is in the sweep, and what everybody sees in `leaks`.
 
+mod bodies;
 mod deleting;
 
 use anyhow::Result;
@@ -87,7 +88,7 @@ async fn a_thread_is_begun_answered_changed_and_resolved() -> Result<()> {
     let changed: Comment = changed.json()?;
     assert!(changed.edited_at.is_some());
     assert_eq!(
-        serde_json::to_value(&changed.text)?,
+        serde_json::to_value(&changed.said)?["text"],
         line("I do, on Friday.")
     );
     // The same words once more are no change.
@@ -355,7 +356,7 @@ async fn whoever_cannot_open_a_page_learns_nothing_of_its_comments() -> Result<(
     .await?;
     let read: ThreadWithComments = read.json()?;
     assert_eq!(
-        serde_json::to_value(&read.comments[0].text)?,
+        serde_json::to_value(&read.comments[0].said)?["text"],
         line(CommentWorld::SECRET)
     );
     db.close().await

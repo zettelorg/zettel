@@ -3,18 +3,21 @@
 //! Only the functions here write `comment_threads` and `comments`, and each holds the lock of the workspace. So
 //! a thread has a comment at all times: [`Db::create_thread`] writes both, and [`Db::delete_comment`] takes the
 //! thread away with its last one.
+//!
+//! A thread is of its page and a comment of its thread. Every statement that looks one up, changes it or
+//! deletes it says so itself, in the words of `this_thread!` and `said_in!`, which the reads use as well.
 
 use std::slice;
 
 use anyhow::anyhow;
+use sqlx::postgres::PgQueryResult;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Comment, CommentBody, CommentId, Made, NewThread, PageId, Thread,
     ThreadAnchor, ThreadId, ThreadState, ThreadTarget, UserId, WIRE_LIMITS,
 };
-use zettel_doc::blocks::canonical_line;
 
-use super::read::{Said, people_of, thread_of};
+use super::read::{Said, people_of, said_in, this_thread, thread_of};
 use super::rows::read_body;
 use super::told::{Written, tell_people};
 use crate::approval::{CommentDeed, NewComment, Whose};
@@ -46,13 +49,9 @@ const NEITHER_AUTHOR_NOR_FULL: Refusal = Refusal::new(
     "only whoever wrote a comment, and whoever has full access to the page, can delete it",
 );
 
-/// A body as it is stored: its line in its one form, as JSON.
-fn to_store(body: &CommentBody) -> Result<(CommentBody, String), DbError> {
-    let body = CommentBody::try_from(canonical_line(body.as_slice()));
-    // The one form of a line has no more of anything than the line.
-    let body = body.map_err(|error| DbError::Internal(error.into()))?;
-    let json = serde_json::to_string(&body).map_err(|error| DbError::Internal(error.into()))?;
-    Ok((body, json))
+/// A body as it is stored. It is in its one form and within its limits by its type, so nothing is judged here.
+fn to_store(body: &CommentBody) -> Result<String, DbError> {
+    serde_json::to_string(body).map_err(|error| DbError::Internal(error.into()))
 }
 
 /// Refuses a count that has reached its limit.
@@ -71,11 +70,12 @@ async fn thread_on(
     thread: ThreadId,
 ) -> Result<(ThreadState, i64), DbError> {
     page.belongs_to(tx)?;
-    let found: Option<(String, i64)> = sqlx::query_as(
-        "SELECT t.state, (SELECT count(*) FROM comments c
-                           WHERE c.workspace_id = $1 AND c.page_id = $2 AND c.thread_id = $3)
-           FROM comment_threads t WHERE t.workspace_id = $1 AND t.page_id = $2 AND t.id = $3",
-    )
+    let found: Option<(String, i64)> = sqlx::query_as(concat!(
+        "SELECT t.state, (SELECT count(*) FROM comments c WHERE ",
+        said_in!("c", "$2", "$3"),
+        ") FROM comment_threads t WHERE ",
+        this_thread!("t", "$2", "$3"),
+    ))
     .bind(tx.scope().workspace_id().0)
     .bind(page.page_id().0)
     .bind(thread.0)
@@ -85,17 +85,18 @@ async fn thread_on(
     Ok((decode(state.as_str())?, comments))
 }
 
-/// Who wrote a comment of a thread, and what it says, under the lock.
+/// Who wrote a comment of a thread, and what it says if that can be read, under the lock.
 async fn comment_in(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     (thread, comment): (ThreadId, CommentId),
-) -> Result<(UserId, CommentBody), DbError> {
+) -> Result<(UserId, Option<CommentBody>), DbError> {
     page.belongs_to(tx)?;
-    let found: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT author_id, body::text FROM comments
-          WHERE workspace_id = $1 AND page_id = $2 AND thread_id = $3 AND id = $4",
-    )
+    let found: Option<(Uuid, String)> = sqlx::query_as(concat!(
+        "SELECT c.author_id, c.body::text FROM comments c WHERE ",
+        said_in!("c", "$2", "$3"),
+        " AND c.id = $4",
+    ))
     .bind(tx.scope().workspace_id().0)
     .bind(page.page_id().0)
     .bind(thread.0)
@@ -103,7 +104,35 @@ async fn comment_in(
     .fetch_optional(tx.conn())
     .await?;
     let (author, body) = found.ok_or(Refusal::NO_COMMENT)?;
-    Ok((UserId(author), read_body(&body)?))
+    Ok((UserId(author), read_body(&body)))
+}
+
+/// Refuses to go on unless a statement changed the one row that was looked up before it.
+fn one_row(done: &PgQueryResult) -> Result<(), DbError> {
+    if done.rows_affected() == 1 {
+        Ok(())
+    } else {
+        Err(vanished())
+    }
+}
+
+/// Takes a thread of a page away, and its comments with it.
+async fn remove_thread(
+    tx: &mut WorkspaceTx,
+    page: &LivePage,
+    thread: ThreadId,
+) -> Result<(), DbError> {
+    page.belongs_to(tx)?;
+    let gone = sqlx::query(concat!(
+        "DELETE FROM comment_threads t WHERE ",
+        this_thread!("t", "$2", "$3"),
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .bind(thread.0)
+    .execute(tx.conn())
+    .await?;
+    one_row(&gone)
 }
 
 /// Writes down a new comment of the caller, with the program that they came by.
@@ -133,7 +162,9 @@ async fn add(
 }
 
 fn vanished() -> DbError {
-    DbError::Internal(anyhow!("what was just written about a page is not there"))
+    DbError::Internal(anyhow!(
+        "what was just read or written about a page is not there"
+    ))
 }
 
 /// A thread as its writer gets it back, before the commit.
@@ -201,7 +232,7 @@ impl Db {
         page: PageId,
         new: &NewThread,
     ) -> Result<Thread, DbError> {
-        let (_, body) = to_store(&new.text)?;
+        let body = to_store(&new.text)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let threads: i64 = sqlx::query_scalar(
@@ -259,7 +290,7 @@ impl Db {
         (page, thread): (PageId, ThreadId),
         body: &CommentBody,
     ) -> Result<Comment, DbError> {
-        let (_, body) = to_store(body)?;
+        let body = to_store(body)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let (state, comments) = thread_on(&mut tx, &live, thread).await?;
@@ -304,31 +335,37 @@ impl Db {
         (page, thread, comment): (PageId, ThreadId, CommentId),
         body: &CommentBody,
     ) -> Result<Comment, DbError> {
-        let (body, json) = to_store(body)?;
+        let json = to_store(body)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let (author, before) = comment_in(&mut tx, &live, (thread, comment)).await?;
         if author != scope.user_id() {
             return Err(NOT_THE_AUTHOR.into());
         }
-        if before == body {
+        // What could not be read is said anew by any words.
+        if before.as_ref() == Some(body) {
             return comment_now(&mut tx, (page, thread), comment).await;
         }
         let through = scope.through();
         // The words are those of this program from now on, or of no program.
-        sqlx::query(
-            "UPDATE comments
-                SET body = $3::jsonb, edited_at = now(), via = $4,
-                    token_name = (SELECT name FROM api_tokens WHERE workspace_id = $1 AND id = $5)
-              WHERE workspace_id = $1 AND id = $2",
-        )
+        let changed = sqlx::query(concat!(
+            "UPDATE comments c
+                SET body = $5::jsonb, edited_at = now(), via = $6,
+                    token_name = (SELECT name FROM api_tokens WHERE workspace_id = $1 AND id = $7)
+              WHERE ",
+            said_in!("c", "$2", "$3"),
+            " AND c.id = $4",
+        ))
         .bind(scope.workspace_id().0)
+        .bind(page.0)
+        .bind(thread.0)
         .bind(comment.0)
         .bind(json)
         .bind(through.map(|it| it.via.as_str()))
         .bind(through.map(|it| it.token.0))
         .execute(tx.conn())
         .await?;
+        one_row(&changed)?;
         tell_people(&tx, &live, (thread, comment), Written::Changed).await?;
         tx.tell_comments(&live, CommentDeed::Change).await?;
         let changed = comment_now(&mut tx, (page, thread), comment).await?;
@@ -368,17 +405,21 @@ impl Db {
             ThreadState::Open => None,
             ThreadState::Resolved => Some(scope.user_id().0),
         };
-        sqlx::query(
-            "UPDATE comment_threads
-                SET state = $3, resolved_by = $4, resolved_at = CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END
-              WHERE workspace_id = $1 AND id = $2",
-        )
+        let changed = sqlx::query(concat!(
+            "UPDATE comment_threads t
+                SET state = $4, resolved_by = $5,
+                    resolved_at = CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END
+              WHERE ",
+            this_thread!("t", "$2", "$3"),
+        ))
         .bind(scope.workspace_id().0)
+        .bind(page.0)
         .bind(thread.0)
         .bind(to.as_str())
         .bind(resolver)
         .execute(tx.conn())
         .await?;
+        one_row(&changed)?;
         tx.tell_comments(&live, CommentDeed::SetThread(to)).await?;
         let changed = thread_now(&mut tx, (page, thread)).await?;
         commit_on(tx, &live).await?;
@@ -419,16 +460,22 @@ impl Db {
         tx.tell_comments(&live, CommentDeed::DeleteComment(whose))
             .await?;
         // A thread has a comment at all times, so it goes with its last one.
-        let gone = if comments > 1 {
-            sqlx::query("DELETE FROM comments WHERE workspace_id = $1 AND id = $2")
-                .bind(scope.workspace_id().0)
-                .bind(comment.0)
+        if comments > 1 {
+            let gone = sqlx::query(concat!(
+                "DELETE FROM comments c WHERE ",
+                said_in!("c", "$2", "$3"),
+                " AND c.id = $4",
+            ))
+            .bind(scope.workspace_id().0)
+            .bind(page.0)
+            .bind(thread.0)
+            .bind(comment.0)
+            .execute(tx.conn())
+            .await?;
+            one_row(&gone)?;
         } else {
-            sqlx::query("DELETE FROM comment_threads WHERE workspace_id = $1 AND id = $2")
-                .bind(scope.workspace_id().0)
-                .bind(thread.0)
-        };
-        gone.execute(tx.conn()).await?;
+            remove_thread(&mut tx, &live, thread).await?;
+        }
         match whose {
             Whose::Own => {}
             Whose::Another => tx.audit(&WorkspaceAudit::CommentRemoved { page }).await?,
@@ -462,12 +509,7 @@ impl Db {
         let comments = decode(comments)?;
         tx.tell_comments(&live, CommentDeed::DeleteThread { comments })
             .await?;
-        // Its comments go with it.
-        sqlx::query("DELETE FROM comment_threads WHERE workspace_id = $1 AND id = $2")
-            .bind(scope.workspace_id().0)
-            .bind(thread.0)
-            .execute(tx.conn())
-            .await?;
+        remove_thread(&mut tx, &live, thread).await?;
         tx.audit(&WorkspaceAudit::ThreadRemoved { page }).await?;
         commit_on(tx, &live).await
     }

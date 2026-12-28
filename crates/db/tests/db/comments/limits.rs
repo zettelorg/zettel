@@ -56,9 +56,20 @@ async fn a_thread_has_room_for_100_comments() -> Result<()> {
     let at = (page, comments.open);
     db.add_comment(&stage.guest, at, &body("The last one.")?)
         .await?;
-    let whole = db.thread(&stage.member, page, comments.open).await?;
-    assert_eq!(whole.comments.len(), WIRE_LIMITS.thread_comments);
-    assert_eq!(whole.thread.replies, 99);
+    // They come in parts, and all the parts together are the thread.
+    let (mut read, mut after) = (0, None);
+    loop {
+        let part = db
+            .thread(&stage.member, (page, comments.open), after)
+            .await?;
+        assert_eq!(part.thread.replies, 99);
+        read += part.comments.len();
+        after = part.next;
+        if after.is_none() {
+            break;
+        }
+    }
+    assert_eq!(read, WIRE_LIMITS.thread_comments);
     let over = db.add_comment(&stage.guest, at, &body("One more.")?).await;
     assert_eq!(refused_as(over), Some(ApiErrorCode::Conflict));
     stage.close().await

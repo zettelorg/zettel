@@ -1,16 +1,18 @@
 //! Threads about a page, and the comments in them.
 
 mod approval;
+mod bodies;
 mod deletes;
 mod inspect;
 mod limits;
 mod reads;
+mod sources;
 mod writes;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiTokenSecret, Comment, CommentAuthor, CommentBody, Inline, NewThread, PageId, Thread,
-    ThreadTarget, TokenScope, UserId,
+    ApiTokenSecret, Comment, CommentAuthor, CommentBody, CommentSaid, Inline, NewThread, PageId,
+    Thread, ThreadTarget, TokenScope, UserId,
 };
 use zettel_db::{Channel, Scope, SecretHash};
 use zettel_test_support::fixtures::{CommentWorld, words};
@@ -35,14 +37,25 @@ fn new(text: &str) -> Result<NewThread> {
     })
 }
 
-/// The text of a body, without what else is in it.
-fn text_of(body: &CommentBody) -> String {
-    let pieces = body.as_slice().iter();
-    let texts = pieces.filter_map(|piece| match piece {
-        Inline::Text { text, .. } => Some(text.as_str()),
-        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => None,
-    });
+/// The text of a comment, without what else is in it.
+fn text_of(comment: &Comment) -> String {
+    let pieces = said(comment).map(CommentBody::as_slice);
+    let texts = pieces
+        .into_iter()
+        .flatten()
+        .filter_map(|piece| match piece {
+            Inline::Text { text, .. } => Some(text.as_str()),
+            Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => None,
+        });
     texts.collect()
+}
+
+/// What a comment says, if that can be read.
+fn said(comment: &Comment) -> Option<&CommentBody> {
+    match &comment.said {
+        CommentSaid::Text { text } => Some(text),
+        CommentSaid::Unreadable => None,
+    }
 }
 
 /// Who wrote a comment, if the reader is told.
@@ -56,7 +69,7 @@ fn author(comment: &Comment) -> Option<UserId> {
 /// What a thread shows in a list: who began it, with which words, and how many answered.
 fn shown(thread: &Thread) -> (Option<UserId>, String, u32) {
     let first = &thread.first;
-    (author(first), text_of(&first.text), thread.replies)
+    (author(first), text_of(first), thread.replies)
 }
 
 /// A program of the member's that may go everywhere they do.

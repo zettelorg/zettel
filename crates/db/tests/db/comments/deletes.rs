@@ -37,14 +37,16 @@ async fn people_delete_their_own_comments_and_full_access_those_of_anybody() -> 
     db.delete_comment(&stage.guest, answer).await?;
     assert!(announced(&mut signals).is_ok());
     assert_eq!(logged(&stage).await?, [], "their own is nobody's business");
-    let left = db.thread(&stage.member, page, comments.open).await?;
+    let left = db
+        .thread(&stage.member, (page, comments.open), None)
+        .await?;
     assert_eq!((left.thread.replies, left.comments.len()), (0, 1));
 
     // The owner has full access, and it is written down who took away the words of another.
     db.delete_comment(&stage.owner, question).await?;
     let removed = AuditAction::CommentRemoved.as_str().to_owned();
     assert_eq!(logged(&stage).await?, [Some(removed)]);
-    let gone = db.thread(&stage.member, page, comments.open).await;
+    let gone = db.thread(&stage.member, (page, comments.open), None).await;
     assert_eq!(
         refused_as(gone),
         Some(ApiErrorCode::NotFound),
@@ -78,14 +80,14 @@ async fn a_thread_has_a_comment_until_it_goes_with_its_last_one() -> Result<()> 
             all.push(fixture.answer((page, thread), &a.member, &line).await?);
         }
         for (done, nth) in order.into_iter().enumerate() {
-            let whole = db.thread(&stage.guest, page, thread).await?;
+            let whole = db.thread(&stage.guest, (page, thread), None).await?;
             assert_eq!(whole.comments.len(), 3 - done, "{order:?}");
             assert_eq!(whole.thread.first, whole.comments[0]);
             db.delete_comment(&stage.member, (page, thread, all[nth]))
                 .await?;
             assert_eq!(empty_threads(&stage).await?, 0, "{order:?}");
         }
-        let gone = db.thread(&stage.guest, page, thread).await;
+        let gone = db.thread(&stage.guest, (page, thread), None).await;
         assert_eq!(refused_as(gone), Some(ApiErrorCode::NotFound), "{order:?}");
     }
     // Two people take the last two at the same moment.

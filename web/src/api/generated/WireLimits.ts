@@ -2,6 +2,7 @@
 
 export type WireLimits = {
   body_request_bytes: 8388608;
+  comment_bytes: 16384;
   comment_chars: 2000;
   comment_overlap: 20;
   comment_people: 20;

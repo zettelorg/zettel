@@ -13,7 +13,7 @@ Adds a comment to a thread of a page. `find_tools` with this name has the rest.
       "type": "string"
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped. `find_tools` has its fields.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
       "type": "array"
     },
     "thread_id": {
@@ -74,7 +74,7 @@ Changes what a comment says, for whoever wrote it. `find_tools` with this name h
       "type": "string"
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped. `find_tools` has its fields.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
       "type": "array"
     },
     "thread_id": {
@@ -383,7 +383,7 @@ Starts a comment thread about a page, with its first comment. `find_tools` with 
       ]
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped. `find_tools` has its fields.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped. `find_tools` has its fields.",
       "type": "array"
     }
   },
@@ -691,12 +691,21 @@ How many people can read a new page at the top of a space, and how many of them 
 }
 
 === get_thread
-Gets a comment thread with everything that was said in it, oldest first. `find_tools` with this name has the rest.
+Gets a comment thread with what was said in it, oldest first and 50 comments at a time. `find_tools` with this name has the rest.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
     "page_id": {
       "type": "string"
     },
@@ -1032,7 +1041,7 @@ Lists the tags on a page, by name.
 }
 
 === list_threads
-Lists the comment threads of a page, oldest first and 50 at a time. `find_tools` with this name has the rest.
+Lists the comment threads of a page, oldest first and 25 at a time. `find_tools` with this name has the rest.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {

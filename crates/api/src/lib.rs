@@ -69,6 +69,7 @@ mod ids;
 mod import;
 mod invite;
 mod limits;
+pub mod line;
 mod lists;
 mod member;
 mod newtypes;
@@ -126,8 +127,8 @@ pub use body::{
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
 pub use comments::{
     Comment, CommentAuthor, CommentBody, CommentBodyError, CommentInput, CommentNames,
-    CommentQuote, LinkedPage, NamedInComments, NewThread, SetThreadState, Thread, ThreadAnchor,
-    ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
+    CommentQuote, CommentSaid, LinkedPage, NamedInComments, NewThread, SetThreadState, Thread,
+    ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
 };
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};

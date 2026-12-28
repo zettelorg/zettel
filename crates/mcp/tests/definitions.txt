@@ -16,7 +16,7 @@ is resolved and has to be opened again first, or it has 100 comments, which is t
       "type": "string"
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped.",
       "items": {
         "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
         "oneOf": [
@@ -272,7 +272,7 @@ the page. `page_trashed`: the page is in the trash.
       "type": "string"
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped.",
       "items": {
         "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
         "oneOf": [
@@ -1171,7 +1171,7 @@ which is the most.
       ]
     },
     "text": {
-      "description": "What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links\nto pages. Its author replaces it whole.\n\nIt needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20\npages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.",
+      "description": "What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.\nIts author replaces it whole.\n\nIt needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a\nline break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`\nis dropped.",
       "items": {
         "description": "A piece of a line of text. Mentions and page links hold ids only: the name or title depends on\nwho reads.",
         "oneOf": [
@@ -1739,14 +1739,25 @@ It names nobody. A page in the space may have more readers, or fewer.
 }
 
 === get_thread
-Gets a comment thread with everything that was said in it, oldest first.
+Gets a comment thread with what was said in it, oldest first and 50 comments at a time.
 
-A thread of another page is `not_found`, like one that is not there.
+Each part has the thread itself, with its first comment and its newest. A thread of another page is
+`not_found`, like one that is not there.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
     "page_id": {
       "type": "string"
     },
@@ -2187,11 +2198,12 @@ Lists the tags on a page, by name.
 }
 
 === list_threads
-Lists the comment threads of a page, oldest first and 50 at a time.
+Lists the comment threads of a page, oldest first and 25 at a time.
 
 Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
 the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
-that the comments link to, of those that the caller can open.
+that the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is
+damaged where it is stored.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {

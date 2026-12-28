@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use zettel_api::{
-    NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadState,
+    CommentId, NewThread, PageId, SetThreadState, Thread, ThreadId, ThreadList, ThreadState,
     ThreadWithComments, WorkspaceId,
 };
 
@@ -24,11 +24,18 @@ pub(crate) struct Listed {
     after: Option<ThreadId>,
 }
 
-/// Lists the comment threads of a page, oldest first and 50 at a time.
+/// `?after=`: where the comments of a thread go on.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Behind {
+    after: Option<CommentId>,
+}
+
+/// Lists the comment threads of a page, oldest first and 25 at a time.
 ///
 /// Each has its first comment and its newest. Everybody who can open the page reads them, also while it is in
 /// the trash. `named` has whoever wrote, resolved or is mentioned here and is in the workspace, and the pages
-/// that the comments link to, of those that the caller can open.
+/// that the comments link to, of those that the caller can open. A comment whose `said` is `unreadable` is
+/// damaged where it is stored.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads",
@@ -101,9 +108,10 @@ pub(crate) async fn create_thread(
     Ok((StatusCode::CREATED, Json(thread)))
 }
 
-/// Gets a comment thread with everything that was said in it, oldest first.
+/// Gets a comment thread with what was said in it, oldest first and 50 comments at a time.
 ///
-/// A thread of another page is `not_found`, like one that is not there.
+/// Each part has the thread itself, with its first comment and its newest. A thread of another page is
+/// `not_found`, like one that is not there.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}",
@@ -118,9 +126,10 @@ pub(crate) async fn create_thread(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("thread_id" = ThreadId, Path),
+        ("after" = Option<CommentId>, Query, description = "The `next` of the part before this one; left out for the first part"),
     ),
     responses(
-        (status = 200, description = "The thread and its comments", body = ThreadWithComments),
+        (status = 200, description = "The thread and one part of its comments", body = ThreadWithComments),
         Refusals,
     )
 )]
@@ -128,8 +137,9 @@ pub(crate) async fn get_thread(
     State(state): State<AppState>,
     PageScoped(scope, _): PageScoped<AnyMember>,
     PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
+    Query(Behind { after }): Query<Behind>,
 ) -> Result<Json<ThreadWithComments>, AppError> {
-    let thread = state.db().thread(&scope, page_id, thread_id);
+    let thread = state.db().thread(&scope, (page_id, thread_id), after);
     Ok(Json(thread.await?))
 }
 

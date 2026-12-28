@@ -6,7 +6,7 @@ use zettel_api::{Made, UserId, WorkspaceId};
 
 use super::NamedChange;
 use crate::access::as_reader;
-use crate::comments::TO_READ_COMMENTS;
+use crate::comments::{TO_READ_COMMENTS, readable_comments, readable_threads};
 use crate::tags::seen_tags;
 use crate::{Authority, Db, DbError, Principal, Refusal, Scope};
 
@@ -170,13 +170,13 @@ impl Db {
                    SELECT 1 FROM api_tokens t
                     WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6
                    UNION ALL
-                   SELECT 1 FROM comment_threads t JOIN pages p ON p.workspace_id = $1 AND p.id = t.page_id
-                     JOIN readable r ON r.id = p.access_list_id AND r.level >= $7
-                    WHERE t.workspace_id = $1 AND t.id = $5
+                   SELECT 1 FROM ",
+                readable_threads!("$7"),
+                " WHERE p.workspace_id = $1 AND t.id = $5
                    UNION ALL
-                   SELECT 1 FROM comments c JOIN pages p ON p.workspace_id = $1 AND p.id = c.page_id
-                     JOIN readable r ON r.id = p.access_list_id AND r.level >= $7
-                    WHERE c.workspace_id = $1 AND c.id = $5
+                   SELECT 1 FROM ",
+                readable_comments!("$7"),
+                " WHERE p.workspace_id = $1 AND c.id = $5
                  )"
             ),
             scope,

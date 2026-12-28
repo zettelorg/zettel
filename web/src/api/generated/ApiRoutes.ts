@@ -224,7 +224,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/recovery": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: LastGoodBody };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/tags": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Tag[] };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { state: ThreadState | null; after: ThreadId | null }; body: null; response: ThreadList };
-  "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId }; query: null; body: null; response: ThreadWithComments };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId }; query: { after: CommentId | null }; body: null; response: ThreadWithComments };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { before: PageVersion | null }; body: null; response: VersionList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; version_id: VersionId }; query: null; body: null; response: VersionBody };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/changes": { path: { workspace_id: WorkspaceId; page_id: PageId; version_id: VersionId }; query: { with: CompareWith | null }; body: null; response: VersionChanges };

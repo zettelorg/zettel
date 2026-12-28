@@ -1,11 +1,13 @@
 //! Comments on a page: threads, and what people say in them.
 
 use std::collections::BTreeSet;
+use std::io;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::line::Line;
 use crate::newtypes::is_invisible;
 use crate::text::wire_text;
 use crate::words::{UnknownWord, words};
@@ -29,11 +31,12 @@ wire_text! {
     }
 }
 
-/// What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links
-/// to pages. Its author replaces it whole.
+/// What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.
+/// Its author replaces it whole.
 ///
-/// It needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20
-/// pages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.
+/// It needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a
+/// line break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`
+/// is dropped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(try_from = "Vec<Inline>", into = "Vec<Inline>")]
 #[schema(min_items = 1, max_items = 200)]
@@ -46,12 +49,20 @@ pub enum CommentBodyError {
     Empty,
     #[error("a comment has at most {} characters", CommentBody::MAX_CHARS)]
     TooLong,
-    #[error("a comment has at most {} pieces", CommentBody::MAX_PIECES)]
+    #[error(
+        "a comment has at most {} pieces, and each end of a line is one",
+        CommentBody::MAX_PIECES
+    )]
     TooManyPieces,
     #[error("a comment mentions at most {} people", CommentBody::MAX_PEOPLE)]
     TooManyPeople,
     #[error("a comment links to at most {} pages", CommentBody::MAX_PAGES)]
     TooManyPages,
+    #[error(
+        "a comment has at most {} bytes as JSON, with its marks and the addresses of its links",
+        CommentBody::MAX_BYTES
+    )]
+    TooLarge,
     #[error("the text of a comment has no colour")]
     Colored,
     #[error("the text of a comment carries no comment")]
@@ -92,64 +103,17 @@ impl CommentNames {
     }
 }
 
-/// What a line has, counted while it is read.
-#[derive(Debug, Default)]
-struct Measure {
-    chars: usize,
-    named: CommentNames,
-    shows_something: bool,
-}
-
-impl Measure {
-    /// Counts a piece, and takes from it what a comment does not keep.
-    fn take(&mut self, piece: &mut Inline) -> Result<(), CommentBodyError> {
-        self.named.add(piece);
-        match piece {
-            Inline::Text { text, marks } => {
-                if text.contains('\0') {
-                    return Err(CommentBodyError::Nul);
-                }
-                self.chars += text.chars().count();
-                self.shows_something |= !text.chars().all(is_invisible);
-                marks.iter().try_for_each(allowed)
+/// Refuses what no comment has. It is not taken out without a word, as the one form of a line would do with a
+/// NUL character.
+fn refuse(piece: &Inline) -> Result<(), CommentBodyError> {
+    match piece {
+        Inline::Text { text, marks } => {
+            if text.contains('\0') {
+                return Err(CommentBodyError::Nul);
             }
-            Inline::LineBreak => Ok(()),
-            Inline::Mention { id, .. } => {
-                *id = None;
-                self.shows_something = true;
-                Ok(())
-            }
-            Inline::PageLink { .. } => {
-                self.shows_something = true;
-                Ok(())
-            }
+            marks.iter().try_for_each(allowed)
         }
-    }
-
-    /// The first of the limits that it is over, in the order in which they are said.
-    fn fits(&self, pieces: usize) -> Result<(), CommentBodyError> {
-        let (people, pages) = (self.named.people.len(), self.named.pages.len());
-        let refusals = [
-            (!self.shows_something, CommentBodyError::Empty),
-            (
-                self.chars > CommentBody::MAX_CHARS,
-                CommentBodyError::TooLong,
-            ),
-            (
-                pieces > CommentBody::MAX_PIECES,
-                CommentBodyError::TooManyPieces,
-            ),
-            (
-                people > CommentBody::MAX_PEOPLE,
-                CommentBodyError::TooManyPeople,
-            ),
-            (
-                pages > CommentBody::MAX_PAGES,
-                CommentBodyError::TooManyPages,
-            ),
-        ];
-        let refused = refusals.into_iter().find(|(is_over, _)| *is_over);
-        refused.map_or(Ok(()), |(_, why)| Err(why))
+        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => Ok(()),
     }
 }
 
@@ -167,10 +131,86 @@ fn allowed(mark: &Mark) -> Result<(), CommentBodyError> {
     }
 }
 
+/// What a line in its one form has.
+#[derive(Debug, Default)]
+struct Measure {
+    chars: usize,
+    named: CommentNames,
+    shows_something: bool,
+}
+
+impl Measure {
+    fn of(line: &[Inline]) -> Self {
+        let mut measure = Self::default();
+        for piece in line {
+            measure.named.add(piece);
+            match piece {
+                Inline::Text { text, .. } => {
+                    measure.chars += text.chars().count();
+                    measure.shows_something |= !text.chars().all(is_invisible);
+                }
+                Inline::LineBreak => {}
+                Inline::Mention { .. } | Inline::PageLink { .. } => measure.shows_something = true,
+            }
+        }
+        measure
+    }
+
+    /// The first of the limits that `line`, which was measured, is over, in the order in which they are said.
+    fn fits(&self, line: &[Inline]) -> Result<(), CommentBodyError> {
+        let (people, pages) = (self.named.people.len(), self.named.pages.len());
+        let refusals = [
+            (!self.shows_something, CommentBodyError::Empty),
+            (
+                self.chars > CommentBody::MAX_CHARS,
+                CommentBodyError::TooLong,
+            ),
+            (
+                line.len() > CommentBody::MAX_PIECES,
+                CommentBodyError::TooManyPieces,
+            ),
+            (
+                people > CommentBody::MAX_PEOPLE,
+                CommentBodyError::TooManyPeople,
+            ),
+            (
+                pages > CommentBody::MAX_PAGES,
+                CommentBodyError::TooManyPages,
+            ),
+            (!is_small(line), CommentBodyError::TooLarge),
+        ];
+        let refused = refusals.into_iter().find(|(is_over, _)| *is_over);
+        refused.map_or(Ok(()), |(_, why)| Err(why))
+    }
+}
+
+/// Room for so many bytes, and for none after that.
+struct Room(usize);
+
+impl io::Write for Room {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.0.checked_sub(bytes.len());
+        self.0 = left.ok_or(io::ErrorKind::StorageFull)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Whether a line is no more than [`CommentBody::MAX_BYTES`] as JSON, which is how it is stored and sent.
+fn is_small(line: &[Inline]) -> bool {
+    serde_json::to_writer(Room(CommentBody::MAX_BYTES), line).is_ok()
+}
+
 impl CommentBody {
     /// Characters of text, all pieces together.
     pub const MAX_CHARS: usize = 2_000;
+    /// Pieces of the line in its one form, and of the line as it is sent.
     pub const MAX_PIECES: usize = 200;
+    /// Bytes of the whole of it as JSON, which is how it is stored and sent.
+    pub const MAX_BYTES: usize = 16 * 1024;
     /// Different people that it mentions.
     pub const MAX_PEOPLE: usize = 20;
     /// Different pages that it links to.
@@ -193,10 +233,24 @@ impl CommentBody {
 impl TryFrom<Vec<Inline>> for CommentBody {
     type Error = CommentBodyError;
 
-    fn try_from(mut line: Vec<Inline>) -> Result<Self, CommentBodyError> {
-        let mut measure = Measure::default();
-        line.iter_mut().try_for_each(|piece| measure.take(piece))?;
-        measure.fits(line.len())?;
+    /// Reads a line in any form, from a request or from the database, and keeps it in its one form
+    /// ([`canonical_line`](crate::line::canonical_line)). Its limits are counted on that form, and this is the
+    /// only place that makes a body. So what is stored of one reads as the same body again, and nothing that
+    /// was taken as one is refused later.
+    fn try_from(sent: Vec<Inline>) -> Result<Self, CommentBodyError> {
+        if sent.len() > Self::MAX_PIECES {
+            return Err(CommentBodyError::TooManyPieces);
+        }
+        let mut line = Line::default();
+        for mut piece in sent {
+            refuse(&piece)?;
+            if let Inline::Mention { id, .. } = &mut piece {
+                *id = None;
+            }
+            line.push(piece);
+        }
+        let line = line.finish();
+        Measure::of(&line).fits(&line)?;
         Ok(Self(line))
     }
 }
@@ -333,12 +387,23 @@ pub enum CommentAuthor {
     Gone,
 }
 
+/// What a comment says, as far as it can be read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CommentSaid {
+    /// What its author wrote.
+    Text { text: CommentBody },
+    /// What is stored of it is damaged, and nobody can read it. Its author can say it again, and whoever has
+    /// full access to the page can delete it.
+    Unreadable,
+}
+
 /// One comment of a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Comment {
     pub id: CommentId,
     pub by: CommentAuthor,
-    pub text: CommentBody,
+    pub said: CommentSaid,
     pub created_at: Timestamp,
     /// When its author changed it last. `null` if never.
     pub edited_at: Option<Timestamp>,
@@ -376,7 +441,7 @@ pub struct NamedInComments {
     pub pages: Vec<LinkedPage>,
 }
 
-/// Up to 50 threads of a page, oldest first.
+/// Up to 25 threads of a page, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ThreadList {
     pub threads: Vec<Thread>,
@@ -385,12 +450,24 @@ pub struct ThreadList {
     pub named: NamedInComments,
 }
 
-/// A thread with everything that was said in it, oldest first.
+impl ThreadList {
+    /// The most threads in one part. With the first and the last comment of each, that is twice as many comments.
+    pub const PART: usize = 25;
+}
+
+/// A thread with up to 50 of the comments in it, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ThreadWithComments {
     pub thread: Thread,
     pub comments: Vec<Comment>,
+    /// The last of `comments` if more follow it; `null` on the last part.
+    pub next: Option<CommentId>,
     pub named: NamedInComments,
+}
+
+impl ThreadWithComments {
+    /// The most comments in one part, beside the two that the thread itself shows.
+    pub const PART: usize = 50;
 }
 
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {

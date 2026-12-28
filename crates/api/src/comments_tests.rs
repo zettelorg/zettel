@@ -135,6 +135,124 @@ fn a_mention_in_a_comment_keeps_no_id() {
     assert_eq!(body.as_slice(), [Inline::Mention { id: None, user_id }]);
 }
 
+/// A link with an address of its own, of so many characters.
+fn linked(letter: &str, chars: usize) -> Inline {
+    let start = format!("https://example.org/{letter}/");
+    let href = format!("{start}{}", "x".repeat(chars - start.len()));
+    let href = LinkHref::try_from(href).unwrap();
+    marked(letter, vec![Mark::Link { href }])
+}
+
+fn bytes(line: &[Inline]) -> usize {
+    serde_json::to_vec(line).unwrap().len()
+}
+
+/// Whatever pieces a line is sent in, the body is the line in its one form: a text is cut at each end of a line,
+/// neighbours with the same marks are one piece, and marks are in their order, each once.
+#[test]
+fn a_body_is_the_line_in_its_one_form() {
+    let sent = vec![
+        marked("one\r\ntwo", vec![Mark::Italic, Mark::Bold, Mark::Bold]),
+        text(""),
+        marked(" three\r", vec![Mark::Bold, Mark::Italic]),
+        text("\nfour"),
+        text(" five"),
+    ];
+    let strong = || vec![Mark::Bold, Mark::Italic];
+    let body = CommentBody::try_from(sent.clone()).unwrap();
+    let one_form = [
+        marked("one", strong()),
+        Inline::LineBreak,
+        marked("two three", strong()),
+        Inline::LineBreak,
+        text("four five"),
+    ];
+    assert_eq!(body.as_slice(), one_form);
+    assert_eq!(body.as_slice(), crate::line::canonical_line(&sent));
+}
+
+/// The limits are counted on the one form, in which each end of a line is a piece. So a text of few characters
+/// can be too many pieces, and is refused where it is read and not later.
+#[test]
+fn the_ends_of_lines_in_a_text_are_pieces() {
+    let lines = |count: usize| vec![text(&"line\n".repeat(count))];
+    let body = CommentBody::try_from(lines(100)).unwrap();
+    assert_eq!(body.as_slice().len(), CommentBody::MAX_PIECES);
+    assert_eq!(refused(lines(101)), CommentBodyError::TooManyPieces);
+    let words = "a comment has at most 200 pieces, and each end of a line is one";
+    assert_eq!(CommentBodyError::TooManyPieces.to_string(), words);
+    // Pieces that are one in the end are still too many to send.
+    let letters = vec![text("x"); CommentBody::MAX_PIECES + 1];
+    assert_eq!(refused(letters), CommentBodyError::TooManyPieces);
+}
+
+/// The addresses of links, the marks and the mentions are stored with the text, and all of it has one limit.
+#[test]
+fn a_body_is_limited_by_its_bytes_as_json() {
+    let mut line: Vec<Inline> = (0..7).map(|n| linked(&n.to_string(), 2_000)).collect();
+    line.push(linked("7", 100));
+    let room = CommentBody::MAX_BYTES - bytes(&line);
+    assert!((1..1_900).contains(&room), "{room}");
+    line.pop();
+    line.push(linked("7", 100 + room));
+    assert_eq!(bytes(&line), CommentBody::MAX_BYTES);
+    CommentBody::try_from(line.clone()).unwrap();
+    line.pop();
+    line.push(linked("7", 101 + room));
+    assert_eq!(refused(line), CommentBodyError::TooLarge);
+    let words =
+        "a comment has at most 16384 bytes as JSON, with its marks and the addresses of its links";
+    assert_eq!(CommentBodyError::TooLarge.to_string(), words);
+    // What JSON writes with more letters than one counts as it is written.
+    let bells = |count: usize| vec![text(&"\u{7}".repeat(count))];
+    CommentBody::try_from(bells(CommentBody::MAX_CHARS)).unwrap();
+    let links = vec![linked("a", 2_000), linked("b", 2_000), linked("c", 500)];
+    let many = [bells(CommentBody::MAX_CHARS - 3), links].concat();
+    assert_eq!(refused(many), CommentBodyError::TooLarge);
+}
+
+/// What was taken once is taken again as the same body, from its pieces and from its JSON, at every edge. So what
+/// is stored of a comment is never refused when it is read.
+#[test]
+fn a_body_reads_as_itself_again() {
+    let mut largest: Vec<Inline> = (0..7).map(|n| linked(&n.to_string(), 2_000)).collect();
+    let room = CommentBody::MAX_BYTES - bytes(&largest) - bytes(&[linked("7", 100)]) + 1;
+    largest.push(linked("7", 100 + room));
+    let user_id = UserId::generate();
+    let id = BlockId::try_from("m1".to_owned()).ok();
+    let lines = [
+        vec![text(&"line\n".repeat(100))],
+        vec![text(&"é".repeat(CommentBody::MAX_CHARS))],
+        vec![
+            text("a\rb"),
+            text("\nc\"\\\u{202e}"),
+            Inline::Mention { id, user_id },
+        ],
+        vec![text("x"); CommentBody::MAX_PIECES],
+        largest,
+    ];
+    for line in lines {
+        let body = CommentBody::try_from(line).unwrap();
+        let pieces: Vec<Inline> = body.clone().into();
+        assert_eq!(CommentBody::try_from(pieces).unwrap(), body);
+        let json = serde_json::to_string(&body).unwrap();
+        assert!(json.len() <= CommentBody::MAX_BYTES, "{}", json.len());
+        assert_eq!(serde_json::from_str::<CommentBody>(&json).unwrap(), body);
+    }
+}
+
+/// A comment that cannot be read is no comment with an empty text: it says what it is.
+#[test]
+fn what_a_comment_says_is_text_or_cannot_be_read() {
+    let text: CommentBody =
+        serde_json::from_value(json!([{ "type": "text", "text": "Yes.", "marks": [] }])).unwrap();
+    let said = CommentSaid::Text { text };
+    let json = json!({ "kind": "text", "text": [{ "type": "text", "text": "Yes.", "marks": [] }] });
+    assert_eq!(serde_json::to_value(&said).unwrap(), json);
+    let unreadable = serde_json::to_value(CommentSaid::Unreadable).unwrap();
+    assert_eq!(unreadable, json!({ "kind": "unreadable" }));
+}
+
 /// The type is the only way in, also from JSON, and says in words why it refuses.
 #[test]
 fn a_body_is_read_from_json_only_if_it_is_one() {

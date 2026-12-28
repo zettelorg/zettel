@@ -61,7 +61,8 @@ pub(super) fn cases() -> Vec<Case> {
         Case {
             op: "GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}",
             path: read,
-            query: no_query,
+            // Whatever comes after no comment at all: the whole thread.
+            query: |_| "?after=00000000-0000-7000-8000-000000000000".to_owned(),
             body: no_body,
             caller: Caller::Guest,
             success: StatusCode::OK,

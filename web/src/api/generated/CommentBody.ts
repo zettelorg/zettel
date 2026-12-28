@@ -2,10 +2,11 @@
 import type { Inline } from "./Inline";
 
 /**
- * What a comment says: one line of text as a page has it, with marks, line breaks, mentions of people and links
- * to pages. Its author replaces it whole.
+ * What a comment says: a line of text as a page has it, with marks, line breaks, mentions and links to pages.
+ * Its author replaces it whole.
  *
- * It needs text that shows, a mention or a link. At most 2,000 characters in 200 pieces, 20 people and 20
- * pages. No colour, no comment on it, no NUL character. The `id` of a mention is dropped.
+ * It needs visible text, a mention or a link. At most 2,000 characters, 20 people, 20 pages, 200 pieces (a
+ * line break is one), 16 KiB as JSON with its links. No colour, no comment on it, no NUL. A mention's `id`
+ * is dropped.
  */
 export type CommentBody = Array<Inline>;

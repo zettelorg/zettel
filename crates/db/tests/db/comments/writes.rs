@@ -44,7 +44,7 @@ async fn a_thread_begins_with_a_comment_and_is_answered() -> Result<()> {
     let answer = answer.await?;
     assert_eq!(announced(&mut signals)?, told);
     assert_eq!(author(&answer), Some(a.member.id));
-    let whole = db.thread(&stage.owner, page, thread.id).await?;
+    let whole = db.thread(&stage.owner, (page, thread.id), None).await?;
     assert_eq!(whole.thread.replies, 1);
     assert_eq!(whole.thread.last.as_ref(), Some(&answer));
     assert_eq!(whole.comments, [thread.first, answer]);
@@ -201,9 +201,9 @@ async fn only_its_author_has_a_comment_say_something_else() -> Result<()> {
 
     let changed = db.change_comment(&stage.member, at, &words).await?;
     assert!(announced(&mut signals).is_ok());
-    assert_eq!(text_of(&changed.text), "Is the cabin paid?");
+    assert_eq!(text_of(&changed), "Is the cabin paid?");
     assert!(changed.edited_at.is_some_and(|at| at >= changed.created_at));
-    let whole = db.thread(&stage.guest, page, comments.open).await?;
+    let whole = db.thread(&stage.guest, (page, comments.open), None).await?;
     assert_eq!(whole.comments[0], changed);
     assert_eq!(whole.thread.first, changed);
     // A program of the author's is the author.

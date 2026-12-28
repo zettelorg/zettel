@@ -242,7 +242,7 @@ impl Db {
             damaged: Vec::new(),
         };
         for row in rows {
-            if read_body(&row.body).is_err() && self.stays(row.workspace_id, row.page_id).await? {
+            if read_body(&row.body).is_none() && self.stays(row.workspace_id, row.page_id).await? {
                 found.damaged.push(DamagedComment {
                     page: PageId(row.page_id),
                     thread: ThreadId(row.thread_id),

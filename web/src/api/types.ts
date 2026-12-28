@@ -90,6 +90,7 @@ export type { CommentBody } from "./generated/CommentBody";
 export type { CommentId } from "./generated/CommentId";
 export type { CommentInput } from "./generated/CommentInput";
 export type { CommentQuote } from "./generated/CommentQuote";
+export type { CommentSaid } from "./generated/CommentSaid";
 export type { ConfirmConnection } from "./generated/ConfirmConnection";
 export type { ConnectionId } from "./generated/ConnectionId";
 export type { ConnectionKind } from "./generated/ConnectionKind";

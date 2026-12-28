@@ -5,9 +5,9 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, Inline, LinkedPage,
-    NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState, ThreadStatus,
-    Timestamp, UserId,
+    AccessLevel, Comment, CommentAuthor, CommentBody, CommentId, CommentNames, CommentSaid,
+    LinkedPage, NamedInComments, PageId, Person, Thread, ThreadAnchor, ThreadId, ThreadState,
+    ThreadStatus, Timestamp, UserId,
 };
 use zettel_doc::markdown::Names;
 
@@ -33,12 +33,17 @@ pub(super) struct Row {
     body: String,
     created_at: OffsetDateTime,
     edited_at: Option<OffsetDateTime>,
+    /// Which comment of the thread it is, from 1.
+    nth: i64,
     /// How many comments the thread has.
     total: i64,
+    /// Its place among the comments that were asked for, from 1. 0 for one that is here only because the
+    /// thread begins or ends with it.
+    listed: i64,
 }
 
-/// A thread before anybody in it is named, with the comments that were asked for: all of them, or the first and
-/// the last. The oldest is first.
+/// A thread before anybody in it is named, with the comments that were asked for, and with its first and its
+/// last where the statement gives those. The oldest is first.
 #[derive(Debug)]
 pub(super) struct Kept {
     pub(super) id: ThreadId,
@@ -56,16 +61,29 @@ struct Said {
     id: CommentId,
     author: UserId,
     how: How,
-    body: CommentBody,
+    said: CommentSaid,
     created_at: Timestamp,
     edited_at: Option<Timestamp>,
+    /// Whether the thread begins or ends with it.
+    is_end: bool,
+    listed: u32,
 }
 
-/// Reads what is stored as the body of a comment.
-pub(super) fn read_body(json: &str) -> Result<CommentBody, DbError> {
-    let line: Vec<Inline> =
-        serde_json::from_str(json).map_err(|error| DbError::Internal(error.into()))?;
-    decode(line)
+/// Reads what is stored as the body of a comment, if it is one.
+pub(super) fn read_body(json: &str) -> Option<CommentBody> {
+    serde_json::from_str(json).ok()
+}
+
+/// What a stored comment says. One that is damaged fails nobody's request: the comment says of itself that it
+/// cannot be read, to everybody who reads the others, and `zettel verify` names it.
+fn said(comment: CommentId, json: &str) -> CommentSaid {
+    match read_body(json) {
+        Some(text) => CommentSaid::Text { text },
+        None => {
+            tracing::warn!(comment = %comment.0, "what is stored of a comment cannot be read");
+            CommentSaid::Unreadable
+        }
+    }
 }
 
 impl Row {
@@ -94,9 +112,11 @@ impl Row {
             id: CommentId(self.id),
             author: UserId(self.author_id),
             how: How::read(self.via, self.token_name)?,
-            body: read_body(&self.body)?,
+            said: said(CommentId(self.id), &self.body),
             created_at: self.created_at.into(),
             edited_at: self.edited_at.map(Timestamp::from),
+            is_end: self.nth == 1 || self.nth == self.total,
+            listed: decode(self.listed)?,
         };
         Ok((thread, said))
     }
@@ -131,10 +151,13 @@ pub(super) fn named(threads: &[Kept]) -> CommentNames {
     for thread in threads {
         all.people.extend(thread.resolved.and_then(|(by, _)| by));
         for said in &thread.comments {
-            let CommentNames { people, pages } = said.body.named();
             all.people.insert(said.author);
-            all.people.extend(people);
-            all.pages.extend(pages);
+            // What cannot be read names nobody.
+            if let CommentSaid::Text { text } = &said.said {
+                let CommentNames { people, pages } = text.named();
+                all.people.extend(people);
+                all.pages.extend(pages);
+            }
         }
     }
     all
@@ -160,7 +183,7 @@ impl Said {
         Comment {
             id: self.id,
             by,
-            text: self.body.clone(),
+            said: self.said.clone(),
             created_at: self.created_at,
             edited_at: self.edited_at,
         }
@@ -195,9 +218,26 @@ impl Kept {
         })
     }
 
+    /// Keeps `most` of the comments that were asked for, and the two that the thread begins and ends with.
+    /// If more were asked for, it says with which comment the part ends that is left.
+    pub(super) fn cut(&mut self, most: usize) -> Option<CommentId> {
+        let most = u32::try_from(most).unwrap_or(u32::MAX);
+        let (mut end, mut is_longer) = (None, false);
+        for said in &mut self.comments {
+            if said.listed > most {
+                is_longer = true;
+                said.listed = 0;
+            } else if said.listed > 0 {
+                end = Some(said.id);
+            }
+        }
+        self.comments.retain(|said| said.is_end || said.listed > 0);
+        end.filter(|_| is_longer)
+    }
+
     /// The comments that were asked for, oldest first.
     pub(super) fn comments(&self, names: &Names) -> Vec<Comment> {
-        let comments = self.comments.iter();
+        let comments = self.comments.iter().filter(|said| said.listed > 0);
         comments
             .map(|said| said.comment(names, self.reader))
             .collect()

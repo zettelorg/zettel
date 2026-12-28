@@ -13,3 +13,4 @@ mod write;
 
 pub use inspect::{CommentDamage, DamagedComment, InspectedComments};
 pub use read::TO_READ_COMMENTS;
+pub(crate) use read::{readable_comments, readable_threads, said_in};

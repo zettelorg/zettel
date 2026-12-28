@@ -23,6 +23,7 @@ export const limits = {
   comment_range_texts: 100,
   comment_overlap: 20,
   comment_chars: 2_000,
+  comment_bytes: 16_384,
   comment_people: 20,
   thread_comments: 100,
   page_threads: 2_000,

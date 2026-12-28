@@ -3,6 +3,7 @@ import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
   AiConnectionId,
+  Comment,
   CommentId,
   FileId,
   FileList,
@@ -14,6 +15,7 @@ import type {
   StoredFile,
   TagId,
   ThreadId,
+  ThreadWithComments,
   WorkspaceId,
 } from "./types";
 
@@ -106,25 +108,36 @@ async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefine
   return all.find(({ id }) => id === tag_id);
 }
 
-/** A thread of comments with all that is said in it, or nothing where no thread is named. */
+/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
 async function thread(
   ask: Ask,
   page: { workspace_id: WorkspaceId; page_id: PageId },
   thread_id: ThreadId | undefined,
-) {
+  after: CommentId | null = null,
+): Promise<ThreadWithComments | undefined> {
   if (thread_id === undefined) return undefined;
   const path = { ...page, thread_id };
-  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", { path });
+  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
+    path,
+    query: { after },
+  });
 }
 
-/** One comment of a thread, as it reads now. */
+/** One comment of a thread, as it reads now, in whichever part of the thread it is. */
 async function comment(
   ask: Ask,
   { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
   comment_id: CommentId | undefined,
-) {
-  const now = await thread(ask, page, thread_id);
-  return now?.comments.find(({ id }) => id === comment_id);
+): Promise<Comment | undefined> {
+  if (comment_id === undefined) return undefined;
+  let after: CommentId | null = null;
+  do {
+    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
+    const found = part?.comments.find(({ id }) => id === comment_id);
+    if (found !== undefined) return found;
+    after = part?.next ?? null;
+  } while (after !== null);
+  return undefined;
 }
 
 /** A file on a page, in the list of all that are there: there is no other place that tells of it. */

@@ -45,6 +45,9 @@ pub struct WireLimits {
     pub comment_overlap: usize,
     /// Characters of text in one comment.
     pub comment_chars: usize,
+    /// Bytes of one comment as it is stored and sent, which is as JSON: its text, marks, addresses of links,
+    /// mentions and line breaks together.
+    pub comment_bytes: usize,
     /// Different people that one comment mentions.
     pub comment_people: usize,
     /// Comments in one thread.
@@ -78,6 +81,7 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     comment_range_texts: 100,
     comment_overlap: 20,
     comment_chars: CommentBody::MAX_CHARS,
+    comment_bytes: CommentBody::MAX_BYTES,
     comment_people: CommentBody::MAX_PEOPLE,
     thread_comments: 100,
     page_threads: 2_000,
@@ -109,6 +113,7 @@ mod tests {
             "comment_range_texts": 100,
             "comment_overlap": 20,
             "comment_chars": 2_000,
+            "comment_bytes": 16_384,
             "comment_people": 20,
             "thread_comments": 100,
             "page_threads": 2_000,
