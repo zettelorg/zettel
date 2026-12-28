@@ -5,7 +5,7 @@ members = ["crates/*"]
 
 [workspace.package]
 # Nothing is published to a registry and every internal dependency is path-only,
-# so crate versions stay frozen; releases are tagged in git (see cliff.toml).
+# so crate versions stay frozen; releases are tagged in git (see release-please-config.json).
 version = "0.0.0"
 edition = "2024"
 # The pinned toolchain exactly (`ratchet:pins`): no older compiler is ever tested.
