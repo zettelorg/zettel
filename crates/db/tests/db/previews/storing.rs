@@ -1,7 +1,7 @@
 //! What was found, its picture, and when both go. How a preview goes with its link, and what a copy has, is tested
 //! with a server that reads the text of pages: `crates/server/tests/http/previews/life.rs`.
 
-use zettel_api::{ApiErrorCode, FileId, LinkPreviewContent, LinkPreviewState};
+use zettel_api::{ApiErrorCode, FileId, LinkPreviewContent, LinkPreviewState, PreviewDescription};
 use zettel_db::files::ByteRange;
 
 use super::*;
@@ -108,6 +108,54 @@ async fn a_picture_goes_with_the_next_one_and_with_the_page() -> Result<()> {
     assert_eq!((stage.pictures().await?, stage.off_by().await?), (0, 0));
     let chunks = "SELECT count(*) FROM blob_chunks";
     assert_eq!(stage.number(chunks).await?, 0);
+    stage.close().await
+}
+
+/// The longest text of each kind that the types make is stored, and the table takes not one letter more.
+#[tokio::test]
+async fn the_table_takes_texts_as_long_as_the_types_make_them() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.root;
+    stage.ask(&stage.member, page, LINK).await?;
+    let job = stage.claim().await?;
+    let long = "é".repeat(1000);
+    let site = PreviewSite::of(&long).context("no site")?;
+    let title = PreviewTitle::of(&long).context("no title")?;
+    let description = PreviewDescription::of(&long).context("no description")?;
+    let lengths = [site.as_str(), title.as_str(), description.as_str()];
+    assert_eq!(
+        lengths.map(|text| text.chars().count()),
+        [
+            PreviewSite::MAX_CHARS,
+            PreviewTitle::MAX_CHARS,
+            PreviewDescription::MAX_CHARS
+        ]
+    );
+    let found = FoundPreview {
+        site: &site,
+        title: Some(&title),
+        description: Some(&description),
+        picture: None,
+    };
+    let outcome = PreviewOutcome::Found(found);
+    stage
+        .db
+        .finish_preview(&job, outcome, PreviewCost::default())
+        .await?;
+    let seen = stage.seen(&stage.member, page).await?.remove(0);
+    let shown = seen.shown.context("nothing is shown")?;
+    assert_eq!(
+        (shown.site, shown.title, shown.description),
+        (site, Some(title), Some(description))
+    );
+    for longer in [
+        "UPDATE link_previews SET site = site || 'x'",
+        "UPDATE link_previews SET title = title || 'x'",
+        "UPDATE link_previews SET description = description || 'x'",
+    ] {
+        let refused = stage.test_db.run(longer, &[]).await;
+        assert!(refused.is_err(), "{longer}");
+    }
     stage.close().await
 }
 
