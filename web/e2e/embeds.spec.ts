@@ -153,8 +153,11 @@ test("nothing of the other site is loaded until the reader asks, and then the on
   await expect(
     video.locator(".blk-shown-head").getByText("www.youtube.com/watch?v=aqz-KE-bpKQ"),
   ).toBeVisible();
-  // The keyboard is in the frame, goes through it, and out of it to what comes next on the page.
-  await expect(frame).toBeFocused();
+  // The keyboard is in the room of the frame, which is ours, and never given to the frame by the page.
+  // The Tab key leads into the player, through it, and out of it to what comes next on the page.
+  await expect(
+    video.getByRole("group", { name: "YouTube: www.youtube.com/watch?v=aqz-KE-bpKQ" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(frame.contentFrame().locator("#play")).toBeFocused();
   await page.keyboard.press("Tab");

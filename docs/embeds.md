@@ -67,7 +67,8 @@ player is closed at once, the keyboard goes back to where it was, and the block 
 Zettel cannot see a press inside the frame of another site, and the mouse resting over a player says nothing, because it rests there while
 you type. So after you were elsewhere on the page, **the first press on a player is Zettel's and says that you mean the player; the next
 one is the player's**. With a mouse, by touch and with a screen reader it is the same. It costs nothing right after the press that showed
-the player, and nothing with the Tab key.
+the player, and nothing with the Tab key: that press says that you mean the player, too. So until you go elsewhere on the page a player
+in Firefox, which lets a frame take the keyboard that nobody pressed in, can have it without another press of yours.
 
 ## What holds a frame
 

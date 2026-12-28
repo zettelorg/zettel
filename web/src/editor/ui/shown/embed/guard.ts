@@ -46,6 +46,8 @@ export function guard({ frame, room, shield, onTaken, giveBack }: Guarded): Guar
     shield.hidden = next === "inside";
   };
   const isOurs = (target: EventTarget | null) => target instanceof Node && room.contains(target);
+  /** The window's own event, and not one of an element on its way down through the window. */
+  const ofWindow = ({ target, currentTarget }: Event) => target === currentTarget;
   const stop = new AbortController();
   const options = { signal: stop.signal, capture: true };
 
@@ -92,8 +94,8 @@ export function guard({ frame, room, shield, onTaken, giveBack }: Guarded): Guar
   // everything. A window that comes back with the frame as it was is no such thing.
   window.addEventListener(
     "focus",
-    ({ target }) => {
-      if (target === window && document.activeElement !== frame) set("elsewhere");
+    (event) => {
+      if (ofWindow(event) && document.activeElement !== frame) set("elsewhere");
     },
     options,
   );
@@ -112,8 +114,8 @@ export function guard({ frame, room, shield, onTaken, giveBack }: Guarded): Guar
   // after the event.
   window.addEventListener(
     "blur",
-    ({ target }) => {
-      if (target === window) queueMicrotask(look);
+    (event) => {
+      if (ofWindow(event)) queueMicrotask(look);
     },
     options,
   );

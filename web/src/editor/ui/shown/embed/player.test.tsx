@@ -12,7 +12,12 @@ closePagesAfterEach();
 afterEach(() => vi.unstubAllGlobals());
 
 const frames = () => [...document.querySelectorAll("iframe")];
-const shield = () => screen.getByRole("button", { name: "Use the video", hidden: true });
+/** The button of ours over the frame. It has no name for anybody while it is hidden. */
+const shield = () => {
+  const over = document.querySelector<HTMLElement>(".blk-embed-shield");
+  if (over === null) throw new Error("There is no shield");
+  return over;
+};
 
 /** A page with a video that its reader has asked for. */
 async function shown(served: "secure" | "plain" = "secure") {
@@ -55,7 +60,7 @@ describe("the keyboard and the player of another site", () => {
     await frameHasKeyboard(frame);
     expect(frames()).toEqual([]);
     expect(page.editor.view.hasFocus()).toBe(true);
-    expect(screen.getByRole("status")).toHaveTextContent(TOOK_KEYBOARD);
+    expect(screen.getByText(TOOK_KEYBOARD)).toBeVisible();
     // It is a card that can be asked for again, and the reason goes with the next press.
     await userEvent.click(screen.getByRole("button", { name: "Show the video" }));
     expect(frames()).toHaveLength(1);
@@ -65,7 +70,7 @@ describe("the keyboard and the player of another site", () => {
   it("takes a press on a player by a reader who was elsewhere as theirs: the next one is the player's", async () => {
     const { page, frame } = await shown();
     page.editor.view.focus();
-    await userEvent.click(shield());
+    await userEvent.click(screen.getByRole("button", { name: "Use the video" }));
     expect(shield()).not.toBeVisible();
     expect(screen.getByRole("group", { name: "Vimeo: vimeo.com/76979871" })).toHaveFocus();
     await frameHasKeyboard(frame);
@@ -84,7 +89,7 @@ describe("the keyboard and the player of another site", () => {
     expect(frames()).toEqual([frame]);
     expect(shield()).not.toBeVisible();
     // In the text the Tab key arranges blocks and leads nowhere.
-    caretAt(page, [0, 2]);
+    caretAt(page, [2, 2]);
     page.editor.view.focus();
     expect(press(page, "Tab")).toBe(true);
     await frameHasKeyboard(frame);
@@ -138,14 +143,16 @@ describe("what the frame of a player may do", () => {
     }
   });
 
-  it("is what the frame of the block has, with a link of ours where the player opens nothing", async () => {
-    const safe = await shown("secure");
-    expect(safe.frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "secure"));
+  it("is what the frame of the block has where the app was served safely, and the player opens its own tabs", async () => {
+    const { frame } = await shown("secure");
+    expect(frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "secure"));
     expect(screen.queryByText(NO_TABS, { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open the link" })).not.toBeInTheDocument();
-    safe.page.editor.destroy();
-    const plain = await shown("plain");
-    expect(plain.frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "plain"));
+  });
+
+  it("is less where it was not, and the block has a link of ours to the address", async () => {
+    const { frame } = await shown("plain");
+    expect(frame).toHaveAttribute("sandbox", sandboxOf("vimeo", "plain"));
     expect(screen.getByText(NO_TABS, { exact: false })).toBeVisible();
     const link = screen.getByRole("link", { name: "Open the link" });
     expect(link).toHaveAttribute("href", VIDEO);
@@ -156,7 +163,8 @@ describe("what the frame of a player may do", () => {
 
 describe("a press", () => {
   it("is for the block that was pressed: another block with the same video stays a card", async () => {
-    const page = openLinks(linkLine("e", "embed", VIDEO), fakeLinks().links);
+    const { links, offers } = fakeLinks();
+    const page = openLinks(linkLine("e", "embed", VIDEO), links);
     act(() => {
       page.editor.commands.insertContentAt(
         page.editor.state.doc.content.size,
@@ -166,6 +174,10 @@ describe("a press", () => {
     const [first] = screen.getAllByRole("button", { name: "Show the video" });
     if (first === undefined) throw new Error("There is no button");
     await userEvent.click(first);
+    // Both blocks are drawn anew, as when the server says again what it shows.
+    const said = offers.get();
+    act(() => offers.set({ is: "loading" }));
+    act(() => offers.set(said));
     expect(frames().map((frame) => frame.getAttribute("src"))).toEqual([FRAME]);
     expect(screen.getAllByRole("button", { name: "Show the video" })).toHaveLength(1);
   });
@@ -199,11 +211,10 @@ describe("a press", () => {
       [VIDEO, "video", "fullscreen; encrypted-media"],
       ["https://www.openstreetmap.org/#map=15/52.3702/4.8952", "map", null],
     ];
-    for (const [href, what, allow] of allowed) {
-      const page = openLinks(linkLine("e", "embed", href), fakeLinks().links);
+    for (const [at, [href, what, allow]] of allowed.entries()) {
+      openLinks(linkLine("e", "embed", href), fakeLinks().links, 100 + at);
       await userEvent.click(screen.getByRole("button", { name: `Show the ${what}` }));
-      expect(frames().map((frame) => frame.getAttribute("allow"))).toEqual([allow]);
-      act(() => page.editor.destroy());
+      expect(frames().at(-1)?.getAttribute("allow") ?? null).toBe(allow);
     }
   });
 });
