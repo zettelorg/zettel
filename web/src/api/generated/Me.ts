@@ -2,6 +2,7 @@
 import type { DisplayName } from "./DisplayName";
 import type { EmailAddress } from "./EmailAddress";
 import type { InstanceRole } from "./InstanceRole";
+import type { NewWorkspaces } from "./NewWorkspaces";
 import type { UserId } from "./UserId";
 import type { WorkspaceSummary } from "./WorkspaceSummary";
 
@@ -12,4 +13,4 @@ export type Me = { user_id: UserId, email: EmailAddress, display_name: DisplayNa
 /**
  * Every workspace the account is a member of, by name.
  */
-workspaces: Array<WorkspaceSummary>, };
+workspaces: Array<WorkspaceSummary>, new_workspaces: NewWorkspaces, };

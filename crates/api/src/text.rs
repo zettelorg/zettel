@@ -341,6 +341,24 @@ fn is_icon(text: &str) -> bool {
         && text.chars().any(|c| !c.is_ascii() && !is_invisible(c))
 }
 
+/// The name without every `'s` that ends a word.
+fn without_possessives(name: &str) -> String {
+    let mut parts = name.split(['\'', '’']);
+    let mut kept = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.strip_prefix('s') {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_alphanumeric()) => {
+                kept.push_str(rest);
+            }
+            Some(_) | None => {
+                kept.push('\'');
+                kept.push_str(part);
+            }
+        }
+    }
+    kept
+}
+
 impl PageTitle {
     /// The title that comes closest to `raw`, which may be from another program: what no title can have is a
     /// space, and what is too long is cut.
@@ -363,11 +381,11 @@ impl PageTitle {
 
 impl WorkspaceSlug {
     /// An address made from a name: every run of other characters becomes one hyphen. A name
-    /// without an ASCII letter or digit gives `workspace`.
+    /// without an ASCII letter or digit gives `workspace`. Of "Ana's workspace" the `'s` is left out.
     #[must_use]
     pub fn from_name(name: &str) -> Self {
         let mut slug = String::new();
-        for word in name
+        for word in without_possessives(name)
             .split(|c: char| !c.is_ascii_alphanumeric())
             .filter(|word| !word.is_empty())
         {

@@ -6,6 +6,7 @@ mod disconnect;
 mod fills;
 mod follow;
 mod invites;
+mod let_in;
 mod links;
 mod logout;
 mod page_invites;

@@ -140,6 +140,8 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::Reauthenticate
         | ApiErrorCode::PasswordSignInOff
         | ApiErrorCode::CrossOrigin
+        | ApiErrorCode::WorkspacesByAdmins
+        | ApiErrorCode::WorkspacesNotLetIn
         | ApiErrorCode::NotYourImport => StatusCode::FORBIDDEN,
         ApiErrorCode::NotFound | ApiErrorCode::UnknownRoute => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
@@ -147,6 +149,7 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         | ApiErrorCode::AlreadyDone
         | ApiErrorCode::EmailTaken
         | ApiErrorCode::SlugTaken
+        | ApiErrorCode::WorkspaceLimit
         | ApiErrorCode::LastOwner
         | ApiErrorCode::LastAdmin
         | ApiErrorCode::LastFullAccess

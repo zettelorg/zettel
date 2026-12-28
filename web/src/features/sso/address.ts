@@ -14,7 +14,11 @@ export interface SignInAddress {
   failure: FailureWords | null;
   /** `with=oidc`: start at this provider at once. A provider's own launcher opens this address. */
   with: ProviderKey | null;
-  /** `password`: show the password form, and send nobody anywhere. The address for a bad day. */
+  /**
+   * `password`: show the password form, and send nobody anywhere. The address for a bad day. Where
+   * passwords are for admins, only this one has the form, and one with a `failure` whose way on is
+   * the password.
+   */
   password: boolean;
   /** `signed_out`: the person has just signed out here. */
   signedOut: boolean;

@@ -90,6 +90,7 @@ impl Wanted {
                 Audience::Public
                 | Audience::Session
                 | Audience::InstanceAdmin
+                | Audience::WorkspaceMaker
                 | Audience::Member
                 | Audience::FullMember
                 | Audience::WorkspaceAdmin
