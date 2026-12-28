@@ -243,7 +243,10 @@ async fn an_inbox_that_changes_is_told_to_its_person_alone() -> Result<()> {
         assert_eq!(heard, told);
     }
     for client in [&mut owner, &mut admin, &mut program] {
-        assert_eq!(heard_before(client, &marked).await?, [page.clone()]);
+        assert_eq!(
+            heard_before(client, &marked).await?,
+            std::slice::from_ref(&page)
+        );
     }
     let elsewhere = heard_before(&mut there, &WorkspaceEvent::WorkspaceChanged).await?;
     assert_eq!(elsewhere, []);

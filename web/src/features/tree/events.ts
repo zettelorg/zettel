@@ -83,6 +83,11 @@ function handlers(
     askFavorites();
     askRecent();
   };
+  /**
+   * A notification about a page that its person cannot open is neither listed nor counted, and no
+   * `inbox_changed` says so when a page goes, comes back or is closed to them.
+   */
+  const pagesComeAndGo = () => outdated(keys.inbox(workspace));
   let connected = false;
   return {
     // The connection is new: nothing was heard before it, and what was asked over the old one is
@@ -111,9 +116,11 @@ function handlers(
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
       outdated(keys.tagged(workspace));
+      pagesComeAndGo();
     },
     tree_changed: () => {
       store.changedMuch();
+      pagesComeAndGo();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
     // and the session are asked for at the same time and put on screen in one step: a space and
@@ -123,6 +130,7 @@ function handlers(
       // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
       // and no `tags_changed` says so.
       outdated(keys.tags(workspace));
+      pagesComeAndGo();
     },
     spaces_changed: () => {
       store.spacesChanged();

@@ -37,6 +37,7 @@ describe("live updates after signing in again", () => {
       pages_removed: ignore,
       tree_changed: ignore,
       access_changed: ignore,
+      inbox_changed: ignore,
       spaces_changed: ignore,
       members_changed: ignore,
       workspace_changed: ignore,
