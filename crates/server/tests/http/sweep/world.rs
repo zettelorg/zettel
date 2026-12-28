@@ -5,7 +5,7 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
-use zettel_api::{ApiTokenSecret, VersionId};
+use zettel_api::{AiConversationId, ApiTokenSecret, VersionId};
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
@@ -37,6 +37,9 @@ pub(super) struct World {
     imports_of_b: ImportWorld,
     pub(super) assistant: AssistantWorld,
     assistant_of_b: AssistantWorld,
+    /// Of the member, with one question that was answered from `child`.
+    pub(super) conversation: AiConversationId,
+    conversation_of_b: AiConversationId,
     /// Beside `pages`, and by a link for everybody.
     pub(super) public: Public,
     public_of_b: Public,
@@ -84,7 +87,13 @@ impl World {
         let people = fixtures::World::create(db).await?;
         let pages = PageWorld::create(db, &people.a).await?;
         let pages_of_b = PageWorld::create(db, &people.b).await?;
+        let assistant = AssistantWorld::create(db, &people.a).await?;
+        let assistant_of_b = AssistantWorld::create(db, &people.b).await?;
+        let (member, member_of_b) = (&people.a.member, &people.b.member);
         let world = Self {
+            conversation: AssistantWorld::talk(db, &people.a, member, pages.child).await?,
+            conversation_of_b: AssistantWorld::talk(db, &people.b, member_of_b, pages_of_b.child)
+                .await?,
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
             version: older_version(db, &people.a, &pages).await?,
@@ -93,8 +102,8 @@ impl World {
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
-            assistant: AssistantWorld::create(db, &people.a).await?,
-            assistant_of_b: AssistantWorld::create(db, &people.b).await?,
+            assistant,
+            assistant_of_b,
             public: Public(PublicWorld::create(db, &people.a, &pages).await?),
             public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
             pages,
@@ -263,6 +272,8 @@ pub(super) fn swapped(world: &World) -> World {
         imports_of_b: world.imports,
         assistant: world.assistant_of_b,
         assistant_of_b: world.assistant,
+        conversation: world.conversation_of_b,
+        conversation_of_b: world.conversation,
         public: world.public_of_b.clone(),
         public_of_b: world.public.clone(),
     }

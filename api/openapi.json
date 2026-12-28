@@ -519,6 +519,22 @@
         ],
         "type": "object"
       },
+      "AiBlock": {
+        "description": "One block of an answer.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/AiContent"
+          },
+          "indent": {
+            "$ref": "#/components/schemas/Indent"
+          }
+        },
+        "required": [
+          "indent",
+          "content"
+        ],
+        "type": "object"
+      },
       "AiCheck": {
         "description": "Whether a connection works. The server forgets it when it starts anew, and when the connection is changed.",
         "oneOf": [
@@ -742,6 +758,296 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
+      "AiContent": {
+        "description": "What a block of an answer is. There is no picture, no file and no link among these, whatever the model\nwrote: of those only the text is left.",
+        "oneOf": [
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "paragraph"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "level": {
+                "$ref": "#/components/schemas/HeadingLevel"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "heading"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "level",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "bulleted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "start": {
+                "description": "The number of this item. `null` goes on from the item before, or begins at 1.",
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "numbered"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/TodoState"
+              },
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "todo"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/AiInline"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "quote"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "language": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CodeLanguage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "divider"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "rows": {
+                "items": {
+                  "$ref": "#/components/schemas/AiTableRow"
+                },
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "table"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "rows",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AiConversation": {
+        "description": "A conversation with the assistant, in the list of them.",
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AiConversationId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          },
+          "used_at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When its last question was asked. The list has the latest first."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "used_at"
+        ],
+        "type": "object"
+      },
+      "AiConversationEdit": {
+        "description": "Another title for a conversation.",
+        "properties": {
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "AiConversationId": {
+        "description": "A conversation of one person with the assistant.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AiConversationTitle": {
+        "description": "What a conversation with the assistant is called in the list of them: a single line.",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "AiConversationTurns": {
+        "description": "A conversation with up to 20 of its questions and their answers, the oldest of them first.",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/AiConversation"
+          },
+          "earlier": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnId",
+                "description": "The first id of this part, to ask for the ones before it with; `null` when there are none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/AiTurn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversation",
+          "turns"
+        ],
+        "type": "object"
+      },
       "AiDestination": {
         "description": "Where the text goes: what a person agrees to.",
         "properties": {
@@ -780,6 +1086,72 @@
           "why"
         ],
         "type": "object"
+      },
+      "AiInline": {
+        "description": "A piece of a line of an answer.",
+        "oneOf": [
+          {
+            "description": "Characters to show. Nothing in them is followed: an address that the model wrote is here as its\ncharacters.",
+            "properties": {
+              "marks": {
+                "items": {
+                  "$ref": "#/components/schemas/AiMark"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "marks",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "type": {
+                "enum": [
+                  "line_break"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model says that what stands before this is from one of the turn's `sources`.",
+            "properties": {
+              "number": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "enum": [
+                  "cite"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "number",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AiKey": {
         "description": "What proves to a provider who pays. It goes to the server once and never comes back.",
@@ -904,11 +1276,107 @@
         ],
         "type": "string"
       },
+      "AiLookup": {
+        "description": "Something that the model looked up. What it found is not here.",
+        "oneOf": [
+          {
+            "description": "It searched the pages. The words are the model's.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "search"
+                ],
+                "type": "string"
+              },
+              "words": {
+                "$ref": "#/components/schemas/SearchText"
+              }
+            },
+            "required": [
+              "words",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It read a page.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "page"
+                ],
+                "type": "string"
+              },
+              "page": {
+                "$ref": "#/components/schemas/AiPage"
+              }
+            },
+            "required": [
+              "page",
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "enum": [
+                  "spaces"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "at": {
+                "enum": [
+                  "tags"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The pages that were edited last.",
+            "properties": {
+              "at": {
+                "enum": [
+                  "recent"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AiMaker": {
         "description": "Who made a workspace, as far as it matters for a connection.",
         "enum": [
           "server_admin",
           "somebody_else"
+        ],
+        "type": "string"
+      },
+      "AiMark": {
+        "description": "The look of a piece of an answer.",
+        "enum": [
+          "bold",
+          "italic",
+          "strike",
+          "code"
         ],
         "type": "string"
       },
@@ -1114,6 +1582,44 @@
         ],
         "type": "object"
       },
+      "AiPage": {
+        "description": "A page as whoever reads the conversation may know it now.",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "readable"
+                ],
+                "type": "string"
+              },
+              "page": {
+                "$ref": "#/components/schemas/PageNode"
+              }
+            },
+            "required": [
+              "page",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One that the reader cannot open any more, or that is in the trash or gone. Neither its id nor its title\nis sent.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hidden"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AiPlace": {
         "description": "Whose machine answers, as far as the address tells.",
         "enum": [
@@ -1128,6 +1634,13 @@
           "claude",
           "compatible"
         ],
+        "type": "string"
+      },
+      "AiQuestion": {
+        "description": "What somebody asks the assistant: text of several lines. White space around it is removed.",
+        "format": "several-lines",
+        "maxLength": 8000,
+        "minLength": 1,
         "type": "string"
       },
       "AiReach": {
@@ -1233,6 +1746,25 @@
         ],
         "type": "object"
       },
+      "AiSource": {
+        "description": "A page that an answer rests on.",
+        "properties": {
+          "number": {
+            "description": "What the answer calls it: see [`AiInline::Cite`]. The same page has the same number in all of a\nconversation.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "page": {
+            "$ref": "#/components/schemas/AiPage"
+          }
+        },
+        "required": [
+          "number",
+          "page"
+        ],
+        "type": "object"
+      },
       "AiStanding": {
         "description": "The assistant of a workspace, for one of its members.",
         "oneOf": [
@@ -1278,6 +1810,46 @@
           }
         ]
       },
+      "AiTableCell": {
+        "properties": {
+          "columns": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CellKind"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/CellSpan"
+          },
+          "text": {
+            "items": {
+              "$ref": "#/components/schemas/AiInline"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "columns",
+          "rows",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AiTableRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/AiTableCell"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "type": "object"
+      },
       "AiTools": {
         "description": "Whether a model can look things up, which it has to for a question about pages.",
         "enum": [
@@ -1300,6 +1872,224 @@
           "refused"
         ],
         "type": "string"
+      },
+      "AiTurn": {
+        "description": "One question and its answer.",
+        "properties": {
+          "answer": {
+            "description": "Empty while the model has said nothing, or when it never did.",
+            "items": {
+              "$ref": "#/components/schemas/AiBlock"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AiTurnId"
+          },
+          "looked_up": {
+            "description": "What the model looked up, in its order.",
+            "items": {
+              "$ref": "#/components/schemas/AiLookup"
+            },
+            "type": "array"
+          },
+          "model": {
+            "$ref": "#/components/schemas/AiModelName"
+          },
+          "question": {
+            "$ref": "#/components/schemas/AiQuestion"
+          },
+          "sources": {
+            "description": "The pages of which the model was given something, by their numbers in this conversation.",
+            "items": {
+              "$ref": "#/components/schemas/AiSource"
+            },
+            "type": "array"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/AiTurnStanding"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AiTurnState"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "answer",
+          "state",
+          "standing",
+          "sources",
+          "looked_up",
+          "model",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "AiTurnFailure": {
+        "description": "Why a question got no answer, or only a part of one.",
+        "enum": [
+          "not_reached",
+          "key_refused",
+          "no_credit",
+          "busy",
+          "model_unknown",
+          "too_long",
+          "bad_answer",
+          "signed_out",
+          "switched_off",
+          "not_agreed",
+          "other"
+        ],
+        "type": "string"
+      },
+      "AiTurnId": {
+        "description": "One question to the assistant, with its answer.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "AiTurnStanding": {
+        "description": "Whether a question still counts in its conversation.",
+        "enum": [
+          "kept",
+          "replaced"
+        ],
+        "type": "string"
+      },
+      "AiTurnState": {
+        "description": "How far a question has come.",
+        "oneOf": [
+          {
+            "description": "The model is still at it.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "running"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "done"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Whoever asked went away, and nothing more was asked of the model.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "stopped"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The answer was longer than a model may write at once, and ends where that was.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "cut_off"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The model would not answer.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "declined"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The person or the workspace has used as much as they may in a day.",
+            "properties": {
+              "resets_at": {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When they may ask again."
+              },
+              "state": {
+                "enum": [
+                  "over_limit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "resets_at",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "state": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "$ref": "#/components/schemas/AiTurnFailure"
+              }
+            },
+            "required": [
+              "why",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The server stopped in the middle. Nothing of the answer is left.",
+            "properties": {
+              "state": {
+                "enum": [
+                  "interrupted"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "AiWorkspace": {
         "description": "A workspace that a connection can be for.",
@@ -4971,6 +5761,25 @@
             "type": "object"
           },
           {
+            "description": "With the assistant. Only whoever made it sees it.",
+            "properties": {
+              "conversation_id": {
+                "$ref": "#/components/schemas/AiConversationId"
+              },
+              "kind": {
+                "enum": [
+                  "ai_conversation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "conversation_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "description": "Its address was in the answer, and nobody can see it again.",
             "properties": {
               "kind": {
@@ -5304,6 +6113,18 @@
           "anyone"
         ],
         "type": "string"
+      },
+      "NewAiConversation": {
+        "description": "A new conversation, with nothing asked in it yet.",
+        "properties": {
+          "title": {
+            "$ref": "#/components/schemas/AiConversationTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
       },
       "NewApiToken": {
         "properties": {
@@ -13241,6 +14062,383 @@
           }
         },
         "summary": "Agrees that what the caller asks, and what the assistant reads for it, goes to the provider.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "change",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations": {
+      "get": {
+        "description": "There are at most 500. Nobody else gets them, whatever they are in the workspace.",
+        "operationId": "list_assistant_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiConversation"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The caller's conversations"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists the caller's conversations with the assistant in this workspace, the one that was used last first.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      },
+      "post": {
+        "description": "Nothing goes to a provider by this. `conflict`: the caller has 500 conversations here, which is the most.",
+        "operationId": "create_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAiConversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversation"
+                }
+              }
+            },
+            "description": "The new conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Begins a conversation with the assistant, in which nothing is asked yet.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "add",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": {
+      "delete": {
+        "description": "A question that is still being answered ends by that.",
+        "operationId": "delete_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The conversation is gone"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes one of the caller's conversations, with all that was asked and answered in it.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "destroy",
+        "x-token": "none"
+      },
+      "get": {
+        "description": "An answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that\nthey cannot open any more has neither an id nor a title.",
+        "operationId": "get_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "The `earlier` of the part after this one, which is its first id; left out for the last questions",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AiTurnId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversationTurns"
+                }
+              }
+            },
+            "description": "The conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets one of the caller's conversations with up to 20 of its questions and their answers.",
+        "tags": [
+          "assistant"
+        ],
+        "x-audience": "full_member",
+        "x-token": "none"
+      },
+      "patch": {
+        "operationId": "rename_assistant_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/AiConversationId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiConversationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiConversation"
+                }
+              }
+            },
+            "description": "The conversation"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives one of the caller's conversations another title.",
         "tags": [
           "assistant"
         ],

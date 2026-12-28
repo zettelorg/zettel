@@ -11,8 +11,13 @@ admin list-instance-audit [--before <ID>]
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
 assistant confirm --origin <ORIGIN>
+assistant conversation <CONVERSATION> [--before <ID>]
+assistant create-conversation --title <TITLE>
+assistant delete-conversation <CONVERSATION>
 assistant drop-agreement
 assistant get
+assistant list-conversations
+assistant rename-conversation <CONVERSATION> --title <TITLE>
 assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CONNECTION>] [--choice.model <MODEL>]
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings

@@ -7,13 +7,13 @@ use std::collections::BTreeSet;
 use anyhow::{Context as _, Result, bail};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, BlockColor, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon,
-    ImportItemFilter, InstanceRole, InviteLabel, InviteRole, Made, PageTitle, Position, ReturnPath,
-    SpaceName, TagName, TokenName, TokenScope, VersionName, WorkspaceName, WorkspaceRole,
-    WorkspaceSlug,
+    AccessLevel, AiConversationTitle, AiQuestion, AiTurnFailure, AiTurnStanding, AiTurnState,
+    BlockColor, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon, ImportItemFilter,
+    InstanceRole, InviteLabel, InviteRole, Made, PageTitle, Position, ReturnPath, SpaceName,
+    TagName, TokenName, TokenScope, VersionName, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
-use zettel_test_support::fixtures::{BodyWorld, Imports, PageWorld, Tags};
+use zettel_test_support::fixtures::{AssistantWorld, BodyWorld, Imports, PageWorld, Tags};
 
 use crate::support::world;
 
@@ -73,6 +73,8 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     tags.tag("Soup", BlockColor::Blue, &[]).await?;
     let imports = Imports::new(&db, &world.a);
     imports.ready(&world.a.member, "notes.zip").await?;
+    AssistantWorld::create(&db, &world.a).await?;
+    AssistantWorld::talk(&db, &world.a, &world.a.member, pages.child).await?;
     let email = format!("{}@example.org", "a".repeat(EmailAddress::MAX_CHARS - 12));
     // Characters, not bytes, on both sides.
     let wide = |chars| "é".repeat(chars);
@@ -134,6 +136,14 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<FileName>(
             "UPDATE imports SET file_name = $1",
             wide(FileName::MAX_CHARS),
+        )?,
+        column::<AiConversationTitle>(
+            "UPDATE ai_conversations SET title = $1",
+            wide(AiConversationTitle::MAX_CHARS),
+        )?,
+        column::<AiQuestion>(
+            "UPDATE ai_turns SET question = $1",
+            wide(AiQuestion::MAX_CHARS),
         )?,
     ];
     for column in columns {
@@ -215,6 +225,18 @@ async fn enums_have_the_same_words_in_both_places() -> Result<()> {
         (
             "import_items_state_check",
             known(ImportItemFilter::ALL, ImportItemFilter::as_str),
+        ),
+        (
+            "ai_turns_state_check",
+            AiTurnState::WORDS.map(str::to_owned).into(),
+        ),
+        (
+            "ai_turns_failure_check",
+            known(AiTurnFailure::ALL, AiTurnFailure::as_str),
+        ),
+        (
+            "ai_turns_standing_check",
+            known(AiTurnStanding::ALL, AiTurnStanding::as_str),
         ),
     ] {
         assert_eq!(words(db.pool(), constraint).await?, known, "{constraint}");

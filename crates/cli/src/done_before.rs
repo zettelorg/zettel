@@ -38,7 +38,8 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Space { .. }
             | Made::Group { .. }
             | Made::Workspace { .. }
-            | Made::AiConnection { .. }),
+            | Made::AiConnection { .. }
+            | Made::AiConversation { .. }),
         ) => format!(
             "Do not repeat it: it is about the {} {}",
             it.kind(),

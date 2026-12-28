@@ -33,6 +33,7 @@ mod levels;
 mod listed;
 mod makers;
 mod once;
+mod own;
 mod promise;
 mod rooms;
 mod tools;
@@ -190,7 +191,8 @@ impl Sweep<'_> {
             makers::check(self).await?;
         }
         self.tokens_need_their_scope().await?;
-        if self.promise.effect() == Some(Effect::Read) {
+        own::check(self).await?;
+        if self.promise.effect() == Some(Effect::Read) && !own::is_own(self.case.op) {
             self.the_whole_audience_gets_in().await?;
         }
         let caller = self.caller().await?;

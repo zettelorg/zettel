@@ -33,11 +33,16 @@ const GLOBAL: [&str; 18] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 36] = [
+const TENANT: [&str; 41] = [
     "access_grants",
     "access_lists",
     "ai_agreements",
     "ai_connection_workspaces",
+    "ai_conversations",
+    "ai_lookups",
+    "ai_sources",
+    "ai_turns",
+    "ai_usage",
     "ai_workspaces",
     "api_tokens",
     "audit_log",
@@ -241,7 +246,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 96] = [
+const ONLY_A_BUG: [&str; 102] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -256,7 +261,13 @@ const ONLY_A_BUG: [&str; 96] = [
     "ai_agreements.ai_agreements_member_fkey",
     "ai_connection_workspaces.ai_connection_workspaces_connection_id_fkey",
     "ai_connection_workspaces.ai_connection_workspaces_workspace_id_fkey",
+    "ai_conversations.ai_conversations_member_fkey",
+    "ai_lookups.ai_lookups_turn_fkey",
     "ai_models.ai_models_connection_id_fkey",
+    "ai_sources.ai_sources_turn_fkey",
+    "ai_turns.ai_turns_conversation_fkey",
+    "ai_turns.ai_turns_one_running",
+    "ai_usage.ai_usage_member_fkey",
     "ai_workspaces.ai_workspaces_model_fkey",
     "ai_workspaces.ai_workspaces_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",

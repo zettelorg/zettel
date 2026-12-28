@@ -1,0 +1,270 @@
+//! What a member has asked the assistant: the conversations, and who reads them.
+//!
+//! A conversation is its person's, at a browser. Every statement here names the account beside the id, so
+//! somebody else's is not there for anybody: not for an admin of the workspace, not for a program with a token of
+//! its person, and not for the assistant. It goes with the membership.
+
+use std::collections::BTreeSet;
+
+use sqlx::types::time::OffsetDateTime;
+use uuid::Uuid;
+use zettel_api::{
+    AiConversation, AiConversationId, AiConversationTitle, AiTurnId, ApiErrorCode, Made,
+    NewAiConversation, PageNode, WorkspaceRole,
+};
+
+use super::stored::{StoredTurn, turns_before};
+use crate::codec::decode;
+use crate::tenancy::read_all;
+use crate::write::{WorkspaceTx, retry};
+use crate::{Authority, Db, DbError, Refusal, Scope};
+
+/// How many conversations one member may keep in a workspace, because they are all sent in one answer.
+pub const MOST_CONVERSATIONS: i64 = 500;
+
+const TOO_MANY: Refusal = Refusal::new(
+    ApiErrorCode::Conflict,
+    "you have 500 conversations here, which is the most: delete one first",
+);
+
+impl Refusal {
+    /// For a conversation that is not there, and for somebody else's: the two must not be told apart.
+    pub const NO_CONVERSATION: Self = Self::new(ApiErrorCode::NotFound, "no such conversation");
+}
+
+/// Refuses whoever is not a member at a browser. A guest has no assistant, and neither a program nor the
+/// assistant itself has any business with what a person has asked it.
+pub(super) fn own(scope: &Scope) -> Result<(), Refusal> {
+    scope.require(WorkspaceRole::Member)?;
+    match scope.authority() {
+        Authority::Session => Ok(()),
+        Authority::Token(_) | Authority::Assistant => Err(scope.authority().too_weak()),
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ConversationRow {
+    id: Uuid,
+    title: String,
+    created_at: OffsetDateTime,
+    used_at: OffsetDateTime,
+}
+
+impl TryFrom<ConversationRow> for AiConversation {
+    type Error = DbError;
+
+    fn try_from(row: ConversationRow) -> Result<Self, DbError> {
+        Ok(Self {
+            id: AiConversationId(row.id),
+            title: decode(row.title)?,
+            created_at: row.created_at.into(),
+            used_at: row.used_at.into(),
+        })
+    }
+}
+
+/// A conversation with some of what was asked in it.
+#[derive(Debug)]
+pub struct StoredConversation {
+    pub conversation: AiConversation,
+    /// The oldest first.
+    pub turns: Vec<StoredTurn>,
+    /// See `AiConversationTurns`.
+    pub earlier: Option<AiTurnId>,
+    /// Those of the pages that `turns` name which the caller can read now, as they see them. A page that is
+    /// not here is not there for them: they have lost it, or it is in the trash or gone.
+    pub pages: Vec<PageNode>,
+}
+
+/// The caller's conversation `id`, if they have it.
+pub(super) async fn of_caller(
+    conn: impl sqlx::PgExecutor<'_>,
+    scope: &Scope,
+    id: AiConversationId,
+) -> Result<AiConversation, DbError> {
+    let row: Option<ConversationRow> = sqlx::query_as(
+        "SELECT id, title, created_at, used_at FROM ai_conversations
+          WHERE workspace_id = $1 AND user_id = $2 AND id = $3",
+    )
+    .bind(scope.workspace_id().0)
+    .bind(scope.user_id().0)
+    .bind(id.0)
+    .fetch_optional(conn)
+    .await?;
+    row.ok_or(Refusal::NO_CONVERSATION)?.try_into()
+}
+
+/// A transaction of the caller about their own conversations.
+async fn write_own(db: &Db, scope: &Scope) -> Result<WorkspaceTx, DbError> {
+    own(scope)?;
+    let tx = db.write_in(scope).await?;
+    // Their role may be another one by now.
+    own(tx.scope())?;
+    Ok(tx)
+}
+
+impl Db {
+    /// The caller's conversations with the assistant in this workspace, the one that was used last first.
+    ///
+    /// # Errors
+    ///
+    /// `forbidden` for a guest and for whoever is not a person at a browser. Otherwise fails if the query fails.
+    pub async fn ai_conversations(&self, scope: &Scope) -> Result<Vec<AiConversation>, DbError> {
+        own(scope)?;
+        let rows: Vec<ConversationRow> = sqlx::query_as(
+            "SELECT id, title, created_at, used_at FROM ai_conversations
+              WHERE workspace_id = $1 AND user_id = $2 ORDER BY used_at DESC, id DESC LIMIT $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .bind(MOST_CONVERSATIONS)
+        .fetch_all(&self.pool)
+        .await?;
+        read_all(rows)
+    }
+
+    /// One of them, with the questions before `before`, or the last ones.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], and as for [`Db::ai_conversations`].
+    pub async fn ai_conversation(
+        &self,
+        scope: &Scope,
+        id: AiConversationId,
+        before: Option<AiTurnId>,
+    ) -> Result<StoredConversation, DbError> {
+        own(scope)?;
+        let conversation = of_caller(&self.pool, scope, id).await?;
+        let (turns, earlier) = turns_before(&self.pool, scope.workspace_id(), id, before).await?;
+        let named = turns.iter().flat_map(StoredTurn::pages);
+        let named: BTreeSet<Uuid> = named.map(|page| page.0).collect();
+        // As the person themselves, who reads more than their assistant does.
+        let pages = self.live_pages(scope, named.into_iter().collect()).await?;
+        Ok(StoredConversation {
+            conversation,
+            turns,
+            earlier,
+            pages,
+        })
+    }
+
+    /// Begins a conversation of the caller. Nothing is asked by that.
+    ///
+    /// # Errors
+    ///
+    /// `conflict` if they have 500 already, and as for [`Db::ai_conversations`].
+    pub async fn create_ai_conversation(
+        &self,
+        scope: &Scope,
+        new: &NewAiConversation,
+    ) -> Result<AiConversation, DbError> {
+        retry(|| self.create_ai_conversation_once(scope, new)).await
+    }
+
+    async fn create_ai_conversation_once(
+        &self,
+        scope: &Scope,
+        new: &NewAiConversation,
+    ) -> Result<AiConversation, DbError> {
+        let mut tx = write_own(self, scope).await?;
+        let id = AiConversationId::generate();
+        // Nobody makes one of theirs meanwhile: the transaction has the lock of the workspace.
+        let row: ConversationRow = sqlx::query_as(
+            "INSERT INTO ai_conversations (workspace_id, id, user_id, title) VALUES ($1, $2, $3, $4)
+             RETURNING id, title, created_at, used_at",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(id.0)
+        .bind(scope.user_id().0)
+        .bind(new.title.as_str())
+        .fetch_one(tx.conn())
+        .await?;
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ai_conversations WHERE workspace_id = $1 AND user_id = $2",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .fetch_one(tx.conn())
+        .await?;
+        if kept > MOST_CONVERSATIONS {
+            return Err(TOO_MANY.into());
+        }
+        tx.tell_made(Made::AiConversation {
+            conversation_id: id,
+        });
+        tx.commit().await?;
+        row.try_into()
+    }
+
+    /// Gives a conversation of the caller another title.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], and as for [`Db::ai_conversations`].
+    pub async fn rename_ai_conversation(
+        &self,
+        scope: &Scope,
+        id: AiConversationId,
+        title: &AiConversationTitle,
+    ) -> Result<AiConversation, DbError> {
+        retry(|| self.rename_ai_conversation_once(scope, id, title)).await
+    }
+
+    async fn rename_ai_conversation_once(
+        &self,
+        scope: &Scope,
+        id: AiConversationId,
+        title: &AiConversationTitle,
+    ) -> Result<AiConversation, DbError> {
+        let mut tx = write_own(self, scope).await?;
+        let row: Option<ConversationRow> = sqlx::query_as(
+            "UPDATE ai_conversations SET title = $4
+              WHERE workspace_id = $1 AND user_id = $2 AND id = $3
+             RETURNING id, title, created_at, used_at",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .bind(id.0)
+        .bind(title.as_str())
+        .fetch_optional(tx.conn())
+        .await?;
+        let row = row.ok_or(Refusal::NO_CONVERSATION)?;
+        tx.commit().await?;
+        row.try_into()
+    }
+
+    /// Deletes a conversation of the caller with all that was asked and answered in it. A question that is
+    /// still being answered ends by that.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_CONVERSATION`], and as for [`Db::ai_conversations`].
+    pub async fn delete_ai_conversation(
+        &self,
+        scope: &Scope,
+        id: AiConversationId,
+    ) -> Result<(), DbError> {
+        retry(|| self.delete_ai_conversation_once(scope, id)).await
+    }
+
+    async fn delete_ai_conversation_once(
+        &self,
+        scope: &Scope,
+        id: AiConversationId,
+    ) -> Result<(), DbError> {
+        let mut tx = write_own(self, scope).await?;
+        let deleted = sqlx::query(
+            "DELETE FROM ai_conversations WHERE workspace_id = $1 AND user_id = $2 AND id = $3",
+        )
+        .bind(scope.workspace_id().0)
+        .bind(scope.user_id().0)
+        .bind(id.0)
+        .execute(tx.conn())
+        .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(Refusal::NO_CONVERSATION.into());
+        }
+        tx.commit().await
+    }
+}

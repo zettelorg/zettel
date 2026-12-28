@@ -76,6 +76,16 @@ wire_id! {
 }
 
 wire_id! {
+    /// A conversation of one person with the assistant.
+    AiConversationId
+}
+
+wire_id! {
+    /// One question to the assistant, with its answer.
+    AiTurnId
+}
+
+wire_id! {
     /// An older version of a page.
     VersionId
 }
@@ -107,6 +117,8 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
     AiConnectionId::export_all(config)?;
+    AiConversationId::export_all(config)?;
+    AiTurnId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
     TokenActivityId::export_all(config)?;

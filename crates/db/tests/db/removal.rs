@@ -63,6 +63,7 @@ async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     TagWorld::create(test_db, workspace, &pages).await?;
     ImportWorld::create(test_db, workspace, &pages).await?;
     AssistantWorld::create(test_db, workspace).await?;
+    AssistantWorld::talk(test_db, workspace, &workspace.member, pages.child).await?;
     Ok(pages)
 }
 

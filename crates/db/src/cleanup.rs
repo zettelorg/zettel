@@ -78,7 +78,7 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
 /// `OF_WORKSPACE` in `removal.rs`.
-const ALL: [Expired; 8] = [
+const ALL: [Expired; 9] = [
     // When a session is over is also said in `principal.rs`.
     expired!(
         "sessions",
@@ -120,6 +120,13 @@ const ALL: [Expired; 8] = [
         "token_reads",
         "workspace_id, token_id, day",
         "day <= (now() AT TIME ZONE 'UTC')::date - 90"
+    ),
+    // Numbers only. Whoever pays a provider by the month can compare a year of them.
+    expired!(
+        "counts of what the assistant used",
+        "ai_usage",
+        "workspace_id, user_id, connection_id, day",
+        "day <= (now() AT TIME ZONE 'UTC')::date - 400"
     ),
 ];
 

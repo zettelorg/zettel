@@ -301,7 +301,7 @@ impl Writer {
                     space: self.space.id,
                 };
                 let made = assistant::send(self.book.assistant(), change, &hands, &title);
-                return Ok(made.await?.map(Made::Connection));
+                return Ok(made.await?.map(Made::Assistant));
             }
         }
         Ok(None)

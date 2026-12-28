@@ -1,0 +1,396 @@
+//! What a person has asked the assistant, and what it answered.
+//!
+//! A conversation is its person's alone. An answer is text that a language model wrote after it read pages, which
+//! anybody may have written. So nothing in an answer is an address: [`AiBlock`] has no link, no picture and no
+//! file, and a page is named by a number that the server gave it ([`AiSource`]), never by what the model wrote.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use utoipa::ToSchema;
+
+use crate::newtypes::{composed, is_forbidden, redacted_debug, wire_name};
+use crate::text::wire_text;
+use crate::words::words;
+use crate::{
+    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
+    Indent, PageNode, SearchText, Timestamp, TodoState,
+};
+
+wire_name! {
+    /// What a conversation with the assistant is called in the list of them: a single line.
+    AiConversationTitle, "title", max = 200
+}
+
+wire_text! {
+    /// What somebody asks the assistant: text of several lines. White space around it is removed.
+    AiQuestion {
+        what: "question",
+        rule: "characters, of which none is a control character but a line break or a tab",
+        format: "several-lines",
+        chars: 1..=8000,
+        normalize: |raw| composed(&raw.replace("\r\n", "\n")),
+        accept: is_several_lines,
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+// It is somebody's own words, and must not be in a log because somebody printed what holds it.
+redacted_debug!(AiQuestion);
+
+fn is_several_lines(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c != '\n' && c != '\t' && is_forbidden(c))
+}
+
+/// A conversation with the assistant, in the list of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiConversation {
+    pub id: AiConversationId,
+    pub title: AiConversationTitle,
+    pub created_at: Timestamp,
+    /// When its last question was asked. The list has the latest first.
+    pub used_at: Timestamp,
+}
+
+/// A new conversation, with nothing asked in it yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct NewAiConversation {
+    pub title: AiConversationTitle,
+}
+
+/// Another title for a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiConversationEdit {
+    pub title: AiConversationTitle,
+}
+
+/// A conversation with up to 20 of its questions and their answers, the oldest of them first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiConversationTurns {
+    pub conversation: AiConversation,
+    pub turns: Vec<AiTurn>,
+    /// The first id of this part, to ask for the ones before it with; `null` when there are none.
+    pub earlier: Option<AiTurnId>,
+}
+
+/// One question and its answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiTurn {
+    pub id: AiTurnId,
+    pub question: AiQuestion,
+    /// Empty while the model has said nothing, or when it never did.
+    pub answer: Vec<AiBlock>,
+    pub state: AiTurnState,
+    pub standing: AiTurnStanding,
+    /// The pages of which the model was given something, by their numbers in this conversation.
+    pub sources: Vec<AiSource>,
+    /// What the model looked up, in its order.
+    pub looked_up: Vec<AiLookup>,
+    pub model: AiModelName,
+    pub started_at: Timestamp,
+}
+
+/// How far a question has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AiTurnState {
+    /// The model is still at it.
+    Running,
+    Done,
+    /// Whoever asked went away, and nothing more was asked of the model.
+    Stopped,
+    /// The answer was longer than a model may write at once, and ends where that was.
+    CutOff,
+    /// The model would not answer.
+    Declined,
+    /// The person or the workspace has used as much as they may in a day.
+    OverLimit {
+        /// When they may ask again.
+        resets_at: Timestamp,
+    },
+    Failed {
+        why: AiTurnFailure,
+    },
+    /// The server stopped in the middle. Nothing of the answer is left.
+    Interrupted,
+}
+
+impl AiTurnState {
+    /// Every word that [`AiTurnState::word`] gives.
+    pub const WORDS: [&'static str; 8] = [
+        "running",
+        "done",
+        "stopped",
+        "cut_off",
+        "declined",
+        "over_limit",
+        "failed",
+        "interrupted",
+    ];
+
+    /// The word for it, the same in JSON and in the database.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Done => "done",
+            Self::Stopped => "stopped",
+            Self::CutOff => "cut_off",
+            Self::Declined => "declined",
+            Self::OverLimit { .. } => "over_limit",
+            Self::Failed { .. } => "failed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    /// The other way round, with what belongs to two of them. `None` for a word that is none of these, or that
+    /// lacks what belongs to it.
+    #[must_use]
+    pub fn read(
+        word: &str,
+        why: Option<AiTurnFailure>,
+        resets_at: Option<Timestamp>,
+    ) -> Option<Self> {
+        Some(match word {
+            "running" => Self::Running,
+            "done" => Self::Done,
+            "stopped" => Self::Stopped,
+            "cut_off" => Self::CutOff,
+            "declined" => Self::Declined,
+            "over_limit" => Self::OverLimit {
+                resets_at: resets_at?,
+            },
+            "failed" => Self::Failed { why: why? },
+            "interrupted" => Self::Interrupted,
+            _ => return None,
+        })
+    }
+}
+
+/// Why a question got no answer, or only a part of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AiTurnFailure {
+    /// The provider did not answer, or not in time.
+    NotReached,
+    KeyRefused,
+    NoCredit,
+    /// The provider has too much to do.
+    Busy,
+    ModelUnknown,
+    /// The conversation is longer than the model can read.
+    TooLong,
+    /// The provider sent what is no answer.
+    BadAnswer,
+    /// Whoever asked is not signed in any more.
+    SignedOut,
+    /// The assistant is not there for whoever asked any more: it was switched off, or goes elsewhere now.
+    SwitchedOff,
+    /// Whoever asked has taken back that their text goes to the provider.
+    NotAgreed,
+    Other,
+}
+
+words! {
+    AiTurnFailure {
+        NotReached = "not_reached",
+        KeyRefused = "key_refused",
+        NoCredit = "no_credit",
+        Busy = "busy",
+        ModelUnknown = "model_unknown",
+        TooLong = "too_long",
+        BadAnswer = "bad_answer",
+        SignedOut = "signed_out",
+        SwitchedOff = "switched_off",
+        NotAgreed = "not_agreed",
+        Other = "other",
+    }
+}
+
+/// Whether a question still counts in its conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AiTurnStanding {
+    Kept,
+    /// The same was asked again, and the model is not reminded of this one.
+    Replaced,
+}
+
+words! {
+    AiTurnStanding { Kept = "kept", Replaced = "replaced" }
+}
+
+/// A page that an answer rests on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiSource {
+    /// What the answer calls it: see [`AiInline::Cite`]. The same page has the same number in all of a
+    /// conversation.
+    pub number: u32,
+    pub page: AiPage,
+}
+
+/// A page as whoever reads the conversation may know it now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AiPage {
+    Readable {
+        page: PageNode,
+    },
+    /// One that the reader cannot open any more, or that is in the trash or gone. Neither its id nor its title
+    /// is sent.
+    Hidden,
+}
+
+/// Something that the model looked up. What it found is not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "at", rename_all = "snake_case")]
+pub enum AiLookup {
+    /// It searched the pages. The words are the model's.
+    Search {
+        words: SearchText,
+    },
+    /// It read a page.
+    Page {
+        page: AiPage,
+    },
+    Spaces,
+    Tags,
+    /// The pages that were edited last.
+    Recent,
+}
+
+/// One block of an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiBlock {
+    pub indent: Indent,
+    pub content: AiContent,
+}
+
+/// What a block of an answer is. There is no picture, no file and no link among these, whatever the model
+/// wrote: of those only the text is left.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AiContent {
+    Paragraph {
+        text: Vec<AiInline>,
+    },
+    Heading {
+        level: HeadingLevel,
+        text: Vec<AiInline>,
+    },
+    Bulleted {
+        text: Vec<AiInline>,
+    },
+    Numbered {
+        /// The number of this item. `null` goes on from the item before, or begins at 1.
+        start: Option<u32>,
+        text: Vec<AiInline>,
+    },
+    Todo {
+        state: TodoState,
+        text: Vec<AiInline>,
+    },
+    Quote {
+        text: Vec<AiInline>,
+    },
+    Code {
+        language: Option<CodeLanguage>,
+        text: String,
+    },
+    Divider,
+    Table {
+        rows: Vec<AiTableRow>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiTableRow {
+    pub cells: Vec<AiTableCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct AiTableCell {
+    pub kind: CellKind,
+    pub columns: CellSpan,
+    pub rows: CellSpan,
+    pub text: Vec<AiInline>,
+}
+
+/// A piece of a line of an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AiInline {
+    /// Characters to show. Nothing in them is followed: an address that the model wrote is here as its
+    /// characters.
+    Text {
+        text: String,
+        marks: Vec<AiMark>,
+    },
+    LineBreak,
+    /// The model says that what stands before this is from one of the turn's `sources`.
+    Cite {
+        number: u32,
+    },
+}
+
+/// The look of a piece of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AiMark {
+    Bold,
+    Italic,
+    Strike,
+    Code,
+}
+
+pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
+    AiConversation::export_all(config)?;
+    NewAiConversation::export_all(config)?;
+    AiConversationEdit::export_all(config)?;
+    AiConversationTurns::export_all(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_question_has_lines_and_nothing_that_hides() {
+        let asked = AiQuestion::try_from("  What is due?\r\n\tAnd when?\n".to_owned()).unwrap();
+        assert_eq!(asked.as_str(), "What is due?\n\tAnd when?");
+        assert_eq!(format!("{asked:?}"), "AiQuestion(..)");
+        for bad in ["", " \n ", "a\u{202e}b", "bell\u{7}", &"x".repeat(8001)] {
+            let refused = AiQuestion::try_from(bad.to_owned()).unwrap_err();
+            assert!(
+                refused
+                    .to_string()
+                    .starts_with("question must be 1 to 8000")
+            );
+        }
+        assert!(AiQuestion::try_from("x".repeat(8000)).is_ok());
+    }
+
+    #[test]
+    fn a_state_is_read_as_it_is_written() {
+        let at = Some(Timestamp::from(time::OffsetDateTime::UNIX_EPOCH));
+        for word in AiTurnState::WORDS {
+            let why = Some(AiTurnFailure::Busy);
+            let state = AiTurnState::read(word, why, at).unwrap();
+            assert_eq!(state.word(), word);
+            assert_eq!(serde_json::to_value(state).unwrap()["state"], word);
+        }
+        assert_eq!(AiTurnState::read("failed", None, at), None);
+        assert_eq!(AiTurnState::read("over_limit", None, None), None);
+        assert_eq!(AiTurnState::read("asleep", None, at), None);
+        let failed = AiTurnState::Failed {
+            why: AiTurnFailure::NotAgreed,
+        };
+        assert_eq!(
+            serde_json::to_value(failed).unwrap(),
+            json!({ "state": "failed", "why": "not_agreed" })
+        );
+    }
+}

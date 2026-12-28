@@ -1,6 +1,6 @@
 //! The assistant of a workspace.
 
-use zettel_api::{AiConnectionId, SpaceId};
+use zettel_api::{AiConnectionId, AiConversationId, AiTurnId, PageId, SpaceId};
 
 use super::{Actor, Fixture};
 use crate::TestDb;
@@ -92,6 +92,54 @@ impl AssistantWorld {
         let sql = "UPDATE spaces SET assistant = 'open' WHERE id = $1::uuid";
         db.run(sql, &[&space.0.to_string()]).await?;
         Ok(())
+    }
+
+    /// A conversation of `member` with one question that was answered from `page`, and what that used of today.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn talk(
+        db: &TestDb,
+        workspace: &Fixture,
+        member: &Actor,
+        page: PageId,
+    ) -> anyhow::Result<AiConversationId> {
+        let (conversation, turn) = (AiConversationId::generate(), AiTurnId::generate());
+        let ids = [
+            workspace.id.0.to_string(),
+            conversation.0.to_string(),
+            member.id.0.to_string(),
+            turn.0.to_string(),
+            page.0.to_string(),
+        ];
+        let [workspace, conversation_id, member, turn, page] = &ids;
+        db.run(
+            "WITH talk AS (
+               INSERT INTO ai_conversations (workspace_id, id, user_id, title)
+               VALUES ($1::uuid, $2::uuid, $3::uuid, 'Rent')
+             ), turn AS (
+               INSERT INTO ai_turns (workspace_id, id, conversation_id, question, answer, state,
+                                     connection_id, origin, agreed_at, model, ended_at)
+               SELECT $1::uuid, $4::uuid, $2::uuid, 'When is the rent due?',
+                      'On the **third** [[s1]].', 'done', w.connection_id, $6, now(), w.model, now()
+                 FROM ai_workspaces w WHERE w.workspace_id = $1::uuid
+             ), source AS (
+               INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
+               VALUES ($1::uuid, $4::uuid, $5::uuid, 1)
+             ), lookups AS (
+               INSERT INTO ai_lookups (workspace_id, turn_id, position, kind, words, page_id)
+               VALUES ($1::uuid, $4::uuid, 1, 'search', 'rent due', NULL),
+                      ($1::uuid, $4::uuid, 2, 'page', NULL, $5::uuid)
+             )
+             INSERT INTO ai_usage (workspace_id, user_id, connection_id, day, counted, input_tokens,
+                                   output_tokens)
+             SELECT $1::uuid, $3::uuid, w.connection_id, (now() AT TIME ZONE 'UTC')::date, 1500, 1200, 300
+               FROM ai_workspaces w WHERE w.workspace_id = $1::uuid",
+            &[workspace, conversation_id, member, turn, page, Self::ORIGIN],
+        )
+        .await?;
+        Ok(conversation)
     }
 
     /// `member` agrees that their text goes there.

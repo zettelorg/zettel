@@ -54,10 +54,10 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
-        AccountRole, AiProvider, AiTools, ApiErrorCode, AuditAction, BlockColor, ExportFormat,
-        GroupEffect, ImportItemFilter, ImportProblem, ImportSkip, ImportWarning, InstanceRole,
-        InviteRole, NewAccounts, PasswordSignIn, SpaceAssistant, SsoFailure, TextKind, TokenScope,
-        TokenVia, VersionCause, WorkspaceRole,
+        AccountRole, AiProvider, AiTools, AiTurnFailure, AiTurnStanding, ApiErrorCode, AuditAction,
+        BlockColor, ExportFormat, GroupEffect, ImportItemFilter, ImportProblem, ImportSkip,
+        ImportWarning, InstanceRole, InviteRole, NewAccounts, PasswordSignIn, SpaceAssistant,
+        SsoFailure, TextKind, TokenScope, TokenVia, VersionCause, WorkspaceRole,
     };
 
     fn assert_words_match_json<T>(all: &[T])
@@ -79,6 +79,8 @@ pub(crate) mod tests {
         assert_words_match_json(ExportFormat::ALL);
         assert_words_match_json(AiProvider::ALL);
         assert_words_match_json(AiTools::ALL);
+        assert_words_match_json(AiTurnFailure::ALL);
+        assert_words_match_json(AiTurnStanding::ALL);
         assert_words_match_json(SpaceAssistant::ALL);
         assert_words_match_json(WorkspaceRole::ALL);
         assert_words_match_json(InviteRole::ALL);

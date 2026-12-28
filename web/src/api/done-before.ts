@@ -3,6 +3,7 @@ import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
   AiConnectionId,
+  AiConversationId,
   FileId,
   FileList,
   GroupId,
@@ -66,6 +67,8 @@ const idOf = {
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
   connection: (made: Made | null) =>
     made?.kind === "ai_connection" ? made.connection_id : undefined,
+  conversation: (made: Made | null) =>
+    made?.kind === "ai_conversation" ? made.conversation_id : undefined,
 };
 
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
@@ -76,6 +79,18 @@ async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
 async function connection(ask: Ask, connection_id: AiConnectionId | undefined) {
   const { connections } = await ask("GET /api/admin/assistant", {});
   return connections.find(({ id }) => id === connection_id);
+}
+
+/** A conversation with the assistant, in the list of the caller's own. */
+async function conversation(
+  ask: Ask,
+  workspace_id: WorkspaceId,
+  conversation_id: AiConversationId | undefined,
+) {
+  const all = await ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
+    path: { workspace_id },
+  });
+  return all.find(({ id }) => id === conversation_id);
 }
 
 async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undefined) {
@@ -170,6 +185,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/assistant/agreement": nothing,
+  "DELETE /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": async ({
     ask,
@@ -200,6 +216,10 @@ const answers: { [Route in Change]: Again<Route> } = {
   },
   "PATCH /api/workspaces/{workspace_id}": ({ ask, input }) =>
     workspace(ask, input.path.workspace_id),
+  "PATCH /api/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": ({
+    ask,
+    input: { path },
+  }) => conversation(ask, path.workspace_id, path.conversation_id),
   "PATCH /api/workspaces/{workspace_id}/groups/{group_id}": ({ ask, input: { path } }) =>
     group(ask, path.workspace_id, path.group_id),
   "PATCH /api/workspaces/{workspace_id}/members/{user_id}": async ({ ask, input }) => {
@@ -230,6 +250,8 @@ const answers: { [Route in Change]: Again<Route> } = {
     connection(ask, idOf.connection(made)),
   "POST /api/admin/assistant/connections/{connection_id}/check": never,
   "POST /api/workspaces": ({ ask, made }) => workspace(ask, idOf.workspace(made)),
+  "POST /api/workspaces/{workspace_id}/assistant/conversations": ({ ask, input, made }) =>
+    conversation(ask, input.path.workspace_id, idOf.conversation(made)),
   "POST /api/workspaces/{workspace_id}/groups": ({ ask, input, made }) =>
     group(ask, input.path.workspace_id, idOf.group(made)),
   "POST /api/workspaces/{workspace_id}/imports/{import_id}/start": ({ ask, input: { path } }) =>

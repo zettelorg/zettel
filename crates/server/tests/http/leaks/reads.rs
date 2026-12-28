@@ -14,7 +14,7 @@ use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
 use super::archives;
-use super::known::{Known, ids_in, marks};
+use super::known::{Known, has_secret, ids_in, marks};
 use super::people::{Caller, Stage};
 use super::truth::{File, Truth, VIEW};
 use super::visitors;
@@ -41,14 +41,6 @@ struct Question {
     about: Option<Uuid>,
     uri: String,
     body: Value,
-}
-
-/// Whether there is something like the secret of a link, a session or a token in a text.
-fn has_secret(text: &str) -> bool {
-    let is_digit = |byte: &u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte);
-    text.as_bytes()
-        .windows(64)
-        .any(|word| word.iter().all(is_digit))
 }
 
 /// A version of Markdown is as long as a secret, and is none.
@@ -218,6 +210,9 @@ impl Reading<'_> {
                 .iter()
                 .map(|it| vec![("{tag_id}", it.id)])
                 .collect()
+        } else if path.contains("{conversation_id}") {
+            let talks = truth.talks.iter();
+            talks.map(|it| vec![("{conversation_id}", it.id)]).collect()
         } else if path.contains("{import_id}") {
             let imports = truth.imports.iter();
             imports.map(|it| vec![("{import_id}", it.id)]).collect()
@@ -565,6 +560,7 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
 /// compare with what a [`Tally`] saw.
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
+        "/assistant/conversations/{conversation_id}",
         "/audit",
         "/export",
         "/pages",

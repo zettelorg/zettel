@@ -2,6 +2,7 @@
 //! a made-up one on this machine.
 
 mod connections;
+mod conversations;
 mod reads;
 mod workspace;
 

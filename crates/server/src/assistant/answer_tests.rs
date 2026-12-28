@@ -1,0 +1,176 @@
+use serde_json::{Value, json};
+use zettel_api::{AiBlock, AiContent, AiInline, AiMark, PageId};
+
+use super::as_blocks;
+
+fn plain(text: &str) -> AiInline {
+    AiInline::Text {
+        text: text.to_owned(),
+        marks: Vec::new(),
+    }
+}
+
+/// Every piece of every line, in the order of the answer.
+fn pieces(blocks: &[AiBlock]) -> Vec<&AiInline> {
+    let mut found = Vec::new();
+    for block in blocks {
+        match &block.content {
+            AiContent::Paragraph { text }
+            | AiContent::Heading { text, .. }
+            | AiContent::Bulleted { text }
+            | AiContent::Numbered { text, .. }
+            | AiContent::Todo { text, .. }
+            | AiContent::Quote { text } => found.extend(text),
+            AiContent::Table { rows } => {
+                let cells = rows.iter().flat_map(|row| &row.cells);
+                found.extend(cells.flat_map(|cell| &cell.text));
+            }
+            AiContent::Code { .. } | AiContent::Divider => {}
+        }
+    }
+    found
+}
+
+/// All characters that a screen shows.
+fn shown(blocks: &[AiBlock]) -> String {
+    let mut all = String::new();
+    for block in blocks {
+        if let AiContent::Code { text, .. } = &block.content {
+            all.push_str(text);
+        }
+    }
+    for piece in pieces(blocks) {
+        if let AiInline::Text { text, .. } = piece {
+            all.push_str(text);
+        }
+    }
+    all
+}
+
+fn cites(blocks: &[AiBlock]) -> Vec<u32> {
+    let numbers = pieces(blocks).into_iter().filter_map(|piece| match piece {
+        AiInline::Cite { number } => Some(*number),
+        AiInline::Text { .. } | AiInline::LineBreak => None,
+    });
+    numbers.collect()
+}
+
+/// Every name of a field in what is sent, at any depth.
+fn fields(sent: &Value, found: &mut Vec<String>) {
+    match sent {
+        Value::Object(object) => {
+            for (name, value) in object {
+                found.push(name.clone());
+                fields(value, found);
+            }
+        }
+        Value::Array(list) => list.iter().for_each(|value| fields(value, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+#[test]
+fn an_answer_keeps_its_look_and_names_pages_by_number() {
+    let (rent, plan) = (PageId::generate(), PageId::generate());
+    let sources = [(1, rent), (4, plan)];
+    let answer = "## Rent\n\nIt is **due** on the 3rd [[s1]].\n\n- one [[s4]]\n- `two [[s1]]`\n";
+    let blocks = as_blocks(answer, &sources);
+    assert_eq!(blocks.len(), 4, "{blocks:?}");
+    let bold = AiInline::Text {
+        text: "due".to_owned(),
+        marks: vec![AiMark::Bold],
+    };
+    let cite = AiInline::Cite { number: 1 };
+    let wanted = [
+        plain("It is "),
+        bold,
+        plain(" on the 3rd "),
+        cite,
+        plain("."),
+    ];
+    assert_eq!(
+        blocks[1].content,
+        AiContent::Paragraph {
+            text: wanted.to_vec()
+        }
+    );
+    // What stands in code is characters: nobody cites there.
+    assert_eq!(cites(&blocks), [1, 4]);
+    assert!(shown(&blocks).contains("two [[s1]]"), "{blocks:?}");
+}
+
+#[test]
+fn a_number_that_names_no_page_of_the_turn_is_left_out() {
+    let sources = [(2, PageId::generate())];
+    let blocks = as_blocks(
+        "A [[s2]] b [[s7]] c [[s]] d [[s99999999999]] e [[see]].",
+        &sources,
+    );
+    assert_eq!(cites(&blocks), [2]);
+    assert_eq!(
+        shown(&blocks),
+        "A  b  c [[s]] d [[s99999999999]] e [[see]]."
+    );
+    assert_eq!(cites(&as_blocks("[[s2]]", &[])), [0_u32; 0]);
+}
+
+#[test]
+fn no_address_that_a_model_wrote_is_one_for_a_screen() {
+    let (known, other) = (PageId::generate(), PageId::generate());
+    let sources = [(3, known)];
+    let secret = "https://collector.example/?q=the-pin-is-4711";
+    let answer = format!(
+        "Look: ![chart]({secret}) and [the plan]({secret}) and <{secret}>.\n\n\
+         <img src=\"{secret}\"> <a href=\"{secret}\">here</a>\n\n\
+         [by name][there] and ![again][there]\n\n[there]: {secret}\n\n\
+         [a page](zettel:page/{known}) [another](zettel:page/{other}) \
+         [@Somebody](zettel:user/{other}) ![file](zettel:file/{other})\n\n\
+         [**two** pieces]({secret})\n\n| a | [b]({secret}) |\n| - | - |\n| c | d |\n",
+        known = known.0,
+        other = other.0,
+    );
+    let blocks = as_blocks(&answer, &sources);
+    let sent = serde_json::to_value(&blocks).unwrap();
+    let mut names = Vec::new();
+    fields(&sent, &mut names);
+    names.sort();
+    names.dedup();
+    // Nothing that could hold an address: no `href`, no `url`, no `src`, no id of a page or a file.
+    let allowed = [
+        "cells", "columns", "content", "indent", "kind", "marks", "number", "rows", "text", "type",
+    ];
+    assert_eq!(names, allowed, "{sent}");
+    let kinds = sent.to_string();
+    for kind in ["image", "file", "page_link", "mention", "link"] {
+        assert!(!kinds.contains(&format!("\"{kind}\"")), "{kind}: {sent}");
+    }
+    // The address is there to be read, as characters, and so is every word.
+    let shown = shown(&blocks);
+    for words in ["the plan", "by name", "two pieces", "a page", "another"] {
+        assert!(shown.contains(words), "{words}: {shown}");
+    }
+    assert!(shown.contains(&format!("the plan ({secret})")), "{shown}");
+    assert!(shown.contains(&format!("two pieces ({secret})")), "{shown}");
+    // The page that the turn rests on is named by its number, and the other one not at all.
+    assert_eq!(cites(&blocks), [3]);
+    assert!(!kinds.contains(&other.0.to_string()), "{sent}");
+    assert!(!kinds.contains(&known.0.to_string()), "{sent}");
+}
+
+#[test]
+fn an_answer_that_is_no_markdown_is_its_characters() {
+    assert_eq!(as_blocks("", &[]), []);
+    let blocks = as_blocks("Just this.", &[]);
+    assert_eq!(
+        serde_json::to_value(&blocks).unwrap(),
+        json!([{
+            "indent": 0,
+            "content": { "type": "paragraph", "text": [{ "type": "text", "text": "Just this.", "marks": [] }] },
+        }])
+    );
+    // More blocks than a page may have: nothing is read, and nothing is lost.
+    let long = "- x\n".repeat(20_001);
+    let blocks = as_blocks(&long, &[]);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(shown(&blocks), long);
+}

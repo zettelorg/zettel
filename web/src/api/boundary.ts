@@ -5,6 +5,8 @@ import type {
   AccessLevel,
   AccessListId,
   AiConnectionId,
+  AiConversationId,
+  AiTurnId,
   ApiTokenId,
   AuditEntryId,
   BlockId,
@@ -55,6 +57,8 @@ import type {
 export interface WireIds {
   AccessListId: AccessListId;
   AiConnectionId: AiConnectionId;
+  AiConversationId: AiConversationId;
+  AiTurnId: AiTurnId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
   ConnectionId: ConnectionId;
