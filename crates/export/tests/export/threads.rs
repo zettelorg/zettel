@@ -152,6 +152,11 @@ fn the_threads_of_a_page_are_in_its_file_for_zettel_and_read_back() {
         let other = PageRecord::read(entry(2)).unwrap();
         assert!(other.threads.is_empty());
         assert!(entry(2).ends_with(b"\"threads\":[]}"));
+        // A server that had no comments wrote the same file without the field: it reads as the same page.
+        let mut older: serde_json::Value = serde_json::from_slice(entry(2)).unwrap();
+        older.as_object_mut().unwrap().remove("threads").unwrap();
+        let older = serde_json::to_vec(&older).unwrap();
+        assert_eq!(PageRecord::read(&older).unwrap(), other);
 
         // Whoever wrote, resolved or is mentioned is among the people, and nobody is there for a comment of
         // somebody who is gone.

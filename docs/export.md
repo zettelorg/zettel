@@ -199,6 +199,8 @@ version.
 | `content`                  | `{"state":"whole","blocks":[…]}` or `{"state":"damaged"}`.                                                                      |
 | `threads`                  | The threads of comments on the page, open and resolved ones together, oldest first. The last field.                             |
 
+An archive that a server before comments wrote has no `threads`. It is read as a page without threads.
+
 `name` of a file is the name that it has in Zettel, also where its `path` has another one or ends in `.txt`. `blocks` are the blocks as `GET …/pages/{page_id}/body` gives them, with everything that Markdown loses: the id of each block,
 colours, the widths of columns, merged cells, the places of comments, the state of a task. A link in them names a page or a file by
 its id, also one that is not in the archive. Whoever reads an export back makes the pages from these blocks, and never from the
