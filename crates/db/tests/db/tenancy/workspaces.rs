@@ -3,12 +3,10 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, WorkspaceSignal};
-use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld,
-};
+use zettel_test_support::fixtures::PublicWorld;
 
 use super::isolation::BY_A_RULE;
-use super::{announced, tenant_rows};
+use super::{announced, furnish, tenant_rows};
 use crate::support::{refused_as, scope, world};
 
 #[tokio::test]
@@ -64,12 +62,7 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let elsewhere = scope(&db, &world.b.owner, world.b.id).await?;
     for workspace in [&world.a, &world.b] {
-        let pages = PageWorld::create(&test_db, workspace).await?;
-        BodyWorld::create(&test_db, workspace, &pages).await?;
-        TagWorld::create(&test_db, workspace, &pages).await?;
-        ImportWorld::create(&test_db, workspace, &pages).await?;
-        AssistantWorld::create(&test_db, workspace).await?;
-        AssistantWorld::talk(&test_db, workspace, &workspace.member, pages.child).await?;
+        let pages = furnish(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, &pages).await?;
     }
     // A line in both logs, so that no table is empty.

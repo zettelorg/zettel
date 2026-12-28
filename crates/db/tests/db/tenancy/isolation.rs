@@ -9,12 +9,10 @@ use zettel_api::{
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, PublicWorld, TagWorld, World,
-};
+use zettel_test_support::fixtures::{Fixture, PublicWorld, World};
 
 use super::invites::{invite, link, made};
-use super::{EVERYWHERE, code, tenant_rows};
+use super::{EVERYWHERE, code, furnish, tenant_rows};
 use crate::access::{new_space, person, set};
 use crate::support::{scope, session, world};
 
@@ -58,14 +56,9 @@ impl Untouched<'_> {
 #[tokio::test]
 async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let pages = PageWorld::create(&test_db, &world.a).await?;
-    let elsewhere = PageWorld::create(&test_db, &world.b).await?;
+    let pages = furnish(&test_db, &world.a).await?;
+    let elsewhere = furnish(&test_db, &world.b).await?;
     for (workspace, pages) in [(&world.a, &pages), (&world.b, &elsewhere)] {
-        BodyWorld::create(&test_db, workspace, pages).await?;
-        TagWorld::create(&test_db, workspace, pages).await?;
-        ImportWorld::create(&test_db, workspace, pages).await?;
-        AssistantWorld::create(&test_db, workspace).await?;
-        AssistantWorld::talk(&test_db, workspace, &workspace.member, pages.child).await?;
         PublicWorld::create(&test_db, workspace, pages).await?;
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;

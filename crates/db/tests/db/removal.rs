@@ -16,13 +16,11 @@ use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
-};
+use zettel_test_support::fixtures::{Fixture, PageWorld, Tree};
 
 use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
-use crate::tenancy::{tenant_rows, until_waiting};
+use crate::tenancy::{furnish, tenant_rows, until_waiting};
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
@@ -59,16 +57,6 @@ const UNTIL_REMOVED: [&str; 27] = [
     "spaces",
     "workspace_storage",
 ];
-
-async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
-    let pages = PageWorld::create(test_db, workspace).await?;
-    BodyWorld::create(test_db, workspace, &pages).await?;
-    TagWorld::create(test_db, workspace, &pages).await?;
-    ImportWorld::create(test_db, workspace, &pages).await?;
-    AssistantWorld::create(test_db, workspace).await?;
-    AssistantWorld::talk(test_db, workspace, &workspace.member, pages.child).await?;
-    Ok(pages)
-}
 
 /// The tables that have rows of this workspace.
 async fn filled(test_db: &TestDb, workspace: &Fixture) -> Result<BTreeSet<String>> {
