@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 
 /// The files of this crate without their tests, by their path in `src/`.
-fn sources() -> Result<Vec<(String, String)>> {
+pub(crate) fn sources() -> Result<Vec<(String, String)>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut open = vec![root.clone()];
     let mut found = Vec::new();

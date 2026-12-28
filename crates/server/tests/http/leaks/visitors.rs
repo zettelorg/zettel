@@ -4,17 +4,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use axum::http::{Method, StatusCode};
+use axum::body::Bytes;
+use axum::http::{HeaderValue, Method, StatusCode, header};
 use futures_util::future::try_join_all;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
-use zettel_api::{ApiErrorCode, PublicPageList};
+use zettel_api::{ApiErrorCode, PublicPageList, Thread};
 use zettel_test_support::TestDb;
 
 use super::known::{Known, ids_in, marks};
+use super::people::{Caller, Stage};
 use super::reads::names_only;
-use super::truth::{FULL, File, Page, Truth};
+use super::truth::{EDIT, FULL, File, Page, Truth};
 use crate::described;
 use crate::support::{Answer, App};
 
@@ -64,7 +66,10 @@ struct Visitor<'a> {
     nothing: Answer,
 }
 
-pub(super) async fn everything(db: &TestDb, truth: &Truth) -> Result<()> {
+/// Returns with how many links it was seen that a visitor hears nothing of comments: whoever keeps a link has
+/// to be at a browser here for that.
+pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
+    let db = &stage.db;
     db.run(KNOWN_SECRETS, &[]).await?;
     let secrets = db.texts(SECRETS, &[]).await?.into_iter().flatten();
     let secrets = secrets.map(|line| {
@@ -93,7 +98,68 @@ pub(super) async fn everything(db: &TestDb, truth: &Truth) -> Result<()> {
         });
         try_join_all(asked).await?;
     }
-    Ok(())
+    // One after the other: each compares what is there before and after.
+    let mut commented = 0;
+    for link in truth.public_links.iter().filter(|link| truth.is_good(link)) {
+        let secret = secrets.get(&link.id).context("no secret")?;
+        let unmoved = hears_nothing_of_comments(stage, (truth, &settled), (secret, link)).await;
+        let unmoved = unmoved.with_context(|| format!("with the link {link:?}"))?;
+        commented += usize::from(unmoved);
+    }
+    Ok(commented)
+}
+
+/// One answer to a visitor: its status, what it says of how new it is, and its bytes.
+type Shown = (StatusCode, [Option<HeaderValue>; 2], Bytes);
+
+/// What is said about a page is nothing to a visitor: not a word of it, not that it is there, not how much of it
+/// and not when. Whoever keeps a link begins a thread on each page that it shows, answers in it and resolves it,
+/// and every answer to a visitor is then what it was before, byte for byte. `false` if whoever keeps the link is
+/// nobody who asks here.
+async fn hears_nothing_of_comments(
+    stage: &Stage,
+    (truth, settled): (&Truth, &Settled),
+    (secret, link): (&str, &PublicLink),
+) -> Result<bool> {
+    let at_a_browser = |it: &&Caller| it.user == link.kept_by && it.token().is_none();
+    let Some(keeper) = stage.callers.iter().find(at_a_browser) else {
+        return Ok(false);
+    };
+    let visitor = || Visitor::new(&stage.db, (secret, Some(link)), truth, settled);
+    let before = visitor().await?;
+    let seen = before.all_that_is_shown().await?;
+    let mut begun = 0;
+    let commented = before.shown.iter().filter_map(|page| truth.page(*page));
+    for page in commented.filter(|page| truth.person_on_page(keeper.user, page) >= EDIT) {
+        let threads = format!(
+            "/api/workspaces/{}/pages/{}/threads",
+            link.workspace, page.id
+        );
+        // A word that no thing of the stage has: an answer that had it would be seen for that, too.
+        let text = json!([{ "type": "text", "text": "SAID-0.", "marks": [] }]);
+        let first = json!({ "target": { "on": "page" }, "text": text });
+        let began = keeper
+            .send(&stage.app, Method::POST, &threads, &first)
+            .await?;
+        ensure!(began.status == StatusCode::CREATED, "{began:?}");
+        let thread = format!("{threads}/{}", began.json::<Thread>()?.id.0);
+        for (method, rest, body) in [
+            (Method::POST, "/comments", json!({ "text": text })),
+            (Method::PUT, "/state", json!({ "state": "resolved" })),
+        ] {
+            let uri = format!("{thread}{rest}");
+            let done = keeper.send(&stage.app, method, &uri, &body).await?;
+            ensure!(done.status.is_success(), "{uri}: {done:?}");
+        }
+        begun += 1;
+    }
+    ensure!(begun > 0, "nothing was said about what the link shows");
+    let after = visitor().await?.all_that_is_shown().await?;
+    ensure!(
+        after == seen,
+        "a visitor can tell that something was said: {seen:?} became {after:?}"
+    );
+    Ok(true)
 }
 
 impl Truth {
@@ -205,6 +271,20 @@ impl<'a> Visitor<'a> {
             );
         }
         Ok(answer)
+    }
+
+    /// All that the link gives of the pages that it shows, by the rest of each address.
+    async fn all_that_is_shown(&self) -> Result<BTreeMap<String, Shown>> {
+        let of_page = |page: &Uuid| [format!("/pages/{page}"), format!("/pages/{page}/below")];
+        let rests = std::iter::once(String::new()).chain(self.shown.iter().flat_map(of_page));
+        let mut shown = BTreeMap::new();
+        for rest in rests {
+            let answer = self.ask(&rest, &self.nothing, true).await?;
+            let says = [header::ETAG, header::LAST_MODIFIED];
+            let says = says.map(|name| answer.headers.get(name).cloned());
+            shown.insert(rest, (answer.status, says, answer.body));
+        }
+        Ok(shown)
     }
 
     async fn ask_for_everything(&self) -> Result<()> {

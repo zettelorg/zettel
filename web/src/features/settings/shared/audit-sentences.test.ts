@@ -153,7 +153,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(64);
+    expect(Object.keys(sentences)).toHaveLength(66);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([
@@ -186,6 +186,19 @@ describe("what the audit log says", () => {
       "Work",
       "Ana turned public links off, which ended all there were.",
     ],
+    [
+      "comment_removed",
+      null,
+      "Soup",
+      "Ana deleted a comment that somebody else wrote on the page Soup.",
+    ],
+    [
+      "comment_removed",
+      null,
+      null,
+      "Ana deleted a comment that somebody else wrote on a page you cannot open.",
+    ],
+    ["thread_removed", null, "Soup", "Ana deleted a thread of comments on the page Soup."],
   ])("%s with %j about %j: %s", (action, detail, subject_name, text) => {
     const subject = subject_name === null ? null : testId("PageId", 1);
     expect(told(action, { detail, subject, subject_name })).toBe(text);

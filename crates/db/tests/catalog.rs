@@ -33,7 +33,7 @@ const GLOBAL: [&str; 18] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 38] = [
+const TENANT: [&str; 42] = [
     "access_grants",
     "access_lists",
     "ai_agreements",
@@ -43,6 +43,8 @@ const TENANT: [&str; 38] = [
     "audit_log",
     "blob_chunks",
     "blobs",
+    "comment_threads",
+    "comments",
     "files",
     "group_members",
     "groups",
@@ -53,6 +55,7 @@ const TENANT: [&str; 38] = [
     "link_previews",
     "membership_rules",
     "memberships",
+    "notifications",
     "page_doc",
     "page_doc_client",
     "page_doc_damaged",
@@ -60,6 +63,7 @@ const TENANT: [&str; 38] = [
     "page_doc_update",
     "page_favorites",
     "page_link",
+    "page_mentions",
     "page_projection",
     "page_revision",
     "page_visits",
@@ -243,7 +247,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 102] = [
+const ONLY_A_BUG: [&str; 111] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -270,6 +274,9 @@ const ONLY_A_BUG: [&str; 102] = [
     "blobs.blobs_content_key",
     "blobs.blobs_store_id_fkey",
     "blobs.blobs_workspace_id_fkey",
+    "comment_threads.comment_threads_page_fkey",
+    "comment_threads.comment_threads_page_key",
+    "comments.comments_thread_fkey",
     "done_changes.done_changes_user_id_fkey",
     "dropped_blobs.dropped_blobs_store_id_fkey",
     "files.files_blob_fkey",
@@ -297,6 +304,11 @@ const ONLY_A_BUG: [&str; 102] = [
     "membership_rules.membership_rules_member_fkey",
     "memberships.memberships_user_id_fkey",
     "memberships.memberships_workspace_id_fkey",
+    "notifications.notifications_comment",
+    "notifications.notifications_comment_fkey",
+    "notifications.notifications_member_fkey",
+    "notifications.notifications_mention",
+    "notifications.notifications_page_fkey",
     "page_doc.page_doc_page_fkey",
     "page_doc_client.page_doc_client_doc_fkey",
     "page_doc_damaged.page_doc_damaged_page_fkey",
@@ -304,6 +316,7 @@ const ONLY_A_BUG: [&str; 102] = [
     "page_doc_update.page_doc_update_doc_fkey",
     "page_link.page_link_source_fkey",
     "page_link.page_link_target_fkey",
+    "page_mentions.page_mentions_page_fkey",
     "page_projection.page_projection_page_fkey",
     "page_revision.page_revision_page_fkey",
     "pages.pages_access_list_fkey",

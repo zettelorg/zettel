@@ -100,6 +100,22 @@ export const deeds: Record<string, Deed> = {
   create_tag: deed("made a tag", "make a tag"),
   change_tag: deed("renamed a tag, or changed its colour", "rename a tag, or change its colour"),
   delete_tag: deed("deleted a tag", "delete a tag"),
+  create_thread: deed("started a comment thread on {page}", "start a comment thread on {page}"),
+  add_comment: deed(
+    "answered in a comment thread on a page",
+    "answer in a comment thread on a page",
+  ),
+  change_comment: deed("changed a comment on a page", "change a comment on a page"),
+  set_thread_state: deed(
+    "resolved a comment thread on a page, or opened it again",
+    "resolve a comment thread on a page, or open it again",
+  ),
+  delete_comment: deed("deleted a comment on a page", "delete a comment on a page", "from_backup"),
+  delete_thread: deed(
+    "deleted a comment thread on a page",
+    "delete a comment thread on a page",
+    "from_backup",
+  ),
   rebuild_search: deed("made the search index anew", "make the search index anew"),
   create_space: deed("made a space", "make a space"),
   change_space: deed(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { apiFailure, mockApi } from "@/test/api-mock";
-import { testId, testSlug } from "@/test/ids";
+import { testId, testSlug, testTime } from "@/test/ids";
 import { aNode } from "@/test/pages";
 import { aPerson, signedIn } from "@/test/people";
 import { aPage } from "@/test/workspace";
@@ -9,6 +9,7 @@ import { aPage } from "@/test/workspace";
 import { ApiError, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
+import type { Comment, CommentBody, CommentId, Thread } from "./types";
 
 const W = "/api/workspaces/{workspace_id}";
 const workspace_id = testId("WorkspaceId", 1);
@@ -135,6 +136,54 @@ describe("a change that the server has made before", () => {
     for (const other of [group, made]) {
       expect(await words(other)).toMatch(/^This was done, but the answer got lost .* Look at/);
     }
+  });
+
+  it("answers with the thread or the comment that it made, out of the thread as it is now", async () => {
+    const [thread_id, comment_id] = [testId("ThreadId", 2), testId("CommentId", 5)];
+    const text: CommentBody = [{ type: "text", text: "Is the cabin booked?", marks: [] }];
+    const comment = (id: CommentId): Comment => ({
+      id,
+      by: { kind: "gone" },
+      said: { kind: "text", text },
+      created_at: testTime("2026-12-25T15:00:00Z"),
+      edited_at: null,
+    });
+    const [first, answer] = [comment(testId("CommentId", 4)), comment(comment_id)];
+    const thread: Thread = {
+      id: thread_id,
+      page_id,
+      anchor: { kind: "page" },
+      status: { state: "open" },
+      first,
+      replies: 1,
+      last: answer,
+    };
+    const T = `${W}/pages/{page_id}/threads`;
+    const api = mockApi({
+      [`POST ${T}`]: () => apiFailure("already_done", { made: { kind: "thread", thread_id } }),
+      [`POST ${T}/{thread_id}/comments`]: () =>
+        apiFailure("already_done", { made: { kind: "comment", comment_id } }),
+      [`PUT ${T}/{thread_id}/state`]: () => apiFailure("already_done"),
+      // The thread comes in two parts, and the comment that was made is in the second.
+      [`GET ${T}/{thread_id}`]: ({ query }) => ({
+        thread,
+        comments: query["after"] === first.id ? [answer] : [first],
+        next: query["after"] === first.id ? null : first.id,
+        named: { people: [], pages: [] },
+      }),
+    });
+    const path = { workspace_id, page_id };
+    const body = { text };
+    const began = request(`POST ${T}`, { path, body: { target: { on: "page" }, ...body } });
+    expect(await began).toEqual(thread);
+    const said = request(`POST ${T}/{thread_id}/comments`, { path: { ...path, thread_id }, body });
+    expect(await said).toEqual(answer);
+    const resolved = request(`PUT ${T}/{thread_id}/state`, {
+      path: { ...path, thread_id },
+      body: { state: "resolved" },
+    });
+    expect(await resolved).toEqual(thread);
+    expect(api.calls(`GET ${T}/{thread_id}`)).toHaveLength(4);
   });
 
   it("is an answer that never came when the server cannot say what is there now", async () => {

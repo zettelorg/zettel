@@ -34,12 +34,14 @@ pub(super) async fn mark(db: &TestDb, workspace: &Fixture, last: usize) -> Resul
 }
 
 /// Everything that is stored of the text of a page, with the page before it. A document keeps words and ids as
-/// they are, between other bytes, and what was deleted from it for a while.
+/// they are, between other bytes, and what was deleted from it for a while. And what is said about the page in
+/// comments, which is for its readers as its text is: `said.rs` writes them.
 pub(super) const NOW: &str = "
     SELECT page_id || ' ' || encode(snapshot, 'escape') FROM page_doc
     UNION ALL SELECT page_id || ' ' || encode(data, 'escape') FROM page_doc_update
     UNION ALL SELECT page_id || ' ' || encode(text, 'escape') FROM page_doc_unseen
     UNION ALL SELECT page_id || ' ' || blocks::text FROM page_projection
+    UNION ALL SELECT page_id || ' ' || concat_ws(' ', thread_id, id, body) FROM comments
     UNION ALL SELECT page_id || ' ' || id || ' ' || coalesce(title, '') FROM link_previews";
 
 /// The same of its older versions, with what the page was called and what somebody calls them.

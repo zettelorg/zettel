@@ -6,6 +6,7 @@ use zettel_api::{Made, UserId, WorkspaceId};
 
 use super::NamedChange;
 use crate::access::{as_reader, goes_everywhere};
+use crate::comments::{TO_READ_COMMENTS, readable_comments, readable_threads};
 use crate::tags::seen_tags;
 use crate::{Authority, Db, DbError, Principal, Refusal, Scope};
 
@@ -129,7 +130,7 @@ impl Db {
 
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
     /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite, a public link
-    /// or a token.
+    /// or a token. A thread and a comment are for whoever reads the comments of their page.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -170,12 +171,21 @@ impl Db {
                    UNION ALL
                    SELECT 1 FROM api_tokens t
                     WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6
+                   UNION ALL
+                   SELECT 1 FROM ",
+                readable_threads!("$7"),
+                " WHERE p.workspace_id = $1 AND t.id = $5
+                   UNION ALL
+                   SELECT 1 FROM ",
+                readable_comments!("$7"),
+                " WHERE p.workspace_id = $1 AND c.id = $5
                  )"
             ),
             scope,
         )
         .bind(made.id())
         .bind(scope.authority() == Authority::Session)
+        .bind(TO_READ_COMMENTS.as_i16())
         .fetch_one(&self.pool)
         .await?;
         Ok(is_visible)
