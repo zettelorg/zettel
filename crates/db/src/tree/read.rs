@@ -3,13 +3,16 @@
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
-use zettel_api::{Page, PageId, PageList, PageNode, PageState, SpaceId, TagId, TreePage};
+use zettel_api::{
+    Page, PageId, PageList, PageNode, PageState, PublicLinksSwitch, SpaceId, TagId, TreePage,
+};
 
 use super::locate::placement;
 use super::{PageAccess, PageIds, part};
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
+use crate::public::shows_page_cte;
 use crate::tenancy::{person, read_all};
 use crate::{Db, DbError, Refusal, Scope};
 
@@ -34,14 +37,14 @@ const SHORT_PART: u16 = 100;
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
-    ($columns:literal, $joins:literal, $which:literal) => {
+    ($columns:expr, $joins:literal, $which:literal) => {
         nodes!($columns, $joins, chosen (
             "SELECT * FROM pages
               WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
             $which
         ))
     };
-    ($columns:literal, $joins:literal, chosen ($($chosen:tt)+)) => {
+    ($columns:expr, $joins:literal, chosen ($($chosen:tt)+)) => {
         concat!(
             readable_cte!(),
             ", chosen AS MATERIALIZED (",
@@ -125,6 +128,7 @@ struct FullRow {
     trashed_at: Option<OffsetDateTime>,
     trashed_by: Option<Uuid>,
     trasher_name: Option<String>,
+    is_public: bool,
 }
 
 /// `page` as somebody sees it now, live or in the trash.
@@ -134,8 +138,13 @@ pub(super) async fn read_page(
     page: PageId,
 ) -> Result<Page, DbError> {
     let sql = nodes!(
-        ", p.created_at, p.created_by, creator.display_name AS creator_name,
-           p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name",
+        concat!(
+            ", p.created_at, p.created_by, creator.display_name AS creator_name,
+               p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name,
+               (WITH RECURSIVE ",
+            shows_page_cte!("$5"),
+            " SELECT EXISTS (SELECT 1 FROM public)) AS is_public"
+        ),
         "LEFT JOIN users creator ON creator.id = p.created_by
          LEFT JOIN users trasher ON trasher.id = p.trashed_by",
         "id = $5"
@@ -154,6 +163,7 @@ pub(super) async fn read_page(
         state,
         created_by: person(row.created_by, row.creator_name)?,
         created_at: row.created_at.into(),
+        is_public: row.is_public && scope.public_links() == PublicLinksSwitch::On,
     })
 }
 

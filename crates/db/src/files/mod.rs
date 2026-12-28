@@ -33,6 +33,7 @@ pub(crate) use upload::{NewFile, put_on_pages};
 pub use incoming::{DEAD_AFTER, Incoming, LEAST_SPEED};
 pub use inspect::{BlobDamage, BlobState, FilePlace, KeptBlob, NamedBlob};
 pub use read::FileOnPage;
+pub(crate) use read::{FileRow, ServedRow};
 pub use store::{BlobRef, BlobStore, ByteRange, CHUNK_BYTES, PutError, Sha256Hash, Stored};
 pub use upload::Upload;
 

@@ -61,6 +61,11 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
         let Some((name, value)) = pair.split_once('=') else {
             continue;
         };
+        // Only a person can say this, so no tool has it.
+        if name == "public" {
+            ensure!(properties[name].is_null(), "a program is asked");
+            continue;
+        }
         let is_list = properties[name]["type"] == "array";
         let list = || value.split(',').map(Value::from).collect::<Value>();
         let value = if is_list { list() } else { value.into() };

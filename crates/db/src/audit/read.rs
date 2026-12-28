@@ -1,11 +1,11 @@
-//! Reading the logs, and what a line does not tell everybody.
+//! Reading the logs, and what a line tells to whom.
 
 use anyhow::anyhow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, WorkspaceRole};
 
-use super::{VIA_MCP, VIA_REST, VIA_SESSION};
+use super::{LinkEnd, VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::person;
@@ -60,7 +60,7 @@ impl TryFrom<EntryRow> for AuditEntry {
 struct WorkspaceRow {
     #[sqlx(flatten)]
     entry: EntryRow,
-    /// Whether the subject is a space, a page or an access list that they can read now.
+    /// Whether the subject is a space, an access list or a page that they can read now.
     is_open: bool,
     /// Whether they did it themselves, and so knew what it was about.
     is_own: bool,
@@ -70,10 +70,15 @@ struct WorkspaceRow {
 enum Secret {
     /// It says all there is.
     Nothing,
-    /// A space, which has its name in the detail, or a page.
-    Place,
+    /// A space, which has its name in the detail.
+    Space,
     /// An access list. The detail is a reason, written to be read.
     List,
+    /// A page. The detail says nothing about it.
+    Page,
+    /// The same for a link that has ended. Whoever ended it knew the page only if they meant to: most links end
+    /// because of something else that somebody did, such as removing a member.
+    EndedLink,
     /// An invite to a page. Which one is told to nobody here: whoever has full access to the page finds
     /// its invites there.
     PageInvite,
@@ -83,15 +88,18 @@ enum Secret {
 fn secret_of(action: AuditAction) -> Secret {
     use AuditAction as A;
     match action {
-        A::SpaceCreated
-        | A::SpaceRenamed
-        | A::SpaceDeleted
-        | A::SpaceAccessChanged
-        | A::PageVersionRestored => Secret::Place,
+        A::SpaceCreated | A::SpaceRenamed | A::SpaceDeleted | A::SpaceAccessChanged => {
+            Secret::Space
+        }
         A::AccessTakenOver => Secret::List,
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
         }
+        A::PublicLinkCreated
+        | A::PublicLinkChanged
+        | A::PublicLinkRenewed
+        | A::PageVersionRestored => Secret::Page,
+        A::PublicLinkEnded => Secret::EndedLink,
         A::InstanceClaimed
         | A::WorkspaceCreated
         | A::WorkspaceDeleted
@@ -130,6 +138,8 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::TokenCreated
         | A::TokenRevoked
         | A::PrivateSpaceReturned
+        | A::PublicLinksTurnedOn
+        | A::PublicLinksTurnedOff
         // An admin knows of all tags.
         | A::TagDeleted => Secret::Nothing,
     }
@@ -139,16 +149,24 @@ impl WorkspaceRow {
     /// The line as the reader may see it.
     fn for_reader(self) -> Result<EntryRow, DbError> {
         let may_know = self.is_open || self.is_own;
+        let is_meant = self.entry.detail.as_deref() == Some(LinkEnd::Withdrawn.as_str());
+        let is_open = self.is_open;
         let entry = self.entry;
         Ok(match secret_of(decode(entry.action.as_str())?) {
-            Secret::Place if !may_know => EntryRow {
+            Secret::Space if !may_know => EntryRow {
                 subject_id: None,
                 subject_name: None,
                 detail: None,
                 ..entry
             },
-            Secret::List if !may_know => EntryRow {
+            Secret::EndedLink if !is_open && !(may_know && is_meant) => EntryRow {
                 subject_id: None,
+                subject_name: None,
+                ..entry
+            },
+            Secret::List | Secret::Page if !may_know => EntryRow {
+                subject_id: None,
+                subject_name: None,
                 ..entry
             },
             Secret::PageInvite => EntryRow {
@@ -156,7 +174,9 @@ impl WorkspaceRow {
                 detail: None,
                 ..entry
             },
-            Secret::Nothing | Secret::Place | Secret::List => entry,
+            Secret::Nothing | Secret::Space | Secret::List | Secret::Page | Secret::EndedLink => {
+                entry
+            }
         })
     }
 }
@@ -195,7 +215,7 @@ pub(crate) fn page(rows: Vec<EntryRow>) -> Result<AuditPage, DbError> {
 
 impl Db {
     /// One page of the workspace's log, newest first: the entries before `before`, or the latest. A space
-    /// that the caller cannot open is not named, and neither is a page.
+    /// or a page that the caller cannot open is not named.
     ///
     /// # Errors
     ///
@@ -217,16 +237,16 @@ impl Db {
                SELECT id, NULL FROM readable
              )
              SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
-                    coalesce(s.display_name, g.name, open.name) AS subject_name, l.detail,
+                    coalesce(s.display_name, g.name, open.name, p.title) AS subject_name, l.detail,
                     l.via, l.token_name,
-                    open.subject_id IS NOT NULL
-                    OR (p.access_list_id IN (SELECT id FROM readable)) IS TRUE AS is_open,
+                    open.subject_id IS NOT NULL OR p.id IS NOT NULL AS is_open,
                     l.actor_id IS NOT DISTINCT FROM $2 AS is_own
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id
                LEFT JOIN groups g ON g.workspace_id = l.workspace_id AND g.id = l.subject_id
                LEFT JOIN open ON open.subject_id = l.subject_id
                LEFT JOIN pages p ON p.workspace_id = l.workspace_id AND p.id = l.subject_id
+                                AND p.access_list_id IN (SELECT id FROM readable)
               WHERE l.workspace_id = $1 AND l.id < $5 ORDER BY l.id DESC LIMIT $6"
         );
         let rows: Vec<WorkspaceRow> = as_reader(sql, scope)

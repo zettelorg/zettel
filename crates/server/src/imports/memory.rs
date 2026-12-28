@@ -136,7 +136,7 @@ impl Purse {
             });
         }
         // What is large counts for nobody in particular.
-        let whose = (workspace, UserId(Uuid::nil()));
+        let whose = (workspace, Some(UserId(Uuid::nil())));
         let memory = self.collab.claim_for_content(whose, bytes, patience).await;
         memory.map(|memory| Share {
             _memory: Some(memory),

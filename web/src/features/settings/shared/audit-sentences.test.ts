@@ -108,7 +108,6 @@ describe("what the audit log says", () => {
       "Ana gave Cy their private space back. Nobody else can open it any more.",
     ],
     ["tag_deleted", "Recipes", "Ana deleted the tag Recipes."],
-    ["page_version_restored", null, "Ana put an older version of a page back."],
     ["page_invite_created", null, "Ana invited a guest to a page."],
     ["page_invite_link_renewed", null, "Ana made a new link for an invite to a page."],
     ["page_invite_revoked", null, "Ana revoked an invite to a page."],
@@ -124,7 +123,42 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(48);
+    expect(Object.keys(sentences)).toHaveLength(54);
+  });
+
+  it.each<[AuditAction, string | null, string | null, string]>([
+    [
+      "public_link_created",
+      "page",
+      "Soup",
+      "Ana made a public link: anybody who has it can read the page Soup.",
+    ],
+    [
+      "public_link_created",
+      "page",
+      null,
+      "Ana made a public link: anybody who has it can read a page you cannot open.",
+    ],
+    ["page_version_restored", null, "Soup", "Ana put an older version of the page Soup back."],
+    ["public_link_changed", "page", "Soup", "Ana changed the public link of the page Soup."],
+    ["public_link_renewed", null, "", "Ana gave the public link of a page a new address."],
+    ["public_link_ended", "withdrawn", "Soup", "Ana ended the public link of the page Soup."],
+    [
+      "public_link_ended",
+      "expired",
+      "Soup",
+      "The public link of the page Soup ended: its end date came.",
+    ],
+    ["public_links_turned_on", null, "Work", "Ana turned public links on."],
+    [
+      "public_links_turned_off",
+      null,
+      "Work",
+      "Ana turned public links off, which ended all there were.",
+    ],
+  ])("%s with %j about %j: %s", (action, detail, subject_name, text) => {
+    const subject = subject_name === null ? null : testId("PageId", 1);
+    expect(told(action, { detail, subject, subject_name })).toBe(text);
   });
 
   it.each<[AuditAction, string]>([

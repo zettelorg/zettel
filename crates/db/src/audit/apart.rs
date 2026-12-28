@@ -8,22 +8,23 @@ use zettel_collab::{BodyId, LoggedEdit, Through};
 use super::{VIA_SESSION, WorkspaceAudit};
 use crate::DbError;
 
-/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. A reset holds no lock of
-/// a workspace, for the reason that is given at `end_all_invites_of`.
-pub(crate) async fn record_invite_ended_by_reset(
+/// Writes what happened to an invite or a public link: the invite ended with the password of whoever made it, or the link
+/// with the account of whoever kept it. Why there is no lock is said at `end_all_invites_of`. Without an `actor` nobody
+/// in the workspace did it.
+pub(crate) async fn record_apart(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
-    ended: &WorkspaceAudit<'_>,
-    user: UserId,
+    entry: &WorkspaceAudit<'_>,
+    actor: Option<UserId>,
 ) -> Result<(), DbError> {
-    let line = ended.line(workspace);
+    let line = entry.line(workspace);
     sqlx::query(
         "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(workspace.0)
     .bind(AuditEntryId::generate().0)
-    .bind(user.0)
+    .bind(actor.map(|actor| actor.0))
     .bind(line.action.as_str())
     .bind(line.subject)
     .bind(line.detail)

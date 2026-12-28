@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use zettel_api::{DisplayName, EmailAddress, PageTitle, Timestamp};
+use zettel_db::approval::Shift;
 
 use zettel_db::body::Beginning;
 use zettel_doc::blocks::Extent;
@@ -12,7 +13,11 @@ const EDIT: Option<AccessLevel> = Some(AccessLevel::Edit);
 const FULL: Option<AccessLevel> = Some(AccessLevel::Full);
 
 fn people(people: u32, guests: u32) -> Readers {
-    Readers { people, guests }
+    Readers {
+        people,
+        guests,
+        is_public: false,
+    }
 }
 
 fn plain<T>(name: T) -> Label<T> {
@@ -94,6 +99,55 @@ fn a_change_says_who_can_do_what() {
         };
         assert_eq!(change(&readers), says);
     }
+}
+
+/// Whoever agrees to a change of a page that everybody can read has to know that.
+#[test]
+fn a_public_link_is_said_beside_the_people() {
+    let reads = |people: u32, is_public| Readers {
+        people,
+        guests: 0,
+        is_public,
+    };
+    for (before, after, says) in [
+        (
+            reads(3, true),
+            reads(3, true),
+            "Read by 3 people, and anybody with a public link",
+        ),
+        (
+            reads(3, false),
+            reads(5, true),
+            "Readers: 3 → 5, and anybody with a public link",
+        ),
+        (
+            reads(3, false),
+            reads(3, true),
+            "Read by 3 people, and anybody with a public link",
+        ),
+        (
+            reads(3, true),
+            reads(3, false),
+            "Read by 3 people, and no longer by anybody with a public link",
+        ),
+        (
+            reads(3, true),
+            reads(2, false),
+            "Readers: 3 → 2, and no longer by anybody with a public link",
+        ),
+    ] {
+        let readers = Change {
+            before,
+            after,
+            more: Shift::default(),
+            less: Shift::default(),
+        };
+        assert_eq!(change(&readers), says);
+    }
+    let to = at("Family", &["Party"]);
+    let readers = reads(3, true);
+    let says = "Read by 3 people, and anybody with a public link: Family / Party";
+    assert_eq!(line(&Deed::Write { to, readers }), says);
 }
 
 #[test]

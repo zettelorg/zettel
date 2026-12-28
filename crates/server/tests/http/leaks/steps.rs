@@ -399,8 +399,8 @@ impl Steps {
         truth: &Truth,
         callers: &'a [Caller],
     ) -> Option<(&'a Caller, Step)> {
-        let what = self.chance.below(12);
-        if what >= 9 {
+        let what = self.chance.below(14);
+        if what >= 11 {
             let space = self.space(truth)?;
             let caller = self.caller(callers, |it| truth.on_space(it, space) == FULL);
             let rest = format!("/spaces/{}/access", space.id);
@@ -437,6 +437,25 @@ impl Steps {
                     body,
                     Gain::ByFullAccess,
                 )
+            }
+            // By a person: no program gets in there.
+            9 | 10 => {
+                let caller = self.caller(callers, |it| {
+                    it.token().is_none() && truth.on_page(it, page) == FULL
+                });
+                let shows = self
+                    .chance
+                    .word(&["page_and_below", "page_and_below", "page"]);
+                let body = json!({ "shows": shows, "ends_at": null });
+                let rest = at("/public-link");
+                // Whoever changes it keeps it from then on.
+                let has_one = truth.public_links.iter().any(|link| link.page == page.id);
+                let (what, method) = match has_one {
+                    true => ("change a link", Method::PUT),
+                    false => ("publish", Method::POST),
+                };
+                let step = self.step(what, method, &rest, body, Gain::Nobody);
+                return Some((caller, step));
             }
             6 => self.step(
                 "inherit",

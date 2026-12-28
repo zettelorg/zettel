@@ -19,7 +19,8 @@ use super::refused::{TOO_LARGE, TOO_MUCH_TO_READ};
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::collab::{Collab, ForContent};
-use crate::http::lines::{Lines, Places, Turn};
+use crate::http::Network;
+use crate::http::lines::{Line, Lines, Places, Turn};
 use crate::http::turns::Lanes;
 
 const KIB: usize = 1 << 10;
@@ -47,6 +48,13 @@ const COPIES: Places = Places {
 /// Pages that are looked at because they are damaged. How much memory that takes nobody knows before.
 const RECOVERIES: Places = Places {
     in_all: 1,
+    for_each: 1,
+};
+
+/// Large pages for visitors with public links. They never wait in the line of an account, nor is it slower for
+/// them.
+const VISITS: Places = Places {
+    in_all: 2,
     for_each: 1,
 };
 
@@ -146,7 +154,7 @@ pub(super) fn most_of_copies(state: &AppState) -> usize {
 
 /// Memory for one piece of work, until the last clone is dropped.
 #[derive(Debug, Clone)]
-pub(super) struct Claim(Arc<Held>);
+pub(crate) struct Claim(Arc<Held>);
 
 #[derive(Debug)]
 struct Held {
@@ -178,6 +186,7 @@ pub(crate) struct ContentTurns {
     sending: Lines<UserId>,
     copies: Lines<UserId>,
     recoveries: Lines<UserId>,
+    visits: Lines<Network>,
     alone: Arc<Semaphore>,
     /// One for each name of a change.
     named: Lanes<([u8; 32], UserId)>,
@@ -192,6 +201,7 @@ impl Default for ContentTurns {
             sending: Lines::new(SENDING),
             copies: Lines::new(COPIES),
             recoveries: Lines::new(RECOVERIES),
+            visits: Lines::new(VISITS),
             alone: Arc::new(Semaphore::new(1)),
             named: Lanes::default(),
             replaced: Lanes::default(),
@@ -206,10 +216,33 @@ impl Default for ContentTurns {
 ///
 /// `page_busy` if it takes too long.
 pub(super) async fn claim(state: &AppState, whose: Whose, bytes: usize) -> Result<Claim, AppError> {
+    let (workspace, account) = whose;
+    let line = state.content_turns().large.line(account);
+    claim_in(state, line, (workspace, Some(account)), bytes).await
+}
+
+/// The same for a page that a visitor reads, whose blocks are stored as `json`.
+pub(crate) async fn claim_for_visitor(
+    state: &AppState,
+    (workspace, network): (WorkspaceId, Network),
+    json: &str,
+) -> Result<Claim, AppError> {
+    let bytes = Work::Blocks.takes(Size::of_json(json));
+    let line = state.content_turns().visits.line(network);
+    claim_in(state, line, (workspace, None), bytes).await
+}
+
+/// `line` is where something large waits.
+async fn claim_in(
+    state: &AppState,
+    line: Line,
+    whose: (WorkspaceId, Option<UserId>),
+    bytes: usize,
+) -> Result<Claim, AppError> {
     let until = Instant::now() + PATIENCE;
     let (turns, is_large) = (state.content_turns(), Collab::is_large(bytes));
     let turn = match is_large {
-        true => Some(in_time(until, turns.large.line(whose.1).turn()).await?),
+        true => Some(in_time(until, line.turn()).await?),
         false => None,
     };
     let memory = if state.collab().room_for_content().is_some() {

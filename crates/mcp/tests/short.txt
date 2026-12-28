@@ -583,9 +583,7 @@ The workspace, and the caller's role in it.
 }
 
 === inherit_page_access
-Removes a page's own access list, so that whoever can open what is above it can open the page.
-
-`page_trashed`: the page is in the trash.
+Removes a page's own access list, so that whoever can open what is above it can open the page. `find_tools` with this name has the rest.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}

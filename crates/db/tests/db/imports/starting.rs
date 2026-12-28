@@ -2,11 +2,11 @@
 
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{
-    ApiErrorCode, ImportId, ImportItemFilter, ImportRoom, ImportStatus, PageId, ParentRef, SpaceId,
-    StartImport, UnlinkedChoice,
+    ApiErrorCode, ImportId, ImportItemFilter, ImportRoom, ImportStatus, PageId, ParentRef,
+    PublicConsent, PublicReach, SpaceId, StartImport, UnlinkedChoice,
 };
 use zettel_db::imports::NewItem;
-use zettel_test_support::fixtures::Actor;
+use zettel_test_support::fixtures::{Actor, PublicLinks};
 
 use super::support::{Stage, into, note, read_note, with_files};
 use crate::tenancy::code;
@@ -89,6 +89,25 @@ async fn an_import_goes_only_where_its_owner_may_write() -> Result<()> {
     // One at a time in a workspace.
     let second = stage.start(&people.owner, other, &start).await?;
     assert_eq!(code(second), Some(ApiErrorCode::ImportRunning));
+    stage.end().await
+}
+
+/// Everything that comes out of the archive would be public, and nobody has read it there yet.
+#[tokio::test]
+async fn an_import_below_a_public_page_takes_a_yes() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (people, page_id) = (&stage.world.a, stage.pages.root);
+    let links = PublicLinks::new(&stage.test_db, people);
+    links
+        .publish(page_id, &people.owner, PublicReach::PageAndBelow)
+        .await?;
+    let import = stage.ready(&people.member, &three()).await?;
+    let there = into(ParentRef::Page { page_id });
+    let refused = stage.start(&people.member, import, &there).await?;
+    assert_eq!(code(refused), Some(ApiErrorCode::WouldBePublic));
+    let agreeing = stage.scope(&people.member).await?;
+    let agreeing = agreeing.publishing(PublicConsent::Accept);
+    stage.db.start_import(&agreeing, import, &there).await?;
     stage.end().await
 }
 

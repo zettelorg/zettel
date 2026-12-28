@@ -12,7 +12,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use zettel_api::{AuditEntryId, PageId, SessionKind};
+use zettel_api::{AuditEntryId, PageId, PublicConsent, SessionKind};
 use zettel_db::{NewSession, SecretHash, SessionSecret};
 
 use super::client_info;
@@ -103,6 +103,13 @@ pub(crate) struct Before<Id = AuditEntryId> {
 #[derive(Debug, Deserialize)]
 pub(crate) struct After {
     pub(crate) after: Option<PageId>,
+}
+
+/// `?public=accept`, of whatever may put a page where a public link shows it.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Publishing {
+    #[serde(default)]
+    pub(crate) public: PublicConsent,
 }
 
 /// Where a request came from, for a new session and for limits.

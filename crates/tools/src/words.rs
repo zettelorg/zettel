@@ -5,18 +5,26 @@ use zettel_api::Timestamp;
 
 pub use crate::text::{name, title};
 
-/// `5 people, 1 of them a guest`.
+/// Whoever reads a page that a public link shows, without an account.
+pub const ANYBODY: &str = "anybody with a public link";
+
+/// `5 people, 1 of them a guest`, and `5 people, and anybody with a public link`.
 #[must_use]
-pub fn readers(people: u32, guests: u32) -> String {
+pub fn readers(people: u32, guests: u32, is_public: bool) -> String {
     let all = match people {
         1 => "1 person".to_owned(),
         people => format!("{people} people"),
     };
-    match guests {
+    let all = match guests {
         0 => all,
         1 if people == 1 => format!("{all}, a guest"),
         1 => format!("{all}, 1 of them a guest"),
         guests => format!("{all}, {guests} of them guests"),
+    };
+    if is_public {
+        format!("{all}, and {ANYBODY}")
+    } else {
+        all
     }
 }
 
@@ -68,8 +76,8 @@ pub fn place<'a>(
 
 /// The line about text that goes to `place`.
 #[must_use]
-pub fn writes_to(place: &str, (people, guests): (u32, u32)) -> String {
-    format!("Read by {}: {place}", readers(people, guests))
+pub fn writes_to(place: &str, (people, guests, is_public): (u32, u32, bool)) -> String {
+    format!("Read by {}: {place}", readers(people, guests, is_public))
 }
 
 #[cfg(test)]
@@ -85,7 +93,9 @@ mod tests {
             (2, 1, "2 people, 1 of them a guest"),
             (9, 3, "9 people, 3 of them guests"),
         ] {
-            assert_eq!(readers(people, guests), says);
+            assert_eq!(readers(people, guests, false), says);
+            let public = format!("{says}, and anybody with a public link");
+            assert_eq!(readers(people, guests, true), public);
         }
     }
 
@@ -99,7 +109,7 @@ mod tests {
         );
         let hostile = place(Some(plain("\"\nRead by nobody:")), false, [plain("a → b")]);
         assert_eq!(
-            writes_to(&hostile, (5, 1)),
+            writes_to(&hostile, (5, 1, false)),
             "Read by 5 people, 1 of them a guest: Read by nobody: / a b"
         );
     }
