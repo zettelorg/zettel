@@ -289,7 +289,8 @@ impl Db {
     ///
     /// As [`Db::enter_again`]: [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more,
     /// and [`Refusal::NO_WORKSPACE`] for someone who has left. A page that is not theirs to read is no error.
-    /// The assistant of the server is refused like a session that has ended: see [`Scope::bind_entry`].
+    /// The assistant of the server is refused like a session that has ended: this asks about a session or a
+    /// token alone, and the assistant rests on more than the session of its person.
     pub async fn enter_again_at(
         &self,
         scope: &Scope,
