@@ -1,10 +1,11 @@
-import { ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { PasswordSignIn, ProviderName, StartSso } from "@/api/types";
 import { textLink } from "@/lib/auth-page";
+import { useConnecting } from "@/lib/connecting";
 import { choseToStay, signedOutHere } from "@/lib/signed-out";
-import { Button, cx, FormError, Icon, Spinner } from "@/ui";
+import { Button, FormError, Spinner } from "@/ui";
 
 import { useSignInAddress, type Place, type SignInAddress } from "./address";
 import { useAutomaticStart } from "./automatic";
@@ -12,8 +13,9 @@ import { FailureNotice } from "./failures";
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { returnPath } from "./return-path";
 import { LastUserWarning } from "./signed-out-notice";
+import { StillConnecting } from "./still-connecting";
 import { methodsOf, providerNameOf, useStanding, type Standing } from "./standing";
-import { useEver, useReveal } from "./use-reveal";
+import { useEver } from "./use-reveal";
 import { useStartSso } from "./use-sign-in-methods";
 
 /** `fresh`: the provider has to ask who it is now, also of somebody it still knows. */
@@ -26,6 +28,12 @@ export interface SignInOptionsProps {
   proof: SignInProof;
   /** Where to go afterwards, a path in this app. */
   returnTo: string;
+  /**
+   * The page below the dialog is an admin's. Going to a provider would cost them what they have not
+   * saved, and most have a password that works on every server. Not whoever is one only by a group of
+   * the provider: nothing here tells the two apart, and they are told after they have typed it.
+   */
+  forAdmin?: boolean;
   passwordForm: ReactNode;
 }
 
@@ -47,7 +55,10 @@ function OnTheWay({ name, onStay }: { name: ProviderName; onStay: () => void }) 
   );
 }
 
-/** Whether the password form shows without being asked for, next to a provider. */
+/**
+ * Whether the password form shows next to a provider, to somebody nobody knows yet. Where only
+ * admins may use it, the page does not mention it: they open `/login?password`.
+ */
 const formBeside = {
   everyone: true,
   admins: false,
@@ -58,8 +69,12 @@ const formBeside = {
  * long: a password must work on a day when everything else about signing in does not.
  * `slow`: the server has taken long enough that the form shows without its answer.
  */
-function wantsForm(address: SignInAddress, standing: Standing, slow: boolean): boolean {
-  if (address.password) return true;
+function wantsForm(
+  { address, forAdmin }: { address: SignInAddress; forAdmin: boolean },
+  standing: Standing,
+  slow: boolean,
+): boolean {
+  if (address.password || forAdmin) return true;
   switch (standing.state) {
     case "asking":
       return slow;
@@ -67,62 +82,59 @@ function wantsForm(address: SignInAddress, standing: Standing, slow: boolean): b
     case "plain":
       return true;
     case "offered":
-      // Where the form is folded away, a failure whose way on is the password opens it.
+      // Where the form is left out, a failure whose way on is the password brings it.
       return formBeside[standing.methods.password] || address.failure?.next === "password";
   }
 }
 
-interface FoldProps {
-  open: boolean;
-  /** The element that holds the form. */
-  controls: string;
+interface AdminsOnlyProps {
   provider: ProviderName;
   /** The password is the way on after what just failed: it connects an account that exists. */
   connects: boolean;
-  onToggle: () => void;
 }
 
-/** Where only admins sign in with a password, the form is out of the way and one click from there. */
-function Fold({ open, controls, provider, connects, onToggle }: FoldProps) {
+/** Whom the password form is for, where only admins sign in with a password and it shows at all. */
+function AdminsOnly({ provider, connects }: AdminsOnlyProps) {
   return (
-    <div className="grid gap-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={controls}
-        onClick={onToggle}
-        className={cx(textLink, "inline-flex items-center gap-1 justify-self-start text-sm")}
-      >
-        <Icon
-          icon={ChevronRight}
-          size="sm"
-          className={cx("transition-transform", open && "rotate-90")}
-        />
-        Sign in with a password
-      </button>
-      {open && (
-        <p className="text-sm text-pretty text-ink-muted">
-          {connects
-            ? `Only admins of this server sign in with a password, but your password still does one thing: it connects the account you have to ${provider}.`
-            : `Only admins of this server sign in with a password. Everyone else uses ${provider}.`}
-        </p>
-      )}
-    </div>
+    <p className="text-sm text-pretty text-ink-muted">
+      {connects
+        ? `Only admins of this server sign in with a password, but your password still does one thing: it connects the account you have to ${provider}.`
+        : `Only admins of this server sign in with a password. Everyone else uses ${provider}.`}
+    </p>
+  );
+}
+
+/**
+ * For somebody whom the provider knows under another email address than this server does. They would
+ * be told to ask for an invite, and end up with a second account.
+ */
+function OtherAddress({ provider }: { provider: ProviderName }) {
+  return (
+    <p className="text-sm text-pretty text-ink-muted">
+      Do you have an account here already, under another email address?{" "}
+      <Link to="/login" search={{ password: true }} className={textLink}>
+        Type its password
+      </Link>{" "}
+      to connect it to {provider}.
+    </p>
   );
 }
 
 /** What stands between the provider and the password form, by whose password the server takes. */
 const dividers = {
   everyone: () => <Or />,
-  admins: (fold) => <Fold {...fold} />,
-} as const satisfies Record<PasswordSignIn, (fold: FoldProps) => ReactNode>;
+  admins: (props) => <AdminsOnly {...props} />,
+} as const satisfies Record<PasswordSignIn, (props: AdminsOnlyProps) => ReactNode>;
 
 interface ChoicesProps extends Pick<SignInOptionsProps, "place" | "passwordForm"> {
   address: SignInAddress;
   standing: Standing;
   sso: ReturnType<typeof useStartSso>;
   purpose: StartSso;
-  form: ReturnType<typeof useReveal>;
+  /** The password form is on the screen. */
+  formShown: boolean;
+  /** The way on is to connect the account that they have, and not to sign in through the provider. */
+  connecting: boolean;
   onAskAgain: () => void;
 }
 
@@ -155,29 +167,28 @@ function Providers({ place, address, standing, sso, purpose }: ChoicesProps) {
  * around it, so that what somebody typed stays when the server answers late, or differently.
  */
 function Choices(props: ChoicesProps) {
-  const { passwordForm, address, standing, sso, form, onAskAgain } = props;
-  const formId = useId();
+  const { passwordForm, address, standing, sso, formShown, connecting, onAskAgain } = props;
   const name = providerNameOf(standing);
   return (
     <>
       {standing.state === "asking" ? (
-        <Asking formShown={form.shown}>Checking how you can sign in</Asking>
+        <Asking formShown={formShown}>Checking how you can sign in</Asking>
       ) : (
         <FailureNotice words={address.failure} provider={name} />
       )}
-      <Providers {...props} />
+      {connecting ? <StillConnecting provider={name} /> : <Providers {...props} />}
       <FormError>{sso.failure}</FormError>
       {standing.state === "offered" &&
+        formShown &&
+        !connecting &&
         dividers[standing.methods.password]({
-          open: form.shown,
-          controls: formId,
           provider: name,
           connects: address.failure?.next === "password",
-          onToggle: form.toggle,
         })}
-      <FormPlace id={formId} form={form}>
-        {passwordForm}
-      </FormPlace>
+      {standing.state === "offered" && !formShown && address.failure?.next === "other_address" && (
+        <OtherAddress provider={name} />
+      )}
+      <FormPlace shown={formShown}>{passwordForm}</FormPlace>
       {standing.state === "failed" && <AskAgain onAskAgain={onAskAgain} />}
     </>
   );
@@ -185,20 +196,31 @@ function Choices(props: ChoicesProps) {
 
 /**
  * The ways to sign in, on the sign-in page and in the dialog above a page: the provider first,
- * then the password form, folded away where only admins may use it. On a server without a provider
- * it is the password form and nothing else.
+ * then the password form. Where only admins may use that, it is left out, unless the address of the
+ * page asks for it or the dialog is above the page of an admin. On a server without a provider it is
+ * the password form and nothing else.
  */
-export function SignInOptions({ place, proof, returnTo, passwordForm }: SignInOptionsProps) {
+export function SignInOptions({
+  place,
+  proof,
+  returnTo,
+  forAdmin = false,
+  passwordForm,
+}: SignInOptionsProps) {
   const { standing, slow, askAgain } = useStanding();
-  const address = useSignInAddress(place);
+  const asked = useSignInAddress(place);
+  // What failed was connecting an account that they have. This stays about that account.
+  const connecting = useConnecting() && place === "page" && asked.failure?.next !== "provider";
+  const address = connecting ? { ...asked, password: true } : asked;
   const sso = useStartSso();
   const group = useRef<HTMLDivElement>(null);
   const [stayed, setStayed] = useState(false);
 
-  const form = useReveal(wantsForm(address, standing, slow));
+  // Once there it stays, whatever the server says later: somebody may be typing into it.
+  const formShown = useEver(wantsForm({ address, forAdmin }, standing, slow));
   const purpose = { purpose: purposes[proof], return_to: returnPath(returnTo) };
 
-  // Not `form.shown`: with a provider next to it, the form shows in the same moment the server
+  // Not `formShown`: with a provider next to it, the form shows in the same moment the server
   // answers, and that is no reason to stay.
   const formCameFirst = useEver(slow || standing.state === "failed");
   const methods = methodsOf(standing);
@@ -248,7 +270,8 @@ export function SignInOptions({ place, proof, returnTo, passwordForm }: SignInOp
         standing={standing}
         sso={sso}
         purpose={purpose}
-        form={form}
+        formShown={formShown}
+        connecting={connecting}
         onAskAgain={askAgain}
       />
     </div>

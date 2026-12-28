@@ -242,6 +242,12 @@ export const settingsScreens: readonly Screen[] = [
     name: "a reset link",
     open: rowDialog("Bob", "Make a reset link…", "alertdialog"),
   },
+  { route: "/admin/workspaces" },
+  {
+    route: "/admin/workspaces",
+    name: "deleting one",
+    open: rowDialog("Family", "Delete workspace…", "dialog"),
+  },
   { route: "/admin/audit" },
   { route: "/admin/sso" },
   { route: "/admin/assistant" },

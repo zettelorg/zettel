@@ -191,7 +191,7 @@ describe("an invite opened by someone who is not signed in", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
-      "/login?next=%2Fw%2Fwork",
+      "/login?next=%2Fw%2Fwork&password=true",
     );
     // Not a second account.
     expect(api.calls("POST /api/auth/invites/accept")).toHaveLength(1);
@@ -233,7 +233,10 @@ describe("an invite opened by someone who is not signed in", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Your account is ready" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?password=true",
+    );
     expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument();
   });
 });

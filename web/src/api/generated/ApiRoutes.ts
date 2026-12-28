@@ -3,6 +3,7 @@ import type { AcceptInvite } from "./AcceptInvite";
 import type { AccessListId } from "./AccessListId";
 import type { AccountSignIn } from "./AccountSignIn";
 import type { AdminUser } from "./AdminUser";
+import type { AdminWorkspace } from "./AdminWorkspace";
 import type { AiAgreementInput } from "./AiAgreementInput";
 import type { AiCheckInput } from "./AiCheckInput";
 import type { AiConnection } from "./AiConnection";
@@ -137,6 +138,7 @@ import type { WrittenMarkdown } from "./WrittenMarkdown";
  */
 export type ApiRoutes = {
   "DELETE /api/admin/assistant/connections/{connection_id}": { path: { connection_id: AiConnectionId }; query: null; body: null; response: null };
+  "DELETE /api/admin/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/auth/connect": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions": { path: null; query: null; body: null; response: null };
   "DELETE /api/me/sessions/{session_id}": { path: { session_id: SessionId }; query: null; body: null; response: null };
@@ -161,6 +163,7 @@ export type ApiRoutes = {
   "GET /api/admin/audit": { path: null; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
   "GET /api/admin/sso": { path: null; query: null; body: null; response: SsoOverview };
   "GET /api/admin/users": { path: null; query: null; body: null; response: AdminUser[] };
+  "GET /api/admin/workspaces": { path: null; query: null; body: null; response: AdminWorkspace[] };
   "GET /api/auth/connect": { path: null; query: null; body: null; response: PendingConnection };
   "GET /api/auth/methods": { path: null; query: null; body: null; response: SignInMethods };
   "GET /api/health": { path: null; query: null; body: null; response: Health };

@@ -30,7 +30,8 @@ export function SignInDialog({ proof, onClose }: SignInDialogProps) {
   const session = useSession();
   const password = useRef<HTMLInputElement>(null);
   // The person the page was drawn for. They may sign in as someone else, so it can be changed.
-  const email = session.state === "authenticated" ? session.me.email : "";
+  const me = session.state === "authenticated" ? session.me : null;
+  const email = me?.email ?? "";
   return (
     <Dialog
       open
@@ -44,6 +45,7 @@ export function SignInDialog({ proof, onClose }: SignInDialogProps) {
         place="dialog"
         proof={proof}
         returnTo={here}
+        forAdmin={me?.instance_role === "admin"}
         passwordForm={
           <LoginForm
             email={email}

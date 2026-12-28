@@ -15,6 +15,7 @@ use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::assistant::withdraw_all;
 use crate::codec::decode;
 use crate::sso::keep_by_hand;
+use crate::tenancy::{LetInBy, keep_let_in};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
@@ -131,8 +132,8 @@ async fn target(
 pub(crate) async fn give_role(
     tx: &mut WorkspaceTx,
     user: UserId,
-    from: WorkspaceRole,
-    to: WorkspaceRole,
+    (from, to): (WorkspaceRole, WorkspaceRole),
+    by: LetInBy,
 ) -> Result<(), DbError> {
     let workspace = tx.scope().workspace_id();
     let before = held(tx).await?;
@@ -142,6 +143,7 @@ pub(crate) async fn give_role(
         .bind(to.as_str())
         .execute(tx.conn())
         .await?;
+    keep_let_in(tx.conn(), workspace, user, (to, by)).await?;
     // A guest never has full access, so what only they had it to is nobody's now.
     stamp(tx, before, Some(user)).await?;
     if from == WorkspaceRole::Guest
@@ -242,7 +244,7 @@ impl Db {
             return Ok(member);
         }
         let person = tx.look_at_person(user).await?;
-        give_role(&mut tx, user, from, to).await?;
+        give_role(&mut tx, user, (from, to), LetInBy::People).await?;
         // From now on it is by hand. But not if a rule let them in and they lower themselves: they would
         // stay when they leave the group.
         if user != scope.user_id() {

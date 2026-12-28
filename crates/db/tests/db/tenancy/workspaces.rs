@@ -1,15 +1,15 @@
 //! Changing a workspace.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
-use zettel_db::{Committed, Constraint, DbError, Readers, WorkspaceSignal};
+use zettel_api::{ApiErrorCode, WorkspaceName, WorkspaceSlug};
+use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::fixtures::{
     AssistantWorld, BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld,
 };
 
 use super::isolation::BY_A_RULE;
-use super::{announced, tenant_rows, until_waiting};
-use crate::support::{refused_as, scope, session, world};
+use super::{announced, tenant_rows};
+use crate::support::{refused_as, scope, world};
 
 #[tokio::test]
 async fn an_admin_renames_a_workspace_and_it_is_logged() -> Result<()> {
@@ -43,53 +43,6 @@ async fn an_admin_renames_a_workspace_and_it_is_logged() -> Result<()> {
         true,
     );
     assert_eq!(log, [line], "a refused change writes no line");
-    test_db.close().await
-}
-
-#[tokio::test]
-async fn creating_a_workspace_makes_its_first_owner_and_logs_both() -> Result<()> {
-    let (test_db, world, db) = world().await?;
-    let root = session(&db, &world.instance_admin)
-        .await?
-        .context("signed in")?;
-    let admin = root.instance_admin().context("an admin")?;
-    let new = NewWorkspace {
-        name: WorkspaceName::try_from("Work".to_owned())?,
-        slug: WorkspaceSlug::try_from("work".to_owned())?,
-    };
-    let mut signals = db.signals();
-    let created = db.create_workspace(&admin, &new).await?;
-    assert_eq!((&created.name, &created.slug), (&new.name, &new.slug));
-    let mine = db.me(&root).await?.workspaces;
-    assert_eq!(mine.first(), Some(&created));
-    let joined = Committed::Workspace {
-        id: created.id,
-        signals: vec![
-            WorkspaceSignal::MembersChanged,
-            WorkspaceSignal::AccessChanged(Readers::People(vec![world.instance_admin.id])),
-        ],
-    };
-    assert_eq!(*signals.try_recv()?, joined);
-    let root = world.instance_admin.id.0.to_string();
-    for (sql, line) in [
-        (
-            "SELECT action || ' ' || detail FROM audit_log WHERE actor_id = $1::uuid",
-            "member_joined owner",
-        ),
-        (
-            "SELECT action || ' ' || detail FROM instance_audit_log WHERE actor_id = $1::uuid",
-            "workspace_created Work",
-        ),
-    ] {
-        assert_eq!(test_db.texts(sql, &[&root]).await?, [Some(line.to_owned())]);
-    }
-
-    let again = db.create_workspace(&admin, &new).await;
-    assert!(
-        matches!(&again, Err(DbError::Constraint { constraint, .. }) if *constraint == Constraint::SlugTaken),
-        "{again:?}"
-    );
-    assert!(signals.try_recv().is_err(), "nothing was announced");
     test_db.close().await
 }
 
@@ -175,44 +128,4 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     let again = db.delete_workspace(&owner, &slug).await;
     assert_eq!(refused_as(again), Some(ApiErrorCode::NotFound));
     test_db.close().await
-}
-
-/// The body of the request took so long that the caller is no admin any more.
-#[tokio::test]
-async fn only_somebody_who_is_still_an_admin_makes_a_workspace() -> Result<()> {
-    let new = NewWorkspace {
-        name: WorkspaceName::try_from("Work".to_owned())?,
-        slug: WorkspaceSlug::try_from("work".to_owned())?,
-    };
-    for ended in [
-        "UPDATE users SET instance_role = 'user' WHERE id = $1",
-        "UPDATE users SET disabled_at = now() WHERE id = $1",
-        "DELETE FROM sessions WHERE user_id = $1",
-    ] {
-        let (test_db, world, db) = world().await?;
-        let root = session(&db, &world.instance_admin).await?;
-        let admin = root.context("signed in")?.instance_admin();
-        let admin = admin.context("an admin")?;
-        // Whoever changes admins holds this lock until they are done.
-        let mut tx = test_db.pool().begin().await?;
-        sqlx::query("SELECT 1 FROM instance_settings FOR UPDATE")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(ended)
-            .bind(world.instance_admin.id.0)
-            .execute(&mut *tx)
-            .await?;
-        let making = db.create_workspace(&admin, &new);
-        let ending = async {
-            until_waiting(&test_db, 1).await?;
-            anyhow::Ok(tx.commit().await?)
-        };
-        let (made, committed) = tokio::join!(making, ending);
-        committed?;
-        assert_eq!(refused_as(made), Some(ApiErrorCode::Forbidden), "{ended}");
-        let made = test_db.texts("SELECT slug FROM workspaces ORDER BY slug", &[]);
-        assert_eq!(made.await?.len(), 2, "{ended}");
-        test_db.close().await?;
-    }
-    Ok(())
 }

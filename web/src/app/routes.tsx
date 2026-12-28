@@ -330,6 +330,12 @@ const users = createRoute({
   component: lazyRouteComponent(admin, "UsersPage"),
 });
 
+const adminWorkspaces = createRoute({
+  getParentRoute: () => instanceAdmin,
+  path: "/workspaces",
+  component: lazyRouteComponent(admin, "AdminWorkspacesPage"),
+});
+
 const adminAudit = createRoute({
   getParentRoute: () => instanceAdmin,
   path: "/audit",
@@ -386,7 +392,14 @@ export const routeTree = root.addChildren([
       ]),
       profile,
       security,
-      instanceAdmin.addChildren([adminStart, users, adminAudit, adminSso, adminAssistant]),
+      instanceAdmin.addChildren([
+        adminStart,
+        users,
+        adminWorkspaces,
+        adminAudit,
+        adminSso,
+        adminAssistant,
+      ]),
     ]),
   ]),
 ]);

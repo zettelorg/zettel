@@ -425,7 +425,8 @@ async fn a_space_that_somebody_makes_is_open_and_the_one_that_comes_with_them_is
         .create_space(&admin, &serde_json::from_value(new)?)
         .await?;
     assert_eq!(space.assistant, SpaceAssistant::Open);
-    let root = admin_of_the_server(&db, &world.instance_admin).await?;
+    let root = session(&db, &world.instance_admin).await?;
+    let root = root.context("not signed in")?;
     let new = serde_json::json!({ "name": "Family", "slug": "family" });
     let made = db
         .create_workspace(&root, &serde_json::from_value(new)?)
@@ -438,7 +439,7 @@ async fn a_space_that_somebody_makes_is_open_and_the_one_that_comes_with_them_is
 }
 
 /// The last migration before the one of the assistant.
-const BEFORE: i64 = 20_261_228_002_000;
+const BEFORE: i64 = 20_261_228_003_000;
 
 #[tokio::test]
 async fn what_was_there_before_is_open_unless_it_is_private() -> Result<()> {

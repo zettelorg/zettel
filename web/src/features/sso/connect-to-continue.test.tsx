@@ -48,6 +48,8 @@ describe("after a right password that this server does not take", () => {
       { path: { provider: "oidc" }, query: {}, body: { purpose: "password_link", ...typed } },
     ]);
     expect(forget).toHaveBeenCalledOnce();
+    // For the sign-in page, if they come back without having connected it.
+    expect(sessionStorage.getItem("zettel:sso-connecting")).not.toBeNull();
     // The password went to the server and nowhere else.
     expect(document.body.innerHTML).not.toContain("two  spaces");
     expect(vi.mocked(leaveForProvider).mock.calls[0]?.[0].href).toBe(authorize);

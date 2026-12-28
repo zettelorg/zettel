@@ -120,7 +120,8 @@ impl Db {
             .record(tx.conn(), Actor::Account(user))
             .await?;
         let slug = WorkspaceSlug::from_name(workspace.as_str());
-        let tx = tx.new_workspace(workspace, &slug, user).await?;
+        let creator = (user, InstanceRole::Admin);
+        let tx = tx.new_workspace(workspace, &slug, creator).await?;
         let mut tx = tx.join(user, WorkspaceRole::Owner).await?;
         insert_session(tx.conn(), user, session).await?;
         tx.commit().await?;
