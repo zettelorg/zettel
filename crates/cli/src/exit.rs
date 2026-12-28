@@ -75,6 +75,7 @@ impl Exit {
             | ApiErrorCode::LastFullAccess
             | ApiErrorCode::InheritedAccessIsWider
             | ApiErrorCode::AccessWouldChange
+            | ApiErrorCode::WouldBePublic
             | ApiErrorCode::PageTrashed
             | ApiErrorCode::TitleChanged
             | ApiErrorCode::ParentTrashed

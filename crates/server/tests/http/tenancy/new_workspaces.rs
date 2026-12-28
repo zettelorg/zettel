@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use zettel_api::{AdminWorkspace, ApiErrorCode, ChangeKey};
 use zettel_db::WorkspaceMakers;
 use zettel_server::Config;
-use zettel_test_support::fixtures::Actor;
+use zettel_test_support::fixtures::{Actor, PageWorld, PublicWorld};
 
 use super::{send, world};
 use crate::support::{Answer, App};
@@ -218,5 +218,19 @@ async fn an_admin_of_the_server_sees_every_workspace_and_ends_one_they_are_not_i
     let log = "SELECT detail FROM instance_audit_log WHERE action = 'workspace_deleted' AND actor_id = $1::uuid";
     let log = db.texts(log, &[&root.id.0.to_string()]).await?;
     assert_eq!(log, [Some("Work (0 pages, 1 member)".to_owned())]);
+
+    // What was public of a workspace is not any more once it is deleted, not only when its rows are cleaned up.
+    let pages = PageWorld::create(&db, &world.b).await?;
+    PublicWorld::create(&db, &world.b, &pages).await?;
+    let b = world.b.id.0.to_string();
+    let links = async || {
+        let left = "SELECT count(*)::text FROM public_links WHERE workspace_id = $1::uuid";
+        db.texts(left, &[&b]).await
+    };
+    assert_ne!(links().await?, [Some("0".to_owned())]);
+    let path = format!("/api/admin/workspaces/{b}?confirm=b");
+    let ended = send(&app, root, Method::DELETE, &path, Value::Null).await?;
+    assert_eq!(ended.status, StatusCode::NO_CONTENT);
+    assert_eq!(links().await?, [Some("0".to_owned())]);
     db.close().await
 }

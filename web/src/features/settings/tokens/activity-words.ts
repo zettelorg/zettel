@@ -47,6 +47,8 @@ const reasons: Record<ApiErrorCode, string> = {
   last_full_access: "nobody would have been left with full access",
   inherited_access_is_wider: "the page would have been open to more people, not fewer",
   access_would_change: "it would have changed who can see the page, and nobody had agreed to that",
+  would_be_public:
+    "anybody could have read the page by a public link, and only a person can agree to that",
   page_trashed: "the page, or the place it was to go to, was in the trash",
   title_changed: "the page had another title by then than the program expected",
   parent_trashed: "the place the page was in is in the trash",

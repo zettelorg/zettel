@@ -117,6 +117,13 @@ had typed and what was never saved: the browser cannot tell a page that is gone 
 
 Whoever signed in after the backup has to sign in again. Whoever made an account after it needs a new invite.
 
+### Public links
+
+**A link that somebody has withdrawn since the backup works again**, for everybody who has its address, and so does one that ended because of something else. The log
+that said so is gone as well. If there may be one, start Zettel with public links turned off: `ZETTEL_PUBLIC_LINKS=off` in `.env`, before `restore.sh`. Then no link
+opens anything. Go through the list of public links in the settings of each workspace, and withdraw those that should not be there. To be sure
+without looking, turn public links off for the workspace and on again: that ends all of its links for good. Take the line out of `.env` when you are done, and run `docker compose up --detach --wait`.
+
 ### The way back
 
 What was there before is kept, in a database called `zettel_before_` and the date. `restore.sh` says how to delete it when all is well. This shows what there is:

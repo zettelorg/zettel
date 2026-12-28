@@ -23,6 +23,7 @@ mod once;
 mod password;
 mod personal;
 mod principal;
+pub mod public;
 mod queue;
 mod removal;
 mod scope;
@@ -63,9 +64,11 @@ use std::time::Duration;
 use sqlx::PgPool;
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
+use zettel_api::PublicLinksSwitch;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
+use crate::public::Opened;
 use crate::queue::Queue;
 use crate::removal::Removals;
 use crate::signal::Hub;
@@ -94,6 +97,10 @@ pub struct Db {
     hub: Hub,
     queue: Queue,
     last_used: LastUsed,
+    /// How often public links were opened, until it is stored.
+    opened: Opened,
+    /// Whether they open anything on this server, whatever the workspaces say.
+    public_links: PublicLinksSwitch,
     told: Told,
     new_workspaces: NewWorkspaceRules,
     /// Running commits, and what is written after an answer. They finish even if the request that
@@ -121,9 +128,20 @@ impl Db {
             hub: Hub::new(),
             queue: Queue::default(),
             last_used: LastUsed::default(),
+            opened: Opened::default(),
+            public_links: PublicLinksSwitch::On,
             told: Told::default(),
             new_workspaces: NewWorkspaceRules::default(),
             commits: TaskTracker::new(),
+        }
+    }
+
+    /// The same handle for a server on which public links are turned on or off. Off, they are kept and open nothing.
+    #[must_use]
+    pub fn with_public_links(self, public_links: PublicLinksSwitch) -> Self {
+        Self {
+            public_links,
+            ..self
         }
     }
 

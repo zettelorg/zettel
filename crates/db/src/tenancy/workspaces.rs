@@ -70,6 +70,10 @@ pub(super) async fn end_workspace(
         .bind(workspace.0)
         .execute(&mut *conn)
         .await?;
+    sqlx::query("DELETE FROM public_links WHERE workspace_id = $1")
+        .bind(workspace.0)
+        .execute(&mut *conn)
+        .await?;
     let members = sqlx::query("DELETE FROM memberships WHERE workspace_id = $1")
         .bind(workspace.0)
         .execute(&mut *conn)

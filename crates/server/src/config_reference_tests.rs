@@ -257,6 +257,14 @@ fn defaults() -> BTreeMap<String, String> {
             "ZETTEL_PASSWORD_SIGN_IN",
             bare.password_sign_in.as_str().to_owned(),
         ),
+        (
+            "ZETTEL_PUBLIC_LINKS",
+            match bare.public_links {
+                PublicLinks::On => "on",
+                PublicLinks::Off => "off",
+            }
+            .to_owned(),
+        ),
         ("ZETTEL_PUBLIC_URL", bare.public_url.origin().to_owned()),
         (
             "ZETTEL_TRUSTED_PROXIES",

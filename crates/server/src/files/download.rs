@@ -5,8 +5,9 @@ use std::time::Duration;
 use axum::body::Body;
 use futures_util::stream::{self, BoxStream, StreamExt as _};
 use tokio::time::Instant;
-use zettel_api::FileId;
+use zettel_api::{FileId, PageId};
 use zettel_db::files::{ByteRange, FileOnPage};
+use zettel_db::public::Visitor;
 use zettel_db::{Db, DbError, PageAccess};
 
 use super::FileTurn;
@@ -14,10 +15,28 @@ use super::FileTurn;
 /// How long somebody may go on reading after their access was taken away.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
 
+/// Whoever downloads a file of a page.
+#[derive(Debug)]
+pub(crate) enum Reader {
+    Member(PageAccess),
+    /// By a public link that shows the page.
+    Visitor(Visitor, PageId),
+}
+
+impl Reader {
+    /// Fails if they may not read the file any more.
+    async fn look_again(&self, db: &Db, file: FileId) -> Result<(), DbError> {
+        match self {
+            Self::Member(page) => db.is_still_readable(page, file).await,
+            Self::Visitor(visitor, page) => db.visited_file(visitor, *page, file).await.map(drop),
+        }
+    }
+}
+
 /// A download that is under way.
 pub(super) struct Download {
     db: Db,
-    page: PageAccess,
+    reader: Reader,
     file: FileId,
     bytes: BoxStream<'static, Result<bytes::Bytes, DbError>>,
     /// When the access was looked at the last time.
@@ -29,17 +48,17 @@ pub(super) struct Download {
 }
 
 impl Download {
-    /// For somebody who may read `file` on `page` now.
+    /// For somebody who may read `file` now.
     pub(super) fn new(
         db: &Db,
-        page: PageAccess,
+        reader: Reader,
         file: &FileOnPage,
         range: ByteRange,
         turn: FileTurn,
     ) -> Self {
         Self {
             db: db.clone(),
-            page,
+            reader,
             file: file.id,
             bytes: file.blob.store().read(&file.blob, range),
             looked: Instant::now(),
@@ -60,7 +79,7 @@ impl Download {
         let piece = self.bytes.next().await.transpose()?;
         // After it was read: a reader who paused gets nothing that was fetched for them before.
         if piece.is_some() && self.looked.elapsed() >= self.look_again {
-            self.db.is_still_readable(&self.page, self.file).await?;
+            self.reader.look_again(&self.db, self.file).await?;
             self.looked = Instant::now();
         }
         Ok(piece)

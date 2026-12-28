@@ -114,6 +114,9 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
         ApiErrorCode::AccessWouldChange => {
             Some("If other people may see it there, repeat it with --access-change accept")
         }
+        ApiErrorCode::WouldBePublic => Some(
+            "If anybody with the link may read it, repeat it with --public accept. A token cannot agree to that",
+        ),
         ApiErrorCode::TitleChanged => {
             Some("Look at the page with `ztl pages get`, then say that title with --expected")
         }
