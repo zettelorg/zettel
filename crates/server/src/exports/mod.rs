@@ -10,6 +10,7 @@ mod room;
 mod stream;
 #[cfg(test)]
 pub(crate) mod testing;
+mod threads;
 mod tree;
 
 use utoipa_axum::router::OpenApiRouter;
