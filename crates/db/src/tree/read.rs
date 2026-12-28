@@ -99,10 +99,7 @@ impl TryFrom<NodeRow> for PageNode {
     fn try_from(row: NodeRow) -> Result<Self, DbError> {
         let names = row.other_names.into_iter().map(decode);
         let level = decode(row.level)?;
-        let how = How {
-            via: row.edited_via,
-            token: row.edited_token,
-        };
+        let how = How::read(row.edited_via, row.edited_token)?;
         Ok(Self {
             id: PageId(row.id),
             space_id: row.space_id.map(SpaceId),
@@ -113,7 +110,7 @@ impl TryFrom<NodeRow> for PageNode {
             icon: row.icon.map(decode).transpose()?,
             level,
             updated_at: row.updated_at.into(),
-            edited_by: editor(person(row.edited_by, row.editor_name)?, how, level)?,
+            edited_by: editor(person(row.edited_by, row.editor_name)?, how, level),
         })
     }
 }

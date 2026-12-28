@@ -143,15 +143,12 @@ fn editors(
     };
     let hows = or_unknown(vias).zip(or_unknown(tokens));
     let editors = contributors.iter().zip(hows).map(|(id, (via, token))| {
-        editor(
-            people.get(id).cloned(),
-            How { via, token },
-            AccessLevel::Edit,
-        )
+        let how = How::read(via, token)?;
+        Ok(editor(people.get(id).cloned(), how, AccessLevel::Edit))
     });
     let mut editors: Vec<Editor> = editors
         .filter_map(Result::transpose)
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, DbError>>()?;
     // Whoever has typed comes before what they let a program do: it is stored like that.
     editors.sort_by(|one, other| {
         let name = |it: &Editor| it.person.display_name.as_str().to_owned();
