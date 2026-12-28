@@ -44,6 +44,7 @@ exclude = [
   "web/src/api/generated/**",
   "web/src/editor/contract/generated/**",
   "CHANGELOG.md",
+  ".release-please-manifest.json",
   "deploy/helm/zettel/templates/**",
   "Cargo.lock",
   ".mise/mise.lock",

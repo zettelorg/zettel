@@ -3,10 +3,11 @@
 CI runs on GitHub Actions, on GitHub's own runners (`ubuntu-24.04`: 4 processors, 16 GB of memory). The workflows are in
 `.github/workflows/`:
 
-| File            | What it does                                                 | Required |
-| --------------- | ------------------------------------------------------------ | -------- |
-| `ci.yaml`       | every gate of `mise run ci`, and publishing after them       | yes      |
-| `pr-title.yaml` | the pull request title is a Conventional Commit (`pr:title`) | yes      |
+| File                  | What it does                                                              | Required |
+| --------------------- | ------------------------------------------------------------------------- | -------- |
+| `ci.yaml`             | every gate of `mise run ci`, and publishing after them                    | yes      |
+| `pr-title.yaml`       | the pull request title is a Conventional Commit (`pr:title`)              | yes      |
+| `release-please.yaml` | keeps the pull request of the next release, and tags it when it is merged | no       |
 
 `ci.yaml` runs for every pull request, for a push to `main`, for the tag of a release, and when somebody starts it by hand.
 A new push to a pull request ends the run of the one before it. Each push to `main` keeps its own.
@@ -82,8 +83,6 @@ so a pull request that would break the publishing is red before it is merged.
 **To run it again** after the registry was away, use "Re-run failed jobs", within a week. A run that starts all over builds another
 image, and moves the names of this commit to it.
 
-**A release** needs nothing but its tag on a commit: `git tag 1.2.3 && git push origin 1.2.3`. Whoever may push tags can make one.
-
 **The platform** is `linux/amd64`. For another one, add it to `--platform` in `scripts/ci/image-build.sh`, and give the builder a machine
 or an emulator for it. The rest passes on whatever the build made. The tests run on the platform of the runner.
 
@@ -101,6 +100,36 @@ mise run lint:helm
 CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. Public packages cost
 nothing. Whoever still runs an image that is gone gets no new pod when a machine fails, so if you delete old ones by hand, leave enough
 time for updates.
+
+## A release
+
+**Merge the pull request "chore(release): 1.2.3".** [release-please](https://github.com/googleapis/release-please) keeps
+it: after every push to `main`, `release-please.yaml` brings it up to date with what has landed since the last release.
+
+1. **The version** comes from the Conventional Commits since then. Below 1.0.0 a commit of any type, `docs` and `ci`
+   included, gives the next patch (`0.3.1` → `0.3.2`) and a breaking change (`feat!:`) the next minor (`0.4.0`). From
+   1.0.0 on a `feat` gives the next minor, a breaking change the next major and anything else the next patch. So there
+   is a pull request of the next release as soon as anything has landed, and it waits until somebody wants one. The
+   first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
+   version, which only release-please writes, as it does `version.txt`.
+   The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
+   that, release-please would read the last 500, and even that list is longer than the text of a pull request may be.
+   After the first release that line means nothing and can go.
+2. **`CHANGELOG.md`** gets a section for that version in the same pull request, with a line for every commit and a link
+   to it, sorted by type. The pull request title check reads its types from the same file, so a title that would be in
+   no section does not pass.
+3. **Merging it is the release.** The run of `release-please.yaml` for that merge puts the tag `1.2.3` on the commit
+   and writes the release on GitHub, with that section as its text. The tag starts `ci.yaml`, and when every gate has
+   passed, `publish` gives the image and the chart their names (the table above).
+4. **Afterwards**, once: `bash scripts/dev/ship-migrations.sh release`, and commit what it writes
+   ([testing.md](testing.md)). From then on the migrations of that release cannot change.
+
+For another version than the one it proposes, put `Release-As: 1.0.0` into the body of a commit on `main`. To see
+what the next release would have without waiting for a push, start the workflow by hand: **Actions → Release Please →
+Run workflow**.
+
+A tag that somebody pushes by hand (`git tag 1.2.3 && git push origin 1.2.3`) is published in the same way, but
+release-please knows nothing of it: the changelog and the next version would be wrong. Do not.
 
 ## Caches
 
@@ -128,12 +157,17 @@ The cache may make a job faster and is not to make one fail. If it is empty or a
 
 ### Trust
 
-**A pull request can do no harm by itself.** It runs the workflow of its own branch, so it can change every step. But no job has a secret, and the
-token of a run can only read. From a fork it cannot be more, whatever the workflow says. Its caches are its own: GitHub shows them to nobody else.
-What it uses are the runners.
+**A pull request can do no harm by itself.** It runs the workflow of its own branch, so it can change every step. But no job that runs
+for a pull request has a secret, and the token of a run can only read. From a fork it cannot be more, whatever the workflow says. Its caches
+are its own: GitHub shows them to nobody else. What it uses are the runners.
 
-**Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So give
-write access only to people who may publish.
+**There is one secret**, the key of the app that makes releases, and only `release-please.yaml` uses it. With it somebody can write to
+branches, pull requests and tags of this repository, as far as the rules below let the app, which is more than write access gives: the app
+may make the tags of releases. So the key is in the environment `release`, which GitHub gives to a job of `main` and refuses to every other
+branch, whatever its workflow says. The key is as safe as `main` is.
+
+**Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So
+give write access only to people who may publish.
 
 `main` reads only caches that `main` has written. Even so, **nothing that is published is built from a cache.** Code from npm runs in the
 jobs of `main` too, and what writes a cache could put something into it. So the image that is published is built with `--no-cache`, from
@@ -144,7 +178,7 @@ The one permission to write, `packages: write`, is in the job `publish`, and onl
 
 ## Settings
 
-CI needs no secrets and no variables. This is what somebody has to set once who owns the organisation:
+The gates need no secrets and no variables. Releases need one app. This is what somebody has to set once who owns the organisation:
 
 1. **Packages may be public:** the organisation → **Settings → Packages → Package creation → Public**.
 2. **The image and the chart are public.** GitHub makes every new package private. After the first push to `main` that has passed, open
@@ -154,6 +188,13 @@ CI needs no secrets and no variables. This is what somebody has to set once who 
 3. **`main` is protected:** the repository → **Settings → Rules → Rulesets → New branch ruleset**, for the default branch, with
    _Require a pull request before merging_ and _Require status checks to pass_: `CI` and `Conventional Commits`.
 4. **So are the tags of releases:** a _New tag ruleset_ in the same place, for `*.*.*`, that restricts creations, updates and deletions to
-   those who may release.
-5. **Renovate**, if somebody is to propose updates: install [the app](https://github.com/apps/renovate) for this repository. It reads
+   those who may release. The app of the next point is on its bypass list, or it cannot tag.
+5. **The app that makes releases.** The organisation → **Settings → Developer settings → GitHub Apps → New GitHub App**: any name, any
+   homepage, no webhook, and of the _Repository permissions_ **Contents**, **Issues** and **Pull requests**, each _Read and write_. Then
+   **Install App**, for this repository only. Two secrets tell the workflow about it: `BOT_CLIENT_ID`, the _Client ID_ on the app's
+   page, and `BOT_APP_PRIVATE_KEY`, the whole file that **Generate a private key** downloads. They are secrets of the environment
+   `release` (**Settings → Environments**), whose _Deployment branches and tags_ are _Selected branches and tags_ with `main` alone, and
+   not secrets of the repository, which every branch could read. Until both are there, `release-please.yaml` says so in its run and
+   does nothing.
+6. **Renovate**, if somebody is to propose updates: install [the app](https://github.com/apps/renovate) for this repository. It reads
    `.renovaterc.json5`, needs the issues of the repository for its dashboard, and makes its labels by itself.

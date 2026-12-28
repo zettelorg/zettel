@@ -2,7 +2,7 @@
 # What a CI run publishes, and where to. Sourced after lib.sh. docs/ci.md, "What is published", explains it.
 #
 # It goes by what the runner says about the run (GITHUB_…), by REGISTRY (a host, which only a test sets;
-# default: ghcr.io), and by the tags of releases, which are bare versions (cliff.toml). So a script that asks
+# default: ghcr.io), and by the tags of releases, which are bare versions (release-please-config.json). So a script that asks
 # for a version of the chart needs the tags of the repository.
 
 # The image as an OCI image layout: what the tests ran, byte for byte.
