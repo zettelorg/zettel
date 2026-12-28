@@ -13,6 +13,7 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
+use super::archives;
 use super::people::{Caller, Stage};
 use super::truth::{File, Known, Truth, VIEW, marks};
 use super::visitors;
@@ -95,8 +96,11 @@ fn whole_texts(answer: &Answer) -> Result<String> {
     }
     Ok(match serde_json::from_slice(&answer.body) {
         Ok(json) => whole(json).to_string(),
-        // The bytes of a file, or nothing.
-        Err(_) => std::str::from_utf8(&answer.body)?.to_owned(),
+        Err(_) => match archives::text(&answer.body)? {
+            Some(export) => export,
+            // The bytes of a file, or nothing.
+            None => std::str::from_utf8(&answer.body)?.to_owned(),
+        },
     })
 }
 
@@ -249,6 +253,9 @@ impl Reading<'_> {
                 (Place::Query, "warning") => queries.push("?warning=damaged_content".to_owned()),
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
+                (Place::Query, "format") => {
+                    queries.extend(["", "?format=html"].map(str::to_owned));
                 }
                 // Of a tag. Nobody finds one by its name that they do not know of.
                 (Place::Query, "name") => {
@@ -485,6 +492,15 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
     ensure!(tree["next"].is_null(), "the tree has more parts");
     let tree = levels(&tree["pages"])?;
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
+    // An export of everything has those pages, all of them and no other.
+    let export = format!("/api/workspaces/{workspace}/export");
+    let export = caller.get(&stage.app, &export).await?;
+    let exported = archives::pages(&export.body)?;
+    let expected: BTreeSet<_> = live.keys().copied().collect();
+    ensure!(
+        exported == expected,
+        "the export has {exported:?} and not {expected:?}"
+    );
 
     // The server that has made all changes: its index is behind some of them.
     let search =
@@ -546,12 +562,14 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/audit",
+        "/export",
         "/pages",
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
         "/pages/{page_id}/backlinks",
         "/pages/{page_id}/body",
+        "/pages/{page_id}/export",
         "/pages/{page_id}/files",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
@@ -559,6 +577,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",
+        "/spaces/{space_id}/export",
         "/tags",
         "/tags/{tag_id}/pages",
         "/trash",

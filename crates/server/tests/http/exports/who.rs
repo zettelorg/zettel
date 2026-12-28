@@ -173,7 +173,6 @@ async fn nobody_exports_what_they_cannot_open() -> Result<()> {
         (&a.owner, page(PageId::generate())),
         (&a.member, space(pages.closed.id.0)),
         (&a.owner, space(pages.private.id.0)),
-        (&a.guest, space(pages.team.id.0)),
         // Of another workspace, whose pages they can open there.
         (&b.owner, "/export".to_owned()),
         (&b.member, page(pages.root)),
@@ -192,6 +191,10 @@ async fn nobody_exports_what_they_cannot_open() -> Result<()> {
         .get(&format!("/api/workspaces/{}/export", a.id.0))
         .await?;
     assert_eq!(nobody.refused_as()?, (401, ApiErrorCode::Unauthenticated));
+    // A guest has pages, and no spaces.
+    let team = space(pages.team.id.0);
+    let guest = stage.get(By::Person(&a.guest), &team).await?;
+    assert_eq!(guest.refused_as()?, (403, ApiErrorCode::Forbidden));
     let trashed = stage
         .get(By::Person(&a.owner), &page(pages.trashed))
         .await?;

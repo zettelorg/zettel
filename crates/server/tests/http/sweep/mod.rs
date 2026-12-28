@@ -10,6 +10,7 @@
 //! that file's `NOT_BUILT`; take it out when the handler is written.
 
 mod cases_bodies;
+mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
@@ -507,6 +508,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_live::cases(),
         cases_bodies::cases(),
         cases_files::cases(),
+        cases_exports::cases(),
         cases_tags::cases(),
         cases_imports::cases(),
         cases_search::cases(),
@@ -561,6 +563,11 @@ async fn sweep_bodies() -> Result<()> {
 #[tokio::test]
 async fn sweep_files() -> Result<()> {
     sweep(cases_files::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_exports() -> Result<()> {
+    sweep(cases_exports::cases()).await
 }
 
 #[tokio::test]

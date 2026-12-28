@@ -11,7 +11,7 @@ use zettel_export::Archive;
 use super::stream::Export;
 use super::tree::{Begun, Wanted, begin};
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, PageScoped};
+use crate::auth::{AnyMember, FullMember, PageScoped};
 use crate::error::Refusals;
 use crate::files::content_disposition;
 use crate::http::{PathParams, Place, Query};
@@ -40,6 +40,7 @@ pub(crate) struct As {
     extensions(
         ("x-audience" = json!("member")),
         ("x-token" = json!("read")),
+        ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
     ),
     params(
@@ -64,12 +65,13 @@ pub(crate) async fn download_workspace_export(
 /// Downloads the pages of a space that the caller can open, as one ZIP.
 ///
 /// As for the whole workspace, without a folder for the space. `not_found`: the caller cannot open the space.
+/// A guest has pages and no spaces: the export of the workspace has all of theirs.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/spaces/{space_id}/export",
     tag = "exports",
     extensions(
-        ("x-audience" = json!("member")),
+        ("x-audience" = json!("full_member")),
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
@@ -87,7 +89,7 @@ pub(crate) async fn download_workspace_export(
 )]
 pub(crate) async fn download_space_export(
     State(state): State<AppState>,
-    PageScoped(scope, _): PageScoped<AnyMember>,
+    PageScoped(scope, _): PageScoped<FullMember>,
     PathParams(SpacePath { space_id }): PathParams<SpacePath>,
     Query(As { format }): Query<As>,
     place: Place,

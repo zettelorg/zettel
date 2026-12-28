@@ -11280,6 +11280,7 @@
         ],
         "x-audience": "member",
         "x-in-space": true,
+        "x-level": "view",
         "x-token": "read"
       }
     },
@@ -17411,7 +17412,7 @@
     },
     "/api/workspaces/{workspace_id}/spaces/{space_id}/export": {
       "get": {
-        "description": "As for the whole workspace, without a folder for the space. `not_found`: the caller cannot open the space.",
+        "description": "As for the whole workspace, without a folder for the space. `not_found`: the caller cannot open the space.\nA guest has pages and no spaces: the export of the workspace has all of theirs.",
         "operationId": "download_space_export",
         "parameters": [
           {
@@ -17479,7 +17480,7 @@
         "tags": [
           "exports"
         ],
-        "x-audience": "member",
+        "x-audience": "full_member",
         "x-in-space": true,
         "x-level": "view",
         "x-token": "read"
