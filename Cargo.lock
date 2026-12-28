@@ -5774,6 +5774,7 @@ dependencies = [
  "zettel-ops",
  "zettel-test-support",
  "zettel-tls",
+ "zip",
 ]
 
 [[package]]

@@ -36,3 +36,4 @@ zettel-tls = { workspace = true }
 [dev-dependencies]
 futures-util = { workspace = true, features = ["async-await", "std"] }
 proptest = { workspace = true }
+zip = { workspace = true }
