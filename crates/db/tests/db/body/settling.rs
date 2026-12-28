@@ -286,10 +286,11 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
     };
     let first = end(&server.read(page).await?);
     let kept = capture(first, VersionCause::Auto, "one").await?;
-    assert!(kept.is_some());
+    let kept = kept.context("the page is gone")?.version;
     // What was there already is now also the way back from something.
     for cause in [VersionCause::BeforeRestore, VersionCause::Auto] {
-        assert_eq!(capture(first, cause, "again").await?, kept);
+        let again = capture(first, cause, "again").await?;
+        assert_eq!(again.context("the page is gone")?.version, kept);
     }
 
     // Two people, and the server itself.
@@ -342,6 +343,43 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
         .await?
         .context("two revisions")?;
     assert_eq!(good.version.on(page), last.into());
+    server.close().await
+}
+
+/// Somebody typed before the page could be replaced, so the version is not the way back from anything.
+#[tokio::test]
+async fn a_version_that_was_kept_for_nothing_is_taken_back() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    let body = server.body(page).await?;
+    let (db, writer) = (server.db(), server.writer());
+    let at = end(&server.read(page).await?);
+    let capture = async |cause| {
+        let content = PageContent::new(vec![paragraph("one")]);
+        let revision = NewRevision { at, cause, content };
+        let kept = db.capture_revision(writer, &body, &revision).await?;
+        kept.context("the page is gone")
+    };
+    let causes = async || {
+        let causes = "SELECT cause FROM page_revision WHERE page_id = $1::uuid";
+        let causes = server.test_db.texts(causes, &[&page.0.to_string()]).await?;
+        anyhow::Ok(causes.into_iter().flatten().collect::<Vec<_>>())
+    };
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, [""; 0]);
+
+    capture(VersionCause::Auto).await?;
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    assert_eq!(causes().await?, ["before_restore"]);
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["auto"]);
+
+    // It is the way back from a replacement that did happen.
+    capture(VersionCause::BeforeReplace).await?;
+    let kept = capture(VersionCause::BeforeRestore).await?;
+    db.forget_revision(writer, &body, kept).await?;
+    assert_eq!(causes().await?, ["before_replace"]);
     server.close().await
 }
 

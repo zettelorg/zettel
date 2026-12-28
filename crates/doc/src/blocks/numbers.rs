@@ -5,21 +5,21 @@ use zettel_api::{BlockContent, Indent};
 /// Follows the blocks of a page from the top and numbers the items of its lists, as the editor
 /// does. An item follows the one before if there is no other block between them on their level.
 #[derive(Debug, Default)]
-pub(crate) struct ListNumbers {
+pub struct ListNumbers {
     /// For each level, the number of its last block, if that was a numbered item.
     last: Vec<Option<u32>>,
 }
 
 /// An item of a numbered list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ListNumber {
-    pub(crate) number: u32,
-    pub(crate) place: ListPlace,
+pub struct ListNumber {
+    pub number: u32,
+    pub place: ListPlace,
 }
 
 /// Where an item is in its list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ListPlace {
+pub enum ListPlace {
     /// The first one, and there is no list right before.
     First,
     /// The first one of a list right after another.
@@ -30,7 +30,7 @@ pub(crate) enum ListPlace {
 
 impl ListNumbers {
     /// The number of an item without one of its own, if it came next, at this level.
-    pub(crate) fn expected(&self, indent: Indent) -> u32 {
+    pub fn expected(&self, indent: Indent) -> u32 {
         self.before(indent).map_or(1, |last| last.saturating_add(1))
     }
 
@@ -39,7 +39,7 @@ impl ListNumbers {
     }
 
     /// The next block, if it were an item with this start.
-    pub(crate) fn item(&self, indent: Indent, start: Option<u32>) -> ListNumber {
+    pub fn item(&self, indent: Indent, start: Option<u32>) -> ListNumber {
         let expected = self.expected(indent);
         let number = start.unwrap_or(expected);
         let place = match self.before(indent) {
@@ -51,7 +51,7 @@ impl ListNumbers {
     }
 
     /// The number of the next block, `None` if it is not an item of a numbered list.
-    pub(crate) fn next(&mut self, indent: Indent, content: &BlockContent) -> Option<ListNumber> {
+    pub fn next(&mut self, indent: Indent, content: &BlockContent) -> Option<ListNumber> {
         let number = match content {
             BlockContent::Numbered { start, .. } => Some(self.item(indent, *start)),
             BlockContent::Paragraph { .. }

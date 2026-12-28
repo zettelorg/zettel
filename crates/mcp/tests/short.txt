@@ -1,0 +1,1385 @@
+=== add_group_member
+Puts a member of the workspace in a group, which gives them everything that is shared with it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "group_id": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "user_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== change_member_role
+Changes a member's role; an `admin` manages people, groups, spaces and settings. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "role": {
+      "description": "What a member may do in a workspace, from least to most. A role never opens a page: page access\nis granted page by page and space by space.",
+      "enum": [
+        "guest",
+        "member",
+        "admin",
+        "owner"
+      ],
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "consequence",
+    "role"
+  ],
+  "type": "object"
+}
+
+=== change_page
+Changes the title, the icon or the other names of a page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "One change to a page. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== change_space
+Renames a space, changes its icon, or moves it among the others. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "One change to a space. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "space_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== change_tag
+Gives a tag another name or colour, on every page that has it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "One change to a tag, on every page that has it. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== copy_files
+Copies files of another page to this one. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "file_ids": {
+      "description": "1 to 100.",
+      "items": {
+        "description": "A file on a page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "from_page_id": {
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "file_ids",
+    "from_page_id"
+  ],
+  "type": "object"
+}
+
+=== create_group
+Creates an empty group. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a group is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_space
+Makes a team space, to which the caller has full access.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "everyone": {
+      "description": "What everyone in the workspace but guests may do in it; `null` for invited people only.\nWhat someone may do with a page, from least to most. Each level includes the ones before it, and `full`\nalso shares, restricts and deletes for good.",
+      "enum": [
+        "view",
+        "comment",
+        "edit",
+        "full"
+      ],
+      "type": "string"
+    },
+    "icon": {
+      "description": "The emoji in front of a page or a space.",
+      "format": "emoji",
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
+    },
+    "name": {
+      "description": "What a space is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "consequence",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== create_tag
+Makes a tag that is on no page yet. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "color": {
+      "description": "Left out, it goes by the name: the same name always gets the same one.\nThe colours of callouts, text and tags.",
+      "enum": [
+        "grey",
+        "blue",
+        "green",
+        "amber",
+        "rose",
+        "violet"
+      ],
+      "type": "string"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a tag is called: a single line. White space around it is removed. Two tags of a workspace may\nnot differ in case only.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== delete_group
+Deletes a group, and with it the access it gave. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "group_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_page
+Deletes a page in the trash for good, with the pages below it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_space
+Deletes an empty space. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "space_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== delete_tag
+Deletes a tag and takes it off every page, also off those that the caller cannot see.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== duplicate_page
+Copies a page with its text and files next to the original, with or without the pages below it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "subpages": {
+      "description": "What happens to the pages below one that is duplicated: `none` leaves them out, `all` copies them too,\nbut for those with a restricted access list of their own.",
+      "enum": [
+        "none",
+        "all"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "subpages"
+  ],
+  "type": "object"
+}
+
+=== get_page_access
+Tells who has access to a page, and why. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_page_audience
+How many people can read a page, and how many of them are guests. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_page_blocks
+Gets the content of a page as blocks. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_page_recovery
+Gets the last content of a damaged page that can still be read. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== get_search_state
+Shows the state of the search index of the workspace.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+
+=== get_space_access
+Tells who has access to a space, and with it to every page in it that has no access list of its own.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "space_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_id"
+  ],
+  "type": "object"
+}
+
+=== get_space_audience
+How many people can read a new page at the top of a space, and how many of them are guests. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "space_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_id"
+  ],
+  "type": "object"
+}
+
+=== get_version
+Gets an older version of a page as blocks.
+
+Its pictures and files are still files of the page.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== get_version_changes
+Compares an older version of a page with the one before it, or with the page now, block by block. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    },
+    "with": {
+      "description": "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since",
+      "enum": [
+        "before",
+        "now"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== get_workspace
+The workspace, and the caller's role in it.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
+  "type": "object"
+}
+
+=== inherit_page_access
+Removes a page's own access list, so that whoever can open what is above it can open the page.
+
+`page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== list_audit
+What was changed in the workspace, and by whom, newest first, 100 at a time.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the page before this one; left out for the first page",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_favorites
+Lists the caller's favourites in their order. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_files
+Lists up to 500 files of a page, oldest first.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one, which is the last id of the part before; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_groups
+The groups of the workspace, by name.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_invites
+Invites to the workspace, newest first. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_members
+The people in the workspace, by name.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_page_backlinks
+Lists the pages that link to a page, by id and 100 at a time. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_pages
+Gets up to 100 pages by their ids, without their content. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "ids": {
+      "description": "1 to 100 ids, with commas between them",
+      "items": {
+        "description": "A page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ids"
+  ],
+  "type": "object"
+}
+
+=== list_tagged_pages
+Lists the pages that have a tag, by id and 100 at a time. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag_id"
+  ],
+  "type": "object"
+}
+
+=== list_tags
+Lists the tags of the workspace, by name. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "name": {
+      "description": "Only the tags that have this in their name, whatever its case and accents",
+      "format": "single-line",
+      "maxLength": 500,
+      "minLength": 0,
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_tags_on_page
+Lists the tags on a page, by name.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== list_trashed_pages
+Lists what the caller can see of the trash, newest first and 500 pages at a time.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "trash-cursor",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_versions
+Lists up to 50 older versions of a page, newest first. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "maxLength": 48,
+      "minLength": 48,
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
+=== move_page
+Moves a page, and everything below it, to another place. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "order": {
+      "description": "Where a page goes among its siblings. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "parent": {
+      "description": "What a page is put in: the top of a space, or another page. `find_tools` has its fields.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "order",
+    "parent"
+  ],
+  "type": "object"
+}
+
+=== move_page_changing_access
+Moves a page, and everything below it, to another place.
+
+It is like `move_page`, but it agrees that other people can see the page afterwards.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "order": {
+      "description": "Where a page goes among its siblings. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "parent": {
+      "description": "What a page is put in: the top of a space, or another page. `find_tools` has its fields.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence",
+    "order",
+    "parent"
+  ],
+  "type": "object"
+}
+
+=== read_version
+Reads an older version of a page as Markdown. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id"
+  ],
+  "type": "object"
+}
+
+=== rebuild_search
+Makes the search index of the workspace anew, in the background. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== remove_group_member
+Takes someone out of a group, so that they lose everything that is shared only with the group. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "group_id": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "user_id",
+    "consequence"
+  ],
+  "type": "object"
+}
+
+=== rename_group
+Renames a group. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "group_id": {
+      "type": "string"
+    },
+    "name": {
+      "description": "What a group is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "group_id",
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== rename_version
+Gives an older version of a page a name, or takes the name away. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "oneOf": [
+        {
+          "description": "`null` takes the name away, which has to be said: the version may be deleted then.\nWhat somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== rename_workspace
+Renames the workspace.
+
+Its address stays the same.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "name": {
+      "description": "What a workspace is called: a single line. White space around it is removed.",
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "name"
+  ],
+  "type": "object"
+}
+
+=== restore_page
+Takes a page out of the trash, with the pages that went there together with it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "Where a page goes when it leaves the trash. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== restore_page_changing_access
+Takes a page out of the trash, with the pages that went there together with it.
+
+It is like `restore_page`, but it agrees that other people can see the page afterwards.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "Where a page goes when it leaves the trash. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence",
+    "body"
+  ],
+  "type": "object"
+}
+
+=== restore_version
+Puts the text of a page back as an older version has it. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "version_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "version_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== restrict_page
+Gives a page an access list that stands alone, so that access to what is above it no longer counts.
+
+`page_trashed`: the page is in the trash.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "keep": {
+      "description": "Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are\neveryone who can open it now, with the level they have.",
+      "enum": [
+        "only_me",
+        "current_people"
+      ],
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence",
+    "keep"
+  ],
+  "type": "object"
+}
+
+=== set_page_access
+Shares a page with someone, changes their level, or stops sharing it with them. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "change": {
+      "description": "`find_tools` has its fields.",
+      "type": "object"
+    },
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "grantee": {
+      "description": "Who a page or a space is shared with. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "consequence",
+    "change",
+    "grantee"
+  ],
+  "type": "object"
+}
+
+=== set_space_access
+Gives someone access to a space, changes their level, or takes it away. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{"anthropic/requiresUserInteraction":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "change": {
+      "description": "`find_tools` has its fields.",
+      "type": "object"
+    },
+    "consequence": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "grantee": {
+      "description": "Who a page or a space is shared with. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "space_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "space_id",
+    "consequence",
+    "change",
+    "grantee"
+  ],
+  "type": "object"
+}
+
+=== tag_page
+Puts a tag on a page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== untag_page
+Takes a tag off a page. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tag_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "tag_id",
+    "destination"
+  ],
+  "type": "object"
+}
+
+=== write_page_blocks
+Writes blocks at the end of a page, or in place of all that is there. `find_tools` with this name has the rest.
+
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "description": "What to do with the content of a page. A block that has the id of one on the page takes its place; one\nwithout an id is new, unless it equals a block that is there. `find_tools` has its fields.",
+      "type": "object"
+    },
+    "destination": {
+      "description": "The server's line: `?` asks for it.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id",
+    "destination",
+    "body"
+  ],
+  "type": "object"
+}
+

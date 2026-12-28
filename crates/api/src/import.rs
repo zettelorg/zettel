@@ -1,21 +1,33 @@
 //! Pages from an export of Trilium. An import is uploaded and analysed first. Nothing becomes a page before
 //! somebody has seen the report and started it.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::lists::a_few;
 use crate::words::words;
-use crate::{FileName, ImportId, PageId, ParentRef, Person, Timestamp};
+use crate::{FileName, ImportId, PageId, ParentRef, Person, TagName, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Import {
     pub id: ImportId,
-    pub file_name: FileName,
+    pub file: ImportFile,
     pub created_at: Timestamp,
     /// `null` once that account is deleted.
     pub by: Option<Person>,
     pub status: ImportStatus,
+}
+
+/// What the uploaded file is called, for whoever may know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum ImportFile {
+    Shown {
+        name: FileName,
+    },
+    /// The import is somebody else's. Trilium calls the file by the title of the note that was exported.
+    Private,
 }
 
 /// How far an import is.
@@ -24,14 +36,24 @@ pub struct Import {
 pub enum ImportStatus {
     Uploading,
     Analysing,
-    /// It waits to be started or cancelled. After seven days it is dropped.
+    /// It waits to be started or cancelled.
     Ready {
         report: ImportReport,
+        /// How many of the `importable` notes have a page already that an earlier import has made. It is not in
+        /// the trash, and whoever uploaded this export can open it. Those are left as they are, and the import
+        /// makes one page for each of the others. Somebody can still delete some of them before it starts: the
+        /// outcome says what became of each note.
+        existing: u32,
+        room: ImportRoom,
+        /// When it is dropped, with its archive, if nobody has started it.
+        dropped_at: Timestamp,
     },
     Running {
         /// The page that everything is put under.
         root_page_id: PageId,
+        /// How many notes have their page.
         done: u32,
+        /// How many notes get one, so the `importable` ones without those whose page is there already.
         total: u32,
     },
     Done {
@@ -42,11 +64,25 @@ pub enum ImportStatus {
     },
     Failed {
         problem: ImportProblem,
+        left: ImportLeft,
     },
-    /// The pages that were made before stay.
     Cancelled {
-        /// `null` if it had not been started.
-        root_page_id: Option<PageId>,
+        left: ImportLeft,
+    },
+}
+
+/// What an import has left behind that did not come to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum ImportLeft {
+    /// It was not started, and nothing in the workspace has changed.
+    Nothing,
+    /// The pages that were made until then stay, and another import of the same export goes on from there.
+    Pages {
+        /// The page that they are under. Somebody may have deleted it since.
+        root_page_id: PageId,
+        /// How many notes had got their page.
+        made: u32,
     },
 }
 
@@ -54,32 +90,45 @@ pub enum ImportStatus {
 ///
 /// - `not_a_zip`: the file is no ZIP, or a damaged one.
 /// - `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.
-/// - `wrong_format`: the notes were exported as Markdown. It has to be HTML.
-/// - `too_large`: it has more notes or files, or larger ones, than this server takes.
+/// - `wrong_format`: no text was exported as HTML, but some in another format, such as Markdown. It has to be HTML.
+/// - `unknown_packing`: its list of notes is packed in a way that this server cannot read. Trilium uses none of
+///   these, but whoever unpacks an export and packs it again may: ZIP archives are to be packed with Deflate.
+/// - `too_large`: it has more notes or files, or larger ones, than this server takes: some 100,000 notes, and fewer
+///   if it has little memory for what the export says of them.
 /// - `unsafe`: it has names that lead out of it, or unpacks to far more than its size.
 /// - `interrupted`: the upload broke off.
 /// - `no_room`: the workspace has no room for the files.
+/// - `place_lost`: the page that everything goes under is gone or in the trash, or whoever started the import
+///   may not write there any more.
 /// - `internal`: the server is at fault.
+///
+/// `no_room` and `place_lost` come only after the start, `internal` at any time, and the others before
+/// it, unless somebody changes the limits of the server meanwhile. What
+/// was made until then is in [`ImportLeft`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportProblem {
     NotAZip,
     NotATriliumExport,
     WrongFormat,
+    UnknownPacking,
     TooLarge,
     Unsafe,
     Interrupted,
     NoRoom,
+    PlaceLost,
     Internal,
 }
 words!(ImportProblem {
     NotAZip = "not_a_zip",
     NotATriliumExport = "not_a_trilium_export",
     WrongFormat = "wrong_format",
+    UnknownPacking = "unknown_packing",
     TooLarge = "too_large",
     Unsafe = "unsafe",
     Interrupted = "interrupted",
     NoRoom = "no_room",
+    PlaceLost = "place_lost",
     Internal = "internal",
 });
 
@@ -89,20 +138,52 @@ pub struct ImportReport {
     pub notes_in_export: u32,
     /// Notes that become pages.
     pub importable: u32,
-    /// Notes that do not. The items of the import say why.
+    /// Notes that do not.
     pub skipped: u32,
+    /// The same by the reason. The items of the import say it of each.
+    pub skipped_by: Vec<SkipCount>,
     /// Further places of notes that are in several. Such a note becomes one page, in the first of them.
     pub clones: u32,
     /// Files and pictures that go along.
     pub files: u32,
-    /// Files of notes that no page would show.
+    /// Files of notes that no page would show. What becomes of them is for whoever starts the import to say.
     pub unlinked_attachments: u32,
+    /// Further ones, which are the same bytes as a file that the page of their note does show. Trilium leaves such
+    /// copies behind when a picture is pasted again. They are always left out.
+    pub copied_attachments: u32,
     /// Links to something that is not imported. Their text stays.
     pub unresolved_links: u32,
+    /// Labels with values, relations and what else pages cannot show yet, of the importable notes. The server
+    /// keeps them with the import, as the export has them, and nobody has to import anything again for them.
+    pub kept_attributes: u32,
+    /// What the record of the import takes: every note as the export describes it, without its content. It counts
+    /// for the workspace until somebody deletes it, and is 0 then. Rounded up.
+    pub record_mib: u32,
     pub by_type: Vec<TypeCount>,
-    /// The 1,000 labels that most pages have, which can become tags.
-    pub tags: Vec<TagCandidate>,
-    pub warnings: Vec<WarningCount>,
+    pub labels: ReportedLabels,
+    pub warnings: Vec<WarningTotal>,
+}
+
+/// Labels without a value, which can become tags.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum ReportedLabels {
+    /// The 1,000 that most pages have, and those first.
+    Shown { tags: Vec<TagCandidate> },
+    /// The import is somebody else's. What their notes are about is not for an admin to see.
+    Private,
+}
+
+/// What the files of an import need of the workspace, and what there is, at this moment. An import that does
+/// not fit cannot be started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ImportRoom {
+    /// Rounded up.
+    pub files_mib: u32,
+    /// What the files that no page would show need as well, if they come along. Rounded up.
+    pub unlinked_files_mib: u32,
+    /// Rounded down.
+    pub free_mib: u32,
 }
 
 /// Notes of one type.
@@ -117,15 +198,34 @@ pub struct TypeCount {
 /// A label without a value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TagCandidate {
-    pub name: String,
+    pub name: TagName,
     /// How many of the pages would have it.
     pub pages: u32,
 }
 
+/// How many notes are skipped for one reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct SkipCount {
+    pub reason: ImportSkip,
+    pub notes: u32,
+}
+
+/// How often there is a reason for a warning in one note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct WarningCount {
     pub warning: ImportWarning,
+    /// Two pictures that are not in the export are two.
     pub count: u32,
+}
+
+/// The same for many notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct WarningTotal {
+    pub warning: ImportWarning,
+    /// How often, in all of them. One note can have several.
+    pub count: u32,
+    /// In how many notes. 0 for what is about the export and no single note, such as `unknown_file`.
+    pub notes: u32,
 }
 
 /// Something that will differ from the original, or was wrong with it.
@@ -135,9 +235,30 @@ pub struct WarningCount {
 /// `custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.
 /// `…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and
 /// `missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the
-/// nearest one that is imported. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the
+/// nearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside
+/// those of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the
 /// export says of a note. `truncated`: there were more kinds of warnings than are counted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+///
+/// The others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a
+/// heading below the third level is one of that. `color_changed`: a colour is the nearest there is.
+/// `merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines
+/// of text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because
+/// loading it would tell its server who reads. `address_as_text`: an address that no link can have here stands
+/// behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved
+/// search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
+/// link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
+/// original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
+/// there before it is still a link, to a page that never came or that the importer cannot open.
+/// `continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;
+/// the count is how many. `page_too_large`: the page has the original as a file, because its text
+/// does not fit, or takes more memory than the server has for it. `files_left_out`: a
+/// page has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.
+/// `prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,
+/// `unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or
+/// that belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportWarning {
     MalformedEntry,
@@ -153,6 +274,7 @@ pub enum ImportWarning {
     MissingFile,
     ParentNotImported,
     ParentUnusable,
+    NestedTooDeep,
     CollectionLayoutLost,
     DamagedContent,
     InvalidUtf8,
@@ -166,6 +288,11 @@ pub enum ImportWarning {
     UnknownCallout,
     CustomTaskState,
     FormulaAsText,
+    DiagramAsCode,
+    SearchAsText,
+    WebViewAsLink,
+    RenderedNoteAsLink,
+    DrawingAsText,
     IncludedNoteAsLink,
     EmbedAsLink,
     NoteImageAsLink,
@@ -177,26 +304,116 @@ pub enum ImportWarning {
     LinkRemoved,
     AnchorLost,
     Truncated,
+    HeadingLevelLost,
+    ColorChanged,
+    MergedCells,
+    CellFlattened,
+    RemoteImageAsLink,
+    AddressAsText,
+    LinkUnresolved,
+    ContinuedOnSubpages,
+    PageTooLarge,
+    FilesLeftOut,
+    TagsLeftOut,
+    PrefixLeftOut,
+    AttachmentWithoutContent,
+    UnusableEntry,
+    UnknownFile,
+    DamagedFile,
 }
+words!(ImportWarning {
+    MalformedEntry = "malformed_entry",
+    MalformedChildren = "malformed_children",
+    MalformedAttributes = "malformed_attributes",
+    MalformedAttachments = "malformed_attachments",
+    TitleShortened = "title_shortened",
+    TitleCleaned = "title_cleaned",
+    InvalidMimeType = "invalid_mime_type",
+    SharedFile = "shared_file",
+    InvalidFileName = "invalid_file_name",
+    UnusableFile = "unusable_file",
+    MissingFile = "missing_file",
+    ParentNotImported = "parent_not_imported",
+    ParentUnusable = "parent_unusable",
+    NestedTooDeep = "nested_too_deep",
+    CollectionLayoutLost = "collection_layout_lost",
+    DamagedContent = "damaged_content",
+    InvalidUtf8 = "invalid_utf8",
+    MarkupTooComplex = "markup_too_complex",
+    NestingFlattened = "nesting_flattened",
+    UnsupportedElement = "unsupported_element",
+    FormattingLost = "formatting_lost",
+    LayoutLost = "layout_lost",
+    ActiveContentRemoved = "active_content_removed",
+    CommentRemoved = "comment_removed",
+    UnknownCallout = "unknown_callout",
+    CustomTaskState = "custom_task_state",
+    FormulaAsText = "formula_as_text",
+    DiagramAsCode = "diagram_as_code",
+    SearchAsText = "search_as_text",
+    WebViewAsLink = "web_view_as_link",
+    RenderedNoteAsLink = "rendered_note_as_link",
+    DrawingAsText = "drawing_as_text",
+    IncludedNoteAsLink = "included_note_as_link",
+    EmbedAsLink = "embed_as_link",
+    NoteImageAsLink = "note_image_as_link",
+    MissingImage = "missing_image",
+    DrawingRemoved = "drawing_removed",
+    EmbeddedDataRemoved = "embedded_data_removed",
+    MissingAttachment = "missing_attachment",
+    CheckboxLost = "checkbox_lost",
+    LinkRemoved = "link_removed",
+    AnchorLost = "anchor_lost",
+    Truncated = "truncated",
+    HeadingLevelLost = "heading_level_lost",
+    ColorChanged = "color_changed",
+    MergedCells = "merged_cells",
+    CellFlattened = "cell_flattened",
+    RemoteImageAsLink = "remote_image_as_link",
+    AddressAsText = "address_as_text",
+    LinkUnresolved = "link_unresolved",
+    ContinuedOnSubpages = "continued_on_subpages",
+    PageTooLarge = "page_too_large",
+    FilesLeftOut = "files_left_out",
+    TagsLeftOut = "tags_left_out",
+    PrefixLeftOut = "prefix_left_out",
+    AttachmentWithoutContent = "attachment_without_content",
+    UnusableEntry = "unusable_entry",
+    UnknownFile = "unknown_file",
+    DamagedFile = "damaged_file",
+});
 
 /// What became of the notes of an import, each counted once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ImportOutcome {
     pub imported: u32,
     /// Notes whose page was there already.
     pub existing: u32,
     pub skipped: u32,
-    /// Notes whose page is empty, because their content could not be read.
+    /// Notes whose content could not become a page. The page is there, with the original as a file if that
+    /// could be read.
     pub failed: u32,
+    /// What differs on the pages that were made. The report has it for the whole export.
+    pub warnings: Vec<WarningTotal>,
 }
 
 /// Where an import goes, and what comes along.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct StartImport {
     pub parent: ParentRef,
-    /// Those `tags` of the report that become tags, by their names.
-    pub tags: Vec<String>,
+    /// Those labels of the report that become tags, by their names: at most 1,000.
+    #[serde(deserialize_with = "some_labels")]
+    pub tags: Vec<TagName>,
     pub unlinked_attachments: UnlinkedChoice,
+}
+
+impl StartImport {
+    /// How many labels a report offers, and so how many tags an import makes at most.
+    pub const MAX_TAGS: usize = 1000;
+}
+
+fn some_labels<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<TagName>, D::Error> {
+    a_few(json, 0..=StartImport::MAX_TAGS, "labels")
 }
 
 /// What happens to files that no page would show: `append` puts them at the end of the page of their note, and
@@ -219,10 +436,25 @@ pub struct ItemOrdinal(pub u32);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct ImportItem {
     pub ordinal: ItemOrdinal,
-    pub title: String,
+    pub note: ImportedNote,
     /// As Trilium calls it.
     pub note_type: String,
     pub state: ImportItemState,
+    /// What differs from the original on its page.
+    pub warnings: Vec<WarningCount>,
+}
+
+/// Which note an item is about, for whoever may know.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum ImportedNote {
+    Shown {
+        title: String,
+        /// The title of the note above it at this place; `null` at the top of the export.
+        above: Option<String>,
+    },
+    /// The import is somebody else's. An admin sees that they import something, and not what.
+    Private,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -239,7 +471,8 @@ pub enum ImportItemState {
     Skipped {
         reason: ImportSkip,
     },
-    /// Its page is empty, because its content could not be read.
+    /// Its content could not become a page. The page has the original as a file, or is empty if that could
+    /// not be read.
     Failed {
         page_id: PageId,
     },
@@ -280,7 +513,9 @@ words!(ImportItemFilter {
 /// - `invalid_id`, `duplicate_id`: the export gives it no id of its own.
 /// - `clone_without_original`: it is a further place of a note that is not in the export.
 /// - `shared_file`: its file is the content of another note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema, TS,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportSkip {
     UnsupportedType,
@@ -293,6 +528,7 @@ pub enum ImportSkip {
     DuplicateId,
     CloneWithoutOriginal,
     SharedFile,
+    UnknownPacking,
 }
 words!(ImportSkip {
     UnsupportedType = "unsupported_type",
@@ -305,6 +541,7 @@ words!(ImportSkip {
     DuplicateId = "duplicate_id",
     CloneWithoutOriginal = "clone_without_original",
     SharedFile = "shared_file",
+    UnknownPacking = "unknown_packing",
 });
 
 /// Up to 500 items of an import, in their order.

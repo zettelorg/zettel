@@ -404,6 +404,14 @@
         ],
         "type": "object"
       },
+      "AfterGroup": {
+        "description": "What is to come for somebody who is not in a group any more.",
+        "enum": [
+          "stays_out",
+          "may_come_back"
+        ],
+        "type": "string"
+      },
       "ApiErrorBody": {
         "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
         "properties": {
@@ -466,6 +474,7 @@
           "page_damaged",
           "body_changed",
           "import_running",
+          "not_your_import",
           "link_invalid",
           "payload_too_large",
           "quota_exceeded",
@@ -496,6 +505,7 @@
           "link_invalid": 410,
           "method_not_allowed": 405,
           "not_found": 404,
+          "not_your_import": 403,
           "outcome_unknown": 504,
           "page_busy": 429,
           "page_damaged": 409,
@@ -626,14 +636,20 @@
           "member_joined",
           "member_joined_by_group",
           "member_role_changed",
+          "member_role_changed_by_group",
           "member_removed",
+          "member_removed_by_group",
+          "member_disconnected",
           "member_left",
           "owner_recovered",
           "group_created",
           "group_renamed",
           "group_deleted",
           "group_member_added",
+          "group_member_added_by_group",
           "group_member_removed",
+          "group_member_removed_by_group",
+          "group_member_disconnected",
           "invite_created",
           "invite_link_renewed",
           "invite_revoked",
@@ -1316,7 +1332,7 @@
         ]
       },
       "BlockId": {
-        "description": "The id of a block, or of a mention, within its page.",
+        "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
         "format": "block-id",
         "maxLength": 200,
         "minLength": 1,
@@ -1633,7 +1649,8 @@
       "Disconnect": {
         "enum": [
           "allowed",
-          "only_way_in"
+          "only_way_in",
+          "last_owner"
         ],
         "type": "string"
       },
@@ -1968,6 +1985,9 @@
       },
       "Group": {
         "properties": {
+          "filling": {
+            "$ref": "#/components/schemas/GroupFilling"
+          },
           "id": {
             "$ref": "#/components/schemas/GroupId"
           },
@@ -1984,9 +2004,83 @@
         "required": [
           "id",
           "name",
-          "member_ids"
+          "member_ids",
+          "filling"
         ],
         "type": "object"
+      },
+      "GroupEffect": {
+        "description": "What a rule does about somebody who is not in its group any more when they sign in.",
+        "enum": [
+          "add",
+          "follow"
+        ],
+        "type": "string"
+      },
+      "GroupFill": {
+        "description": "A rule puts members of a workspace who are in a group of the provider into one of its groups, and takes them out\nagain. It lets nobody into the workspace, and leaves those alone whom somebody had put in before.",
+        "properties": {
+          "fills": {
+            "$ref": "#/components/schemas/GroupName",
+            "description": "The group in the workspace, letter by letter."
+          },
+          "group": {
+            "description": "As the provider writes it. `*` is everyone who signs in.",
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "group",
+          "workspace",
+          "fills"
+        ],
+        "type": "object"
+      },
+      "GroupFilling": {
+        "description": "Who decides who is in a group.",
+        "oneOf": [
+          {
+            "description": "The admins of the workspace.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "people"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are\nstill in the group of the provider.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "provider"
+                ],
+                "type": "string"
+              },
+              "by_hand_ids": {
+                "description": "Those whom somebody had put in before. No rule takes them out. A rule has put in all others.",
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "by_hand_ids",
+              "by"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "GroupId": {
         "description": "A group of members.",
@@ -2014,6 +2108,9 @@
       "GroupRule": {
         "description": "People in a group of the provider join a workspace when they sign in.",
         "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/GroupEffect"
+          },
           "group": {
             "description": "As the provider writes it. `*` is everyone who signs in.",
             "type": "string"
@@ -2028,7 +2125,8 @@
         "required": [
           "group",
           "workspace",
-          "role"
+          "role",
+          "effect"
         ],
         "type": "object"
       },
@@ -2099,8 +2197,8 @@
           "created_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
-          "file_name": {
-            "$ref": "#/components/schemas/FileName"
+          "file": {
+            "$ref": "#/components/schemas/ImportFile"
           },
           "id": {
             "$ref": "#/components/schemas/ImportId"
@@ -2111,11 +2209,49 @@
         },
         "required": [
           "id",
-          "file_name",
+          "file",
           "created_at",
           "status"
         ],
         "type": "object"
+      },
+      "ImportFile": {
+        "description": "What the uploaded file is called, for whoever may know.",
+        "oneOf": [
+          {
+            "properties": {
+              "is": {
+                "enum": [
+                  "shown"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/FileName"
+              }
+            },
+            "required": [
+              "name",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The import is somebody else's. Trilium calls the file by the title of the note that was exported.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "private"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ImportId": {
         "description": "An import of pages from another program.",
@@ -2125,6 +2261,9 @@
       "ImportItem": {
         "description": "A note of an export, or a further place of one.",
         "properties": {
+          "note": {
+            "$ref": "#/components/schemas/ImportedNote"
+          },
           "note_type": {
             "description": "As Trilium calls it.",
             "type": "string"
@@ -2135,15 +2274,20 @@
           "state": {
             "$ref": "#/components/schemas/ImportItemState"
           },
-          "title": {
-            "type": "string"
+          "warnings": {
+            "description": "What differs from the original on its page.",
+            "items": {
+              "$ref": "#/components/schemas/WarningCount"
+            },
+            "type": "array"
           }
         },
         "required": [
           "ordinal",
-          "title",
+          "note",
           "note_type",
-          "state"
+          "state",
+          "warnings"
         ],
         "type": "object"
       },
@@ -2231,7 +2375,7 @@
             "type": "object"
           },
           {
-            "description": "Its page is empty, because its content could not be read.",
+            "description": "Its content could not become a page. The page has the original as a file, or is empty if that could\nnot be read.",
             "properties": {
               "is": {
                 "enum": [
@@ -2296,6 +2440,53 @@
         ],
         "type": "object"
       },
+      "ImportLeft": {
+        "description": "What an import has left behind that did not come to its end.",
+        "oneOf": [
+          {
+            "description": "It was not started, and nothing in the workspace has changed.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "nothing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The pages that were made until then stay, and another import of the same export goes on from there.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "pages"
+                ],
+                "type": "string"
+              },
+              "made": {
+                "description": "How many notes had got their page.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "root_page_id": {
+                "$ref": "#/components/schemas/PageId",
+                "description": "The page that they are under. Somebody may have deleted it since."
+              }
+            },
+            "required": [
+              "root_page_id",
+              "made",
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ImportOutcome": {
         "description": "What became of the notes of an import, each counted once.",
         "properties": {
@@ -2306,7 +2497,7 @@
             "type": "integer"
           },
           "failed": {
-            "description": "Notes whose page is empty, because their content could not be read.",
+            "description": "Notes whose content could not become a page. The page is there, with the original as a file if that\ncould be read.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -2320,26 +2511,36 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "warnings": {
+            "description": "What differs on the pages that were made. The report has it for the whole export.",
+            "items": {
+              "$ref": "#/components/schemas/WarningTotal"
+            },
+            "type": "array"
           }
         },
         "required": [
           "imported",
           "existing",
           "skipped",
-          "failed"
+          "failed",
+          "warnings"
         ],
         "type": "object"
       },
       "ImportProblem": {
-        "description": "Why an import has failed as a whole.\n\n- `not_a_zip`: the file is no ZIP, or a damaged one.\n- `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.\n- `wrong_format`: the notes were exported as Markdown. It has to be HTML.\n- `too_large`: it has more notes or files, or larger ones, than this server takes.\n- `unsafe`: it has names that lead out of it, or unpacks to far more than its size.\n- `interrupted`: the upload broke off.\n- `no_room`: the workspace has no room for the files.\n- `internal`: the server is at fault.",
+        "description": "Why an import has failed as a whole.\n\n- `not_a_zip`: the file is no ZIP, or a damaged one.\n- `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.\n- `wrong_format`: no text was exported as HTML, but some in another format, such as Markdown. It has to be HTML.\n- `unknown_packing`: its list of notes is packed in a way that this server cannot read. Trilium uses none of\n  these, but whoever unpacks an export and packs it again may: ZIP archives are to be packed with Deflate.\n- `too_large`: it has more notes or files, or larger ones, than this server takes: some 100,000 notes, and fewer\n  if it has little memory for what the export says of them.\n- `unsafe`: it has names that lead out of it, or unpacks to far more than its size.\n- `interrupted`: the upload broke off.\n- `no_room`: the workspace has no room for the files.\n- `place_lost`: the page that everything goes under is gone or in the trash, or whoever started the import\n  may not write there any more.\n- `internal`: the server is at fault.\n\n`no_room` and `place_lost` come only after the start, `internal` at any time, and the others before\nit, unless somebody changes the limits of the server meanwhile. What\nwas made until then is in [`ImportLeft`].",
         "enum": [
           "not_a_zip",
           "not_a_trilium_export",
           "wrong_format",
+          "unknown_packing",
           "too_large",
           "unsafe",
           "interrupted",
           "no_room",
+          "place_lost",
           "internal"
         ],
         "type": "string"
@@ -2359,6 +2560,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "copied_attachments": {
+            "description": "Further ones, which are the same bytes as a file that the page of their note does show. Trilium leaves such\ncopies behind when a picture is pasted again. They are always left out.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "files": {
             "description": "Files and pictures that go along.",
             "format": "int32",
@@ -2371,26 +2578,41 @@
             "minimum": 0,
             "type": "integer"
           },
+          "kept_attributes": {
+            "description": "Labels with values, relations and what else pages cannot show yet, of the importable notes. The server\nkeeps them with the import, as the export has them, and nobody has to import anything again for them.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ReportedLabels"
+          },
           "notes_in_export": {
             "format": "int32",
             "minimum": 0,
             "type": "integer"
           },
-          "skipped": {
-            "description": "Notes that do not. The items of the import say why.",
+          "record_mib": {
+            "description": "What the record of the import takes: every note as the export describes it, without its content. It counts\nfor the workspace until somebody deletes it, and is 0 then. Rounded up.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
           },
-          "tags": {
-            "description": "The 1,000 labels that most pages have, which can become tags.",
+          "skipped": {
+            "description": "Notes that do not.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped_by": {
+            "description": "The same by the reason. The items of the import say it of each.",
             "items": {
-              "$ref": "#/components/schemas/TagCandidate"
+              "$ref": "#/components/schemas/SkipCount"
             },
             "type": "array"
           },
           "unlinked_attachments": {
-            "description": "Files of notes that no page would show.",
+            "description": "Files of notes that no page would show. What becomes of them is for whoever starts the import to say.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -2403,7 +2625,7 @@
           },
           "warnings": {
             "items": {
-              "$ref": "#/components/schemas/WarningCount"
+              "$ref": "#/components/schemas/WarningTotal"
             },
             "type": "array"
           }
@@ -2412,13 +2634,46 @@
           "notes_in_export",
           "importable",
           "skipped",
+          "skipped_by",
           "clones",
           "files",
           "unlinked_attachments",
+          "copied_attachments",
           "unresolved_links",
+          "kept_attributes",
+          "record_mib",
           "by_type",
-          "tags",
+          "labels",
           "warnings"
+        ],
+        "type": "object"
+      },
+      "ImportRoom": {
+        "description": "What the files of an import need of the workspace, and what there is, at this moment. An import that does\nnot fit cannot be started.",
+        "properties": {
+          "files_mib": {
+            "description": "Rounded up.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "free_mib": {
+            "description": "Rounded down.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlinked_files_mib": {
+            "description": "What the files that no page would show need as well, if they come along. Rounded up.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files_mib",
+          "unlinked_files_mib",
+          "free_mib"
         ],
         "type": "object"
       },
@@ -2434,7 +2689,8 @@
           "invalid_id",
           "duplicate_id",
           "clone_without_original",
-          "shared_file"
+          "shared_file",
+          "unknown_packing"
         ],
         "type": "string"
       },
@@ -2470,8 +2726,18 @@
             "type": "object"
           },
           {
-            "description": "It waits to be started or cancelled. After seven days it is dropped.",
+            "description": "It waits to be started or cancelled.",
             "properties": {
+              "dropped_at": {
+                "$ref": "#/components/schemas/Timestamp",
+                "description": "When it is dropped, with its archive, if nobody has started it."
+              },
+              "existing": {
+                "description": "How many of the `importable` notes have a page already that an earlier import has made. It is not in\nthe trash, and whoever uploaded this export can open it. Those are left as they are, and the import\nmakes one page for each of the others. Somebody can still delete some of them before it starts: the\noutcome says what became of each note.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "is": {
                 "enum": [
                   "ready"
@@ -2480,10 +2746,16 @@
               },
               "report": {
                 "$ref": "#/components/schemas/ImportReport"
+              },
+              "room": {
+                "$ref": "#/components/schemas/ImportRoom"
               }
             },
             "required": [
               "report",
+              "existing",
+              "room",
+              "dropped_at",
               "is"
             ],
             "type": "object"
@@ -2491,6 +2763,7 @@
           {
             "properties": {
               "done": {
+                "description": "How many notes have their page.",
                 "format": "int32",
                 "minimum": 0,
                 "type": "integer"
@@ -2506,6 +2779,7 @@
                 "description": "The page that everything is put under."
               },
               "total": {
+                "description": "How many notes get one, so the `importable` ones without those whose page is there already.",
                 "format": "int32",
                 "minimum": 0,
                 "type": "integer"
@@ -2557,18 +2831,21 @@
                 ],
                 "type": "string"
               },
+              "left": {
+                "$ref": "#/components/schemas/ImportLeft"
+              },
               "problem": {
                 "$ref": "#/components/schemas/ImportProblem"
               }
             },
             "required": [
               "problem",
+              "left",
               "is"
             ],
             "type": "object"
           },
           {
-            "description": "The pages that were made before stay.",
             "properties": {
               "is": {
                 "enum": [
@@ -2576,19 +2853,12 @@
                 ],
                 "type": "string"
               },
-              "root_page_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/PageId",
-                    "description": "`null` if it had not been started."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+              "left": {
+                "$ref": "#/components/schemas/ImportLeft"
               }
             },
             "required": [
+              "left",
               "is"
             ],
             "type": "object"
@@ -2596,7 +2866,7 @@
         ]
       },
       "ImportWarning": {
-        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.",
+        "description": "Something that will differ from the original, or was wrong with it.\n\nThe page is empty after `damaged_content`, `missing_file` and `unusable_file`, and has only text, addresses\nand alternative texts after `markup_too_complex`. After `…_lost`, `unsupported_element`, `unknown_callout`,\n`custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.\n`…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and\n`missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the\nnearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside\nthose of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the\nexport says of a note. `truncated`: there were more kinds of warnings than are counted.\n\nThe others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a\nheading below the third level is one of that. `color_changed`: a colour is the nearest there is.\n`merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines\nof text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because\nloading it would tell its server who reads. `address_as_text`: an address that no link can have here stands\nbehind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved\nsearch there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a\nlink. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the\noriginal as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was\nthere before it is still a link, to a page that never came or that the importer cannot open.\n`continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;\nthe count is how many. `page_too_large`: the page has the original as a file, because its text\ndoes not fit, or takes more memory than the server has for it. `files_left_out`: a\npage has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.\n`prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,\n`unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or\nthat belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.",
         "enum": [
           "malformed_entry",
           "malformed_children",
@@ -2611,6 +2881,7 @@
           "missing_file",
           "parent_not_imported",
           "parent_unusable",
+          "nested_too_deep",
           "collection_layout_lost",
           "damaged_content",
           "invalid_utf8",
@@ -2624,6 +2895,11 @@
           "unknown_callout",
           "custom_task_state",
           "formula_as_text",
+          "diagram_as_code",
+          "search_as_text",
+          "web_view_as_link",
+          "rendered_note_as_link",
+          "drawing_as_text",
           "included_note_as_link",
           "embed_as_link",
           "note_image_as_link",
@@ -2634,9 +2910,70 @@
           "checkbox_lost",
           "link_removed",
           "anchor_lost",
-          "truncated"
+          "truncated",
+          "heading_level_lost",
+          "color_changed",
+          "merged_cells",
+          "cell_flattened",
+          "remote_image_as_link",
+          "address_as_text",
+          "link_unresolved",
+          "continued_on_subpages",
+          "page_too_large",
+          "files_left_out",
+          "tags_left_out",
+          "prefix_left_out",
+          "attachment_without_content",
+          "unusable_entry",
+          "unknown_file",
+          "damaged_file"
         ],
         "type": "string"
+      },
+      "ImportedNote": {
+        "description": "Which note an item is about, for whoever may know.",
+        "oneOf": [
+          {
+            "properties": {
+              "above": {
+                "description": "The title of the note above it at this place; `null` at the top of the export.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is": {
+                "enum": [
+                  "shown"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The import is somebody else's. An admin sees that they import something, and not what.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "private"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Indent": {
         "description": "How deep a block is nested.",
@@ -3285,7 +3622,7 @@
         "type": "object"
       },
       "LinkHref": {
-        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted.",
+        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
         "format": "link-address",
         "maxLength": 2048,
         "minLength": 1,
@@ -3320,6 +3657,17 @@
                   "null"
                 ]
               },
+              "gifts": {
+                "description": "What goes with the connection.",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderGift"
+                },
+                "type": "array"
+              },
+              "is_server_admin": {
+                "description": "Whether a group of the provider makes them an admin of this server, which goes as well.",
+                "type": "boolean"
+              },
               "last_used_at": {
                 "oneOf": [
                   {
@@ -3339,6 +3687,8 @@
             },
             "required": [
               "disconnect",
+              "gifts",
+              "is_server_admin",
               "state"
             ],
             "type": "object"
@@ -3363,6 +3713,63 @@
           "kind"
         ],
         "type": "object"
+      },
+      "Loss": {
+        "description": "What somebody loses in a workspace who disconnects their account.",
+        "oneOf": [
+          {
+            "description": "Their place in it: a rule for a group of the provider let them in.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same, but they are its only owner. Somebody else has to be made one first.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "last_owner"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Their places in these groups. A guest may not know the names, and gets none.",
+            "properties": {
+              "names": {
+                "items": {
+                  "$ref": "#/components/schemas/GroupName"
+                },
+                "type": "array"
+              },
+              "what": {
+                "enum": [
+                  "groups"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "names",
+              "what"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Made": {
         "description": "What a change made.",
@@ -3522,6 +3929,25 @@
             },
             "required": [
               "tag_id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Of an export that was uploaded.",
+            "properties": {
+              "import_id": {
+                "$ref": "#/components/schemas/ImportId"
+              },
+              "kind": {
+                "enum": [
+                  "import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "import_id",
               "kind"
             ],
             "type": "object"
@@ -3757,7 +4183,7 @@
         "type": "string"
       },
       "MarkdownVersion": {
-        "description": "Which Markdown of a page somebody has read: the version of the page, and the names in it.",
+        "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
         "maxLength": 64,
         "minLength": 64,
         "pattern": "^[0-9a-f]{64}$",
@@ -4611,7 +5037,7 @@
         ]
       },
       "PageTitle": {
-        "description": "The title of a page: a single line. Empty: it has no title yet.",
+        "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
         "format": "single-line",
         "maxLength": 500,
         "minLength": 0,
@@ -4619,7 +5045,7 @@
         "type": "string"
       },
       "PageVersion": {
-        "description": "Which content of which page somebody has read.",
+        "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
         "maxLength": 48,
         "minLength": 48,
         "pattern": "^[0-9a-f]{48}$",
@@ -4923,6 +5349,22 @@
           }
         ]
       },
+      "ProviderGift": {
+        "description": "What the provider gave somebody in one workspace, by the rules for its groups.",
+        "properties": {
+          "loss": {
+            "$ref": "#/components/schemas/Loss"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
+        "required": [
+          "workspace",
+          "loss"
+        ],
+        "type": "object"
+      },
       "ProviderKey": {
         "description": "A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and\nhyphens.",
         "format": "provider-key",
@@ -5017,13 +5459,24 @@
         ],
         "type": "object"
       },
+      "RemovedFromGroup": {
+        "properties": {
+          "afterwards": {
+            "$ref": "#/components/schemas/AfterGroup"
+          }
+        },
+        "required": [
+          "afterwards"
+        ],
+        "type": "object"
+      },
       "RenameVersion": {
         "properties": {
           "name": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/VersionName",
-                "description": "`null` takes it away."
+                "description": "`null` takes the name away, which has to be said: the version may be deleted then."
               },
               {
                 "type": "null"
@@ -5035,6 +5488,48 @@
           "name"
         ],
         "type": "object"
+      },
+      "ReportedLabels": {
+        "description": "Labels without a value, which can become tags.",
+        "oneOf": [
+          {
+            "description": "The 1,000 that most pages have, and those first.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "shown"
+                ],
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/components/schemas/TagCandidate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "tags",
+              "is"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The import is somebody else's. What their notes are about is not for an admin to see.",
+            "properties": {
+              "is": {
+                "enum": [
+                  "private"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "is"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ResetAccount": {
         "description": "Whether an account can be signed in to once its password has been reset.",
@@ -5780,6 +6275,24 @@
         ],
         "type": "object"
       },
+      "SkipCount": {
+        "description": "How many notes are skipped for one reason.",
+        "properties": {
+          "notes": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ImportSkip"
+          }
+        },
+        "required": [
+          "reason",
+          "notes"
+        ],
+        "type": "object"
+      },
       "Space": {
         "description": "A space the reader can open.",
         "properties": {
@@ -6138,6 +6651,12 @@
             "description": "The name of this server at the provider.",
             "type": "string"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupFill"
+            },
+            "type": "array"
+          },
           "issuer": {
             "type": "string"
           },
@@ -6180,6 +6699,7 @@
           "logout_uri",
           "new_accounts",
           "workspaces",
+          "groups",
           "session_days",
           "check"
         ],
@@ -6192,9 +6712,9 @@
             "$ref": "#/components/schemas/ParentRef"
           },
           "tags": {
-            "description": "Those `tags` of the report that become tags, by their names.",
+            "description": "Those labels of the report that become tags, by their names: at most 1,000.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/TagName"
             },
             "type": "array"
           },
@@ -6413,7 +6933,7 @@
         "description": "A label without a value.",
         "properties": {
           "name": {
-            "type": "string"
+            "$ref": "#/components/schemas/TagName"
           },
           "pages": {
             "description": "How many of the pages would have it.",
@@ -7110,15 +7630,17 @@
         "type": "object"
       },
       "VersionName": {
-        "description": "What a version of a page is called: a single line.",
+        "description": "What somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
         "maxLength": 100,
         "minLength": 1,
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "WarningCount": {
+        "description": "How often there is a reason for a warning in one note.",
         "properties": {
           "count": {
+            "description": "Two pictures that are not in the export are two.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -7130,6 +7652,32 @@
         "required": [
           "warning",
           "count"
+        ],
+        "type": "object"
+      },
+      "WarningTotal": {
+        "description": "The same for many notes.",
+        "properties": {
+          "count": {
+            "description": "How often, in all of them. One note can have several.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notes": {
+            "description": "In how many notes. 0 for what is about the export and no single note, such as `unknown_file`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warning": {
+            "$ref": "#/components/schemas/ImportWarning"
+          }
+        },
+        "required": [
+          "warning",
+          "count",
+          "notes"
         ],
         "type": "object"
       },
@@ -9029,7 +9577,7 @@
     },
     "/api/me/sign-in/{provider}": {
       "delete": {
-        "description": "Signs out every other session that began there. This one stays, without what the provider's\ngroup gave. `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is\nnot connected. `conflict`: there would be no way in left.",
+        "description": "Takes away what the rules for the provider's groups gave: workspaces with everything in them that was the\nperson's own, places in groups, and the role of a server admin. `GET /api/me/sign-in` lists it before. Signs out\nevery other session that began there. This one stays.\n\n`reauthenticate`: this session is older than 15 minutes. `not_found`: the account is not connected.\n`conflict`: there would be no way in left. `last_owner`: a workspace would have no owner any more. Make\nsomebody else an owner there first.",
         "operationId": "disconnect_provider",
         "parameters": [
           {
@@ -9882,6 +10430,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}": {
       "delete": {
+        "description": "`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.",
         "operationId": "delete_group",
         "parameters": [
           {
@@ -9951,7 +10500,7 @@
         "x-token": "admin"
       },
       "patch": {
-        "description": "`conflict`: another group has this name, whatever its case.",
+        "description": "`conflict`: another group has this name, whatever its case (`field` is `name`), or the sign-in\nprovider fills this one, so that nobody can rename it here.",
         "operationId": "rename_group",
         "parameters": [
           {
@@ -10043,7 +10592,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
       "delete": {
-        "description": "Also succeeds when they are not in it.",
+        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it. Take them out there first.",
         "operationId": "remove_group_member",
         "parameters": [
           {
@@ -10081,7 +10630,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedFromGroup"
+                }
+              }
+            },
             "description": "The member is not in the group"
           },
           "400": {
@@ -10121,7 +10677,7 @@
         "x-token": "admin"
       },
       "put": {
-        "description": "Also succeeds when they are in it.",
+        "description": "Also succeeds when they are in it.\n\n`conflict`: the sign-in provider fills the group. People get into it there.",
         "operationId": "add_group_member",
         "parameters": [
           {
@@ -10201,6 +10757,7 @@
     },
     "/api/workspaces/{workspace_id}/imports": {
       "get": {
+        "description": "What an import of somebody else is about, an admin does not see: neither what its file is called, nor its labels\nand notes.",
         "operationId": "list_imports",
         "parameters": [
           {
@@ -10251,7 +10808,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the imports of the caller, newest first; an admin gets those of everybody.",
+        "summary": "Lists the newest 100 imports of the caller, newest first; an admin gets those of everybody.",
         "tags": [
           "imports"
         ],
@@ -10259,7 +10816,7 @@
         "x-token": "none"
       },
       "post": {
-        "description": "The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the\nimport is started. `import_running`: the caller has one already that is not started. `bad_request`: the\nlength is missing or wrong. `payload_too_large`: the file is larger than this server takes.\n`quota_exceeded`: the workspace has no room for it.",
+        "description": "The body is the file itself, and `Content-Length` says how large it is. Nothing becomes a page before the\nimport is started. `import_running`: the caller has one already that is not started. `bad_request`: the\nlength is missing or wrong, or the file comes too slowly. `payload_too_large`: the file is larger than this\nserver takes for an import. `quota_exceeded`: the workspace has no room for it. `conflict`: the import was\ncancelled meanwhile. `rate_limited`: send three files at a time.",
         "operationId": "upload_import",
         "parameters": [
           {
@@ -10354,7 +10911,7 @@
     },
     "/api/workspaces/{workspace_id}/imports/{import_id}": {
       "delete": {
-        "description": "One that is over stays as it is. One of somebody else is `not_found`, unless the caller is an admin.",
+        "description": "It can be one that is still being uploaded or analysed, one that waits to be started, or one that runs. Then\nit is `cancelled`, and can still be looked at.\nOne that is over stays as it is. One of somebody else is `not_found`, unless the caller is an admin.",
         "operationId": "cancel_import",
         "parameters": [
           {
@@ -10424,7 +10981,7 @@
         "x-token": "none"
       },
       "get": {
-        "description": "One of somebody else is `not_found`, unless the caller is an admin.",
+        "description": "Nothing tells a client that this has changed, so whoever waits for it asks again: every two seconds is enough\nwhile it is `uploading`, `analysing` or `running`. The others change by what people do.\nOne of somebody else is `not_found`, unless the caller is an admin.",
         "operationId": "get_import",
         "parameters": [
           {
@@ -10490,7 +11047,7 @@
     },
     "/api/workspaces/{workspace_id}/imports/{import_id}/items": {
       "get": {
-        "description": "One of somebody else is `not_found`, unless the caller is an admin.",
+        "description": "One of somebody else is `not_found`, unless the caller is an admin, who does not see which notes they are.",
         "operationId": "list_import_items",
         "parameters": [
           {
@@ -10516,6 +11073,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ImportItemFilter"
+            }
+          },
+          {
+            "description": "Only those with this warning; left out for all",
+            "in": "query",
+            "name": "warning",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ImportWarning"
             }
           },
           {
@@ -10572,9 +11138,81 @@
         "x-token": "none"
       }
     },
+    "/api/workspaces/{workspace_id}/imports/{import_id}/record": {
+      "delete": {
+        "description": "It is kept for labels with values and relations, which pages cannot show yet. Without it they can only be had by\nimporting the export again. The pages stay, and so does the list of the notes with the page of each: another import\nof the same export makes none of them twice, and keeps what is deleted here again for the notes that it finds.\n`conflict`: the import is not over. One of somebody else is `not_found`, unless the caller is an admin.",
+        "operationId": "delete_import_record",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It counts for nothing any more"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Deletes what is kept of the export with an import that is over: what Trilium says of each note, without its content.",
+        "tags": [
+          "imports"
+        ],
+        "x-audience": "full_member",
+        "x-effect": "destroy",
+        "x-token": "none"
+      }
+    },
     "/api/workspaces/{workspace_id}/imports/{import_id}/start": {
       "post": {
-        "description": "It takes `edit` on the page or the space it goes in. Everything is put under one new page there. `conflict`:\nthe import is not ready. `import_running`: another one is running in the workspace. `page_trashed`: the\nparent is in the trash.",
+        "description": "It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything\nis put under one new page there. Notes that the caller has imported before are not imported again, unless\ntheir page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.\n`bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.\n`quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.",
         "operationId": "start_import",
         "parameters": [
           {
@@ -10660,7 +11298,7 @@
           "imports"
         ],
         "x-audience": "full_member",
-        "x-effect": "add",
+        "x-effect": "change",
         "x-level": "edit",
         "x-token": "none"
       }
@@ -13449,6 +14087,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "put": {
@@ -13541,6 +14180,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -14177,7 +14817,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions": {
       "get": {
-        "description": "One is kept about every ten minutes while people write. With age they get fewer; those with a name stay.",
+        "description": "The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,\nwhen all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the\nnewest one and those with a name. A page in the trash is `not_found` here.",
         "operationId": "list_versions",
         "parameters": [
           {
@@ -14254,6 +14894,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}": {
       "get": {
+        "description": "Its pictures and files are still files of the page.",
         "operationId": "get_version",
         "parameters": [
           {
@@ -14332,6 +14973,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/changes": {
       "get": {
+        "description": "Blocks belong together as they do when the version is restored. `page_damaged`: the content of the page cannot be\nread now.",
         "operationId": "get_version_changes",
         "parameters": [
           {
@@ -14359,7 +15001,7 @@
             }
           },
           {
-            "description": "`before` if left out",
+            "description": "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since",
             "in": "query",
             "name": "with",
             "required": false,
@@ -14407,7 +15049,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Compares an older version of a page with the one before it, or with the page now.",
+        "summary": "Compares an older version of a page with the one before it, or with the page now, block by block.",
         "tags": [
           "versions"
         ],
@@ -14419,7 +15061,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/markdown": {
       "get": {
-        "description": "It has the names of today. `conflict`: it is too large for Markdown.",
+        "description": "Pages and people in it are called what the caller can see today. `conflict`: the version is too large for Markdown.",
         "operationId": "read_version",
         "parameters": [
           {
@@ -14498,7 +15140,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": {
       "put": {
-        "description": "Without one it can be deleted because of its age.",
+        "description": "A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the\nhour.",
         "operationId": "rename_version",
         "parameters": [
           {
@@ -14580,7 +15222,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gives an older version of a page a name, or takes it away.",
+        "summary": "Gives an older version of a page a name, or takes the name away.",
         "tags": [
           "versions"
         ],
@@ -14593,7 +15235,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": {
       "post": {
-        "description": "What is there now is kept as a version first: restore `kept` to undo this. The title stays. `page_busy`: nothing was\nchanged, and the same can be sent again.",
+        "description": "What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the\npage open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the\ncontent of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`:\nnothing was changed, and the same can be sent again.",
         "operationId": "restore_version",
         "parameters": [
           {
@@ -14905,6 +15547,7 @@
         "x-effect": "read",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     },

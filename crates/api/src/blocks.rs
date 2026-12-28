@@ -14,8 +14,8 @@ use crate::words::words;
 use crate::{FileId, Icon, LinkHref, PageId, UserId};
 
 wire_text! {
-    /// The id of a block, or of a mention, within its page.
-    // The editor makes ids too, so they are not UUIDs.
+    /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
+    /// are not UUIDs.
     #[derive(Debug, PartialOrd, Ord)]
     BlockId {
         what: "block id",

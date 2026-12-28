@@ -6,13 +6,13 @@
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use zettel_api::{BodyPoint, PageId, UserId, VersionId};
+use zettel_api::{BodyPoint, PageId, UserId};
 use zettel_collab::{
     Batch, BatchOutcome, Generation, LogSeq, LogView, OpenBody, Position, WriterEpoch,
 };
 use zettel_db::body::{
-    Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Recovery, Restart, SaveError, Writer,
+    Behind, BodyRef, DamagedBody, Kept, LogPage, NewBody, NewRevision, NewSnapshot, Opened,
+    Projection, ReadBody, Recovery, Restart, SaveError, Writer,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -54,11 +54,8 @@ pub trait BodyStore: std::fmt::Debug + Send + Sync + 'static {
 
     fn store_projection(&self, body: BodyRef, projection: Projection) -> Stored<'_, bool>;
     fn store_snapshot(&self, body: BodyRef, new: NewSnapshot) -> Stored<'_, bool>;
-    fn capture_revision(
-        &self,
-        body: BodyRef,
-        revision: NewRevision,
-    ) -> Stored<'_, Option<VersionId>>;
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>>;
+    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()>;
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool>;
     fn start_over(
         &self,
@@ -151,15 +148,15 @@ impl BodyStore for WriterDb {
         Box::pin(async move { self.db.store_snapshot(&self.writer, &body, &new).await })
     }
 
-    fn capture_revision(
-        &self,
-        body: BodyRef,
-        revision: NewRevision,
-    ) -> Stored<'_, Option<VersionId>> {
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
         Box::pin(async move {
             let captured = self.db.capture_revision(&self.writer, &body, &revision);
             captured.await
         })
+    }
+
+    fn forget_revision(&self, body: BodyRef, kept: Kept) -> Stored<'_, ()> {
+        Box::pin(async move { self.db.forget_revision(&self.writer, &body, kept).await })
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {

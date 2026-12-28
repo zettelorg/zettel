@@ -281,3 +281,39 @@ fn a_single_line_is_documented_under_the_format_that_its_pattern_is_for() {
         assert_eq!(schema["format"], SINGLE_LINE, "{schema}");
     }
 }
+
+#[test]
+fn any_text_gives_a_title() {
+    for (raw, expected) in [
+        ("Plan", "Plan".to_owned()),
+        ("", String::new()),
+        ("\n", String::new()),
+        ("a\u{0}b\r\nc", "a b  c".to_owned()),
+        ("\u{202e}gpj.exe", "gpj.exe".to_owned()),
+        (&"é".repeat(501), "é".repeat(500)),
+        // Decomposed, so each is two characters before it is composed.
+        (&"e\u{301}".repeat(500), "é".repeat(500)),
+        (&format!("{} b", "a".repeat(499)), "a".repeat(499)),
+    ] {
+        let title = PageTitle::nearest(raw);
+        assert_eq!(title.as_str(), expected, "{raw:?}");
+        assert_eq!(PageTitle::try_from(title.as_str().to_owned()), Ok(title));
+    }
+}
+
+#[test]
+fn a_title_with_a_suffix_is_cut_in_front_of_it() {
+    let long = "a".repeat(PageTitle::MAX_CHARS);
+    for (raw, expected) in [
+        ("Notes", "Notes (2)".to_owned()),
+        (&*long, format!("{} (2)", &long[4..])),
+        // The cut is behind a space, and no two of them end up in front of the suffix.
+        (
+            &*format!("{} bcdef", "a".repeat(PageTitle::MAX_CHARS - 5)),
+            format!("{} (2)", "a".repeat(PageTitle::MAX_CHARS - 5)),
+        ),
+    ] {
+        let title = PageTitle::nearest(raw).with_suffix(" (2)");
+        assert_eq!(title.as_str(), expected, "{raw:?}");
+    }
+}

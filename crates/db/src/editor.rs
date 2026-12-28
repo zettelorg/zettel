@@ -9,7 +9,7 @@ use crate::DbError;
 use crate::codec::decode;
 use crate::write::WorkspaceTx;
 
-/// The word for pages that an import has made. `imports/commit.rs` writes it in `pages.edited_via`.
+/// The word for pages that an import has made.
 const IMPORT: &str = "import";
 
 /// What was written down about how somebody edited a page. `None` for `via`: at a browser, or it was not written down.
@@ -56,6 +56,20 @@ pub(crate) async fn edited_by_caller(
     pages: &[PageId],
 ) -> Result<(), DbError> {
     let through = tx.scope().through();
+    let via = through.map(|it| it.via.as_str());
+    write(tx, pages, (via, through.map(|it| it.token.0))).await
+}
+
+/// The same for pages that an import of the caller has made.
+pub(crate) async fn made_by_import(tx: &mut WorkspaceTx, pages: &[PageId]) -> Result<(), DbError> {
+    write(tx, pages, (Some(IMPORT), None)).await
+}
+
+async fn write(
+    tx: &mut WorkspaceTx,
+    pages: &[PageId],
+    (via, token): (Option<&str>, Option<Uuid>),
+) -> Result<(), DbError> {
     let pages: Vec<Uuid> = pages.iter().map(|page| page.0).collect();
     sqlx::query(
         "UPDATE pages
@@ -66,8 +80,8 @@ pub(crate) async fn edited_by_caller(
     .bind(tx.scope().workspace_id().0)
     .bind(pages)
     .bind(tx.scope().user_id().0)
-    .bind(through.map(|it| it.via.as_str()))
-    .bind(through.map(|it| it.token.0))
+    .bind(via)
+    .bind(token)
     .execute(tx.conn())
     .await?;
     Ok(())

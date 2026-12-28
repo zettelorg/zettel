@@ -209,6 +209,7 @@ impl<'a> Part<'a> {
             Answer::Json(Shape::One(_) | Shape::List(_))
             | Answer::Nothing
             | Answer::Bytes(_)
+            | Answer::Events(_)
             | Answer::Socket
             | Answer::Redirect => None,
         }

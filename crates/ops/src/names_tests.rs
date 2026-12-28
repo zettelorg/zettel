@@ -125,6 +125,7 @@ const ROUTES: &[(&str, &str, &str)] = &[
     ("imports", "list_import_items", "list-items"),
     ("imports", "start_import", "start"),
     ("imports", "cancel_import", "cancel"),
+    ("imports", "delete_import_record", "delete-record"),
     ("pages", "search_pages", "search"),
 ];
 

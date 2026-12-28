@@ -46,6 +46,7 @@ export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: re
     client.removeQueries({ queryKey: keys.page(workspace, id) });
     client.removeQueries({ queryKey: keys.access(workspace, id) });
     client.removeQueries({ queryKey: keys.pageInvites(workspace, id) });
+    client.removeQueries({ queryKey: keys.pageTags(workspace, id) });
   }
   const without = <Entry extends { page_id: PageId }>(list: Entry[] | undefined) =>
     list?.filter(({ page_id }) => !gone.has(page_id));
@@ -99,11 +100,17 @@ function handlers(
     },
     pages_changed: ({ page_ids }) => {
       store.changed(page_ids);
-      for (const id of page_ids) outdated(keys.page(workspace, id));
+      for (const id of page_ids) {
+        outdated(keys.page(workspace, id));
+        // A tag that a page got or lost is told as a change to the page, and by nothing else.
+        outdated(keys.pageTags(workspace, id));
+      }
+      outdated(keys.tagged(workspace));
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
+      outdated(keys.tagged(workspace));
     },
     tree_changed: () => {
       store.changedMuch();
@@ -113,6 +120,9 @@ function handlers(
     // its pages come and go together, with what the role lets the person do.
     access_changed: () => {
       store.changedMuch(askSession());
+      // A guest knows the tags of the pages they can read, so theirs come and go with those pages,
+      // and no `tags_changed` says so.
+      outdated(keys.tags(workspace));
     },
     spaces_changed: () => {
       store.spacesChanged();

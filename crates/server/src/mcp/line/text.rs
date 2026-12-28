@@ -3,7 +3,7 @@
 use zettel_api::Timestamp;
 use zettel_db::body::Beginning;
 use zettel_doc::blocks::Extent;
-use zettel_mcp::words;
+use zettel_tools::words;
 
 /// `Change the text of a page of 120 blocks: 1 changed, 10 removed, and 312 characters are gone`
 pub(super) fn rewritten(extent: Extent) -> String {

@@ -32,10 +32,15 @@ pub enum AuditAction {
     // A workspace's log.
     WorkspaceRenamed,
     MemberJoined,
-    /// Signing in through the provider did it, because of a group there.
+    /// Signing in through the provider did it, because of a group there. This and the ones after it that
+    /// end in `by_group` say in `detail` by which rule, as it is written in the settings of the server.
     MemberJoinedByGroup,
     MemberRoleChanged,
+    MemberRoleChangedByGroup,
     MemberRemoved,
+    MemberRemovedByGroup,
+    /// They have disconnected their account from the provider, and a rule had let them in.
+    MemberDisconnected,
     MemberLeft,
     /// An admin appointed an owner because no owner's account was enabled.
     OwnerRecovered,
@@ -43,7 +48,10 @@ pub enum AuditAction {
     GroupRenamed,
     GroupDeleted,
     GroupMemberAdded,
+    GroupMemberAddedByGroup,
     GroupMemberRemoved,
+    GroupMemberRemovedByGroup,
+    GroupMemberDisconnected,
     InviteCreated,
     InviteLinkRenewed,
     InviteRevoked,
@@ -90,14 +98,20 @@ words! {
         MemberJoined = "member_joined",
         MemberJoinedByGroup = "member_joined_by_group",
         MemberRoleChanged = "member_role_changed",
+        MemberRoleChangedByGroup = "member_role_changed_by_group",
         MemberRemoved = "member_removed",
+        MemberRemovedByGroup = "member_removed_by_group",
+        MemberDisconnected = "member_disconnected",
         MemberLeft = "member_left",
         OwnerRecovered = "owner_recovered",
         GroupCreated = "group_created",
         GroupRenamed = "group_renamed",
         GroupDeleted = "group_deleted",
         GroupMemberAdded = "group_member_added",
+        GroupMemberAddedByGroup = "group_member_added_by_group",
         GroupMemberRemoved = "group_member_removed",
+        GroupMemberRemovedByGroup = "group_member_removed_by_group",
+        GroupMemberDisconnected = "group_member_disconnected",
         InviteCreated = "invite_created",
         InviteLinkRenewed = "invite_link_renewed",
         InviteRevoked = "invite_revoked",

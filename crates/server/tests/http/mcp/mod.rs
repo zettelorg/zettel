@@ -102,13 +102,31 @@ impl Assistant {
         }
     }
 
-    /// The definitions of all tools that this token is offered.
+    /// The definitions of all tools that this token is offered. The list has many of them in short, so this asks for
+    /// the arguments as a model does.
     pub(crate) async fn tools(&self) -> Result<Vec<Value>> {
         let all = self.clone().with_options("?tools=all");
         let answer = all.send(message("tools/list", json!({}))).await?;
-        let result: Value = answer.json()?;
-        let tools = result["result"]["tools"].as_array();
-        Ok(tools.context("no list")?.clone())
+        let mut result: Value = answer.json()?;
+        let tools = result["result"]["tools"].as_array_mut();
+        let mut tools = std::mem::take(tools.context("no list")?);
+        // Those of the endpoint itself are no routes.
+        tools.retain(|tool| tool["name"] != "find_tools");
+        for some in tools.chunks_mut(5) {
+            let names: Vec<_> = some.iter().filter_map(|it| it["name"].as_str()).collect();
+            let query = json!({ "query": names.join(" ") });
+            let told = self.call("find_tools", query).await?;
+            let Told::Done(told) = told else {
+                anyhow::bail!("{told:?}");
+            };
+            let told = told["tools"].as_array().context("nothing found")?;
+            ensure!(told.len() == some.len(), "not all were found: {told:?}");
+            for (tool, known) in some.iter_mut().zip(told) {
+                ensure!(tool["name"] == known["name"], "{tool} is not {known}");
+                tool["inputSchema"] = known["input_schema"].clone();
+            }
+        }
+        Ok(tools)
     }
 
     async fn ask(&self, method: &str, params: Value) -> Result<Value> {

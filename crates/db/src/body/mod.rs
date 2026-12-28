@@ -58,7 +58,7 @@ pub use history::{PageHistory, StoredVersion, VersionText};
 pub use inspect::{FollowUp, Inspected};
 pub use open::{Opened, ReadBody};
 pub use projection::{PROJECTOR_VERSION, PageContent, ProjectedBody, Projection};
-pub use revisions::NewRevision;
+pub use revisions::{Kept, NewRevision};
 pub use save::SaveError;
 pub(crate) use seed::seed_bodies;
 pub use seed::{FirstBody, seed_body};

@@ -24,6 +24,7 @@ export { Callout, type CalloutProps, type CalloutTone } from "./Callout";
 export { Checkbox, type CheckboxProps } from "./Checkbox";
 export { ContextMenu, type ContextMenuProps } from "./ContextMenu";
 export { CopyField, type CopyFieldProps } from "./CopyField";
+export { CopyText, type CopyTextProps } from "./CopyText";
 export { cx, type ClassValue } from "./cx";
 export {
   Dialog,
@@ -79,7 +80,7 @@ export {
   type TabsProps,
   type TabsVariant,
 } from "./Tabs";
-export { Tag, tagColors, type TagColor, type TagProps } from "./Tag";
+export { Tag, tagColors, tagFills, tagInks, type TagColor, type TagProps } from "./Tag";
 export { TextArea, type TextAreaProps } from "./TextArea";
 export { TextField, type FieldChromeProps, type TextFieldProps } from "./TextField";
 export {

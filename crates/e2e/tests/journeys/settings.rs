@@ -1,4 +1,4 @@
-//! Every variable that the README lists: what it does, and what a wrong value says.
+//! Every setting that `docs/configuration.md` has: what it does, and what a wrong value says.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -6,72 +6,30 @@ use std::os::unix::ffi::OsStrExt as _;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{InstanceRole, LoginRequest, Me, PasswordSignIn, SessionKind, SignInMethods};
-use zettel_e2e::{Person, Settings, typed};
+use zettel_e2e::{Person, Settings, program, typed};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PASSWORD};
 
-/// Values that cannot be right, with what has to be in the sentence about each, next to the name. The
-/// server stops before it looks for the database.
-const WRONG: &[(&str, &str, &str)] = &[
-    ("DATABASE_URL", "", "must be set to a Postgres URL"),
-    (
-        "DATABASE_URL",
-        "mysql://zettel:hunter2@db/zettel",
-        "is not a Postgres URL",
-    ),
-    ("ZETTEL_BIND", "localhost", "is not a socket address"),
-    ("ZETTEL_PUBLIC_URL", "notes.example.org", "is not a URL"),
-    (
-        "ZETTEL_PUBLIC_URL",
-        "https://example.org/notes",
-        "a scheme, a host and a port",
-    ),
-    (
-        "ZETTEL_TRUSTED_PROXIES",
-        "10.0.0.1",
-        "is not a range such as",
-    ),
-    ("RUST_LOG", "zettel=loud", "is not a log filter"),
-    ("ZETTEL_MCP", "maybe", "must be on or off"),
-    ("ZETTEL_CACHE_DIR", "cache", "must begin with a slash"),
-    ("ZETTEL_MEMORY", "a lot", "must be a number with MiB or GiB"),
-    ("ZETTEL_OIDC_ISSUER", "auth example", "contains white space"),
-    ("ZETTEL_OIDC_CLIENT_ID", "", "must be set too"),
-    ("ZETTEL_OIDC_CLIENT_SECRET", "", "must be set too"),
-    ("ZETTEL_OIDC_CLIENT_SECRET_FILE", "/nowhere", "not both"),
-    ("ZETTEL_OIDC_NAME", "\u{202e}", "text direction overrides"),
-    ("ZETTEL_OIDC_SCOPES", "profile", "openid"),
-    (
-        "ZETTEL_OIDC_NEW_ACCOUNTS",
-        "everybody",
-        "must be invited or anyone",
-    ),
-    (
-        "ZETTEL_OIDC_WORKSPACES",
-        "family",
-        "is not group=workspace:admin",
-    ),
-    (
-        "ZETTEL_OIDC_SESSION_DAYS",
-        "181",
-        "is not a number from 1 to 180",
-    ),
-    ("ZETTEL_OIDC_AUTO_REDIRECT", "yes", "must be true or false"),
-    (
-        "ZETTEL_PASSWORD_SIGN_IN",
-        "nobody",
-        "must be everyone or admins",
-    ),
-];
+/// The one place that lists the settings. `zettel-server` compares its names and its defaults with the code.
+const REFERENCE: &str = include_str!("../../../../docs/configuration.md");
+
+/// The database in the examples there.
+const EXAMPLE: &str = "postgres://zettel:password@db.example.org:5432/zettel";
 
 /// Any text is the name of a group.
 const NEVER_WRONG: [&str; 1] = ["ZETTEL_OIDC_ADMIN_GROUP"];
 
-/// With a provider, which nobody asks. Nothing listens where the database would be.
+/// The standard library of Rust reads it, whose program does not have the name in one piece.
+const NOT_IN_THE_PROGRAM: [&str; 1] = ["TMPDIR"];
+
+/// Nothing listens where the database would be.
+fn nowhere() -> Result<Settings> {
+    Settings::new("postgres://nobody:hunter2@127.0.0.1:1/none")
+}
+
+/// With a provider, which nobody asks.
 fn complete() -> Result<Settings> {
-    Ok(with_provider(Settings::new(
-        "postgres://nobody:hunter2@127.0.0.1:1/none",
-    )?))
+    Ok(with_provider(nowhere()?))
 }
 
 fn with_provider(settings: Settings) -> Settings {
@@ -81,32 +39,156 @@ fn with_provider(settings: Settings) -> Settings {
         .set("ZETTEL_OIDC_CLIENT_SECRET", "hunter2")
 }
 
-/// The names in the two tables of the README.
+/// The headings of the reference that are something in backticks.
+fn headings() -> impl Iterator<Item = &'static str> {
+    let lines = REFERENCE.lines();
+    lines.filter_map(|line| line.strip_prefix("### `")?.strip_suffix('`'))
+}
+
+/// The variables that have a section.
 fn documented() -> BTreeSet<&'static str> {
-    let rows = include_str!("../../../../README.md").lines();
-    let names = rows.filter_map(|row| row.strip_prefix("| `")?.split_once('`'));
-    let names = names.map(|(name, _)| name);
-    // The file is not in a row of its own.
-    names.chain(["ZETTEL_OIDC_CLIENT_SECRET_FILE"]).collect()
+    headings().filter(|name| !name.contains(' ')).collect()
+}
+
+/// A mistake that the reference shows, with the answer to it.
+#[derive(Debug)]
+struct Mistake {
+    section: &'static str,
+    /// Lines such as `ZETTEL_MCP=false`, or a command.
+    given: &'static str,
+    answer: &'static str,
+}
+
+/// Every block of the reference that shows one: what was given, and below that the last words of the server.
+fn mistakes() -> Result<Vec<Mistake>> {
+    let sections = REFERENCE.split("\n### ").skip(1);
+    let blocks = sections.flat_map(|text| {
+        let section = text.lines().next().unwrap_or_default().trim_matches('`');
+        let blocks = text.split("\n```console\n").skip(1);
+        blocks.map(move |block| (section, block))
+    });
+    blocks
+        .map(|(section, block)| {
+            let (block, _) = block.split_once("\n```").context("no end of the block")?;
+            let (given, answer) = block.split_once("\nError: ").context("no error")?;
+            Ok(Mistake {
+                section,
+                given,
+                answer,
+            })
+        })
+        .collect()
+}
+
+/// The last words of a program that failed.
+fn last_words(said: &str) -> Result<&str> {
+    // The log may have a warning before it.
+    let (_, reason) = said.rsplit_once("Error: ").context("no reason")?;
+    Ok(reason.trim_end())
 }
 
 #[test]
 fn there_is_a_wrong_value_for_everything_that_can_be_set() {
-    let wrong = WRONG.iter().map(|(name, _, _)| *name);
-    let tried: BTreeSet<&str> = wrong.chain(NEVER_WRONG).collect();
+    let given: Vec<&str> = mistakes()
+        .unwrap()
+        .iter()
+        .flat_map(|it| it.given.lines())
+        .collect();
+    let given = given
+        .iter()
+        .filter_map(|line| Some(line.split_once('=')?.0));
+    let tried: BTreeSet<&str> = given.chain(NEVER_WRONG).collect();
     assert_eq!(tried, documented());
 }
 
 #[tokio::test]
-async fn a_wrong_value_stops_the_start_with_a_sentence_that_names_it() -> Result<()> {
-    for (name, value, why) in WRONG {
-        let run = complete()?.set(name, value).run(&[]).await?;
-        assert_ne!(run.code, 0, "{name}={value:?}");
-        // The log may have a warning before it. The last words are the reason.
-        let (_, said) = run.err.rsplit_once("Error: ").context("no reason")?;
-        assert!(said.contains(name) && said.contains(why), "{name}: {said}");
+async fn a_mistake_ends_with_the_words_that_the_reference_has() -> Result<()> {
+    let db = TestDb::new().await?;
+    let url = db.url();
+    let (url, _) = url.split_once('?').unwrap_or((&url, ""));
+    for mistake in mistakes()? {
+        let mut settings = match mistake.section {
+            section if section.starts_with("ZETTEL_OIDC_") => complete()?,
+            _ => nowhere()?,
+        };
+        let mut arguments = Vec::new();
+        for line in mistake.given.lines() {
+            if let Some(command) = line.strip_prefix("zettel ") {
+                arguments = command.split(' ').collect();
+                continue;
+            }
+            let (name, value) = line.split_once('=').context("no variable")?;
+            settings = settings.set(name, value.replace(EXAMPLE, url));
+        }
+        let run = settings.run(&arguments).await?;
+        assert_eq!(run.code, 1, "{mistake:?}: {run:?}");
+        assert_eq!(last_words(&run.err)?, mistake.answer, "{mistake:?}");
         assert!(!format!("{run:?}").contains("hunter2"), "{run:?}");
-        assert!(!said.contains("stack backtrace"), "{said}");
+    }
+    db.close().await
+}
+
+/// A new column needs a row in the reference, or a place in this query if it is no setting.
+#[tokio::test]
+async fn the_settings_in_the_database_begin_as_the_reference_says() -> Result<()> {
+    let db = TestDb::left_at(None).await?;
+    let made = Settings::new(&db.url())?.run(&["migrate"]).await?;
+    assert_eq!(made.printed(), "The database is up to date.\n");
+    let stored = "SELECT key || ' ' || coalesce(value, 'nothing')
+                    FROM instance_settings s, jsonb_each_text(to_jsonb(s))
+                   WHERE key NOT IN ('singleton', 'setup_token_sha256', 'claimed_at')";
+    let stored = db.texts(stored, &[]).await?;
+    let (_, table) = REFERENCE
+        .split_once("| Name in the database ")
+        .context("no table")?;
+    let rows = table
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'));
+    let documented: BTreeSet<String> = rows
+        .map(|row| {
+            let code: Vec<&str> = row.split('`').skip(1).step_by(2).take(2).collect();
+            code.join(" ")
+        })
+        .collect();
+    assert_eq!(
+        documented,
+        stored.into_iter().flatten().collect::<BTreeSet<_>>()
+    );
+    db.close().await
+}
+
+/// The words of its usage, which another test compares with the program, and the sections about them.
+#[test]
+fn every_command_of_the_program_has_a_section() {
+    let mistakes = mistakes().unwrap();
+    let usage = mistakes.iter().find(|it| it.given == "zettel --help");
+    let usage = usage.expect("the usage").answer;
+    let known = usage.split("zettel ").skip(1);
+    let known: BTreeSet<&str> = known
+        .filter_map(|text| text.split([' ', ',']).next())
+        .collect();
+    let sections = headings().filter_map(|heading| heading.strip_prefix("zettel "));
+    assert_eq!(sections.collect::<BTreeSet<_>>(), known);
+}
+
+/// Of the parts that are not ours the reference only names variables that are in the program.
+#[test]
+fn the_variables_of_other_parts_are_read_by_the_program() -> Result<()> {
+    let program = std::fs::read(program("zettel")?)?;
+    let program = String::from_utf8_lossy(&program);
+    let (_, table) = REFERENCE
+        .split_once("## Variables that other parts read\n")
+        .context("no table")?;
+    let table = table.split("\n#").next().unwrap_or_default();
+    let names = table
+        .lines()
+        .filter_map(|row| row.strip_prefix("| `")?.split_once('`'));
+    let names: Vec<&str> = names.map(|(name, _)| name).collect();
+    assert!(names.len() > 10, "{names:?}");
+    for name in names {
+        let is_there = program.contains(name);
+        assert_eq!(is_there, !NOT_IN_THE_PROGRAM.contains(&name), "{name}");
     }
     Ok(())
 }
@@ -116,8 +198,10 @@ async fn a_value_that_is_no_text_is_not_ignored() -> Result<()> {
     for name in documented() {
         let latin1 = OsStr::from_bytes(b"caf\xe9");
         let run = complete()?.set(name, latin1).run(&[]).await?;
-        let (_, said) = run.err.rsplit_once("Error: ").context("no reason")?;
-        assert_eq!(said.trim(), format!("{name} is not valid Unicode"));
+        assert_eq!(
+            last_words(&run.err)?,
+            format!("{name} is not valid Unicode")
+        );
     }
     Ok(())
 }
@@ -127,7 +211,8 @@ async fn a_value_that_is_no_text_is_not_ignored() -> Result<()> {
 async fn without_a_database_the_server_does_not_start() -> Result<()> {
     let run = complete()?.run(&[]).await?;
     assert_ne!(run.code, 0);
-    assert!(run.err.contains("connecting to DATABASE_URL"), "{run:?}");
+    let said = last_words(&run.err)?;
+    assert!(REFERENCE.contains(&format!("Error: {said}")), "{said}");
     assert!(!format!("{run:?}").contains("hunter2"), "{run:?}");
     Ok(())
 }

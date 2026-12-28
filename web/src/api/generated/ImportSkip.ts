@@ -13,4 +13,4 @@
  * - `clone_without_original`: it is a further place of a note that is not in the export.
  * - `shared_file`: its file is the content of another note.
  */
-export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file";
+export type ImportSkip = "unsupported_type" | "script" | "protected" | "unsupported_format" | "missing_file" | "too_large" | "invalid_id" | "duplicate_id" | "clone_without_original" | "shared_file" | "unknown_packing";

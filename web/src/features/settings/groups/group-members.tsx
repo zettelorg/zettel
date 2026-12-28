@@ -7,7 +7,7 @@ import { Button, Checkbox, Dialog, DialogClose, Icon, Spinner, TextField } from 
 
 import { Failures } from "../shared/failures";
 import { LoadFailure, type ListState } from "../shared/list";
-import { RowTitle } from "../shared/row";
+import { MemberList } from "./member-list";
 import { useGroupMembership } from "./use-groups";
 
 const trust = "Whoever is in the group can open the pages shared with it.";
@@ -63,26 +63,6 @@ function Picker({ group, people }: PickerProps) {
   );
 }
 
-function Readers({ group, people }: PickerProps) {
-  const inGroup = people.filter(({ user_id }) => group.member_ids.includes(user_id));
-  if (inGroup.length === 0) {
-    return <p className="py-6 text-center text-sm text-ink-muted">Nobody is in this group yet.</p>;
-  }
-  return (
-    <ul className="flex flex-col gap-3">
-      {inGroup.map((person) => (
-        <li key={person.user_id}>
-          <RowTitle
-            person={person.display_name}
-            title={person.display_name}
-            detail={person.email}
-          />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export interface GroupMembersDialogProps {
   group: Group;
   /** The request for the workspace's members. Without its answer nobody can be listed. */
@@ -106,11 +86,24 @@ function People({ group, members, editable }: Omit<GroupMembersDialogProps, "onC
       />
     );
   }
+  if (group.filling.by === "provider") {
+    return <MemberList group={group} people={members.data} removable={editable} />;
+  }
   return editable ? (
     <Picker group={group} people={members.data} />
   ) : (
-    <Readers group={group} people={members.data} />
+    <MemberList group={group} people={members.data} removable={false} />
   );
+}
+
+function described({ filling }: Group, editable: boolean): string {
+  if (filling.by === "provider") {
+    const byProvider = `${trust} A rule of the sign-in provider puts people in and takes them out again, when they sign in there. It never takes out whoever was put in by hand before.`;
+    return editable
+      ? `${byProvider} You can take anybody out at once. Whoever is still in the group at the provider comes back when they next sign in, so take them out there first.`
+      : byProvider;
+  }
+  return editable ? `${trust} A change counts at once.` : trust;
 }
 
 /** Who is in a group. An admin changes it here, one checkbox at a time; a member reads it. */
@@ -123,7 +116,7 @@ export function GroupMembersDialog({ group, members, editable, onClose }: GroupM
       }}
       size="sm"
       title={`Members of ${group.name}`}
-      description={editable ? `${trust} A change counts at once.` : trust}
+      description={described(group, editable)}
       footer={
         <DialogClose>
           <Button variant="primary">Done</Button>

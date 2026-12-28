@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
     ImportId, ImportItemFilter, ImportOutcome, ImportReport, ImportSkip, ImportWarning, PageId,
-    ParentRef, TagCandidate, TypeCount, WarningCount, WorkspaceId,
+    ParentRef, ReportedLabels, SkipCount, TagCandidate, TypeCount, WarningTotal, WorkspaceId,
 };
 
 use super::pages::{PageWorld, TestSpace, Tree};
@@ -74,7 +74,7 @@ impl<'a> Imports<'a> {
         .bind(self.workspace.0)
         .bind(id.0)
         .bind(file_name)
-        .bind(serde_json::to_string(&report())?)
+        .bind(serde_json::to_string(&report()?)?)
         .bind(i64::try_from(ARCHIVE.len())?)
         .bind(Sha256::digest(ARCHIVE).to_vec())
         .bind(ARCHIVE)
@@ -112,9 +112,12 @@ impl<'a> Imports<'a> {
         };
         sqlx::query(
             "INSERT INTO import_items (workspace_id, import_id, ordinal, source_id, title, note_type,
-                                       parent_ordinal, state, page_id, skip_reason, clone_of, raw)
+                                       parent_ordinal, state, page_id, skip_reason, clone_of, raw,
+                                       warnings, is_read)
              VALUES ($1, $2, $3, 'note' || coalesce($10, $3), $4, $5, $6, $7, $8, $9, $10,
-                     jsonb_build_object('title', $4::text, 'type', $5::text))",
+                     jsonb_build_object('title', $4::text, 'type', $5::text),
+                     CASE $4 WHEN 'Damaged' THEN '[{\"warning\": \"damaged_content\", \"count\": 1}]'::jsonb
+                             ELSE '[]' END, TRUE)",
         )
         .bind(self.workspace.0)
         .bind(import.0)
@@ -171,11 +174,13 @@ impl<'a> Imports<'a> {
         .execute(self.pool)
         .await?;
         let archive: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE imports SET status = 'done', archive_id = NULL, finished_at = now()
+            "UPDATE imports SET status = 'done', archive_id = NULL, finished_at = now(),
+                    outcome = $3::jsonb
               WHERE workspace_id = $1 AND id = $2 AND status = 'importing' RETURNING old.archive_id",
         )
         .bind(self.workspace.0)
         .bind(import.0)
+        .bind(serde_json::to_string(&Self::outcome())?)
         .fetch_one(self.pool)
         .await?;
         sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2")
@@ -194,35 +199,50 @@ impl<'a> Imports<'a> {
             existing: 1,
             skipped: 1,
             failed: 1,
+            warnings: warnings(),
         }
     }
 }
 
+fn warnings() -> Vec<WarningTotal> {
+    vec![WarningTotal {
+        warning: ImportWarning::DamagedContent,
+        count: 1,
+        notes: 1,
+    }]
+}
+
 /// The report about [`NOTES`].
-fn report() -> ImportReport {
+fn report() -> anyhow::Result<ImportReport> {
     let of_type = |note_type: &str, importable, skipped| TypeCount {
         note_type: note_type.to_owned(),
         importable,
         skipped,
     };
-    ImportReport {
+    Ok(ImportReport {
         notes_in_export: 4,
         importable: 3,
         skipped: 1,
+        skipped_by: vec![SkipCount {
+            reason: ImportSkip::UnsupportedType,
+            notes: 1,
+        }],
         clones: 1,
         files: 0,
         unlinked_attachments: 0,
+        copied_attachments: 0,
         unresolved_links: 0,
+        kept_attributes: 0,
+        record_mib: 0,
         by_type: vec![of_type("canvas", 0, 1), of_type("text", 3, 0)],
-        tags: vec![TagCandidate {
-            name: "weather".to_owned(),
-            pages: 2,
-        }],
-        warnings: vec![WarningCount {
-            warning: ImportWarning::DamagedContent,
-            count: 1,
-        }],
-    }
+        labels: ReportedLabels::Shown {
+            tags: vec![TagCandidate {
+                name: "weather".to_owned().try_into()?,
+                pages: 2,
+            }],
+        },
+        warnings: warnings(),
+    })
 }
 
 /// Imports into the workspace of a [`PageWorld`].

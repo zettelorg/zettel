@@ -19,9 +19,9 @@ where
 }
 
 crate::newtypes::wire_bytes! {
-    /// Which content of which page somebody has read.
-    // The page is a part of it: two pages that were written equally often have the same `BodyPoint`, and what was read
-    // of one must not replace what is on the other.
+    /// Which content of which page somebody has read. The page is a part of it: two pages that were written
+    /// equally often have the same [`BodyPoint`], and what was read of one must not replace what is on the
+    /// other.
     PageVersion {
         bytes: 24,
         digits: 48,
@@ -82,9 +82,9 @@ pub struct WrittenBody {
 }
 
 crate::newtypes::wire_bytes! {
-    /// Which Markdown of a page somebody has read: the version of the page, and the names in it.
-    // Titles of pages and names of people belong to the text too: written back after such a title has changed, the old
-    // one would be taken for words of the author.
+    /// Which Markdown of a page somebody has read: the version of the page, and which titles of pages
+    /// and names of people stood in it. Those belong to the text too: written back after such a title has
+    /// changed, the old one would be taken for words of the author.
     MarkdownVersion {
         bytes: 32,
         digits: 64,

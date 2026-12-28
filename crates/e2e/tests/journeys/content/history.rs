@@ -123,6 +123,11 @@ async fn an_old_version_comes_back_while_somebody_types() -> Result<()> {
     }
     // What was typed before is on the page if it came a moment too late for the version, or else in it.
     let kept = restored.kept.context("nothing was kept")?;
+    let list = owner.call("list_versions", &[&page]).get::<VersionList>();
+    let versions = list.await?.versions.into_iter();
+    let before = versions.filter(|version| version.cause == VersionCause::BeforeRestore);
+    let before: Vec<_> = before.map(|version| version.id).collect();
+    assert_eq!(before, [kept], "one, however often it began again");
     let kept = owner.call("read_version", &[&page, &kept]);
     let kept = lines(&kept.get::<VersionMarkdown>().await?.markdown);
     ensure!(kept.contains(&"Something else".to_owned()), "{kept:?}");

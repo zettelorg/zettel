@@ -112,6 +112,20 @@ describe("changing the password", () => {
     expect(document.body).not.toHaveTextContent("was not changed");
   });
 
+  it("says that the password may have been changed when no answer came, and what to do, and never to try again", async () => {
+    const user = userEvent.setup();
+    serve({ "PUT /api/me/password": () => apiFailure("unavailable") });
+    renderApp(path);
+    await fillPassword(user, "old secret", "a much longer one");
+    const said = await screen.findByText(/^We don't know if your password was changed\./);
+    // Trying again with the old one would read as a wrong password, if it was changed.
+    expect(said).toHaveTextContent(
+      "We don't know if your password was changed. The server did not say. Try to sign in with the new one: if that works, it was changed.",
+    );
+    expect(document.body).not.toHaveTextContent(/try again/i);
+    expect(document.body).not.toHaveTextContent("was not changed");
+  });
+
   it("tells a password manager which field is which", async () => {
     serve();
     renderApp(path);
@@ -365,7 +379,7 @@ describe("the devices", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Firefox on macOS was not signed out. Something went wrong on the server. Try again.",
+      "We don't know if Firefox on macOS was signed out. The server did not say. What is shown here was asked for again: check it before you do anything else.",
     );
     const toast = { name: "Something went wrong on the server. Try again.", hidden: true };
     expect(screen.queryByRole("heading", toast)).not.toBeInTheDocument();

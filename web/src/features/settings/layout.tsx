@@ -32,10 +32,11 @@ const pages = [
   { page: "search", label: "Search index", to: "/w/$slug/settings/search" },
 ] as const satisfies readonly PageEntry[];
 
-/** Where the spaces and the pages nobody owns are looked after. Their code is the router's to load. */
+/** Where the spaces and the pages nobody owns are looked after, and notes are brought in. Their code is the router's to load. */
 const others = [
   { least: "guest", label: "Spaces", to: "/w/$slug/settings/spaces" },
   { least: "admin", label: "Pages without an owner", to: "/w/$slug/settings/orphans" },
+  { least: "member", label: "Import", to: "/w/$slug/settings/import" },
 ] as const satisfies readonly OtherEntry[];
 
 /** What every settings page of a workspace sits in: the pages the person's role may open. */

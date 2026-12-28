@@ -41,6 +41,7 @@ use crate::{ApiError, AppState, Lane};
         ("x-token" = json!("read")),
         ("x-level" = json!("view")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),
@@ -107,6 +108,7 @@ pub(super) async fn rendered(
         ("x-effect" = json!("change")),
         ("x-level" = json!("edit")),
         ("x-in-space" = json!(true)),
+        ("x-mcp" = json!("core")),
     ),
     params(
         ("workspace_id" = WorkspaceId, Path),

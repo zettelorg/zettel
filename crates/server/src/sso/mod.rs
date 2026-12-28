@@ -17,11 +17,14 @@ mod methods;
 mod person;
 pub mod policy;
 mod provider;
+mod rules;
 mod start;
 
 pub use config::{AutoRedirect, SsoConfig};
 pub use provider::SsoProviderState;
 
+#[cfg(test)]
+pub(crate) use config::USUAL_SCOPES;
 pub(crate) use config::read as read_config;
 
 use serde::Deserialize;

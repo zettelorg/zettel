@@ -13,26 +13,24 @@ workspace = true
 # Neither the server nor the database: this crate gets a router, and whatever that refuses is refused.
 [dependencies]
 axum = { workspace = true }
+# Its icon goes to a client inside what the server says about itself.
+base64 = { workspace = true }
 # `std`: catching a panic.
 futures-util = { workspace = true, features = ["std"] }
 rmcp = { workspace = true }
-serde = { workspace = true }
-# `raw_value`: what a route answers is passed on, and not made into a tree.
-serde_json = { workspace = true, features = ["raw_value"] }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tower = { workspace = true, features = ["util"] }
 tracing = { workspace = true }
-unicode-normalization = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 zettel-api = { workspace = true }
 zettel-ops = { workspace = true }
+zettel-tools = { workspace = true }
 
 [dev-dependencies]
 # How much memory an answer takes on its way.
 allocation-counter = { workspace = true }
-proptest = { workspace = true }
 # `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["sync", "test-util", "time"] }
-utoipa = { workspace = true }
+tower = { workspace = true, features = ["util"] }

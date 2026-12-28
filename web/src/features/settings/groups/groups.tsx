@@ -35,6 +35,14 @@ function headcount(count: number): string {
   return count === 1 ? "1 member" : `${count} members`;
 }
 
+/** Whether people here decide who is in it, and what it is called. */
+const isOurs = (group: Group) => group.filling.by === "people";
+
+function detailOf(group: Group): string {
+  const count = headcount(group.member_ids.length);
+  return isOurs(group) ? count : `${count}, filled by the sign-in provider`;
+}
+
 /** The name of a new group, or a new name for `group`. */
 function NameDialog({ group, onClose }: { group: Group | null; onClose: () => void }) {
   const [name, setName] = useState(group?.name ?? "");
@@ -43,8 +51,8 @@ function NameDialog({ group, onClose }: { group: Group | null; onClose: () => vo
   const typed = name.trim();
   const problem = problemIn(
     save.error,
-    { inputs: { name: "name" } },
-    whileHere(nameRefusals.about(save.variables ?? typed)),
+    { inputs: { name: "name" }, unknown: save.lost },
+    whileHere(nameRefusals.about({ name: save.variables ?? typed, group })),
   );
   return (
     <FormDialog
@@ -122,7 +130,7 @@ function Groups() {
     {
       id: "name",
       header: "Name",
-      cell: (group) => <RowTitle title={group.name} detail={headcount(group.member_ids.length)} />,
+      cell: (group) => <RowTitle title={group.name} detail={detailOf(group)} />,
     },
     {
       id: "people",
@@ -155,7 +163,7 @@ function Groups() {
             >
               Members
             </Button>
-            {admin && (
+            {admin && isOurs(group) && (
               <RowMenu subject={group.name}>
                 <MenuItem onClick={() => setAsking({ kind: "rename", group })}>Rename…</MenuItem>
                 <MenuItem tone="danger" onClick={() => setAsking({ kind: "delete", group })}>

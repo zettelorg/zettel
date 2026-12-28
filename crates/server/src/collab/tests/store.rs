@@ -16,8 +16,8 @@ use zettel_collab::{
     StoredUpdate, WriterEpoch,
 };
 use zettel_db::body::{
-    Behind, BodyRef, DamagedBody, LogPage, NewBody, NewRevision, NewSnapshot, Opened, Projection,
-    ReadBody, Recovery, Restart, SaveError,
+    Behind, BodyRef, DamagedBody, Kept, LogPage, NewBody, NewRevision, NewSnapshot, Opened,
+    Projection, ReadBody, Recovery, Restart, SaveError,
 };
 use zettel_db::{DbError, Scope};
 use zettel_doc::engine::ClientId;
@@ -410,15 +410,18 @@ impl BodyStore for FakeStore {
         }))
     }
 
-    fn capture_revision(
-        &self,
-        body: BodyRef,
-        revision: NewRevision,
-    ) -> Stored<'_, Option<VersionId>> {
+    fn capture_revision(&self, body: BodyRef, revision: NewRevision) -> Stored<'_, Option<Kept>> {
         Box::pin(self.read(body, move |page| {
             page.revisions.push(revision);
-            Some(VersionId::generate())
+            Some(Kept {
+                version: VersionId::generate(),
+                was: None,
+            })
         }))
+    }
+
+    fn forget_revision(&self, body: BodyRef, _kept: Kept) -> Stored<'_, ()> {
+        Box::pin(self.read(body, |page| drop(page.revisions.pop())))
     }
 
     fn mark_damaged(&self, body: BodyRef, damaged: DamagedBody) -> Stored<'_, bool> {

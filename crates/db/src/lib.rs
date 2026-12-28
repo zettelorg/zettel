@@ -89,6 +89,8 @@ pub struct Db {
     chunk_turns: Arc<Semaphore>,
     /// Something is gone, and much of it is still stored: see `removal.rs` and `files/dropped.rs`.
     dropped: Arc<Notify>,
+    /// There is an import to analyse, or to run: see `imports/job.rs`.
+    imports_due: Arc<Notify>,
     removals: Removals,
     hub: Hub,
     queue: Queue,
@@ -114,6 +116,7 @@ impl Db {
             body_pool,
             chunk_turns: Arc::new(Semaphore::new(files::CHUNKS_AT_ONCE)),
             dropped: Arc::default(),
+            imports_due: Arc::default(),
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),

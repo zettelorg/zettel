@@ -26,7 +26,9 @@ use crate::write::WorkspaceTx;
 use crate::{DbError, Refusal};
 use zettel_api::{ApiErrorCode, PageId};
 
+pub(crate) use incoming::Purpose;
 pub(crate) use pg_chunks::CHUNKS_AT_ONCE;
+pub(crate) use upload::{NewFile, put_on_pages};
 
 pub use incoming::{DEAD_AFTER, Incoming, LEAST_SPEED};
 pub use inspect::{BlobDamage, BlobState, FilePlace, KeptBlob, NamedBlob};

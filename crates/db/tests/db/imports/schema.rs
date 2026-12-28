@@ -91,8 +91,12 @@ async fn an_import_has_what_belongs_to_its_state() -> Result<()> {
             "imports_problem_check",
         ),
         (
-            "UPDATE imports SET status = 'failed'",
+            "UPDATE imports SET status = 'failed', made = CASE WHEN root_page_id IS NOT NULL THEN 0 END",
             "imports_problem_check",
+        ),
+        (
+            "UPDATE imports SET status = 'cancelled'",
+            "imports_made_check",
         ),
         ("UPDATE imports SET choices = NULL", "imports_started_check"),
         (

@@ -12,7 +12,8 @@
 //! 1. who asks may edit the page, and its room is opened;
 //! 2. the page is read, and the change made of it;
 //! 3. they still may, and whoever has to approve what a program does agrees to this very change;
-//! 4. the version before it is kept, unless something is only added;
+//! 4. the version before it is kept, unless something is only added, and is taken back if step 5 refuses because somebody
+//!    has typed;
 //! 5. the room takes the change, if the page is still what was read, and stores it. That it was made, by which name and
 //!    for which program, is stored in the same transaction. So it does not matter whether anybody still waits.
 
@@ -21,11 +22,13 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId};
 use zettel_collab::{EditRefused, Plan, Planned, Receipt};
-use zettel_db::body::{NewRevision, PageContent, TextChange};
+use zettel_db::body::{Kept, NewRevision, PageContent, TextChange};
 use zettel_db::{PageAccess, Scope};
 use zettel_doc::blocks::{Extent, held, weigh};
 
-use super::memory::{Claim, Size, Work, check_page, claim, most_of_page, turn_of, whose};
+use super::memory::{
+    Claim, Size, Work, check_page, claim, most_of_page, replacing, turn_of, whose,
+};
 use super::refused::{BODY_CHANGED, Reached, cannot_write, refused, unwritable};
 use super::stored::{self, Content};
 use crate::app_error::AppError;
@@ -203,13 +206,23 @@ impl<'a> Writing<'a> {
         let is_changed = current.blocks != blocks;
         let to_keep = if is_changed { held(&current.blocks) } else { 0 };
         self.spend(new_bytes + to_keep)?;
+        // Nobody else who replaces something finds the version of this try and rests on it, in case it is taken back.
+        let _turn = replacing(self.state, self.id()).await?;
         let kept = match is_changed {
             true => self.keep(current, C::KEPT).await?,
             false => None,
         };
         let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
         drop(claim);
-        Ok(edited?.map(|at| (at, kept)))
+        match (edited?, kept) {
+            (Some(at), kept) => Ok(Some((at, kept.map(|kept| kept.version)))),
+            // Or there would be one for every try.
+            (None, Some(kept)) => {
+                self.store.forget_revision(self.page.body(), kept).await?;
+                Ok(None)
+            }
+            (None, None) => Ok(None),
+        }
     }
 
     /// Everything that is stored counts, the version that is kept as well.
@@ -229,7 +242,7 @@ impl<'a> Writing<'a> {
         &self,
         current: Arc<Content>,
         cause: VersionCause,
-    ) -> Result<Option<VersionId>, AppError> {
+    ) -> Result<Option<Kept>, AppError> {
         let made = self
             .state
             .cpu()

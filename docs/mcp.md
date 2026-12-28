@@ -95,12 +95,25 @@ afterwards, only removed and added again. **claude.ai and the connectors of Clau
 computer**, so your server needs a public address with HTTPS on port 443. Signing in with OAuth is not possible, so
 services that offer nothing else (ChatGPT) cannot connect.
 
-### More tools at once
+### Which tools it sees
 
-An assistant sees about a dozen tools, and finds the others with `find_tools`. Claude Code and claude.ai load the
-definition of a tool only when they need it, so they can have all: `ztl mcp --tools all`, or `?tools=all` at the end of
-the address. This changes what is shown, not what is allowed. The tools that run only under their own names (below) are
-always in the list, for a token that may use them.
+Zettel has a tool for nearly everything that an API token may do, and there are more with every version. An assistant reads its list of
+tools in each conversation, and chooses worse from a long one. So the list has two kinds:
+
+- **The tools for searching, reading, writing and making pages** are always there, with everything about them.
+- **All others are in short**: what the tool does in a sentence, and its plain arguments. If something is left out, the
+  tool says so, and `find_tools` with its name gives the rest.
+
+There are two lists, and `ztl mcp` gives the same ones as the server:
+
+| List                                                                  | What is in it                                                                                                                                                                       | For                                                                                                                                            |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| the usual one                                                         | the tools that are used most, and those that share or delete for good if the token may use them. The others are found with `find_tools` and run with `run_read_tool` and `run_tool` | every assistant                                                                                                                                |
+| all: `ztl mcp --tools all`, or `?tools=all` at the end of the address | every tool under its own name, and `find_tools`                                                                                                                                     | Claude Code and claude.ai, which load a tool only when they need it. You can then also allow a single one for good, and not only all that read |
+
+`find_tools` takes what somebody wants to do ("who can see this page"), or the names of tools. If nothing fits, it answers with the names
+of all tools that the token may use. The lists change what is shown, not what is allowed, and a call is checked in the
+same way whatever the assistant has read before.
 
 A long list comes in parts of about 40,000 characters, and each says how to get the next one.
 

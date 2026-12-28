@@ -8,8 +8,8 @@ use axum::http::request::Parts;
 use serde::Deserialize;
 use zettel_api::{ApiErrorCode, TokenScope, WorkspaceId, WorkspaceRole};
 use zettel_db::{Authority, Channel, Credential, DbError, Principal, Refusal, Scope};
-use zettel_mcp::Approval;
 use zettel_ops::Effect;
+use zettel_tools::Approval;
 
 use super::principal::principal;
 use crate::app_error::AppError;

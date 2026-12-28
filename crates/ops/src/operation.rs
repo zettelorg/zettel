@@ -125,6 +125,8 @@ pub enum Answer {
     Nothing,
     Json(Shape),
     Bytes(Extent),
+    /// `text/event-stream`: one event after the other, each of this type as JSON, until the last one.
+    Events(SchemaRef),
     /// A 101: the route opens a WebSocket.
     Socket,
     /// Nothing but a 3xx: for browsers only.

@@ -107,6 +107,10 @@ async fn people_and_groups_of_another_workspace_do_not_exist() -> Result<()> {
     for stranger in [world.b.member.id, world.outsider.id, UserId::generate()] {
         let added = db.add_group_member(&admin, world.a.group, stranger).await;
         assert_eq!(code(added), not_found);
+        let removed = db
+            .remove_group_member(&admin, world.a.group, stranger)
+            .await;
+        assert_eq!(code(removed), not_found);
     }
     let member = world.a.member.id;
     for group in [world.b.group, GroupId::generate()] {

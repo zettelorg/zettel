@@ -20,8 +20,12 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
   blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
+- `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
+  `crates/search-eval` measures whether it finds the right page: tests only.
 - `crates/collab` (`zettel-collab`): an open page as a state machine (`Room`), the frames of its socket and what
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
+- `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
+  knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
@@ -33,10 +37,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
-- `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, with a tool for every route that takes a token.
-  It gets the whole router and the catalog, and knows neither the server nor the database. It is the only
+- `crates/tools` (`zettel-tools`): a tool for every route that takes a token: what it takes, whether the arguments are
+  that, and the call inside the process. It gets the whole router and the catalog, and knows neither the server nor
+  the database, nor how a model gets to know of the tools.
+- `crates/mcp` (`zettel-mcp`): the MCP endpoint `/api/mcp`, which shows those tools to AI clients. It is the only
   crate that uses `rmcp`, but for its client in `crates/e2e`. What models see is committed in `crates/mcp/tests/`;
   `ZETTEL_ACCEPT=1 cargo nextest run -p zettel-mcp` accepts a change to it.
+- `crates/ai` (`zettel-ai`): talks to providers of language models, and is the only crate that uses `anthropic`. Nothing
+  uses it yet. That SDK has `serde_json` keep the order of fields in whatever is built with it, so sort a `Value`
+  (`sort_all_objects`) before you write it to a file, a model or a person.
 - `crates/cli` (`zettel-cli`, binary `ztl`): the command line. It has a command for every route, made from
   `api/openapi.json` when it starts, so a new route needs no code here, but its line in
   `crates/cli/tests/commands.txt`. All that it prints goes through `Clean` (`text.rs`).
@@ -45,8 +54,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
-  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `cpu.rs` runs what takes the processor longer than a moment. `stub.rs` answers for routes that are not
-  written yet.
+  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
+  (`imports/memory.rs`). What becomes of one note of each kind is in
+  `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
+  the processor longer than a moment.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
@@ -61,7 +73,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `api`, `editor` (the text of a page), `features/<name>`, `app` (routes, session, shell), `test` (helpers). `web/tooling/` tests the
   lint and compiler settings, `web/e2e/` holds the browser tests, `web/scripts/` the bundle check.
 - `deploy/`: the Helm chart `helm/zettel` (values only: its templates are bjw-s' common library, in `charts/`) and
-  `examples/`. A new variable of the server gets its comment in the chart's `values.yaml`.
+  `examples/`. A new variable of the server gets its line in the chart's `values.yaml`, too.
 - `api/openapi.json`, `web/src/api/generated/` and `web/src/editor/contract/generated/` (what the tests of the
   editor compare it with) are **generated and committed**.
 
@@ -84,11 +96,15 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `bench:ui`                                                              | how long a person waits in a large workspace   |
 | `ratchet`, `ratchet:{lines,complexity,suppressions,pins,sql,test}`      | forward-only gates (docs/ratchets.md)          |
 | `gen`                                                                   | regenerate OpenAPI + TS types                  |
+| `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
 | `build:find`                                                            | title search as WebAssembly, for `web/`        |
 | `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
 | the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
+
+`mise install` also installs the git hooks (`.lefthook.toml`), which format what is committed. If your shell has only the shims of
+mise, run `mise x -- lefthook install` once.
 
 ## Database and tests
 
@@ -125,7 +141,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `until(…)`, and end with `stage.end()`.
 - A feature with a new way in, or with something new that is stored, adds its journey. Whatever is stored
   also becomes a `Change` of `Writer` (`journeys/writing/`), so that it is written while the server is
-  killed. A new variable needs a wrong value in `journeys/settings.rs`.
+  killed. A new setting, in the environment or in `instance_settings`, needs its section in
+  `docs/configuration.md`, with its default, a wrong value and the words of the server about it: tests compare all of that.
 - Once a release is out, `scripts/dev/ship-migrations.sh release` keeps the checksums of its migrations and
   data to upgrade from (`crates/e2e/shipped/`).
 - In CI the tests come prebuilt from another job (`scripts/ci/nextest-run.sh`). The selection of
@@ -134,15 +151,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 
 ## CI
 
-- The workflows are in `.gitea/workflows/` (Gitea Actions, `duck-runner-*` runners); one in
-  `.github/workflows/` fails `ci:parity`. `docs/ci.md` describes the jobs, the cache and its trust.
+- The workflows are in `.github/workflows/` (GitHub Actions, GitHub's own runners), and what their jobs begin with is
+  in `.github/actions/`. `docs/ci.md` describes the jobs, the caches and what is published.
 - A new gate is a mise task, a step in `ci.yaml` and an entry in `[tasks.ci].depends`. A step that only
-  prepares a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`).
-- `publish:*` tasks run in the job after `ci`, on a push alone. What is published is built without the cache, and is
-  the image that was tested (docs/ci.md, "What is published").
-- The CI cache may make a job faster and must not make one fail. Scripts reach it through
-  `scripts/ci/lib.sh`. A new prefix in the bucket needs a line in its clean-up policy (docs/ci.md).
-- The runners' docker daemon is remote: no bind mounts and no host networking.
+  prepares something for a job is a `ci:*` task listed in `SETUP_TASKS` (`crates/xtask/src/ci_parity.rs`). A job
+  names the tools of mise that it needs.
+- `test:rust`, `test:ui` and `test:e2e` are shared between jobs: `ZETTEL_SHARD=1/3` runs the second third. More or fewer jobs
+  are more or fewer numbers in `matrix.part`.
+- `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
+  the image that was tested. `mise run test:publish` tries it with a registry on this machine.
+- No job has a secret, and none but the one that publishes may write anything.
 
 ## Writing in a workspace
 
@@ -194,8 +212,8 @@ one transaction that commits: a second one would be told that it is done.
    time and size for it, and counts the bytes itself. One that takes more JSON than 1 MiB has a layer with its
    limit in `routes()`.
 5. One `Case` in `crates/server/tests/http/sweep/cases_*.rs`. The sweep calls every operation as
-   everybody who must not get in. A stub returns `Err(not_built())` and is listed in `NOT_BUILT`; the
-   sweep fails on a listed route that answers, so take the line out when you write the handler.
+   everybody who must not get in. A route whose handler is not written fails as `AppError::Internal(NotBuilt.into())` and is
+   listed in `NOT_BUILT`; the sweep fails on a listed route that answers, so take the line out when you write it.
    The case sends every query parameter that the document has, ends with the documented status, and a list
    in its answer has something in it. After `read` no row of any table has changed, and after `add` none
    that was there. Every request of a test is compared with the document (`tests/http/described.rs`): the
@@ -306,6 +324,11 @@ one transaction that commits: a second one would be told that it is done.
   Add a code in `crates/api`, its status in `crates/server/src/error.rs`, and what the UI does with it in
   `web/src/api/errors.ts` (and the mock's table in `web/src/test/error-statuses.ts`); document failing routes with
   `(status = 4xx, response = ApiError)`, never with `body = ApiErrorBody` (a test checks this).
+- **The icon has one drawing**, `web/src/lib/app-icon/drawing.ts`, without colours of its own. `AppIcon` draws it in
+  the app with the tokens of the theme. `mise run gen:icons` writes every picture file from it in the light theme
+  (`web/scripts/icons/files.ts` lists them: the browser's, the ones in `crates/` for the API's documentation and for
+  MCP clients), and `bash scripts/dev/social.sh` the picture for shared links. Never edit one of those files;
+  `web/tooling/icons.test.ts` fails when one is not what the drawing makes.
 - **Pins move together.** rust, node, pnpm, Playwright and Postgres are each pinned in several files
   (see `ratchet:pins`). Change every copy in one commit. Another value that has to be written down
   twice gets a test that compares the copies.

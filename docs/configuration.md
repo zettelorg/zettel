@@ -1,0 +1,927 @@
+# Configuration
+
+This is every setting of a Zettel server: what it is for, what it is if you leave it alone, and what the server says when it is wrong. How to
+install one is in [install.md](install.md) (Docker) and [kubernetes.md](kubernetes.md).
+
+## What everybody has to set
+
+| Setting                  | What it is                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | Where Postgres is, with its password. With Docker Compose you set `POSTGRES_PASSWORD` instead, and the rest is made   |
+| `ZETTEL_PUBLIC_URL`      | The address that people have in their browser, such as `https://notes.example.org`                                    |
+| `ZETTEL_TRUSTED_PROXIES` | Only if there is a proxy in front, and with HTTPS there is one: its addresses, so that Zettel can tell visitors apart |
+
+Everything else has a value that is right for most.
+
+**With none of them** nothing starts:
+
+- Docker Compose says `required variable POSTGRES_PASSWORD is missing a value`.
+- Helm says `ZETTEL_PUBLIC_URL is missing`.
+- The server itself says `DATABASE_URL must be set to a Postgres URL`. If it has that one and not `ZETTEL_PUBLIC_URL`, it starts, takes the address
+  that it listens at for its own, and says so in the log. In a container that is `http://0.0.0.0:8080`: the setup link and every other link lead nowhere, and
+  only a browser on the same machine can sign in.
+- Without `ZETTEL_TRUSTED_PROXIES` everything seems to work. But behind a proxy all people look like one, so somebody who guesses passwords locks
+  everybody out for a while.
+
+## How to give a setting
+
+All settings are environment variables, except for [those that a server admin changes while it runs](#what-changes-while-the-server-runs). These rules hold
+for all of them:
+
+- The server reads them when it starts, and never again. After a change, start it again.
+- An empty one counts as one that is not there.
+- With one that it cannot read, the server does not start. The last thing that it says begins with `Error:` and names the variable. This page shows
+  what it says, below an example of a wrong value.
+- It does not know a name that is misspelled, and cannot tell you. If a setting seems to do nothing, compare its name first.
+
+### With Docker Compose
+
+Settings are lines in the file `.env`, next to `compose.yaml`:
+
+```sh
+POSTGRES_PASSWORD=5f0c2b9e7a41d8836e
+ZETTEL_PUBLIC_URL=https://notes.example.org
+ZETTEL_TRUSTED_PROXIES=172.16.0.0/12
+ZETTEL_MEMORY_LIMIT=2g
+ZETTEL_OIDC_ISSUER=https://auth.example.org/application/o/zettel/
+ZETTEL_OIDC_CLIENT_ID=zettel
+ZETTEL_OIDC_CLIENT_SECRET='q7$Rk2#v'
+ZETTEL_OIDC_NAME=authentik
+```
+
+```sh
+docker compose up --detach --wait
+```
+
+This starts Zettel again if anything has changed. Put a value into single quotes if it has a `$` or a `#` in it: without them Compose may leave
+a part of it out.
+
+`compose.yaml` itself decides `DATABASE_URL` and `ZETTEL_BIND`, so these two do nothing in `.env`. Do not put `ZETTEL_CACHE_DIR` there: it would lead away from
+the volume that is meant for it. Some more names are only for `compose.yaml`:
+
+| Name                  | Default          | What it is                                                                                                            |
+| --------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`   | required         | The password of the database. It counts when the database is made. [Later](install.md#other-settings) it is more work |
+| `ZETTEL_LISTEN`       | `127.0.0.1:8080` | Where the machine listens. `0.0.0.0:8080` lets others in                                                              |
+| `ZETTEL_MEMORY_LIMIT` | `1g`             | How much memory the server gets. It finds that out by itself, so leave `ZETTEL_MEMORY` alone                          |
+| `ZETTEL_IMAGE`        | `zettel:local`   | Which image to run. This one is made from the folder that you are in                                                  |
+
+### With the Helm chart
+
+Settings are below `env` in your values, one line for each. A secret is never written there. It is in a Secret, and the values name that:
+
+```yaml
+# my-values.yaml
+controllers:
+  zettel:
+    containers:
+      app:
+        env:
+          ZETTEL_PUBLIC_URL: https://notes.example.org
+          ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
+          ZETTEL_MCP: "off"
+          ZETTEL_OIDC_ISSUER: https://auth.example.org/application/o/zettel/
+          ZETTEL_OIDC_CLIENT_ID:
+            valueFrom:
+              secretKeyRef:
+                name: zettel-oidc
+                key: client-id
+          ZETTEL_OIDC_CLIENT_SECRET:
+            valueFrom:
+              secretKeyRef:
+                name: zettel-oidc
+                key: client-secret
+          ZETTEL_OIDC_NAME: authentik
+        resources:
+          limits:
+            memory: 2Gi
+
+ingress:
+  app:
+    className: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt
+    hosts:
+      - host: notes.example.org
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              identifier: app
+              port: http
+    tls:
+      - secretName: zettel-tls
+        hosts: [notes.example.org]
+```
+
+```sh
+kubectl create secret generic zettel-oidc --from-literal=client-id=zettel --from-literal=client-secret='q7$Rk2#v'
+```
+
+- **Put `"on"` and `"off"` into quotes.** Without them YAML makes `true` and `false` out of them, and the server refuses those.
+- `DATABASE_URL` is there already, and reads the Secret `zettel-db-app`: [kubernetes.md](kubernetes.md#2-postgres).
+- `helm upgrade` with new values starts the server again. A changed Secret does not. This does: `kubectl rollout restart deployment zettel`.
+- `resources.limits.memory` is Kubernetes' own, and is written `2Gi`. `ZETTEL_MEMORY` would be `2GiB`, and is not needed.
+
+[values.yaml](../deploy/helm/zettel/values.yaml) names every variable.
+
+### With Flux
+
+The same values, below `values` in a HelmRelease:
+
+```yaml
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: zettel
+spec:
+  interval: 1h
+  # A start that changes a large database can take longer than the 5 minutes that Flux waits otherwise.
+  timeout: 1h
+  chartRef:
+    kind: OCIRepository
+    name: zettel
+  values:
+    controllers:
+      zettel:
+        containers:
+          app:
+            env:
+              ZETTEL_PUBLIC_URL: https://notes.example.org
+              ZETTEL_TRUSTED_PROXIES: 10.42.0.0/16
+              ZETTEL_OIDC_ISSUER: https://auth.example.org/application/o/zettel/
+              ZETTEL_OIDC_CLIENT_ID:
+                valueFrom:
+                  secretKeyRef:
+                    name: zettel-oidc
+                    key: client-id
+              ZETTEL_OIDC_CLIENT_SECRET:
+                valueFrom:
+                  secretKeyRef:
+                    name: zettel-oidc
+                    key: client-secret
+              ZETTEL_OIDC_NAME: authentik
+    route:
+      app:
+        hostnames: [notes.example.org]
+        parentRefs:
+          - name: external
+            namespace: gateway
+            sectionName: https
+        rules:
+          - backendRefs:
+              - identifier: app
+                port: http
+            timeouts:
+              request: 0s
+```
+
+The `OCIRepository` that it names is in [flux-chart.yaml](../deploy/examples/flux-chart.yaml). The two Secrets come from wherever your others do, such as
+SOPS or External Secrets.
+
+### Without a container
+
+Set them in whatever starts the program, such as `Environment=` in a unit of systemd. Set [what the image has by itself](#what-the-container-image-sets-by-itself)
+too.
+
+## The address, and what is in front of it
+
+### `ZETTEL_PUBLIC_URL`
+
+The address that people have in their browser. Links that Zettel makes begin with it, and it decides which browsers may sign in: whoever comes by another
+address mostly cannot.
+
+- **Default:** `http://127.0.0.1:8080`, or whatever `ZETTEL_BIND` says, with `http://` in front.
+- **Values:** `https://` or `http://`, a name or an IP address, and the port if people type one. No path: Zettel needs a name for itself, and cannot
+  live below `https://example.org/notes`.
+- **Example:** `ZETTEL_PUBLIC_URL=https://notes.example.org`
+- **Depends on:** single sign-on needs `https` here.
+
+```console
+ZETTEL_PUBLIC_URL=notes.example.org
+Error: ZETTEL_PUBLIC_URL is not a URL
+
+Caused by:
+    relative URL without a base
+```
+
+```console
+ZETTEL_PUBLIC_URL=ftp://notes.example.org
+Error: ZETTEL_PUBLIC_URL="ftp://notes.example.org" must start with http:// or https://
+```
+
+```console
+ZETTEL_PUBLIC_URL=https://example.org/notes
+Error: ZETTEL_PUBLIC_URL="https://example.org/notes" must be only a scheme, a host and a port
+```
+
+```console
+ZETTEL_PUBLIC_URL=https://ana:secret@notes.example.org
+Error: ZETTEL_PUBLIC_URL must not contain a user name or a password
+```
+
+If it is an address that could be right and is not yours, the server starts. Its answer to a browser that comes by another address, without HTTPS, is
+`this request does not come from the address of this server (ZETTEL_PUBLIC_URL)`.
+
+### `ZETTEL_BIND`
+
+Where the program itself listens. It is not what people type.
+
+- **Default:** `127.0.0.1:8080`, which only the same machine can reach.
+- **Values:** an IP address and a port. Not a name. `0.0.0.0` is every address of the machine, and `[::]` the same with IPv6.
+- **Example:** `ZETTEL_BIND=0.0.0.0:8080`
+- **Depends on:** the image sets it to `0.0.0.0:8080`, and you need not change it there. What others can reach is then decided by `ZETTEL_LISTEN` with Compose, and
+  by the Service on Kubernetes. If you choose another port, change it in the Service and in the probes too.
+
+```console
+ZETTEL_BIND=localhost
+Error: ZETTEL_BIND="localhost" is not a socket address
+
+Caused by:
+    invalid socket address syntax
+```
+
+It says the same when the port is missing. If another program has the port already, it says this, after it has looked for the database:
+
+```text
+Error: binding 127.0.0.1:8080
+
+Caused by:
+    Address already in use (os error 98)
+```
+
+### `ZETTEL_TRUSTED_PROXIES`
+
+The proxies in front, whose word Zettel takes for where a request comes from (`X-Forwarded-For`).
+
+- **Default:** none. Every visitor behind a proxy then has the address of the proxy.
+- **Values:** ranges of addresses with a comma between them. One single address is a range that ends with `/32`, or `/128` for IPv6.
+- **Example:** `ZETTEL_TRUSTED_PROXIES=10.42.0.0/16,192.168.1.2/32`
+- **Depends on:** a proxy that sends `X-Forwarded-For`. All of the usual ones do.
+
+Name the proxy and nobody else: whoever is in a range can say that they come from anywhere. With Docker the range is `172.16.0.0/12`. On Kubernetes it is mostly the one
+that the cluster gives to pods, and [kubernetes.md](kubernetes.md#with-its-real-address) shows how to find it.
+
+```console
+ZETTEL_TRUSTED_PROXIES=10.0.0.1
+Error: ZETTEL_TRUSTED_PROXIES: "10.0.0.1" is not a range such as 10.0.0.0/8
+
+Caused by:
+    invalid IP address syntax
+```
+
+If a proxy is missing here, the log says so once, with the address to add as `peer`:
+
+```text
+WARN zettel_server::http::client_ip: ignoring X-Forwarded-For from an address that is not in ZETTEL_TRUSTED_PROXIES peer=10.42.3.17
+```
+
+### HTTPS and cookies
+
+Zettel does not speak HTTPS itself. A proxy does, and passes everything on over HTTP. There is no setting for cookies: with `https` in `ZETTEL_PUBLIC_URL` a
+browser sends them over HTTPS alone, and to no other name. With `http` it cannot do that, and the log says at each start
+`the public URL is plain HTTP, so sign-in cookies can be read on the way`. [install.md](install.md#in-the-home-network-without-https) says what
+else is different then.
+
+The proxy has to let WebSockets through, and should set no limit for the size of a request or for its time.
+
+## The database
+
+### `DATABASE_URL`
+
+Where Postgres is, who Zettel is there, and which database it uses.
+
+- **Default:** required.
+- **Values:** `postgres://user:password@host:port/database`. It may begin with `postgresql://` as well. The port can be left out if it is 5432.
+- **Example:** `DATABASE_URL=postgres://zettel:password@db.example.org:5432/zettel`
+- **Depends on:** nothing. With Compose it is made for you. The password can be [in a variable of its own](#variables-that-other-parts-read).
+
+A character that means something in an address has to be written another way in the password: `%23` for `#`, `%2F` for `/`, `%3F` for `?`, `%40` for `@`, `%25` for `%`.
+
+```console
+DATABASE_URL=
+Error: DATABASE_URL must be set to a Postgres URL, e.g. postgres://user:pass@localhost/zettel
+```
+
+```console
+DATABASE_URL=mysql://zettel:password@db.example.org/zettel
+Error: DATABASE_URL is not a Postgres URL
+```
+
+With a `#` in the password it takes what is before that for the port:
+
+```console
+DATABASE_URL=postgres://zettel:pass#word@db.example.org/zettel
+Error: DATABASE_URL is not a Postgres URL
+
+Caused by:
+    0: error with configuration: invalid port number
+    1: invalid port number
+```
+
+### What Zettel needs of Postgres
+
+- **Version 18 or newer.** It is tested with 18.
+- **A database for itself alone,** and a user who owns it, or may at least make tables in its schema `public`. It makes and changes its tables itself, at each start.
+- **A direct connection, or a pooler that keeps sessions apart.** With PgBouncer that is `pool_mode = session`, and with CloudNativePG a `Pooler` with
+  `poolMode: session`. With `transaction` it does not start.
+- **A network that you trust.** Zettel speaks to Postgres without encryption, so an address that insists on TLS does not work.
+- **Up to 29 connections.** Postgres allows 100 unless somebody has changed that.
+- **One server.** A second one on the same database waits for half a minute, and stops.
+
+### What it says when Postgres is the reason
+
+An older Postgres:
+
+```text
+Error: Zettel needs Postgres 18 or newer, and this server is version 17
+```
+
+A pooler that shares sessions:
+
+```text
+Error: DATABASE_URL does not lead to Postgres itself, but to a pooler that gives each transaction to another session, such as PgBouncer with `pool_mode = transaction`. Zettel would lose text behind it. Connect to Postgres directly, or set the pooler to `pool_mode = session`
+```
+
+An address that insists on TLS, with `sslmode=require`, `verify-ca` or `verify-full`. Take that out:
+
+```console
+DATABASE_URL=postgres://zettel:password@db.example.org:5432/zettel?sslmode=require
+Error: connecting to DATABASE_URL
+
+Caused by:
+    0: error occurred while attempting to establish a TLS connection: TLS upgrade required by connect options but SQLx was built without TLS support enabled
+    1: TLS upgrade required by connect options but SQLx was built without TLS support enabled
+```
+
+Nothing answers at that address. It tries for 5 seconds. The host or the port is wrong, a firewall is in between, or Postgres is not running:
+
+```text
+Error: connecting to DATABASE_URL
+
+Caused by:
+    pool timed out while waiting for an open connection
+```
+
+Another server still runs on this database:
+
+```text
+Error: another Zettel server is running on this database. Stop it first: two servers would overwrite what people type
+```
+
+Below `Caused by` there can also be:
+
+| It says                                                                                     | which means                                                                              |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `failed to lookup address information: Name or service not known`                           | There is no host with this name, as far as this machine knows.                           |
+| `password authentication failed for user "zettel"`                                          | The user or the password is wrong.                                                       |
+| `database "zettel" does not exist`                                                          | Postgres is there, and the database is not. Make it: Zettel only makes the tables in it. |
+| `permission denied for schema public`                                                       | The user may not make tables. Let it own the database.                                   |
+| `migration 20990101000000 was previously applied but is missing in the resolved migrations` | A newer Zettel has changed this database. Update, or put a backup back.                  |
+
+## Who gets in
+
+### The first account
+
+There is no setting for it, and no password to begin with. As long as nobody has made the first account, each start prints a line `Set up Zettel:` with
+a link, also if `RUST_LOG` is `off`. Whoever opens it first makes the first account and the first workspace, and is a server admin. Only the link of the last start works.
+
+Everybody else needs an invite from a workspace, or [single sign-on](#single-sign-on).
+
+### `ZETTEL_PASSWORD_SIGN_IN`
+
+Whose password signs them in.
+
+- **Default:** `everyone`
+- **Values:** `everyone`, or `admins`: only server admins sign in with a password, so that there is a way in while the provider is down. Somebody
+  who is an admin only by a group of the provider does not count.
+- **Example:** `ZETTEL_PASSWORD_SIGN_IN=admins`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, without which nobody else could sign in.
+
+When you change it to `admins`, the start signs out everybody else who came in with a password. Look at **Server admin → Single sign-on** before: it lists
+who is not connected to the provider yet.
+
+```console
+ZETTEL_PASSWORD_SIGN_IN=nobody
+Error: ZETTEL_PASSWORD_SIGN_IN="nobody" must be everyone or admins
+```
+
+```console
+ZETTEL_PASSWORD_SIGN_IN=admins
+Error: ZETTEL_PASSWORD_SIGN_IN=admins needs ZETTEL_OIDC_ISSUER: nobody else could sign in
+```
+
+### Single sign-on
+
+People can sign in through a provider that speaks OpenID Connect, such as authentik. [authentik.md](authentik.md) goes through it step by step for that one, and
+says what it does not do for you. It needs three variables: the issuer, the client id and the secret.
+
+The provider wants to know this address, to send people back to: `https://notes.example.org/api/auth/sso/oidc/callback`, with your own name. If it can tell others
+that somebody has signed out ("back-channel logout"), that goes to `https://notes.example.org/api/auth/sso/oidc/logout`.
+
+The server does not ask the provider when it starts. Whether everything fits is on the page **Server admin → Single sign-on**.
+
+Every variable that begins with `ZETTEL_OIDC_` needs the issuer:
+
+```console
+ZETTEL_OIDC_NAME=authentik
+Error: ZETTEL_OIDC_NAME is set, but ZETTEL_OIDC_ISSUER is not
+```
+
+### `ZETTEL_OIDC_ISSUER`
+
+The provider's own name for itself. With it single sign-on is on.
+
+- **Default:** none. People sign in with a password.
+- **Values:** an address with `https`, letter by letter as the provider writes it, also the `/` at the end. It is `issuer` in the provider's page that ends
+  with `/.well-known/openid-configuration`.
+- **Example:** `ZETTEL_OIDC_ISSUER=https://auth.example.org/application/o/zettel/`
+- **Depends on:** `ZETTEL_PUBLIC_URL` with `https` (or on `localhost`), `ZETTEL_OIDC_CLIENT_ID` and `ZETTEL_OIDC_CLIENT_SECRET`.
+
+Changing it disconnects everybody, unless you run [`zettel sso-move-issuer`](#zettel-sso-move-issuer).
+
+```console
+ZETTEL_OIDC_ISSUER=auth.example.org
+Error: ZETTEL_OIDC_ISSUER: the issuer must be an https address without a user name, ? or #
+```
+
+```console
+ZETTEL_OIDC_ISSUER=https://auth example.org/
+Error: ZETTEL_OIDC_ISSUER contains white space
+```
+
+```console
+ZETTEL_PUBLIC_URL=
+Error: ZETTEL_OIDC_ISSUER is set, but ZETTEL_PUBLIC_URL is not. The provider sends people back to it
+```
+
+```console
+ZETTEL_PUBLIC_URL=http://notes.example.org
+Error: ZETTEL_OIDC_ISSUER is set, but ZETTEL_PUBLIC_URL is http://notes.example.org. Single sign-on needs https, because sign-in codes would cross the network unprotected. Put Zettel behind HTTPS, or unset ZETTEL_OIDC_ISSUER.
+```
+
+### `ZETTEL_OIDC_CLIENT_ID`
+
+What this server is called at the provider.
+
+- **Default:** required, once there is an issuer.
+- **Values:** what the provider shows as "Client ID".
+- **Example:** `ZETTEL_OIDC_CLIENT_ID=zettel`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_CLIENT_ID=
+Error: ZETTEL_OIDC_ISSUER is set, so ZETTEL_OIDC_CLIENT_ID must be set too
+```
+
+A wrong one shows only when somebody signs in: the log then has `invalid_client`.
+
+### `ZETTEL_OIDC_CLIENT_SECRET`
+
+The secret that belongs to the client id.
+
+- **Default:** required, once there is an issuer, or `ZETTEL_OIDC_CLIENT_SECRET_FILE` in its place.
+- **Values:** what the provider shows as "Client Secret", without anything around it. A space at its end is taken for a part of it.
+- **Example:** `ZETTEL_OIDC_CLIENT_SECRET=q7Rk2v`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_CLIENT_SECRET=
+Error: ZETTEL_OIDC_ISSUER is set, so ZETTEL_OIDC_CLIENT_SECRET or ZETTEL_OIDC_CLIENT_SECRET_FILE must be set too
+```
+
+### `ZETTEL_OIDC_CLIENT_SECRET_FILE`
+
+A file that has the secret in it, for whoever does not want it in a variable.
+
+- **Default:** none
+- **Values:** the path of a file. One line break at its end does not count.
+- **Example:** `ZETTEL_OIDC_CLIENT_SECRET_FILE=/run/secrets/zettel-oidc`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, and `ZETTEL_OIDC_CLIENT_SECRET` must not be there. The user of the server has to be able to read the file, which in the container is 65532.
+
+```console
+ZETTEL_OIDC_CLIENT_SECRET=
+ZETTEL_OIDC_CLIENT_SECRET_FILE=/run/secrets/zettel-oidc
+Error: ZETTEL_OIDC_CLIENT_SECRET_FILE does not name a file that can be read
+
+Caused by:
+    No such file or directory (os error 2)
+```
+
+```console
+ZETTEL_OIDC_CLIENT_SECRET=q7Rk2v
+ZETTEL_OIDC_CLIENT_SECRET_FILE=/run/secrets/zettel-oidc
+Error: set ZETTEL_OIDC_CLIENT_SECRET or ZETTEL_OIDC_CLIENT_SECRET_FILE, not both
+```
+
+### `ZETTEL_OIDC_NAME`
+
+What the button on the sign-in page calls the provider.
+
+- **Default:** `single sign-on`
+- **Values:** up to 40 characters.
+- **Example:** `ZETTEL_OIDC_NAME=authentik`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_NAME=the sign-in service of everybody in our house
+Error: ZETTEL_OIDC_NAME
+
+Caused by:
+    provider name must be at most 40 characters
+```
+
+### `ZETTEL_OIDC_SCOPES`
+
+What Zettel asks the provider to tell it about somebody.
+
+- **Default:** `openid profile email`
+- **Values:** words with a space between them. `openid` has to be one of them. Some providers tell the groups of a person only with `groups` as well; authentik does
+  so by itself.
+- **Example:** `ZETTEL_OIDC_SCOPES=openid profile email groups`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_SCOPES=profile email
+Error: ZETTEL_OIDC_SCOPES: the scopes must include openid
+```
+
+### `ZETTEL_OIDC_NEW_ACCOUNTS`
+
+Who gets an account by signing in through the provider for the first time.
+
+- **Default:** `invited`
+- **Values:** `invited`: only somebody who has opened an invite. `anyone`: whoever the provider lets through, so decide there who that is.
+- **Example:** `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`. With `anyone` also set `ZETTEL_OIDC_WORKSPACES`: a new account is in no workspace otherwise, and sees nothing.
+
+```console
+ZETTEL_OIDC_NEW_ACCOUNTS=everyone
+Error: ZETTEL_OIDC_NEW_ACCOUNTS="everyone" must be invited or anyone
+```
+
+### `ZETTEL_OIDC_ADMIN_GROUP`
+
+The group of the provider whose members are server admins, as long as they are signed in through the provider.
+
+- **Default:** none. Admins are made in Zettel alone.
+- **Values:** the name of one group, as the provider writes it. Any text can be one, so the server cannot tell you if it is wrong.
+- **Example:** `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`.
+
+### `ZETTEL_OIDC_WORKSPACES`
+
+Which groups of the provider join which workspaces, when somebody signs in through it, and whether they leave again with the group.
+
+- **Default:** none. People join by an invite.
+- **Values:** `group=workspace:role`, or `group=workspace:role:follow`, with a comma between several. The workspace is its address, the part after `/w/` in the browser.
+  The role is `guest`, `member` or `admin`. The group `*` is everybody. Any other is compared letter by letter.
+- **Example:** `ZETTEL_OIDC_WORKSPACES=family=smith-family:member:follow,*=wiki:guest`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`.
+
+Without `:follow` a rule lets people in who are not in the workspace, and that is all: it removes nobody and changes no role. With it, somebody who is no longer in the
+group loses what the rule gave them when they next sign in through the provider, and has the role of the rule for as long as they are in the group. What somebody in the
+workspace gave them by hand stays. If the provider names no group of theirs at all, nothing is taken away.
+[authentik.md](authentik.md#5-how-to-take-access-away) says how to take somebody out, and why everybody should be in one common group.
+
+```console
+ZETTEL_OIDC_WORKSPACES=family=smith-family
+Error: ZETTEL_OIDC_WORKSPACES: "family=smith-family" is not group=workspace:admin, :member or :guest, nor one of them with :follow after it
+```
+
+```console
+ZETTEL_OIDC_WORKSPACES=family=smith-family:member,family=smith-family:admin:follow
+Error: ZETTEL_OIDC_WORKSPACES: "family=smith-family:member" and "family=smith-family:admin:follow" are for the same group and workspace, and only one rule can follow a group there
+```
+
+If there is no such workspace, nobody joins it, and the log says `a rule for single sign-on names no workspace of this server` when somebody signs in.
+
+### `ZETTEL_OIDC_GROUPS`
+
+Which groups of the provider fill which groups of a workspace. Pages are shared with those.
+
+- **Default:** none. Admins of a workspace put people into its groups.
+- **Values:** `group=workspace:group there`, with a comma between several. The second group is written as in the workspace, letter by letter, and has to be there: an admin
+  makes it. Several may fill the same one. The group `*` is everybody in the workspace.
+- **Example:** `ZETTEL_OIDC_GROUPS=parents=smith-family:Parents,kids=smith-family:Kids`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`, and on a provider that tells the groups of a person: `ZETTEL_OIDC_SCOPES`. It lets nobody into the workspace: that takes
+  `ZETTEL_OIDC_WORKSPACES`, or an invite.
+
+When somebody signs in through the provider, a rule puts them into the group, or takes them out again if it had put them in. Whoever was in the group by hand before stays. While there is
+such a rule nobody can add somebody to the group by hand, rename it or delete it. [authentik.md](authentik.md#rules-for-groups) has the details.
+
+```console
+ZETTEL_OIDC_GROUPS=parents=smith-family
+Error: ZETTEL_OIDC_GROUPS: "parents=smith-family" is not group=workspace:the name of a group there
+```
+
+If the workspace has no such group, the log says `ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it` when somebody signs in.
+
+### `ZETTEL_OIDC_SESSION_DAYS`
+
+After how many days somebody who signed in through the provider has to do so again.
+
+- **Default:** `7`
+- **Values:** a whole number from 1 to 180. Groups are read when somebody signs in, so this is also how long somebody keeps what a group gave after leaving it, such as the role of a server admin.
+- **Example:** `ZETTEL_OIDC_SESSION_DAYS=30`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_SESSION_DAYS=365
+Error: ZETTEL_OIDC_SESSION_DAYS="365" is not a number from 1 to 180
+```
+
+### `ZETTEL_OIDC_AUTO_REDIRECT`
+
+Whether the sign-in page goes on to the provider by itself.
+
+- **Default:** `false`
+- **Values:** `true` or `false`. With `true` the page itself is still at `https://notes.example.org/login?password`.
+- **Example:** `ZETTEL_OIDC_AUTO_REDIRECT=true`
+- **Depends on:** `ZETTEL_OIDC_ISSUER`
+
+```console
+ZETTEL_OIDC_AUTO_REDIRECT=yes
+Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be true or false
+```
+
+### `ZETTEL_MCP`
+
+Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what they can do then.
+
+- **Default:** `on`. Nothing connects by itself: somebody has to make an API token for it first.
+- **Values:** `on` or `off`. With `off` there is no such address. API tokens go on working for everything else.
+- **Example:** `ZETTEL_MCP=off`
+- **Depends on:** nothing
+
+```console
+ZETTEL_MCP=false
+Error: ZETTEL_MCP="false" must be on or off
+```
+
+## Memory, files and limits
+
+### `ZETTEL_MEMORY`
+
+How much memory the server may use in all. Open pages get up to half of it.
+
+- **Default:** found at the start: the limit of the container, or else all that the machine has. The log says how much, as `memory that this server may use`.
+- **Values:** a whole number with `MiB` or `GiB`, at least `256MiB`. `M`, `MB`, `G` and `GB` mean the same. Not `2Gi`, and not `2g`.
+- **Example:** `ZETTEL_MEMORY=2GiB`
+- **Depends on:** the limit of the container. More than that is a mistake: the system would end the server.
+
+In a container leave it alone, and change the limit: `ZETTEL_MEMORY_LIMIT` with Compose, `resources.limits.memory` on Kubernetes. Set it if there is no container and other
+programs need some of the memory, such as Postgres on the same machine. 1 GiB is enough for a small team. When there is no room for another page, those that nobody has open
+any more are closed first.
+
+```console
+ZETTEL_MEMORY=2Gi
+Error: ZETTEL_MEMORY="2Gi" must be a number with MiB or GiB, such as 2GiB
+```
+
+```console
+ZETTEL_MEMORY=1.5GiB
+Error: ZETTEL_MEMORY="1.5GiB" must begin with a whole number
+
+Caused by:
+    invalid digit found in string
+```
+
+```console
+ZETTEL_MEMORY=100MiB
+Error: ZETTEL_MEMORY="100MiB" must be at least 256MiB
+```
+
+### Files
+
+Files are in the database. There is no folder for them to set, and a backup of the database has them all. How large one can be, and how much
+room a workspace has, are [settings in the database](#the-limits-for-files).
+
+### What nobody can change
+
+| What                                                                 | How much |
+| -------------------------------------------------------------------- | -------- |
+| Blocks on one page                                                   | 20,000   |
+| Files on one page                                                    | 2,000    |
+| Connections at once, on the whole server                             | 800      |
+| Days until somebody who signed in with a password has to do so again | 180      |
+
+## The search index
+
+### `ZETTEL_CACHE_DIR`
+
+The folder for the search indexes. They have the words of all pages in them, and the server makes them from the database, so they need no backup.
+
+- **Default:** `/tmp/zettel`, or `zettel` in the folder that `TMPDIR` names. The image has `/var/cache/zettel`.
+- **Values:** a path that begins with `/`. The server makes the folder if it can.
+- **Example:** `ZETTEL_CACHE_DIR=/var/cache/zettel`
+- **Depends on:** a folder for this server alone, which belongs to the user of the server, or to root with the right to write there. In the container there has to be a volume at this place.
+
+How much room it takes is in [kubernetes.md](kubernetes.md#the-search-indexes).
+
+```console
+ZETTEL_CACHE_DIR=cache
+Error: ZETTEL_CACHE_DIR="cache" must begin with a slash
+```
+
+If the server cannot use the folder, it starts all the same and keeps the indexes in memory, where they take as much room as on the disk. The log says so once, and why at the end of the
+line:
+
+```text
+ERROR zettel_server::search::shared: the search indexes live in memory, and are made anew at each start: ZETTEL_CACHE_DIR is no folder that this server can write to place=/data error=/data: Permission denied (os error 13)
+```
+
+## Logs, and whether it is well
+
+### `RUST_LOG`
+
+How much the server writes into its log.
+
+- **Default:** `info`
+- **Values:** `error`, `warn`, `info`, `debug`, `trace` or `off`, each with more in it than the one before, and `off` with nothing. After a comma, a part of the program can
+  have a level of its own, such as `zettel_db`, `zettel_server` or `zettel_oidc`.
+- **Example:** `RUST_LOG=info,zettel_db=debug`
+- **Depends on:** nothing
+
+```console
+RUST_LOG=zettel=loud
+Error: RUST_LOG="zettel=loud,rmcp=off,html5ever=off,markup5ever=off" is not a log filter such as info,zettel_db=debug
+
+Caused by:
+    0: error parsing level filter: expected one of "off", "error", "warn", "info", "debug", "trace", or a number 0-5
+    1: error parsing level filter: expected one of "off", "error", "warn", "info", "debug", "trace", or a number 0-5
+```
+
+A level that is misspelled and stands alone, such as `RUST_LOG=inof`, is taken for the name of a part, and then the log is empty.
+
+The server adds `rmcp=off`, `html5ever=off` and `markup5ever=off` itself, unless you name one of them: the first writes several lines for each request of an AI
+assistant, and the other two a line for each word of the notes that somebody imports. The log goes to standard output, so `docker compose logs zettel` and
+`kubectl logs deployment/zettel` show it.
+
+### Is it well?
+
+For whatever watches over your machines, without signing in:
+
+| Address       | It answers                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/health` | 200 as long as the server runs. `status` is `ok`, or `degraded` if the database does not answer. Restarting would not help then |
+| `/api/ready`  | 200 if people can work, and 503 while the database does not answer                                                              |
+| `/api/info`   | the version                                                                                                                     |
+
+## What the container image sets by itself
+
+| Name                     | Value               | Why                                                                                                 |
+| ------------------------ | ------------------- | --------------------------------------------------------------------------------------------------- |
+| `ZETTEL_BIND`            | `0.0.0.0:8080`      | Otherwise nobody outside of the container could reach the server                                    |
+| `ZETTEL_CACHE_DIR`       | `/var/cache/zettel` | The only place that the server writes to                                                            |
+| `MALLOC_ARENA_MAX`       | `2`                 | Without these two the server keeps memory that it does not use, and the system may end it for that. |
+| `MALLOC_MMAP_THRESHOLD_` | `131072`            | Without a container set both yourself, on Linux                                                     |
+
+It also sets `SSL_CERT_FILE` to the certificate authorities that are in the image. The server runs as the user 65532, never as root, and listens on port 8080. There is no shell in the
+image: [the commands of `zettel`](#the-commands-of-the-program) are all that can run in it.
+
+## Variables that other parts read
+
+These do not belong to Zettel. The parts that it is made of read them, and some are useful:
+
+| Name             | What it does                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PGPASSWORD`     | The password of the database, if there is none in `DATABASE_URL`. Every character can be in it as it is                               |
+| `PGPASSFILE`     | A file with that password, in the format of `.pgpass`, which only the user of the server may read                                     |
+| `PGHOST`         | The host, if there is none in `DATABASE_URL`                                                                                          |
+| `PGPORT`         | The port, in the same way                                                                                                             |
+| `PGUSER`         | The user, in the same way                                                                                                             |
+| `PGDATABASE`     | The database, in the same way                                                                                                         |
+| `PGSSLMODE`      | With `require` or more Zettel does not start: it cannot speak TLS with Postgres                                                       |
+| `SSL_CERT_FILE`  | A file with the certificate authorities that the sign-in provider may have its certificate from. It takes the place of the usual ones |
+| `SSL_CERT_DIR`   | Folders with such files                                                                                                               |
+| `HTTPS_PROXY`    | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                             |
+| `NO_PROXY`       | The names that need no such proxy                                                                                                     |
+| `TMPDIR`         | Where `ZETTEL_CACHE_DIR` is by default                                                                                                |
+| `NO_COLOR`       | With `1` the log has no colors, for whoever keeps it in a file                                                                        |
+| `RUST_BACKTRACE` | With `1` an error at the start also says where in the program it happened. Leave it out unless somebody asks you for that             |
+
+`ztl`, the command line for people, has variables of its own: [ztl.md](ztl.md#4-in-scripts).
+
+## What changes while the server runs
+
+These are no variables. Server admins change them, and they count at once.
+
+### Accounts and workspaces
+
+**Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
+own server.
+
+| What                           | In the browser                                                                    | At first                                     |
+| ------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
+| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                    | whoever opened the setup link                |
+| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                           | it can                                       |
+| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                     | nobody has one                               |
+| Another workspace              | the menu with the workspaces, then _New workspace…_                               | the one that was made with the first account |
+| What happened                  | **Audit log**                                                                     | it is kept from the first day                |
+| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them | off                                          |
+
+The same with `ztl`:
+
+```sh
+ztl admin list-accounts
+ztl admin change-account <USER> --change make_admin
+ztl admin change-account <USER> --change remove_admin
+ztl admin change-account <USER> --change disable
+ztl admin change-account <USER> --change enable
+ztl admin create-reset-link <USER>
+ztl workspaces create --name "Family" --slug family
+ztl admin list-instance-audit
+ztl admin sso-overview
+```
+
+What belongs to one workspace, such as its members, groups, invites and API tokens, is under **Settings** in that workspace.
+
+### The limits for files
+
+They are in the database, in the only row of the table `instance_settings`. There is no page for them yet. [limits.md](limits.md) shows how to change them with Docker.
+
+| Name in the database    | At first               | Least and most  | What it means                                                          |
+| ----------------------- | ---------------------- | --------------- | ---------------------------------------------------------------------- |
+| `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB  | the largest file that can be put on a page                             |
+| `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0          | how much room all files of one workspace may take                      |
+| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export that can be uploaded to bring notes in from Trilium |
+
+On Kubernetes with CloudNativePG, this allows files of 1 GiB:
+
+```sh
+kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 'UPDATE instance_settings SET max_file_bytes = 1024 * 1024 * 1024'
+```
+
+## The commands of the program
+
+The server's own program, `zettel`, starts the server when it is called without anything. With one of these words it does something else, and ends. It
+needs the same variables as the server, so the simplest way is to run it where the server is:
+
+```sh
+docker compose exec zettel zettel reset-link ana@example.org
+kubectl exec deployment/zettel -- zettel reset-link ana@example.org
+```
+
+If the server is stopped, `docker compose run --rm zettel` with the rest of the line does the same. With anything that it does not know, it says:
+
+```console
+zettel --help
+Error: usage: zettel, to start the server, or zettel reset-link <email>, or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health
+```
+
+### `zettel reset-link`
+
+Prints a link to choose a new password with, for any account: mostly for a server admin who is locked out. It is good for 24 hours, and the server can go on running.
+
+```sh
+docker compose exec zettel zettel reset-link ana@example.org
+```
+
+If there is nobody with this address, it says `Error: no such account`.
+
+### `zettel sso-move-issuer`
+
+Keeps people connected to a sign-in provider whose address has changed. First set `ZETTEL_OIDC_ISSUER` to the new address. Then give it the old one and the new one, letter by letter as they
+were and are in the settings:
+
+```sh
+docker compose stop zettel
+docker compose run --rm zettel sso-move-issuer https://old.example.org/application/o/zettel/ https://auth.example.org/application/o/zettel/
+docker compose up --detach --wait
+```
+
+It says how many accounts it has moved: `Accounts moved to https://auth.example.org/application/o/zettel/: 12`. On Kubernetes run it with `kubectl exec` right after the update that has the new
+address. It does the same, only that everybody who was signed in through the provider has to do so again.
+
+If it says `nobody is connected under`, the old address is not written as it was. Mostly the `/` at the end is missing.
+
+### `zettel verify`
+
+Opens every page and reads every file, and says what is damaged. It changes nothing, and people can go on working. [backup.md](backup.md#is-everything-whole) says what to do with what it says.
+
+```sh
+docker compose run --rm zettel verify
+docker compose run --rm zettel verify --workspace family
+```
+
+It ends with 0 if all is well, with 1 if something is damaged, and with 2 if it could not look.
+
+### `zettel migrate`
+
+Brings the database up to date, as each start of the server does, and does not start one. It is for a backup of an older version, before `zettel verify` looks at it. Stop the
+server before you do this to its own database.
+
+```sh
+docker compose run --rm -e DATABASE_URL=postgres://zettel@db:5432/zettel_check zettel migrate
+```
+
+It says `The database is up to date.`
+
+### `zettel health`
+
+Asks the server on the same machine whether it answers. It says nothing and ends with 0 if so, and with 1 if not. `compose.yaml` uses it.
+
+```sh
+docker compose exec zettel zettel health
+```

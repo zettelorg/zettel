@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::Deserialize;
-use zettel_api::{Group, GroupId, GroupInput, UserId, WorkspaceId};
+use zettel_api::{Group, GroupId, GroupInput, RemovedFromGroup, UserId, WorkspaceId};
 
 use crate::app_error::AppError;
 use crate::auth::{FullMember, Scoped, WorkspaceAdmin};
@@ -78,7 +78,8 @@ pub(crate) async fn create_group(
 
 /// Renames a group.
 ///
-/// `conflict`: another group has this name, whatever its case.
+/// `conflict`: another group has this name, whatever its case (`field` is `name`), or the sign-in
+/// provider fills this one, so that nobody can rename it here.
 #[utoipa::path(
     patch,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",
@@ -110,6 +111,8 @@ pub(crate) async fn rename_group(
 }
 
 /// Deletes a group, and with it the access it gave.
+///
+/// `conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}",
@@ -126,6 +129,7 @@ pub(crate) async fn rename_group(
     responses(
         (status = 204, description = "The group is gone"),
         Refusals,
+        (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn delete_group(
@@ -140,6 +144,8 @@ pub(crate) async fn delete_group(
 /// Puts a member of the workspace in a group, which gives them everything that is shared with it.
 ///
 /// Also succeeds when they are in it.
+///
+/// `conflict`: the sign-in provider fills the group. People get into it there.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
@@ -157,6 +163,7 @@ pub(crate) async fn delete_group(
     responses(
         (status = 204, description = "The member is in the group"),
         Refusals,
+        (status = 409, response = ApiError),
     )
 )]
 pub(crate) async fn add_group_member(
@@ -171,7 +178,10 @@ pub(crate) async fn add_group_member(
 
 /// Takes someone out of a group, so that they lose everything that is shared only with the group.
 ///
-/// Also succeeds when they are not in it.
+/// Also succeeds when they are not in it, but not for somebody who is not in the workspace.
+///
+/// If the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in
+/// through it. Take them out there first.
 #[utoipa::path(
     delete,
     path = "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}",
@@ -187,7 +197,7 @@ pub(crate) async fn add_group_member(
         ("user_id" = UserId, Path),
     ),
     responses(
-        (status = 204, description = "The member is not in the group"),
+        (status = 200, description = "The member is not in the group", body = RemovedFromGroup),
         Refusals,
     )
 )]
@@ -195,8 +205,8 @@ pub(crate) async fn remove_group_member(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<WorkspaceAdmin>,
     PathParams(GroupMemberPath { group_id, user_id }): PathParams<GroupMemberPath>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<RemovedFromGroup>, AppError> {
     let db = state.db();
-    db.remove_group_member(&scope, group_id, user_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let afterwards = db.remove_group_member(&scope, group_id, user_id).await?;
+    Ok(Json(RemovedFromGroup { afterwards }))
 }

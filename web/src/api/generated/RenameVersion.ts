@@ -3,6 +3,6 @@ import type { VersionName } from "./VersionName";
 
 export type RenameVersion = { 
 /**
- * `null` takes it away.
+ * `null` takes the name away, which has to be said: the version may be deleted then.
  */
 name: VersionName | null, };

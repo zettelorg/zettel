@@ -3,6 +3,8 @@ Puts a member of the workspace in a group, which gives them everything that is s
 
 Also succeeds when they are in it.
 
+`conflict`: the sign-in provider fills the group. People get into it there.
+
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
 {
@@ -89,7 +91,7 @@ Changes the title, the icon or the other names of a page.
             "expected": {
               "description": "The titles that this may replace. If the page has another one by now, nothing is changed, and the\nanswer is `title_changed`. Left out, the last change wins.\nAt most 20 titles.",
               "items": {
-                "description": "The title of a page: a single line. Empty: it has no title yet.",
+                "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
                 "format": "single-line",
                 "maxLength": 500,
                 "minLength": 0,
@@ -99,7 +101,7 @@ Changes the title, the icon or the other names of a page.
               "type": "array"
             },
             "title": {
-              "description": "The title of a page: a single line. Empty: it has no title yet.",
+              "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
               "format": "single-line",
               "maxLength": 500,
               "minLength": 0,
@@ -584,7 +586,7 @@ trash. `bad_request`: `before` or `after` names no page in that place that the c
       ]
     },
     "title": {
-      "description": "The title of a page: a single line. Empty: it has no title yet.",
+      "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
       "format": "single-line",
       "maxLength": 500,
       "minLength": 0,
@@ -685,6 +687,8 @@ its case (`field` is `name`), or the workspace has 5,000 tags, which is the most
 
 === delete_group
 Deletes a group, and with it the access it gave.
+
+`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -820,16 +824,16 @@ recovered first.
 }
 
 === find_tools
-Finds more tools of Zettel by what they do: members, groups, the trash, who can see a page, and more.
+Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-The answer has up to 8 of them, each with what it does, its arguments, and how to call it.
+There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
   "properties": {
     "query": {
-      "description": "What you want to do, in a few English words",
+      "description": "What you want to do, in a few English words, or names of tools",
       "type": "string"
     }
   },
@@ -997,6 +1001,8 @@ For a program that wants to know what it may do. `forbidden`: a person at a brow
 === get_version
 Gets an older version of a page as blocks.
 
+Its pictures and files are still files of the page.
+
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
   "additionalProperties": false,
@@ -1016,7 +1022,10 @@ Gets an older version of a page as blocks.
 }
 
 === get_version_changes
-Compares an older version of a page with the one before it, or with the page now.
+Compares an older version of a page with the one before it, or with the page now, block by block.
+
+Blocks belong together as they do when the version is restored. `page_damaged`: the content of the page cannot be
+read now.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1029,7 +1038,7 @@ Compares an older version of a page with the one before it, or with the page now
       "type": "string"
     },
     "with": {
-      "description": "`before` if left out",
+      "description": "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since",
       "enum": [
         "before",
         "now"
@@ -1093,7 +1102,7 @@ What was changed in the workspace, and by whom, newest first, 100 at a time.
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1112,7 +1121,7 @@ A page that they cannot see any more, or that is in the trash, is left out.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1134,7 +1143,7 @@ Lists up to 500 files of a page, oldest first.
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1156,7 +1165,7 @@ The groups of the workspace, by name.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1177,7 +1186,7 @@ Invites to a single page are not listed here.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1194,7 +1203,7 @@ The people in the workspace, by name.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1219,7 +1228,7 @@ seconds.
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1248,7 +1257,7 @@ They come as a flat list. Each says what it is below, unless the caller cannot s
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1267,7 +1276,7 @@ A page that is in the trash, that the caller cannot see or that does not exist i
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1297,7 +1306,7 @@ A page that they cannot see any more, or that is in the trash, is left out.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1314,7 +1323,7 @@ Lists the spaces the caller can open, team spaces first, in their order.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1339,7 +1348,7 @@ caller is `not_found`.
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1363,7 +1372,7 @@ A guest, and a token for one space, get only those that are on a page they can r
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1387,7 +1396,7 @@ Lists the tags on a page, by name.
   "additionalProperties": false,
   "properties": {
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1414,7 +1423,7 @@ Lists what the caller can see of the trash, newest first and 500 pages at a time
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     }
@@ -1426,7 +1435,9 @@ Lists what the caller can see of the trash, newest first and 500 pages at a time
 === list_versions
 Lists up to 50 older versions of a page, newest first.
 
-One is kept about every ten minutes while people write. With age they get fewer; those with a name stay.
+The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,
+when all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the
+newest one and those with a name. A page in the trash is `not_found` here.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1439,7 +1450,7 @@ One is kept about every ten minutes while people write. With age they get fewer;
       "type": "string"
     },
     "continue": {
-      "description": "The `more` of an answer that was cut; all else as before",
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
       "type": "string"
     },
@@ -1695,7 +1706,7 @@ read; the last version that can is at `recovery`. `conflict`: the page is too la
 === read_version
 Reads an older version of a page as Markdown.
 
-It has the names of today. `conflict`: it is too large for Markdown.
+Pages and people in it are called what the caller can see today. `conflict`: the version is too large for Markdown.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1739,7 +1750,10 @@ The old one answers until then, unless it is damaged. `conflict`: that is being 
 === remove_group_member
 Takes someone out of a group, so that they lose everything that is shared only with the group.
 
-Also succeeds when they are not in it.
+Also succeeds when they are not in it, but not for somebody who is not in the workspace.
+
+If the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in
+through it. Take them out there first.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -1768,7 +1782,8 @@ Also succeeds when they are not in it.
 === rename_group
 Renames a group.
 
-`conflict`: another group has this name, whatever its case.
+`conflict`: another group has this name, whatever its case (`field` is `name`), or the sign-in
+provider fills this one, so that nobody can rename it here.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {"anthropic/requiresUserInteraction":true}
@@ -1798,9 +1813,10 @@ Renames a group.
 }
 
 === rename_version
-Gives an older version of a page a name, or takes it away.
+Gives an older version of a page a name, or takes the name away.
 
-Without one it can be deleted because of its age.
+A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
+hour.
 
 {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
 {
@@ -1813,7 +1829,7 @@ Without one it can be deleted because of its age.
     "name": {
       "oneOf": [
         {
-          "description": "`null` takes it away.\nWhat a version of a page is called: a single line.",
+          "description": "`null` takes the name away, which has to be said: the version may be deleted then.\nWhat somebody calls a version of a page: a single line. White space around it is removed. Two versions\nmay have the same one.",
           "maxLength": 100,
           "minLength": 1,
           "type": "string"
@@ -2079,8 +2095,10 @@ It is like `restore_page`, but it agrees that other people can see the page afte
 === restore_version
 Puts the text of a page back as an older version has it.
 
-What is there now is kept as a version first: restore `kept` to undo this. The title stays. `page_busy`: nothing was
-changed, and the same can be sent again.
+What is there now is kept as a version first, which is in `kept`: restore that one to undo this. People who have the
+page open see it at once, and what they type meanwhile stays. The title does not change. `page_damaged`: the
+content of the page has to be recovered first. `payload_too_large`: the page would get too large. `page_busy`:
+nothing was changed, and the same can be sent again.
 
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
@@ -2803,7 +2821,7 @@ or the page would get too large. `page_busy`: nothing was changed, and the same 
             "expected": {
               "oneOf": [
                 {
-                  "description": "Which Markdown of a page somebody has read: the version of the page, and the names in it.",
+                  "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
                   "maxLength": 64,
                   "minLength": 64,
                   "type": "string"
@@ -2834,7 +2852,7 @@ or the page would get too large. `page_busy`: nothing was changed, and the same 
           "description": "Changes 1 to 50 pieces of the text and leaves the rest alone. Each `old` has to occur exactly once\nin the Markdown that was read, and no two may overlap.",
           "properties": {
             "expected": {
-              "description": "Which Markdown of a page somebody has read: the version of the page, and the names in it.",
+              "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
               "maxLength": 64,
               "minLength": 64,
               "type": "string"
@@ -3266,7 +3284,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
           ]
         },
         "id": {
-          "description": "`null` when the block has not been given one yet.\nThe id of a block, or of a mention, within its page.",
+          "description": "`null` when the block has not been given one yet.\nThe identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
           "format": "block-id",
           "maxLength": 200,
           "minLength": 1,
@@ -3316,7 +3334,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
                   {
                     "properties": {
                       "href": {
-                        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted.",
+                        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
                         "format": "link-address",
                         "maxLength": 2048,
                         "minLength": 1,
@@ -3434,7 +3452,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
         {
           "properties": {
             "id": {
-              "description": "The id of a block, or of a mention, within its page.",
+              "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
               "format": "block-id",
               "maxLength": 200,
               "minLength": 1,
@@ -3516,7 +3534,7 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
             "expected": {
               "oneOf": [
                 {
-                  "description": "Which content of which page somebody has read.",
+                  "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
                   "maxLength": 48,
                   "minLength": 48,
                   "type": "string"

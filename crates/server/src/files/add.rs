@@ -1,27 +1,20 @@
 //! Putting files on a page.
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::body::Body as Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
-use tokio_util::sync::CancellationToken;
-use zettel_api::{
-    AccessLevel, ApiErrorCode, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId,
-};
-use zettel_db::PageAccess;
+use zettel_api::{AccessLevel, CopiedFile, CopyFiles, FileName, PageId, StoredFile, WorkspaceId};
+use zettel_db::files::Upload;
 
+use super::receive;
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
-use crate::http::{Body, Chunks, FileBytes, PathParams, Place, Query, announced};
+use crate::http::{Body, FileBytes, PathParams, Place, Query, announced};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
-
-/// How long an upload may go on once the server is told to stop. The connection is cut off soon after that.
-const LAST_MOMENT: Duration = Duration::from_secs(4);
 
 /// `?name=`
 #[derive(Debug, Deserialize)]
@@ -74,42 +67,11 @@ pub(crate) async fn upload_file(
     let size = announced(&headers)?;
     // The file may take minutes, and so may waiting for a turn.
     place.give_back();
-    let stored = tokio::select! {
-        stored = receive(&state, &page, name, (size, file)) => stored?,
-        () = too_late(state.shutdown()) => {
-            let message = "the server is stopping, send the file again in a moment";
-            return Err(AppError::refused(ApiErrorCode::Unavailable, message));
-        }
-    };
-    Ok((StatusCode::CREATED, Json(stored)))
-}
-
-/// Waits for a turn, and then for all of the file.
-async fn receive(
-    state: &AppState,
-    page: &PageAccess,
-    name: FileName,
-    (size, bytes): (u64, Bytes),
-) -> Result<StoredFile, AppError> {
-    let mut chunks = Chunks::new(bytes, size, state.cpu().clone());
-    let _turn = tokio::select! {
-        // Whether there is room comes before what is wrong with the file.
-        biased;
-        turn = state.files().upload(page.scope().user_id()) => turn?,
-        // Whoever has gone away waits for nothing.
-        gone = chunks.breaks_off() => return Err(gone.into()),
-    };
-    // Whatever happens from here on, what was stored goes when `upload` does.
-    let upload = state.db().begin_upload(page, name, size).await?;
-    let blob = upload.blob();
-    blob.store().put(blob, chunks.pieces()).await?;
-    Ok(state.db().finish_upload(upload, chunks.stored()?).await?)
-}
-
-/// Ends a while after the server was told to stop, when there is still time to clean up and to answer.
-async fn too_late(stopping: &CancellationToken) {
-    stopping.cancelled().await;
-    tokio::time::sleep(LAST_MOMENT).await;
+    let (db, user) = (state.db(), scope.user_id());
+    let begin = async || db.begin_upload(&page, name, size).await;
+    let (upload, stored) = receive(&state, user, (size, file), begin, Upload::blob).await?;
+    let file = db.finish_upload(upload, stored).await?;
+    Ok((StatusCode::CREATED, Json(file)))
 }
 
 /// Copies files of another page to this one.

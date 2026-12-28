@@ -24,7 +24,7 @@ pub use assistant::{Assistant, Speaks, Told};
 pub use member::Member;
 pub use person::{Call, CallError, Person, refused};
 pub use port::free_address;
-pub use programs::shell;
+pub use programs::{program, shell};
 pub use provider::{Provider, ProviderIdentity};
 pub use server::{Server, Settings};
 pub use stage::{Stage, rounds};

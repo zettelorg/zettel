@@ -19,6 +19,10 @@ async fn whoever_starts_a_second_one_is_told_and_the_first_goes_on() -> Result<(
     second.says("waiting for another server").await?;
     second.says("another Zettel server is running").await?;
     assert!(!second.ends().await?.success());
+    let log = second.log();
+    let said = log.lines().find(|line| line.starts_with("Error: "));
+    let reference = include_str!("../../../../docs/configuration.md");
+    assert!(reference.contains(said.context("no reason")?), "{log}");
     owner
         .write_page(stage.pages.team.top(), "Still here")
         .await?;

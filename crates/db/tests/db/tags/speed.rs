@@ -140,10 +140,12 @@ async fn only_what_is_shown_or_changed_is_read() -> Result<()> {
             }
             assert_eq!(db.tagged_pages(&owner, rare, None).await?.pages.len(), 3);
             costs("the few pages with a tag", 100).await?;
+            // A few rows, and the versions of them that the rounds before have left: Postgres clears those away when
+            // it gets to it, which is later on a busy machine. Far from the 20,000 that a wrong statement reads.
             let access = db.page_access(&owner, middle, VIEW).await?;
-            costs("the page", 10).await?;
+            costs("the page", 40).await?;
             assert_eq!(ids(&db.tags_on_page(&access).await?), [common]);
-            costs("the tags of a page", 10).await?;
+            costs("the tags of a page", 40).await?;
             db.tag_page(&owner, middle, rare).await?;
             costs("tagging", 30).await?;
             db.untag_page(&owner, middle, rare).await?;

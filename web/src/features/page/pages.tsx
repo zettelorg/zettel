@@ -5,10 +5,13 @@ import { Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
-import { PageBody, type Maker } from "@/editor";
+import { PageBody, useSaveState, type Maker } from "@/editor";
+import { Backlinks } from "@/features/backlinks";
 import { PageHistory } from "@/features/history";
+import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
+import { PageTags } from "@/features/tags";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
@@ -134,6 +137,7 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
   // The older versions are for whoever may edit the page. Nobody else is shown a way to them.
   const [history, setHistory] = useState(false);
   const openHistory = () => setHistory(true);
+  const save = useSaveState(node.id);
   return (
     <>
       <TopbarSlot>
@@ -148,6 +152,7 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
       <article className={column}>
         <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />
+        <PageTags page={node.id} editable={editable} />
         {/* The code of the editor is fetched when a page is first asked for. Until it is there,
             nothing stands in its place: its own skeleton follows at once. */}
         <Suspense>
@@ -159,7 +164,14 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
             maker={maker}
           />
         </Suspense>
+        {/* The editor says that the text cannot be read. What can be done about it follows. */}
+        {save.is === "stopped" && save.why === "unreadable" && (
+          <Suspense>
+            <Recovery page={node.id} level={node.level} unsent={save.unsent} />
+          </Suspense>
+        )}
         <Subpages node={node} editable={editable} />
+        <Backlinks page={node.id} />
       </article>
     </>
   );
@@ -180,6 +192,7 @@ function TrashedPage({ node, state, asked }: TrashedPageProps) {
       <article className={column}>
         <TrashedBanner node={node} state={state} asked={asked} />
         <PageHeader node={node} editable={false} />
+        <PageTags page={node.id} editable={false} />
       </article>
     </>
   );

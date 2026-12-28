@@ -57,7 +57,9 @@ export const family: Member[] = [
 ];
 
 /** The group Design, with Ben and Cy in it. */
-export const groups: Group[] = [{ id: design, name: "Design", member_ids: [ben, cy] }];
+export const groups: Group[] = [
+  { id: design, name: "Design", member_ids: [ben, cy], filling: { by: "people" } },
+];
 
 /** The team space General, with full access for whoever reads it. */
 export function aSpace(changes: Partial<Space> = {}): Space {

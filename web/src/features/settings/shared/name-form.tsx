@@ -10,6 +10,8 @@ export interface NameSaving {
   isPending: boolean;
   isSuccess: boolean;
   error: unknown;
+  /** The sentence when the answer never came: the `lost` of a change. */
+  lost?: string | undefined;
 }
 
 export interface NameFormProps {
@@ -44,7 +46,7 @@ export function NameForm({ label, current, description, save }: NameFormProps) {
         maxLength={100}
         autoComplete="off"
         description={description}
-        error={problemIn(save.error, { inputs: {} })?.message}
+        error={problemIn(save.error, { inputs: {}, unknown: save.lost })?.message}
       />
       <div className="flex items-center gap-3">
         <Button type="submit" variant="primary" loading={save.isPending} disabled={!ready}>

@@ -1,11 +1,12 @@
 //! The settings for single sign-on: `ZETTEL_OIDC_…` and `ZETTEL_PASSWORD_SIGN_IN`.
 
 use anyhow::{Context as _, bail, ensure};
-use zettel_api::{GroupRule, InviteRole, NewAccounts, PasswordSignIn, ProviderName, WorkspaceSlug};
-use zettel_db::sso::Provider;
+use zettel_api::{GroupFill, GroupRule, NewAccounts, PasswordSignIn, ProviderName};
+use zettel_db::sso::{GroupRules, Provider};
 use zettel_oidc::{Registration, Settings, SettingsError};
 
 use super::PROVIDER;
+use super::rules::{group_fills, workspace_rules};
 use crate::PublicUrl;
 
 const ISSUER: &str = "ZETTEL_OIDC_ISSUER";
@@ -16,14 +17,18 @@ const NAME: &str = "ZETTEL_OIDC_NAME";
 const SCOPES: &str = "ZETTEL_OIDC_SCOPES";
 const NEW_ACCOUNTS: &str = "ZETTEL_OIDC_NEW_ACCOUNTS";
 const ADMIN_GROUP: &str = "ZETTEL_OIDC_ADMIN_GROUP";
-const WORKSPACES: &str = "ZETTEL_OIDC_WORKSPACES";
+pub(super) const WORKSPACES: &str = "ZETTEL_OIDC_WORKSPACES";
+pub(super) const GROUPS: &str = "ZETTEL_OIDC_GROUPS";
 const SESSION_DAYS: &str = "ZETTEL_OIDC_SESSION_DAYS";
 const AUTO_REDIRECT: &str = "ZETTEL_OIDC_AUTO_REDIRECT";
 const PASSWORD_SIGN_IN: &str = "ZETTEL_PASSWORD_SIGN_IN";
 const PUBLIC_URL: &str = "ZETTEL_PUBLIC_URL";
 
+/// What the provider is asked for unless [`SCOPES`] says something else.
+pub(crate) const USUAL_SCOPES: &str = "openid profile email";
+
 /// Every variable that means nothing without [`ISSUER`].
-const NEED_THE_ISSUER: [&str; 10] = [
+const NEED_THE_ISSUER: [&str; 11] = [
     CLIENT_ID,
     CLIENT_SECRET,
     CLIENT_SECRET_FILE,
@@ -32,6 +37,7 @@ const NEED_THE_ISSUER: [&str; 10] = [
     NEW_ACCOUNTS,
     ADMIN_GROUP,
     WORKSPACES,
+    GROUPS,
     SESSION_DAYS,
     AUTO_REDIRECT,
 ];
@@ -55,8 +61,10 @@ pub struct SsoConfig {
     pub new_accounts: NewAccounts,
     /// The group whose members are admins of this server, as the provider writes it.
     pub admin_group: Option<String>,
-    /// Which groups join which workspaces.
+    /// Which groups join which workspaces, no two for the same group and workspace.
     pub workspaces: Vec<GroupRule>,
+    /// Which groups fill groups of workspaces.
+    pub groups: Vec<GroupFill>,
     /// How long a session that began at the provider lasts, 1 to 180.
     pub session_days: u32,
     pub auto_redirect: AutoRedirect,
@@ -69,6 +77,16 @@ impl SsoConfig {
         Provider {
             issuer: &self.issuer,
             admin_group: self.admin_group.as_deref(),
+            fills: &self.groups,
+        }
+    }
+
+    /// For `Db::follow_groups`.
+    pub(super) fn group_rules(&self) -> GroupRules<'_> {
+        GroupRules {
+            issuer: &self.issuer,
+            workspaces: &self.workspaces,
+            groups: &self.groups,
         }
     }
 }
@@ -113,7 +131,7 @@ fn provider(
         .map(trimmed)
         .with_context(|| required(CLIENT_ID))?;
     let secret = client_secret(var(CLIENT_SECRET)?, var(CLIENT_SECRET_FILE)?)?;
-    let scopes = var(SCOPES)?.unwrap_or_else(|| "openid profile email".to_owned());
+    let scopes = var(SCOPES)?.unwrap_or_else(|| USUAL_SCOPES.to_owned());
     let registration = Registration {
         issuer: &issuer,
         client_id: &client_id,
@@ -132,7 +150,8 @@ fn provider(
         new_accounts: one_of(NEW_ACCOUNTS, var(NEW_ACCOUNTS)?, new_accounts)?
             .unwrap_or(NewAccounts::Invited),
         admin_group: var(ADMIN_GROUP)?.map(trimmed),
-        workspaces: group_rules(&var(WORKSPACES)?.unwrap_or_default())?,
+        workspaces: workspace_rules(&var(WORKSPACES)?.unwrap_or_default())?,
+        groups: group_fills(&var(GROUPS)?.unwrap_or_default())?,
         session_days: session_days(var(SESSION_DAYS)?)?,
         auto_redirect: one_of(AUTO_REDIRECT, var(AUTO_REDIRECT)?, redirects)?
             .unwrap_or(AutoRedirect::Off),
@@ -222,31 +241,6 @@ fn one_of<'a, T>(
         words.push(word);
     }
     bail!("{name}={value:?} must be {}", words.join(" or "))
-}
-
-/// Reads `family=smith-family:member, *=wiki:guest`.
-fn group_rules(list: &str) -> anyhow::Result<Vec<GroupRule>> {
-    list.split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            group_rule(entry).with_context(|| {
-                format!("{WORKSPACES}: {entry:?} is not group=workspace:admin, :member or :guest")
-            })
-        })
-        .collect()
-}
-
-/// A group with a `=` in its name is refused: more likely, a comma was forgotten.
-fn group_rule(entry: &str) -> Option<GroupRule> {
-    let (group, place) = entry.split_once('=')?;
-    let (workspace, role) = place.split_once(':')?;
-    let group = group.trim();
-    Some(GroupRule {
-        group: (!group.is_empty()).then(|| group.to_owned())?,
-        workspace: WorkspaceSlug::try_from(workspace.trim().to_owned()).ok()?,
-        role: InviteRole::try_from(role.trim()).ok()?,
-    })
 }
 
 #[cfg(test)]

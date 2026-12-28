@@ -55,7 +55,9 @@ async fn blocks_of(
 
 /// Lists up to 50 older versions of a page, newest first.
 ///
-/// One is kept about every ten minutes while people write. With age they get fewer; those with a name stay.
+/// The first one is kept some seconds after the first words. Then one is kept about every ten minutes while people write,
+/// when all have left, and before something replaces the text. As they get older fewer and fewer are left, but for the
+/// newest one and those with a name. A page in the trash is `not_found` here.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions",
@@ -87,6 +89,8 @@ pub(crate) async fn list_versions(
 }
 
 /// Gets an older version of a page as blocks.
+///
+/// Its pictures and files are still files of the page.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}",
@@ -125,7 +129,7 @@ pub(crate) async fn get_version(
 
 /// Reads an older version of a page as Markdown.
 ///
-/// It has the names of today. `conflict`: it is too large for Markdown.
+/// Pages and people in it are called what the caller can see today. `conflict`: the version is too large for Markdown.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/markdown",
@@ -167,7 +171,10 @@ pub(crate) async fn read_version(
     }))
 }
 
-/// Compares an older version of a page with the one before it, or with the page now.
+/// Compares an older version of a page with the one before it, or with the page now, block by block.
+///
+/// Blocks belong together as they do when the version is restored. `page_damaged`: the content of the page cannot be
+/// read now.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/changes",
@@ -182,7 +189,7 @@ pub(crate) async fn read_version(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
         ("version_id" = VersionId, Path),
-        ("with" = Option<CompareWith>, Query, description = "`before` if left out"),
+        ("with" = Option<CompareWith>, Query, description = "`before`, also if left out: what the version before it has become in this one. `now`: what this one has become since"),
     ),
     responses(
         (status = 200, description = "All blocks, with what has become of each", body = VersionChanges),
@@ -264,9 +271,10 @@ async fn with_the_page(
     })
 }
 
-/// Gives an older version of a page a name, or takes it away.
+/// Gives an older version of a page a name, or takes the name away.
 ///
-/// Without one it can be deleted because of its age.
+/// A version with a name is kept as long as the page. Without one it can be deleted because of its age, within the
+/// hour.
 #[utoipa::path(
     put,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name",

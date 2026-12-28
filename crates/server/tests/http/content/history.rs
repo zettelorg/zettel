@@ -1,5 +1,6 @@
 //! The older versions of a page: who gets at them, what they say, and how one comes back.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
@@ -378,6 +379,15 @@ async fn nothing_that_is_typed_meanwhile_is_lost_without_a_trace() -> Result<()>
     };
     let (mut olga, kept) = tokio::try_join!(typing, restoring)?;
     ensure!(!kept.is_empty(), "somebody was always faster");
+    // However often it had to begin again because she typed.
+    let versions = stage.versions(page).await?.into_iter();
+    let before = versions.filter(|version| version.cause == VersionCause::BeforeRestore);
+    let before: BTreeSet<_> = before.map(|version| version.id).collect();
+    assert_eq!(
+        before,
+        kept.iter().copied().collect(),
+        "one for each restore"
+    );
     let now = stage.lines(page).await?;
     let mut found: Vec<String> = now.clone();
     for version in kept {

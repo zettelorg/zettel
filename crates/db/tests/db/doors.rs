@@ -74,6 +74,7 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "body/open.rs: make_row",
         "body/open.rs: raise_schema",
         "body/revisions.rs: capture_revision_now",
+        "body/revisions.rs: forget_revision",
         "body/save.rs: write_batches",
         "body/sessions.rs: require_sessions",
         "body/snapshot.rs: store_snapshot_now",
@@ -101,12 +102,16 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "identity/resets.rs: Machine",
         "identity/sessions.rs: SigningIn",
         "identity/sessions.rs: SigningOut",
+        "imports/job.rs: Machine",
+        "imports/links.rs: Machine",
+        "imports/over.rs: Machine",
         "sso/attempts.rs: SigningIn",
-        "sso/groups.rs: SigningIn",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",
         "sso/links.rs: SigningIn",
         "sso/logout.rs: Machine",
+        "sso/rules/apply.rs: SigningIn",
+        "sso/rules/give_back.rs: Disconnecting",
         "sso/settle.rs: Machine",
         "sso/sign_in.rs: SigningIn",
         "write/apart.rs: Machine",
@@ -122,7 +127,10 @@ fn whatever_comes_before_a_change_is_listed() -> Result<()> {
     let sources = sources()?.into_iter();
     let found = sources.filter(|(_, code)| code.contains(".beforehand()"));
     let found: BTreeSet<_> = found.map(|(name, _)| name).collect();
-    assert_eq!(found, set(["body/agree.rs", "files/upload.rs"]));
+    assert_eq!(
+        found,
+        set(["body/agree.rs", "files/upload.rs", "imports/upload.rs"])
+    );
     Ok(())
 }
 
@@ -155,6 +163,19 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "files/pg_chunks.rs: insert",
         // The server at its start, before anybody can ask it for something.
         "identity/setup.rs: replace_setup_token",
+        // The server works on an import that somebody has started. It takes it, writes down what it finds, and
+        // clears up behind a server that was stopped.
+        "imports/analysis.rs: finish_analysis",
+        "imports/analysis.rs: finish_listing",
+        "imports/analysis.rs: store_import_items",
+        "imports/analysis.rs: store_read_notes",
+        "imports/job.rs: claim",
+        "imports/job.rs: drop_import_leftovers",
+        "imports/links.rs: leave_it_at_that",
+        "imports/over.rs: drop_old_reports",
+        "imports/pages.rs: count_new_pages",
+        "imports/record.rs: clear_import_record",
+        "imports/upload.rs: end_interrupted_uploads",
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",

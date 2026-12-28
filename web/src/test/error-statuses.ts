@@ -27,6 +27,7 @@ export const errorStatuses = {
   page_damaged: 409,
   body_changed: 409,
   import_running: 409,
+  not_your_import: 403,
   link_invalid: 410,
   payload_too_large: 413,
   quota_exceeded: 413,

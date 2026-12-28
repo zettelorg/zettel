@@ -16,8 +16,8 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 use zettel_api::{ApiErrorCode, TokenActivityId, TokenActivityPage, TokenReads, WorkspaceId};
 use zettel_db::{Intent, Scope};
-use zettel_mcp::Approval;
 use zettel_ops::{Effect, Operation};
+use zettel_tools::Approval;
 
 use crate::AppState;
 use crate::app_error::AppError;

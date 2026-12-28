@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockApi } from "../test/api-mock";
-import { testId } from "../test/ids";
+import { testId, testTime } from "../test/ids";
 import { ApiError, errorMessage } from "./errors";
 import { limits } from "./limits";
-import type { ApiErrorBody, FileId, StoredFile } from "./types";
-import { uploadFile, uploadName } from "./upload";
+import type { ApiErrorBody, FileId, Import, StoredFile } from "./types";
+import { uploadFile, uploadImport, uploadName } from "./upload";
 
 /** The upload that the code under test started last. A test plays the server with it. */
 class FakeUpload {
@@ -223,5 +223,88 @@ describe("uploadFile", () => {
     const done = uploadFile(workspace, page, file, { progress: () => undefined }, stopper.signal);
     await expect(failure(done)).resolves.toMatchObject({ name: "AbortError" });
     expect(FakeUpload.last).toBeNull();
+  });
+});
+
+describe("uploadImport", () => {
+  const analysing: Import = {
+    id: testId("ImportId", 4),
+    file: { is: "shown", name: "notes.zip" },
+    created_at: testTime("2026-12-26T10:00:00Z"),
+    by: null,
+    status: { is: "analysing" },
+  };
+
+  function send(name = "notes.zip", signal = new AbortController().signal) {
+    vi.stubGlobal("XMLHttpRequest", FakeUpload);
+    const progress = vi.fn<(sent: number) => void>();
+    const file = new File(["PK"], name, { type: "application/zip" });
+    const done = uploadImport(workspace, file, { progress }, signal);
+    const sent = FakeUpload.last;
+    if (!sent) throw new Error("nothing was sent");
+    return { done, sent, progress, file };
+  }
+
+  it("posts the export to the workspace's imports, under its name, and answers with the import", async () => {
+    const { done, sent, file } = send("my notes (2026).zip");
+    expect(sent.sent.method).toBe("POST");
+    expect(sent.sent.url).toBe(`/api/workspaces/${workspace}/imports?name=my%20notes%20(2026).zip`);
+    expect(sent.sent.body).toBe(file);
+    sent.answer(201, analysing);
+    await expect(done).resolves.toEqual(analysing);
+  });
+
+  it("does not wait behind the files of pages: an export is sent at once", () => {
+    for (let n = 0; n < 3; n += 1) start();
+    FakeUpload.last = null;
+    expect(send().sent).not.toBeNull();
+  });
+
+  it("tells how many bytes have gone, and stops when it is told to", async () => {
+    const stopper = new AbortController();
+    const { done, sent, progress } = send("notes.zip", stopper.signal);
+    sent.progress(1);
+    expect(progress).toHaveBeenCalledWith(1);
+    stopper.abort();
+    await expect(failure(done)).resolves.toMatchObject({ name: "AbortError" });
+  });
+
+  it("carries a key like every change, so that the server takes it once", () => {
+    const { sent } = send();
+    expect(sent.sent.headers["Change-Key"]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("answers with the import that the server has when only the answer got lost", async () => {
+    const lost: ApiErrorBody = {
+      code: "already_done",
+      message: "done",
+      field: null,
+      made: { kind: "import", import_id: analysing.id },
+    };
+    const route = "GET /api/workspaces/{workspace_id}/imports/{import_id}";
+    const api = mockApi({ [route]: () => analysing });
+    const { done, sent } = send();
+    sent.answer(409, lost);
+    await expect(done).resolves.toEqual(analysing);
+    expect(api.calls(route)[0]?.path).toMatchObject({ import_id: analysing.id });
+
+    // It is gone since: all that is known is that it was done.
+    const second = send();
+    second.sent.answer(409, { ...lost, made: null });
+    expect(errorMessage(await failure(second.done))).toMatch(
+      /^This was done, but the answer got lost/,
+    );
+  });
+
+  it("fails with the server's code when another import is in the way", async () => {
+    const { done, sent } = send();
+    const body: ApiErrorBody = {
+      code: "import_running",
+      message: "one at a time",
+      field: null,
+      made: null,
+    };
+    sent.answer(409, body);
+    await expect(failure(done)).resolves.toMatchObject({ status: 409, code: "import_running" });
   });
 });

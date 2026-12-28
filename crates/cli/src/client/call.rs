@@ -86,7 +86,9 @@ mod fits {
             Answer::Nothing => None,
             Answer::Json(Shape::List(items)) => Some(format!("[{}]", items.name())),
             Answer::Json(shape) => Some(shape.schema().name().to_owned()),
-            Answer::Bytes(_) | Answer::Socket | Answer::Redirect => panic!("{id} has no JSON"),
+            Answer::Bytes(_) | Answer::Events(_) | Answer::Socket | Answer::Redirect => {
+                panic!("{id} has no JSON")
+            }
         };
         let body = body.map(|schema| schema.name().to_owned());
         assert_eq!((sends, gets), (body, answer), "{id}");

@@ -149,7 +149,8 @@ wire_text! {
 }
 
 wire_text! {
-    /// The title of a page: a single line. Empty: it has no title yet.
+    /// The title of a page: a single line. White space around it is removed. Empty means that the
+    /// page has no title yet.
     #[derive(Debug)]
     PageTitle {
         what: "page title",
@@ -338,6 +339,26 @@ fn is_icon(text: &str) -> bool {
     is_single_line(text)
         && !text.chars().any(char::is_whitespace)
         && text.chars().any(|c| !c.is_ascii() && !is_invisible(c))
+}
+
+impl PageTitle {
+    /// The title that comes closest to `raw`, which may be from another program: what no title can have is a
+    /// space, and what is too long is cut.
+    #[must_use]
+    pub fn nearest(raw: &str) -> Self {
+        let line = raw.replace(is_forbidden, " ");
+        let cut: String = composed(&line).chars().take(Self::MAX_CHARS).collect();
+        // The cut may be in front of a space.
+        Self(cut.trim_end().to_owned())
+    }
+
+    /// This title with `suffix` after it, cut so that the two fit.
+    #[must_use]
+    pub fn with_suffix(&self, suffix: &str) -> Self {
+        let room = Self::MAX_CHARS.saturating_sub(suffix.chars().count());
+        let kept: String = self.0.chars().take(room).collect();
+        Self::nearest(&format!("{}{suffix}", kept.trim_end()))
+    }
 }
 
 impl WorkspaceSlug {

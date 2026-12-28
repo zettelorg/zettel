@@ -29,10 +29,13 @@ controllers:
     containers:
       app:
         image:
-          repository: git.example.org/perf3ct/zettel
+          repository: ghcr.io/zettelorg/zettel
           # A published chart has the exact image here that was tested with it.
           tag: "{{ .Chart.AppVersion }}"
         env:
+          # Every variable of the server is named here. docs/configuration.md says what each is for, what it is
+          # without a line here, and what the server says when it is wrong. Put "on" and "off" into quotes.
+          #
           # How people reach the server: a scheme, a name and perhaps a port. The chart asks for it.
           # ZETTEL_PUBLIC_URL: https://notes.example.org
           #
@@ -60,7 +63,31 @@ controllers:
           # Not needed: the server finds the memory limit below by itself, and stays under it.
           # ZETTEL_MEMORY: 1GiB
           #
-          # Single sign-on: deploy/examples/values-authentik.yaml. README.md lists every ZETTEL_OIDC_…
+          # Single sign-on: deploy/examples/values-authentik.yaml has these four, and docs/authentik.md the steps.
+          # ZETTEL_OIDC_ISSUER: https://auth.example.org/application/o/zettel/
+          # ZETTEL_OIDC_CLIENT_ID: zettel
+          # From a Secret. In its place there can be a file that has it.
+          # ZETTEL_OIDC_CLIENT_SECRET:
+          #   valueFrom: { secretKeyRef: { name: zettel-oidc, key: client-secret } }
+          # ZETTEL_OIDC_CLIENT_SECRET_FILE: /run/secrets/zettel-oidc
+          # What the button calls the provider.
+          # ZETTEL_OIDC_NAME: authentik
+          # What the provider is asked for. Some tell the groups of a person only with `groups` as well.
+          # ZETTEL_OIDC_SCOPES: openid profile email groups
+          # Who gets an account at the first sign-in: invited (default) or anyone.
+          # ZETTEL_OIDC_NEW_ACCOUNTS: anyone
+          # The group of the provider whose members are admins of this server.
+          # ZETTEL_OIDC_ADMIN_GROUP: zettel-admins
+          # Which groups join which workspaces: group=workspace:role. With :follow after it, whoever leaves the group
+          # also loses what the rule gave.
+          # ZETTEL_OIDC_WORKSPACES: family=smith-family:member:follow
+          # Which groups fill groups of a workspace: group=workspace:the name of the group there.
+          # ZETTEL_OIDC_GROUPS: parents=smith-family:Parents
+          # How many days a sign-in lasts, 1 to 180.
+          # ZETTEL_OIDC_SESSION_DAYS: 30
+          # Whether the sign-in page goes to the provider by itself.
+          # ZETTEL_OIDC_AUTO_REDIRECT: "true"
+          # Whose password signs them in: everyone (default) or admins.
           # ZETTEL_PASSWORD_SIGN_IN: admins
           #
           # What to log (default info).

@@ -3,7 +3,7 @@
 mod access;
 mod breaks;
 mod crowds;
-mod slow;
+pub(crate) mod slow;
 
 use anyhow::Result;
 use zettel_api::{FileId, FileList, PageId, StoredFile};

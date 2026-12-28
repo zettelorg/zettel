@@ -17,7 +17,7 @@ async fn press_the_button(browser: &Person) -> Result<String, zettel_e2e::CallEr
 }
 
 /// Whoever the browser is signed in as.
-async fn me(browser: &Person) -> Result<Option<Me>> {
+pub(crate) async fn me(browser: &Person) -> Result<Option<Me>> {
     Ok(match browser.call("get_session", &[]).get().await? {
         SessionState::Authenticated { me } => Some(me),
         SessionState::Anonymous | SessionState::SetupRequired => None,
@@ -25,7 +25,11 @@ async fn me(browser: &Person) -> Result<Option<Me>> {
 }
 
 /// At a new browser, by way of the provider. Where they end up, and at which browser.
-async fn sign_in(provider: &Provider, server: String, name: &str) -> Result<(Person, String)> {
+pub(crate) async fn sign_in(
+    provider: &Provider,
+    server: String,
+    name: &str,
+) -> Result<(Person, String)> {
     let browser = Person::stranger(server.clone())?;
     let address = press_the_button(&browser).await?;
     let landed = provider.log_in(&browser, &address, name).await?;

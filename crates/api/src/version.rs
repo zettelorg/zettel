@@ -10,7 +10,8 @@ use crate::words::words;
 use crate::{Block, Editor, MarkdownLoss, PageTitle, PageVersion, Timestamp, VersionId};
 
 wire_name! {
-    /// What a version of a page is called: a single line.
+    /// What somebody calls a version of a page: a single line. White space around it is removed. Two versions
+    /// may have the same one.
     VersionName, "name of a version", max = 100
 }
 
@@ -18,7 +19,7 @@ wire_name! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum VersionCause {
-    /// Some time has passed, or everybody has left.
+    /// Some time has passed, or everybody has left. The first one of a page is kept some seconds after its first words.
     Auto,
     /// Before the page got the content of an older version.
     BeforeRestore,
@@ -142,7 +143,7 @@ pub struct VersionChanges {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct RenameVersion {
-    /// `null` takes it away.
+    /// `null` takes the name away, which has to be said: the version may be deleted then.
     #[serde(deserialize_with = "decided")]
     #[schema(required = true)]
     pub name: Option<VersionName>,

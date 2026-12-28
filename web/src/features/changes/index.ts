@@ -2,7 +2,7 @@
  * A change that is sent to the server, and how its failure is said: for every screen that changes
  * something, in the settings or in a workspace.
  */
-export { useChange, type ChangeOptions, type Failure } from "./change";
+export { READ_AFTER_MS, useChange, type ChangeOptions, type Failure } from "./change";
 export { Failures } from "./failures";
 export { showAtOnce } from "./optimistic";
 export {
@@ -11,6 +11,7 @@ export {
   refusalsAbout,
   said,
   shownHere,
+  type ProblemWords,
   type Refusals,
   type RefusalsAbout,
 } from "./refusals";

@@ -29,8 +29,8 @@ pub(crate) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
     }
 }
 
-/// The same lines in the same order, to change.
-pub(crate) fn lines_mut(content: &mut BlockContent) -> Vec<&mut Vec<Inline>> {
+/// Every line of text in a block, a table with one for each cell, to change them.
+pub fn lines_mut(content: &mut BlockContent) -> Vec<&mut Vec<Inline>> {
     match content {
         BlockContent::Paragraph { text }
         | BlockContent::Heading { text, .. }

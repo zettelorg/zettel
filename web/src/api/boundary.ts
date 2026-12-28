@@ -208,6 +208,7 @@ const idOfMade = {
   file: "file_id",
   files: "page_id",
   tag: "tag_id",
+  import: "import_id",
   invite: "invite_id",
   token: "token_id",
 } as const satisfies Record<Made["kind"], string>;

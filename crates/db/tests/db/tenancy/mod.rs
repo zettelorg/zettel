@@ -88,7 +88,7 @@ pub(crate) fn announced(signals: &mut Receiver<Arc<Committed>>) -> Vec<Committed
 }
 
 /// What a change to the role or the groups of `person` announces.
-fn people_changed(workspace: WorkspaceId, person: UserId) -> Committed {
+pub(crate) fn people_changed(workspace: WorkspaceId, person: UserId) -> Committed {
     Committed::Workspace {
         id: workspace,
         signals: vec![

@@ -1,79 +1,95 @@
 # CI
 
-CI runs on Gitea Actions, on self-hosted runners. The workflows are in `.gitea/workflows/`:
+CI runs on GitHub Actions, on GitHub's own runners (`ubuntu-24.04`: 4 processors, 16 GB of memory). The workflows are in
+`.github/workflows/`:
 
 | File            | What it does                                                 | Required |
 | --------------- | ------------------------------------------------------------ | -------- |
 | `ci.yaml`       | every gate of `mise run ci`, and publishing after them       | yes      |
 | `pr-title.yaml` | the pull request title is a Conventional Commit (`pr:title`) | yes      |
 
-Gitea ignores `.github/workflows/` as soon as `.gitea/workflows/` exists, so a workflow left there
-never runs. `ci:parity` fails when it finds one.
+`ci.yaml` runs for every pull request, for a push to `main`, for the tag of a release, and when somebody starts it by hand.
+A new push to a pull request ends the run of the one before it. Each push to `main` keeps its own.
 
 ## Jobs
 
-| Job       | Runner              | What it runs                                                                                                   |
-| --------- | ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `lint`    | `duck-runner-big`   | linters, the Helm chart, ratchets, parity, clippy, codegen drift, docs, cargo-deny                             |
-| `build`   | `duck-runner-huge`  | compiles the Rust tests once, into the cache                                                                   |
-| `test`    | `duck-runner-big`   | `test:rust` with what `build` compiled, against a Postgres container                                           |
-| `web`     | `duck-runner-big`   | formatting, the title search as WebAssembly, eslint, tsc, vitest, the UI build and its size, the Renovate file |
-| `image`   | `duck-runner-big`   | builds the container image, smoke-tests it, runs the browser tests and restores a backup                       |
-| `ci`      | `duck-runner-small` | fails unless every job above succeeded: the one required status check                                          |
-| `publish` | `duck-runner-small` | after `ci`, and only for a push: gives the tested image its names, and publishes the Helm chart                |
+| Job        | What it runs                                                                                     | Without caches | With them    |
+| ---------- | ------------------------------------------------------------------------------------------------ | -------------- | ------------ |
+| `lint`     | linters, the Helm chart, ratchets, parity, the lockfile, cargo-deny                              | 1:00           | 0:40         |
+| `clippy`   | `lint:rust`                                                                                      | 2:10           | 1:00         |
+| `docs`     | `check:gen` and `check:docs`                                                                     | 4:20           | 1:00         |
+| `web`      | formatting, eslint, tsc, the UI build and its size, the Renovate file                            | 2:10           | 1:40         |
+| `web-test` | `test:ui`, shared by three jobs                                                                  | 3:10 to 3:45   | 2:45 to 3:00 |
+| `build`    | compiles the Rust tests once                                                                     | 10:10          | 2:10         |
+| `test`     | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                   | 3:30 to 7:00   | the same     |
+| `image`    | builds the container image and tries it                                                          | 7:00 to 10:00  | 6:00         |
+| `browser`  | after `image`: `test:e2e`, shared by six jobs                                                    | 2:10 to 5:30   | the same     |
+| `operate`  | after `image`: restores a backup with it, and publishes image and chart to a registry of its own | 2:20           | the same     |
+| `ci`       | fails unless every job above succeeded: the one required status check                            | 0:05           | the same     |
+| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry         | —              | —            |
+| `layers`   | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it  | 10:00          | 6:30         |
+|            | **Until `ci` is there**                                                                          | **17:00**      | **11:00**    |
 
-The runner classes differ in memory: small has 4 GiB (nothing that compiles), big 12 GiB, huge 20 GiB.
-Their labels are declared for actionlint in `.gitea/actionlint.yaml`. `CARGO_BUILD_JOBS` is 4 and debug
-info is line tables only, because a pod sees all of its node's CPUs and one rustc for each would outgrow
-its memory.
-
-A job runs in an Ubuntu container of its own, with a docker daemon next to it. That daemon is remote
-(`DOCKER_HOST`, over TLS). It cannot see the job's files, so there are no bind mounts and no host
-networking, and a file gets into a container through `docker cp` or an image. A port that a container
-publishes is reachable on `localhost`. Docker needs no plugin for Compose:
-`test:restore` uses the one that mise installs (`ci:compose`). The registry credentials are mounted read-only at
-`DOCKER_CONFIG`, so a job that builds an image or logs in to a registry first runs
-`mise run ci:docker-config`, which gives its later steps a writable copy.
+The times are minutes and seconds from December 2026, and GitHub's machines are not all equally fast. "With them" is a commit that changes one
+file of the server. The image for `main` is always built without them ([Trust](#trust)).
 
 Every gate is one step that runs one mise task, so CI and `mise run ci` cannot differ. The other
-steps only prepare the job. They are the `ci:*` tasks and `web:install`, listed as `SETUP_TASKS` in
-`crates/xtask/src/ci_parity.rs`; the details of `ci:parity` are in
-[ratchets.md](ratchets.md#ciparity).
+steps only prepare the job. The tasks that do are `ci:*`, listed as `SETUP_TASKS` in
+`crates/xtask/src/ci_parity.rs`; the details of `ci:parity` are in [ratchets.md](ratchets.md#ciparity).
+
+**Gates that take long are shared** between jobs that run at the same time. `ZETTEL_SHARD=1/3` tells `test:rust`, `test:ui` and
+`test:e2e` to run the second third of their tests, and GitHub fills it in from the number of jobs. For more or fewer jobs,
+change the list `part` in `ci.yaml` and nothing else. GitHub's free plan allows 20 jobs at once for
+the organisation, and the others wait. In its first hours this organisation got no more than 6 to 12.
+
+**What went wrong** is in the log of the job. When a browser test fails, its screenshots and traces are kept for a week: they are
+at the bottom of the page of the run, under _Artifacts_.
+
+**The tests run on dependencies that are optimized a little** (`scripts/ci/nextest-archive.sh`). They take half the time so. The own crates are compiled
+as on your machine, and the image as `[profile.release]` says, no different from one that you build.
+
+**Backtraces have no lines.** The tests are compiled without debug information (`CARGO_PROFILE_DEV_DEBUG`), which makes what
+the jobs hand to each other less than half the size. A failed assertion and a panic say their line all the same.
 
 ## What is published
 
-Only a push publishes something: one to `main`, or the tag of a release, which is a bare version such as `1.2.3`. It goes to the
-registry of this forge, or to the one in the variable `REGISTRY`.
+Only a push to `main` publishes something, or the tag of a release, which is a bare version such as `1.2.3`. It goes to GitHub's
+registry:
 
-|       | A push to `main`                                       | The tag `1.2.3`                   |
-| ----- | ------------------------------------------------------ | --------------------------------- |
-| Image | `perf3ct/zettel:main-1a2b3c4` (the commit) and `:main` | `perf3ct/zettel:1.2.3`, `:latest` |
-| Chart | `perf3ct/charts/zettel:1.2.4-main.57` (the run)        | `perf3ct/charts/zettel:1.2.3`     |
+|       | A push to `main`                                                 | The tag `1.2.3`                             |
+| ----- | ---------------------------------------------------------------- | ------------------------------------------- |
+| Image | `ghcr.io/zettelorg/zettel:main-1a2b3c4` (the commit) and `:main` | `ghcr.io/zettelorg/zettel:1.2.3`, `:latest` |
+| Chart | `ghcr.io/zettelorg/charts/zettel:1.2.4-main.57` (the run)        | `ghcr.io/zettelorg/charts/zettel:1.2.3`     |
 
 **The image that is published is the one that was tested**, byte for byte:
 
-1. `image` builds it once, from nothing, and keeps it in `target/image`. The smoke test and the browser tests run what was loaded from there.
-2. Then `ci:image:push` puts it into the registry under its digest alone, without a name. It first compares it with the one that docker has.
-3. `publish` starts when every other job has succeeded. `publish:image` gives that digest its names. It builds nothing.
-4. `publish:chart` makes sure that the registry has this image under this name, and only then packages the chart. The digest is in the chart, as its default
-   image, so a chart always installs what was tested with it.
+1. `image` builds it once, from nothing, and hands it on as a file with its digest. `browser` and `operate` run what is in there, and refuse
+   anything with another digest.
+2. `publish` starts when every other job has succeeded. `publish:image` pushes that same file, under the digest, and gives it its names. It
+   builds nothing.
+3. `publish:chart` makes sure that the registry has this image under this name, and only then packages the chart. The digest is in the
+   chart, as its default image, so a chart always installs what was tested with it.
 
-If one of the jobs fails, the image stays behind in the registry without a name. The forge lists it by its digest, and no chart and no tag leads to it.
+If one of the jobs fails, nothing reaches the registry.
 
-The chart of `main` has the last released version with one more at the end, `-main.` and the number of the run. So it sorts after that release and before the
-next one, and a later run sorts after an earlier one. Before the first release it is `0.1.0-main.57`. `main` and `latest` never go back: not when an older run ends
-after a newer one, and not when an older version gets a correction.
+The chart of `main` has the last released version with one more at the end, `-main.` and the number of the run. So it sorts after that
+release and before the next one, and a later run sorts after an earlier one. Before the first release it is `0.1.0-main.57`. `main` and
+`latest` never go back: not when an older run ends after a newer one, and not when an older version gets a correction.
 
-**To run it again** after the registry was away, use "Re-run failed jobs". A run that starts all over builds another image, and moves the names of this commit to it.
+**To try it** on any branch: `mise run test:publish` does all of this with a registry on this machine that ends with it. It is a gate,
+so a pull request that would break the publishing is red before it is merged.
 
-**A release** needs nothing but its tag on a commit: `git tag 1.2.3 && git push origin 1.2.3`. Whoever may push tags can make one, so protect the pattern
-`*.*.*` in the settings of the repository, as `main` is.
+**To run it again** after the registry was away, use "Re-run failed jobs", within a week. A run that starts all over builds another
+image, and moves the names of this commit to it.
 
-**The platform** is `linux/amd64`. For another one, add it to `--platform` in `scripts/ci/image-build.sh`, and give the builder a machine or an emulator for it. The rest
-passes on whatever the build made. The tests run on the platform of the runner.
+**A release** needs nothing but its tag on a commit: `git tag 1.2.3 && git push origin 1.2.3`. Whoever may push tags can make one.
 
-**The library of the chart** is in the repository, in `deploy/helm/zettel/charts/`, so neither a gate nor an installation depends on another registry. Renovate
-proposes new versions, and somebody has to read them. By hand it is: change the version in `Chart.yaml` and in `deploy/examples/flux-app-template.yaml`, then
+**The platform** is `linux/amd64`. For another one, add it to `--platform` in `scripts/ci/image-build.sh`, and give the builder a machine
+or an emulator for it. The rest passes on whatever the build made. The tests run on the platform of the runner.
+
+**The library of the chart** is in the repository, in `deploy/helm/zettel/charts/`, so neither a gate nor an installation depends on
+another registry. Renovate proposes new versions, and somebody has to read them. By hand it is: change the version in `Chart.yaml` and in
+`deploy/examples/flux-app-template.yaml`, then
 
 ```sh
 helm dependency update deploy/helm/zettel
@@ -82,98 +98,62 @@ mise run lint:helm
 
 ### Old images
 
-CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. The forge can clean up by itself, with a
-rule under the settings of the owner → **Packages → Cleanup rules**, for the type _Container_:
+CI deletes none. Every push to `main` adds an image, of which about 14 MB are new each time, and a chart of 180 kB. Public packages cost
+nothing. Whoever still runs an image that is gone gets no new pod when a machine fails, so if you delete old ones by hand, leave enough
+time for updates.
 
-- keep the 30 most recent versions, and those that match `(charts/)?zettel/(main|latest|\d+\.\d+\.\d+)`;
-- remove those that match `(charts/)?zettel/(.*main[-.].*|sha256:.*)` and are older than 30 days;
-- **apply the patterns to the full package name.** A rule is for all packages of the owner, and would take away the ones of other projects otherwise.
+## Caches
 
-The preview there shows what it would delete. Whoever still runs an image that is gone gets no new pod when a machine fails, so leave enough time for updates.
+They are in GitHub's cache of this repository, which holds 10 GB. What nobody has used for a week goes, and beyond the 10 GB what was not
+used for the longest time.
 
-## The cache
+| Name                               | What it holds                     | Used by                                   |
+| ---------------------------------- | --------------------------------- | ----------------------------------------- |
+| `tests-…`, `clippy-…`, `docs-…`, … | `target/`, as cargo left it       | `$/.github/actions/setup` with `compiled` |
+| `buildkit-…`, `index-buildkit-…`   | the layers of the container image | `image`, `layers`                         |
 
-CI keeps what it built or downloaded in an S3 bucket, `zettel-ci-cache`, on the server that the secret
-`S3_CACHE_ENDPOINT` names. Each key is a hash of everything that decides the content, so a change is a
-miss and never a stale hit.
+**Only `main` writes them.** Everybody else reads what `main` has, so a branch compiles what is different from `main`, and
+the room is not used up by branches.
 
-| Prefix              | What it holds                                                 | Task                               |
-| ------------------- | ------------------------------------------------------------- | ---------------------------------- |
-| `sccache/`          | compiled crates, one object per rustc call                    | `ci:cache:setup`                   |
-| `artifacts/nextest` | the compiled Rust tests and the test Postgres's start program | `ci:tests:build`, `ci:tests:fetch` |
-| `tools/mise`        | the tools mise installed                                      | `ci:tools`                         |
-| `tools/rustup`      | the Rust toolchain                                            | `ci:tools`                         |
-| `crates/`           | every crate in `Cargo.lock`, as downloaded                    | `ci:crates`                        |
-| `web/node_modules`  | `web/node_modules`                                            | `ci:web:restore`, `ci:web:save`    |
-| `buildx/`           | the layers of the image build, per branch                     | `build:image`                      |
+**A `target/` in the cache is worth something because of the times of the files.** Cargo compiles a crate again when a file of it is newer than
+what was made of it, and a checkout makes every file new. `scripts/ci/compiled.sh` gives each file the time at which its content came
+into that `target/`. So a job compiles what has changed, as on your own machine. With other crates, another compiler or another `ci.yaml`,
+`main` begins with an empty one, so that they do not grow for ever. That run takes as long as without a cache. A pull request takes the old one then,
+and compiles what does not fit.
 
-**The cache may make a job faster and is not to make one fail.** The first step that wants it checks that
-the server answers and accepts the credentials. If not, it warns, and the job goes on without a cache:
-tools, crates and packages are downloaded, and everything is compiled in the job that needs it. The
-same happens without the secrets, on a fork's pull request and in a local run. An object that does not
-unpack is deleted and rebuilt.
+**Everything else is downloaded.** All tools of mise take 4 seconds, Rust 12, the crates 5 and `node_modules` 3. A cache of them would take
+as long, and without it each one is compared with the checksum in its lockfile every time.
 
-A server that stalls, or is very slow, costs time before that. An object gets 90 seconds, and the first
-that takes longer turns the cache off for the rest of the job. The image build gets 15 minutes with the
-layer cache before it starts again without, and 5 minutes to write it. **sccache has no such limit.**
-When the server stalls in the middle of a compile, sccache waits up to a minute for each crate, and
-the job can run into its time limit and fail. Run it again: its first step then finds the server down.
-
-`mise-action`'s own cache is off. It lives on a disk that all repositories on the runner share.
-
-**Crates through a mirror.** When the variable `CARGO_MIRROR_INDEX` (a sparse index, written
-`sparse+https://<host>/<path>/`) and the secret `KELLNR_TOKEN` are both set and the mirror answers,
-`ci:cargo-mirror` makes cargo download from it, in the image build and in every job that compiles Rust
-but `web` ([Trust](#trust)). Otherwise crates come from crates.io. `Cargo.lock` holds the checksum of
-every crate, so a mirror cannot change what is compiled.
+The cache may make a job faster and is not to make one fail. If it is empty or away, everything is compiled.
 
 ### Trust
 
-**Whoever can push a branch to this repository can read all its secrets.** A pull request runs the
-workflow files of its own branch, so one that edits them can print or send away every secret that the
-repository has, those it inherits from its owner included, before anyone has reviewed it. Masking in the
-log does not prevent that. So give write access only to people who may have the secrets, and give each
-token the narrowest scopes that work ([Settings](#settings)). A pull request from a fork gets no
-secrets.
+**A pull request can do no harm by itself.** It runs the workflow of its own branch, so it can change every step. But no job has a secret, and the
+token of a run can only read. From a fork it cannot be more, whatever the workflow says. Its caches are its own: GitHub shows them to nobody else.
+What it uses are the runners.
 
-For the cache this means that someone with write access can also plant an object that a later run on
-`main` uses. It could make a test pass there. It cannot get into what is published:
+**Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So give
+write access only to people who may publish.
 
-- Crates are safe regardless, because cargo checks each against `Cargo.lock`. The other objects are not
-  checked again after they are restored.
-- Nothing that runs code from npm sees the cache credentials. It runs in the `web` job, where only the steps
-  that talk to the bucket get them, and inside the image build, which never does. The `web` job compiles
-  some Rust too, and does it without sccache for this reason.
-- The `web` job never holds the token of the crates.io mirror either. `ci:cargo-mirror` leaves it in
-  `CARGO_HOME`, where every later step can read it, and such a token may be allowed to publish crates.
-  That job gets its crates from the cache or from crates.io.
-- **Nothing that is published is built from this cache.** For a push, the image job builds with `--no-cache`, in a
-  builder that it has just made, and gets neither the cache credentials nor the mirror for that. It writes `main`'s layers into the cache only
-  after the image has left. The `publish` job installs its tools from `.mise/mise.lock`.
+`main` reads only caches that `main` has written. Even so, **nothing that is published is built from a cache.** Code from npm runs in the
+jobs of `main` too, and what writes a cache could put something into it. So the image that is published is built with `--no-cache`, from
+what the lockfiles name, and `publish` has only tools that were compared with `.mise/mise.lock`. The layers for the branches are made by a
+job of their own, `layers`.
 
-The password of the registry reaches two places: the step that pushes the image after all its tests, and the job `publish`. For a pull request the
-first one gets empty text, and the second does not run.
-
-### Retention
-
-CI deletes nothing but broken objects. The bucket needs a clean-up policy, which lives outside this
-repository with the S3 server. It must name every prefix in the table above, and a new prefix must be
-added there too. An object is written once and not touched when it is used, so its age says nothing
-about whether it is still needed. For `artifacts/nextest/`, `tools/mise/`, `tools/rustup/`, `crates/`
-and `web/node_modules/` keep the newest few of each. For `sccache/` and `buildx/` keep two weeks. A
-missing object is only a slower job.
+The one permission to write, `packages: write`, is in the job `publish`, and only the two steps that push get the token.
 
 ## Settings
 
-Under Settings → Actions, of the repository or of its owner:
+CI needs no secrets and no variables. This is what somebody has to set once who owns the organisation:
 
-| Name                                              | Kind             | Used for                                                                                                   |
-| ------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `S3_CACHE_ENDPOINT`                               | secret           | the S3 server of the cache, as a URL or a host the runners reach                                           |
-| `S3_SECRET_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | secret           | read and write access to the bucket `zettel-ci-cache`                                                      |
-| `CARGO_MIRROR_INDEX`, `KELLNR_TOKEN`              | variable, secret | the crates.io mirror                                                                                       |
-| `MISE_GITHUB_TOKEN`                               | secret           | a github.com token with no scopes, against its rate limit                                                  |
-| `REGISTRY_USERNAME`, `REGISTRY_PASSWORD`          | secret           | an account of the registry, and its token with the scope `write:package`. The token of the job cannot push |
-| `REGISTRY`                                        | variable         | another registry than this forge's own                                                                     |
-
-Only `REGISTRY_PASSWORD` has to be there, or a push to `main` fails when it comes to publishing. Without the others CI is slower.
+1. **Packages may be public:** the organisation → **Settings → Packages → Package creation → Public**.
+2. **The image and the chart are public.** GitHub makes every new package private. After the first push to `main` that has passed, open
+   [the image](https://github.com/orgs/zettelorg/packages/container/zettel/settings) and
+   [the chart](https://github.com/orgs/zettelorg/packages/container/charts%2Fzettel/settings), and choose **Danger Zone → Change visibility → Public**
+   in each. That cannot be undone. Until then, [kubernetes.md](kubernetes.md#1-whether-you-need-an-account) says how to get at them.
+3. **`main` is protected:** the repository → **Settings → Rules → Rulesets → New branch ruleset**, for the default branch, with
+   _Require a pull request before merging_ and _Require status checks to pass_: `CI` and `Conventional Commits`.
+4. **So are the tags of releases:** a _New tag ruleset_ in the same place, for `*.*.*`, that restricts creations, updates and deletions to
+   those who may release.
+5. **Renovate**, if somebody is to propose updates: install [the app](https://github.com/apps/renovate) for this repository. It reads
+   `.renovaterc.json5`, needs the issues of the repository for its dashboard, and makes its labels by itself.

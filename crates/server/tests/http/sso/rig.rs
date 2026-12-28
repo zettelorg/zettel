@@ -7,6 +7,7 @@ use zettel_api::{
     ChangeKey, ConnectionId, InstanceRole, NewAccounts, PendingConnection, ProviderName,
     SessionState, SsoRedirect,
 };
+use zettel_db::Db;
 use zettel_oidc::{Registration, Settings};
 use zettel_oidc_mock::{CLIENT_ID, MockProvider, Persona};
 use zettel_server::Config;
@@ -32,6 +33,7 @@ pub(super) fn config(provider: &MockProvider) -> Result<Config> {
         new_accounts: NewAccounts::Invited,
         admin_group: Some(GROUP.to_owned()),
         workspaces: Vec::new(),
+        groups: Vec::new(),
         session_days: 7,
         auto_redirect: AutoRedirect::Off,
     };
@@ -75,6 +77,11 @@ impl Rig {
         let provider = MockProvider::start().await?;
         let mut config = config(&provider)?;
         change(&mut config);
+        // As the server does when it starts.
+        let known = config.sso.as_ref().map(SsoConfig::provider);
+        Db::from_pool(db.pool().clone())
+            .settle_sso(known, config.password_sign_in)
+            .await?;
         provider.allow_redirect(&config.public_url.link(CALLBACK));
         Ok(Self {
             root: Actor::create(db.pool(), "Root", InstanceRole::Admin).await?,

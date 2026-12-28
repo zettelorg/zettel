@@ -2,8 +2,9 @@
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{PasswordSignIn, UnlinkedAccount, UserId};
+use zettel_api::{GroupFill, PasswordSignIn, UnlinkedAccount, UserId};
 
+use super::rules::store_fills;
 use crate::codec::decode;
 use crate::once::Unnamed;
 use crate::write::retry;
@@ -16,6 +17,8 @@ pub struct Provider<'a> {
     pub issuer: &'a str,
     /// Its group whose members are admins of the server.
     pub admin_group: Option<&'a str>,
+    /// Its groups that fill groups of workspaces.
+    pub fills: &'a [GroupFill],
 }
 
 #[derive(sqlx::FromRow)]
@@ -43,6 +46,7 @@ impl Db {
     ///
     /// - What another provider or another group gave no longer makes anybody an admin.
     /// - Sessions that began at another provider end: it can no longer end them itself.
+    /// - The groups that the provider fills cannot be renamed, deleted or added to from now on, and all others can.
     /// - With [`PasswordSignIn::Admins`], sessions that began with a password end for everyone whose
     ///   password no longer signs them in. Otherwise the setting would only count once they expire.
     ///
@@ -85,6 +89,7 @@ impl Db {
             }
         };
         revoke_old_grants(tx.conn(), provider).await?;
+        store_fills(tx.conn(), provider.map_or(&[], |provider| provider.fills)).await?;
         tx.commit().await?;
         Ok(stranded)
     }

@@ -125,10 +125,20 @@ fn split_contraction(text: &str, word: Range<usize>) -> (usize, usize) {
     };
     let suffix_start = word.end + apostrophe.len_utf8();
     let suffix_end = run_end(text, suffix_start, Class::Spaced);
-    let is_negated = text[word.clone()].ends_with(['n', 'N']);
     match text[suffix_start..suffix_end].to_ascii_lowercase().as_str() {
-        "t" if is_negated => (suffix_end, suffix_end),
+        "t" if can_be_negated(&text[word.clone()]) => (suffix_end, suffix_end),
         "s" | "d" | "m" | "ll" | "re" | "ve" => (word.end, suffix_end),
         _ => unchanged,
     }
+}
+
+fn can_be_negated(word: &str) -> bool {
+    word.ends_with(['n', 'N'])
+}
+
+/// What is before the `'t` of an `n't` at the end of `text`. If more letters follow there, it is no contraction, and
+/// the `t` begins a word of its own: `an'table`.
+pub(super) fn before_negation(text: &str) -> Option<&str> {
+    let before = text.strip_suffix(['t', 'T'])?.strip_suffix(is_apostrophe)?;
+    can_be_negated(before).then_some(before)
 }

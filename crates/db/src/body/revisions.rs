@@ -22,7 +22,57 @@ pub struct NewRevision {
     pub content: PageContent,
 }
 
+/// A version that is kept now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kept {
+    pub version: VersionId,
+    /// Why it was kept if it was there already. `None`: it is new.
+    pub was: Option<VersionCause>,
+}
+
 impl Db {
+    /// Takes back that a version was kept, because what it was kept for has not happened. One that somebody has given a
+    /// name meanwhile stays.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails, or `writer` is not the newest.
+    pub async fn forget_revision(
+        &self,
+        writer: &Writer,
+        body: &BodyRef,
+        kept: Kept,
+    ) -> Result<(), DbError> {
+        in_time(async {
+            let mut tx = self.body_pool.begin().await?;
+            writer.hold(&mut tx).await?;
+            let undo = match kept.was {
+                None => {
+                    "DELETE FROM page_revision
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3 AND name IS NULL"
+                }
+                Some(VersionCause::Auto) => {
+                    "UPDATE page_revision SET cause = 'auto'
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3"
+                }
+                // It is still the way back from something else.
+                Some(
+                    VersionCause::BeforeRestore
+                    | VersionCause::BeforeReplace
+                    | VersionCause::BeforeRestart,
+                ) => return Ok(()),
+            };
+            sqlx::query(undo)
+                .bind(body.workspace.0)
+                .bind(body.page.0)
+                .bind(kept.version.0)
+                .execute(&mut *tx)
+                .await?;
+            Ok(tx.commit().await?)
+        })
+        .await
+    }
+
     /// Keeps a version, unless there is one of the same entry already, and returns which one it is. That it is
     /// kept before something happens to the page is remembered also of one that was there. `None`: the page is
     /// gone.
@@ -35,7 +85,7 @@ impl Db {
         writer: &Writer,
         body: &BodyRef,
         revision: &NewRevision,
-    ) -> Result<Option<VersionId>, DbError> {
+    ) -> Result<Option<Kept>, DbError> {
         in_time(self.capture_revision_now(writer, body, revision)).await
     }
 
@@ -44,7 +94,7 @@ impl Db {
         writer: &Writer,
         body: &BodyRef,
         revision: &NewRevision,
-    ) -> Result<Option<VersionId>, DbError> {
+    ) -> Result<Option<Kept>, DbError> {
         let columns = ContentColumns::of(&revision.content).await?;
         let mut tx = self.body_pool.begin().await?;
         writer.hold(&mut tx).await?;
@@ -64,7 +114,7 @@ pub(super) async fn store_revision(
     body: &BodyRef,
     revision: &NewRevision,
     columns: ContentColumns,
-) -> Result<VersionId, DbError> {
+) -> Result<Kept, DbError> {
     if let Some(there) = same_entry(conn, body, revision).await? {
         return Ok(there);
     }
@@ -101,7 +151,10 @@ pub(super) async fn store_revision(
     .bind(decode::<_, i32>(columns.letters)?)
     .fetch_one(conn)
     .await?;
-    Ok(VersionId(kept))
+    Ok(Kept {
+        version: VersionId(kept),
+        was: None,
+    })
 }
 
 /// The version of the same entry, if there is one. Thinning goes by why a version is kept, and that is now the better
@@ -110,7 +163,7 @@ async fn same_entry(
     conn: &mut PgConnection,
     body: &BodyRef,
     revision: &NewRevision,
-) -> Result<Option<VersionId>, DbError> {
+) -> Result<Option<Kept>, DbError> {
     let there: Option<(Uuid, String)> = sqlx::query_as(
         "SELECT id, cause FROM page_revision
           WHERE workspace_id = $1 AND page_id = $2 AND generation = $3 AND seq = $4",
@@ -124,8 +177,8 @@ async fn same_entry(
     let Some((id, cause)) = there else {
         return Ok(None);
     };
-    let is_auto = |cause| cause == VersionCause::Auto;
-    if is_auto(decode(cause.as_str())?) && !is_auto(revision.cause) {
+    let was = decode(cause.as_str())?;
+    if was == VersionCause::Auto && revision.cause != VersionCause::Auto {
         sqlx::query("UPDATE page_revision SET cause = $3 WHERE workspace_id = $1 AND id = $2")
             .bind(body.workspace.0)
             .bind(id)
@@ -133,5 +186,8 @@ async fn same_entry(
             .execute(conn)
             .await?;
     }
-    Ok(Some(VersionId(id)))
+    Ok(Some(Kept {
+        version: VersionId(id),
+        was: Some(was),
+    }))
 }

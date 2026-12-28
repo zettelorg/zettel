@@ -8,7 +8,26 @@
  * `custom_task_state`, `nesting_flattened` and `invalid_utf8` the text is there and looks different.
  * `…_as_link` and `formula_as_text` say what something became. What `…_removed`, `missing_image` and
  * `missing_attachment` are about is gone. `parent_not_imported` and `parent_unusable`: the page moves up to the
- * nearest one that is imported. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the
+ * nearest one that is imported. `nested_too_deep`: the note is more than 62 levels down, so its page is beside
+ * those of the 62nd. `title_…`, `malformed_…`, `invalid_…` and `shared_file` are about what the
  * export says of a note. `truncated`: there were more kinds of warnings than are counted.
+ *
+ * The others are about what a page here cannot hold or the export has no place for. `heading_level_lost`: a
+ * heading below the third level is one of that. `color_changed`: a colour is the nearest there is.
+ * `merged_cells`: the content is in the first of them. `cell_flattened`: a list or the like in a cell is lines
+ * of text, and its pictures follow the table. `remote_image_as_link`: a picture on the web is a link, because
+ * loading it would tell its server who reads. `address_as_text`: an address that no link can have here stands
+ * behind the text. `diagram_as_code`: a Mermaid diagram is its source, and is not drawn. `search_as_text`: of a saved
+ * search there is what it asks for. `web_view_as_link` and `rendered_note_as_link`: what the note showed is behind a
+ * link. `drawing_as_text`: of a drawing, a mind map or a spreadsheet there are the words that could be found, and the
+ * original as a file. `link_unresolved`: a link leads to a note that is not imported, and is text. On a page that was
+ * there before it is still a link, to a page that never came or that the importer cannot open.
+ * `continued_on_subpages`: the note has more blocks than a page can have, and goes on in pages below its own;
+ * the count is how many. `page_too_large`: the page has the original as a file, because its text
+ * does not fit, or takes more memory than the server has for it. `files_left_out`: a
+ * page has at most 2,000 files, none of them larger than this server takes, and the names of the others. `tags_left_out`: a page has at most 100 tags.
+ * `prefix_left_out`: the text that stood before a title in the tree. `attachment_without_content`,
+ * `unusable_entry` and `unknown_file`: files that the export does not have, that could not be read from it, or
+ * that belong to no note. `damaged_file`: its content turned out to be damaged, and the page has its name.
  */
-export type ImportWarning = "malformed_entry" | "malformed_children" | "malformed_attributes" | "malformed_attachments" | "title_shortened" | "title_cleaned" | "invalid_mime_type" | "shared_file" | "invalid_file_name" | "unusable_file" | "missing_file" | "parent_not_imported" | "parent_unusable" | "collection_layout_lost" | "damaged_content" | "invalid_utf8" | "markup_too_complex" | "nesting_flattened" | "unsupported_element" | "formatting_lost" | "layout_lost" | "active_content_removed" | "comment_removed" | "unknown_callout" | "custom_task_state" | "formula_as_text" | "included_note_as_link" | "embed_as_link" | "note_image_as_link" | "missing_image" | "drawing_removed" | "embedded_data_removed" | "missing_attachment" | "checkbox_lost" | "link_removed" | "anchor_lost" | "truncated";
+export type ImportWarning = "malformed_entry" | "malformed_children" | "malformed_attributes" | "malformed_attachments" | "title_shortened" | "title_cleaned" | "invalid_mime_type" | "shared_file" | "invalid_file_name" | "unusable_file" | "missing_file" | "parent_not_imported" | "parent_unusable" | "nested_too_deep" | "collection_layout_lost" | "damaged_content" | "invalid_utf8" | "markup_too_complex" | "nesting_flattened" | "unsupported_element" | "formatting_lost" | "layout_lost" | "active_content_removed" | "comment_removed" | "unknown_callout" | "custom_task_state" | "formula_as_text" | "diagram_as_code" | "search_as_text" | "web_view_as_link" | "rendered_note_as_link" | "drawing_as_text" | "included_note_as_link" | "embed_as_link" | "note_image_as_link" | "missing_image" | "drawing_removed" | "embedded_data_removed" | "missing_attachment" | "checkbox_lost" | "link_removed" | "anchor_lost" | "truncated" | "heading_level_lost" | "color_changed" | "merged_cells" | "cell_flattened" | "remote_image_as_link" | "address_as_text" | "link_unresolved" | "continued_on_subpages" | "page_too_large" | "files_left_out" | "tags_left_out" | "prefix_left_out" | "attachment_without_content" | "unusable_entry" | "unknown_file" | "damaged_file";

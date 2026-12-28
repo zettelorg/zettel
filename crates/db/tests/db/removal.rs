@@ -1,14 +1,16 @@
 //! What was deleted, while its rows are still there: nobody finds it, no job does anything with it but remove
 //! it, and in the end nothing is left.
 
+mod jobs;
+
 use std::collections::BTreeSet;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use tokio::time::timeout;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, InviteRole, NewWorkspace, Placement,
-    RestorePage, TokenScope, WorkspaceName, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, Placement, RestorePage,
+    TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
@@ -17,7 +19,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
 
 use crate::approver::Always;
-use crate::support::{handle, principal, refusal, refused_as, scope, session, world};
+use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{tenant_rows, until_waiting};
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
@@ -31,7 +33,7 @@ const UNTIL_REMOVED: [&str; 23] = [
     "blobs",
     "files",
     "groups",
-    // `Db::claim_import` has to leave out deleted workspaces once it is there.
+    // `Db::claim_import` leaves out deleted workspaces.
     "import_items",
     "imports",
     // `Db::clean_log` removes old rows of these, whosever they are.
@@ -166,22 +168,11 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
                 .is_none()
         );
         // Whoever is not in it yet.
-        let joined = [(slug("a")?, InviteRole::Member)];
-        let unknown = db.join_by_group(world.outsider.id, &joined).await?;
+        let unknown = by_a_rule((&test_db, &db), world.outsider.id, "a:member").await?;
         assert_eq!(unknown, [slug("a")?], "{when}");
-        // The jobs.
-        let behind = started.db.bodies_behind(None, 1000).await?;
-        ensure!(
-            !behind.is_empty(),
-            "there is nothing to do in the other one"
-        );
-        for behind in behind {
-            ensure!(
-                behind.body.workspace_id() == world.b.id,
-                "{when}: {behind:?}"
-            );
-        }
-        started.db.clean_log(&started.writer).await?;
+        jobs::are_for_others(&started, world.b.id)
+            .await
+            .with_context(|| when.to_owned())?;
         Ok(())
     };
     look("at once").await?;
@@ -205,6 +196,8 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
     let kept = count(&test_db, "SELECT count(*)::text FROM workspaces").await?;
     assert_eq!(kept, 2);
     ensure!(everything.len() > 25, "{everything:?}");
+    let undone = "UPDATE imports SET taken_by = NULL, tries = 0, turn = NULL";
+    test_db.run(undone, &[]).await?;
     let now = tenant_rows(&test_db, world.b.id).await?;
     for (before, now) in others.iter().zip(&now) {
         if before.0 != "invites" {
@@ -400,12 +393,14 @@ async fn nobody_joins_a_workspace_that_was_deleted_meanwhile() -> Result<()> {
             .execute(&mut *deleting)
             .await?;
     }
-    let joined = [(slug("a")?, InviteRole::Member)];
     let deleting = async {
         until_waiting(&test_db, 1).await?;
         anyhow::Ok(deleting.commit().await?)
     };
-    let (joined, deleted) = tokio::join!(db.join_by_group(world.outsider.id, &joined), deleting);
+    let (joined, deleted) = tokio::join!(
+        by_a_rule((&test_db, &db), world.outsider.id, "a:member"),
+        deleting
+    );
     deleted?;
     joined?;
     assert!(!filled(&test_db, &world.a).await?.contains("memberships"));
