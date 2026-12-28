@@ -222,8 +222,13 @@ impl App {
 
     /// One whose database never answers.
     pub(crate) fn without_database() -> Result<Self> {
+        Self::without_database_but(Config::for_tests())
+    }
+
+    /// The same, with settings of its own.
+    pub(crate) fn without_database_but(config: Config) -> Result<Self> {
         let db = Db::from_pool(unreachable_pool()?);
-        Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+        Ok(Self::with_state(AppState::new(db, config)))
     }
 
     /// What this server announces from now on.

@@ -19,7 +19,7 @@
 //! first, in browsers that know it. The script of ours takes those out of a source before it stands there, and
 //! stops every press on what has an address.
 //!
-//! Where a frame may go is said by the policy of the page around it, see [`frame_policy`]. The source is handed
+//! Where a frame may go is said by the policy of the page around it, see [`frame_source`]. The source is handed
 //! over by that page, so it is in no address, no log and no cache, and whoever opens this by itself finds
 //! nothing. `docs/html-blocks.md` says it for people.
 
@@ -90,9 +90,10 @@ fn locks(allows: &str) -> Result<HeaderMap, InvalidHeaderValue> {
     Ok(headers.into_iter().collect())
 }
 
-/// What a page of the UI may put into a frame: this, and nothing else of the same server. A frame that is
-/// sent to another address of ours is asked for with the session of the reader, in Safari even from an origin
-/// of its own, and one that is sent to any other could carry off what somebody typed into it.
-pub(crate) fn frame_policy(public_url: &PublicUrl) -> String {
-    format!("frame-src {}", public_url.link(STILL))
+/// Where this page is, for the list of what a page of the UI may put into a frame (`http/frames.rs`): this,
+/// and nothing else of the same server. A frame that is sent to another address of ours is asked for with the
+/// session of the reader, in Safari even from an origin of its own, and one that is sent to any other could
+/// carry off what somebody typed into it.
+pub(crate) fn frame_source(public_url: &PublicUrl) -> String {
+    public_url.link(STILL)
 }

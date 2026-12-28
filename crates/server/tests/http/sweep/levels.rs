@@ -146,6 +146,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_comments::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),
+        super::cases_previews::cases(),
     ];
     let promises = super::promises()?;
     let without: Vec<&str> = areas
@@ -176,6 +177,8 @@ fn what_depends_on_access_says_so() -> Result<()> {
         // For admins, and about no page.
         "GET /api/workspaces/{workspace_id}/search/state",
         "POST /api/workspaces/{workspace_id}/search/rebuild",
+        // For the admins of the server: how much was fetched, and nothing of any page.
+        "GET /api/admin/link-previews",
     ];
     assert_eq!(without, expected);
     Ok(())

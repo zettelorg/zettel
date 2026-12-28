@@ -252,14 +252,17 @@ impl Db {
         Ok(there.fetch_one(&self.pool).await?)
     }
 
-    /// Which files have these bytes, 20 at most. The archive of an import is on no page.
+    /// Which files and previews have these bytes, 20 at most. The archive of an import is on no page.
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
     pub async fn places_of(&self, blob: &BlobRef) -> Result<Vec<FilePlace>, DbError> {
         let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT page_id, id FROM files WHERE workspace_id = $1 AND blob_id = $2 ORDER BY id LIMIT $3",
+            "SELECT page_id, id FROM files WHERE workspace_id = $1 AND blob_id = $2
+             UNION ALL
+             SELECT page_id, picture_id FROM link_previews WHERE workspace_id = $1 AND picture_id = $2
+              ORDER BY 2, 1 LIMIT $3",
         )
         .bind(blob.workspace.0)
         .bind(blob.id)

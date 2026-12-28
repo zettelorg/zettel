@@ -20,6 +20,9 @@ mod openapi;
 mod operations;
 mod pages;
 mod personal;
+mod policies;
+#[cfg(test)]
+mod previews;
 mod public;
 mod refusals;
 mod sandbox;

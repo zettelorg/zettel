@@ -58,6 +58,13 @@ pub fn is_invisible(c: char) -> bool {
         )
 }
 
+/// Of the invisible ones, those that change the letters beside them and are needed for that: the joiners that emoji
+/// and several scripts are written with, and the selectors of one form of a letter. Text of strangers keeps these
+/// and nothing else that shows nothing.
+pub(crate) fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}')
+}
+
 /// `raw` without the white space around it, and as Unicode composes it (NFC): an "é" is one character, and never
 /// an "e" with an accent behind it, which looks the same and would be another name. What is stored is compared as
 /// it is, so a type that begins or ceases to do this needs a migration.
