@@ -5,11 +5,13 @@ import { readBlocks, touchedRun } from "../../../flat/model";
 
 /**
  * What of a block takes the keyboard first: the button that asks for the frame of another site,
- * that frame once it is there, the card that is the link, and else the first button of the block.
+ * the room of that frame once it is there, the card that is the link, and else the first button of
+ * the block. The frame itself gets the keyboard from the reader alone: the Tab key leads from its
+ * room into it.
  */
 const FIRST = [
   ".blk-embed-ask button",
-  ".blk-embed-frame",
+  ".blk-embed-room[tabindex]",
   ".blk-link-card a",
   ".blk-link-drawn button",
 ];

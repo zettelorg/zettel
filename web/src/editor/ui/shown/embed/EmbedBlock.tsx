@@ -1,5 +1,6 @@
 import { EyeOff, type LucideIcon, Map as MapIcon, Music, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 
 import { Button, Icon, MenuItem } from "@/ui";
 import { addressShown } from "@/ui/LinkCard";
@@ -11,8 +12,9 @@ import type { ShownLinkProps } from "../link/ShownLink";
 import { embedState, foundOf } from "../link/states";
 import { useFollowed } from "../link/useLinkNews";
 import type { Embed } from "./embedOf";
-import { ALLOWS, REFERRERS, SANDBOX, type Shape, SHAPES, tells, WHAT } from "./frame";
-import { usePressed } from "./pressed";
+import { ALLOWS, REFERRERS, sandboxOf, served, type Shape, SHAPES, tells, WHAT } from "./frame";
+import { type Guard, guard } from "./guard";
+import { usePlayer } from "./pressed";
 import { SITES } from "./sites";
 
 export const EMBEDS_OFF = "Embeds are turned off on this server.";
@@ -21,57 +23,119 @@ export const UNREACHABLE = "The server did not say whether it shows embeds.";
 
 const ICONS: Record<Shape, LucideIcon> = { video: Play, map: MapIcon, player: Music };
 
-interface FrameProps {
+/** What the reader of a block is told when its player was closed for them. */
+export const TOOK_KEYBOARD =
+  "It was closed because it took the keyboard while you were elsewhere on the page.";
+/** Why a player opens nothing, and what does. */
+export const NO_TABS = "A player opens no tab on a server without https.";
+
+interface ShownProps {
   embed: Embed;
-  href: string;
-  /** Whether the reader has just asked for it, here: the keyboard goes where their button was. */
-  isAsked: boolean;
+  part: ShownLinkProps;
+  /** The watch over the frame while it is drawn, and `null` when it is gone. */
+  onGuard: (guard: Guard | null) => void;
+  /** It took the keyboard from the reader. */
+  onTaken: () => void;
 }
 
 /**
- * The frame of the other site. Its address is the one that `embedOf` made, and nothing else is
- * ever put there. The keyboard goes into it when the reader has asked for it, as it was on the
- * button that asked; the Tab key leads out of it again, to what stands before and after it on the
- * page. A frame that is drawn anew for another reason, as when somebody else moves its block,
- * takes the keyboard from nobody.
+ * The frame of the other site, in its room. Its address is the one that `embedOf` made, and nothing
+ * else is ever put there. The page never gives it the keyboard: the reader does, with a press in
+ * it or with the Tab key, which also leads out of it again. One that takes the keyboard while the
+ * reader is elsewhere is closed (`guard`).
  */
-function Frame({ embed, href, isAsked }: FrameProps) {
+function Shown({ embed, part, onGuard, onTaken }: ShownProps) {
+  const { editor, href } = part;
+  const room = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => {
-    if (isAsked) frame.current?.focus();
-  }, [isAsked]);
+  const shield = useRef<HTMLButtonElement>(null);
+  const taken = useEffectEvent(onTaken);
+  const watched = useEffectEvent(onGuard);
+  // Before anything else happens: whoever asked for the frame enters it in the same breath.
+  useLayoutEffect(() => {
+    const [inRoom, inFrame, over] = [room.current, frame.current, shield.current];
+    if (inRoom === null || inFrame === null || over === null) return undefined;
+    const watch = guard({
+      frame: inFrame,
+      room: inRoom,
+      shield: over,
+      onTaken: taken,
+      giveBack: (last) => {
+        if (editor.isDestroyed) return;
+        if (last === editor.view.dom) editor.view.focus();
+        else last?.focus({ preventScroll: true });
+      },
+    });
+    watched(watch);
+    return () => {
+      watched(null);
+      watch.stop();
+    };
+  }, [editor]);
   const { name, referrer } = SITES[embed.kind];
+  const shape = SHAPES[embed.kind];
   return (
-    <iframe
-      ref={frame}
-      src={embed.frame}
-      title={`${name}: ${addressShown(href)}`}
-      sandbox={SANDBOX}
-      allow={ALLOWS[embed.kind]}
-      referrerPolicy={REFERRERS[referrer]}
-      loading="lazy"
-      className="blk-embed-frame"
-    />
+    <div
+      ref={room}
+      role="group"
+      aria-label={`${name}: ${addressShown(href)}`}
+      tabIndex={-1}
+      className="blk-embed-room"
+      data-shape={shape}
+    >
+      <button
+        ref={shield}
+        type="button"
+        tabIndex={-1}
+        title={`Use the ${WHAT[shape]}`}
+        aria-label={`Use the ${WHAT[shape]}`}
+        className="blk-embed-shield"
+      />
+      <iframe
+        ref={frame}
+        src={embed.frame}
+        title={`${name}: ${addressShown(href)}`}
+        sandbox={sandboxOf(embed.kind, served())}
+        allow={ALLOWS[embed.kind]}
+        referrerPolicy={REFERRERS[referrer]}
+        loading="lazy"
+        className="blk-embed-frame"
+      />
+    </div>
   );
 }
 
 interface AskProps {
   embed: Embed;
-  /** A picture on this server of what the link leads to, when the server has one. */
-  picture: string | null;
+  part: ShownLinkProps;
+  /** Why it is a card again, if it was closed for the reader. */
+  why: string | null;
   /** `null` while the server has not said that it shows embeds. */
   onPress: (() => void) | null;
 }
 
-/** What stands in the room of the frame until the reader asks for it: ours, all of it. */
-function Ask({ embed, picture, onPress }: AskProps) {
+/**
+ * What stands in the room of the frame until the reader asks for it: ours, all of it. The picture is
+ * one that this server has of what the link leads to, when it has one.
+ */
+function Ask({ embed, part, why, onPress }: AskProps) {
+  const { href, links } = part;
+  const previews = useFollowed(links.previews);
+  const picture = foundOf({ previews }, href)?.picture ?? null;
   const shape = SHAPES[embed.kind];
   return (
-    <>
+    <div className="blk-embed-room" data-shape={shape}>
       {picture !== null && (
-        <img src={picture} alt="" loading="lazy" decoding="async" className="blk-embed-picture" />
+        <img
+          src={links.picture(picture)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="blk-embed-picture"
+        />
       )}
       <div className="blk-embed-ask">
+        {why !== null && <p role="status">{why}</p>}
         <Button
           variant="primary"
           iconStart={<Icon icon={ICONS[shape]} size="sm" />}
@@ -83,7 +147,23 @@ function Ask({ embed, picture, onPress }: AskProps) {
         </Button>
         <p>{tells(embed.kind)}</p>
       </div>
-    </>
+    </div>
+  );
+}
+
+/**
+ * A link of ours to the address, where the player can open no tab: on a server that was not reached
+ * safely. It opens in a tab that knows nothing of this one.
+ */
+function OwnLink({ href }: { href: string }) {
+  if (served() === "secure") return null;
+  return (
+    <p className="blk-link-why">
+      {NO_TABS}{" "}
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        Open the link
+      </a>
+    </p>
   );
 }
 
@@ -97,21 +177,26 @@ function Ask({ embed, picture, onPress }: AskProps) {
 export function EmbedBlock(part: ShownLinkProps) {
   const { href, links, editor, node } = part;
   const offers = useFollowed(links.offers);
-  const previews = useFollowed(links.previews);
   const state = embedState({ offers }, href);
   const frame = "embed" in state ? state.embed.frame : "";
-  const [isPressed, setPressed] = usePressed(editor, `${idOf(node) ?? ""} ${frame}`);
-  const [isAsked, setAsked] = useState(false);
+  const [player, setPlayer] = usePlayer(editor, `${idOf(node) ?? ""} ${frame}`);
+  const watch = useRef<Guard | null>(null);
   if (state.is === "off") return <AsLine>{EMBEDS_OFF}</AsLine>;
   if (state.is === "unknown") return <AsLine>{NOT_A_KIND}</AsLine>;
   const { embed } = state;
   const shape = SHAPES[embed.kind];
-  const picture = foundOf({ previews }, href)?.picture ?? null;
-  const isShown = isPressed && state.is === "offered";
+  const isShown = player === "shown" && state.is === "offered";
+  // Only this press puts the reader into the player: a block that is drawn anew for another reason,
+  // as when somebody else moves it, has its frame again and nobody in it.
   const press = () => {
-    setAsked(true);
-    setPressed(true);
+    flushSync(() => setPlayer("shown"));
+    watch.current?.enter();
   };
+  const onGuard = (guard: Guard | null) => {
+    watch.current = guard;
+  };
+  // At once, and not when the page is drawn next: the keys that follow are the reader's.
+  const close = () => flushSync(() => setPlayer("closed"));
   return (
     <Drawn part={part} state={isShown ? "shown" : state.is}>
       <LinkHead
@@ -121,22 +206,24 @@ export function EmbedBlock(part: ShownLinkProps) {
         status={state.is === "loading" ? "Loading" : addressShown(href)}
       >
         {isShown && (
-          <MenuItem icon={EyeOff} onClick={() => setPressed(false)}>
+          <MenuItem icon={EyeOff} onClick={() => setPlayer("card")}>
             {`Stop showing the ${WHAT[shape]}`}
           </MenuItem>
         )}
       </LinkHead>
-      <div className="blk-embed-room" data-shape={shape}>
-        {isShown ? (
-          <Frame key={embed.frame} embed={embed} href={href} isAsked={isAsked} />
-        ) : (
-          <Ask
-            embed={embed}
-            picture={picture === null ? null : links.picture(picture)}
-            onPress={state.is === "offered" ? press : null}
-          />
-        )}
-      </div>
+      {isShown ? (
+        <>
+          <Shown key={embed.frame} embed={embed} part={part} onGuard={onGuard} onTaken={close} />
+          <OwnLink href={href} />
+        </>
+      ) : (
+        <Ask
+          embed={embed}
+          part={part}
+          why={player === "closed" ? TOOK_KEYBOARD : null}
+          onPress={state.is === "offered" ? press : null}
+        />
+      )}
       {state.is === "unreachable" && (
         <Note action="Try again" onAction={links.again}>
           {UNREACHABLE}

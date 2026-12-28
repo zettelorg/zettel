@@ -1,0 +1,122 @@
+/**
+ * Where the reader is, as far as a page can know it of a frame of another site, which shows the page
+ * nothing of what happens in it. `inside`: they went into the player, by a press of ours in its room
+ * or by the Tab key. `elsewhere`: anything since then that gave the keyboard to the page, and before
+ * the first of those.
+ */
+type Reader = "inside" | "elsewhere";
+
+/** The watch over one frame, for as long as it is drawn. */
+export interface Guard {
+  /** A press of ours for the player: the reader is in it, and the keyboard is in its room. */
+  enter: () => void;
+  stop: () => void;
+}
+
+export interface Guarded {
+  frame: HTMLIFrameElement;
+  /** What the frame stands in, which is ours and can hold the keyboard itself. */
+  room: HTMLElement;
+  /** Lies over the frame while the reader is elsewhere, so that a press there is one of ours first. */
+  shield: HTMLElement;
+  /** The frame took the keyboard while the reader was elsewhere. It has to be gone when this returns. */
+  onTaken: () => void;
+  /** Gives the keyboard back to what of the page had it last, if anything had. */
+  giveBack: (last: HTMLElement | null) => void;
+}
+
+/**
+ * Keeps what the reader types into the page from a frame of another site. A script in a frame can
+ * take the keyboard whenever it likes once the reader has pressed anything in it, and in one
+ * browser before that: no attribute of a frame forbids it. So the page looks at each time the
+ * frame gets the keyboard. The reader went into it if their last press was one of ours in its
+ * room, or if the Tab key led there. Otherwise the frame took it, and is closed at once: the keys
+ * that follow go where the reader was.
+ *
+ * The mouse over a frame says nothing: it rests there while somebody types. So a press on a player
+ * by a reader who was elsewhere lands on the shield first, and the next one is the player's.
+ */
+export function guard({ frame, room, shield, onTaken, giveBack }: Guarded): Guard {
+  let where: Reader = "elsewhere";
+  /** The Tab key while it is down, unless the page kept it for itself, as the text does. */
+  let tab: KeyboardEvent | null = null;
+  let last: HTMLElement | null = null;
+  const set = (next: Reader) => {
+    where = next;
+    shield.hidden = next === "inside";
+  };
+  const isOurs = (target: EventTarget | null) => target instanceof Node && room.contains(target);
+  const stop = new AbortController();
+  const options = { signal: stop.signal, capture: true };
+
+  const enter = () => {
+    set("inside");
+    room.focus({ preventScroll: true });
+  };
+  shield.addEventListener("click", enter, options);
+  document.addEventListener(
+    "focusin",
+    ({ target }) => {
+      // The frame itself is looked at when the window loses the keyboard to it.
+      if (target === frame) return;
+      tab = null;
+      if (isOurs(target)) return;
+      if (target instanceof HTMLElement) last = target;
+      set("elsewhere");
+    },
+    options,
+  );
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) => {
+      tab = null;
+      if (!isOurs(target)) set("elsewhere");
+    },
+    options,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      tab = event.key === "Tab" ? event : null;
+    },
+    options,
+  );
+  document.addEventListener(
+    "keyup",
+    () => {
+      tab = null;
+    },
+    options,
+  );
+  // The page has the keyboard again without anything of it being named, as after a press beside
+  // everything. A window that comes back with the frame as it was is no such thing.
+  window.addEventListener(
+    "focus",
+    ({ target }) => {
+      if (target === window && document.activeElement !== frame) set("elsewhere");
+    },
+    options,
+  );
+  const look = () => {
+    if (stop.signal.aborted || document.activeElement !== frame) return;
+    const went = where === "inside" || tab?.defaultPrevented === false;
+    tab = null;
+    if (went) {
+      set("inside");
+      return;
+    }
+    onTaken();
+    giveBack(last?.isConnected === true ? last : null);
+  };
+  // The window loses the keyboard when a frame in it gets it. One browser names the frame only
+  // after the event.
+  window.addEventListener(
+    "blur",
+    ({ target }) => {
+      if (target === window) queueMicrotask(look);
+    },
+    options,
+  );
+  set(where);
+  return { enter, stop: () => stop.abort() };
+}

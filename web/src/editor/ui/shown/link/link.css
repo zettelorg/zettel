@@ -74,6 +74,20 @@
     object-fit: cover;
   }
 
+  /* Over the frame while the reader is elsewhere on the page: a press there is ours first, and the
+     wheel moves the page. The script that watches the frame takes it away and puts it back. */
+  .blk-embed-shield {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
   /* Over the picture, which is another site's: the words are ours, and are read on our ground. */
   .blk-embed-ask {
     position: absolute;

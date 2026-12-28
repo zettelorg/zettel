@@ -9,7 +9,7 @@ import { fakeLinks, FOUND, line, linkLine, openLinks, preview, TRIP, VIDEO } fro
 closePagesAfterEach();
 
 describe("the keyboard and a link that is shown as something else", () => {
-  it("goes to the button that asks for the frame, then into the frame, and back to the text", async () => {
+  it("goes to the button that asks for the frame, then to the room of the frame, and back to the text", async () => {
     const { links } = fakeLinks();
     const page = openLinks(linkLine("e", "embed", VIDEO), links);
     caretAt(page, [1, 3]);
@@ -17,12 +17,14 @@ describe("the keyboard and a link that is shown as something else", () => {
     const ask = screen.getByRole("button", { name: "Show the video" });
     expect(ask).toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    const frame = document.querySelector("iframe");
-    expect(frame).toHaveFocus();
-    // The page takes the keyboard back, and the same key leads to the frame that is there now.
+    // The frame gets the keyboard from the reader alone: the Tab key leads into it from its room.
+    const room = screen.getByRole("group", { name: "Vimeo: vimeo.com/76979871" });
+    expect(room).toContainElement(document.querySelector("iframe"));
+    expect(room).toHaveFocus();
+    // The page takes the keyboard back, and the same key leads to the room that is there now.
     page.editor.view.focus();
     expect(press(page, "Mod-Enter")).toBe(true);
-    expect(frame).toHaveFocus();
+    expect(room).toHaveFocus();
     // Escape in a button of ours leads back to the text, with the block chosen as a whole.
     screen.getByRole("button", { name: "Vimeo actions" }).focus();
     await userEvent.keyboard("{Escape}");

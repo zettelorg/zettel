@@ -1,12 +1,39 @@
 import { type EmbedKind, type Referrer, SITES } from "./sites";
 
+/** How the reader got the app: over https, or on the machine itself, or not. */
+export type Served = "secure" | "plain";
+
+export const served = (): Served => (window.isSecureContext ? "secure" : "plain");
+
+/** A player runs its scripts with its own origin, which is never ours. */
+const PLAYS = ["allow-scripts", "allow-same-origin"] as const;
+
+/** What the frame of each site needs to be what it is. A new site gets its row. */
+const NEEDS: Record<EmbedKind, readonly string[]> = {
+  youtube: PLAYS,
+  vimeo: PLAYS,
+  openstreetmap: PLAYS,
+  loom: PLAYS,
+  spotify: PLAYS,
+};
+
+/** Whether a frame may open a tab. Such a tab is never held to the rules of its frame. */
+const TABS: Record<Served, readonly string[]> = {
+  secure: ["allow-popups", "allow-popups-to-escape-sandbox"],
+  // Nothing keeps a tab from this one here: the browser heeds `Cross-Origin-Opener-Policy` only on a
+  // page that it got safely. So a player opens none, and the block has a link of ours.
+  plain: [],
+};
+
 /**
- * What a frame of another site may do here. It runs its scripts with its own origin, which is never
- * ours, and opens links in tabs of their own. It cannot take this tab elsewhere, send a form, or
+ * What the frame of a site may do here, and the only place that says so. Where the page was served
+ * safely it opens links in tabs of their own. It cannot take this tab to an address of its choice
+ * (one step back in its history it can, in two engines: `docs/embeds.md`), send a form, or
  * open a dialog of the browser. The server's `Content-Security-Policy` allows no other frame.
  */
-export const SANDBOX =
-  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+export function sandboxOf(site: EmbedKind, how: Served): string {
+  return [...NEEDS[site], ...TABS[how]].join(" ");
+}
 
 /**
  * What each player is allowed beside that, and nothing more: the camera, the microphone, the place
