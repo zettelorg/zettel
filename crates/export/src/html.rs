@@ -12,7 +12,7 @@ const POLICY: &str = "default-src 'none'; img-src 'self' file: data:; media-src 
 /// How the pages look, in light and in dark.
 const STYLE: &str = include_str!("page.css");
 
-/// See the [module](self).
+/// HTML that is made of the tags of this crate alone, and of text and values that it has escaped itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Html(String);
 

@@ -36,8 +36,6 @@ mod rooms;
 mod tools;
 mod world;
 
-use std::collections::BTreeSet;
-
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{HeaderName, Method, StatusCode};
 use serde_json::Value;

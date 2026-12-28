@@ -91,7 +91,8 @@ enum End {
     Done,
 }
 
-/// See the [module](self).
+/// An export while it is made: pages and the bytes of their files go in, one after another, and the bytes of
+/// the ZIP come out. It holds the plan and what is written at the end, and never more than one page.
 #[derive(Debug)]
 pub struct Archive {
     zip: ZipWriter,

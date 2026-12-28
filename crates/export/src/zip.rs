@@ -108,7 +108,8 @@ impl std::fmt::Debug for Entry {
     }
 }
 
-/// See the [module](self).
+/// A ZIP as it is made: names and bytes go in, the bytes of the archive come out, and no entry is ever whole in
+/// memory.
 #[derive(Debug)]
 pub struct ZipWriter {
     stamp: Stamp,

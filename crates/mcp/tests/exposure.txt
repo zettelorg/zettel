@@ -39,6 +39,7 @@ rename_workspace                 Admin    change   by name            -
 delete_workspace                 Refused  destroy  no: RefusesTokens  -
 list_audit                       Admin    read     listed             -
 watch_events                     Read     read     no: Socket         in a space
+download_workspace_export        Read     read     no: Bytes          in a space
 list_favorites                   Read     read     listed             in a space
 list_groups                      Read     read     listed             -
 create_group                     Admin    add      by name            -
@@ -77,6 +78,7 @@ get_page_blocks                  Read     read     listed             in a space
 write_page_blocks                Write    change   listed             in a space
 recover_page                     Refused  change   no: RefusesTokens  -
 duplicate_page                   Write    add      listed             in a space
+download_page_export             Read     read     no: Bytes          in a space
 set_favorite                     Refused  change   no: RefusesTokens  -
 remove_favorite                  Refused  change   no: RefusesTokens  -
 list_files                       Read     read     listed             in a space
@@ -122,6 +124,7 @@ delete_space                     Full     destroy  by name            -
 get_space_access                 Read     read     listed             -
 set_space_access                 Full     share    by name            -
 get_space_audience               Read     read     listed             in a space
+download_space_export            Read     read     no: Bytes          in a space
 list_tags                        Read     read     listed             in a space
 create_tag                       Write    add      listed             -
 change_tag                       Write    change   listed             -

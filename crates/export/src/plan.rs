@@ -50,7 +50,8 @@ struct Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Place(u32);
 
-/// See the [module](self).
+/// Where each page goes in the archive. It is made once, before the first byte, from the tree as the reader has
+/// it, and it is all that an export holds of the whole workspace.
 #[derive(Debug)]
 pub struct Plan {
     format: ExportFormat,

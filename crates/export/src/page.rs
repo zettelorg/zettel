@@ -26,7 +26,7 @@ pub struct Below {
     pub address: RelativeAddress,
 }
 
-/// See the [module](self).
+/// One page with all that is written about it: what Markdown, HTML and the file for Zettel are each made of.
 #[derive(Debug, Clone)]
 pub struct PageDoc<'a> {
     pub record: &'a PageRecord,

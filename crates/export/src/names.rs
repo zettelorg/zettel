@@ -20,8 +20,8 @@ pub const UNTITLED: &str = "Untitled";
 /// The longest ending of a file that is kept as one: `.markdown`, `.sqlite3`.
 const MAX_ENDING: usize = 16;
 
-/// One name in a folder of the archive: a name as the [module](self) says, which no other entry of its folder
-/// has, in any case.
+/// One name in a folder of the archive: one that every system takes, and that no other entry of its folder has,
+/// in any case. Only a [`Folder`] makes one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name(Box<str>);
 
