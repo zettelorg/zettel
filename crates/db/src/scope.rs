@@ -25,7 +25,7 @@ pub enum Authority {
     /// A program, with the scope of its API token.
     Token(TokenScope),
     /// The assistant of the server, which looks something up for the person who asked it. It reads, and
-    /// nothing else: see [`Scope::may_write`].
+    /// nothing else: `Scope::may_write` says so to whatever would write.
     Assistant,
 }
 
