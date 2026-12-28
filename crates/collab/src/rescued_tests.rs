@@ -2,7 +2,7 @@ use zettel_doc::engine::ClientId;
 
 use super::*;
 
-fn unseen(parts: &[(u64, &str)]) -> UnseenText {
+pub(super) fn unseen(parts: &[(u64, &str)]) -> UnseenText {
     let range = |(clock, text): &(u64, &str)| {
         let units = text.encode_utf16().count() as u64;
         *clock..clock + units
@@ -17,7 +17,7 @@ fn unseen(parts: &[(u64, &str)]) -> UnseenText {
     }
 }
 
-fn added(parts: &[(u64, &str)]) -> Vec<AddedText> {
+pub(super) fn added(parts: &[(u64, &str)]) -> Vec<AddedText> {
     let part = |(clock, text): &(u64, &str)| AddedText {
         clock: *clock,
         text: (*text).to_owned(),
@@ -26,7 +26,11 @@ fn added(parts: &[(u64, &str)]) -> Vec<AddedText> {
 }
 
 /// What is left of the texts.
-fn left(texts: &[UnseenText], claims: &[(u64, u64)], parts: &[(u64, &str)]) -> Vec<String> {
+pub(super) fn left(
+    texts: &[UnseenText],
+    claims: &[(u64, u64)],
+    parts: &[(u64, &str)],
+) -> Vec<String> {
     let claims = claims.iter().map(|(clock, length)| *clock..clock + length);
     let rescue = Rescue::new(claims.collect()).unwrap();
     let (clocks, _) = arrived(&rescue, &added(parts), texts);
@@ -249,20 +253,20 @@ fn a_crafted_claim_costs_little() {
 }
 
 /// Two letters only, so that nearly everything looks like something else.
-struct Game {
-    random: u64,
-    clock: u64,
+pub(super) struct Game {
+    pub(super) random: u64,
+    pub(super) clock: u64,
 }
 
 impl Game {
-    fn below(&mut self, count: u64) -> u64 {
+    pub(super) fn below(&mut self, count: u64) -> u64 {
         self.random ^= self.random << 13;
         self.random ^= self.random >> 7;
         self.random ^= self.random << 17;
         (self.random >> 8) % count
     }
 
-    fn type_in(&mut self, len: u64) -> (u64, String) {
+    pub(super) fn type_in(&mut self, len: u64) -> (u64, String) {
         let letters = (0..len).map(|_| if self.below(2) == 0 { 'a' } else { 'b' });
         let letters = letters.collect();
         let typed = (self.clock, letters);

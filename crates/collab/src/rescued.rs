@@ -16,6 +16,25 @@
 //!   were its author's decision, and of the others there is a note of their own.
 //! - Each added letter counts once. If the browser names it as well, it is lost itself, so it is no
 //!   proof of anything until its own range has arrived.
+//!
+//! **What a page puts back, and what is taken for it.** A page puts back what it saw: its texts as they stood,
+//! one typed into the other, and with them what somebody has deleted on purpose since they died, of which there
+//! is no note any more. So a piece that the update inserts is first read as a whole (`weave`): each of its
+//! letters is the next one of the text that it is in, or the first one of another text, which ends before the
+//! one around it goes on, or it is of no text. A piece has no more letters of no text than were named without a
+//! note. Those of them that are between the letters of a text are the "others" of the rule, and all pieces
+//! together have no more of these than were named without a note.
+//!
+//! A piece is read with as few letters of no text as it takes, and the piece that needs the fewest of them
+//! between the letters of a text is read first. A letter that is passed over although it is one of a text
+//! leaves the rest of that text to stand for another one: "cat" without its "c" is "at", and if "at" was named
+//! and never sent, it would count as there, and nobody would put it back. Read with the fewest, the letters
+//! that are there are all the texts that they can be, and the room puts back what is not among them. A page
+//! that has sent all that it names loses nothing either way. But what one piece passes over without need is
+//! missing for the next one, whose text is on the page twice then.
+//!
+//! What cannot be read like this is looked for one text at a time: where it stands together, and then with
+//! letters in between.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -23,7 +42,7 @@ use std::ops::Range;
 use zettel_doc::engine::{AddedText, UnseenText};
 
 use crate::frames::Rescue;
-use weave::{Owners, Texts};
+use weave::{Reading, Texts};
 
 mod weave;
 
@@ -312,12 +331,37 @@ impl<'a> Search<'a> {
         after > 0 && after < before
     }
 
-    /// Reads the parts that are nothing but named texts.
+    /// Reads the parts that are nothing but named texts, and then those that have letters of no text in them
+    /// as well: the ones that need the fewest of those between the letters of a text first. It reads each of
+    /// these again then, because the parts before it have taken texts and letters.
     fn read_parts(&mut self) {
-        for part in (0..self.added.parts.len()).rev() {
-            if let Some(owners) = self.added.read_part(part, &self.texts) {
-                self.settle(owners);
+        let parts = (0..self.added.parts.len()).rev();
+        for part in parts.clone() {
+            self.read_part(part, 0);
+        }
+        if self.added.unknown == 0 {
+            return;
+        }
+        // Half of the steps stay for what this does not find, and is looked for apart then.
+        let kept = self.added.steps / 2;
+        self.added.steps -= kept;
+        let fewest = |part| {
+            let reading = self.added.read_with_fewest(part, &self.texts)?;
+            Some((reading.inside, reading.passed, part))
+        };
+        let mut parts: Vec<_> = parts.filter_map(fewest).collect();
+        parts.sort_by_key(|(inside, passed, _)| (*inside, *passed));
+        for (inside, passed, part) in parts {
+            if inside <= self.added.unknown {
+                self.read_part(part, passed);
             }
+        }
+        self.added.steps += kept;
+    }
+
+    fn read_part(&mut self, part: usize, most_passed: usize) {
+        if let Some(reading) = self.added.read_part(part, &self.texts, most_passed) {
+            self.settle(reading);
         }
     }
 
@@ -326,12 +370,16 @@ impl<'a> Search<'a> {
         if self.added.take(piece, Between::Nothing) {
             return self.texts.close(index);
         }
-        if let Some(owners) = self.added.find_woven(index, &self.texts) {
-            self.settle(owners);
+        if let Some(reading) = self.added.find_woven(index, &self.texts) {
+            self.settle(reading);
         }
     }
 
-    fn settle(&mut self, mut owners: Owners) {
+    fn settle(&mut self, reading: Reading) {
+        let Reading {
+            mut owners, inside, ..
+        } = reading;
+        let mut is_found = false;
         owners.sort_by_key(|(_, text)| *text);
         for letters in owners.chunk_by(|(_, one), (_, other)| one == other) {
             let text = letters.first().map(|(_, text)| *text);
@@ -343,6 +391,11 @@ impl<'a> Search<'a> {
             };
             self.added.use_up(piece, letters.iter().map(|(at, _)| *at));
             self.texts.close(text);
+            is_found = true;
+        }
+        // Letters were passed over only for a text that was looked for.
+        if is_found {
+            self.added.unknown = self.added.unknown.saturating_sub(inside);
         }
     }
 
@@ -388,3 +441,7 @@ pub(crate) fn arrived(
 #[cfg(test)]
 #[path = "rescued_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "rescued/passed_tests.rs"]
+mod passed_tests;

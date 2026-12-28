@@ -244,12 +244,24 @@ fn number_in(variable: &str) -> Option<u64> {
     Some(text.parse().expect("a number"))
 }
 
+/// How many cases a seed makes, and of how many steps each, if nobody says otherwise.
+const CASES: (u64, u64) = (256, 60);
+
 /// Runs many cases, and prints the seed and the shortest one if any fails.
 fn check(a_step: impl Strategy<Value = Step>, run: impl Fn(&mut World, &[Step]) -> Checked) {
     let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let seed = number_in("ZETTEL_ROOM_SEED").unwrap_or(u64::from(clock.subsec_nanos()));
-    let cases = number_in("ZETTEL_ROOM_CASES").unwrap_or(256);
-    let steps = number_in("ZETTEL_ROOM_STEPS").unwrap_or(60);
+    let cases = number_in("ZETTEL_ROOM_CASES").unwrap_or(CASES.0);
+    let steps = number_in("ZETTEL_ROOM_STEPS").unwrap_or(CASES.1);
+    check_cases(seed, (cases, steps), a_step, run);
+}
+
+fn check_cases(
+    seed: u64,
+    (cases, steps): (u64, u64),
+    a_step: impl Strategy<Value = Step>,
+    run: impl Fn(&mut World, &[Step]) -> Checked,
+) {
     let mut runner = TestRunner::new(Config {
         cases: cases.try_into().unwrap(),
         rng_seed: RngSeed::Fixed(seed),
@@ -341,14 +353,28 @@ fn nothing_is_lost_when_a_room_dies_in_a_save() {
 /// back after its author had deleted it.
 #[test]
 fn the_server_leaves_honest_pages_to_themselves() {
-    check(a_step_of_honest_people(), |world, steps| {
-        world.many_clients = 1_000;
-        run(world, steps)?;
-        match world.counts.get("put back") {
-            None => Ok(()),
-            Some(_) => Err("the server has put back what a page was to put back".to_owned()),
-        }
-    });
+    check(a_step_of_honest_people(), left_to_themselves);
+}
+
+fn left_to_themselves(world: &mut World, steps: &[Step]) -> Checked {
+    world.many_clients = 1_000;
+    run(world, steps)?;
+    match world.counts.get("put back") {
+        None => Ok(()),
+        Some(_) => Err("the server has put back what a page was to put back".to_owned()),
+    }
+}
+
+/// The seeds with which the server did not leave them to themselves once, the first one first. A seed makes the
+/// same cases only as long as the steps of honest people are the same, so what one has found is a test with its
+/// steps as well, like the one below.
+const SEEDS_OF_HONEST_PEOPLE: [u64; 1] = [382_382_417];
+
+#[test]
+fn the_server_leaves_honest_pages_to_themselves_with_the_seeds_that_found_a_fault() {
+    for seed in SEEDS_OF_HONEST_PEOPLE {
+        check_cases(seed, CASES, a_step_of_honest_people(), left_to_themselves);
+    }
 }
 
 /// Somebody moves a block, so that its sentence is theirs in one piece, and types a letter in front of it. The
