@@ -14,6 +14,8 @@ mod identity;
 mod imports;
 mod once;
 mod personal;
+#[cfg(test)]
+mod previews;
 mod principal;
 mod public;
 mod removal;

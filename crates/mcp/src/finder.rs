@@ -14,7 +14,7 @@ use zettel_tools::{
     Api, Caller, Failure, JsonObject, Reached, Reply, Tool, ToolProblem, Tools, capped,
 };
 
-use crate::definition::hints;
+use crate::definition::{Words, hints, words_of_any};
 use crate::options::Shown;
 
 /// How many tools an answer has at most.
@@ -60,7 +60,8 @@ pub(crate) fn definitions(
     let areas = areas(tools, caller).into_keys().collect::<Vec<_>>();
     let areas = areas.join(", ");
     let finders = ALL.into_iter().filter(is_of_use);
-    finders.map(move |finder| finder.definition(&areas))
+    let words = words_of_any(tools);
+    finders.map(move |finder| finder.definition(&areas, words))
 }
 
 impl Finder {
@@ -76,8 +77,8 @@ impl Finder {
         }
     }
 
-    /// `areas`: what there are tools about.
-    fn definition(self, areas: &str) -> Definition {
+    /// `areas`: what there are tools about. `runs`: whose words the tools answer with that can be run.
+    fn definition(self, areas: &str, runs: Words) -> Definition {
         let (text, effect) = match self {
             Self::Find => (
                 format!(
@@ -122,7 +123,14 @@ impl Finder {
         schema.sort_all_objects();
         // It is an object, as is to be seen above.
         let schema = schema.as_object().cloned().unwrap_or_default();
-        Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints(effect, false))
+        let words = match self {
+            // It answers with what this server says about its tools.
+            Self::Find => Words::OfTheWorkspace,
+            // Every tool that only reads runs under both.
+            Self::Run(_) => runs,
+        };
+        let hints = hints(effect, false, words);
+        Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints)
     }
 
     pub(crate) async fn run(

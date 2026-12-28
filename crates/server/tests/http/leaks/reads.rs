@@ -575,6 +575,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/body",
         "/pages/{page_id}/export",
         "/pages/{page_id}/files",
+        "/pages/{page_id}/link-previews",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
         "/public-links",

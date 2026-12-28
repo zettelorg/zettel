@@ -17,6 +17,7 @@ import type {
   GroupId,
   ImportId,
   InviteId,
+  LinkPreviewId,
   InviteToken,
   Made,
   PageId,
@@ -63,6 +64,7 @@ export interface WireIds {
   GroupId: GroupId;
   ImportId: ImportId;
   InviteId: InviteId;
+  LinkPreviewId: LinkPreviewId;
   PageId: PageId;
   PublicLinkId: PublicLinkId;
   SessionId: SessionId;

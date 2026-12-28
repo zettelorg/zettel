@@ -1,0 +1,343 @@
+{
+  "sites": [
+    {
+      "kind": "youtube",
+      "name": "YouTube",
+      "origin": "https://www.youtube-nocookie.com",
+      "source": "https://www.youtube-nocookie.com/embed/",
+      "referrer": "server"
+    },
+    {
+      "kind": "vimeo",
+      "name": "Vimeo",
+      "origin": "https://player.vimeo.com",
+      "source": "https://player.vimeo.com/video/",
+      "referrer": "nothing"
+    },
+    {
+      "kind": "openstreetmap",
+      "name": "OpenStreetMap",
+      "origin": "https://www.openstreetmap.org",
+      "source": "https://www.openstreetmap.org/export/embed.html",
+      "referrer": "nothing"
+    },
+    {
+      "kind": "loom",
+      "name": "Loom",
+      "origin": "https://www.loom.com",
+      "source": "https://www.loom.com/embed/",
+      "referrer": "nothing"
+    },
+    {
+      "kind": "spotify",
+      "name": "Spotify",
+      "origin": "https://open.spotify.com",
+      "source": "https://open.spotify.com/embed/",
+      "referrer": "nothing"
+    }
+  ],
+  "cases": [
+    {
+      "href": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "http://youtube.com/watch?list=x&v=aqz-KE-bpKQ&t=90",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=90"
+      }
+    },
+    {
+      "href": "https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=1h2m3s",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=3723"
+      }
+    },
+    {
+      "href": "https://music.youtube.com/watch?v=aqz-KE-bpKQ",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://youtu.be/aqz-KE-bpKQ?si=abc&t=5s",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=5"
+      }
+    },
+    {
+      "href": "https://www.youtube.com/shorts/aqz-KE-bpKQ",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://www.youtube.com/live/aqz-KE-bpKQ?start=7",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=7"
+      }
+    },
+    {
+      "href": "https://www.youtube.com/embed/aqz-KE-bpKQ",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://youtu.be/aqz-KE-bpKQ?t=soon",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://youtu.be/aqz-KE-bpKQ?t=99999999999",
+      "embed": {
+        "kind": "youtube",
+        "frame": "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ"
+      }
+    },
+    {
+      "href": "https://www.youtube.com/watch",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com/watch?v=short",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com/watch?v=aqz-KE-bpK%2F",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com/watch?v=aqz-KE-bpK\"",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com/@somebody",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com.example.org/watch?v=aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "https://notyoutube.com/watch?v=aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "https://www.youtube.com:8443/watch?v=aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "https://ana@www.youtube.com/watch?v=aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "https://example.org/https://youtu.be/aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "https://vimeo.com/76979871",
+      "embed": {
+        "kind": "vimeo",
+        "frame": "https://player.vimeo.com/video/76979871?dnt=1"
+      }
+    },
+    {
+      "href": "https://vimeo.com/76979871/",
+      "embed": {
+        "kind": "vimeo",
+        "frame": "https://player.vimeo.com/video/76979871?dnt=1"
+      }
+    },
+    {
+      "href": "https://vimeo.com/76979871/8272103f6e",
+      "embed": {
+        "kind": "vimeo",
+        "frame": "https://player.vimeo.com/video/76979871?dnt=1&h=8272103f6e"
+      }
+    },
+    {
+      "href": "https://player.vimeo.com/video/76979871?h=8272103f6e",
+      "embed": {
+        "kind": "vimeo",
+        "frame": "https://player.vimeo.com/video/76979871?dnt=1&h=8272103f6e"
+      }
+    },
+    {
+      "href": "https://vimeo.com/76979871/a%26b",
+      "embed": null
+    },
+    {
+      "href": "https://vimeo.com/about",
+      "embed": null
+    },
+    {
+      "href": "https://vimeo.com/7697987176979871",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/52.3702/4.8952",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88147%2C52.36391%2C4.90893%2C52.37649&layer=mapnik"
+      }
+    },
+    {
+      "href": "https://openstreetmap.org/#map=0/0/0",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=-180.00000%2C-85.00000%2C180.00000%2C85.00000&layer=mapnik"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/?mlat=52.3702&mlon=4.8952#map=15/52.3702/4.8952&layers=T",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88147%2C52.36391%2C4.90893%2C52.37649&layer=mapnik&marker=52.37020%2C4.89520"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=19/-84.9999/179.9999",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=179.99904%2C-84.99996%2C180.00000%2C-84.99984&layer=mapnik"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/?mlat=x&mlon=4#map=15/52.3702/4.8952",
+      "embed": {
+        "kind": "openstreetmap",
+        "frame": "https://www.openstreetmap.org/export/embed.html?bbox=4.88147%2C52.36391%2C4.90893%2C52.37649&layer=mapnik"
+      }
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=25/52.3702/4.8952",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/95/4.8952",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/nan/4.8952",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/1e1/4.8952",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/52.3702",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/#map=15/52.3702/4.8952/1",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/",
+      "embed": null
+    },
+    {
+      "href": "https://www.openstreetmap.org/node/1#map=15/52.3702/4.8952",
+      "embed": null
+    },
+    {
+      "href": "https://www.figma.com/design/AbCdEf0123456789/A-name?node-id=1-2&t=x",
+      "embed": null
+    },
+    {
+      "href": "https://www.loom.com/share/0281766fa2d04bb788eaf19e65135184",
+      "embed": {
+        "kind": "loom",
+        "frame": "https://www.loom.com/embed/0281766fa2d04bb788eaf19e65135184"
+      }
+    },
+    {
+      "href": "https://loom.com/embed/0281766fa2d04bb788eaf19e65135184?sid=x",
+      "embed": {
+        "kind": "loom",
+        "frame": "https://www.loom.com/embed/0281766fa2d04bb788eaf19e65135184"
+      }
+    },
+    {
+      "href": "https://www.loom.com/share/0281766fa2d04bb788eaf19e6513518",
+      "embed": null
+    },
+    {
+      "href": "https://www.loom.com/share/../login",
+      "embed": null
+    },
+    {
+      "href": "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x",
+      "embed": {
+        "kind": "spotify",
+        "frame": "https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"
+      }
+    },
+    {
+      "href": "https://open.spotify.com/intl-de/album/4uLU6hMCjMI75M1A2tKUQC",
+      "embed": {
+        "kind": "spotify",
+        "frame": "https://open.spotify.com/embed/album/4uLU6hMCjMI75M1A2tKUQC"
+      }
+    },
+    {
+      "href": "https://open.spotify.com/playlist/4uLU6hMCjMI75M1A2tKUQC",
+      "embed": {
+        "kind": "spotify",
+        "frame": "https://open.spotify.com/embed/playlist/4uLU6hMCjMI75M1A2tKUQC"
+      }
+    },
+    {
+      "href": "https://open.spotify.com/show/4uLU6hMCjMI75M1A2tKUQC",
+      "embed": {
+        "kind": "spotify",
+        "frame": "https://open.spotify.com/embed/show/4uLU6hMCjMI75M1A2tKUQC"
+      }
+    },
+    {
+      "href": "https://open.spotify.com/user/4uLU6hMCjMI75M1A2tKUQC",
+      "embed": null
+    },
+    {
+      "href": "https://open.spotify.com/track/short",
+      "embed": null
+    },
+    {
+      "href": "https://spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+      "embed": null
+    },
+    {
+      "href": "https://example.org/",
+      "embed": null
+    },
+    {
+      "href": "javascript:alert(1)//youtu.be/aqz-KE-bpKQ",
+      "embed": null
+    },
+    {
+      "href": "mailto:ana@example.org",
+      "embed": null
+    }
+  ]
+}

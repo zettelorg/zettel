@@ -5830,6 +5830,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "thiserror",
+ "url",
  "uuid",
  "y-octo",
  "zettel-api",
@@ -5881,6 +5882,42 @@ dependencies = [
  "zettel-doc",
  "zettel-text",
  "zip",
+]
+
+[[package]]
+name = "zettel-fetch"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "html5ever",
+ "hyper",
+ "hyper-util",
+ "rustix",
+ "rustls",
+ "rustls-platform-verifier",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "zettel-fetch-mock",
+ "zettel-reach",
+ "zettel-tls",
+]
+
+[[package]]
+name = "zettel-fetch-mock"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "rcgen",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "zettel-fetch",
+ "zettel-tls",
 ]
 
 [[package]]
@@ -5979,6 +6016,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "zettel-oidc-mock",
+ "zettel-reach",
  "zettel-tls",
 ]
 
@@ -6002,6 +6040,15 @@ dependencies = [
  "serde_json",
  "thiserror",
  "utoipa",
+]
+
+[[package]]
+name = "zettel-reach"
+version = "0.0.0"
+dependencies = [
+ "ipnet",
+ "thiserror",
+ "url",
 ]
 
 [[package]]
@@ -6068,6 +6115,8 @@ dependencies = [
  "zettel-db",
  "zettel-doc",
  "zettel-export",
+ "zettel-fetch",
+ "zettel-fetch-mock",
  "zettel-find",
  "zettel-import",
  "zettel-index",
