@@ -4,18 +4,21 @@
 //! call.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
+use axum::response::Response;
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::Receiver;
 use tokio::task::spawn_blocking;
-use tower::ServiceExt as _;
+use tower::ServiceExt;
+use tower_http::decompression::Decompression;
 use zettel_api::{ApiErrorBody, ApiErrorCode, ChangeKey};
 use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Committed, Db, NotBuilt};
@@ -32,6 +35,29 @@ pub(crate) const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch
 
 pub(crate) const CHANGE_KEY: HeaderName = HeaderName::from_static("change-key");
 
+/// How an answer is asked to be packed on its way. A browser asks for that with every request, so the tests do it
+/// too: the requests of an application take these in turn, and [`Call::send`] unpacks what comes. Whatever a
+/// route answers with is so read to its end by a compression as well, without a test of its own for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Packing {
+    Plain,
+    Gzip,
+    Brotli,
+}
+
+impl Packing {
+    const IN_TURN: [Self; 3] = [Self::Plain, Self::Gzip, Self::Brotli];
+
+    /// What `Content-Encoding` calls it.
+    pub(crate) const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Plain => None,
+            Self::Gzip => Some("gzip"),
+            Self::Brotli => Some("br"),
+        }
+    }
+}
+
 /// The application, served to one test.
 #[derive(Debug, Clone)]
 pub(crate) struct App {
@@ -40,6 +66,8 @@ pub(crate) struct App {
     db: Db,
     /// What keeps the right to write the text of pages, for as long as the application is there.
     rooms: Option<Arc<Rooms>>,
+    /// How many requests were made for it: the next one is packed as its turn says.
+    asked: Arc<AtomicUsize>,
 }
 
 #[derive(Debug)]
@@ -70,6 +98,7 @@ impl App {
             db: state.db().clone(),
             router: zettel_server::router(state),
             rooms: None,
+            asked: Arc::default(),
         }
     }
 
@@ -183,12 +212,17 @@ impl App {
 
     /// A request that says nothing about where it comes from.
     pub(crate) fn call_from_anywhere(&self, method: Method, uri: &str) -> Call {
+        let turn = self.asked.fetch_add(1, Ordering::Relaxed) % Packing::IN_TURN.len();
         Call {
             router: self.router.clone(),
             method,
             uri: uri.to_owned(),
             headers: Vec::new(),
             body: Vec::new(),
+            packing: Packing::IN_TURN
+                .get(turn)
+                .copied()
+                .unwrap_or(Packing::Plain),
         }
     }
 }
@@ -200,9 +234,17 @@ pub(crate) struct Call {
     uri: String,
     headers: Vec<(HeaderName, String)>,
     body: Vec<u8>,
+    /// How [`Call::send`] asks for the answer.
+    packing: Packing,
 }
 
 impl Call {
+    /// Asks for the answer packed like this, and not as the turn of the request would have it.
+    pub(crate) fn packed(mut self, packing: Packing) -> Self {
+        self.packing = packing;
+        self
+    }
+
     /// Adds a header. `Sec-Fetch-Site` takes the place of the one that [`App::call`] gave.
     pub(crate) fn header(mut self, name: HeaderName, value: impl Into<String>) -> Self {
         if name == SEC_FETCH_SITE {
@@ -255,6 +297,7 @@ impl Call {
             status: response.status(),
             is_stub: response.extensions().get::<NotBuilt>().is_some(),
             headers: response.headers().clone(),
+            packed: None,
             body: to_bytes(response.into_body(), usize::MAX).await?,
         })
     }
@@ -277,23 +320,48 @@ impl Call {
 
     /// Sends the request. The answer has to be one that the document knows, and if it is a success, the
     /// request as well.
+    ///
+    /// It asks for the answer packed as [`Packing`] says and unpacks it, so the body is what the route
+    /// wrote. A request that says itself what it accepts is sent as it is, and its answer is not touched.
     pub(crate) async fn send(self) -> Result<Answer> {
         let (path, query) = self.uri.split_once('?').unwrap_or((&self.uri, ""));
         let operation = described::operation(&self.method, path)?;
         let (query, sent) = (query.to_owned(), self.body.clone());
+        let says_itself = (self.headers.iter()).any(|(name, _)| *name == header::ACCEPT_ENCODING);
+        let packing = if says_itself {
+            Packing::Plain
+        } else {
+            self.packing
+        };
         let mut request = Request::builder().method(self.method).uri(self.uri);
         for (name, value) in self.headers {
             request = request.header(name, value);
         }
-        let response = self
-            .router
+        // What the answer says of its packing, before that is taken off.
+        let came = Arc::new(OnceLock::new());
+        let seen = Arc::clone(&came);
+        let router = ServiceExt::<Request<Body>>::map_response(self.router, move |it: Response| {
+            let packed = it.headers().get(header::CONTENT_ENCODING);
+            seen.get_or_init(|| packed.and_then(|it| it.to_str().ok()).map(str::to_owned));
+            it
+        });
+        let unpacking = Decompression::new(router)
+            .gzip(packing == Packing::Gzip)
+            .br(packing == Packing::Brotli);
+        let response = unpacking
             .oneshot(request.body(Body::from(self.body))?)
             .await?;
+        let (parts, body) = response.into_parts();
         let answer = Answer {
-            status: response.status(),
-            is_stub: response.extensions().get::<NotBuilt>().is_some(),
-            headers: response.headers().clone(),
-            body: to_bytes(response.into_body(), usize::MAX).await?,
+            status: parts.status,
+            is_stub: parts.extensions.get::<NotBuilt>().is_some(),
+            headers: parts.headers,
+            packed: if says_itself {
+                None
+            } else {
+                came.get().cloned().flatten()
+            },
+            body: to_bytes(Body::new(body), usize::MAX).await?,
         };
         if let Some(operation) = operation {
             let compared = described::exchange(operation, (&query, &sent), &answer);
@@ -309,6 +377,9 @@ pub(crate) struct Answer {
     /// Whether the handler is not written yet.
     pub(crate) is_stub: bool,
     pub(crate) headers: HeaderMap,
+    /// How the answer was packed on its way, where [`Call::send`] asked for that: `gzip` or `br`. The body is
+    /// unpacked, and the headers no longer say it.
+    pub(crate) packed: Option<String>,
     pub(crate) body: Bytes,
 }
 
