@@ -7,6 +7,7 @@
 mod assistants;
 mod chance;
 mod known;
+mod may;
 mod people;
 mod random;
 mod reads;
@@ -106,6 +107,9 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     ImportWorld::create(&stage.db, &stage.world.a, &pages).await?;
     ImportWorld::create(&stage.db, &stage.world.b, &elsewhere).await?;
     stage.add_programs(pages.closed.id).await?;
+    // The member of A opens their own space, and one team space of each workspace is open.
+    let open = [pages.team.id, pages.private.id, elsewhere.team.id];
+    stage.let_the_assistant_read(&open).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();

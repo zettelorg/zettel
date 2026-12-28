@@ -397,7 +397,8 @@ pub(super) async fn everything(
 ) -> Result<()> {
     let mut problems = Vec::new();
     let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
-    for some in stage.callers.chunks(AT_ONCE) {
+    let readers: Vec<_> = stage.callers.iter().chain(&stage.assistants).collect();
+    for some in readers.chunks(AT_ONCE) {
         let mut readings = Vec::new();
         for caller in some {
             readings.push(read_as((stage, &search), workspace, truth, caller));
@@ -478,7 +479,8 @@ fn word(level: i16) -> String {
 async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller) -> Result<()> {
     let is_in = truth.role(workspace, caller.user).is_some()
         && caller.only_with.is_none_or(|only| only == workspace)
-        && truth.is_signed_in(caller);
+        && truth.is_signed_in(caller)
+        && truth.is_asked_for(workspace, caller);
     if !is_in {
         return Ok(());
     }

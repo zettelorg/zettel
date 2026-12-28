@@ -4,16 +4,18 @@ use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, TokenScope,
-    TokenVia, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId,
+    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceRole,
 };
 use zettel_collab::Through;
 
 use crate::approval::{Approver, Deed};
+use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
 use crate::codec::decode;
+use crate::principal::reach_of_token;
 use crate::tenancy::ActivityLine;
-use crate::{Channel, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
+use crate::{Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
 
 /// How far the credential of a request goes, whatever the person behind it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,15 +24,29 @@ pub enum Authority {
     Session,
     /// A program, with the scope of its API token.
     Token(TokenScope),
+    /// The assistant of the server, which looks something up for the person who asked it. It reads, and
+    /// nothing else: see [`Scope::may_write`].
+    Assistant,
 }
 
 impl Authority {
     /// The highest level that it allows on any page.
     pub(crate) fn ceiling(self) -> AccessLevel {
         match self {
-            Self::Token(TokenScope::Read) => AccessLevel::View,
+            Self::Token(TokenScope::Read) | Self::Assistant => AccessLevel::View,
             Self::Token(TokenScope::Write) => AccessLevel::Edit,
             Self::Session | Self::Token(TokenScope::Full | TokenScope::Admin) => AccessLevel::Full,
+        }
+    }
+
+    /// What a credential is told that does not go as far as its person does.
+    #[must_use]
+    pub fn too_weak(self) -> Refusal {
+        match self {
+            // A person at a browser is held back by their role alone.
+            Self::Session => Refusal::ROLE_TOO_LOW,
+            Self::Token(_) => Refusal::TOKEN_TOO_WEAK,
+            Self::Assistant => Refusal::ASSISTANT_ONLY_READS,
         }
     }
 }
@@ -60,11 +76,14 @@ enum EnteredWith {
     Token {
         id: ApiTokenId,
         scope: TokenScope,
-        reach: Reach,
-        channel: Channel,
+        space: Option<SpaceId>,
+        via: TokenVia,
         /// What is written down about the change it is making.
         activity: Option<ActivityLine>,
     },
+    /// The assistant, which looks something up for the person of this session. Only [`Db::enter`] makes this,
+    /// after it has asked whether the assistant may work for them here.
+    Assistant(SessionId),
     /// Nothing: it is good in this very transaction, for which an invite is the reason. Such a scope opens no
     /// other one.
     Joining,
@@ -97,9 +116,8 @@ impl Scope {
         let highest = match self.authority() {
             Authority::Session => WorkspaceRole::Owner,
             Authority::Token(TokenScope::Admin) => WorkspaceRole::Admin,
-            Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full) => {
-                WorkspaceRole::Member
-            }
+            Authority::Token(TokenScope::Read | TokenScope::Write | TokenScope::Full)
+            | Authority::Assistant => WorkspaceRole::Member,
         };
         self.role.min(highest)
     }
@@ -109,6 +127,7 @@ impl Scope {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining => Authority::Session,
             EnteredWith::Token { scope, .. } => Authority::Token(scope),
+            EnteredWith::Assistant(_) => Authority::Assistant,
         }
     }
 
@@ -117,17 +136,19 @@ impl Scope {
     pub fn reach(&self) -> Reach {
         match self.entered_with {
             EnteredWith::Session(_) | EnteredWith::Joining => Reach::Workspace,
-            EnteredWith::Token { reach, .. } => reach,
+            EnteredWith::Token { space, .. } => reach_of_token(space),
+            EnteredWith::Assistant(_) => Reach::OpenToAssistant,
         }
     }
 
-    /// Whether the caller is a program that may only go into one space. What it gets must come through
-    /// `readable_cte!`, which knows the reach, and nothing else about the workspace is for it.
+    /// Whether the caller may not go wherever its person may: a program for one space, or the assistant. What
+    /// it gets must come through `readable_cte!`, which knows the reach, and nothing else about the workspace
+    /// is for it.
     #[must_use]
     pub fn is_confined(&self) -> bool {
         match self.reach() {
             Reach::Workspace => false,
-            Reach::Space(_) => true,
+            Reach::Space(_) | Reach::OpenToAssistant => true,
         }
     }
 
@@ -135,14 +156,8 @@ impl Scope {
     #[must_use]
     pub(crate) fn through(&self) -> Option<Through> {
         match self.entered_with {
-            EnteredWith::Session(_) | EnteredWith::Joining => None,
-            EnteredWith::Token { id, channel, .. } => Some(Through {
-                via: match channel {
-                    Channel::Rest => TokenVia::Rest,
-                    Channel::Mcp => TokenVia::Mcp,
-                },
-                token: id,
-            }),
+            EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_) => None,
+            EnteredWith::Token { id, via, .. } => Some(Through { via, token: id }),
         }
     }
 
@@ -157,7 +172,7 @@ impl Scope {
     #[must_use]
     pub fn activity(&self) -> Option<ActivityLine> {
         match self.entered_with {
-            EnteredWith::Session(_) | EnteredWith::Joining => None,
+            EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_) => None,
             EnteredWith::Token { activity, .. } => activity,
         }
     }
@@ -185,7 +200,7 @@ impl Scope {
     pub(crate) fn agrees_to_publish(&self) -> bool {
         match self.authority() {
             Authority::Session => self.publishing == PublicConsent::Accept,
-            Authority::Token(_) => false,
+            Authority::Token(_) | Authority::Assistant => false,
         }
     }
 
@@ -248,7 +263,7 @@ impl Scope {
 
     pub(crate) fn with_activity(mut self, line: ActivityLine) -> Self {
         match &mut self.entered_with {
-            EnteredWith::Session(_) | EnteredWith::Joining => {}
+            EnteredWith::Session(_) | EnteredWith::Joining | EnteredWith::Assistant(_) => {}
             EnteredWith::Token { activity, .. } => *activity = Some(line),
         }
         self
@@ -264,22 +279,24 @@ impl Scope {
     ///
     /// # Errors
     ///
-    /// [`Refusal::ROLE_TOO_LOW`] or [`Refusal::TOKEN_TOO_WEAK`].
+    /// [`Refusal::ROLE_TOO_LOW`], or what [`Authority::too_weak`] says.
     pub fn require(&self, role: WorkspaceRole) -> Result<(), Refusal> {
         if self.role < role {
             Err(Refusal::ROLE_TOO_LOW)
         } else if self.acting_role() < role {
-            Err(Refusal::TOKEN_TOO_WEAK)
+            Err(self.authority().too_weak())
         } else {
             Ok(())
         }
     }
 
     /// Whether the credential may change anything. `write_in` asks this itself; a write that needs no
-    /// lock has to.
+    /// lock has to. The assistant never may: whatever it would change, a person does at a browser.
     pub(crate) fn may_write(&self) -> Result<(), Refusal> {
         match self.authority() {
-            Authority::Token(TokenScope::Read) => Err(Refusal::TOKEN_TOO_WEAK),
+            Authority::Token(TokenScope::Read) | Authority::Assistant => {
+                Err(self.authority().too_weak())
+            }
             Authority::Session
             | Authority::Token(TokenScope::Write | TokenScope::Full | TokenScope::Admin) => Ok(()),
         }
@@ -289,12 +306,12 @@ impl Scope {
     ///
     /// # Errors
     ///
-    /// [`Refusal::TOKEN_TOO_WEAK`].
+    /// What [`Authority::too_weak`] says.
     pub fn may_share(&self) -> Result<(), Refusal> {
         if self.ceiling() == AccessLevel::Full {
             Ok(())
         } else {
-            Err(Refusal::TOKEN_TOO_WEAK)
+            Err(self.authority().too_weak())
         }
     }
 
@@ -330,13 +347,19 @@ impl Scope {
     ///   waited for a lock sees the locked row as it is now, and every other row as it was before.
     ///   Revoking a token and leaving the workspace are writes in the workspace themselves.
     ///
-    /// Refuses as [`Refusal::SIGN_IN_FIRST`] what is not valid any more, and as
-    /// [`Refusal::NO_WORKSPACE`] someone who has left.
+    /// Refuses as [`Refusal::SIGN_IN_FIRST`] what is not valid any more, as [`Refusal::NO_WORKSPACE`] someone
+    /// who has left, and the assistant as [`Db::enter`] does.
     pub(crate) async fn hold(&self, conn: &mut PgConnection) -> Result<Self, DbError> {
         let role = match self.entered_with {
             EnteredWith::Session(id) => hold_session(conn, self.workspace_id, id).await?,
             EnteredWith::Token { id, .. } => self.hold_token(conn, id).await?,
             EnteredWith::Joining => return Err(Refusal::SIGN_IN_FIRST.into()),
+            // Not for a write, which `may_write` has refused before: for what it reads for a while.
+            EnteredWith::Assistant(id) => {
+                let role = hold_session(&mut *conn, self.workspace_id, id).await?;
+                assistant_may_ask(&mut *conn, self.workspace_id, self.user_id).await?;
+                role
+            }
         };
         Ok(Self {
             role: role.ok_or(Refusal::NO_WORKSPACE)?,
@@ -415,6 +438,12 @@ impl Refusal {
     pub const CONFINED: Self =
         Self::new(ApiErrorCode::Forbidden, "this API token is for one space");
 
+    /// For the assistant of the server, whatever it asks for that is not reading pages.
+    pub const ASSISTANT_ONLY_READS: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "the assistant reads pages and does nothing else",
+    );
+
     /// For someone who would join a workspace twice.
     pub const ALREADY_A_MEMBER: Self =
         Self::new(ApiErrorCode::Conflict, "already a member of this workspace");
@@ -463,7 +492,8 @@ impl Db {
     /// # Errors
     ///
     /// [`Refusal::NO_WORKSPACE`] if there is no such workspace, the caller is not a member, or the
-    /// caller is an API token for another one. Otherwise fails if the query fails.
+    /// caller is an API token for another one. For the assistant also [`Refusal::ASSISTANT_OFF`] and
+    /// [`Refusal::ASSISTANT_NOT_AGREED`]. Otherwise fails if the query fails.
     pub async fn enter(
         &self,
         principal: &Principal,
@@ -477,16 +507,17 @@ impl Db {
             Credential::Token {
                 id,
                 scope,
-                reach,
-                channel,
+                space,
+                via,
                 ..
             } => EnteredWith::Token {
                 id: *id,
                 scope: *scope,
-                reach: *reach,
-                channel: *channel,
+                space: *space,
+                via: *via,
                 activity: None,
             },
+            Credential::Assistant { session } => EnteredWith::Assistant(*session),
         };
         let role: Option<String> = sqlx::query_scalar(
             "SELECT m.role FROM memberships m WHERE m.workspace_id = $1 AND m.user_id = $2",
@@ -495,10 +526,17 @@ impl Db {
         .bind(principal.user_id().0)
         .fetch_optional(&self.pool)
         .await?;
+        let role = role.ok_or(Refusal::NO_WORKSPACE)?;
+        match entered_with {
+            EnteredWith::Assistant(_) => {
+                assistant_may_ask(&self.pool, workspace, principal.user_id()).await?;
+            }
+            EnteredWith::Session(_) | EnteredWith::Token { .. } | EnteredWith::Joining => {}
+        }
         Ok(Scope {
             workspace_id: workspace,
             user_id: principal.user_id(),
-            role: decode(role.ok_or(Refusal::NO_WORKSPACE)?.as_str())?,
+            role: decode(role.as_str())?,
             entered_with,
             approver: None,
             change: principal.change(),

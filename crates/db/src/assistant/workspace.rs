@@ -1,11 +1,11 @@
 //! The assistant of one workspace: which connection it uses, and who has agreed.
 
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AiAddress, AiChoice, AiConnectionId, AiConnectionName, AiModel, ApiErrorCode, Timestamp,
-    WorkspaceId, WorkspaceRole,
+    UserId, WorkspaceId, WorkspaceRole,
 };
 
 use super::connections::models_of;
@@ -24,13 +24,30 @@ const ELSEWHERE_BY_NOW: Refusal = Refusal::new(
     "the assistant is off, or its text goes to another address by now",
 );
 
-/// What the workspace `$1` uses, if it may use it. Whoever takes a connection away from a workspace takes its
-/// choice away as well (`told.rs`), and this still asks each time: nothing goes anywhere by a row alone.
-const IN_USE: &str = concat!(
-    "SELECT w.connection_id, w.model, c.origin
-       FROM ai_workspaces w JOIN ai_connections c ON c.id = w.connection_id
-      WHERE w.workspace_id = $1 AND ",
-    is_offered!("$1")
+/// What the workspace `$1` uses, if it may use it, with more columns and joins. Whoever takes a connection away
+/// from a workspace takes its choice away as well (`told.rs`), and this still asks each time: nothing goes
+/// anywhere by a row alone.
+macro_rules! in_use {
+    ($columns:literal, $joins:literal) => {
+        concat!(
+            "SELECT w.connection_id, w.model, c.origin",
+            $columns,
+            " FROM ai_workspaces w JOIN ai_connections c ON c.id = w.connection_id ",
+            $joins,
+            " WHERE w.workspace_id = $1 AND ",
+            is_offered!("$1")
+        )
+    };
+}
+
+const IN_USE: &str = in_use!("", "");
+
+/// The same, and when the person `$2` agreed that their text goes where it goes now. An agreement is for one
+/// origin, so a connection that moved has none.
+const FOR_PERSON: &str = in_use!(
+    ", a.agreed_at",
+    "LEFT JOIN ai_agreements a
+       ON a.workspace_id = w.workspace_id AND a.user_id = $2 AND a.origin = c.origin"
 );
 
 /// A connection that a workspace may choose.
@@ -51,6 +68,89 @@ pub struct AssistantInUse {
     pub origin: AiAddress,
 }
 
+/// Whether the assistant works for one person in one workspace, at one moment. Nothing of theirs goes to a
+/// provider, and the assistant reads nothing for them, unless this is [`AssistantFor::Agreed`].
+#[derive(Debug, Clone)]
+pub enum AssistantFor {
+    /// The workspace has no assistant, or may not use its connection any more.
+    Off,
+    /// It has one, and the person has not agreed that their text goes where it goes now.
+    NotAgreed {
+        used: AssistantInUse,
+    },
+    Agreed {
+        used: AssistantInUse,
+        at: Timestamp,
+    },
+}
+
+/// The one answer to whether the assistant works for `person` in `workspace`. Whoever is about to read
+/// for them, or to send something of theirs to a provider, asks this first and each time: a switch, an offer
+/// and an agreement can all be taken back in between.
+///
+/// It does not ask whether they are a member: [`Db::enter`] has. A guest has agreed to nothing
+/// (`agree_to_ai`, `withdraw_all`).
+pub(crate) async fn assistant_for(
+    conn: impl PgExecutor<'_>,
+    workspace: WorkspaceId,
+    person: UserId,
+) -> Result<AssistantFor, DbError> {
+    let row: Option<(Uuid, String, String, Option<OffsetDateTime>)> = sqlx::query_as(FOR_PERSON)
+        .bind(workspace.0)
+        .bind(person.0)
+        .fetch_optional(conn)
+        .await?;
+    let Some((connection, model, origin, agreed_at)) = row else {
+        return Ok(AssistantFor::Off);
+    };
+    let used = used(connection, model, origin)?;
+    Ok(match agreed_at {
+        Some(at) => AssistantFor::Agreed {
+            used,
+            at: at.into(),
+        },
+        None => AssistantFor::NotAgreed { used },
+    })
+}
+
+impl Refusal {
+    /// For the assistant, in a workspace that has none or may not use its connection any more.
+    pub const ASSISTANT_OFF: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "the assistant is off in this workspace",
+    );
+
+    /// For the assistant, for a person who has not agreed that their text goes where it goes now.
+    pub const ASSISTANT_NOT_AGREED: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "this person has not agreed to where the assistant sends their text",
+    );
+}
+
+/// Refuses the assistant unless it works for `person` in `workspace` right now: see [`assistant_for`]. A
+/// `Scope` of the assistant is made and held through this and no other way.
+pub(crate) async fn assistant_may_ask(
+    conn: impl PgExecutor<'_>,
+    workspace: WorkspaceId,
+    person: UserId,
+) -> Result<(), DbError> {
+    match assistant_for(conn, workspace, person).await? {
+        AssistantFor::Off => Err(Refusal::ASSISTANT_OFF.into()),
+        AssistantFor::NotAgreed { .. } => Err(Refusal::ASSISTANT_NOT_AGREED.into()),
+        AssistantFor::Agreed { .. } => Ok(()),
+    }
+}
+
+fn used(connection: Uuid, model: String, origin: String) -> Result<AssistantInUse, DbError> {
+    Ok(AssistantInUse {
+        choice: AiChoice {
+            connection_id: AiConnectionId(connection),
+            model: decode(model)?,
+        },
+        origin: decode(origin)?,
+    })
+}
+
 #[derive(sqlx::FromRow)]
 struct OfferRow {
     id: Uuid,
@@ -68,15 +168,7 @@ async fn in_use(
         .bind(workspace.0)
         .fetch_optional(conn)
         .await?;
-    let in_use = row.map(|(connection, model, origin)| {
-        Ok(AssistantInUse {
-            choice: AiChoice {
-                connection_id: AiConnectionId(connection),
-                model: decode(model)?,
-            },
-            origin: decode(origin)?,
-        })
-    });
+    let in_use = row.map(|(connection, model, origin)| used(connection, model, origin));
     in_use.transpose()
 }
 
@@ -118,25 +210,13 @@ impl Db {
         in_use(&mut conn, scope.workspace_id()).await
     }
 
-    /// When the caller agreed that their text goes to `origin`.
+    /// Whether the assistant works for the caller here, and with what: see [`AssistantFor`].
     ///
     /// # Errors
     ///
     /// Fails if the query fails.
-    pub async fn agreed_to_ai(
-        &self,
-        scope: &Scope,
-        origin: &AiAddress,
-    ) -> Result<Option<Timestamp>, DbError> {
-        let at: Option<OffsetDateTime> = sqlx::query_scalar(
-            "SELECT agreed_at FROM ai_agreements WHERE workspace_id = $1 AND user_id = $2 AND origin = $3",
-        )
-        .bind(scope.workspace_id().0)
-        .bind(scope.user_id().0)
-        .bind(origin.as_str())
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(at.map(Into::into))
+    pub async fn assistant_for(&self, scope: &Scope) -> Result<AssistantFor, DbError> {
+        assistant_for(&self.pool, scope.workspace_id(), scope.user_id()).await
     }
 
     /// The connections that the workspace may choose, by name.

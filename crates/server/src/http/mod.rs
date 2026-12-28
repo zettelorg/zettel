@@ -1,6 +1,7 @@
 //! What happens to every request and response, whatever the route.
 
 mod arrival;
+mod assistant;
 pub(crate) mod buckets;
 mod callers;
 mod client_ip;
@@ -72,6 +73,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
+        .layer(from_fn(assistant::in_workspaces_only))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())
         // Rewrites the request before `compression::layer` reads it.

@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, header};
 use zettel_api::{ApiErrorCode, ApiTokenSecret};
 use zettel_db::{
     Channel, Credential, Db, DbError, InstanceAdmin, NamedChange, Principal, Refusal, SecretHash,
@@ -22,6 +22,9 @@ pub(crate) enum Presented {
     Nothing,
     Session(SecretHash<SessionSecret>),
     Token(SecretHash<ApiTokenSecret>),
+    /// The session of the person for whom the assistant of the server asks. No request from outside shows this:
+    /// see [`channel`].
+    Assistant(SecretHash<SessionSecret>),
 }
 
 impl Presented {
@@ -29,7 +32,7 @@ impl Presented {
     pub(crate) fn hash(&self) -> Option<[u8; 32]> {
         match self {
             Self::Nothing => None,
-            Self::Session(secret) => Some(secret.as_bytes()),
+            Self::Session(secret) | Self::Assistant(secret) => Some(secret.as_bytes()),
             Self::Token(secret) => Some(secret.as_bytes()),
         }?
         .try_into()
@@ -37,12 +40,25 @@ impl Presented {
     }
 }
 
-/// Reads the credentials without asking the database.
+/// Reads the credentials without asking the database, of a request that came by `channel`.
 ///
+/// The assistant shows the session of its person, and that makes it the assistant and nobody else: whoever asks
+/// for a person or for a program has to say what becomes of it. Anything else that it shows is nothing.
+pub(crate) fn presented(headers: &HeaderMap, cookie: SessionCookie, channel: Channel) -> Presented {
+    match (channel, by_headers(headers, cookie)) {
+        (Channel::Rest | Channel::Mcp, shown) => shown,
+        (Channel::Assistant, Presented::Session(secret)) => Presented::Assistant(secret),
+        (
+            Channel::Assistant,
+            Presented::Nothing | Presented::Token(_) | Presented::Assistant(_),
+        ) => Presented::Nothing,
+    }
+}
+
 /// The cookie counts only without an `Authorization` header, even a useless one. The cross-site
 /// rule lets a request with that header pass, so if its cookie counted too, any junk in the header
 /// would switch that rule off.
-pub(crate) fn presented(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
+fn by_headers(headers: &HeaderMap, cookie: SessionCookie) -> Presented {
     let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
     match (authorization.next(), authorization.next()) {
         (None, _) => cookie.read(headers).map_or(Presented::Nothing, |secret| {
@@ -96,9 +112,9 @@ fn change(parts: &Parts) -> Option<NamedChange> {
 }
 
 /// Which way a request came. Whoever passes one on inside the server says so in its extensions, which
-/// nobody can fill from outside.
-fn channel(parts: &Parts) -> Channel {
-    let channel = parts.extensions.get::<Channel>().copied();
+/// nobody can fill from outside: no header, cookie, address or body becomes one.
+pub(crate) fn channel(extensions: &Extensions) -> Channel {
+    let channel = extensions.get::<Channel>().copied();
     channel.unwrap_or(Channel::Rest)
 }
 
@@ -107,17 +123,21 @@ pub(crate) async fn principal(
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<Principal>, AppError> {
-    match presented(&parts.headers, state.session_cookie()) {
+    let channel = channel(&parts.extensions);
+    match presented(&parts.headers, state.session_cookie(), channel) {
         Presented::Nothing => Ok(None),
         Presented::Session(secret) => {
             Ok(session(&secret, parts, state).await?.map(Principal::from))
         }
         Presented::Token(secret) => {
             let directory = directory(parts, state)?;
-            let found = directory
-                .principal_by_token(&secret, channel(parts))
-                .await?;
+            let found = directory.principal_by_token(&secret, channel).await?;
             Ok(found.map(|program| program.naming(change(parts))))
+        }
+        // The session is looked up like every other, so one that has ended is nobody here either.
+        Presented::Assistant(secret) => {
+            let person = session(&secret, parts, state).await?;
+            Ok(person.as_ref().map(Principal::assistant_of))
         }
     }
 }
@@ -127,7 +147,8 @@ pub(crate) async fn ai_client(
     parts: &Parts,
     state: &AppState,
 ) -> Result<Option<Principal>, AppError> {
-    let Presented::Token(secret) = presented(&parts.headers, state.session_cookie()) else {
+    let shown = presented(&parts.headers, state.session_cookie(), Channel::Mcp);
+    let Presented::Token(secret) = shown else {
         return Ok(None);
     };
     let directory = directory(parts, state)?;
@@ -135,7 +156,8 @@ pub(crate) async fn ai_client(
 }
 
 /// Whoever sent the request, for a connection that outlives it and has to look them up again. List it
-/// after `Scoped`, which is what decides whether they may get in.
+/// after `Scoped`, which is what decides whether they may get in. The assistant keeps nothing open: what it
+/// may read is asked anew with each of its requests.
 #[derive(Debug)]
 pub(crate) struct Caller(pub(crate) Principal);
 
@@ -143,10 +165,13 @@ impl FromRequestParts<AppState> for Caller {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let caller = principal(parts, state).await?;
-        caller
-            .map(Self)
-            .ok_or_else(|| Refusal::SIGN_IN_FIRST.into())
+        let caller = principal(parts, state)
+            .await?
+            .ok_or(Refusal::SIGN_IN_FIRST)?;
+        match caller.credential() {
+            Credential::Session { .. } | Credential::Token { .. } => Ok(Self(caller)),
+            Credential::Assistant { .. } => Err(Refusal::ASSISTANT_ONLY_READS.into()),
+        }
     }
 }
 
@@ -158,10 +183,12 @@ impl FromRequestParts<AppState> for PresentedSession {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Infallible> {
+        let channel = channel(&parts.extensions);
         Ok(Self(
-            match presented(&parts.headers, state.session_cookie()) {
+            match presented(&parts.headers, state.session_cookie(), channel) {
                 Presented::Session(secret) => Some(secret),
-                Presented::Nothing | Presented::Token(_) => None,
+                // The assistant does not sign its person out.
+                Presented::Nothing | Presented::Token(_) | Presented::Assistant(_) => None,
             },
         ))
     }
@@ -176,15 +203,18 @@ impl FromRequestParts<AppState> for MaybeSession {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        match presented(&parts.headers, state.session_cookie()) {
+        let channel = channel(&parts.extensions);
+        match presented(&parts.headers, state.session_cookie(), channel) {
             Presented::Session(secret) => session(&secret, parts, state).await.map(Self),
             Presented::Nothing | Presented::Token(_) => Ok(Self(None)),
+            Presented::Assistant(_) => Err(Refusal::ASSISTANT_ONLY_READS.into()),
         }
     }
 }
 
 /// The person at the browser. 401 when nobody is signed in, and 403 for a valid API token: it is
-/// known, but no person.
+/// known, but no person. Nor is the assistant, which only has the session of one: no handler gets a person
+/// from it, so it does nothing that takes one.
 #[derive(Debug)]
 pub(crate) struct CurrentSession(pub(crate) SessionPrincipal);
 
@@ -192,11 +222,13 @@ impl FromRequestParts<AppState> for CurrentSession {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let person = match presented(&parts.headers, state.session_cookie()) {
+        let channel = channel(&parts.extensions);
+        let person = match presented(&parts.headers, state.session_cookie(), channel) {
             Presented::Nothing => None,
             Presented::Session(secret) => session(&secret, parts, state).await?,
+            Presented::Assistant(_) => return Err(Refusal::ASSISTANT_ONLY_READS.into()),
             Presented::Token(secret) => match directory(parts, state)?
-                .principal_by_token(&secret, channel(parts))
+                .principal_by_token(&secret, channel)
                 .await?
             {
                 None => None,
@@ -228,7 +260,7 @@ impl FromRequestParts<AppState> for CurrentProgram {
             .ok_or(Refusal::SIGN_IN_FIRST)?;
         match caller.credential() {
             Credential::Token { .. } => Ok(Self(caller)),
-            Credential::Session { .. } => Err(AppError::refused(
+            Credential::Session { .. } | Credential::Assistant { .. } => Err(AppError::refused(
                 ApiErrorCode::Forbidden,
                 "only an API token can ask about itself",
             )),
@@ -273,16 +305,33 @@ mod tests {
         "zettel_session=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
     fn kind(authorization: &[&str]) -> &'static str {
+        kind_on(Channel::Rest, authorization)
+    }
+
+    fn kind_on(channel: Channel, authorization: &[&str]) -> &'static str {
         let mut headers = HeaderMap::new();
         headers.insert(header::COOKIE, HeaderValue::from_static(COOKIE));
         for value in authorization {
             headers.append(header::AUTHORIZATION, HeaderValue::from_str(value).unwrap());
         }
-        match presented(&headers, SessionCookie::Plain) {
+        match presented(&headers, SessionCookie::Plain, channel) {
             Presented::Nothing => "nothing",
             Presented::Session(_) => "session",
             Presented::Token(_) => "token",
+            Presented::Assistant(_) => "assistant",
         }
+    }
+
+    #[test]
+    fn the_assistant_shows_a_session_and_nothing_else() {
+        let secret = ApiTokenSecret::from_bytes(&[7; 32]);
+        let token = format!("Bearer {}", secret.expose());
+        assert_eq!(kind_on(Channel::Assistant, &[]), "assistant");
+        assert_eq!(kind_on(Channel::Assistant, &[&token]), "nothing");
+        assert_eq!(kind_on(Channel::Assistant, &["junk"]), "nothing");
+        assert_eq!(kind_on(Channel::Mcp, &[]), "session");
+        assert_eq!(kind_on(Channel::Mcp, &[&token]), "token");
+        assert!(channel(&Extensions::new()) == Channel::Rest);
     }
 
     #[test]

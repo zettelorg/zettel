@@ -135,6 +135,15 @@ impl App {
         }
     }
 
+    /// The same server, asked by its own assistant: only a request that the server makes itself comes this way,
+    /// with the session of the person it asks for.
+    pub(crate) fn as_the_assistant(&self) -> Self {
+        Self {
+            router: self.router.clone().layer(Extension(Channel::Assistant)),
+            ..self.clone()
+        }
+    }
+
     /// One behind a proxy, which says in `X-Forwarded-For` where a request comes from.
     pub(crate) fn behind_a_proxy(db: &TestDb) -> Self {
         let proxy = IpAddr::from([10, 0, 0, 1]);
@@ -231,6 +240,23 @@ impl Call {
     pub(crate) fn form(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    }
+
+    /// Sends the request and reads the answer, without holding it against the document: that describes what a
+    /// client gets, and no client asks as the assistant of the server does.
+    pub(crate) async fn undescribed(self) -> Result<Answer> {
+        let mut request = Request::builder().method(self.method).uri(self.uri);
+        for (name, value) in self.headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(self.body))?;
+        let response = self.router.oneshot(request).await?;
+        Ok(Answer {
+            status: response.status(),
+            is_stub: response.extensions().get::<NotBuilt>().is_some(),
+            headers: response.headers().clone(),
+            body: to_bytes(response.into_body(), usize::MAX).await?,
+        })
     }
 
     /// Sends the request, and leaves the answer where it is.

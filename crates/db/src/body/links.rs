@@ -9,7 +9,7 @@ use zettel_doc::markdown::Names;
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tree::linking_part;
-use crate::{Db, DbError, PageAccess, Scope};
+use crate::{Authority, Db, DbError, PageAccess, Scope};
 
 impl Db {
     /// The live pages that link to a page and that its reader can see, by id: the first 100, or those that
@@ -27,7 +27,9 @@ impl Db {
     }
 
     /// The titles of those of `pages` that the caller can see, in the trash or not, and the names of those of
-    /// `people` who are in the workspace. Whoever is missing in the answer is not to be named.
+    /// `people` who are in the workspace. Whoever is missing in the answer is not to be named. The assistant is
+    /// told the name of nobody: what it reads goes to a provider, and nobody was asked about that but its
+    /// person.
     ///
     /// # Errors
     ///
@@ -68,7 +70,7 @@ impl Db {
         scope: &Scope,
         people: &BTreeSet<UserId>,
     ) -> Result<BTreeMap<UserId, DisplayName>, DbError> {
-        if people.is_empty() {
+        if people.is_empty() || !names_people(scope.authority()) {
             return Ok(BTreeMap::new());
         }
         let ids: Vec<Uuid> = people.iter().map(|person| person.0).collect();
@@ -83,5 +85,13 @@ impl Db {
         let rows = rows.into_iter();
         rows.map(|(id, name)| Ok((UserId(id), decode(name)?)))
             .collect()
+    }
+}
+
+/// Whether somebody with this credential is told what the people of the workspace are called.
+fn names_people(authority: Authority) -> bool {
+    match authority {
+        Authority::Session | Authority::Token(_) => true,
+        Authority::Assistant => false,
     }
 }

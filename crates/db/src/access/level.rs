@@ -23,9 +23,8 @@ pub(crate) use highest_level;
 /// which has a row `(id, level)` for each access list they can read, and none for the others. Join
 /// it with `r.id = p.access_list_id`. Go on with a `SELECT`, or with a comma and another `WITH` query.
 ///
-/// `$1` is the workspace, `$2` the person, `$3` the highest level that counts and `$4` the space that a
-/// program is confined to, or `NULL`; [`as_reader`] binds them, so a statement's own values start at
-/// `$5`.
+/// `$1` is the workspace, `$2` the person, `$3` the highest level that counts and `$4` where the credential
+/// may go ([`reach_value`]); [`as_reader`] binds them, so a statement's own values start at `$5`.
 ///
 /// - Someone has the highest level granted to them, to a group they are in, or to everyone, on the
 ///   list or on one that it inherits from.
@@ -37,6 +36,9 @@ pub(crate) use highest_level;
 /// - On a page that adds people a confined program has no more than `view` (10): more people read it than
 ///   read the space. So whoever can read a page that such a program can write can also read every page
 ///   that it can read.
+/// - The assistant has the lists of the spaces that are open to it (`is_open!`), their restricted pages
+///   included, and no list of any other space. So a page in a closed space is not there for it, whatever
+///   its person can do with it.
 ///
 /// Two things here are for the planner, which cannot tell how much a recursive query gives. `inside` is
 /// asked about with `IN`: joined, it is estimated at millions of rows, and Postgres spends 0.2 s on
@@ -66,10 +68,18 @@ macro_rules! readable_cte {
              JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = mine.id
          ), inside AS (
            SELECT l.id, FALSE AS adds_people FROM access_lists l
-            WHERE l.workspace_id = $1 AND l.space_id = $4 AND l.page_id IS NULL
+            WHERE l.workspace_id = $1 AND l.space_id = ANY($4::uuid[]) AND l.page_id IS NULL
            UNION
            SELECT l.id, TRUE FROM inside
              JOIN access_lists l ON l.workspace_id = $1 AND l.inherits_from = inside.id
+         ), open_to_assistant AS (
+           SELECT l.id FROM access_lists l
+             JOIN spaces s ON s.workspace_id = $1 AND s.id = l.space_id
+            WHERE l.workspace_id = $1 AND ",
+            $crate::access::for_assistant!(),
+            " AND ",
+            $crate::assistant::is_open!("s"),
+            "
          ), readable AS (
            SELECT mine.id, LEAST(max(mine.level), $3::smallint,
                     ",
@@ -78,13 +88,45 @@ macro_rules! readable_cte {
                     CASE WHEN mine.id IN (SELECT id FROM inside WHERE adds_people)
                          THEN 10 ELSE 40 END)::smallint AS level
              FROM mine CROSS JOIN me
-            WHERE $4::uuid IS NULL OR mine.id IN (SELECT id FROM inside)
+            WHERE ",
+            $crate::access::goes_everywhere!(),
+            " OR mine.id IN (SELECT id FROM inside)
+               OR mine.id IN (SELECT id FROM open_to_assistant)
             GROUP BY mine.id, me.role
          ) "
         )
     };
 }
 pub(crate) use readable_cte;
+
+/// Whether the credential of a statement that begins with [`readable_cte`] goes wherever its person may:
+/// it is that of a person at a browser, or of a program for the whole workspace. See [`reach_value`].
+macro_rules! goes_everywhere {
+    () => {
+        "$4::uuid[] IS NULL"
+    };
+}
+pub(crate) use goes_everywhere;
+
+/// Whether it is the assistant's, which is confined to no space by name. See [`reach_value`].
+macro_rules! for_assistant {
+    () => {
+        "cardinality($4::uuid[]) = 0"
+    };
+}
+pub(crate) use for_assistant;
+
+/// Where a credential may go, as the `$4` of [`readable_cte`]: the spaces that it is confined to by name.
+/// `NULL` if it is confined to none; the one space of a program that is for one; and no space at all for the
+/// assistant, which is confined to the spaces that are open to it, as the database knows them at that
+/// moment. Only this function writes it, and only the two macros above read it.
+fn reach_value(reach: Reach) -> Option<Vec<Uuid>> {
+    match reach {
+        Reach::Workspace => None,
+        Reach::Space(space) => Some(vec![space.0]),
+        Reach::OpenToAssistant => Some(Vec::new()),
+    }
+}
 
 /// The level on a list that is known to be in `readable`, in a statement that has thousands of rows.
 ///
@@ -118,11 +160,8 @@ pub(crate) fn as_reader<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
-    let space = match scope.reach() {
-        Reach::Workspace => None,
-        Reach::Space(space) => Some(space.0),
-    };
-    as_member(sql, scope.workspace_id(), scope.user_id(), scope.ceiling()).bind(space)
+    let reach = reach_value(scope.reach());
+    as_member(sql, scope.workspace_id(), scope.user_id(), scope.ceiling()).bind(reach)
 }
 
 /// The same for somebody who does not call, and so is confined to nothing: whoever made an invite, for
@@ -136,10 +175,10 @@ pub(crate) fn as_person<T>(
 where
     T: for<'r> sqlx::FromRow<'r, PgRow>,
 {
-    as_member(sql, workspace, person, ceiling).bind(None::<Uuid>)
+    as_member(sql, workspace, person, ceiling).bind(reach_value(Reach::Workspace))
 }
 
-/// Without the space, which each caller has to add.
+/// Without the reach, which each caller has to add.
 fn as_member<T>(
     sql: &'static str,
     workspace: WorkspaceId,

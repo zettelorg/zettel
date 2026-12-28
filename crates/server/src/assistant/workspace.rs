@@ -7,6 +7,7 @@ use zettel_api::{
     AiAgreement, AiAgreementInput, AiOffer, AiSettings, AiSettingsInput, AiStanding, Space,
     SpaceAssistantInput, SpaceId, WorkspaceId,
 };
+use zettel_db::assistant::AssistantFor;
 
 use super::connections::destination;
 use crate::app_error::AppError;
@@ -34,17 +35,15 @@ pub(crate) async fn get_assistant(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberSession>,
 ) -> Result<Json<AiStanding>, AppError> {
-    let Some(used) = state.db().assistant(&scope).await? else {
-        return Ok(Json(AiStanding::Off));
+    let (used, agreement) = match state.db().assistant_for(&scope).await? {
+        AssistantFor::Off => return Ok(Json(AiStanding::Off)),
+        AssistantFor::NotAgreed { used } => (used, AiAgreement::Missing),
+        AssistantFor::Agreed { used, at } => (used, AiAgreement::Given { at }),
     };
-    let agreed = state.db().agreed_to_ai(&scope, &used.origin).await?;
     Ok(Json(AiStanding::On {
         model: used.choice.model,
         destination: destination(used.origin),
-        agreement: match agreed {
-            Some(at) => AiAgreement::Given { at },
-            None => AiAgreement::Missing,
-        },
+        agreement,
     }))
 }
 
