@@ -370,6 +370,17 @@ pub enum Deed {
         what: CommentDeed,
         readers: Readers,
     },
+    /// Something about what the caller was told. Nobody else sees it, and it says no word of any comment.
+    Inbox(InboxDeed),
+}
+
+/// What is done to the notifications of the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InboxDeed {
+    /// So many are read from now on.
+    MarkRead { count: u32 },
+    /// One is unread again.
+    MarkUnread,
 }
 
 /// What is done to the comments of a page.

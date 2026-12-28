@@ -95,6 +95,11 @@ wire_id! {
     CommentId
 }
 
+wire_id! {
+    /// Something that one person was told in a workspace. Later ones have greater ids.
+    NotificationId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -115,6 +120,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
     CommentId::export_all(config)?;
+    NotificationId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     VersionId::export_all(config)
 }

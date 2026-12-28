@@ -1,4 +1,5 @@
-//! Whether every thread has a comment, and every comment can be read.
+//! Whether every thread has a comment, every comment can be read, and every notification is about a comment
+//! that is where it says.
 
 use zettel_db::DbError;
 use zettel_db::comments::InspectedComments;
@@ -7,6 +8,7 @@ use super::{Look, News, PART, readable};
 
 const THREADS: &str = "comment_threads";
 const COMMENTS: &str = "comments";
+const NOTIFICATIONS: &str = "notifications";
 
 impl<F: FnMut(News)> Look<'_, F> {
     pub(super) async fn at_comments(&mut self) -> Result<(), DbError> {
@@ -22,11 +24,19 @@ impl<F: FnMut(News)> Look<'_, F> {
         let mut walk = self.through(COMMENTS);
         loop {
             match readable(self.db.inspect_comments(&mut walk, PART).await)? {
-                Some(None) => return Ok(()),
+                Some(None) => break,
                 Some(Some(part)) => {
                     let looked_at = part.looked_at;
                     self.name_comments(part, looked_at);
                 }
+                None => {}
+            }
+        }
+        let mut walk = self.through(NOTIFICATIONS);
+        loop {
+            match readable(self.db.inspect_notifications(&mut walk, PART).await)? {
+                Some(None) => return Ok(()),
+                Some(Some(part)) => self.name_comments(part, 0),
                 None => {}
             }
         }

@@ -8,17 +8,17 @@ use sqlx::PgExecutor;
 use crate::{Db, DbError};
 
 /// How many rows one statement deletes, so that none holds many locks or takes long.
-const BATCH: i64 = 1000;
+pub(crate) const BATCH: i64 = 1000;
 
 /// How many statements there are at most for one kind of row. What is left then has to wait for the next
 /// time.
-const BATCHES: usize = 100;
+pub(crate) const BATCHES: usize = 100;
 
 /// When to look again for what was deleted, if nobody could say what that is.
 const AGAIN: Duration = Duration::from_secs(60);
 
 /// How long one of them may take. It holds a connection meanwhile.
-const LIMIT: Duration = Duration::from_secs(10);
+pub(crate) const LIMIT: Duration = Duration::from_secs(10);
 
 /// One kind of row, and when it is of no use.
 ///
@@ -73,7 +73,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 
 /// Everything that one statement deletes. With it go public links that have ended, each with a line in the log
 /// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
-/// (`imports/over.rs`), and the bytes of files that are gone (`files/dropped.rs`), and nothing else.
+/// (`imports/over.rs`), old notifications (`inbox/thin.rs`), and the bytes of files that are gone
+/// (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
@@ -161,6 +162,7 @@ impl Db {
         report("uploads that broke off", dropped.map_err(Into::into));
         let reports = self.drop_old_reports().await;
         report("imports that nobody started", reports.map_err(Into::into));
+        report("old notifications", self.thin_inboxes().await);
         self.clean_up_dropped().await
     }
 

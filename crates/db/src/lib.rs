@@ -20,6 +20,7 @@ mod error;
 pub mod files;
 mod identity;
 pub mod imports;
+pub mod inbox;
 mod inspect;
 mod last_used;
 mod once;

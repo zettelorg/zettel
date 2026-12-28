@@ -15,6 +15,29 @@ use crate::DbError;
 use crate::codec::decode;
 use crate::editor::How;
 
+/// One comment as a statement gives it with `said_columns!`.
+#[derive(FromRow)]
+pub(crate) struct SaidRow {
+    id: Uuid,
+    author_id: Uuid,
+    via: Option<String>,
+    token_name: Option<String>,
+    body: String,
+    created_at: OffsetDateTime,
+    edited_at: Option<OffsetDateTime>,
+}
+
+/// One comment as it is stored, before anybody in it is named.
+#[derive(Debug)]
+pub(crate) struct Stored {
+    id: CommentId,
+    author: UserId,
+    how: How,
+    said: CommentSaid,
+    created_at: Timestamp,
+    edited_at: Option<Timestamp>,
+}
+
 /// One comment with its thread, and with what its reader may do on the page.
 #[derive(FromRow)]
 pub(super) struct Row {
@@ -26,13 +49,8 @@ pub(super) struct Row {
     resolved_by: Option<Uuid>,
     resolved_at: Option<OffsetDateTime>,
     reader: i16,
-    id: Uuid,
-    author_id: Uuid,
-    via: Option<String>,
-    token_name: Option<String>,
-    body: String,
-    created_at: OffsetDateTime,
-    edited_at: Option<OffsetDateTime>,
+    #[sqlx(flatten)]
+    said: SaidRow,
     /// Which comment of the thread it is, from 1.
     nth: i64,
     /// How many comments the thread has.
@@ -58,12 +76,7 @@ pub(super) struct Kept {
 
 #[derive(Debug)]
 struct Said {
-    id: CommentId,
-    author: UserId,
-    how: How,
-    said: CommentSaid,
-    created_at: Timestamp,
-    edited_at: Option<Timestamp>,
+    stored: Stored,
     /// Whether the thread begins or ends with it.
     is_end: bool,
     listed: u32,
@@ -109,16 +122,30 @@ impl Row {
             comments: Vec::new(),
         };
         let said = Said {
-            id: CommentId(self.id),
-            author: UserId(self.author_id),
-            how: How::read(self.via, self.token_name)?,
-            said: said(CommentId(self.id), &self.body),
-            created_at: self.created_at.into(),
-            edited_at: self.edited_at.map(Timestamp::from),
+            stored: self.said.read()?,
             is_end: self.nth == 1 || self.nth == self.total,
             listed: decode(self.listed)?,
         };
         Ok((thread, said))
+    }
+}
+
+impl SaidRow {
+    /// The comment of this row. Words that cannot be read fail nothing: see [`said`].
+    ///
+    /// # Errors
+    ///
+    /// [`DbError::Internal`] for a program that the row names and this version does not know.
+    pub(crate) fn read(self) -> Result<Stored, DbError> {
+        let id = CommentId(self.id);
+        Ok(Stored {
+            id,
+            author: UserId(self.author_id),
+            how: How::read(self.via, self.token_name)?,
+            said: said(id, &self.body),
+            created_at: self.created_at.into(),
+            edited_at: self.edited_at.map(Timestamp::from),
+        })
     }
 }
 
@@ -151,13 +178,7 @@ pub(super) fn named(threads: &[Kept]) -> CommentNames {
     for thread in threads {
         all.people.extend(thread.resolved.and_then(|(by, _)| by));
         for said in &thread.comments {
-            all.people.insert(said.author);
-            // What cannot be read names nobody.
-            if let CommentSaid::Text { text } = &said.said {
-                let CommentNames { people, pages } = text.named();
-                all.people.extend(people);
-                all.pages.extend(pages);
-            }
+            said.stored.name_into(&mut all);
         }
     }
     all
@@ -171,8 +192,21 @@ fn person(names: &Names, id: UserId) -> Option<Person> {
     })
 }
 
-impl Said {
-    fn comment(&self, names: &Names, reader: AccessLevel) -> Comment {
+impl Stored {
+    /// Adds whoever wrote it, whoever it mentions and the pages that it links to.
+    pub(crate) fn name_into(&self, all: &mut CommentNames) {
+        all.people.insert(self.author);
+        // What cannot be read names nobody.
+        if let CommentSaid::Text { text } = &self.said {
+            let CommentNames { people, pages } = text.named();
+            all.people.extend(people);
+            all.pages.extend(pages);
+        }
+    }
+
+    /// The comment for a reader who may do `reader` on its page. Whoever `names` does not have is not named.
+    /// This is the one place that makes a comment of what is stored.
+    pub(crate) fn comment(&self, names: &Names, reader: AccessLevel) -> Comment {
         let by = match person(names, self.author) {
             Some(person) => CommentAuthor::Person {
                 person,
@@ -212,9 +246,9 @@ impl Kept {
                     at,
                 },
             },
-            first: first.comment(names, self.reader),
+            first: first.stored.comment(names, self.reader),
             replies,
-            last: (replies > 0).then(|| last.comment(names, self.reader)),
+            last: (replies > 0).then(|| last.stored.comment(names, self.reader)),
         })
     }
 
@@ -228,7 +262,7 @@ impl Kept {
                 is_longer = true;
                 said.listed = 0;
             } else if said.listed > 0 {
-                end = Some(said.id);
+                end = Some(said.stored.id);
             }
         }
         self.comments.retain(|said| said.is_end || said.listed > 0);
@@ -239,13 +273,13 @@ impl Kept {
     pub(super) fn comments(&self, names: &Names) -> Vec<Comment> {
         let comments = self.comments.iter().filter(|said| said.listed > 0);
         comments
-            .map(|said| said.comment(names, self.reader))
+            .map(|said| said.stored.comment(names, self.reader))
             .collect()
     }
 }
 
 /// Everybody and every page in `names`, as an answer has them.
-pub(super) fn shown(names: &Names) -> NamedInComments {
+pub(crate) fn shown(names: &Names) -> NamedInComments {
     let people = names.people.iter().map(|(id, name)| Person {
         user_id: *id,
         display_name: name.clone(),

@@ -1,7 +1,8 @@
-//! What is done to the comments of a page, in words. What a comment says is not among them: whoever asks shows that.
+//! What is done to the comments of a page, and to what somebody was told of them, in words. What a comment says
+//! is not among them: whoever asks shows that.
 
 use zettel_api::ThreadState;
-use zettel_db::approval::{CommentDeed, NewComment, Readers, Whose};
+use zettel_db::approval::{CommentDeed, InboxDeed, NewComment, Readers, Whose};
 use zettel_tools::words;
 
 /// `Answer in a comment thread on a page. Comments are read by 5 people, 1 of them a guest, and 2 of them are
@@ -19,6 +20,17 @@ pub(super) fn comments(what: CommentDeed, readers: Readers, page: &str) -> Strin
         done(what),
         told(what)
     )
+}
+
+/// `Mark 3 of your notifications as read. Nobody else sees that.` It names no page and no comment: the person
+/// who agrees has seen them, and nobody else is to.
+pub(super) fn inbox(what: InboxDeed) -> String {
+    let marked = match what {
+        InboxDeed::MarkRead { count: 1 } => "Mark 1 of your notifications as read".to_owned(),
+        InboxDeed::MarkRead { count } => format!("Mark {count} of your notifications as read"),
+        InboxDeed::MarkUnread => "Mark 1 of your notifications as unread".to_owned(),
+    };
+    format!("{marked}. Nobody else sees that.")
 }
 
 fn done(what: CommentDeed) -> String {
@@ -70,6 +82,26 @@ mod tests {
             people,
             guests,
             is_public,
+        }
+    }
+
+    #[test]
+    fn marking_notifications_has_its_line_without_a_word_of_them() {
+        for (what, says) in [
+            (
+                InboxDeed::MarkRead { count: 1 },
+                "Mark 1 of your notifications as read. Nobody else sees that.",
+            ),
+            (
+                InboxDeed::MarkRead { count: 3 },
+                "Mark 3 of your notifications as read. Nobody else sees that.",
+            ),
+            (
+                InboxDeed::MarkUnread,
+                "Mark 1 of your notifications as unread. Nobody else sees that.",
+            ),
+        ] {
+            assert_eq!(inbox(what), says);
         }
     }
 

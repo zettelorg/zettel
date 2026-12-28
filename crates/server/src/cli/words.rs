@@ -59,6 +59,7 @@ fn comment(damaged: &DamagedComment) -> String {
         CommentDamage::Empty => "it has no comment",
         CommentDamage::Word => "a newer version of Zettel wrote it, and this one cannot read it",
         CommentDamage::Body => "what it says cannot be read",
+        CommentDamage::Told => "a notification names it there, and it is not there",
     };
     match damaged.comment {
         None => format!("Comment thread {thread} on page {page}: {wrong}."),

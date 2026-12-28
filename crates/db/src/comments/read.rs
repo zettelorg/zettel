@@ -1,11 +1,13 @@
 //! The threads of a page and what was said in them, for somebody who can open the page.
 
+use std::collections::BTreeSet;
 use std::slice;
 
 use sqlx::PgExecutor;
+use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, CommentId, PageId, ThreadId, ThreadList, ThreadState,
-    ThreadWithComments,
+    ThreadWithComments, UserId,
 };
 use zettel_doc::markdown::Names;
 
@@ -13,6 +15,8 @@ use super::rows::{Kept, Row, gather, named, shown};
 use crate::access::{as_reader, readable_cte};
 use crate::body::names_of_people;
 use crate::codec::decode;
+use crate::tree::LivePage;
+use crate::write::WorkspaceTx;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// What somebody needs on a page to read its threads and comments. This is the one place that says so: whoever
@@ -97,6 +101,33 @@ macro_rules! said_in {
 }
 pub(crate) use said_in;
 
+/// What `rows::SaidRow` reads of a comment `c`.
+macro_rules! said_columns {
+    () => {
+        "c.id, c.author_id, c.via, c.token_name, c.body::text AS body, c.created_at, c.edited_at"
+    };
+}
+pub(crate) use said_columns;
+
+/// Who wrote in a thread of a page, as it is under the lock: at most as many as a thread has comments.
+pub(crate) async fn writers_of(
+    tx: &mut WorkspaceTx,
+    page: &LivePage,
+    thread: ThreadId,
+) -> Result<BTreeSet<UserId>, DbError> {
+    page.belongs_to(tx)?;
+    let writers: Vec<Uuid> = sqlx::query_scalar(concat!(
+        "SELECT DISTINCT c.author_id FROM comments c WHERE ",
+        said_in!("c", "$2", "$3"),
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .bind(thread.0)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(writers.into_iter().map(UserId).collect())
+}
+
 /// Threads of the page `$5` with comments of theirs, for the caller of [`as_reader`], if they have the level
 /// `$6` on the page: a row for each comment, by thread and then by comment. `$which` says which threads, with
 /// values from `$7`, and `$said` which comments of each, where `c.nth` counts them from 1, `c.total` is how
@@ -115,9 +146,9 @@ macro_rules! threads_of {
             $which,
             ")
              SELECT part.id AS thread_id, part.page_id, part.anchor, part.quote, part.state,
-                    part.resolved_by, part.resolved_at, part.reader,
-                    c.id, c.author_id, c.via, c.token_name, c.body::text AS body, c.created_at,
-                    c.edited_at, c.nth, c.total, c.listed
+                    part.resolved_by, part.resolved_at, part.reader, ",
+            said_columns!(),
+            ", c.nth, c.total, c.listed
                FROM part
                JOIN LATERAL (
                       SELECT c.*, row_number() OVER (ORDER BY c.id) AS nth, count(*) OVER () AS total,

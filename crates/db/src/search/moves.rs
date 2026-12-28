@@ -103,6 +103,7 @@ impl InWorkspace {
             | WorkspaceSignal::SpacesChanged(_)
             | WorkspaceSignal::BodyProjected(_)
             | WorkspaceSignal::FavoritesChanged(_)
+            | WorkspaceSignal::InboxChanged(_)
             | WorkspaceSignal::TagsChanged(_)
             | WorkspaceSignal::TokenEnded(_) => return,
         };

@@ -22,6 +22,7 @@ use super::rows::read_body;
 use super::told::{Written, tell_people};
 use crate::approval::{CommentDeed, NewComment, Whose};
 use crate::codec::decode;
+use crate::inbox::{Gone, forget};
 use crate::tree::{LivePage, announce_changed};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, Refusal, Scope, WorkspaceAudit};
@@ -116,13 +117,34 @@ fn one_row(done: &PgQueryResult) -> Result<(), DbError> {
     }
 }
 
-/// Takes a thread of a page away, and its comments with it.
+/// Takes one comment of a thread away, and what people were told of it.
+async fn remove_comment(
+    tx: &mut WorkspaceTx,
+    page: &LivePage,
+    (thread, comment): (ThreadId, CommentId),
+) -> Result<(), DbError> {
+    forget(tx, page, Gone::Comment(comment)).await?;
+    let gone = sqlx::query(concat!(
+        "DELETE FROM comments c WHERE ",
+        said_in!("c", "$2", "$3"),
+        " AND c.id = $4",
+    ))
+    .bind(tx.scope().workspace_id().0)
+    .bind(page.page_id().0)
+    .bind(thread.0)
+    .bind(comment.0)
+    .execute(tx.conn())
+    .await?;
+    one_row(&gone)
+}
+
+/// Takes a thread of a page away, and its comments with it, and what people were told of them.
 async fn remove_thread(
     tx: &mut WorkspaceTx,
     page: &LivePage,
     thread: ThreadId,
 ) -> Result<(), DbError> {
-    page.belongs_to(tx)?;
+    forget(tx, page, Gone::Thread(thread)).await?;
     let gone = sqlx::query(concat!(
         "DELETE FROM comment_threads t WHERE ",
         this_thread!("t", "$2", "$3"),
@@ -259,7 +281,9 @@ impl Db {
         .execute(tx.conn())
         .await?;
         add(&mut tx, &live, (thread, comment), &body).await?;
-        let told = tell_people(&tx, &live, (thread, comment), Written::BeganThread).await?;
+        let says = &new.text;
+        let wrote = Written::BeganThread { says };
+        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let new = NewComment::Thread;
         tx.tell_comments(&live, CommentDeed::Write { new, told })
             .await?;
@@ -288,9 +312,9 @@ impl Db {
         &self,
         scope: &Scope,
         (page, thread): (PageId, ThreadId),
-        body: &CommentBody,
+        says: &CommentBody,
     ) -> Result<Comment, DbError> {
-        let body = to_store(body)?;
+        let body = to_store(says)?;
         let mut tx = self.write_in(scope).await?;
         let live = tx.live_page(page, AccessLevel::Comment).await?;
         let (state, comments) = thread_on(&mut tx, &live, thread).await?;
@@ -301,7 +325,8 @@ impl Db {
         room(comments, WIRE_LIMITS.thread_comments, TOO_MANY_COMMENTS)?;
         let comment = CommentId::generate();
         add(&mut tx, &live, (thread, comment), &body).await?;
-        let told = tell_people(&tx, &live, (thread, comment), Written::Answered).await?;
+        let wrote = Written::Answered { says };
+        let told = tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         let new = NewComment::Answer;
         tx.tell_comments(&live, CommentDeed::Write { new, told })
             .await?;
@@ -366,7 +391,11 @@ impl Db {
         .execute(tx.conn())
         .await?;
         one_row(&changed)?;
-        tell_people(&tx, &live, (thread, comment), Written::Changed).await?;
+        let wrote = Written::Changed {
+            before: before.as_ref(),
+            says: body,
+        };
+        tell_people(&mut tx, &live, (thread, comment), wrote).await?;
         tx.tell_comments(&live, CommentDeed::Change).await?;
         let changed = comment_now(&mut tx, (page, thread), comment).await?;
         commit_on(tx, &live).await?;
@@ -461,18 +490,7 @@ impl Db {
             .await?;
         // A thread has a comment at all times, so it goes with its last one.
         if comments > 1 {
-            let gone = sqlx::query(concat!(
-                "DELETE FROM comments c WHERE ",
-                said_in!("c", "$2", "$3"),
-                " AND c.id = $4",
-            ))
-            .bind(scope.workspace_id().0)
-            .bind(page.0)
-            .bind(thread.0)
-            .bind(comment.0)
-            .execute(tx.conn())
-            .await?;
-            one_row(&gone)?;
+            remove_comment(&mut tx, &live, (thread, comment)).await?;
         } else {
             remove_thread(&mut tx, &live, thread).await?;
         }

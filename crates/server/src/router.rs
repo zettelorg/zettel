@@ -12,8 +12,8 @@ use crate::app_error::AppError;
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, docs,
-    events, exports, files, http, identity, imports, mcp, meta, pages, personal, public, sandbox,
-    search, sharing, spa, spaces, sso, tags, tenancy,
+    events, exports, files, http, identity, imports, inbox, mcp, meta, pages, personal, public,
+    sandbox, search, sharing, spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -54,6 +54,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(exports::routes())
         .merge(tags::routes())
         .merge(comments::routes())
+        .merge(inbox::routes())
         .merge(imports::routes())
         .merge(search::routes())
         .merge(personal::routes())
