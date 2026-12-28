@@ -60,7 +60,8 @@ fn tools(app: Router) -> anyhow::Result<MethodRouter> {
 /// of the server, which is told so here as everywhere.
 fn framed(endpoint: MethodRouter) -> Router {
     let endpoint = Router::new().route(PATH, endpoint);
-    http::framed(endpoint.layer(from_fn(http::only_its_reads)), TIME_LIMIT)
+    let endpoint = endpoint.layer(from_fn(http::only_its_reads));
+    http::framed(endpoint, TIME_LIMIT, http::frames::CLOSED)
 }
 
 /// Lets a request in that comes with a valid token, and with options that exist.

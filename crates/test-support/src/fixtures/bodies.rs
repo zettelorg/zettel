@@ -109,7 +109,7 @@ impl<'a> Bodies<'a> {
             "WITH projected AS (
                INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer,
                                             projector_version, blocks, search_text)
-               VALUES ($1, $2, 1, 1, $3, 2, $4::jsonb, $5)
+               VALUES ($1, $2, 1, 1, $3, 3, $4::jsonb, $5)
              ) INSERT INTO page_revision (workspace_id, id, page_id, generation, seq, writer,
                                           schema_version, cause, title, blocks, contributors)
                SELECT $1, uuidv7(), id, 1, 1, $3, $6, 'auto', title, $4::jsonb, ARRAY[$7::uuid]
@@ -450,6 +450,32 @@ pub struct BodyWorld {
     pub file_content: &'static [u8],
 }
 
+impl Bodies<'_> {
+    /// Puts the preview of a link on a page, without a picture, and counts it for whoever made it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn preview(&self, page: PageId, href: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "WITH used AS (
+               INSERT INTO link_preview_use (workspace_id, user_id, day, made)
+               VALUES ($1, $5, (now() AT TIME ZONE 'UTC')::date, 1)
+             ) INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, asked_by, fetched_at,
+                                        host, title)
+             VALUES ($1, uuidv7(), $2, $3, $4, 'ready', $5, now(), 'example.org', 'An example')",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(href)
+        .bind(Sha256::digest(href).to_vec())
+        .bind(self.author.0)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
 impl BodyWorld {
     pub const LINES: [&'static str; 2] = ["The first line", "The second line"];
 
@@ -474,6 +500,9 @@ impl BodyWorld {
         bodies.recover(pages.root, &[paragraph("The plan")]).await?;
         bodies.log(pages.shared, &["Present: all"]).await?;
         bodies.note(pages.shared, "Absent: nobody").await?;
+        bodies
+            .preview(pages.extended, "https://example.org/")
+            .await?;
         let pdf = ("application/pdf", file_content);
         Ok(Self {
             written_at: bodies.write(pages.extended, &written).await?,

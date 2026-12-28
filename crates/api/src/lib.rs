@@ -75,6 +75,7 @@ mod newtypes;
 mod once;
 mod page;
 mod personal;
+mod previews;
 mod public;
 mod search;
 mod secret;
@@ -129,11 +130,11 @@ pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
-pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
+pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId,
-    ImportId, InviteId, PageId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId,
-    UserId, VersionId, WorkspaceId,
+    ImportId, InviteId, LinkPreviewId, PageId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId,
+    TokenActivityId, UserId, VersionId, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -161,6 +162,10 @@ pub use page::{
     TrashCursorError, TrashPart, TrashedPage,
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
+pub use previews::{
+    FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
+    LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
+};
 pub use public::{
     CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,
     PublicInline, PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed,
@@ -227,11 +232,23 @@ pub enum HealthStatus {
     Degraded,
 }
 
-/// Build metadata for the running server.
+/// Build metadata for the running server, and what it offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct Info {
     pub name: String,
     pub version: String,
+    /// Whether somebody who edits a page can have this server fetch what a link leads to.
+    pub link_previews: Offered,
+    /// Whether pages show videos, maps and the like of other sites, once their reader has agreed.
+    pub embeds: Offered,
+}
+
+/// Whether this server has something, as its admin has set it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Offered {
+    On,
+    Off,
 }
 
 /// Writes one `.ts` file per API type into `dir`.
@@ -274,6 +291,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     tree::export(&config)?;
     page::export(&config)?;
     personal::export(&config)?;
+    previews::export(&config)?;
     public::export(&config)?;
     sso::export(&config)?;
     blocks::export(&config)?;

@@ -70,6 +70,28 @@ describe("a change that the server has made before", () => {
     expect(await copy).toEqual({ page, skipped_restricted: 2 });
   });
 
+  it("finds the preview of a link in the parts of a list", async () => {
+    const preview = (number: number) => ({
+      id: testId("LinkPreviewId", number),
+      href: `https://example.org/${number}`,
+      state: "waiting" as const,
+      shown: null,
+    });
+    const [first, second] = [preview(1), preview(2)];
+    mockApi({
+      [`POST ${W}/pages/{page_id}/link-previews`]: () => apiFailure("already_done"),
+      [`GET ${W}/pages/{page_id}/link-previews`]: ({ query }) =>
+        query["after"] === undefined
+          ? { previews: [first], next: first.id }
+          : { previews: [second], next: null },
+    });
+    const path = { workspace_id, page_id };
+    const ask = (href: string) =>
+      request(`POST ${W}/pages/{page_id}/link-previews`, { path, body: { href } });
+    expect(await ask(second.href)).toEqual(second);
+    expect(await failureOf(ask("https://example.org/3"))).toBeInstanceOf(Error);
+  });
+
   it("takes no newer title for the one that was sent, if it matters which", async () => {
     mockApi({
       [`PATCH ${W}/pages/{page_id}`]: () => apiFailure("already_done"),

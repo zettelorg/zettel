@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, retry};
-use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
 use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
 use zettel_ops::{Answer, Catalog, Media, Operation};
 
@@ -316,9 +316,15 @@ impl<'a> Client<'a> {
         let body = None;
         let outgoing = Outgoing { method, url, body };
         let reply = self.once(&outgoing, None).await.ok()?;
-        let info: zettel_api::Info = serde_json::from_slice(&reply.body).ok()?;
+        let info: AnyInfo = serde_json::from_slice(&reply.body).ok()?;
         Some(info.version)
     }
+}
+
+/// What every server has ever said about itself. An older one does not know the rest of what this version does.
+#[derive(Deserialize)]
+struct AnyInfo {
+    version: String,
 }
 
 fn builder(server: &Server) -> ClientBuilder {

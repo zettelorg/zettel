@@ -183,10 +183,40 @@ fn the_lists_stay_small() {
     assert!(all < 60_000, "{all}");
 }
 
+/// A client reads from that hint whether an answer can have text in it that nobody of the workspace wrote. Such a
+/// tool says so in words too, in every list, and whatever runs it has the hint as well.
+#[test]
+fn a_tool_that_answers_with_text_of_strangers_says_so() {
+    let tools = tools();
+    let admin = caller(TokenScope::Admin);
+    let mut open = Vec::new();
+    for options in [CORE, ALL] {
+        for definition in listed(&tools, &admin, options) {
+            let hints = definition.annotations.unwrap();
+            let name = definition.name.to_string();
+            let is_open = hints.open_world_hint == Some(true);
+            let is_one = STRANGERS_SPEAK.contains(&name.as_str());
+            let runs_one = ["run_read_tool", "run_tool"].contains(&name.as_str());
+            assert_eq!(is_open, is_one || runs_one, "{name}");
+            let text = definition.description.unwrap_or_default();
+            assert_eq!(text.contains(OF_STRANGERS), is_one, "{name}: {text}");
+            open.extend(is_open.then_some(name));
+        }
+    }
+    open.sort();
+    open.dedup();
+    assert_eq!(open, ["list_previews", "run_read_tool", "run_tool"]);
+    for name in STRANGERS_SPEAK {
+        let tool = tools.find(name).unwrap();
+        assert!(tool.text().contains(OF_STRANGERS), "{name}");
+        assert_eq!(tool.effect(), Effect::Read, "{name}");
+    }
+}
+
 #[test]
 fn hints_follow_the_effect() {
     let hint = |effect| {
-        let hints = hints(effect, false);
+        let hints = hints(effect, false, Words::OfTheWorkspace);
         (
             hints.read_only_hint,
             hints.destructive_hint,

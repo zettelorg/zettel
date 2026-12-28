@@ -29,7 +29,13 @@ function singleLines(): Map<string, TextSchema> {
 
 it("the document says for every text of one line which characters it may hold", () => {
   const lines = singleLines();
-  expect([...lines.keys()].sort()).toEqual(["InviteLabel", "PageTitle", "SearchText"]);
+  expect([...lines.keys()].sort()).toEqual([
+    "InviteLabel",
+    "PageTitle",
+    "PreviewDescription",
+    "PreviewTitle",
+    "SearchText",
+  ]);
   // One rule for all of them, and it is the one the browser holds a copy of.
   for (const schema of lines.values()) expect(schema.pattern).toBe(`^[^${FORBIDDEN}]*$`);
 });
