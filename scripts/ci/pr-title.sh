@@ -2,8 +2,8 @@
 # `mise run pr:title`: checks that a pull request title is a Conventional Commit. The title comes
 # from the argument (`mise run pr:title "feat(api): ..."`) or, in CI, from $TITLE.
 #
-# The title becomes the subject of the squash-merge commit, and git-cliff (cliff.toml) builds
-# CHANGELOG.md from those subjects: one that does not parse is dropped from the changelog.
+# The title becomes the subject of the squash-merge commit, and release-please builds CHANGELOG.md
+# and the next version from those subjects: one that does not parse is in neither.
 set -euo pipefail
 
 title=${1:-${TITLE:-}}
@@ -12,8 +12,14 @@ if [[ -z "$title" ]]; then
   exit 2
 fi
 
-# The types cliff.toml has a changelog section for.
-types='feat|fix|perf|refactor|revert|docs|style|test|build|ci|chore|deps'
+# The types that have a section in the changelog. There is one list of them, in release-please-config.json,
+# and it is read from there: a type that is allowed here and unknown there would be in no changelog.
+config="$(dirname "$0")/../../release-please-config.json"
+types=$(sed -n 's/^ *"type": "\([a-z]*\)",\{0,1\}$/\1/p' "$config" | paste -sd '|' -)
+if [[ -z "$types" ]]; then
+  echo "pr-title.sh: no types in $config" >&2
+  exit 2
+fi
 
 # The scope is optional and free (`fix(ui,api):` is fine); `!` marks a breaking change. The pattern
 # has to go through a variable: bash would parse its parentheses as shell syntax.

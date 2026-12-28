@@ -47,8 +47,6 @@ actionlint = "1.7.12"
 "aqua:yannh/kubeconform" = "0.8.0"
 "aqua:mikefarah/yq" = "4.55.1"
 "aqua:google/go-containerregistry" = "0.22.1"
-# Renders CHANGELOG.md from conventional commits (cliff.toml). `mise run changelog`.
-git-cliff = "2.14.2"
 
 [settings]
 # Maintain .mise/mise.lock: the exact resolved version, download URL and checksum per platform,
@@ -407,10 +405,6 @@ description = "Run the Vite dev server (proxies /api to 127.0.0.1:8080)"
 depends = ["web:install", "build:find"]
 dir = "web"
 run = "pnpm dev"
-
-[tasks.changelog]
-description = "Render CHANGELOG.md from conventional commits (git-cliff, cliff.toml)"
-run = "git-cliff --output CHANGELOG.md"
 
 [tasks."pr:title"]
 description = "Check that a PR title is a Conventional Commit: mise run pr:title \"feat: ...\" (CI passes TITLE)"
