@@ -39,7 +39,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -62,7 +62,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
-  (`imports/memory.rs`). What becomes of one note of each kind is in
+  (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
+  `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of

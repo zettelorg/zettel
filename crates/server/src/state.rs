@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use zettel_db::{Db, NewWorkspaceRules};
+use zettel_fetch::Fetcher;
 
 use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
@@ -34,6 +35,7 @@ pub struct AppState {
     unread: Unread,
     read_counts: Arc<ReadCounts>,
     search: Search,
+    fetcher: Option<Fetcher>,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
@@ -73,6 +75,7 @@ impl AppState {
         zettel_tls::use_ring();
         let sso = config.sso.clone().map(SsoProviderState::new);
         let cpu = Cpu::default();
+        let fetcher = config.link_previews.fetcher();
         let db = db.with_new_workspaces(new_workspaces(&config));
         Self {
             collab: Collab::closed(cpu.clone()),
@@ -88,6 +91,7 @@ impl AppState {
             limits: Arc::default(),
             event_sockets: EventSockets::default(),
             read_counts: Arc::default(),
+            fetcher,
             shutdown: CancellationToken::new(),
             sockets: TaskTracker::new(),
         }
@@ -115,6 +119,13 @@ impl AppState {
     #[must_use]
     pub fn with_search(self, search: Search) -> Self {
         Self { search, ..self }
+    }
+
+    /// The same that fetches what links lead to in another way, such as from an internet of a test.
+    #[must_use]
+    pub fn with_fetcher(self, fetcher: Fetcher) -> Self {
+        let fetcher = Some(fetcher);
+        Self { fetcher, ..self }
     }
 
     /// The same with event sockets that a test can hold back and announce things to.
@@ -173,6 +184,12 @@ impl AppState {
     #[must_use]
     pub fn search(&self) -> &Search {
         &self.search
+    }
+
+    /// What fetches the previews of links. `None` where they are turned off.
+    #[must_use]
+    pub fn fetcher(&self) -> Option<&Fetcher> {
+        self.fetcher.as_ref()
     }
 
     /// Whose turn it is to read, change or copy large pages for the API.

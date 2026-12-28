@@ -11,6 +11,7 @@ use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 use zettel_db::WorkspaceMakers;
 
 use crate::memory::Memory;
+use crate::previews::{self, LinkPreviews};
 use crate::redacted::Redacted;
 use crate::setting_names;
 use crate::sso::{SsoConfig, read_config};
@@ -37,6 +38,10 @@ pub struct Config {
     pub new_workspaces: WorkspaceMakers,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
+    /// Whether the server fetches what links lead to, and from where (`ZETTEL_LINK_PREVIEWS…`).
+    pub link_previews: LinkPreviews,
+    /// Whether pages show videos, maps and the like of other sites (`ZETTEL_EMBEDS`).
+    pub embeds: Embeds,
     /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
     pub public_links: PublicLinks,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
@@ -61,6 +66,15 @@ fn parse_makers(raw: &str) -> anyhow::Result<WorkspaceMakers> {
         "admins" => Ok(WorkspaceMakers::Admins),
         _ => bail!("ZETTEL_NEW_WORKSPACES={raw:?} must be anyone or admins"),
     }
+}
+
+/// Frames of other sites in pages, each after a yes of whoever reads the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Embeds {
+    #[default]
+    On,
+    /// Browsers are told to show none, whatever is on a page.
+    Off,
 }
 
 /// Public links, in every workspace of the server.
@@ -110,6 +124,7 @@ impl Config {
                 "ZETTEL_PUBLIC_URL is not set. Links and the cross-site check use this address"
             );
         }
+        previews::tell(&config.link_previews);
         if !config.public_url.is_https() {
             tracing::warn!(
                 "the public URL is plain HTTP, so sign-in cookies can be read on the way"
@@ -150,7 +165,10 @@ impl Config {
                 Some(url) => url,
                 None => PublicUrl::of_the_listener(bind)?,
             },
-            trusted_proxies: parse_proxies(&var("ZETTEL_TRUSTED_PROXIES")?.unwrap_or_default())?,
+            trusted_proxies: ranges(
+                "ZETTEL_TRUSTED_PROXIES",
+                &var("ZETTEL_TRUSTED_PROXIES")?.unwrap_or_default(),
+            )?,
             database_url,
             sso,
             password_sign_in,
@@ -159,6 +177,14 @@ impl Config {
                 .transpose()?
                 .unwrap_or_default(),
             mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
+            link_previews: previews::read_config(var)?,
+            embeds: switch(
+                "ZETTEL_EMBEDS",
+                var("ZETTEL_EMBEDS")?,
+                Embeds::On,
+                Embeds::Off,
+            )?
+            .unwrap_or_default(),
             public_links: switch(
                 "ZETTEL_PUBLIC_LINKS",
                 var("ZETTEL_PUBLIC_LINKS")?,
@@ -193,6 +219,8 @@ impl Config {
             password_sign_in: PasswordSignIn::Everyone,
             new_workspaces: WorkspaceMakers::Anyone,
             mcp: Mcp::On,
+            link_previews: LinkPreviews::default(),
+            embeds: Embeds::On,
             public_links: PublicLinks::On,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
@@ -247,14 +275,15 @@ pub(crate) fn switch<T>(
     }
 }
 
-fn parse_proxies(list: &str) -> anyhow::Result<Vec<IpNet>> {
+/// The ranges in a list with commas, which is what `name` is set to.
+pub(crate) fn ranges(name: &str, list: &str) -> anyhow::Result<Vec<IpNet>> {
     list.split(',')
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(|entry| {
-            entry.parse().with_context(|| {
-                format!("ZETTEL_TRUSTED_PROXIES: {entry:?} is not a range such as 10.0.0.0/8")
-            })
+            entry
+                .parse()
+                .with_context(|| format!("{name}: {entry:?} is not a range such as 10.0.0.0/8"))
         })
         .collect()
 }
@@ -438,6 +467,10 @@ mod tests {
             "ZETTEL_PASSWORD_SIGN_IN",
             "ZETTEL_NEW_WORKSPACES",
             "ZETTEL_MCP",
+            "ZETTEL_LINK_PREVIEWS",
+            "ZETTEL_LINK_PREVIEWS_ALLOW",
+            "ZETTEL_LINK_PREVIEWS_REFUSE",
+            "ZETTEL_EMBEDS",
             "ZETTEL_PUBLIC_LINKS",
             "ZETTEL_CACHE_DIR",
         ] {

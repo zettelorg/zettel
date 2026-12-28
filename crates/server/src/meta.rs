@@ -6,11 +6,12 @@ use axum::Json;
 use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
-use zettel_api::{Health, HealthStatus, Info};
+use zettel_api::{Health, HealthStatus, Info, Offered};
 use zettel_db::DbError;
 
 use crate::app_error::AppError;
-use crate::{ApiError, AppState};
+use crate::previews::LinkPreviews;
+use crate::{ApiError, AppState, Embeds};
 
 /// Upper bound on the probes' database query, so a hung database changes the
 /// answer instead of holding it back.
@@ -86,7 +87,7 @@ async fn probe(state: &AppState) -> Result<(), DbError> {
         .unwrap_or_else(|elapsed| Err(DbError::Unavailable(elapsed.into())))
 }
 
-/// Name and version of the running server.
+/// Name and version of the running server, and what it offers.
 #[utoipa::path(
     get,
     path = "/api/info",
@@ -94,9 +95,18 @@ async fn probe(state: &AppState) -> Result<(), DbError> {
     extensions(("x-audience" = json!("public"))),
     responses((status = 200, description = "Build metadata", body = Info))
 )]
-pub(crate) async fn get_info() -> Json<Info> {
+pub(crate) async fn get_info(State(state): State<AppState>) -> Json<Info> {
+    let config = state.config();
     Json(Info {
         name: "zettel".to_owned(),
         version: VERSION.to_owned(),
+        link_previews: match config.link_previews {
+            LinkPreviews::On(_) => Offered::On,
+            LinkPreviews::Off => Offered::Off,
+        },
+        embeds: match config.embeds {
+            Embeds::On => Offered::On,
+            Embeds::Off => Offered::Off,
+        },
     })
 }

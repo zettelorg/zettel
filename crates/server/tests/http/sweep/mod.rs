@@ -15,6 +15,7 @@ mod cases_identity;
 mod cases_imports;
 mod cases_live;
 mod cases_pages;
+mod cases_previews;
 mod cases_public;
 mod cases_search;
 mod cases_spaces;
@@ -508,6 +509,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_sso::cases(),
         cases_spaces::cases(),
         cases_pages::cases(),
+        cases_previews::cases(),
         cases_live::cases(),
         cases_bodies::cases(),
         cases_files::cases(),
@@ -555,6 +557,11 @@ async fn sweep_spaces() -> Result<()> {
 #[tokio::test]
 async fn sweep_pages() -> Result<()> {
     sweep(cases_pages::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_previews() -> Result<()> {
+    sweep(cases_previews::cases()).await
 }
 
 #[tokio::test]

@@ -31,7 +31,7 @@ const GLOBAL: [&str; 16] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 33] = [
+const TENANT: [&str; 35] = [
     "access_grants",
     "access_lists",
     "api_tokens",
@@ -44,6 +44,8 @@ const TENANT: [&str; 33] = [
     "import_items",
     "imports",
     "invites",
+    "link_preview_use",
+    "link_previews",
     "membership_rules",
     "memberships",
     "page_doc",
@@ -236,7 +238,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 90] = [
+const ONLY_A_BUG: [&str; 96] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -275,6 +277,12 @@ const ONLY_A_BUG: [&str; 90] = [
     "invites.invites_page_fkey",
     "invites.invites_token_key",
     "invites.invites_workspace_id_fkey",
+    "link_preview_use.link_preview_use_user_id_fkey",
+    "link_preview_use.link_preview_use_workspace_id_fkey",
+    "link_previews.link_previews_asked_by_fkey",
+    "link_previews.link_previews_href_key",
+    "link_previews.link_previews_page_fkey",
+    "link_previews.link_previews_picture_fkey",
     "membership_rules.membership_rules_member_fkey",
     "memberships.memberships_user_id_fkey",
     "memberships.memberships_workspace_id_fkey",

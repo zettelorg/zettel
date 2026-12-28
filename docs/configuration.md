@@ -698,6 +698,88 @@ ZETTEL_MCP=no
 Error: ZETTEL_MCP="no" must be on or off, or true or false
 ```
 
+## What comes from other sites
+
+A link on a page can become a small preview. For that this server fetches the page behind the link, once, when somebody who may edit asks for it, and keeps a title, a description, the name of the site and a
+picture. Whoever reads the page gets those from Zettel, and never meets the other site. A video or a map is different: the reader's own browser loads it from the other site, after a yes.
+
+### `ZETTEL_LINK_PREVIEWS`
+
+Whether this server fetches what links lead to.
+
+- **Default:** `on`, for addresses that begin with `https://`
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and those that there are can still be seen. With `with-http` pages without encryption are fetched too, and whoever is on
+  the way can change what comes.
+- **Example:** `ZETTEL_LINK_PREVIEWS=off`
+- **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
+
+It only goes to addresses that anybody on the internet can reach, and never into its own network: neither by a number, nor by a name that leads there, nor when another site sends it on. It fetches six at a time, two for one person, and gives up
+after some seconds or megabytes. A site gets to know the address of this server, and that some server of Zettel asks. An admin sees in the API how much was fetched for whom (`GET /api/admin/link-previews`), without the links. Neither are they in the log.
+
+```console
+ZETTEL_LINK_PREVIEWS=http
+Error: ZETTEL_LINK_PREVIEWS="http" must be on, off or with-http
+```
+
+### `ZETTEL_LINK_PREVIEWS_ALLOW`
+
+What this server may fetch although it is not public, for links to services in your own network.
+
+- **Default:** none
+- **Values:** a list with commas. `192.168.0.0/16`, `fd00::/8` or `192.168.1.5` allow addresses, whatever name leads there. `home.example` allows that name and all below it, and `*.lan` all names below `lan`, as long as they lead to private
+  addresses. `every-address` allows everything but what is said below.
+- **Example:** `ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,*.lan`
+- **Depends on:** `ZETTEL_LINK_PREVIEWS`
+
+**Know what this opens.** Everybody who can write on a page of this server can then have it fetch these addresses, and read the title, the description and the picture of whatever answers there, also of what they could not reach from their own
+machine. For a family that is fine. For a server with strangers on it, it is not. The log says at each start that the list is not empty.
+
+- Not only the picture that a page there names: a page of their own, anywhere, can name any picture at one of these addresses as its picture, such as that of a camera, and the server fetches it.
+- Each fetch is a plain request (`GET`) that the service sees as one of this server. A service that acts on such a request, or that trusts every machine of its network without a password, does so for them.
+- What counts is the address that the server connects to. A name in the list that leads to the machine itself (`127.0.0.1`) is refused, unless that address is in a listed range.
+- What is in the list is fetched without encryption as well, and from port 80, 443 and all from 1024 on. For the internet that changes nothing.
+- A service with a certificate of its own making needs `http://`, or the server has to know the certificate: `SSL_CERT_FILE`.
+- **The addresses where clouds give out the credentials of a machine stay closed**, also with `every-address` and in the middle of a range: all of `169.254.0.0/16` and `fe80::/10`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fd00:ec2::254`
+  and `fd20:ce::254`. Only an entry that is exactly one of them opens it.
+
+```console
+ZETTEL_LINK_PREVIEWS_ALLOW=192.168.0.0/16,http://nas.lan
+Error: ZETTEL_LINK_PREVIEWS_ALLOW: "http://nas.lan" is not a range such as 192.168.0.0/16, a name such as home.example or *.lan, or the word every-address
+```
+
+### `ZETTEL_LINK_PREVIEWS_REFUSE`
+
+What this server must not fetch although it is public.
+
+- **Default:** none
+- **Values:** ranges with commas. They win over everything that is allowed.
+- **Example:** `ZETTEL_LINK_PREVIEWS_REFUSE=198.51.100.0/24,2001:db8:12::/48`
+- **Depends on:** `ZETTEL_LINK_PREVIEWS`
+
+Set it if machines in your own network have public addresses, or if your router answers inside at its public address with something that the internet does not get to see. The server finds out by itself about addresses close to its own.
+
+```console
+ZETTEL_LINK_PREVIEWS_REFUSE=nas.lan
+Error: ZETTEL_LINK_PREVIEWS_REFUSE: "nas.lan" is not a range such as 10.0.0.0/8
+
+Caused by:
+    invalid IP address syntax
+```
+
+### `ZETTEL_EMBEDS`
+
+Whether pages can show videos, maps and the like of YouTube, Vimeo, OpenStreetMap, Figma, Loom and Spotify.
+
+- **Default:** `on`. Nothing of these sites is loaded before a reader agrees to it, once for each site and browser.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` the server tells browsers to show no page of another site inside of its own, and such a block is a link.
+- **Example:** `ZETTEL_EMBEDS=off`
+- **Depends on:** nothing
+
+```console
+ZETTEL_EMBEDS=no
+Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
+```
+
 ## Pages for everybody
 
 ### `ZETTEL_PUBLIC_LINKS`

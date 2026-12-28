@@ -426,7 +426,7 @@ impl Truth {
             known.ids.extend(&self.server_log);
         }
         let workspaces: BTreeSet<_> = self.members.iter().map(|it| it.workspace).collect();
-        // That they are there, and nothing that is in them.
+        // That they are there, and nothing that is in them. They are also told for whom the server fetches previews.
         if caller.runs_the_server {
             known.ids.extend(&workspaces);
         }
@@ -559,7 +559,7 @@ impl Truth {
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for word in [
-        "SECRET-", "TEXT-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+        "SECRET-", "TEXT-", "LINK-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
     ] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);

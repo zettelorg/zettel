@@ -1,4 +1,5 @@
 list_instance_audit              Refused  read     no: RefusesTokens  -
+get_preview_use                  Refused  read     no: RefusesTokens  -
 get_sso_overview                 Refused  read     no: RefusesTokens  -
 list_accounts                    Refused  read     no: RefusesTokens  -
 change_account                   Refused  share    no: RefusesTokens  -
@@ -87,6 +88,8 @@ list_guest_invites               Refused  read     no: RefusesTokens  -
 create_guest_invite              Refused  share    no: RefusesTokens  -
 revoke_guest_invite              Refused  share    no: RefusesTokens  -
 renew_guest_invite_link          Refused  share    no: RefusesTokens  -
+list_previews                    Read     read     listed             in a space
+fetch_preview                    Refused  change   no: RefusesTokens  -
 read_page                        Read     read     core               in a space
 write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space

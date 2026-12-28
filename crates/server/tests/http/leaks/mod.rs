@@ -32,13 +32,18 @@ use crate::support::App;
 use crate::tenancy::{send, uri, world as two_workspaces};
 
 /// Gives every page, space, file, tag, archive and imported note a name that is a mark.
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 8] = [
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
     "UPDATE spaces s SET name = 'ROOM-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM spaces) n WHERE n.id = s.id",
     "UPDATE files f SET name = 'FILE-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM files) n WHERE n.id = f.id",
+    // One more link on each page.
+    "INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, fetched_at, site)
+     SELECT workspace_id, uuidv7(), id, 'https://example.org/one', sha256('one'), 'ready', now(), 'example.org' FROM pages",
+    "UPDATE link_previews p SET title = 'LINK-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM link_previews) n WHERE n.id = p.id",
     "UPDATE property_options o SET name = 'TAG-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM property_options) n WHERE n.id = o.id",
     "UPDATE imports i SET file_name = 'ZIP-' || n.number || '.'

@@ -1,22 +1,11 @@
 //! Headers that every response of a kind carries.
 
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
 use super::is_api;
-
-/// Only the UI's own files run, connect or frame anything, with two exceptions:
-///
-/// - The browser may compile WebAssembly, for our own code that matches titles in the quick switcher.
-///   `eval` and scripts written into the page stay forbidden.
-/// - The editor and the components write some styles into the page.
-const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
-     style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-     form-action 'self'; frame-ancestors 'none'",
-);
 
 /// For the documentation, which is somebody else's page with scripts and styles of its own.
 const DOCS_POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
@@ -26,7 +15,12 @@ const ROBOTS: HeaderName = HeaderName::from_static("x-robots-tag");
 
 /// Adds them to every answer, whether it is a success or not. How long it may be kept and what it may do
 /// in a browser, a handler can say itself: a file of a page is neither like the UI nor like other answers.
-pub(crate) async fn describe(request: Request, next: Next) -> Response {
+/// `ui_policy` is that of `frames.rs`.
+pub(crate) async fn describe(
+    State(ui_policy): State<HeaderValue>,
+    request: Request,
+    next: Next,
+) -> Response {
     let path = request.uri().path();
     let (is_api, is_docs, is_shared) = (is_api(path), is_docs(path), is_shared(path));
     let mut response = next.run(request).await;
@@ -41,11 +35,7 @@ pub(crate) async fn describe(request: Request, next: Next) -> Response {
         "same-origin"
     };
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static(referrer));
-    let policy = if is_docs {
-        DOCS_POLICY
-    } else {
-        CONTENT_SECURITY_POLICY
-    };
+    let policy = if is_docs { DOCS_POLICY } else { ui_policy };
     headers
         .entry(header::CONTENT_SECURITY_POLICY)
         .or_insert(policy);

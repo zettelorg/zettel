@@ -210,7 +210,7 @@ impl CopyPlan {
         Ok(is_same.then_some(now))
     }
 
-    /// Puts text and files on the copies, which are there already. `false`: a file is gone.
+    /// Puts text, previews and files on the copies, which are there already. `false`: a file is gone.
     pub(super) async fn fill(
         &self,
         tx: &mut WorkspaceTx,
@@ -226,7 +226,30 @@ impl CopyPlan {
         if !bodies.is_empty() {
             seed_bodies(tx, writer.ok_or_else(missing)?, &bodies).await?;
         }
+        self.put_previews(tx).await?;
         self.put_files(tx, &text.files).await
+    }
+
+    /// The copies show what the originals do of their links, and share the pictures as they do the bytes of files.
+    /// Nothing is fetched for them.
+    async fn put_previews(&self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
+        let pages = self.pages();
+        sqlx::query(
+            "INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, asked_by, asked_at,
+                                        fetched_at, site, title, description, picture_id)
+             SELECT $1, uuidv7(), page.copy, p.href, p.href_sha256, 'ready', $4, p.asked_at,
+                    p.fetched_at, p.site, p.title, p.description, p.picture_id
+               FROM unnest($2::uuid[], $3::uuid[]) AS page (id, copy)
+               JOIN link_previews p ON p.workspace_id = $1 AND p.page_id = page.id
+              WHERE p.fetched_at IS NOT NULL ORDER BY p.id",
+        )
+        .bind(tx.scope().workspace_id().0)
+        .bind(pages.keys().map(|page| page.0).collect::<Vec<_>>())
+        .bind(pages.values().map(|copy| copy.0).collect::<Vec<_>>())
+        .bind(tx.scope().user_id().0)
+        .execute(tx.conn())
+        .await?;
+        Ok(())
     }
 
     /// The copies share the bytes, so they take no room, and no page gets more files than its original has.

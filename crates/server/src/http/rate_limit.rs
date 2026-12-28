@@ -59,6 +59,12 @@ const PER_MAKER: Rate = Rate {
     refill: Duration::from_secs(30),
 };
 
+/// For previews of links that one account asks for. The server calls some other site for each.
+const PER_ASKER_FOR_PREVIEWS: Rate = Rate {
+    size: 60,
+    refill: Duration::from_secs(60),
+};
+
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
 /// that ends many sessions at once must not be refused.
@@ -141,6 +147,7 @@ pub struct Limits {
     rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
     new_workspaces: Buckets<UserId>,
+    previews: Buckets<UserId>,
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
@@ -158,6 +165,7 @@ impl Default for Limits {
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
             new_workspaces: Buckets::new(PER_MAKER),
+            previews: Buckets::new(PER_ASKER_FOR_PREVIEWS),
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
@@ -221,6 +229,12 @@ impl Limits {
     /// Counts an attempt to make a workspace.
     pub(crate) fn new_workspace(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.new_workspaces.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts the preview of a link that somebody asks for.
+    pub(crate) fn preview(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.previews.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 

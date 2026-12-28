@@ -38,7 +38,8 @@ const TEXTS: &str = "
     UNION ALL SELECT page_id || ' ' || encode(data, 'escape') FROM page_doc_update
     UNION ALL SELECT page_id || ' ' || encode(text, 'escape') FROM page_doc_unseen
     UNION ALL SELECT page_id || ' ' || blocks::text FROM page_projection
-    UNION ALL SELECT page_id || ' ' || blocks::text FROM page_revision";
+    UNION ALL SELECT page_id || ' ' || blocks::text FROM page_revision
+    UNION ALL SELECT page_id || ' ' || id || ' ' || coalesce(title, '') FROM link_previews";
 
 pub(super) async fn read(db: &TestDb) -> Result<BTreeMap<Uuid, Known>> {
     let mut texts: BTreeMap<Uuid, Known> = BTreeMap::new();

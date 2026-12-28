@@ -6001,6 +6001,8 @@ dependencies = [
  "zettel-collab",
  "zettel-db",
  "zettel-doc",
+ "zettel-fetch",
+ "zettel-fetch-mock",
  "zettel-find",
  "zettel-import",
  "zettel-index",

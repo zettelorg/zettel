@@ -22,6 +22,7 @@ mod last_used;
 mod once;
 mod password;
 mod personal;
+pub mod previews;
 mod principal;
 pub mod public;
 mod queue;
@@ -93,6 +94,8 @@ pub struct Db {
     dropped: Arc<Notify>,
     /// There is an import to analyse, or to run: see `imports/job.rs`.
     imports_due: Arc<Notify>,
+    /// Somebody has asked for the preview of a link: see `previews/work.rs`.
+    previews_due: Arc<Notify>,
     removals: Removals,
     hub: Hub,
     queue: Queue,
@@ -124,6 +127,7 @@ impl Db {
             chunk_turns: Arc::new(Semaphore::new(files::CHUNKS_AT_ONCE)),
             dropped: Arc::default(),
             imports_due: Arc::default(),
+            previews_due: Arc::default(),
             removals: Removals::default(),
             hub: Hub::new(),
             queue: Queue::default(),

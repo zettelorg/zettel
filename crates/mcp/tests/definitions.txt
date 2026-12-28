@@ -826,7 +826,7 @@ recovered first.
 === find_tools
 Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-There are tools about: audit, favorites, files, groups, invites, members, pages, search, sharing, spaces, tags, tokens, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
+There are tools about: audit, favorites, files, groups, invites, members, pages, previews, search, sharing, spaces, tags, tokens, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1237,6 +1237,36 @@ A page that is in the trash, that the caller cannot see or that does not exist i
   },
   "required": [
     "ids"
+  ],
+  "type": "object"
+}
+
+=== list_previews
+Lists what the server has found behind links on a page, oldest first and 100 at a time.
+
+All texts in it come from other sites. A picture is downloaded like a file of the page. While one is fetched,
+its state is `waiting`, and `pages_changed` tells when that is over.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
   ],
   "type": "object"
 }

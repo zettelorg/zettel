@@ -58,7 +58,8 @@ fn tools(app: Router) -> anyhow::Result<MethodRouter> {
 
 /// The layers of the application are inside, so the endpoint needs its own.
 fn framed(endpoint: MethodRouter) -> Router {
-    http::framed(Router::new().route(PATH, endpoint), TIME_LIMIT)
+    let app = Router::new().route(PATH, endpoint);
+    http::framed(app, TIME_LIMIT, http::frames::CLOSED)
 }
 
 /// Lets a request in that comes with a valid token, and with options that exist.

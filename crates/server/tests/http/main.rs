@@ -17,6 +17,8 @@ mod openapi;
 mod operations;
 mod pages;
 mod personal;
+#[cfg(test)]
+mod previews;
 mod public;
 mod refusals;
 mod search;

@@ -414,7 +414,10 @@ mod tests {
             policy,
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
              style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; \
-             base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'; \
+             frame-src https://www.youtube-nocookie.com https://player.vimeo.com \
+             https://www.openstreetmap.org https://embed.figma.com https://www.loom.com \
+             https://open.spotify.com"
         );
         let scripts = policy
             .split("; ")

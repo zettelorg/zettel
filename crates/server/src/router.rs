@@ -11,8 +11,8 @@ use zettel_api::ApiErrorCode;
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, audience, collab, content, docs, events, files, http,
-    identity, imports, mcp, meta, pages, personal, public, search, sharing, spa, spaces, sso, tags,
-    tenancy,
+    identity, imports, mcp, meta, pages, personal, previews, public, search, sharing, spa, spaces,
+    sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -51,6 +51,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(imports::routes())
         .merge(search::routes())
         .merge(personal::routes())
+        .merge(previews::routes())
         .merge(events::routes())
         .merge(audience::routes())
         .merge(activity::routes())

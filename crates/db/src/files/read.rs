@@ -120,7 +120,7 @@ impl Db {
         })
     }
 
-    /// One file of a page.
+    /// One file of a page, or the picture of one of its previews.
     ///
     /// # Errors
     ///
@@ -133,10 +133,13 @@ impl Db {
         let workspace = page.scope().workspace_id();
         let row: Option<ServedRow> = sqlx::query_as(
             "SELECT f.id, f.name, f.blob_id, b.media_type, b.size_bytes, s.kind
-               FROM files f
-               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = 'ready'
-               JOIN blob_stores s ON s.id = b.store_id
-              WHERE f.workspace_id = $1 AND f.page_id = $2 AND f.id = $3",
+               FROM (SELECT id, name, blob_id, 'ready' AS state FROM files
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3
+                     UNION ALL
+                     (SELECT picture_id, 'preview', picture_id, 'picture' FROM link_previews
+                       WHERE workspace_id = $1 AND page_id = $2 AND picture_id = $3 LIMIT 1)) f
+               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = f.state
+               JOIN blob_stores s ON s.id = b.store_id",
         )
         .bind(workspace.0)
         .bind(page.page_id().0)
