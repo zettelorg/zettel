@@ -41,7 +41,8 @@ function AccountReady({ name = "the workspace", next }: AccountReadyProps) {
         </p>
       }
     >
-      <ActionLink to="/login" search={next === undefined ? {} : { next }}>
+      {/* `password`: they have one now, and nobody may take them to a provider instead. */}
+      <ActionLink to="/login" search={{ ...(next !== undefined && { next }), password: true }}>
         Sign in
       </ActionLink>
     </AuthPage>

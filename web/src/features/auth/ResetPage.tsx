@@ -74,7 +74,10 @@ function Changed({ account }: { account: ResetAccount | null }) {
             </p>
           }
         >
-          <ActionLink to="/login">Sign in</ActionLink>
+          {/* Where only admins sign in with a password, no other address has the form for it. */}
+          <ActionLink to="/login" search={{ password: true }}>
+            Sign in
+          </ActionLink>
         </AuthPage>
       );
     case "disabled":

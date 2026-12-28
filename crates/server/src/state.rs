@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use zettel_db::Db;
+use zettel_db::{Db, NewWorkspaceRules};
 
 use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
@@ -15,6 +15,7 @@ use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
 use crate::http::Limits;
+use crate::public::Unread;
 use crate::search::Search;
 use crate::sso::SsoProviderState;
 
@@ -30,11 +31,24 @@ pub struct AppState {
     collab: Collab,
     files: Files,
     content_turns: ContentTurns,
+    unread: Unread,
     read_counts: Arc<ReadCounts>,
     search: Search,
     sso: Option<Arc<SsoProviderState>>,
     shutdown: CancellationToken,
     sockets: TaskTracker,
+}
+
+/// The addresses that rules for groups of the provider name are reserved, whether there is such a workspace or not.
+fn new_workspaces(config: &Config) -> NewWorkspaceRules {
+    let joins = config.sso.iter().flat_map(|sso| &sso.workspaces);
+    let fills = config.sso.iter().flat_map(|sso| &sso.groups);
+    let named = joins.map(|rule| &rule.workspace);
+    let named = named.chain(fills.map(|rule| &rule.workspace));
+    NewWorkspaceRules {
+        makers: config.new_workspaces,
+        reserved: named.cloned().collect(),
+    }
 }
 
 impl AppState {
@@ -59,13 +73,15 @@ impl AppState {
         zettel_tls::use_ring();
         let sso = config.sso.clone().map(SsoProviderState::new);
         let cpu = Cpu::default();
+        let db = db.with_new_workspaces(new_workspaces(&config));
         Self {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),
             cpu,
             files: Files::default(),
             content_turns: ContentTurns::default(),
-            db,
+            unread: Unread::with(config.memory),
+            db: db.with_public_links(config.public_links.into()),
             sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
@@ -162,6 +178,11 @@ impl AppState {
     /// Whose turn it is to read, change or copy large pages for the API.
     pub(crate) fn content_turns(&self) -> &ContentTurns {
         &self.content_turns
+    }
+
+    /// The answers that visitors have not taken yet.
+    pub(crate) fn unread(&self) -> &Unread {
+        &self.unread
     }
 
     /// What programs have read, until it is stored.

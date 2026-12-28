@@ -1,6 +1,8 @@
 admin change-account <USER> --change <disable|enable|make_admin|remove_admin>
 admin create-reset-link <USER>
+admin delete-any-workspace --confirm <CONFIRM>
 admin list-accounts
+admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
 admin sso-overview
 audit list [--before <ID>]
@@ -20,7 +22,7 @@ imports delete-record <IMPORT>
 imports get <IMPORT>
 imports list
 imports list-items <IMPORT> [--state <pending|imported|existing|skipped|failed|clone>] [--warning <malformed_entry|malformed_children|malformed_attributes|malformed_attachments|title_shortened|title_cleaned|invalid_mime_type|shared_file|invalid_file_name|unusable_file|missing_file|parent_not_imported|parent_unusable|nested_too_deep|collection_layout_lost|damaged_content|invalid_utf8|markup_too_complex|nesting_flattened|unsupported_element|formatting_lost|layout_lost|active_content_removed|comment_removed|unknown_callout|custom_task_state|formula_as_text|diagram_as_code|search_as_text|web_view_as_link|rendered_note_as_link|drawing_as_text|included_note_as_link|embed_as_link|note_image_as_link|missing_image|drawing_removed|embedded_data_removed|missing_attachment|checkbox_lost|link_removed|anchor_lost|truncated|heading_level_lost|color_changed|merged_cells|cell_flattened|remote_image_as_link|address_as_text|link_unresolved|continued_on_subpages|page_too_large|files_left_out|tags_left_out|prefix_left_out|attachment_without_content|unusable_entry|unknown_file|damaged_file>] [--after <AFTER>]
-imports start <IMPORT> --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --tags <TAGS>... --unlinked-attachments <append|leave>
+imports start <IMPORT> [--public <ask|accept>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>] --tags <TAGS>... --unlinked-attachments <append|leave>
 invites accept --account.kind <current|new> [--account.with.display-name <DISPLAY_NAME>] [--account.with.email <EMAIL>] [--account.with.password-file <FILE>] --token-file <FILE>
 invites create --label <LABEL> --lifetime <day|week|month> --role <admin|member|guest>
 invites list
@@ -49,12 +51,12 @@ pages list-backlinks <PAGE> [--after <ID>]
 pages list-recent
 pages list-trashed [--after <AFTER>]
 pages list-tree [--after <ID>]
-pages move <PAGE> --access-change <ask|accept> --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
+pages move <PAGE> [--public <ask|accept>] --access-change <ask|accept> --order.to <first|last|before|after> [--order.page-id <PAGE>] --parent.in <space|page> [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
 pages read <PAGE>
 pages record-visit <PAGE>
 pages recover <PAGE> (--from <FROM> | --no-from)
 pages recovery <PAGE>
-pages restore <PAGE> --to <original|into> [--access-change <ask|accept>] [--parent.in <space|page>] [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
+pages restore <PAGE> [--public <ask|accept>] --to <original|into> [--access-change <ask|accept>] [--parent.in <space|page>] [--parent.page-id <PAGE>] [--parent.space-id <SPACE>]
 pages search [--after <AFTER>] [--filters <JSON>...] [--sort <best|edited_newest|edited_oldest|created_newest|created_oldest>] --text <TEXT> [--typing <in_progress|complete>]
 pages trash <PAGE>
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
@@ -73,7 +75,7 @@ session pending-connection
 session reset-password --password-file <FILE> --token-file <FILE>
 session start-sso-sign-in <PROVIDER> --purpose <sign_in|again|invite|link|password_link> [--email <EMAIL>] [--password-file <FILE>] [--return-to <RETURN_TO>] [--token-file <FILE>]
 sharing create-guest-invite <PAGE> --label <LABEL> --level <view|comment|edit> --lifetime <day|week|month>
-sharing inherit-page-access <PAGE>
+sharing inherit-page-access <PAGE> [--public <ask|accept>]
 sharing list-guest-invites <PAGE>
 sharing list-orphans
 sharing page-access <PAGE>

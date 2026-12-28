@@ -33,6 +33,9 @@ struct Access {
     rows: BTreeSet<String>,
     /// Every workspace, person, space, page and group.
     ids: BTreeSet<String>,
+    /// The pages in the trash. A public link ends when its page goes there, and that a page cannot be found any
+    /// more where it was is what the trash is for.
+    trashed: BTreeSet<String>,
 }
 
 impl Access {
@@ -61,6 +64,9 @@ impl Access {
                  SELECT concat_ws(' ', 'invite', id, md5(token_sha256), accepted_at) || '|' ||
                         workspace_id FROM invites
                  UNION ALL
+                 SELECT concat_ws(' ', 'public link', page_id, shows, ends_at, md5(secret_sha256)) || '|' ||
+                        concat_ws(',', workspace_id, page_id) FROM public_links
+                 UNION ALL
                  SELECT concat_ws(' ', 'account', id, instance_role, disabled_at) || '|' || id FROM users
                  UNION ALL
                  SELECT concat_ws(' ', 'connected', user_id, admin_group) || '|' || user_id
@@ -79,9 +85,12 @@ impl Access {
                 &[],
             )
             .await?;
+        let trashed = "SELECT id::text FROM pages WHERE trashed_at IS NOT NULL";
+        let trashed = db.texts(trashed, &[]).await?;
         Ok(Self {
             rows: rows.into_iter().flatten().collect(),
             ids: ids.into_iter().flatten().collect(),
+            trashed: trashed.into_iter().flatten().collect(),
         })
     }
 
@@ -91,7 +100,10 @@ impl Access {
         let mut changed = Vec::new();
         for row in self.rows.symmetric_difference(&after.rows) {
             let (what, about) = row.split_once('|').context("no ids")?;
-            if about.split(',').all(|id| self.ids.contains(id)) {
+            let went_to_the_trash = what.starts_with("public link ")
+                && !after.rows.contains(row)
+                && about.split(',').any(|id| after.trashed.contains(id));
+            if about.split(',').all(|id| self.ids.contains(id)) && !went_to_the_trash {
                 changed.push(what.to_owned());
             }
         }
@@ -128,6 +140,7 @@ fn a_route_that_does_not_say_that_it_shares_is_found() -> Result<()> {
         access: Access {
             rows: set(rows),
             ids: set(ids),
+            trashed: BTreeSet::new(),
         },
         all: BTreeSet::new(),
     };
@@ -187,6 +200,7 @@ fn a_route_that_does_more_than_read_or_add_is_found() {
         access: Access {
             rows: BTreeSet::new(),
             ids: BTreeSet::new(),
+            trashed: BTreeSet::new(),
         },
         all: rows.iter().map(|row| (*row).to_owned()).collect(),
     };

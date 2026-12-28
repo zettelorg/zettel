@@ -13,6 +13,7 @@ use super::workspaces::summary;
 use crate::access::{can_be_accepted, share_at_least};
 use crate::codec::decode;
 use crate::identity::insert_account;
+use crate::identity::locks::lock_enabled;
 use crate::identity::sessions::insert_session;
 use crate::once::By;
 use crate::scope::hold_session;
@@ -314,6 +315,8 @@ impl Db {
         let (mut tx, invite) = self.open_invite(token, by).await?;
         let mut tx = match invitee {
             Invitee::Current(session) => {
+                // Joining may change the account, whose row comes before its sessions.
+                lock_enabled(tx.conn(), session.user_id()).await?;
                 hold_session(tx.conn(), invite.workspace, session.session_id()).await?;
                 invite.accept(tx, session.user_id()).await?
             }

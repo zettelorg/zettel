@@ -1,4 +1,5 @@
 import type { EmailAddress, PasswordInput } from "@/api/types";
+import { rememberConnecting } from "@/lib/connecting";
 import { Button, Callout, FormError } from "@/ui";
 
 import { useSignInMethods, useStartSso } from "./use-sign-in-methods";
@@ -38,9 +39,13 @@ export function ConnectToContinue({ email, password, onLeave }: ConnectToContinu
         size="lg"
         className="w-full"
         loading={sso.busyWith === key}
-        onClick={() =>
-          sso.start({ provider: key, name, purpose, how: "assign", beforeLeaving: onLeave })
-        }
+        onClick={() => {
+          const beforeLeaving = () => {
+            rememberConnecting();
+            onLeave();
+          };
+          sso.start({ provider: key, name, purpose, how: "assign", beforeLeaving });
+        }}
       >
         Connect {name} to continue
       </Button>

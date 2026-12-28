@@ -62,11 +62,12 @@ impl Collab {
         bytes > SMALL
     }
 
-    /// Waits for so much. If something large takes more than there is, it gets all of it and goes alone. `None`: it
-    /// took too long, or nothing is counted here, as [`Collab::room_for_content`] says.
+    /// Waits for so much. Without an account it is for a visitor, of whom only a few get here at a time. If something
+    /// large takes more than there is, it gets all of it and goes alone. `None`: it took too long, or nothing is
+    /// counted here, as [`Collab::room_for_content`] says.
     pub(crate) async fn claim_for_content(
         &self,
-        (workspace, account): (WorkspaceId, UserId),
+        (workspace, account): (WorkspaceId, Option<UserId>),
         bytes: usize,
         patience: Duration,
     ) -> Option<ForContent> {
@@ -75,10 +76,7 @@ impl Collab {
             let job = timeout(patience, rooms.pools.jobs.claim_bytes(bytes)).await;
             return job.ok().map(|job| ForContent(Kind::Job(job)));
         }
-        let payer = Payer {
-            workspace,
-            account: Some(account),
-        };
+        let payer = Payer { workspace, account };
         let load = rooms.claim_moving(payer, bytes, patience).await;
         load.ok().map(|load| ForContent(Kind::OnItsWay(load)))
     }

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, UserId, WorkspaceId,
-    WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, TokenScope,
+    UserId, WorkspaceId, WorkspaceRole,
 };
 
 use crate::approval::{Approver, Deed};
@@ -46,6 +46,10 @@ pub struct Scope {
     approver: Option<Arc<dyn Approver>>,
     /// How this caller names what they ask for.
     change: Option<NamedChange>,
+    /// Whether public links open anything on this server.
+    public_links: PublicLinksSwitch,
+    /// What this caller says to a page that a public link would show after what they do.
+    publishing: PublicConsent,
 }
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
@@ -154,6 +158,28 @@ impl Scope {
             approver: Some(approver),
             ..self
         }
+    }
+
+    /// The same caller, with what they say to a page that a public link would show after what they do. A program
+    /// cannot agree to that, whatever it says.
+    #[must_use]
+    pub fn publishing(self, consent: PublicConsent) -> Self {
+        Self {
+            publishing: consent,
+            ..self
+        }
+    }
+
+    /// Whether a person has said that anybody may read what they put below a page with a public link.
+    pub(crate) fn agrees_to_publish(&self) -> bool {
+        match self.authority() {
+            Authority::Session => self.publishing == PublicConsent::Accept,
+            Authority::Token(_) => false,
+        }
+    }
+
+    pub(crate) fn public_links(&self) -> PublicLinksSwitch {
+        self.public_links
     }
 
     pub(crate) fn change(&self) -> Option<NamedChange> {
@@ -275,6 +301,8 @@ impl Scope {
             entered_with: EnteredWith::Joining,
             approver: None,
             change: None,
+            public_links: PublicLinksSwitch::On,
+            publishing: PublicConsent::Ask,
         }
     }
 
@@ -463,6 +491,8 @@ impl Db {
             entered_with,
             approver: None,
             change: principal.change(),
+            public_links: self.public_links,
+            publishing: PublicConsent::Ask,
         })
     }
 }

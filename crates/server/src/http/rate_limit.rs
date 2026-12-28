@@ -16,6 +16,7 @@ use super::Client;
 use super::buckets::{Buckets, Rate};
 use super::callers::Callers;
 use super::connections::Connections;
+use super::visits::Visits;
 use crate::AppState;
 use crate::app_error::AppError;
 
@@ -51,6 +52,13 @@ const PER_SHARER: Rate = Rate {
     refill: Duration::from_millis(500),
 };
 
+/// For making workspaces, by one account. A request that is refused counts too, or somebody could try out which
+/// workspaces there are by their addresses.
+const PER_MAKER: Rate = Rate {
+    size: 5,
+    refill: Duration::from_secs(30),
+};
+
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
 /// at a provider. They share one limit per address. A provider's own calls are not among them: one
 /// that ends many sessions at once must not be refused.
@@ -61,6 +69,12 @@ const LINK_ROUTES: [(Method, &str); 5] = [
     (Method::POST, "/api/auth/invites/accept"),
     (Method::POST, "/api/auth/sso/{provider}/start"),
 ];
+
+/// For visitors with public links at one address. A page is a few requests and its pictures.
+const PER_VISITORS: Rate = Rate {
+    size: 600,
+    refill: Duration::from_millis(50),
+};
 
 /// The networks that an address counts for: the length of the prefix in bits, and how many times the
 /// size of the limit applies.
@@ -81,6 +95,15 @@ pub(crate) struct Network {
 }
 
 impl Network {
+    /// The narrowest network around `ip`: whoever is one person, as far as can be known.
+    pub(crate) fn nearest(ip: Option<IpAddr>) -> Self {
+        let nearest = Self::around(ip).next().map(|(_, network)| network);
+        nearest.unwrap_or(Self {
+            ip: None,
+            prefix: PREFIXES[0].0,
+        })
+    }
+
     /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
     /// the limit applies. IPv4 has only the first.
     pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
@@ -117,6 +140,8 @@ pub struct Limits {
     changes_by_ai: Buckets<ApiTokenId>,
     rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
+    new_workspaces: Buckets<UserId>,
+    pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
 }
@@ -132,6 +157,8 @@ impl Default for Limits {
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
+            new_workspaces: Buckets::new(PER_MAKER),
+            visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
         }
@@ -188,6 +215,12 @@ impl Limits {
     /// Counts a change of who may do what.
     pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.sharing.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts an attempt to make a workspace.
+    pub(crate) fn new_workspace(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.new_workspaces.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 
@@ -248,12 +281,12 @@ impl<K: Clone + Eq + Hash> Attempt<'_, K> {
 /// One limit for each of the [`PREFIXES`] of an address, together with something else, such as an
 /// account.
 #[derive(Debug)]
-struct PerNetwork<K> {
+pub(super) struct PerNetwork<K> {
     buckets: [Buckets<(Network, K)>; PREFIXES.len()],
 }
 
 impl<K: Clone + Eq + Hash> PerNetwork<K> {
-    fn new(rate: Rate) -> Self {
+    pub(super) fn new(rate: Rate) -> Self {
         Self {
             buckets: PREFIXES.map(|(_, times)| {
                 Buckets::new(Rate {
@@ -266,7 +299,7 @@ impl<K: Clone + Eq + Hash> PerNetwork<K> {
 
     /// Counts an attempt for every network that `ip` is in, the narrowest first, or for none of them if
     /// one has no attempt left. So somebody who goes on trying uses up nothing of their neighbours.
-    fn attempt(
+    pub(super) fn attempt(
         &self,
         ip: Option<IpAddr>,
         key: &K,

@@ -42,6 +42,11 @@ pub enum ApiErrorCode {
     PasswordSignInOff,
     /// 403: a browser sent this from another site.
     CrossOrigin,
+    /// 403: on this server only its admins make workspaces.
+    WorkspacesByAdmins,
+    /// 403: the admins of this server have not let the caller in as more than a guest, and only whom they have
+    /// makes workspaces.
+    WorkspacesNotLetIn,
     /// 404: it does not exist, or the caller may not know that it does.
     NotFound,
     /// 404: no route of this server has this address. A client that knows the route is newer.
@@ -57,6 +62,8 @@ pub enum ApiErrorCode {
     EmailTaken,
     /// 409: another workspace has this address.
     SlugTaken,
+    /// 409: the caller has made as many workspaces as one person may have made here.
+    WorkspaceLimit,
     /// 409: the workspace would have no owner.
     LastOwner,
     /// 409: the server would have no enabled admin.
@@ -69,6 +76,9 @@ pub enum ApiErrorCode {
     /// 409: the move changes who can see the page. Ask, then repeat it with
     /// consent.
     AccessWouldChange,
+    /// 409: anybody could read the page afterwards, without an account, by the public link of a page above it. Ask,
+    /// then repeat it with `public=accept`. A program cannot agree to that.
+    WouldBePublic,
     /// 409: the page or its destination is in the trash.
     PageTrashed,
     /// 409: the page has a title by now that the change did not expect. Read it, then decide.
@@ -116,6 +126,8 @@ words! {
         Reauthenticate = "reauthenticate",
         PasswordSignInOff = "password_sign_in_off",
         CrossOrigin = "cross_origin",
+        WorkspacesByAdmins = "workspaces_by_admins",
+        WorkspacesNotLetIn = "workspaces_not_let_in",
         NotFound = "not_found",
         UnknownRoute = "unknown_route",
         MethodNotAllowed = "method_not_allowed",
@@ -123,11 +135,13 @@ words! {
         AlreadyDone = "already_done",
         EmailTaken = "email_taken",
         SlugTaken = "slug_taken",
+        WorkspaceLimit = "workspace_limit",
         LastOwner = "last_owner",
         LastAdmin = "last_admin",
         LastFullAccess = "last_full_access",
         InheritedAccessIsWider = "inherited_access_is_wider",
         AccessWouldChange = "access_would_change",
+        WouldBePublic = "would_be_public",
         PageTrashed = "page_trashed",
         TitleChanged = "title_changed",
         ParentTrashed = "parent_trashed",

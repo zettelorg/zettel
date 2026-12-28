@@ -33,7 +33,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/` and `imports/`. Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -53,8 +53,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   the SPA fallback behind the `embed-ui` feature, and the `gen` codegen binary. It has no SQL.
   Folders: `auth/` (credentials and the extractors for who calls), `http/` (layers, request data, limits),
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
-  programs changed and how much they read, for whoever made their tokens), and one for the handlers of each
-  area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
+  public link gets), and one for the handlers of each area. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
@@ -193,9 +193,9 @@ one transaction that commits: a second one would be told that it is done.
    `routes()` of its folder, with all methods of a path in one `routes!`. Path and method are read from
    the attribute; clippy bans `OpenApiRouter::route`.
 2. `extensions(("x-audience" = json!("full_member")), ("x-token" = json!("read")))` says who may call:
-   `public`, `session`, `instance_admin`, `member` (guests included), `full_member`,
-   `workspace_admin`, `workspace_owner`; and the least token scope, or `none`. The code that enforces it
-   is the extractor, and the sweep compares the two.
+   `public`, `session`, `instance_admin`, `workspace_maker` (whom `ZETTEL_NEW_WORKSPACES` lets make one),
+   `member` (guests included), `full_member`, `workspace_admin`, `workspace_owner`; and the least token scope,
+   or `none`. The code that enforces it is the extractor, and the sweep compares the two.
    Every method but GET also has `x-effect`: `read` (only a POST), `add`, `change`, `share` (somebody can see or do more
    or less than before) or `destroy`, the last of them that applies. `x-level` is the least level on the
    page or space, and `full` on a change takes the token scope `full`. `x-in-space` goes with
@@ -204,8 +204,8 @@ one transaction that commits: a second one would be told that it is done.
    rules and the list of verbs are in `crates/ops/src/rules.rs`; `gen` names each one that a route breaks.
 3. Extractors, in this order, so that nobody learns more than they may (401, 404, 403, 400):
    `State`; who calls: `Scoped<Gate>` in a workspace (gates in `auth/scoped.rs`), `CurrentSession`,
-   `AsInstanceAdmin` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and `Body` last. Use these
-   instead of axum's own, whose errors are not typed.
+   `AsInstanceAdmin`, `AsWorkspaceMaker` or `MaybeSession`; then `PathParams`, `Query`, `Client`; and
+   `Body` last. Use these instead of axum's own, whose errors are not typed.
 4. `responses(…)`: the success, `Refusals` (or `PublicRefusals`), and each status of its own as
    `(status = 409, response = ApiError)`.
    A route that takes a file has a body of `application/octet-stream`, which is what lifts the limits on
@@ -238,6 +238,14 @@ one transaction that commits: a second one would be told that it is done.
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
    to a file: compare it, and copy it to `crates/cli/tests/commands.txt`.
+
+**For a visitor with a public link** there are only the routes under `/api/shared/{secret}`. Their handlers take
+`Visiting`, never a `Scope`, and what they ask the database begins with `visited_cte!` (`crates/db/src/public/shown.rs`), which
+says what the link shows. What a visitor gets has types of its own (`crates/api/src/public.rs`): a new kind of block is
+decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
+ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
+(`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
+in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
 
 ## UI
 

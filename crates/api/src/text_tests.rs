@@ -109,6 +109,13 @@ fn a_slug_made_from_a_name_is_always_valid() {
     for (name, want) in [
         ("Smith Family!", "smith-family"),
         ("  Q&A -- 2026 ", "q-a-2026"),
+        ("Ana's workspace", "ana-workspace"),
+        ("The Smiths’s Café, Ben's", "the-smiths-caf-ben"),
+        (
+            "Rock'n'Roll, O'Sullivan's son",
+            "rock-n-roll-o-sullivan-son",
+        ),
+        ("Аня's workspace", "workspace"),
         ("日本", "workspace"),
         ("", "workspace"),
         (at_the_cut.as_str(), &"a".repeat(47)),

@@ -147,6 +147,22 @@ pub(super) fn cases() -> Vec<Case> {
             success: StatusCode::CREATED,
         },
         Case {
+            op: "GET /api/admin/workspaces",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "DELETE /api/admin/workspaces/{workspace_id}",
+            path: |w| vec![("workspace_id", w.a.id.0.to_string())],
+            query: |w| format!("?confirm={}", w.a.slug),
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
             op: "GET /api/admin/audit",
             path: no_params,
             query: before_the_end,

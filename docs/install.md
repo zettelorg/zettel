@@ -274,7 +274,7 @@ docker compose up --detach --wait
 
 This also helps if the password in the file is lost.
 
-The largest file and the room for files are in [limits.md](limits.md).
+The largest file, the room for files, and how many workspaces one person makes are in [limits.md](limits.md).
 
 ## When the disk is full
 

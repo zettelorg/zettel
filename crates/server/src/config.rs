@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use url::Url;
-use zettel_api::PasswordSignIn;
+use zettel_api::{PasswordSignIn, PublicLinksSwitch};
+use zettel_db::WorkspaceMakers;
 
 use crate::memory::Memory;
 use crate::redacted::Redacted;
@@ -32,8 +33,12 @@ pub struct Config {
     pub sso: Option<SsoConfig>,
     /// Whose password signs them in (`ZETTEL_PASSWORD_SIGN_IN`).
     pub password_sign_in: PasswordSignIn,
+    /// Who makes workspaces, besides the admins of the server (`ZETTEL_NEW_WORKSPACES`).
+    pub new_workspaces: WorkspaceMakers,
     /// Whether AI clients can connect (`ZETTEL_MCP`).
     pub mcp: Mcp,
+    /// Whether pages can be read without an account, by a link (`ZETTEL_PUBLIC_LINKS`).
+    pub public_links: PublicLinks,
     /// Where the search indexes are kept (`ZETTEL_CACHE_DIR`). They can be made again at any time, and have the
     /// words of all pages in them.
     pub cache_dir: PathBuf,
@@ -48,6 +53,32 @@ pub enum Mcp {
     On,
     /// There is no such address, as on a server that does not know it.
     Off,
+}
+
+fn parse_makers(raw: &str) -> anyhow::Result<WorkspaceMakers> {
+    match raw.trim() {
+        "anyone" => Ok(WorkspaceMakers::Anyone),
+        "admins" => Ok(WorkspaceMakers::Admins),
+        _ => bail!("ZETTEL_NEW_WORKSPACES={raw:?} must be anyone or admins"),
+    }
+}
+
+/// Public links, in every workspace of the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PublicLinks {
+    #[default]
+    On,
+    /// Nobody makes one, and those that there are open nothing. They are kept, for when this is on again.
+    Off,
+}
+
+impl From<PublicLinks> for PublicLinksSwitch {
+    fn from(links: PublicLinks) -> Self {
+        match links {
+            PublicLinks::On => Self::On,
+            PublicLinks::Off => Self::Off,
+        }
+    }
 }
 
 impl Config {
@@ -123,7 +154,18 @@ impl Config {
             database_url,
             sso,
             password_sign_in,
+            new_workspaces: var("ZETTEL_NEW_WORKSPACES")?
+                .map(|word| parse_makers(&word))
+                .transpose()?
+                .unwrap_or_default(),
             mcp: switch("ZETTEL_MCP", var("ZETTEL_MCP")?, Mcp::On, Mcp::Off)?.unwrap_or_default(),
+            public_links: switch(
+                "ZETTEL_PUBLIC_LINKS",
+                var("ZETTEL_PUBLIC_LINKS")?,
+                PublicLinks::On,
+                PublicLinks::Off,
+            )?
+            .unwrap_or_default(),
             cache_dir: match var("ZETTEL_CACHE_DIR")?.map(PathBuf::from) {
                 None => default_cache(),
                 Some(folder) if folder.is_absolute() => folder,
@@ -149,7 +191,9 @@ impl Config {
             database_url: Redacted::new(String::new()),
             sso: None,
             password_sign_in: PasswordSignIn::Everyone,
+            new_workspaces: WorkspaceMakers::Anyone,
             mcp: Mcp::On,
+            public_links: PublicLinks::On,
             cache_dir: default_cache(),
             memory: Memory::from_mib(1024),
         }
@@ -330,6 +374,41 @@ mod tests {
     }
 
     #[test]
+    fn everybody_makes_workspaces_unless_that_is_for_admins() {
+        for (raw, expected) in [
+            ("", WorkspaceMakers::Anyone),
+            ("anyone", WorkspaceMakers::Anyone),
+            ("admins", WorkspaceMakers::Admins),
+        ] {
+            let config = read(&[DATABASE, ("ZETTEL_NEW_WORKSPACES", raw)]).unwrap();
+            assert_eq!(config.new_workspaces, expected);
+        }
+        for bad in ["admin", "Admins", "nobody", "0"] {
+            let error = read(&[DATABASE, ("ZETTEL_NEW_WORKSPACES", bad)]).unwrap_err();
+            let error = error.to_string();
+            assert!(error.contains("must be anyone or admins"), "{error}");
+        }
+    }
+
+    #[test]
+    fn there_are_public_links_unless_they_are_turned_off() {
+        for (raw, expected) in [
+            ("", PublicLinks::On),
+            ("on", PublicLinks::On),
+            ("off", PublicLinks::Off),
+            ("true", PublicLinks::On),
+            ("false", PublicLinks::Off),
+        ] {
+            let config = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", raw)]).unwrap();
+            assert_eq!(config.public_links, expected);
+        }
+        for bad in ["no", "Off", "0"] {
+            let error = read(&[DATABASE, ("ZETTEL_PUBLIC_LINKS", bad)]).unwrap_err();
+            assert!(error.to_string().contains("ZETTEL_PUBLIC_LINKS"), "{error}");
+        }
+    }
+
+    #[test]
     fn the_cache_has_one_place_wherever_the_server_was_started() {
         let config = |raw| read(&[DATABASE, ("ZETTEL_CACHE_DIR", raw)]);
         assert_eq!(
@@ -357,7 +436,9 @@ mod tests {
             "ZETTEL_OIDC_ISSUER",
             "ZETTEL_OIDC_CLIENT_SECRET",
             "ZETTEL_PASSWORD_SIGN_IN",
+            "ZETTEL_NEW_WORKSPACES",
             "ZETTEL_MCP",
+            "ZETTEL_PUBLIC_LINKS",
             "ZETTEL_CACHE_DIR",
         ] {
             let error = Config::read(|asked| match asked {

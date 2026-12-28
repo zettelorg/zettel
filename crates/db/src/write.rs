@@ -7,8 +7,8 @@
 //!
 //! Every transaction takes its locks in this order, and skips those it does not need:
 //!
-//! 1. `instance_settings`, for whoever claims the server or changes who is an admin,
-//! 2. the workspace,
+//! 1. `instance_settings`, for whoever claims the server, changes who is an admin or makes a workspace,
+//! 2. the workspace. One that the transaction makes is no lock to wait for, so it can come after `users`,
 //! 3. `users`,
 //! 4. sessions, and then API tokens. A password reset deletes them in this order, each in a
 //!    statement of its own, so that it sees a token that a session made while the reset waited,
@@ -40,13 +40,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessListId, AuditEntryId, GroupRule, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
-    WorkspaceSlug,
+    AccessListId, AuditEntryId, GroupRule, InstanceRole, UserId, WorkspaceId, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug,
 };
 
 use crate::access::{open_general, welcome};
 use crate::approval::{self, Told};
+use crate::audit::record_apart;
 use crate::codec::decode;
+use crate::public::{end_dead_links, may_end_links};
+use crate::tenancy::{LetInBy, keep_let_in};
 use crate::{
     AccountSignal, Actor, Committed, DbError, InstanceAudit, Readers, Refusal, Scope,
     WorkspaceAudit, WorkspaceSignal,
@@ -86,12 +89,14 @@ impl WriteTx {
     /// [`LockedTx::join`] next. Nobody else sees the new row before the commit, so it is as good as
     /// locked.
     ///
+    /// `role` is what the creator is on the server at this moment.
+    ///
     /// A transaction announces one kind of change, so this fails if it has signals already.
     pub(crate) async fn new_workspace(
         mut self,
         name: &WorkspaceName,
         slug: &WorkspaceSlug,
-        creator: UserId,
+        (creator, role): (UserId, InstanceRole),
     ) -> Result<LockedTx, DbError> {
         if !self.signals.is_empty() {
             return Err(DbError::Internal(anyhow::anyhow!(
@@ -99,13 +104,17 @@ impl WriteTx {
             )));
         }
         let workspace = WorkspaceId::generate();
-        sqlx::query("INSERT INTO workspaces (id, name, slug, created_by) VALUES ($1, $2, $3, $4)")
-            .bind(workspace.0)
-            .bind(name.as_str())
-            .bind(slug.as_str())
-            .bind(creator.0)
-            .execute(self.conn())
-            .await?;
+        sqlx::query(
+            "INSERT INTO workspaces (id, name, slug, created_by, made_by_admin)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(workspace.0)
+        .bind(name.as_str())
+        .bind(slug.as_str())
+        .bind(creator.0)
+        .bind(role == InstanceRole::Admin)
+        .execute(self.conn())
+        .await?;
         // Nobody else knows the id yet, so this does not wait.
         self.open.turn = Some(self.open.db.queue.turn(workspace).await?);
         self.open.row = Row::New;
@@ -147,7 +156,18 @@ impl LockedTx {
         self.signals.push(signal);
     }
 
-    pub(crate) async fn commit(self) -> Result<(), DbError> {
+    pub(crate) async fn commit(mut self) -> Result<(), DbError> {
+        if may_end_links(&self.signals) {
+            let workspace = self.workspace;
+            for ended in end_dead_links(self.conn(), workspace).await? {
+                record_apart(self.conn(), workspace, &ended, None).await?;
+            }
+        }
+        self.store().await
+    }
+
+    /// Commits what has been looked at already.
+    async fn store(self) -> Result<(), DbError> {
         let committed = Committed::Workspace {
             id: self.workspace,
             signals: self.signals,
@@ -177,8 +197,8 @@ impl LockedTx {
         user: UserId,
         role: WorkspaceRole,
     ) -> Result<WorkspaceTx, DbError> {
-        self.add(user, role, &WorkspaceAudit::MemberJoined { user, role })
-            .await
+        let entry = WorkspaceAudit::MemberJoined { user, role };
+        self.add(user, (role, LetInBy::People), &entry).await
     }
 
     /// The same for somebody who is in a group of the sign-in provider. The log says by which rule. The
@@ -190,13 +210,13 @@ impl LockedTx {
         rule: &GroupRule,
     ) -> Result<WorkspaceTx, DbError> {
         let entry = WorkspaceAudit::MemberJoinedByGroup { user, role, rule };
-        self.add(user, role, &entry).await
+        self.add(user, (role, LetInBy::Rule), &entry).await
     }
 
     async fn add(
         mut self,
         user: UserId,
-        role: WorkspaceRole,
+        (role, by): (WorkspaceRole, LetInBy),
         entry: &WorkspaceAudit<'_>,
     ) -> Result<WorkspaceTx, DbError> {
         let added = sqlx::query(
@@ -211,6 +231,8 @@ impl LockedTx {
         if added.rows_affected() == 0 {
             return Err(Refusal::ALREADY_A_MEMBER.into());
         }
+        let workspace = self.workspace;
+        keep_let_in(self.conn(), workspace, user, (role, by)).await?;
         let general = self.general.take();
         let mut tx = WorkspaceTx {
             id: TxId::next(),
@@ -307,11 +329,18 @@ impl WorkspaceTx {
         &mut self.told
     }
 
-    /// Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
+    /// Ends the public links that nobody answers for after it, whatever it was that it did: see
+    /// [`crate::public`]. Refuses as [`Refusal::NOT_APPROVED`] what somebody has to agree to and does not.
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
         let made = approval::conclude(&mut self).await?;
         self.locked.open.made = made.map(|made| (made, self.locked.workspace));
-        self.locked.commit().await
+        if may_end_links(&self.locked.signals) {
+            let workspace = self.scope.workspace_id();
+            for ended in end_dead_links(self.conn(), workspace).await? {
+                self.audit(&ended).await?;
+            }
+        }
+        self.locked.store().await
     }
 
     /// Ends the part of the transaction that is in this member's name, for [`LockedTx::go_on_as`] to go on

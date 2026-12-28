@@ -61,17 +61,21 @@ impl Exit {
             | ApiErrorCode::PasswordSignInOff => Self::SignedOut,
             ApiErrorCode::Forbidden
             | ApiErrorCode::CrossOrigin
+            | ApiErrorCode::WorkspacesByAdmins
+            | ApiErrorCode::WorkspacesNotLetIn
             | ApiErrorCode::NotYourImport => Self::Forbidden,
             ApiErrorCode::NotFound | ApiErrorCode::LinkInvalid => Self::NotThere,
             ApiErrorCode::UnknownRoute | ApiErrorCode::MethodNotAllowed => Self::TooOld,
             ApiErrorCode::Conflict
             | ApiErrorCode::EmailTaken
             | ApiErrorCode::SlugTaken
+            | ApiErrorCode::WorkspaceLimit
             | ApiErrorCode::LastOwner
             | ApiErrorCode::LastAdmin
             | ApiErrorCode::LastFullAccess
             | ApiErrorCode::InheritedAccessIsWider
             | ApiErrorCode::AccessWouldChange
+            | ApiErrorCode::WouldBePublic
             | ApiErrorCode::PageTrashed
             | ApiErrorCode::TitleChanged
             | ApiErrorCode::ParentTrashed

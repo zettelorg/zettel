@@ -6,7 +6,7 @@ import { FormError } from "@/ui";
 import { AskAgain, Asking, FormPlace, Or, ProviderButtons } from "./parts";
 import { LastUserWarning } from "./signed-out-notice";
 import { useStanding, type Standing } from "./standing";
-import { useReveal } from "./use-reveal";
+import { useEver } from "./use-reveal";
 import { useStartSso } from "./use-sign-in-methods";
 
 export interface InviteSignInProps {
@@ -83,14 +83,14 @@ function Join({ token, standing: { methods, first } }: JoinProps) {
  */
 export function InviteSignIn({ token, passwordForm }: InviteSignInProps) {
   const { standing, slow, askAgain } = useStanding();
-  const form = useReveal(wantsForm(standing, slow));
+  const formShown = useEver(wantsForm(standing, slow));
   return (
     <div className="grid gap-4">
       {standing.state === "asking" && (
-        <Asking formShown={form.shown}>Checking how you can join</Asking>
+        <Asking formShown={formShown}>Checking how you can join</Asking>
       )}
       {standing.state === "offered" && <Join token={token} standing={standing} />}
-      <FormPlace form={form}>{passwordForm}</FormPlace>
+      <FormPlace shown={formShown}>{passwordForm}</FormPlace>
       {standing.state === "failed" && <AskAgain onAskAgain={askAgain} />}
     </div>
   );

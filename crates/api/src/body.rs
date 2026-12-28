@@ -10,7 +10,7 @@ use crate::{Block, BodyPoint, MarkdownLoss, PageId, PageNode, TextExchange, Time
 /// Reads a value that may be `null` and may not be left out. Everywhere else the two mean the same. Here
 /// `null` gives up what is on a page, so somebody has to have said it: a person or a program that forgets
 /// the version must not overwrite anything.
-fn decided<'de, D, T>(json: D) -> Result<Option<T>, D::Error>
+pub(crate) fn decided<'de, D, T>(json: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

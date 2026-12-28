@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keys } from "@/api/keys";
+import { rememberConnecting } from "@/lib/connecting";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 
@@ -41,13 +42,10 @@ describe("the password form, whatever the server says about providers", () => {
     await user.type(typed(), "ana@");
 
     answer.resolve();
-    // The same form, with what was typed, now below the provider and with its fold open.
+    // The same form, with what was typed, now below the provider and with whom it is for.
     expect(await providerButton()).toBeEnabled();
     expect(typed()).toHaveValue("ana@");
-    expect(screen.getByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(screen.getByText(/^Only admins of this server/)).toBeInTheDocument();
   });
 
   it("comes after three seconds of waiting, stays when the answer comes, and nobody is sent away", async () => {
@@ -78,22 +76,6 @@ describe("the password form, whatever the server says about providers", () => {
     expect(passwordForm()).toBeVisible();
     // Somebody is typing: the page does not leave under their hands.
     expect(api.calls(START)).toEqual([]);
-  });
-
-  it("keeps what was typed while the fold is closed and opened again", async () => {
-    const user = userEvent.setup();
-    mockApi({ [METHODS]: () => methods({ password: "admins" }) });
-    renderAt("/login", options());
-
-    const fold = await screen.findByRole("button", { name: "Sign in with a password" });
-    await user.click(fold);
-    await user.type(typed(), "ana@");
-    await user.click(fold);
-    expect(screen.getByRole("form", { name: "Password sign-in", hidden: true })).not.toBeVisible();
-    await user.click(fold);
-
-    expect(typed()).toHaveValue("ana@");
-    expect(passwordForm()).toBeVisible();
   });
 
   it("stays as it is when asking the server again fails: what it said before still counts", async () => {
@@ -132,15 +114,11 @@ describe("the password form, whatever the server says about providers", () => {
 });
 
 describe("an account that exists and is not connected, where passwords are for admins", () => {
-  it("opens the password form and says that the password connects the account", async () => {
+  it("shows the password form and says that the password connects the account", async () => {
     mockApi({ [METHODS]: () => methods({ password: "admins" }) });
     renderAt("/login?sso=email_taken", options());
 
     expect(await screen.findByRole("form", { name: "Password sign-in" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Sign in with a password" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       /not connected to authentik\. Type your password/,
     );
@@ -150,5 +128,42 @@ describe("an account that exists and is not connected, where passwords are for a
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Everyone else uses authentik/)).not.toBeInTheDocument();
+  });
+});
+
+describe("somebody whose attempt to connect their account did not work out", () => {
+  const open = (address: string) => {
+    rememberConnecting();
+    mockApi({ [METHODS]: () => methods({ password: "admins", new_accounts: "anyone" }) });
+    renderAt(address, options());
+  };
+  const continues = () => screen.queryByRole("button", { name: "Continue with authentik" });
+
+  it.each(["cancelled", "expired", "not_fresh", "provider_unavailable", "server_trouble"])(
+    "is led back to that account after %s, and not into a new one",
+    async (word) => {
+      open(`/login?sso=${word}`);
+      expect(
+        await screen.findByText("Your account is not connected to authentik yet"),
+      ).toBeInTheDocument();
+      expect(passwordForm()).toBeInTheDocument();
+      expect(continues()).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText(/Everyone else uses authentik/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("may say that there is nothing to connect", async () => {
+    const user = userEvent.setup();
+    open("/login");
+    await user.click(await screen.findByRole("button", { name: "Do not connect it" }));
+    expect(continues()).toBeInTheDocument();
+    expect(screen.queryByText(/is not connected to authentik yet/)).not.toBeInTheDocument();
+  });
+
+  it("signs in through the provider if that is connected already", async () => {
+    open("/login?sso=already_linked");
+    expect(await providerButton()).toBeEnabled();
+    expect(screen.queryByText(/is not connected to authentik yet/)).not.toBeInTheDocument();
   });
 });
