@@ -156,6 +156,13 @@ const brands = {
     ":matches(Identifier[name='__brand'], Literal[value='__brand'], TemplateElement[value.cooked='__brand'])",
   message: `Get ids from a response, or from parseId in ${BOUNDARY}.`,
 };
+/** The code of a screen, fetched so that no test can wait for it when it ends. */
+const unwatchedCode = {
+  selector:
+    "ImportExpression:not(CallExpression[callee.name='fetched'] > ArrowFunctionExpression > ImportExpression)",
+  message:
+    "Fetch the code of a screen with fetched(() => import(…)) from @/lib/fetched-code: a test waits for that.",
+};
 /**
  * @param {SyntaxBan[]} rules
  * @returns {import("eslint").Linter.RulesRecord}
@@ -316,6 +323,11 @@ export default defineConfig(
     files: [`src/features/${"*/".repeat(depth)}${depth === 4 ? "**/*" : "*"}`],
     rules: restrict([...everywhere, appInternals, climbing(depth)], claims),
   })),
+  {
+    // Where the code of each screen is fetched.
+    files: ["src/app/routes.tsx"],
+    rules: restrict(everywhere, [...claims, unwatchedCode]),
+  },
   {
     files: [CLIENT],
     rules: {

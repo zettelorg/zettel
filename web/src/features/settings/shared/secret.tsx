@@ -73,7 +73,9 @@ function Reveal({ secret, onClose, children }: RevealProps) {
   // what cannot be shown again.
   const [asking, setAsking] = useState(false);
   // Back, a link and closing the tab would take the screen away with the secret on it. The router
-  // holds them back and this dialog asks, and the browser asks before the tab goes.
+  // holds them back and this dialog asks, and the browser asks before the tab goes. An address
+  // that the app rewrites by itself for the screen that stays is none of them: whatever does that
+  // navigates with `ignoreBlocker`, or this would ask a person who did nothing.
   useBlocker({
     shouldBlockFn: () => {
       setAsking(true);

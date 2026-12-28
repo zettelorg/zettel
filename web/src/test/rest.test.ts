@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { heldTimers, pause, restTimers } from "./rest";
 
 import { request } from "../api/request";
+import { fetched } from "../lib/fetched-code";
 import { mockApi, takeUnmockedCalls } from "./api-mock";
 import { deferred } from "./deferred";
 
@@ -16,10 +17,11 @@ const DUE = 1000;
 const later = (ms = DUE + 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** What one test leaves for the next to find. The tests of a group run in order. */
-const left: { timers: number; requests: string[]; outcomes: string[] } = {
+const left: { timers: number; requests: string[]; outcomes: string[]; code: string[] } = {
   timers: 0,
   requests: [],
   outcomes: [],
+  code: [],
 };
 
 describe("a timer that a test leaves behind", () => {
@@ -105,6 +107,19 @@ describe("a request that a test leaves behind", () => {
     expect(left.requests).toEqual([]);
     // Over before the first test had ended, and without a word: no failure of either test.
     expect(left.outcomes).toEqual(["refused"]);
+  });
+});
+
+describe("the code of a screen that a test has asked for", () => {
+  it("is not there yet when this test ends", () => {
+    // Far longer than a test takes to end otherwise.
+    const screen = fetched(() => pause(300).then(() => left.code.push("arrived")));
+    void screen();
+    expect(left.code).toEqual([]);
+  });
+
+  it("has arrived before the next test begins: the end of the first one waited for it", () => {
+    expect(left.code).toEqual(["arrived"]);
   });
 });
 

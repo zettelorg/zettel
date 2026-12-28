@@ -84,6 +84,9 @@ export default defineConfig({
           css: false,
           // Longer than one wait in a test may take (src/test/setup.ts), or that would never be named.
           testTimeout: 60_000,
+          // A test that ends waits for the code that it has asked for (src/test/setup.ts). The first
+          // time in a file, that code takes as long to arrive as a first test takes.
+          hookTimeout: 60_000,
         },
       },
       {
