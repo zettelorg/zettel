@@ -13,7 +13,44 @@ use super::rate_limit::PerNetwork;
 use super::turns::Room;
 use crate::app_error::AppError;
 
-/// Each that runs asks the database, which has 20 connections for all requests.
+/// What one visitor has at most of something that visitors can keep from each other: the room for pages that are on
+/// their way, and the places for files. It is a sixteenth for one IPv4 address or one /64 of IPv6, a twelfth for the /56
+/// around that and an eighth for the /48, which are what a provider gives to one customer. So eight customers have to
+/// come together to have all of it, and one with a /56 leaves something for the others in the same /48.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Parts {
+    nearest: usize,
+    wider: [usize; 2],
+}
+
+impl Parts {
+    /// Of so much for all visitors. Nothing else makes them.
+    pub(crate) const fn of(all: usize) -> Self {
+        Self {
+            nearest: all / 16,
+            wider: [all / 12, all / 8],
+        }
+    }
+
+    /// For one IPv4 address, or one /64.
+    pub(crate) const fn nearest(self) -> usize {
+        self.nearest
+    }
+
+    /// For the /56 and for the /48, which [`Network::and_around`] has after the nearest.
+    pub(crate) const fn wider(self) -> [usize; 2] {
+        self.wider
+    }
+
+    /// The networks that `network` counts for, each with what it has at most, the narrowest first.
+    pub(crate) fn around(self, network: Network) -> impl Iterator<Item = (Network, usize)> {
+        let [of_56, of_48] = self.wider;
+        network.and_around().zip([self.nearest, of_56, of_48])
+    }
+}
+
+/// Each that runs asks the database, which has 20 connections for all requests. These are no [`Parts`]: nobody keeps a
+/// turn by not reading, and six places have no sixteenth.
 const AT_ONCE: Size = Size {
     in_all: Room {
         running: 6,
@@ -23,6 +60,8 @@ const AT_ONCE: Size = Size {
         running: 3,
         waiting: 128,
     },
+    // A /56 and a /48: somebody has 65,536 networks as easily as one.
+    around: &[3, 4],
     // Many open the same page when somebody sends its link around.
     crowd: 300,
 };
@@ -78,6 +117,20 @@ mod tests {
 
     fn address(last: u8) -> Option<IpAddr> {
         Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, last)))
+    }
+
+    /// The shares are in the order of the networks, and none of either is left over.
+    #[test]
+    fn every_network_around_an_address_has_its_share() {
+        let shares = Parts::of(48);
+        let of_ipv6 = Network::nearest(Some("2001:db8:1:2ff::1".parse().unwrap()));
+        let (counted, most): (Vec<Network>, Vec<usize>) = shares.around(of_ipv6).unzip();
+        assert_eq!(counted, of_ipv6.and_around().collect::<Vec<_>>());
+        assert_eq!(most, [3, 4, 6]);
+        assert_eq!(most.len(), 1 + shares.wider.len());
+        // An IPv4 address is a network by itself.
+        let alone: Vec<_> = shares.around(Network::nearest(address(1))).collect();
+        assert_eq!(alone, [(Network::nearest(address(1)), 3)]);
     }
 
     /// One who keeps all that they get leaves places for others, and one who asks too often is alone with that.

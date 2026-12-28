@@ -9,7 +9,7 @@ use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, stream};
 use zettel_db::files::{CHUNK_BYTES, PutError, Stored};
 
-use super::speed::{Patience, Speed, Stopped};
+use super::speed::{Patience, Speed, Stopped, WINDOW};
 use crate::app_error::AppError;
 use crate::cpu::{Cpu, CpuPanic, Lane};
 use crate::files::Findings;
@@ -18,7 +18,7 @@ use crate::files::Findings;
 /// at the least speed.
 const PATIENCE: Patience = Patience {
     silence: Duration::from_secs(30),
-    window: Duration::from_secs(60),
+    window: WINDOW,
 };
 
 /// Why a body did not come in as it should.

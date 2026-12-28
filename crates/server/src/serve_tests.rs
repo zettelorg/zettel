@@ -2,6 +2,8 @@ use std::io::ErrorKind;
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
+use axum::Extension;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
@@ -11,7 +13,7 @@ use tokio::net::TcpSocket;
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use zettel_db::Db;
-use zettel_server::Config;
+use zettel_server::{Config, Haste, Hurry};
 use zettel_test_support::unreachable_pool;
 
 use super::*;
@@ -23,6 +25,21 @@ const LARGE: usize = 64 * 1024 * 1024;
 
 /// What an HTTP/2 client sends first: its preface, and settings that change nothing.
 const HTTP2: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+
+/// How long a client may take less than it has to.
+const SLOW: Duration = Duration::from_millis(300);
+
+/// A large answer that keeps something from others.
+fn keep(hurry: Hurry) -> Bytes {
+    struct Kept(Vec<u8>, Hurry);
+    impl AsRef<[u8]> for Kept {
+        fn as_ref(&self) -> &[u8] {
+            let Self(bytes, _hurry) = self;
+            bytes
+        }
+    }
+    Bytes::from_owner(Kept(vec![b'x'; LARGE], hurry))
+}
 
 /// Switches to a protocol that sends back whatever it gets.
 async fn echo(State(state): State<AppState>, mut request: Request) -> impl IntoResponse {
@@ -63,6 +80,10 @@ impl Running {
             )
             .route("/never", get(std::future::pending::<()>))
             .route("/large", get(|| async { "x".repeat(LARGE) }))
+            .route(
+                "/keeps",
+                get(|Extension(haste): Extension<Haste>| async move { keep(haste.hurry()) }),
+            )
             .route("/echo", get(echo).with_state(state.clone()));
         let listener = listen((Ipv4Addr::UNSPECIFIED, 0).into()).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -70,6 +91,7 @@ impl Running {
         let mut server = JoinSet::new();
         let patience = Patience {
             idle: Duration::from_millis(idle),
+            slow: SLOW,
             stop: Duration::from_millis(stop),
         };
         let served = state.clone();
@@ -245,6 +267,20 @@ async fn an_answer_that_nobody_reads_is_given_up() {
     tokio::time::sleep(Duration::from_millis(1000)).await;
     let read = within(5000, read_all_bytes(deaf)).await.len();
     assert!(read < LARGE, "all of it was sent");
+    server.stop().await;
+}
+
+/// The time for one that keeps something from others is over long before that of the other one.
+#[tokio::test]
+async fn an_answer_that_keeps_something_from_others_is_given_up_earlier() {
+    let server = Running::start(60_000, 60_000).await;
+    let keeps = server.send(1, &request("/keeps")).await;
+    let other = server.send(1, &request("/large")).await;
+    tokio::time::sleep(SLOW * 4).await;
+    let read = within(5000, read_all_bytes(keeps)).await.len();
+    assert!(read < LARGE, "all of it was sent");
+    let read = within(5000, read_all_bytes(other)).await.len();
+    assert!(read > LARGE, "it ended after {read} bytes");
     server.stop().await;
 }
 
