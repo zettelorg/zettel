@@ -4,13 +4,13 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, ApiErrorCode, ApiTokenSecret, GroupName, InviteRole, InviteViewer, NewApiToken,
-    RestrictKeep, SpaceEdit, SpaceOrder, TakeoverReason, TokenLifetime, TokenName, TokenScope,
-    WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    RestrictKeep, SpaceAssistant, SpaceEdit, SpaceOrder, TakeoverReason, TokenLifetime, TokenName,
+    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    BodyWorld, Fixture, ImportWorld, PageWorld, PublicWorld, TagWorld, World,
+    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, PublicWorld, TagWorld, World,
 };
 
 use super::invites::{invite, link, made};
@@ -64,6 +64,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         BodyWorld::create(&test_db, workspace, pages).await?;
         TagWorld::create(&test_db, workspace, pages).await?;
         ImportWorld::create(&test_db, workspace, pages).await?;
+        AssistantWorld::create(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, pages).await?;
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;
@@ -111,7 +112,11 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     db.set_space_grant(&both, space, set(guest, AccessLevel::View))
         .await?;
     db.delete_space(&both, space).await?;
-    b.after("changing spaces").await?;
+    db.set_space_assistant(&owner, pages.team.id, SpaceAssistant::Closed)
+        .await?;
+    db.withdraw_from_ai(&owner).await?;
+    db.choose_assistant(&both, None).await?;
+    b.after("changing spaces and the assistant").await?;
     db.set_page_grant(&owner, pages.root, set(guest, AccessLevel::View))
         .await?;
     db.restrict_page(&owner, pages.root, RestrictKeep::CurrentPeople)

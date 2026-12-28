@@ -14,7 +14,7 @@ export {
 export { useChange } from "./shared/change";
 export { AuditLog, useAuditLog } from "./shared/audit-log";
 export { Confirm, type Confirmable, type Question } from "./shared/confirm";
-export type { Column } from "./shared/data-table";
+export { DataTable, type Column } from "./shared/data-table";
 export { DeleteWorkspaceDialog } from "./shared/delete-workspace";
 export { Failures } from "./shared/failures";
 export { FormDialog, type FormDialogProps } from "./shared/form-dialog";

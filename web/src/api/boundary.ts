@@ -4,6 +4,7 @@ import type { RouteTable } from "./route";
 import type {
   AccessLevel,
   AccessListId,
+  AiConnectionId,
   ApiTokenId,
   AuditEntryId,
   BlockId,
@@ -53,6 +54,7 @@ import type {
  */
 export interface WireIds {
   AccessListId: AccessListId;
+  AiConnectionId: AiConnectionId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
   ConnectionId: ConnectionId;
@@ -216,6 +218,7 @@ const idOfMade = {
   import: "import_id",
   invite: "invite_id",
   token: "token_id",
+  ai_connection: "connection_id",
   public_link: "public_link_id",
 } as const satisfies Record<Made["kind"], string>;
 

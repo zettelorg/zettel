@@ -1,0 +1,157 @@
+//! A provider of language models for tests, on a free port of 127.0.0.1. No model is behind it.
+//!
+//! It speaks the Messages API of Anthropic and chat completions, asks for its key like a real one, and writes down
+//! what it gets. Told to [misbehave](MockModels::misbehave), it does so with every answer from then on.
+
+mod answers;
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use anyhow::{Context as _, Result};
+use axum::Router;
+use axum::body::{Bytes, to_bytes};
+use axum::extract::{Request, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use serde_json::Value;
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
+
+/// The key that it asks for.
+pub const KEY: &str = "sk-made-up-for-tests-0123456789";
+
+/// Its one model that uses tools.
+pub const MODEL: &str = "made-up-large";
+/// One that uses none, and answers all the same.
+pub const WITHOUT_TOOLS: &str = "made-up-small";
+/// One that forgets the beginning of a long text, and does not say so.
+pub const FORGETFUL: &str = "made-up-forgetful";
+
+/// One request that it got.
+#[derive(Debug, Clone)]
+pub struct Got {
+    /// Method and path.
+    pub route: String,
+    pub headers: HeaderMap,
+    /// `null` for none.
+    pub body: Value,
+}
+
+/// What it does in place of an honest answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Misbehaviour {
+    /// Never begins to answer.
+    Hang,
+    /// Refuses with this status, and repeats the key that it was sent.
+    Refuse(u16),
+    /// Sends whoever asks on to another address.
+    Redirect(String),
+    /// Something that is not JSON, in the form of an answer.
+    Nonsense,
+    /// The beginning of an answer, and then the connection breaks.
+    BreakOff,
+    /// An answer that goes on for ever.
+    Endless,
+    /// One line without an end.
+    LongLine,
+    /// A failure in the middle of an answer that began well.
+    FailInside,
+    /// Knows only `max_tokens`, as older programs do.
+    OnlyMaxTokens,
+}
+
+#[derive(Debug)]
+struct Shared {
+    needs_key: bool,
+    misbehaviour: Mutex<Option<Misbehaviour>>,
+    got: Mutex<Vec<Got>>,
+}
+
+/// A running provider. Dropping it stops it.
+#[derive(Debug)]
+pub struct MockModels {
+    shared: Arc<Shared>,
+    address: SocketAddr,
+    _server: JoinSet<std::io::Result<()>>,
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl MockModels {
+    /// One that asks for [`KEY`].
+    ///
+    /// # Errors
+    ///
+    /// Fails without a free port.
+    pub async fn start() -> Result<Self> {
+        Self::start_as(true).await
+    }
+
+    /// One that asks for no key, as at home.
+    ///
+    /// # Errors
+    ///
+    /// Fails without a free port.
+    pub async fn start_without_a_key() -> Result<Self> {
+        Self::start_as(false).await
+    }
+
+    async fn start_as(needs_key: bool) -> Result<Self> {
+        let shared = Arc::new(Shared {
+            needs_key,
+            misbehaviour: Mutex::default(),
+            got: Mutex::default(),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.context("no port")?;
+        let address = listener.local_addr()?;
+        let app = Router::new()
+            .fallback(answer)
+            .with_state(Arc::clone(&shared));
+        let mut server = JoinSet::new();
+        server.spawn(async move { axum::serve(listener, app).await });
+        Ok(Self {
+            shared,
+            address,
+            _server: server,
+        })
+    }
+
+    /// Where it is, for chat completions: `http://127.0.0.1:<port>/v1`.
+    #[must_use]
+    pub fn address(&self) -> String {
+        format!("{}/v1", self.origin())
+    }
+
+    /// Where it is, for the Messages API.
+    #[must_use]
+    pub fn origin(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    pub fn misbehave(&self, how: impl Into<Option<Misbehaviour>>) {
+        *lock(&self.shared.misbehaviour) = how.into();
+    }
+
+    /// Every request so far.
+    #[must_use]
+    pub fn got(&self) -> Vec<Got> {
+        lock(&self.shared.got).clone()
+    }
+}
+
+async fn answer(State(shared): State<Arc<Shared>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let body: Bytes = to_bytes(body, 64 << 20).await.unwrap_or_default();
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let route = format!("{} {}", parts.method, parts.uri.path());
+    lock(&shared.got).push(Got {
+        route: route.clone(),
+        headers: parts.headers.clone(),
+        body: body.clone(),
+    });
+    let how = lock(&shared.misbehaviour).clone();
+    answers::answer(&route, &parts.headers, &body, shared.needs_key, how).await
+}

@@ -2,6 +2,7 @@
 import type { AccessLevel } from "./AccessLevel";
 import type { Icon } from "./Icon";
 import type { Position } from "./Position";
+import type { SpaceAssistant } from "./SpaceAssistant";
 import type { SpaceId } from "./SpaceId";
 import type { SpaceKind } from "./SpaceKind";
 import type { SpaceName } from "./SpaceName";
@@ -17,4 +18,4 @@ position: Position,
 /**
  * What the reader may do with the pages that have no access list of their own.
  */
-level: AccessLevel, };
+level: AccessLevel, assistant: SpaceAssistant, };

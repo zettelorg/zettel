@@ -9,8 +9,10 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 16] = [
+const GLOBAL: [&str; 18] = [
     "_sqlx_migrations",
+    "ai_connections",
+    "ai_models",
     "blob_stores",
     "done_changes",
     // Of workspaces that may be gone.
@@ -31,9 +33,12 @@ const GLOBAL: [&str; 16] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 33] = [
+const TENANT: [&str; 36] = [
     "access_grants",
     "access_lists",
+    "ai_agreements",
+    "ai_connection_workspaces",
+    "ai_workspaces",
     "api_tokens",
     "audit_log",
     "blob_chunks",
@@ -236,7 +241,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 90] = [
+const ONLY_A_BUG: [&str; 96] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -248,6 +253,12 @@ const ONLY_A_BUG: [&str; 90] = [
     "access_lists.access_lists_space_fkey",
     "access_lists.access_lists_space_id_key",
     "access_lists.access_lists_workspace_id_fkey",
+    "ai_agreements.ai_agreements_member_fkey",
+    "ai_connection_workspaces.ai_connection_workspaces_connection_id_fkey",
+    "ai_connection_workspaces.ai_connection_workspaces_workspace_id_fkey",
+    "ai_models.ai_models_connection_id_fkey",
+    "ai_workspaces.ai_workspaces_model_fkey",
+    "ai_workspaces.ai_workspaces_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",
     "api_tokens.api_tokens_space_fkey",
     "api_tokens.api_tokens_token_key",

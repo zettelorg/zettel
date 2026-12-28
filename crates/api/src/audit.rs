@@ -26,6 +26,12 @@ pub enum AuditAction {
     SsoAccountCreated,
     SsoConnected,
     SsoDisconnected,
+    /// A connection to a provider of language models.
+    AiConnectionAdded,
+    AiConnectionChanged,
+    /// Another key was entered, or it was taken out.
+    AiConnectionKeyChanged,
+    AiConnectionDeleted,
     /// The provider's group makes the account an admin, in sessions that begin there.
     SsoAdminGranted,
     SsoAdminRevoked,
@@ -71,6 +77,16 @@ pub enum AuditAction {
     PrivateSpaceReturned,
     /// Off every page that had it. The other changes of tags are not logged.
     TagDeleted,
+    /// With the model and where it is.
+    AssistantSwitchedOn,
+    AssistantSwitchedOff,
+    /// An admin of the server took the model or the connection away from the workspace. With what it used.
+    AssistantTakenAway,
+    /// An admin of the server gave the connection another address. With the model and where it is now.
+    AssistantMoved,
+    /// Only of team spaces. What somebody does with their private one is their own business.
+    SpaceOpenedToAssistant,
+    SpaceClosedToAssistant,
     /// Somebody put the text of a page back as an older version has it. The page is named only to an admin who can
     /// open it, and to whoever did it.
     PageVersionRestored,
@@ -103,6 +119,10 @@ words! {
         SsoAccountCreated = "sso_account_created",
         SsoConnected = "sso_connected",
         SsoDisconnected = "sso_disconnected",
+        AiConnectionAdded = "ai_connection_added",
+        AiConnectionChanged = "ai_connection_changed",
+        AiConnectionKeyChanged = "ai_connection_key_changed",
+        AiConnectionDeleted = "ai_connection_deleted",
         SsoAdminGranted = "sso_admin_granted",
         SsoAdminRevoked = "sso_admin_revoked",
         WorkspaceRenamed = "workspace_renamed",
@@ -137,6 +157,12 @@ words! {
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
         TagDeleted = "tag_deleted",
+        AssistantSwitchedOn = "assistant_switched_on",
+        AssistantSwitchedOff = "assistant_switched_off",
+        AssistantTakenAway = "assistant_taken_away",
+        AssistantMoved = "assistant_moved",
+        SpaceOpenedToAssistant = "space_opened_to_assistant",
+        SpaceClosedToAssistant = "space_closed_to_assistant",
         PageVersionRestored = "page_version_restored",
         AccessTakenOver = "access_taken_over",
         PublicLinkCreated = "public_link_created",

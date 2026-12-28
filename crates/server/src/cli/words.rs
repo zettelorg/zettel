@@ -4,7 +4,13 @@ use std::fmt::Write as _;
 
 use zettel_db::body::Damage;
 use zettel_db::files::{BlobDamage, FilePlace};
-use zettel_server::verify::{Disk, News, Verified};
+use zettel_server::verify::{Disk, Keys, News, Verified};
+
+/// What to do about a key that does not open. Nothing of the key is said, and not what the connection is called.
+pub(super) const KEYS_DO_NOT_OPEN: &str = "A key that does not open was sealed with another ZETTEL_SECRET_KEY than \
+                                           the one that is set here, or it is not what was stored.\nSet the secret \
+                                           key that the server had when the key was entered, or enter the key \
+                                           again under Server admin, Assistant. No page and no file is lost by it.\n";
 
 /// What to do then. The first instinct is to make a backup quickly, which would take the place of a good one.
 pub(super) const DISK_FAILS: &str = "A part of the disk cannot be read. Keep all backups that you have, and let no \
@@ -35,6 +41,12 @@ pub(super) fn line(news: &News) -> String {
             }
             let places: Vec<String> = places.iter().map(place).collect();
             format!("{}: {wrong}.", places.join(", "))
+        }
+        News::DamagedKey { connection } => {
+            format!(
+                "Connection {} to a provider of language models: its key does not open.",
+                connection.0
+            )
         }
     }
 }
@@ -89,11 +101,30 @@ pub(super) fn summary(found: &Verified) -> String {
             grouped(found.uploads)
         );
     }
+    text.push_str(&keys(found.keys));
     match found.disk {
         Disk::Sound => {}
         Disk::Failing => text.push_str(DISK_FAILS),
     }
     text
+}
+
+/// Nothing for a server that has no key of any provider.
+fn keys(found: Keys) -> String {
+    match found {
+        Keys::None => String::new(),
+        Keys::NotLookedAt { stored } => format!(
+            "Keys of connections to providers: {}. They are not looked at, because ZETTEL_SECRET_KEY is not set \
+             here. A server without it opens none of them.\n",
+            grouped(stored)
+        ),
+        Keys::Looked { stored, damaged } => {
+            let judged = judged(damaged, "All of them open.", "Do not open");
+            let advice = if damaged == 0 { "" } else { KEYS_DO_NOT_OPEN };
+            let stored = grouped(stored);
+            format!("Keys of connections to providers: {stored}. {judged}\n{advice}")
+        }
+    }
 }
 
 fn judged(damaged: u64, good: &str, bad: &str) -> String {
@@ -147,6 +178,7 @@ mod tests {
         file_bytes: 0,
         damaged_files: 0,
         uploads: 0,
+        keys: Keys::None,
     };
 
     #[test]
@@ -192,6 +224,39 @@ mod tests {
         assert_eq!(
             line(&News::DamagedTable { name }),
             "Table users: a part of it cannot be read."
+        );
+    }
+
+    #[test]
+    fn keys_that_do_not_open_are_damage_and_keys_that_nobody_tried_are_not() {
+        let with = |keys| Verified { keys, ..FOUND };
+        let whole = with(Keys::Looked {
+            stored: 2,
+            damaged: 0,
+        });
+        assert!(whole.is_whole());
+        assert!(
+            summary(&whole).ends_with("\nKeys of connections to providers: 2. All of them open.\n")
+        );
+        let damaged = with(Keys::Looked {
+            stored: 2,
+            damaged: 1,
+        });
+        assert!(!damaged.is_whole());
+        let said = summary(&damaged);
+        let counted = "\nKeys of connections to providers: 2. Do not open: 1.\n";
+        assert!(
+            said.contains(counted) && said.ends_with(KEYS_DO_NOT_OPEN),
+            "{said}"
+        );
+        let untried = with(Keys::NotLookedAt { stored: 2 });
+        assert!(untried.is_whole());
+        let said = summary(&untried);
+        assert!(said.contains("They are not looked at, because ZETTEL_SECRET_KEY is not set here"));
+        let connection = zettel_api::AiConnectionId(Uuid::nil());
+        assert_eq!(
+            line(&News::DamagedKey { connection }),
+            "Connection 00000000-0000-0000-0000-000000000000 to a provider of language models: its key does not open."
         );
     }
 
