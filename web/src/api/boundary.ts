@@ -19,6 +19,7 @@ import type {
   ImportId,
   InviteId,
   LinkPreviewId,
+  NotificationId,
   InviteToken,
   Made,
   PageId,
@@ -67,6 +68,7 @@ export interface WireIds {
   ImportId: ImportId;
   InviteId: InviteId;
   LinkPreviewId: LinkPreviewId;
+  NotificationId: NotificationId;
   PageId: PageId;
   PublicLinkId: PublicLinkId;
   SessionId: SessionId;
@@ -199,6 +201,7 @@ const events = {
   members_changed: false,
   workspace_changed: false,
   favorites_changed: false,
+  inbox_changed: false,
   tags_changed: false,
 } as const satisfies Record<WorkspaceEvent["type"], boolean>;
 

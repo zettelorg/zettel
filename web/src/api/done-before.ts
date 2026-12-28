@@ -348,6 +348,15 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/assistant/agreement": nothing,
   "PUT /api/workspaces/{workspace_id}/assistant/settings": nothing,
   "PUT /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/notifications/read": ({ ask, input: { path } }) =>
+    ask("GET /api/workspaces/{workspace_id}/notifications/count", { path }),
+  "PUT /api/workspaces/{workspace_id}/notifications/{notification_id}/state": ({
+    ask,
+    input: { path },
+  }) =>
+    ask("GET /api/workspaces/{workspace_id}/notifications/count", {
+      path: { workspace_id: path.workspace_id },
+    }),
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/access": nothing,
   // The text of a page is written by its editor, over a socket. These are for programs.
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body": never,

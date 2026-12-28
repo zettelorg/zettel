@@ -54,7 +54,8 @@ async fn every_change_of_comments_says_what_it_does() -> Result<()> {
         .create_thread(&member, page, &new("And the keys?")?)
         .await;
     assert_eq!(refusal(made), not);
-    let (new, told) = (NewComment::Thread, 0);
+    // The owner made the page and is told of a thread on it, and the guest wrote in the thread that is answered.
+    let (new, told) = (NewComment::Thread, 1);
     assert_eq!(deed(&by_member)?, said(CommentDeed::Write { new, told }));
 
     assert_eq!(refusal(db.add_comment(&member, at, &words).await), not);

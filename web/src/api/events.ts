@@ -56,6 +56,9 @@ function dispatch(on: EventHandlers, event: WorkspaceEvent): void {
     case "favorites_changed":
       on.favorites_changed(event);
       break;
+    case "inbox_changed":
+      on.inbox_changed(event);
+      break;
     case "tags_changed":
       on.tags_changed(event);
       break;

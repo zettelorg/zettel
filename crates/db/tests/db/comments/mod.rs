@@ -73,7 +73,7 @@ fn shown(thread: &Thread) -> (Option<UserId>, String, u32) {
 }
 
 /// A program of the member's that may go everywhere they do.
-async fn program(stage: &Stage, scope: TokenScope) -> Result<Scope> {
+pub(crate) async fn program(stage: &Stage, scope: TokenScope) -> Result<Scope> {
     let a = &stage.world.a;
     let secret = a.api_token(&stage.test_db, &a.member, scope).await?;
     let secret = SecretHash::of(&ApiTokenSecret::try_from(secret)?);

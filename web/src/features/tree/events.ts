@@ -143,6 +143,11 @@ function handlers(
       outdated(keys.favorites(workspace));
       askFavorites();
     },
+    // What the person was told here is different. The event says nothing else, so whoever shows a
+    // count or a list asks for it again.
+    inbox_changed: () => {
+      outdated(keys.inbox(workspace));
+    },
     tags_changed: () => {
       outdated(keys.tags(workspace));
     },
@@ -178,6 +183,7 @@ function alsoTelling(own: EventHandlers, heard: (event: WorkspaceEvent) => void)
     members_changed: then(own.members_changed),
     workspace_changed: then(own.workspace_changed),
     favorites_changed: then(own.favorites_changed),
+    inbox_changed: then(own.inbox_changed),
     tags_changed: then(own.tags_changed),
     closed: (why) => own.closed(why),
   };

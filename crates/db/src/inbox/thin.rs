@@ -19,17 +19,17 @@ const TOO_OLD: &str = "WITH old AS MATERIALIZED (
      ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)";
 
 /// Up to `$1` notifications that `$2` newer ones of the same person in the same workspace come after.
-const TOO_MANY: &str = "WITH full AS (
+const TOO_MANY: &str = "WITH crowded AS (
        SELECT workspace_id, user_id FROM notifications
         GROUP BY workspace_id, user_id HAVING count(*) > $2
      ), old AS MATERIALIZED (
-       SELECT n.workspace_id, n.id FROM full
+       SELECT n.workspace_id, n.id FROM crowded
         CROSS JOIN LATERAL (
           SELECT k.id FROM notifications k
-           WHERE k.workspace_id = full.workspace_id AND k.user_id = full.user_id
+           WHERE k.workspace_id = crowded.workspace_id AND k.user_id = crowded.user_id
            ORDER BY k.id DESC OFFSET $2 LIMIT 1
         ) first_to_go
-         JOIN notifications n ON n.workspace_id = full.workspace_id AND n.user_id = full.user_id
+         JOIN notifications n ON n.workspace_id = crowded.workspace_id AND n.user_id = crowded.user_id
                              AND n.id <= first_to_go.id
         LIMIT $1 FOR UPDATE OF n SKIP LOCKED
      ) DELETE FROM notifications WHERE (workspace_id, id) IN (SELECT workspace_id, id FROM old)";

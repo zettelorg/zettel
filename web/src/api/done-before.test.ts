@@ -9,7 +9,7 @@ import { aPage } from "@/test/workspace";
 import { ApiError, errorCode, errorMessage } from "./errors";
 import { AnswerLost, unknownOutcome, wasRefused } from "./outcome";
 import { request } from "./request";
-import type { Comment, CommentBody, CommentId, Thread } from "./types";
+import type { Comment, CommentBody, CommentId, Thread, Unread } from "./types";
 
 const W = "/api/workspaces/{workspace_id}";
 const workspace_id = testId("WorkspaceId", 1);
@@ -184,6 +184,29 @@ describe("a change that the server has made before", () => {
     });
     expect(await resolved).toEqual(thread);
     expect(api.calls(`GET ${T}/{thread_id}`)).toHaveLength(4);
+  });
+
+  it("answers with how many notifications are unread now, after marking some as read", async () => {
+    const N = `${W}/notifications`;
+    const notification_id = testId("NotificationId", 3);
+    const unread: Unread = { count: "exactly", unread: 2 };
+    const api = mockApi({
+      [`PUT ${N}/read`]: () => apiFailure("already_done"),
+      [`PUT ${N}/{notification_id}/state`]: () => apiFailure("already_done"),
+      [`GET ${N}/count`]: () => unread,
+    });
+    const through = { through: notification_id };
+    const all = request(`PUT ${N}/read`, { path: { workspace_id }, body: through });
+    expect(await all).toEqual(unread);
+    const one = request(`PUT ${N}/{notification_id}/state`, {
+      path: { workspace_id, notification_id },
+      body: { state: "read" },
+    });
+    expect(await one).toEqual(unread);
+    expect(api.calls(`GET ${N}/count`).map((call) => call.path)).toEqual([
+      { workspace_id },
+      { workspace_id },
+    ]);
   });
 
   it("is an answer that never came when the server cannot say what is there now", async () => {

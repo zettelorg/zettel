@@ -183,6 +183,14 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 mod tests {
     use super::*;
 
+    /// Whoever hears that an inbox changed hears nothing else: no page, no person and no number.
+    #[test]
+    fn the_event_of_an_inbox_has_no_field() -> Result<(), serde_json::Error> {
+        let event = serde_json::to_value(crate::WorkspaceEvent::InboxChanged)?;
+        assert_eq!(event, serde_json::json!({ "type": "inbox_changed" }));
+        Ok(())
+    }
+
     #[test]
     fn nobody_counts_past_99() {
         assert_eq!(Unread::counted(0), Unread::Exactly { unread: 0 });
