@@ -34,16 +34,18 @@
         };
         const typeOf = getter(Node, "nodeType");
         const nameOf = getter(Element, "localName");
+        const spaceOf = getter(Element, "namespaceURI");
         const attributesOf = getter(Element, "attributes");
         const rootOf = getter(Document, "documentElement");
         const inDocument = method(Document, "querySelectorAll");
-        const [matches, remove, replace] = [
+        const byId = method(Document, "getElementById");
+        const [matches, remove, replace, dropNode, bring] = [
           method(Element, "matches"),
           method(Element, "remove"),
           method(Element, "replaceWith"),
+          method(Element, "removeAttributeNode"),
+          method(Element, "scrollIntoView"),
         ];
-        const attribute = method(Element, "getAttribute");
-        const dropNode = method(Element, "removeAttributeNode");
         const isElement = (node) => {
           try {
             return typeOf(node) === 1;
@@ -65,24 +67,63 @@
           true,
         );
 
-        // ── Links ─────────────────────────────────────────────────────────────────────────────────────
-        // Only one to a place in the source itself leads anywhere. The others have no address any more
-        // when they stand here, see below, and this is the second lock for those. With a key held, or the
-        // middle button, a browser opens a window for any link, whatever the frame is forbidden.
+        // ── Addresses ─────────────────────────────────────────────────────────────────────────────────
+        // An address is `href`, with whatever prefix, on an element of whatever kind. A press follows it
+        // wherever a browser takes the element for a link, and in a formula that can be any element, so
+        // nothing here goes by a list of the elements that are links. A drawing is the one place where it
+        // is known what is none: there only `a` follows its address, and every other element draws from
+        // it, as a shape that is used again does, a path for text, or a picture.
+        //
+        // Two addresses stay in a source: one to a place in the source itself, and a picture that is
+        // written out, on what draws a picture from it, which is `image` and `feImage` of a drawing.
+        const DRAWING = "http://www.w3.org/2000/svg";
+        const IS_PICTURE = /^[\t\n\f\r ]*data:image\//i;
+        const unprefixed = (name) => name.slice(name.lastIndexOf(":") + 1);
+        const isAddress = (name) => /^href$/i.test(unprefixed(name));
         const isWithin = (address) => address[0] === "#";
-        const isLink = (node) =>
-          isElement(node) && (nameOf(node) === "a" || nameOf(node) === "area");
-        const addressOf = (link) => attribute(link, "href") ?? attribute(link, "xlink:href");
-        const onClick = (event) => {
-          const addresses = event.composedPath().filter(isLink).map(addressOf);
-          const leads = addresses.filter((address) => address !== null);
-          if (leads.length === 0) return;
-          const opensWindow =
-            event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1;
-          if (opensWindow || !leads.every(isWithin)) event.preventDefault();
+        const isDrawn = (element) => spaceOf(element) === DRAWING;
+        const follows = (element) => !isDrawn(element) || nameOf(element) === "a";
+        const drawsPicture = (element) =>
+          isDrawn(element) && /^(image|feimage)$/i.test(nameOf(element));
+        /** The address that a press on this would follow, if it has one. */
+        const addressOf = (node) => {
+          if (!isElement(node) || !follows(node)) return undefined;
+          return [...attributesOf(node)].find(({ localName }) => isAddress(localName))?.value;
         };
-        addEventListener("click", onClick, true);
-        addEventListener("auxclick", onClick, true);
+
+        // ── Presses ───────────────────────────────────────────────────────────────────────────────────
+        // One rule: a press on what has an address, or on what is inside it, does nothing of what a
+        // browser would do with it. A browser makes a `click` or an `auxclick` of every way to press: any
+        // button, with any key held, and the keys that press what the keyboard is on. Both are stopped
+        // here, so no window and no tab opens, no file is saved, and the frame goes nowhere, not even to a
+        // place in itself, whatever the element is and whatever a browser does for the key that is held.
+        // A plain press on an address within the source is done here instead: that place is shown.
+        const isPlain = ({ type, button, ctrlKey, metaKey, shiftKey, altKey }) =>
+          type === "click" && button === 0 && !(ctrlKey || metaKey || shiftKey || altKey);
+        const named = (address) => {
+          try {
+            return decodeURIComponent(address.slice(1));
+          } catch {
+            return address.slice(1);
+          }
+        };
+        const placeOf = (name) =>
+          byId(document, name) ??
+          inDocument(document, `a[name="${CSS.escape(name)}"]`)[0] ??
+          (name === "" || name === "top" ? rootOf(document) : undefined);
+        const onPress = (event) => {
+          const address = event
+            .composedPath()
+            .map(addressOf)
+            .find((one) => one !== undefined);
+          if (address === undefined) return;
+          event.preventDefault();
+          if (!isPlain(event) || !isWithin(address)) return;
+          const place = placeOf(named(address));
+          if (place !== undefined) bring(place);
+        };
+        addEventListener("click", onPress, true);
+        addEventListener("auxclick", onPress, true);
 
         // ── Markup ────────────────────────────────────────────────────────────────────────────────────
         // It is read apart from this page, where nothing in it loads and no shadow root is made of it, and
@@ -91,25 +132,48 @@
 
         // A frame inside would be a page of its own, and what it loads is asked for by the browser.
         const FRAMES = "iframe, frame, object, embed, fencedframe";
+        // Of `meta` only the one stays that says in which colours a block is drawn. Every other tells the
+        // browser something: to go elsewhere after a while, or what to send along with a request.
+        const META = 'meta:not([name="color-scheme" i]), meta[http-equiv]';
         // What makes a browser connect, look a name up or go elsewhere without any script. A script is
         // among them though the policy alone keeps it from running: it is the second lock for that, and
         // the page around this one says under the block that there was one.
-        const TAKEN_OUT = `script, link, base, meta[http-equiv], ${FRAMES}`;
-        // An address within the source, or for a picture, one that is written out in it. Every other can be
-        // connected to when somebody only points at it.
-        const IS_PICTURE = /^[\t\n\f\r ]*data:image\//i;
-        /** Takes out of an element what connects or would run. Tells whether there was a script. */
+        const TAKEN_OUT = `script, link, base, ${META}, ${FRAMES}`;
+
+        // ── Attributes ────────────────────────────────────────────────────────────────────────────────
+        // One rule: an attribute goes when a block would, by it, do something outside its own box or to the
+        // browser of the reader. Its name alone says so, with whatever prefix, on whatever element:
+        //   - it runs something: every handler (`on…`);
+        //   - it moves the keyboard without a press in the block: `accesskey`, `autofocus`;
+        //   - it says what a press or a sent form does to the browser or tells another server, which is a
+        //     window, a file, a line at the foot of the browser or a request: `target`, `formtarget`,
+        //     `xlink:show`, `xlink:actuate`, `download`, `ping`, `attributionsrc`, `action`, `formaction`,
+        //     `actiontype`;
+        //   - it is an address that does not stay, see above;
+        //   - it names one of these for an animation to set later (`attributeName`).
+        // What a block is drawn from (`src`, `srcset`, `poster`, `style`, `background`) stays: the policy
+        // of this page lets it draw what is written out in the source, and nothing from anywhere. So does
+        // what only goes with a request (`referrerpolicy`, `crossorigin`), since none leaves.
+        const isHandler = (name) => /^on/i.test(name);
+        const ACTS = new Set([
+          ...["accesskey", "autofocus"],
+          ...["target", "formtarget", "show", "actuate", "download", "ping", "attributionsrc"],
+          ...["action", "formaction", "actiontype"],
+        ]);
+        const acts = (name) =>
+          isHandler(name) || ACTS.has(unprefixed(name).toLowerCase()) || isAddress(name);
+        const RUNS = /^[\s\0-\x1f]*javascript:/i;
+        /** Takes out of an element what that rule names. Tells whether something of it would have run. */
         const clean = (element) => {
           let hasScript = nameOf(element) === "script";
           for (const node of [...attributesOf(element)]) {
             const { localName, value } = node;
-            const isHandler = /^on/i.test(localName);
-            const isAddress = /^(href|action|formaction)$/i.test(localName);
-            const stays = isWithin(value) || (!isLink(element) && IS_PICTURE.test(value));
-            // An animation can set an address later.
-            const isSetLater = /^attributename$/i.test(localName) && /href/i.test(value);
-            hasScript ||= isHandler || (isAddress && /^[\s\0-\x1f]*javascript:/i.test(value));
-            if (isHandler || isSetLater || (isAddress && !stays)) dropNode(element, node);
+            const stays =
+              isAddress(localName) &&
+              (isWithin(value) || (drawsPicture(element) && IS_PICTURE.test(value)));
+            const isSetLater = /^attributename$/i.test(localName) && acts(value.trim());
+            hasScript ||= isHandler(localName) || (acts(localName) && RUNS.test(value));
+            if ((acts(localName) && !stays) || isSetLater) dropNode(element, node);
           }
           if (matches(element, TAKEN_OUT)) remove(element);
           return hasScript;

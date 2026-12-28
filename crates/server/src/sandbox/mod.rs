@@ -14,9 +14,10 @@
 //! - Only pages of this server can put it into a frame.
 //!
 //! A policy covers what a page loads and asks for. It does not cover a connection that is only opened ahead of
-//! time (`<link rel="preconnect">`), a name that is looked up for a link, or a window that the reader opens
-//! for one. `Connection-Allowlist` forbids the first, in browsers that know it. The script of ours takes all
-//! of those out of a source before it stands there.
+//! time (`<link rel="preconnect">`), a name that is looked up for a link, a window that the reader opens for
+//! one, a file that a press saves, or a key that a source names for itself. `Connection-Allowlist` forbids the
+//! first, in browsers that know it. The script of ours takes those out of a source before it stands there, and
+//! stops every press on what has an address.
 //!
 //! Where a frame may go is said by the policy of the page around it, see [`frame_policy`]. The source is handed
 //! over by that page, so it is in no address, no log and no cache, and whoever opens this by itself finds

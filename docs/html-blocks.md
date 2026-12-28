@@ -9,10 +9,12 @@ They do not run." There is no way to let them.
 - Markup and the styles that are written in the source, with what a page does without a script: `<details>`, `:hover`, animations in CSS, fields
   to type into.
 - Pictures and fonts that are written out in the source, as `data:`. Nothing is loaded from the internet or from Zettel.
-- Links to a place in the block itself. Every other link leads nowhere, and a form is sent to nobody.
+- Links to a place in the block itself. Every other link leads nowhere, and a form is sent to nobody. No press in a block opens a window or
+  saves a file, whatever key you hold with it.
 
 A block cannot read or change the page around it, other pages or your account. It gets no key that you type into the page: the keys go into a
-block only after you have pressed the button that lies over it, and Escape leads back to the text.
+block only after you have pressed the button that lies over it, and Escape leads back to the text. A source cannot name a key of its own
+(`accesskey`) that would take the keyboard there.
 
 ## Never type a password into one
 
