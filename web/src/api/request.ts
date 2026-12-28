@@ -1,6 +1,7 @@
 import { createRequest } from "./client";
-import { answerAgain, type Ask } from "./done-before";
+import { answerAgain } from "./done-before";
 import { ApiError } from "./errors";
+import type { Ask } from "./in-parts";
 import { AnswerLost } from "./outcome";
 import type { JsonRoutes, RouteInput } from "./route";
 import type { ApiRoutes } from "./types";
