@@ -262,8 +262,10 @@ fn text_that_its_author_has_typed_in_the_middle_of_is_a_rescue() {
     let typed = ana.editor.type_at(0, 8, " big");
     rig.read(&mut ana);
     let back = ana.editor.type_in(1, true, " UN bigSEEN");
-    // Joined or not, what she names is all of it.
-    let named = [clocks, one(start..start + 4)].concat();
+    // She names what stands in front of the new word, the word, and what stands behind it.
+    let unseen = clocks[0].clone();
+    let cut = unseen.start + 3;
+    let named = vec![unseen.start..cut, start..start + 4, cut..unseen.end];
     rig.rescue(&ana, named);
     send_merged(&mut rig, &ana, vec![typed, back]);
     assert_eq!(in_the_end(&mut rig), ["second", "first UN bigSEEN"]);
@@ -386,7 +388,8 @@ fn what_was_typed_at_both_ends_of_a_dead_block_is_put_back_once() {
 }
 
 /// Ana types one letter into her sentence before she hears that it is gone. Her page puts back what she
-/// sees, names the sentence and the letter, and nothing comes a second time.
+/// sees, names what stands in front of the letter, the letter and what stands behind it, and nothing comes
+/// a second time.
 #[test]
 fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
     // " UNSEEN" has an "E" twice, and she types a third.
@@ -400,7 +403,10 @@ fn a_letter_typed_into_a_lost_sentence_is_put_back_with_it() {
         let letter = ana.editor.clocks()[&1];
         let typed = ana.editor.type_at(0, 5 + offset, "E");
         let again = ana.editor.add_block(1, "again", copy);
-        rig.rescue(&ana, vec![sentence, letter..letter + 1]);
+        let cut = sentence.start + offset;
+        let named = [sentence.start..cut, letter..letter + 1, cut..sentence.end];
+        let named = named.into_iter().filter(|range| !range.is_empty());
+        rig.rescue(&ana, named.collect());
         send_merged(&mut rig, &ana, vec![typed, again]);
         rig.save_all();
         assert!(rig.db.notes.is_empty(), "{copy}: {:?}", rig.db.notes);

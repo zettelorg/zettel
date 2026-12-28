@@ -1,10 +1,9 @@
 //! What somebody types while their page puts a text back is no part of that text.
 
-use zettel_doc::engine::{AddedText, UnseenText};
+use zettel_doc::engine::Remains;
 
 use super::arrived;
-use super::tests::{left, unseen};
-use crate::frames::Rescue;
+use super::tests::{left, rescue, unseen, written};
 
 /// "1w2;" has died unseen, and "w1;" before it, which somebody has deleted on purpose since: there is no
 /// note of that any more. The page names all of it and sends "1w2", and its person types "w3;" in front of
@@ -15,6 +14,27 @@ fn a_new_word_completes_no_lost_one_of_which_a_part_has_arrived() {
     let claims = [(2, 3), (6, 3), (9, 1)];
     let page = [(12, "1w2"), (16, "w3;")];
     assert_eq!(left(&texts, &claims, &page), ["w2;"]);
+}
+
+/// Somebody has typed "1" and then "w2;" in front of it, and both have died unseen. Their page names both
+/// and sends "w2". Their twelfth word comes in the same update: "w12;". That is no "w2;" with the "1" in it.
+/// The note has the letter behind the word, so the word is not there.
+#[test]
+fn a_new_word_is_no_lost_one_with_a_lost_letter_in_it() {
+    let texts = [unseen(&[(1, "w2;"), (0, "1")])];
+    let claims = [(1, 3), (0, 1)];
+    let left = left(&texts, &claims, &[(6, "w2"), (9, "w12;")]);
+    assert!(left.concat().contains("w2;"), "{left:?}");
+}
+
+/// The same when the letter came for a block that was gone already. It has a note of its own then, and no
+/// note says that it stood in the word.
+#[test]
+fn a_new_word_is_no_lost_one_with_a_letter_in_it_that_came_too_late() {
+    let texts = [unseen(&[(1, "w2;")]), unseen(&[(4, "1")])];
+    let claims = [(1, 3), (4, 1)];
+    let left = left(&texts, &claims, &[(6, "w2"), (9, "w12;")]);
+    assert!(left.concat().contains("w2;"), "{left:?}");
 }
 
 /// What an update writes in one go: strings of which each stands directly behind the one before.
@@ -60,75 +80,76 @@ fn new_words(text: &str) -> Vec<String> {
     one.chain(two).collect()
 }
 
-fn has_arrived(text: &UnseenText, claims: &[(u64, u64)], page: &[Writing]) -> bool {
-    let claims = claims.iter().map(|(clock, length)| *clock..clock + length);
-    let rescue = Rescue::new(claims.collect()).unwrap();
-    let part = |(clock, text): &(u64, String)| AddedText {
-        clock: *clock,
-        text: text.clone(),
-    };
-    let added: Vec<_> = page.iter().flatten().map(part).collect();
-    let (clocks, _) = arrived(&rescue, &added, std::slice::from_ref(text));
-    !clocks.is_empty()
+/// A page names a text and sends this, with letters named of which there is no note.
+#[derive(Debug)]
+struct Case {
+    text: &'static str,
+    without_note: u64,
+    page: Vec<Writing>,
 }
 
-/// A page names a text and sends it with a stretch cut out of it, or all of it, and its person types a new
-/// word in the same update: every stretch, every word of the same letters, every place. The page may also
-/// have named letters of which there is no note. The text is there if the update has written it in one go,
-/// and never else: a letter taken for it wrongly is lost, and a text that is not seen is on the page twice.
-#[test]
-fn only_what_was_written_in_one_go_is_a_text_whatever_is_typed_beside_it() {
-    let (mut cases, mut lost, mut doubled) = (0, Vec::new(), Vec::new());
-    for text in ["w2;", "abab", "hello"] {
-        let all = 0..text.len();
-        let cuts = all
-            .clone()
-            .flat_map(|from| (from + 1..=text.len()).map(move |to| from..to));
-        let whole = [0..0];
-        let note = unseen(&[(10, text)]);
-        for cut in whole.into_iter().chain(cuts) {
+impl Case {
+    /// A text with a stretch cut out of it, or all of it, and a new word that is typed in the same update:
+    /// every stretch, every word of the same letters, every place.
+    fn all_of(text: &'static str) -> Vec<Self> {
+        let cuts = (0..text.len()).flat_map(|from| (from + 1..=text.len()).map(move |to| from..to));
+        let mut cases = Vec::new();
+        for cut in std::iter::once(0..0).chain(cuts) {
             let sent = format!("{}{}", &text[..cut.start], &text[cut.end..]);
             let mut new = new_words(text);
-            new.push(text[cut.clone()].to_owned());
+            new.push(text[cut].to_owned());
             new.retain(|new| !new.is_empty());
-            for (new, without_note) in new
-                .iter()
-                .flat_map(|new| (0..4).map(move |many| (new, many)))
-            {
-                let claims = [(10, text.len() as u64), (30, without_note)];
-                let claims = &claims[..if without_note == 0 { 1 } else { 2 }];
-                for page in pages(&sent, new) {
-                    cases += 1;
-                    let reads = |writing: &Writing| {
-                        let letters: String =
-                            writing.iter().map(|(_, text)| text.as_str()).collect();
-                        letters.contains(text)
-                    };
-                    let is_there = page.iter().any(reads);
-                    let case = || (text, sent.clone(), new.clone(), without_note, page.clone());
-                    match (has_arrived(&note, claims, &page), is_there) {
-                        (true, false) => lost.push(case()),
-                        (false, true) => doubled.push(case()),
-                        (true, true) | (false, false) => {}
-                    }
-                }
-            }
+            let pages = new.iter().flat_map(|new| pages(&sent, new));
+            cases.extend(pages.flat_map(|page| {
+                (0..4).map(move |without_note| Self {
+                    text,
+                    without_note,
+                    page: page.clone(),
+                })
+            }));
         }
+        cases
     }
-    assert!(cases > 15_000, "{cases}");
-    let letters = |cases: &[(&str, String, String, u64, Vec<Writing>)]| -> usize {
-        cases.iter().map(|(text, ..)| text.len()).sum()
+
+    /// Whether the update has written the text in one go.
+    fn is_there(&self) -> bool {
+        self.page.iter().any(|writing| {
+            let letters: String = writing.iter().map(|(_, text)| text.as_str()).collect();
+            letters.contains(self.text)
+        })
+    }
+
+    fn has_arrived(&self) -> bool {
+        let claims = [(10, self.text.len() as u64), (30, self.without_note)];
+        let claims = &claims[..if self.without_note == 0 { 1 } else { 2 }];
+        let page: Vec<_> = self.page.iter().map(Vec::as_slice).collect();
+        let note = Remains::new(unseen(&[(10, self.text)]));
+        let (clocks, _) = arrived(&rescue(claims), &written(&page), &[&note]);
+        !clocks.is_empty()
+    }
+}
+
+/// A page names a text and sends a part of it, or all of it, and its person types a new word in the same
+/// update. The text is there if the update has written it in one go, and never else: a letter taken for it
+/// wrongly is lost, and a text that is not seen is on the page twice.
+#[test]
+fn only_what_was_written_in_one_go_is_a_text_whatever_is_typed_beside_it() {
+    let texts = ["w2;", "abab", "hello"];
+    let cases: Vec<_> = texts.into_iter().flat_map(Case::all_of).collect();
+    assert!(cases.len() > 15_000, "{}", cases.len());
+    let wrong = |has_arrived: bool| {
+        let wrong = cases.iter();
+        let wrong: Vec<_> = wrong
+            .filter(|case| case.has_arrived() == has_arrived && case.is_there() != has_arrived)
+            .collect();
+        let letters: usize = wrong.iter().map(|case| case.text.len()).sum();
+        (letters, format!("{}, as {:?}", wrong.len(), wrong.first()))
     };
-    let some = |cases: &[(&str, String, String, u64, Vec<Writing>)]| {
-        format!("{:?}", &cases[..cases.len().min(6)])
-    };
-    let found = (letters(&lost), letters(&doubled));
-    let some = format!(
-        "lost in {}: {}, twice in {}: {}",
-        lost.len(),
-        some(&lost),
-        doubled.len(),
-        some(&doubled)
+    let ((lost, lost_in), (doubled, doubled_in)) = (wrong(true), wrong(false));
+    let cases = cases.len();
+    assert_eq!(
+        (lost, doubled),
+        (0, 0),
+        "of {cases}: lost in {lost_in}, twice in {doubled_in}"
     );
-    assert_eq!(found, (0, 0), "of {cases}, {some}");
 }

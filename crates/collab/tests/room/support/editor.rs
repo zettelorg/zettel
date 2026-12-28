@@ -167,19 +167,21 @@ impl Editor {
     /// Adds text to the end of a block, in parts that are bold or not.
     pub(crate) fn type_formatted(&self, index: usize, parts: &[(&str, bool)]) -> Vec<u8> {
         let text = texts(&self.elements()[index]).remove(0);
-        let mut at = text_of(&text).encode_utf16().count() as u64;
+        let at = text_of(&text).encode_utf16().count() as u64;
+        self.change(|tx| write_formatted(tx, &text, at, parts))
+    }
+
+    /// A new block with text in parts that are bold or not.
+    pub(crate) fn add_formatted(&self, index: usize, id: &str, parts: &[(&str, bool)]) -> Vec<u8> {
+        let empty = Shown {
+            id: id.to_owned(),
+            text: String::new(),
+        };
+        let element = self.block(&empty);
+        let text = texts(&element).remove(0);
         self.change(|tx| {
-            for (part, is_bold) in parts {
-                let mut text = tx.xml_text(&text)?;
-                let len = part.encode_utf16().count() as u64;
-                text.insert(at, *part)?;
-                if *is_bold {
-                    let bold = Any::Object(Box::default());
-                    text.format(at, len, TextAttributes::from([("bold".to_owned(), bold)]))?;
-                }
-                at += len;
-            }
-            Ok(())
+            tx.xml_fragment(&self.root)?.insert(index as u64, element)?;
+            write_formatted(tx, &text, 0, parts)
         })
     }
 
@@ -275,4 +277,24 @@ fn text_of(text: &XMLText) -> String {
         }
     }
     content
+}
+
+/// Writes parts that are bold or not, each behind the one before.
+fn write_formatted(
+    tx: &mut TransactionMut<'_>,
+    text: &XMLText,
+    mut at: u64,
+    parts: &[(&str, bool)],
+) -> JwstCodecResult<()> {
+    for (part, is_bold) in parts {
+        let mut text = tx.xml_text(text)?;
+        let len = part.encode_utf16().count() as u64;
+        text.insert(at, *part)?;
+        if *is_bold {
+            let bold = Any::Object(Box::default());
+            text.format(at, len, TextAttributes::from([("bold".to_owned(), bold)]))?;
+        }
+        at += len;
+    }
+    Ok(())
 }

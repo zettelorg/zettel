@@ -357,6 +357,18 @@ fn the_server_leaves_honest_pages_to_themselves() {
     check(a_step_of_honest_people(), left_to_themselves);
 }
 
+/// The same when each page puts a text back as an editor does that has a mark in it: in two strings, of
+/// which the second one stands behind the first.
+#[test]
+fn the_server_leaves_honest_pages_to_themselves_that_put_text_back_with_marks() {
+    check(a_step_of_honest_people(), |world, steps| {
+        for browser in &mut world.browsers {
+            browser.guard = Guard::Marks;
+        }
+        left_to_themselves(world, steps)
+    });
+}
+
 fn left_to_themselves(world: &mut World, steps: &[Step]) -> Checked {
     world.many_clients = 1_000;
     run(world, steps)?;

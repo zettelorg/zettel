@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use zettel_api::{EditRefusal, UserId};
-use zettel_doc::engine::{AddedText, ClientId, DocEngine, Erased, Remains, UnseenText};
+use zettel_doc::engine::{AddedText, ClientId, DocEngine, Erased, UnseenText};
 
 use super::Room;
 use super::io::{Output, ReloadReason};
@@ -196,12 +196,12 @@ impl<E: DocEngine> Room<E> {
             return Vec::new();
         };
         let named = rescue.sorted();
+        // Also those of which nothing that is named is left: what went from them was on the author's page.
         let texts = self.notes.of(taken.client);
-        let texts = texts.filter(|text| !text.among(&named).is_empty());
-        let texts: Vec<_> = texts.map(Remains::text).collect();
+        let texts: Vec<_> = texts.filter(|text| text.had(&named)).collect();
         let (clocks, compared) = arrived(rescue, &taken.added, &texts);
+        let read: usize = texts.iter().map(|text| text.bytes()).sum();
         let changed = self.notes.settle(taken.client, &clocks);
-        let read: usize = texts.iter().map(UnseenText::bytes).sum();
         self.charge(taken.account, read + compared + changed.rewritten);
         changed.steps
     }
