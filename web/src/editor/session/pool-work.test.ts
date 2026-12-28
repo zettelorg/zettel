@@ -13,6 +13,7 @@ import { fetched } from "../ui/lazy";
 import { WARM_PAGES } from "./pool";
 import type { Session } from "./session";
 import { openPool as open, page, typeInto, W } from "./testing/pool";
+import { madeId } from "../schema/ids";
 
 // What sends files is fetched when a page first has one. These tests begin with it there.
 await fetched(sharedFiles);
@@ -34,7 +35,7 @@ const files: FileStore = {
 
 /** An upload that the test ends. */
 function uploading(session: Session) {
-  upload(session.document, files, "a", new File(["x"], "x.txt"));
+  upload(session.document, files, madeId("a"), new File(["x"], "x.txt"));
   return () => arrived(stored);
 }
 
@@ -102,7 +103,7 @@ describe("a file on its way to a page", () => {
     addImage(session, "pic");
     await site.quiet();
     const first = session.document;
-    upload(first, files, "pic", new File(["x"], "x.png", { type: "image/png" }));
+    upload(first, files, madeId("pic"), new File(["x"], "x.png", { type: "image/png" }));
     expect(uploadsOf(first).pending()).toBe(1);
     // The page starts over: another document, with the same blocks.
     site.server(page(1)).closeAll(4412);

@@ -1,5 +1,8 @@
 import * as Y from "yjs";
 
+import type { BlockId } from "@/api/types";
+
+import { readId } from "../schema/ids";
 import { elementIn } from "./blocks";
 import { type Context, contextAt } from "./context";
 import {
@@ -37,7 +40,7 @@ export interface LostText {
   /** What this client had deleted itself at the same place before: a clock and a length each. */
   erased: [number, number][];
   /** The block it was in. A copy of that block has the same id. */
-  blockId: string | null;
+  blockId: BlockId | null;
   indent: number;
   /** Where it was in what that author did see. */
   context: Context;
@@ -80,11 +83,10 @@ export function liveBlockBefore(
 type Loose = Omit<LostText, "blockId" | "indent">;
 
 export function lostFrom(container: Y.XmlElement, fragment: Y.XmlFragment, text: Loose): LostRun {
-  const id = lastAttribute(container, "id");
   const indent = lastAttribute(container, "indent");
   return {
     ...text,
-    blockId: typeof id === "string" ? id : null,
+    blockId: readId(lastAttribute(container, "id")),
     indent: typeof indent === "number" ? indent : 0,
     container,
     above: () => liveBlockBefore(container, fragment),

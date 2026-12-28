@@ -31,6 +31,7 @@ mod places;
 mod public;
 mod redacted;
 mod router;
+mod sandbox;
 mod search;
 mod secret_setting;
 mod setting_names;

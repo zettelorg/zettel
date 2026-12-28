@@ -34,6 +34,7 @@ pub(crate) use extract::{
 pub(crate) use file_bytes::FileBytes;
 pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
+pub(crate) use headers::ui_policy;
 pub(crate) use keeping::keeping;
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;

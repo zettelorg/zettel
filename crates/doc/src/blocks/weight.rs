@@ -42,6 +42,7 @@ fn of_block(block: &Block) -> usize {
                 .sum::<usize>();
         }
         BlockContent::Code { text, .. }
+        | BlockContent::Html { text, .. }
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => {

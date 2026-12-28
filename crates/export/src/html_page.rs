@@ -3,7 +3,8 @@
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zettel_api::{
-    Block, BlockContent, CellKind, HeadingLevel, Icon, Inline, TableRow, TextKind, TodoState,
+    Block, BlockContent, CellKind, CodeLanguage, HeadingLevel, Icon, Inline, TableRow, TextKind,
+    TodoState,
 };
 use zettel_doc::blocks::{ListNumber, ListNumbers};
 
@@ -197,10 +198,12 @@ impl Writer<'_, '_> {
                 self.callout(&class, icon.as_ref(), text, below);
             }
             BlockContent::Code { language, text } => {
-                let language = language.as_ref().map(|it| ("data-language", it.as_str()));
-                let language: Vec<_> = language.into_iter().collect();
-                self.out.open("pre", &language).open("code", &[]);
-                self.out.text(text).close("code").close("pre");
+                self.code(language.as_ref().map(CodeLanguage::as_str), text);
+                self.below(below);
+            }
+            // Its source, as code: what somebody wrote as HTML is never markup of this file.
+            BlockContent::Html { text, .. } => {
+                self.code(Some("html"), text);
                 self.below(below);
             }
             BlockContent::Divider => {
@@ -237,6 +240,16 @@ impl Writer<'_, '_> {
                 self.below(below);
             }
         }
+    }
+
+    /// Code as its letters. A diagram is its source too: nothing is drawn here.
+    fn code(&mut self, language: Option<&str>, text: &str) {
+        let language: Vec<_> = language
+            .map(|it| ("data-language", it))
+            .into_iter()
+            .collect();
+        self.out.open("pre", &language).open("code", &[]);
+        self.out.text(text).close("code").close("pre");
     }
 
     /// A line of text in a tag, and what is below it beside it, further in.

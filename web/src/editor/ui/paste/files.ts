@@ -2,8 +2,9 @@ import type { Editor } from "@tiptap/core";
 import { Fragment, type Node, Slice } from "@tiptap/pm/model";
 
 import { parseId } from "@/api/boundary";
-import type { FileId, PageId } from "@/api/types";
+import type { BlockId, FileId, PageId } from "@/api/types";
 
+import { readId } from "../../schema/ids";
 import { pageFilesOf } from "../files/context";
 import { copyHere } from "../files/copies";
 import { fileIdOf, holdsFile } from "../files/kinds";
@@ -65,7 +66,7 @@ export function copyPasted(
 }
 
 /** For each block with a file in copied HTML, the id of the block it was copied from. */
-export type CopiedFrom = readonly (string | null)[];
+export type CopiedFrom = readonly (BlockId | null)[];
 
 const HOLDS_FILE = 'div[data-type="image"], div[data-type="file"]';
 
@@ -76,7 +77,7 @@ const HOLDS_FILE = 'div[data-type="image"], div[data-type="file"]';
 export function readCopiedFrom(html: string): CopiedFrom {
   if (!html.includes("data-id")) return [];
   const blocks = parsePasted(html).querySelectorAll<HTMLElement>(HOLDS_FILE);
-  return Array.from(blocks, (block) => block.dataset["id"] ?? null);
+  return Array.from(blocks, (block) => readId(block.dataset["id"]));
 }
 
 /**

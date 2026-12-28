@@ -181,6 +181,7 @@ impl<'a> Known<'a> {
                 text: self.line(text),
             },
             B::Code { language, text } => P::Code { language, text },
+            B::Html { height, text } => P::Html { height, text },
             B::Divider => P::Divider,
             B::Image {
                 file_id,

@@ -1,14 +1,16 @@
 {
-  "version": 2,
+  "version": 3,
   "nodes": {
     "codeBlock": {
       "group": "block",
       "content": "text*",
       "marks": false,
       "attributes": {
+        "height": null,
         "id": null,
         "indent": 0,
-        "language": null
+        "language": null,
+        "view": null
       }
     },
     "divider": {

@@ -1,6 +1,9 @@
 import type { Node } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 
+import type { BlockId } from "@/api/types";
+
+import { idOf } from "../../flat/model";
 import { changedHere } from "../../schema/origin";
 import { idForCopy } from "./origins";
 import type { PageRecord } from "./record";
@@ -11,11 +14,6 @@ interface Unnamed {
   pos: number;
   node: Node;
 }
-
-const idOf = (node: Node): string | null => {
-  const id: unknown = node.attrs["id"];
-  return typeof id === "string" ? id : null;
-};
 
 /** The blocks without an id, those that stand together in one row each. */
 function unnamedRows(doc: Node): Unnamed[][] {
@@ -40,7 +38,7 @@ function repeats(copy: Node, block: Node): boolean {
 /** A block that was made as a copy, and the block it is a copy of. */
 interface Copied {
   pos: number;
-  from: string;
+  from: BlockId;
 }
 
 /**

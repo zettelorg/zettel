@@ -13,7 +13,7 @@ pub(crate) use describe::own_attribute_names;
 pub use describe::{
     AttributeDefault, MarkDescription, NodeDescription, SchemaDescription, describe,
 };
-pub(crate) use names::{MarkKind, NodeKind, attribute};
+pub(crate) use names::{AS_HTML, MarkKind, NodeKind, attribute};
 
 use crate::engine::{Config, MarkHolders};
 

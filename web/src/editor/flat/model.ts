@@ -1,7 +1,10 @@
 import type { Node } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 
+import type { BlockId } from "@/api/types";
+
 import { readIndent } from "../schema/attributes";
+import { readId } from "../schema/ids";
 
 /**
  * One top-level block. The document is a flat list: a block's children are the blocks right after it
@@ -41,10 +44,8 @@ export function readBlocks(doc: Node): FlatBlock[] {
 
 export const isTextBlock = (node: Node): boolean => node.type.name === "textBlock";
 
-export function idOf(node: Node): string | null {
-  const id: unknown = node.attrs["id"];
-  return typeof id === "string" ? id : null;
-}
+/** The id of a block. One that holds a text that is no id has none. */
+export const idOf = (node: Node): BlockId | null => readId(node.attrs["id"]);
 
 /** Index of the block that holds `pos`, or of the last one. -1 on an empty page. */
 export const indexAt = (doc: Node, pos: number): number =>

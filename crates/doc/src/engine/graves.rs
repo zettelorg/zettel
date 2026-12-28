@@ -85,7 +85,7 @@ impl Graves {
             let is_in_text = match step.holds {
                 // Of what is deleted already nobody can tell, and something may be next to it.
                 Holds::Text(_) | Holds::Mark | Holds::Nothing => true,
-                Holds::Gap | Holds::Element | Holds::TextNode | Holds::Value => false,
+                Holds::Gap | Holds::Element | Holds::TextNode | Holds::Value(_) => false,
             };
             if !is_new || !is_in_text {
                 continue;
@@ -109,7 +109,7 @@ impl Graves {
                     right: None,
                 }
                 | Place::Root
-                | Place::Attribute(_)
+                | Place::Attribute(..)
                 | Place::Nowhere => continue,
             };
             // So that nobody ever has to go far.

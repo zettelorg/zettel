@@ -22,6 +22,7 @@ import {
   stubPreviews,
 } from "./testing";
 import { upload, uploadsOf } from "./uploads";
+import { madeId } from "../../schema/ids";
 
 closePagesAfterEach();
 
@@ -52,7 +53,7 @@ describe("an upload that fails in a way that may pass", () => {
   function started() {
     const files = fakeFiles();
     const page = openFiles(pageOf(picture()), files.store);
-    act(() => upload(page.doc, files.store, "pic", png()));
+    act(() => upload(page.doc, files.store, madeId("pic"), png()));
     return { files, page };
   }
 
@@ -142,7 +143,7 @@ describe("an upload that fails in a way that may pass", () => {
     expect(revoked).toHaveBeenCalledWith("blob:preview-0");
     pass(60_000);
     expect(files.pending).toHaveLength(1);
-    act(() => upload(page.doc, files.store, "pic", png()));
+    act(() => upload(page.doc, files.store, madeId("pic"), png()));
     await fail(files, 1, broken());
     act(() => {
       page.editor.destroy();
@@ -288,7 +289,7 @@ describe("the room for a picture", () => {
   it("is the same before and after the picture has arrived on the server", async () => {
     const files = fakeFiles();
     const page = openFiles(pageOf(picture()), files.store);
-    act(() => upload(page.doc, files.store, "pic", png()));
+    act(() => upload(page.doc, files.store, madeId("pic"), png()));
     expect(figure()).toHaveAttribute("data-unshaped");
     load(screen.getByRole("img"), 300, 200);
     act(() => {

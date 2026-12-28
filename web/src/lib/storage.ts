@@ -28,6 +28,16 @@ export function writeStored(name: string, value: string | null, area: Area = "lo
   }, undefined);
 }
 
+/** The names of the values that are kept, of those that begin so. */
+export const storedNames = (start: string): string[] =>
+  attempt(
+    () =>
+      Object.keys(window.localStorage)
+        .filter((name) => name.startsWith(prefix + start))
+        .map((name) => name.slice(prefix.length)),
+    [],
+  );
+
 /**
  * Forgets everything under the prefix, in `sessionStorage` too. The value named `kept` is never
  * touched, not even for a moment: another tab may be writing or reading it.

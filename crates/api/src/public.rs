@@ -12,8 +12,8 @@ use crate::body::decided;
 use crate::words::words;
 use crate::{
     AccessLevel, BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel,
-    Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId, SecretUrl,
-    StoredFile, Timestamp, TodoState,
+    HtmlHeight, Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId,
+    SecretUrl, StoredFile, Timestamp, TodoState,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
@@ -226,6 +226,13 @@ pub enum PublicContent {
     },
     Code {
         language: Option<CodeLanguage>,
+        text: String,
+    },
+    /// HTML that somebody wrote, as they wrote it. A visitor is shown its source.
+    Html {
+        /// `null` is as high as what it shows, within limits.
+        height: Option<HtmlHeight>,
+        /// The source.
         text: String,
     },
     Divider,

@@ -5,8 +5,8 @@ use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, Icon,
-    ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, HtmlHeight,
+    Icon, ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
 };
 
 use zettel_doc::blocks::write;
@@ -162,6 +162,15 @@ fn code() -> impl Strategy<Value = BlockContent> {
     })
 }
 
+fn html(lossy: bool) -> impl Strategy<Value = BlockContent> {
+    let height = option::of(40..=2000_u16).prop_map(move |height| height.filter(|_| lossy));
+    let text = vec(words(), 0..4).prop_map(|lines| lines.join("\n"));
+    (height, text).prop_map(|(height, text)| BlockContent::Html {
+        height: height.map(|height| HtmlHeight::try_from(height).unwrap()),
+        text,
+    })
+}
+
 fn file(lossy: bool) -> impl Strategy<Value = BlockContent> {
     let width = option::of(10..=100_u8).prop_map(move |width| width.filter(|_| lossy));
     let id = option::of(Just(file_id()));
@@ -228,6 +237,7 @@ fn content(lossy: bool) -> BoxedStrategy<BlockContent> {
     prop_oneof![
         10 => text_content(lossy),
         1 => code(),
+        1 => html(lossy),
         1 => Just(BlockContent::Divider),
         2 => file(lossy),
         1 => Just(BlockContent::PageLink { page_id: page_id() }),
@@ -394,6 +404,7 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
                 cells.for_each(|cell| tidy_line(&mut cell.text));
             }
             BlockContent::Code { .. }
+            | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::Image { .. }
             | BlockContent::File { .. }

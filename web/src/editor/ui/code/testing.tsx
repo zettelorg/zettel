@@ -4,6 +4,7 @@ import { afterEach } from "vitest";
 import * as Y from "yjs";
 
 import { openBody, pageBodyOptions } from "../../collab/body";
+import { madeId } from "../../schema/ids";
 import { BlockPortals, createPortals } from "../blocks/portals";
 import { BlockViews } from "../blocks/views";
 import { sharedFormat } from "../format/lazy";
@@ -39,7 +40,7 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
   doc.clientID = clientId;
   Y.applyUpdate(doc, page);
   let created = 0;
-  const { guard, extensions } = openBody(doc, () => `n${clientId}-${created++}`);
+  const { guard, extensions } = openBody(doc, () => madeId(`n${clientId}-${created++}`));
   const portals = createPortals();
   const element = document.createElement("div");
   document.body.append(element);
@@ -47,7 +48,9 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
   act(() => {
     const all = [
       ...extensions,
-      BlockViews.configure({ more: { codeBlock: codeBlockView(portals, sharedFormat) } }),
+      BlockViews.configure({
+        more: { codeBlock: codeBlockView(portals, { format: sharedFormat }) },
+      }),
       load ? CodeHighlight.configure({ load }) : CodeHighlight,
       CodeKeys,
       SelectText,
