@@ -15,6 +15,7 @@ import type {
   PageOrder,
   PageTitle,
   ParentRef,
+  PublicConsent,
   SubpageCopy,
   WorkspaceId,
 } from "@/api/types";
@@ -46,6 +47,38 @@ export interface MoveInput {
   order: PageOrder;
 }
 
+/**
+ * What the person has agreed to about a move. The server asks for each by refusing the move
+ * without it, and does nothing until it has both that it needs.
+ */
+export interface MoveConsent {
+  /** Other people can open the page where it goes. */
+  access_change: AccessChangeConsent;
+  /** A public link shows the page where it goes. */
+  public: PublicConsent;
+}
+
+/** A move that the server refused because the person has to agree to something first. */
+export interface MoveQuestion {
+  move: MoveInput;
+  /** What is asked now. */
+  about: keyof MoveConsent;
+  /** What was agreed to before this was asked. */
+  agreed: MoveConsent;
+}
+
+const unasked: MoveConsent = { access_change: "ask", public: "ask" };
+
+/** What a refusal of a move asks the person, or `null` for one that asks nothing. */
+function asksAbout(error: unknown): keyof MoveConsent | null {
+  const code = errorCode(error);
+  if (code === "access_would_change") return "access_change";
+  return code === "would_be_public" ? "public" : null;
+}
+
+/** Whether a move was refused only to ask the person: the question is put, and nothing failed. */
+export const isMoveQuestion = (error: unknown): boolean => asksAbout(error) !== null;
+
 export interface TreeActions {
   /** Makes a page without a title, and opens it. */
   create: TreeAction<CreateInput, Page>;
@@ -53,15 +86,18 @@ export interface TreeActions {
   setIcon: TreeAction<{ page: PageId; icon: Icon }, Page>;
   clearIcon: TreeAction<{ page: PageId }, Page>;
   /**
-   * Moves a page. When that would change who can open it, the server refuses, the person is
-   * asked, and `accept` sends the move they agreed to.
+   * Moves a page. When that would change who can open it, or put it where a public link shows
+   * it, the server refuses, the person is asked, and `accept` sends the move they agreed to.
    */
   move: TreeAction<MoveInput, Page>;
   /** Moves a page to the trash, with every page below it. */
   trash: TreeAction<{ page: PageId }, null>;
   duplicate: TreeAction<{ page: PageId; subpages: SubpageCopy }, DuplicatedPage>;
-  /** The move the person agreed to, although it changes who can open the page. */
-  accept: (move: MoveInput) => Promise<Page>;
+  /**
+   * The move with the person's yes to what was asked. The server may then ask the other thing:
+   * that is a question again, and no failure.
+   */
+  accept: (question: MoveQuestion) => Promise<Page>;
 }
 
 /** What the actions need of the app around them. */
@@ -71,8 +107,8 @@ export interface ActionContext {
   store: TreeStore;
   /** A page was made and is to be shown. */
   opened: (node: PageNode) => void;
-  /** A move would change who can open the page: the person has to agree first. */
-  ask: (move: MoveInput) => void;
+  /** A move needs the person's consent first: to who can open the page then, or to it being public. */
+  ask: (question: MoveQuestion) => void;
   /** The server refused a change: it was not made, and this is why. */
   refused: (error: unknown) => void;
   /**
@@ -185,7 +221,7 @@ export function treeActions(context: ActionContext): TreeActions {
       say,
     );
 
-  const move = (input: MoveInput, access_change: AccessChangeConsent) =>
+  const move = (input: MoveInput, agreed: MoveConsent) =>
     run(
       {
         name: "move",
@@ -194,14 +230,15 @@ export function treeActions(context: ActionContext): TreeActions {
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages/{page_id}/move", {
             path: { ...path, page_id: input.page },
-            query: { public: null },
-            body: { parent: input.parent, order: input.order, access_change },
+            query: { public: agreed.public },
+            body: { parent: input.parent, order: input.order, access_change: agreed.access_change },
           }),
         landed: onePage,
       },
       (error) => {
-        if (errorCode(error) === "access_would_change") context.ask(input);
-        else say(error);
+        const about = asksAbout(error);
+        if (about === null) say(error);
+        else context.ask({ move: input, about, agreed });
       },
     );
 
@@ -269,9 +306,9 @@ export function treeActions(context: ActionContext): TreeActions {
     clearIcon: action(({ page }) =>
       edit(page, "icon", { op: "icon", page, icon: null }, { edit: "clear_icon" }),
     ),
-    move: action((input) => move(input, "ask")),
+    move: action((input) => move(input, unasked)),
     trash: action(trash),
     duplicate: action(duplicate),
-    accept: (input) => move(input, "accept"),
+    accept: ({ move: input, about, agreed }) => move(input, { ...agreed, [about]: "accept" }),
   };
 }

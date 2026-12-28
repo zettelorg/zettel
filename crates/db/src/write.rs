@@ -191,9 +191,11 @@ impl LockedTx {
     pub(crate) async fn commit(mut self) -> Result<(), DbError> {
         if may_end_links(&self.signals) {
             let workspace = self.workspace;
-            for ended in end_dead_links(self.conn(), workspace).await? {
-                record_apart(self.conn(), workspace, &ended, None).await?;
+            let ended = end_dead_links(self.conn(), workspace).await?;
+            for entry in &ended.log {
+                record_apart(self.conn(), workspace, entry, None).await?;
             }
+            self.signals.extend(ended.signals);
         }
         self.store().await
     }
@@ -368,9 +370,11 @@ impl WorkspaceTx {
         self.locked.open.made = made.map(|made| (made, Some(self.locked.workspace)));
         if may_end_links(&self.locked.signals) {
             let workspace = self.scope.workspace_id();
-            for ended in end_dead_links(self.conn(), workspace).await? {
-                self.audit(&ended).await?;
+            let ended = end_dead_links(self.conn(), workspace).await?;
+            for entry in &ended.log {
+                self.audit(entry).await?;
             }
+            self.locked.signals.extend(ended.signals);
         }
         self.locked.store().await
     }

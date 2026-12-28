@@ -5,6 +5,7 @@ mod consent;
 mod ends;
 mod kept;
 mod lost;
+mod told;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{

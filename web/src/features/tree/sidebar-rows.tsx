@@ -1,5 +1,5 @@
 import { ChevronRight, Ellipsis, Plus } from "lucide-react";
-import { memo, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
 
 import type { PageNode, PageTitle, ParentRef } from "@/api/types";
 import { cx, Icon } from "@/ui";
@@ -12,6 +12,7 @@ import {
   GroupGlyph,
   indentOf,
   PageGlyph,
+  PublicMark,
   RowActions,
   RowButton,
   RowTitle,
@@ -187,11 +188,13 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
   const { row, on, pending, renaming } = props;
   const { node } = row;
   const ref = useAttached(on, row.key);
+  const mark = useId();
   return (
     <div
       {...itemProps(row, slotOf(props, row.indent))}
       ref={ref}
       aria-label={node.title || UNTITLED}
+      aria-describedby={node.is_public ? mark : undefined}
       aria-current={props.current ? "page" : undefined}
       aria-busy={pending !== null || undefined}
       data-drop={props.drop || undefined}
@@ -207,6 +210,7 @@ export const PageRowView = memo(function PageRowView(props: PageRowProps) {
       ) : (
         <>
           <PageLink node={node} slug={on.slug} made={pending !== "create"} />
+          {node.is_public && <PublicMark id={mark} />}
           {pending !== "create" && props.buttons && <PageButtons row={row} on={on} />}
         </>
       )}

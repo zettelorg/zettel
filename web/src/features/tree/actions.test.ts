@@ -7,7 +7,7 @@ import { PATIENCE } from "@/lib/patience";
 import { apiFailure, mockApi } from "@/test/api-mock";
 import { testId, testTime } from "@/test/ids";
 
-import { treeActions, type MoveInput, type TreeActions } from "./actions";
+import { treeActions, type MoveQuestion, type TreeActions } from "./actions";
 import { TreeStore } from "./store";
 import { aChild, aNode, aPart, inPage, inSpace, manualSource, settled } from "./testing";
 
@@ -23,7 +23,6 @@ function aPage(node: PageNode): Page {
     state: { state: "live" },
     created_by: null,
     created_at: testTime("2026-12-01T09:00:00Z"),
-    is_public: false,
   };
 }
 
@@ -37,7 +36,7 @@ function held<Answer>() {
 let store: TreeStore;
 let actions: TreeActions;
 const opened = vi.fn<(node: PageNode) => void>();
-const ask = vi.fn<(move: MoveInput) => void>();
+const ask = vi.fn<(question: MoveQuestion) => void>();
 const refused = vi.fn<(error: unknown) => void>();
 const lost = vi.fn<() => void>();
 
@@ -216,17 +215,71 @@ describe("move", () => {
     const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("access_would_change") });
     await expect(actions.move.mutateAsync(move)).rejects.toThrow();
     expect(titles(1)).toEqual(["Page 4"]);
-    expect(ask).toHaveBeenCalledExactlyOnceWith(move);
+    const question: MoveQuestion = {
+      move,
+      about: "access_change",
+      agreed: { access_change: "ask", public: "ask" },
+    };
+    expect(ask).toHaveBeenCalledExactlyOnceWith(question);
     expect(refused).not.toHaveBeenCalled();
 
     api.mock({
       [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
     });
-    await actions.accept(move);
-    expect(api.calls(`POST ${P}/{page_id}/move`)[1]?.body).toMatchObject({
-      access_change: "accept",
+    await actions.accept(question);
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
+      query: { public: "ask" },
+      body: { access_change: "accept" },
     });
     expect(titles(1)).toEqual(["Page 4", "Page 3"]);
+  });
+
+  it("asks before a move puts the page where a public link shows it, and moves nothing until then", async () => {
+    const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("would_be_public") });
+    await expect(actions.move.mutateAsync(move)).rejects.toThrow();
+    expect(titles()).toEqual(["Page 1", "Page 2", "Page 3"]);
+    const question: MoveQuestion = {
+      move,
+      about: "public",
+      agreed: { access_change: "ask", public: "ask" },
+    };
+    expect(ask).toHaveBeenCalledExactlyOnceWith(question);
+    expect(refused).not.toHaveBeenCalled();
+
+    api.mock({
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+    });
+    await actions.accept(question);
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
+      query: { public: "accept" },
+      body: { access_change: "ask" },
+    });
+    expect(titles(1)).toEqual(["Page 4", "Page 3"]);
+  });
+
+  it("keeps the first yes when the server asks the second question", async () => {
+    const api = mockApi({ [`POST ${P}/{page_id}/move`]: () => apiFailure("would_be_public") });
+    const first: MoveQuestion = {
+      move,
+      about: "access_change",
+      agreed: { access_change: "ask", public: "ask" },
+    };
+    await expect(actions.accept(first)).rejects.toThrow();
+    const second: MoveQuestion = {
+      move,
+      about: "public",
+      agreed: { access_change: "accept", public: "ask" },
+    };
+    expect(ask).toHaveBeenCalledExactlyOnceWith(second);
+
+    api.mock({
+      [`POST ${P}/{page_id}/move`]: () => aPage(aChild(3, 1, { position: aChild(5, 1).position })),
+    });
+    await actions.accept(second);
+    expect(api.calls(`POST ${P}/{page_id}/move`)[1]).toMatchObject({
+      query: { public: "accept" },
+      body: { access_change: "accept" },
+    });
   });
 
   it("sends the moves of a workspace one after the other, and shows them all at once", async () => {

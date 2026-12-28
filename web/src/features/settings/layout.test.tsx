@@ -20,6 +20,7 @@ const everyPage = [
   "Members",
   "Groups",
   "Invites",
+  "Public links",
   "API tokens",
   "Audit log",
   "Search index",

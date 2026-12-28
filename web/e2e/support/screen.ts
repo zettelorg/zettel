@@ -8,6 +8,13 @@ export interface Made {
   page: string;
   trashed: string;
   restricted: string;
+  /** A page next to `page`, which no public link shows. */
+  loose: string;
+  /** What somebody without an account opens: the public link of `page`, and a page below it. */
+  shared: string;
+  sharedBelow: string;
+  /** The same link, at the address of a page that it does not show. */
+  notShared: string;
   /** The screen of a tag that is on `page`. */
   tag: string;
 }

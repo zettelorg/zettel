@@ -9,7 +9,7 @@ use zettel_api::{
 };
 
 use super::shown::shows_page_cte;
-use crate::access::{as_reader, readable_cte};
+use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::tenancy::{person, read_all};
 use crate::tree::part;
@@ -94,9 +94,10 @@ struct ListedRow {
     #[sqlx(flatten)]
     link: LinkRow,
     page_id: Uuid,
-    /// `None` for a page that the reader may not open.
+    /// `None` for a page that the reader may not open, and so is `level`.
     title: Option<String>,
     icon: Option<String>,
+    level: Option<i16>,
 }
 
 impl TryFrom<ListedRow> for WorkspacePublicLink {
@@ -104,13 +105,14 @@ impl TryFrom<ListedRow> for WorkspacePublicLink {
 
     fn try_from(row: ListedRow) -> Result<Self, DbError> {
         Ok(Self {
-            page: match row.title {
-                Some(title) => PublicLinkPage::Page {
+            page: match (row.title, row.level) {
+                (Some(title), Some(level)) => PublicLinkPage::Page {
                     page_id: PageId(row.page_id),
                     title: decode(title)?,
                     icon: row.icon.map(decode).transpose()?,
+                    level: decode(level)?,
                 },
-                None => PublicLinkPage::HiddenPage,
+                (None, _) | (_, None) => PublicLinkPage::HiddenPage,
             },
             link: row.link.try_into()?,
         })
@@ -179,7 +181,10 @@ impl Db {
             link_columns!(),
             ", l.page_id,
                CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.title END AS title,
-               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.icon END AS icon
+               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN p.icon END AS icon,
+               CASE WHEN p.access_list_id IN (SELECT id FROM readable) THEN ",
+            readable_level!("p.access_list_id"),
+            " END AS level
                FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id ",
             link_people!(),
             "WHERE l.workspace_id = $1 AND l.id < $5 AND (l.ends_at IS NULL OR l.ends_at > now())

@@ -13,6 +13,7 @@ export const emptySettings: MockHandlers = {
   [`GET ${W}/members`]: () => [],
   [`GET ${W}/groups`]: () => [],
   [`GET ${W}/invites`]: () => [],
+  [`GET ${W}/public-links`]: () => ({ allowed: "yes", links: [], next: null }),
   [`GET ${W}/tokens`]: () => [],
   [`GET ${W}/token-activity`]: noEntries,
   [`GET ${W}/token-reads`]: () => [],

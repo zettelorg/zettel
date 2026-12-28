@@ -5,6 +5,12 @@ const CHUNK_CAP = 60_000;
 const LARGER_CHUNKS = new Map([["editor", 215_000]]);
 /** The title search. It is loaded after the first paint. */
 const WASM_CAP = 150_000;
+/**
+ * What is drawn in the place of the app, by the module that starts it in the manifest: all that it
+ * loads on top of the first load has a cap of its own. Somebody who opens a public link has no
+ * account, and gets neither the shell of the app nor the editor: either would be over this cap.
+ */
+const IN_PLACE_OF_THE_APP = new Map([["src/features/visitor/app.tsx", 15_000]]);
 
 export interface Verdict {
   /** What was measured: the first load, then every other file, the largest first. */
@@ -46,11 +52,9 @@ function readChunk(key: string, value: unknown): Chunk {
   };
 }
 
-/** The files a browser needs before it can show anything: the entry, and all it imports statically. */
-function initialFiles(chunks: ReadonlyMap<string, Chunk>): Set<string> {
-  const queue = [...chunks.values()].filter((chunk) => chunk.isEntry).map((chunk) => chunk.key);
-  if (queue.length === 0) throw new Error("no entry in the manifest");
-  const seen = new Set(queue);
+/** The files that load with the chunks `from`: theirs, and those of all they import statically. */
+function filesWith(chunks: ReadonlyMap<string, Chunk>, from: readonly string[]): Set<string> {
+  const seen = new Set(from);
   const files = new Set<string>();
   // A `Set` also visits what is added while it is walked.
   for (const key of seen) {
@@ -59,6 +63,13 @@ function initialFiles(chunks: ReadonlyMap<string, Chunk>): Set<string> {
     for (const imported of chunk.imports) seen.add(imported);
   }
   return files;
+}
+
+/** The files a browser needs before it can show anything: the entry, and all it imports statically. */
+function initialFiles(chunks: ReadonlyMap<string, Chunk>): Set<string> {
+  const entries = [...chunks.values()].filter((chunk) => chunk.isEntry).map((chunk) => chunk.key);
+  if (entries.length === 0) throw new Error("no entry in the manifest");
+  return filesWith(chunks, entries);
 }
 
 /** What a file may weigh that is not part of the first load. `name` is that of its chunk. */
@@ -99,6 +110,18 @@ export function checkBundle(manifest: unknown, sizes: ReadonlyMap<string, number
     const cap = capOf(file, names.get(file) ?? "");
     summary.push(`${file}: ${shown(size)} kB of ${shownCap(cap)}`);
     if (size > cap) problems.push(`${file}: ${shown(size)} kB is over ${shownCap(cap)}`);
+  }
+  for (const [key, cap] of IN_PLACE_OF_THE_APP) {
+    // A module that was renamed would otherwise pass by measuring nothing.
+    if (!chunks.has(key)) throw new Error(`${key} is not in the manifest`);
+    const more = [...filesWith(chunks, [key])].filter((file) => !first.has(file));
+    const size = more.reduce((sum, file) => sum + (sizes.get(file) ?? 0), 0);
+    summary.push(`${key} after the initial load: ${shown(size)} kB of ${shownCap(cap)}`);
+    if (size > cap) {
+      problems.push(
+        `${key} loads ${shown(size)} kB after the initial load, over ${shownCap(cap)} (${more.join(", ")})`,
+      );
+    }
   }
   return { summary, problems };
 }
