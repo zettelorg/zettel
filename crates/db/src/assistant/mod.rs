@@ -13,4 +13,5 @@ mod workspace;
 pub use connections::{NewKey, StoredConnection, WantedConnection};
 pub use sealed::{KeyOfConnection, SealedKey};
 pub(crate) use spaces::{is_open, withdraw_all};
-pub use workspace::{AssistantInUse, OfferedConnection};
+pub(crate) use workspace::assistant_may_ask;
+pub use workspace::{AssistantFor, AssistantInUse, OfferedConnection};

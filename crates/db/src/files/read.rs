@@ -160,9 +160,7 @@ impl Db {
     /// As whatever refuses it: [`Refusal::SIGN_IN_FIRST`], [`Refusal::NO_WORKSPACE`], [`Refusal::NO_PAGE`]
     /// or [`Refusal::NO_FILE`]. Otherwise fails if a query fails.
     pub async fn is_still_readable(&self, page: &PageAccess, file: FileId) -> Result<(), DbError> {
-        let mut conn = self.pool.acquire().await?;
-        let scope = page.scope().hold(&mut conn).await?;
-        drop(conn);
+        let scope = self.enter_again(page.scope()).await?;
         let page = self.page_access(&scope, page.page_id(), AccessLevel::View);
         self.file_on_page(&page.await?, file).await.map(drop)
     }

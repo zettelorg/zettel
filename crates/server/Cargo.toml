@@ -71,6 +71,7 @@ zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
+zettel-export = { workspace = true }
 zettel-fetch = { workspace = true }
 zettel-find = { workspace = true }
 zettel-import = { workspace = true }

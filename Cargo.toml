@@ -69,6 +69,7 @@ zettel-api = { path = "crates/api" }
 zettel-collab = { path = "crates/collab" }
 zettel-doc = { path = "crates/doc" }
 zettel-db = { path = "crates/db" }
+zettel-export = { path = "crates/export" }
 zettel-fetch = { path = "crates/fetch" }
 zettel-fetch-mock = { path = "crates/fetch-mock" }
 zettel-find = { path = "crates/find" }
@@ -231,6 +232,8 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 tempfile = "3.27.0"
 # How much memory something really takes, in tests.
 allocation-counter = "0.8.1"
+# A reader of YAML that refuses what YAML refuses, for the tests of what an export writes at the top of a page.
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
 # The client of a WebSocket. The version that axum has, so that there is one copy.
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 # The e2e tests talk plain HTTP to 127.0.0.1. crates/oidc and crates/cli add TLS for themselves, without

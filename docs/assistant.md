@@ -63,8 +63,13 @@ An admin of the workspace opens **Settings**, then **Assistant**. Before the swi
 - **Team spaces are open** unless somebody has closed them.
 - **Private spaces are closed** until their owners open them. Nobody else can, and no log says that they did. Whoever becomes a guest has theirs closed again.
 
-The assistant never reads for somebody what they cannot open themselves. After the switch each member is asked once, and sees where the text goes. Whoever has not
-agreed sends nothing. If the server admin moves the connection to another address, everybody is asked again.
+The assistant never reads for somebody what they cannot open themselves. An open space is open for everybody who asks: a page of it is read for each person who
+can open that page. So if you open your private space and have shared a page of it with somebody, the assistant reads that page for them as well.
+
+After the switch each member is asked once, and sees where the text goes. Whoever has not agreed sends nothing. If the server admin moves the connection to
+another address, everybody is asked again. Guests have no assistant, and whoever becomes a member again after having been a guest is asked again.
+
+The assistant only reads. It is told the title and the text of pages, and the name or the account of nobody: where a page mentions a person, it reads `@Someone`.
 
 If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
 again. The log of the workspace has a line for each of these, and for a move to another address.

@@ -6,8 +6,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
-    WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, PageId, TokenScope, TokenVia, WorkspaceId,
+    WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
     Authority, Channel, ClientInfo, Credential, Db, Principal, Reach, Refusal, SecretHash,
@@ -305,6 +305,31 @@ async fn only_members_enter_a_workspace() -> Result<()> {
     test_db.close().await
 }
 
+/// For what goes on for a while, such as a download: whoever was let in is looked at again as they are now.
+#[tokio::test]
+async fn whoever_enters_again_is_who_they_are_now() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let member = scope(&db, &world.a.member, world.a.id).await?;
+    let again = db.enter_again(&member).await?;
+    assert_eq!(again.shown_role(), WorkspaceRole::Member);
+    let demote = "UPDATE memberships SET role = 'guest' WHERE user_id = $1";
+    run(test_db.pool(), demote, &world.a.member).await?;
+    let again = db.enter_again(&member).await?;
+    assert_eq!(again.shown_role(), WorkspaceRole::Guest);
+    assert_eq!(again.user_id(), member.user_id());
+    let remove = "DELETE FROM memberships WHERE user_id = $1";
+    run(test_db.pool(), remove, &world.a.member).await?;
+    let gone = refused_as(db.enter_again(&member).await);
+    assert_eq!(gone, Some(ApiErrorCode::NotFound));
+    // A session that has ended is told to sign in, wherever its account is.
+    let admin = scope(&db, &world.a.admin, world.a.id).await?;
+    let end = "DELETE FROM sessions WHERE user_id = $1";
+    run(test_db.pool(), end, &world.a.admin).await?;
+    let ended = refused_as(db.enter_again(&admin).await);
+    assert_eq!(ended, Some(ApiErrorCode::Unauthenticated));
+    test_db.close().await
+}
+
 /// The person is an owner of both workspaces; the token is for one of them.
 #[tokio::test]
 async fn a_token_enters_only_its_own_workspace() -> Result<()> {
@@ -379,6 +404,56 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
     test_db.close().await
 }
 
+/// What goes on for long asks with every page who its reader is by now, and whether what they came in with is
+/// good still: one question, which gives the page only to somebody who is let in.
+#[tokio::test]
+async fn whoever_comes_to_the_next_page_is_asked_what_they_came_in_with() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let a = &world.a;
+    let member = scope(&db, &a.member, a.id).await?;
+    let (now, page) = db.enter_again_at(&member, pages.root).await?;
+    assert_eq!(now.shown_role(), WorkspaceRole::Member);
+    assert_eq!(page.map(|page| page.page_id()), Some(pages.root));
+    // A page that is not theirs, and one that is nowhere, are no page, and they are who they were.
+    for hidden in [pages.orphaned, PageId::generate()] {
+        let (now, page) = db.enter_again_at(&member, hidden).await?;
+        assert_eq!(now.shown_role(), WorkspaceRole::Member);
+        assert!(page.is_none(), "{page:?}");
+    }
+    let demote = "UPDATE memberships SET role = 'guest' WHERE user_id = $1";
+    run(test_db.pool(), demote, &a.member).await?;
+    let (now, _) = db.enter_again_at(&member, pages.root).await?;
+    assert_eq!(now.shown_role(), WorkspaceRole::Guest);
+    let remove = "DELETE FROM memberships WHERE user_id = $1";
+    run(test_db.pool(), remove, &a.member).await?;
+    let gone = refused_as(db.enter_again_at(&member, pages.root).await);
+    assert_eq!(gone, Some(ApiErrorCode::NotFound));
+
+    // A session that has ended gets no page, though its account could read it.
+    let admin = scope(&db, &a.admin, a.id).await?;
+    assert!(db.enter_again_at(&admin, pages.root).await?.1.is_some());
+    let end = "DELETE FROM sessions WHERE user_id = $1";
+    run(test_db.pool(), end, &a.admin).await?;
+    let ended = refused_as(db.enter_again_at(&admin, pages.root).await);
+    assert_eq!(ended, Some(ApiErrorCode::Unauthenticated));
+
+    // A token that was revoked, or whose owner was disabled, gets none either.
+    for end in [
+        "DELETE FROM api_tokens WHERE user_id = $1",
+        "UPDATE users SET disabled_at = now() WHERE id = $1",
+    ] {
+        let secret = a.api_token(&test_db, &a.owner, TokenScope::Read).await?;
+        let program = token(&db, &secret).await?.context("no such token")?;
+        let program = db.enter(&program, a.id).await?;
+        assert!(db.enter_again_at(&program, pages.root).await?.1.is_some());
+        run(test_db.pool(), end, &a.owner).await?;
+        let ended = refused_as(db.enter_again_at(&program, pages.root).await);
+        assert_eq!(ended, Some(ApiErrorCode::Unauthenticated), "{end}");
+    }
+    test_db.close().await
+}
+
 /// The one place where a token for the whole workspace becomes one that only reads: on the way from an
 /// AI client, unless its owner agreed. A row that knows nothing of all this has the defaults.
 #[tokio::test]
@@ -387,22 +462,19 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let (a, team) = (&world.a, pages.team.id);
     for scope in TokenScope::ALL {
-        for (reach, agreed) in [
-            (Reach::Workspace, false),
-            (Reach::Workspace, true),
-            (Reach::Space(team), false),
-        ] {
-            let fits = match reach {
-                Reach::Workspace => !agreed || *scope != TokenScope::Read,
-                Reach::Space(_) => *scope <= TokenScope::Write,
+        for (space, agreed) in [(None, false), (None, true), (Some(team), false)] {
+            let fits = match space {
+                None => !agreed || *scope != TokenScope::Read,
+                Some(_) => *scope <= TokenScope::Write,
             };
             if !fits {
                 continue;
             }
-            let secret = match reach {
-                Reach::Workspace => a.api_token(&test_db, &a.owner, *scope).await?,
-                Reach::Space(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
+            let secret = match space {
+                None => a.api_token(&test_db, &a.owner, *scope).await?,
+                Some(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
             };
+            let reach = space.map_or(Reach::Workspace, Reach::Space);
             if agreed {
                 sqlx::query(
                     "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE last_four = $1",
@@ -411,11 +483,17 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 .execute(test_db.pool())
                 .await?;
             }
-            for channel in [Channel::Rest, Channel::Mcp] {
-                let is_lowered = channel == Channel::Mcp && reach == Reach::Workspace && !agreed;
+            let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
+            // The assistant shows the session of a person. No token is anybody on its way.
+            let as_the_assistant = db.principal_by_token(&hash, Channel::Assistant).await?;
+            assert!(as_the_assistant.is_none(), "{scope:?} {reach:?}");
+            for (channel, via) in [
+                (Channel::Rest, TokenVia::Rest),
+                (Channel::Mcp, TokenVia::Mcp),
+            ] {
+                let is_lowered = channel == Channel::Mcp && space.is_none() && !agreed;
                 let counts = if is_lowered { TokenScope::Read } else { *scope };
                 let what = format!("{scope:?} {reach:?} {agreed} {channel:?}");
-                let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
                 let found = db.principal_by_token(&hash, channel).await?;
                 let found = found.context("valid")?;
                 // A connection that stays open is looked at in the same way.
@@ -423,14 +501,14 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 for principal in [found, again] {
                     let Credential::Token {
                         scope,
-                        reach: goes,
-                        channel: by,
+                        space: goes,
+                        via: by,
                         ..
                     } = principal.credential()
                     else {
                         anyhow::bail!("not a token");
                     };
-                    assert_eq!((*scope, *goes, *by), (counts, reach, channel), "{what}");
+                    assert_eq!((*scope, *goes, *by), (counts, space, via), "{what}");
                     let inside = db.enter(&principal, a.id).await?;
                     assert_eq!(inside.authority(), Authority::Token(counts), "{what}");
                     assert_eq!(inside.reach(), reach, "{what}");

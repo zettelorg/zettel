@@ -13,7 +13,8 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
-use super::known::{Known, marks};
+use super::archives;
+use super::known::{Known, ids_in, marks};
 use super::people::{Caller, Stage};
 use super::truth::{File, Truth, VIEW};
 use super::visitors;
@@ -40,17 +41,6 @@ struct Question {
     about: Option<Uuid>,
     uri: String,
     body: Value,
-}
-
-/// Every id in a text, whatever is around it.
-pub(super) fn ids_in(text: &str) -> BTreeSet<Uuid> {
-    const LENGTH: usize = 36;
-    let is_id = |start: usize| text.get(start..start + LENGTH);
-    (0..text.len())
-        .filter_map(is_id)
-        .filter(|word| word.as_bytes().get(8) == Some(&b'-'))
-        .filter_map(|word| Uuid::try_parse(word).ok())
-        .collect()
 }
 
 /// Whether there is something like the secret of a link, a session or a token in a text.
@@ -96,8 +86,11 @@ fn whole_texts(answer: &Answer) -> Result<String> {
     }
     Ok(match serde_json::from_slice(&answer.body) {
         Ok(json) => whole(json).to_string(),
-        // The bytes of a file, or nothing.
-        Err(_) => std::str::from_utf8(&answer.body)?.to_owned(),
+        Err(_) => match archives::text(&answer.body)? {
+            Some(export) => export,
+            // The bytes of a file, or nothing.
+            None => std::str::from_utf8(&answer.body)?.to_owned(),
+        },
     })
 }
 
@@ -154,6 +147,9 @@ impl Reading<'_> {
         };
         names_only(&known, &answer)?;
         let text = whole_texts(&answer)?;
+        if self.caller.is_assistant {
+            self.truth.names_nobody(&text)?;
+        }
         ensure!(
             !has_secret(&without_version(&text)),
             "it has a secret: {text}"
@@ -259,6 +255,9 @@ impl Reading<'_> {
                 (Place::Query, "warning") => queries.push("?warning=damaged_content".to_owned()),
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
+                (Place::Query, "format") => {
+                    queries.extend(["", "?format=html"].map(str::to_owned));
                 }
                 // With the version before it, or with the page. The one before it is read by itself as well.
                 (Place::Query, "with") => queries.push("?with=now".to_owned()),
@@ -397,7 +396,8 @@ pub(super) async fn everything(
 ) -> Result<()> {
     let mut problems = Vec::new();
     let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
-    for some in stage.callers.chunks(AT_ONCE) {
+    let readers: Vec<_> = stage.callers.iter().chain(&stage.assistants).collect();
+    for some in readers.chunks(AT_ONCE) {
         let mut readings = Vec::new();
         for caller in some {
             readings.push(read_as((stage, &search), workspace, truth, caller));
@@ -478,7 +478,8 @@ fn word(level: i16) -> String {
 async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller) -> Result<()> {
     let is_in = truth.role(workspace, caller.user).is_some()
         && caller.only_with.is_none_or(|only| only == workspace)
-        && truth.is_signed_in(caller);
+        && truth.is_signed_in(caller)
+        && truth.is_asked_for(workspace, caller);
     if !is_in {
         return Ok(());
     }
@@ -497,6 +498,13 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
     ensure!(tree["next"].is_null(), "the tree has more parts");
     let tree = levels(&tree["pages"])?;
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
+    let export = format!("/api/workspaces/{workspace}/export");
+    let export = caller.get(&stage.app, &export).await?;
+    if caller.is_assistant {
+        archives::is_refused(export.status)?;
+    } else {
+        archives::has_only(&export.body, live.keys().copied().collect())?;
+    }
 
     // The server that has made all changes: its index is behind some of them.
     let search =
@@ -558,12 +566,14 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/audit",
+        "/export",
         "/pages",
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
         "/pages/{page_id}/backlinks",
         "/pages/{page_id}/body",
+        "/pages/{page_id}/export",
         "/pages/{page_id}/files",
         "/pages/{page_id}/link-previews",
         "/pages/{page_id}/markdown",
@@ -576,6 +586,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",
+        "/spaces/{space_id}/export",
         "/tags",
         "/tags/{tag_id}/pages",
         "/trash",

@@ -2,7 +2,7 @@
 
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
-use zettel_db::{Credential, Reach, Refusal};
+use zettel_db::{Credential, Refusal};
 use zettel_tools::Caller;
 
 use crate::AppState;
@@ -17,7 +17,7 @@ pub(super) async fn caller(parts: &Parts, state: &AppState) -> Result<Caller, Ap
     let Some(Credential::Token {
         workspace_id,
         scope,
-        reach,
+        space,
         ..
     }) = credential
     else {
@@ -28,10 +28,7 @@ pub(super) async fn caller(parts: &Parts, state: &AppState) -> Result<Caller, Ap
     Ok(Caller {
         workspace_id: *workspace_id,
         scope: *scope,
-        reach: match reach {
-            Reach::Workspace => None,
-            Reach::Space(space) => Some(*space),
-        },
+        reach: *space,
         authorization: secret(authorization),
     })
 }

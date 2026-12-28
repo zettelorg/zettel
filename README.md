@@ -40,7 +40,8 @@ with an icon and a window of its own.
 
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
-What is not there: bringing notes from other programs, databases, comments, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
+And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
+What is not there: bringing notes from other programs, databases, comments, an assistant of its own, and an app for the desktop. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it
@@ -79,7 +80,8 @@ in [docs/install.md](docs/install.md) first.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, and how much people with a public link can take.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, how much people with a public link can take, and how many pages one export has.
+- [docs/export.md](docs/export.md): take your notes out as Markdown or HTML, and what is in the archive.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/assistant.md](docs/assistant.md): connect a language model, and what leaves your server then.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.

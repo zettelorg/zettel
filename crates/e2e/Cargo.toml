@@ -38,3 +38,4 @@ futures-util = { workspace = true, features = ["async-await", "std"] }
 proptest = { workspace = true }
 # In the test itself: the server reaches it at a port of this machine.
 zettel-ai-mock = { workspace = true }
+zip = { workspace = true }

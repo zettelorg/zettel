@@ -31,6 +31,7 @@ import type { CreatedPublicLink } from "./CreatedPublicLink";
 import type { CurrentToken } from "./CurrentToken";
 import type { DuplicatePage } from "./DuplicatePage";
 import type { DuplicatedPage } from "./DuplicatedPage";
+import type { ExportFormat } from "./ExportFormat";
 import type { Favorite } from "./Favorite";
 import type { FetchLinkPreview } from "./FetchLinkPreview";
 import type { FileDisposition } from "./FileDisposition";
@@ -196,6 +197,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/assistant": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: AiStanding };
   "GET /api/workspaces/{workspace_id}/assistant/settings": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: AiSettings };
   "GET /api/workspaces/{workspace_id}/audit": { path: { workspace_id: WorkspaceId }; query: { before: AuditEntryId | null }; body: null; response: AuditPage };
+  "GET /api/workspaces/{workspace_id}/export": { path: { workspace_id: WorkspaceId }; query: { format: ExportFormat | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/favorites": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Favorite[] };
   "GET /api/workspaces/{workspace_id}/groups": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Group[] };
   "GET /api/workspaces/{workspace_id}/imports": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Import[] };
@@ -210,6 +212,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/audience": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Audience };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/backlinks": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: PageId | null }; body: null; response: PageList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/body": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: PageBody };
+  "GET /api/workspaces/{workspace_id}/pages/{page_id}/export": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { format: ExportFormat | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/files": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: { after: FileId | null }; body: null; response: FileList };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/files/{file_id}": { path: { workspace_id: WorkspaceId; page_id: PageId; file_id: FileId }; query: { disposition: FileDisposition | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": { path: { workspace_id: WorkspaceId; page_id: PageId }; query: null; body: null; response: Invite[] };
@@ -228,6 +231,7 @@ export type ApiRoutes = {
   "GET /api/workspaces/{workspace_id}/spaces": { path: { workspace_id: WorkspaceId }; query: null; body: null; response: Space[] };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/access": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: SpaceSharing };
   "GET /api/workspaces/{workspace_id}/spaces/{space_id}/audience": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: null; body: null; response: Audience };
+  "GET /api/workspaces/{workspace_id}/spaces/{space_id}/export": { path: { workspace_id: WorkspaceId; space_id: SpaceId }; query: { format: ExportFormat | null }; body: null; response: Blob };
   "GET /api/workspaces/{workspace_id}/tags": { path: { workspace_id: WorkspaceId }; query: { name: SearchText | null }; body: null; response: Tag[] };
   "GET /api/workspaces/{workspace_id}/tags/{tag_id}/pages": { path: { workspace_id: WorkspaceId; tag_id: TagId }; query: { after: PageId | null }; body: null; response: PageList };
   "GET /api/workspaces/{workspace_id}/token-activity": { path: { workspace_id: WorkspaceId }; query: { before: TokenActivityId | null }; body: null; response: TokenActivityPage };

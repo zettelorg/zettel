@@ -3,7 +3,7 @@
 use zettel_api::{
     BlockColor, BlockContent, CellKind, HeadingLevel, Inline, Mark, TableRow, TodoState,
 };
-use zettel_doc::markdown::{self, Names, render};
+use zettel_doc::markdown::{self, Names, Places, RelativeAddress, render, render_at};
 
 use crate::markdown_support::{
     assert_both_ways, bulleted, callout, cell, code, heading, line, numbered, one, page, parse,
@@ -109,7 +109,7 @@ fn toggles() {
             (2, paragraph("h")),
             (0, bulleted("i")),
         ]),
-        "<details><summary>a \\<b> \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
+        "<details><summary>a &amp;lt;b&gt; \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
          </details>\n\n</details>\n\n- f\n\n  <details><summary>g</summary>\n\n  h\n\n  \
          </details>\n\n- i\n",
     );
@@ -341,10 +341,13 @@ fn text_stays_text() {
         ("[ ] a", "\\[ \\] a\n"),
         ("a_b _c_ d", "a_b \\_c\\_ d\n"),
         ("a * b", "a \\* b\n"),
-        ("R&D &amp; &#35; &", "R\\&D \\&amp; \\&#35; \\&\n"),
+        (
+            "R&D &amp; &#35; & b &",
+            "R&amp;D &amp;amp; &amp;#35; & b &amp;\n",
+        ),
         (
             "<script>alert(1)</script>",
-            "\\<script>alert(1)\\</script>\n",
+            "&lt;script>alert(1)&lt;/script>\n",
         ),
         ("a@b.c https://example.org", "a@b.c https://example.org\n"),
         ("    a  ", "&#32;   a &#32;\n"),
@@ -353,5 +356,87 @@ fn text_stays_text() {
     ];
     for (line, markdown) in cases {
         assert_both_ways(&one(paragraph(line)), markdown);
+    }
+}
+
+/// For Markdown that leaves Zettel. Nothing else of it changes, and no place means the address of Zettel.
+#[test]
+fn a_page_and_a_file_are_written_where_they_are() {
+    let blocks = page(vec![
+        (0, BlockContent::PageLink { page_id: page_id() }),
+        (
+            0,
+            BlockContent::Paragraph {
+                text: vec![
+                    text("see "),
+                    Inline::PageLink { page_id: page_id() },
+                    marked(" here", &[link(&format!("zettel:page/{PAGE}"))]),
+                    marked(" file", &[link(&format!("zettel:file/{FILE}"))]),
+                ],
+            },
+        ),
+        (
+            0,
+            BlockContent::Image {
+                file_id: Some(file_id()),
+                alt: "Map".to_owned(),
+                width: None,
+            },
+        ),
+        (
+            0,
+            BlockContent::File {
+                file_id: Some(file_id()),
+                name: "map.pdf".to_owned(),
+            },
+        ),
+    ]);
+    let names = crate::markdown_support::names();
+    let places = Places {
+        pages: [(
+            page_id(),
+            RelativeAddress::new(1, ["Trips", "Trip [2026].md"]),
+        )]
+        .into(),
+        files: [(file_id(), RelativeAddress::new(0, ["Trip", "map (1).pdf"]))].into(),
+    };
+    let written = render_at(&blocks, &names, &places).unwrap();
+    assert_eq!(
+        written.markdown,
+        "[Trip \\[2026\\]](../Trips/Trip%20%5B2026%5D.md)\n\n\
+         see [Trip \\[2026\\]](../Trips/Trip%20%5B2026%5D.md)\
+         [&#32;here<!-- -->](../Trips/Trip%20%5B2026%5D.md)[&#32;file](Trip/map%20%281%29.pdf)\n\n\
+         ![Map](Trip/map%20%281%29.pdf)\n\n[map.pdf](Trip/map%20%281%29.pdf)\n"
+    );
+    let nowhere = render_at(&blocks, &names, &Places::default()).unwrap();
+    assert_eq!(nowhere, render(&blocks, &names).unwrap());
+    assert!(nowhere.markdown.contains(&format!("](zettel:page/{PAGE})")));
+    assert!(nowhere.markdown.contains(&format!("](zettel:file/{FILE})")));
+}
+
+/// A name is only ever a name: it leads to no other folder, to no other site, and ends no link.
+#[test]
+fn a_relative_address_is_names_and_nothing_else() {
+    let cases: [(usize, &[&str], &str); 8] = [
+        (0, &["Plan.md"], "Plan.md"),
+        (2, &["Work", "Plan 2.md"], "../../Work/Plan%202.md"),
+        (0, &["..", "..", "etc"], "%2E%2E/%2E%2E/etc"),
+        (0, &["."], "%2E"),
+        (0, &["a/b", "c\\d"], "a%2Fb/c%5Cd"),
+        (0, &["javascript:alert(1)"], "javascript%3Aalert%281%29"),
+        (
+            0,
+            &["a](b) <c> \"d\" 'e'"],
+            "a%5D%28b%29%20%3Cc%3E%20%22d%22%20%27e%27",
+        ),
+        (
+            1,
+            &["Café", "日本.png"],
+            "../Caf%C3%A9/%E6%97%A5%E6%9C%AC.png",
+        ),
+    ];
+    for (up, names, address) in cases {
+        let made = RelativeAddress::new(up, names.iter().copied());
+        assert_eq!(made.as_str(), address);
     }
 }

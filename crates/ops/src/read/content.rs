@@ -6,7 +6,9 @@ use utoipa::openapi::path::{self, ParameterIn, ParameterStyle};
 use utoipa::openapi::schema::{ArrayItems, SchemaType, Type};
 use utoipa::openapi::{Content, RefOr, Required, Response, Schema};
 
-use crate::operation::{Answer, Body, Extent, Named, Parameter, PathTemplate, Place, Shape};
+use crate::operation::{
+    Answer, Body, Bytes, Extent, Media, Named, Parameter, PathTemplate, Place, Shape,
+};
 use crate::problem::Broken;
 use crate::rules;
 use crate::schema::{Field, Kind, SchemaRef, Schemas};
@@ -14,12 +16,12 @@ use crate::schema::{Field, Kind, SchemaRef, Schemas};
 /// What is sent, in one of the ways there are.
 enum Sent {
     Json(Named),
-    Bytes,
+    Bytes(Media),
     /// Each of this type.
     Events(SchemaRef),
 }
 
-const BYTES: &str = "application/octet-stream";
+const JSON: &str = "application/json";
 const EVENTS: &str = "text/event-stream";
 
 /// The status of a range of bytes, which is no answer of its own.
@@ -51,10 +53,13 @@ pub(super) fn answer(
         300..=399 => Answer::Redirect,
         _ => return Err(Broken::NoAnswer),
     };
-    match all.get(RANGE) {
-        None => Ok((code, answer)),
-        Some(range) if is_range(&answer, range) => Ok((code, Answer::Bytes(Extent::WholeOrRange))),
-        Some(_) => Err(Broken::Range),
+    match (all.get(RANGE), answer) {
+        (None, answer) => Ok((code, answer)),
+        (Some(range), Answer::Bytes(whole)) if is_range_of(whole, range) => {
+            let extent = Extent::WholeOrRange;
+            Ok((code, Answer::Bytes(Bytes { extent, ..whole })))
+        }
+        (Some(_), _) => Err(Broken::Range),
     }
 }
 
@@ -66,15 +71,20 @@ pub(super) fn refusals(operation: &path::Operation) -> BTreeSet<u16> {
         .collect()
 }
 
-fn is_range(answer: &Answer, range: &RefOr<Response>) -> bool {
+/// A file can be had in parts. An archive is made while it is sent, so there is no part of it to ask for.
+fn is_range_of(whole: Bytes, range: &RefOr<Response>) -> bool {
     let RefOr::T(range) = range else {
         return false;
     };
-    let mut kinds = range.content.keys();
-    *answer == Answer::Bytes(Extent::Whole)
-        && kinds.next().is_some_and(|it| it == BYTES)
-        && kinds.next().is_none()
+    let mut kinds = range.content.keys().map(|kind| Media::read(kind));
+    whole == FILE && kinds.next() == Some(Some(FILE.media)) && kinds.next().is_none()
 }
+
+/// All of a file.
+const FILE: Bytes = Bytes {
+    media: Media::File,
+    extent: Extent::Whole,
+};
 
 fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Result<Answer, Broken> {
     let RefOr::T(response) = response else {
@@ -87,7 +97,7 @@ fn success(status: &str, response: &RefOr<Response>, schemas: &Schemas) -> Resul
     Ok(match sent(status, response.content.iter(), schemas)? {
         Sent::Json(Named::One(schema)) => Answer::Json(Shape::One(schema)),
         Sent::Json(Named::List(schema)) => Answer::Json(Shape::List(schema)),
-        Sent::Bytes => Answer::Bytes(Extent::Whole),
+        Sent::Bytes(media) => Answer::Bytes(Bytes { media, ..FILE }),
         Sent::Events(event) => Answer::Events(event),
     })
 }
@@ -155,8 +165,9 @@ pub(super) fn body(operation: &path::Operation, schemas: &Schemas) -> Result<Bod
     match sent(place, body.content.iter(), schemas)? {
         Sent::Json(Named::One(schema)) => Ok(Body::Json(schema)),
         Sent::Json(Named::List(_)) => Err(Broken::Nameless(place.to_owned())),
-        Sent::Bytes => Ok(Body::Bytes),
-        Sent::Events(_) => Err(Broken::Content(place.to_owned())),
+        Sent::Bytes(Media::File) => Ok(Body::Bytes),
+        // What `application/octet-stream` means for a body is the business of the layers: no other kind has it.
+        Sent::Bytes(Media::Zip) | Sent::Events(_) => Err(Broken::Content(place.to_owned())),
     }
 }
 
@@ -167,11 +178,15 @@ fn sent<'a>(
 ) -> Result<Sent, Broken> {
     let contents: Vec<_> = contents.collect();
     match contents.as_slice() {
-        [(kind, RefOr::T(content))] if *kind == "application/json" => {
+        [(kind, RefOr::T(content))] if *kind == JSON => {
             named(place, content.schema.as_ref(), schemas).map(Sent::Json)
         }
-        [(kind, _)] if *kind == BYTES => Ok(Sent::Bytes),
         [(kind, RefOr::T(content))] if *kind == EVENTS => events(place, content, schemas),
+        // The one place that says which bytes there are: [`Media`].
+        [(kind, _)] => {
+            let media = Media::read(kind).ok_or_else(|| Broken::Content(place.to_owned()))?;
+            Ok(Sent::Bytes(media))
+        }
         _ => Err(Broken::Content(place.to_owned())),
     }
 }

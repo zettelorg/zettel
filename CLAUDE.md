@@ -27,6 +27,11 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
   knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
+- `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
+  makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
+  types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
+  `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
+  `crates/export/tests/export/every_kind.rs` fails without one.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
@@ -66,7 +71,9 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
+  until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
   (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
   `http/frames.rs`. What becomes of one note of each kind is in
@@ -248,6 +255,11 @@ one transaction that commits: a second one would be told that it is done.
    of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
    client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
+   The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
+   closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
+   which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
+   no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
+   `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
 7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.

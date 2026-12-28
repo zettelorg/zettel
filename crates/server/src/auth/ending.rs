@@ -16,14 +16,14 @@ pub(crate) enum CredentialEnd {
 /// The session of the caller. `None` for a program.
 pub(crate) fn session_of(caller: &Principal) -> Option<SessionId> {
     match caller.credential() {
-        Credential::Session { id, .. } => Some(*id),
+        Credential::Session { id, .. } | Credential::Assistant { session: id } => Some(*id),
         Credential::Token { .. } => None,
     }
 }
 
 pub(crate) fn has_token(caller: &Principal, token: ApiTokenId) -> bool {
     match caller.credential() {
-        Credential::Session { .. } => false,
+        Credential::Session { .. } | Credential::Assistant { .. } => false,
         Credential::Token { id, .. } => *id == token,
     }
 }

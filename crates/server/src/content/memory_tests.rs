@@ -1,6 +1,6 @@
 use anyhow::Result;
 use futures_util::FutureExt as _;
-use zettel_api::{BlockContent, Inline, Mark};
+use zettel_api::{BlockContent, ExportFormat, Inline, Mark};
 use zettel_collab::{StoredBody, fresh_document};
 use zettel_doc::blocks::{
     Copies, Extent, bring_back, compare, copy_of, links, read, seed, seed_again,
@@ -13,6 +13,7 @@ use super::*;
 use crate::Config;
 use crate::collab::load;
 use crate::content::testing::Stage;
+use crate::exports::testing::exported;
 
 fn paragraph(text: Vec<Inline>) -> Block {
     Block::new(BlockContent::Paragraph { text })
@@ -62,6 +63,27 @@ fn done(blocks: &[Block]) -> Vec<(&'static str, usize, usize)> {
                 (Extent::between(&blocks, &new.blocks), blocks)
             }),
             of_json + weigh_markdown(&markdown),
+        ),
+        (
+            "export stored blocks",
+            peak(|| {
+                let blocks: Vec<Block> = serde_json::from_str(&json).unwrap();
+                exported(blocks, ExportFormat::Markdown)
+            }),
+            of_json + for_export(Size::of_json(&json)),
+        ),
+        (
+            "export stored blocks as HTML",
+            peak(|| {
+                let blocks: Vec<Block> = serde_json::from_str(&json).unwrap();
+                exported(blocks, ExportFormat::Html)
+            }),
+            of_json + for_export(Size::of_json(&json)),
+        ),
+        (
+            "export a document",
+            peak(|| exported(read(&tree()), ExportFormat::Html)),
+            Work::Document.takes(document) + for_export(document),
         ),
         (
             "compare two versions",

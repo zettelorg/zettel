@@ -11,6 +11,7 @@
 
 mod cases_assistant;
 mod cases_bodies;
+mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
@@ -26,6 +27,7 @@ mod cases_tenancy;
 mod cases_versions;
 mod confined;
 mod effects;
+mod for_assistant;
 mod given;
 mod heard;
 mod levels;
@@ -483,6 +485,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         if promise.in_space() {
             found.push(confined::check(case, promise).await);
         }
+        found.push(for_assistant::check(case, promise).await);
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }
@@ -534,6 +537,11 @@ async fn sweep_versions() -> Result<()> {
 #[tokio::test]
 async fn sweep_files() -> Result<()> {
     sweep(cases_files::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_exports() -> Result<()> {
+    sweep(cases_exports::cases()).await
 }
 
 #[tokio::test]

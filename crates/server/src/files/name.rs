@@ -6,7 +6,7 @@ use zettel_api::{FileDisposition, FileName};
 
 /// The name is there twice: for old clients in ASCII, and for all others as it is, in characters that mean
 /// nothing in a header. Whatever is in a name, it stays inside of its quotes.
-pub(super) fn content_disposition(disposition: FileDisposition, name: &FileName) -> String {
+pub(crate) fn content_disposition(disposition: FileDisposition, name: &FileName) -> String {
     let what = match disposition {
         FileDisposition::Inline => "inline",
         FileDisposition::Attachment => "attachment",

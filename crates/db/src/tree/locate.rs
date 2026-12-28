@@ -2,12 +2,14 @@
 //! something, see `locked.rs`.
 
 use anyhow::anyhow;
-use sqlx::{FromRow, PgExecutor};
+use sqlx::postgres::PgRow;
+use sqlx::{FromRow, PgExecutor, Row as _};
 use uuid::Uuid;
 use zettel_api::{AccessLevel, AccessListId, ApiErrorCode, PageId, Placement, SpaceId};
 
 use crate::access::{PageList, as_reader, readable_cte};
 use crate::codec::decode;
+use crate::scope::is_let_in;
 use crate::{Db, DbError, Refusal, Scope};
 
 impl Refusal {
@@ -29,21 +31,57 @@ impl Refusal {
         Self::new(ApiErrorCode::Conflict, "this page is not in the trash");
 }
 
+/// The page `$5` as its reader finds it, if they do: what follows [`readable_cte`].
+macro_rules! found_page {
+    () => {
+        "SELECT p.space_id, p.parent_id, p.access_list_id, own.id AS own_list, own.inherits_from,
+                p.trash_root_id, r.level, space_list.id IS NOT NULL AS space_is_readable,
+                above_list.id IS NOT NULL AS parent_is_readable
+           FROM pages p JOIN readable r ON r.id = p.access_list_id
+           LEFT JOIN access_lists own ON own.workspace_id = $1 AND own.page_id = p.id
+           LEFT JOIN access_lists dl
+             ON dl.workspace_id = $1 AND dl.space_id = p.space_id AND dl.page_id IS NULL
+           LEFT JOIN readable space_list ON space_list.id = dl.id
+           LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
+           LEFT JOIN readable above_list ON above_list.id = above.access_list_id
+          WHERE p.workspace_id = $1 AND p.id = $5"
+    };
+}
+
 /// A page as its reader finds it, if they do.
-const PAGE: &str = concat!(
+const PAGE: &str = concat!(readable_cte!(), found_page!());
+
+/// The same, and with it whether what the reader came in with is good still, and their role now. It has one
+/// row whatever there is: the page is in it if they can read it. `$6` and `$7` are what they came in with.
+const PAGE_AGAIN: &str = concat!(
     readable_cte!(),
-    "SELECT p.space_id, p.parent_id, p.access_list_id, own.id AS own_list, own.inherits_from,
-            p.trash_root_id, r.level, space_list.id IS NOT NULL AS space_is_readable,
-            above_list.id IS NOT NULL AS parent_is_readable
-       FROM pages p JOIN readable r ON r.id = p.access_list_id
-       LEFT JOIN access_lists own ON own.workspace_id = $1 AND own.page_id = p.id
-       LEFT JOIN access_lists dl
-         ON dl.workspace_id = $1 AND dl.space_id = p.space_id AND dl.page_id IS NULL
-       LEFT JOIN readable space_list ON space_list.id = dl.id
-       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
-       LEFT JOIN readable above_list ON above_list.id = above.access_list_id
-      WHERE p.workspace_id = $1 AND p.id = $5"
+    ", found AS (",
+    found_page!(),
+    ") SELECT ",
+    is_let_in!("$6", "$7"),
+    " AS is_let_in, (SELECT role FROM me) AS role, found.*
+        FROM (SELECT 1) one LEFT JOIN found ON TRUE"
 );
+
+/// The one row of [`PAGE_AGAIN`].
+struct AgainRow {
+    is_let_in: bool,
+    role: Option<String>,
+    /// `None` if the reader cannot see such a page.
+    page: Option<PageRow>,
+}
+
+impl FromRow<'_, PgRow> for AgainRow {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        // No page has no space, so this is `NULL` only where the page is not there.
+        let space: Option<Uuid> = row.try_get("space_id")?;
+        Ok(Self {
+            is_let_in: row.try_get("is_let_in")?,
+            role: row.try_get("role")?,
+            page: space.map(|_| PageRow::from_row(row)).transpose()?,
+        })
+    }
+}
 
 #[derive(FromRow)]
 pub(super) struct PageRow {
@@ -138,7 +176,7 @@ pub enum PagePlace {
 /// It holds the reader's [`Scope`], so what takes one takes no `Scope` beside it, which could be
 /// somebody else's. Where the page is, it tells only as far as the reader may know.
 ///
-/// Only [`Db::page_access`] makes one. The first of these two compiles, so nothing but the private
+/// Only [`Db::page_access`] and [`Db::enter_again_at`] make one. The first of these two compiles, so nothing but the private
 /// fields can be what is wrong with the second.
 ///
 /// ```
@@ -168,6 +206,24 @@ pub struct PageAccess {
 }
 
 impl PageAccess {
+    /// What a reader found, with the level that they have on it.
+    fn found(
+        scope: &Scope,
+        page: PageId,
+        row: &PageRow,
+        level: AccessLevel,
+    ) -> Result<Self, DbError> {
+        Ok(Self {
+            scope: scope.clone(),
+            page_id: page,
+            space_id: row.space_is_readable.then_some(SpaceId(row.space_id)),
+            placement: placement(row.parent_id, row.parent_is_readable),
+            list: row.list()?,
+            level,
+            place: row.place(),
+        })
+    }
+
     /// The reader.
     #[must_use]
     pub fn scope(&self) -> &Scope {
@@ -222,14 +278,35 @@ impl Db {
         need: AccessLevel,
     ) -> Result<PageAccess, DbError> {
         let (row, level) = locate(&self.pool, scope, page, need).await?;
-        Ok(PageAccess {
-            scope: scope.clone(),
-            page_id: page,
-            space_id: row.space_is_readable.then_some(SpaceId(row.space_id)),
-            placement: placement(row.parent_id, row.parent_is_readable),
-            list: row.list()?,
-            level,
-            place: row.place(),
-        })
+        PageAccess::found(scope, page, &row, level)
+    }
+
+    /// The caller as they are now, and a page if they can still view it, in one question. For what has been
+    /// going on for a while and comes to its next page, such as an export: what they came in with is asked
+    /// about with every page, and nothing is given to somebody whose session or token has ended meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// As [`Db::enter_again`]: [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more,
+    /// and [`Refusal::NO_WORKSPACE`] for someone who has left. A page that is not theirs to read is no error.
+    /// The assistant of the server is refused like a session that has ended: this asks about a session or a
+    /// token alone, and the assistant rests on more than the session of its person.
+    pub async fn enter_again_at(
+        &self,
+        scope: &Scope,
+        page: PageId,
+    ) -> Result<(Scope, Option<PageAccess>), DbError> {
+        let asked = as_reader::<AgainRow>(PAGE_AGAIN, scope).bind(page.0);
+        let row = scope.bind_entry(asked).fetch_one(&self.pool).await?;
+        if !row.is_let_in {
+            return Err(Refusal::SIGN_IN_FIRST.into());
+        }
+        let role = row.role.as_deref().map(decode).transpose()?;
+        let scope = scope.as_now(role)?;
+        let access = match row.page {
+            Some(row) => Some(PageAccess::found(&scope, page, &row, decode(row.level)?)?),
+            None => None,
+        };
+        Ok((scope, access))
     }
 }

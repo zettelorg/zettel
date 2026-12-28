@@ -5,6 +5,8 @@ mod asking;
 #[cfg(test)]
 mod credentials;
 #[cfg(test)]
+mod export;
+#[cfg(test)]
 mod keys;
 #[cfg(test)]
 mod login;

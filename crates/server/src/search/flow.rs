@@ -236,7 +236,11 @@ async fn show(
         page_id: last.row.page,
     };
     let next = has_more.then(|| SearchCursor::from(next));
-    let url = state.config().public_url.link("");
+    // Who is told of nobody is not told where the server is either: a path leads to the page as well.
+    let here = scope
+        .names_people()
+        .then(|| state.config().public_url.link(""));
+    let url = here.unwrap_or_default();
     let wanted = Arc::clone(wanted);
     let cpu = &state.search().shared.cpu;
     let mut cut = cpu

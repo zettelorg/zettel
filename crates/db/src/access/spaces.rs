@@ -11,7 +11,7 @@ use zettel_api::{
 
 use super::grants::{change_grant, check_grantee, commit_access, grant};
 use super::space_order::{last_position, reorder};
-use super::{as_reader, readable_cte, readers_of};
+use super::{account, as_reader, readable_cte, readers_of};
 use crate::assistant::is_open;
 use crate::codec::{decode, space_kind};
 use crate::tenancy::{TokensOf, end_tokens};
@@ -47,7 +47,9 @@ const EMPTIED_SOON: Refusal = Refusal::new(
 /// from a gap between them somebody could work out that there are spaces that they cannot open.
 const SPACES: &str = concat!(
     readable_cte!(),
-    "SELECT s.id, s.kind, s.owner_id, s.name, s.icon, r.level, ",
+    "SELECT s.id, s.kind, ",
+    account!("s.owner_id"),
+    " AS owner_id, s.name, s.icon, r.level, ",
     is_open!("s"),
     " AS is_open
        FROM spaces s

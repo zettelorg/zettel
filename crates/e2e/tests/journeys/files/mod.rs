@@ -10,15 +10,19 @@ use zettel_api::{FileId, FileList, PageId, StoredFile};
 use zettel_e2e::{CallError, Member, Stage, until};
 
 /// In this size files are stored.
-const CHUNK: usize = 256 * 1024;
+pub(crate) const CHUNK: usize = 256 * 1024;
 
 /// Bytes that are different everywhere.
-fn content(size: usize) -> Vec<u8> {
+pub(crate) fn content(size: usize) -> Vec<u8> {
     let numbers = (0_u32..).flat_map(u32::to_le_bytes);
     numbers.take(size).collect()
 }
 
-async fn upload(who: &Member, page: PageId, bytes: Vec<u8>) -> Result<StoredFile, CallError> {
+pub(crate) async fn upload(
+    who: &Member,
+    page: PageId,
+    bytes: Vec<u8>,
+) -> Result<StoredFile, CallError> {
     let upload = who.call("upload_file", &[&page]).query("name", "whole.bin");
     upload.file(bytes).get().await
 }
