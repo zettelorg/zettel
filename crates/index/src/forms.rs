@@ -141,7 +141,8 @@ impl Segment {
         Ok(starts.unwrap_or_default())
     }
 
-    fn docs_of<T>(&self, list: &[(DocId, T)]) -> Docs {
+    /// The pages of a list, as a set.
+    pub(crate) fn docs_of<T>(&self, list: &[(DocId, T)]) -> Docs {
         let mut docs = self.no_docs();
         list.iter().for_each(|(doc, _)| docs.insert(*doc));
         docs
