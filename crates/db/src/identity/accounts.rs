@@ -42,39 +42,49 @@ impl Db {
     ///
     /// Fails if a query fails, or as `unauthenticated` if the account is gone.
     pub async fn me(&self, principal: &SessionPrincipal) -> Result<Me, DbError> {
-        self.account_as(principal.user_id(), Some(principal.instance_role()))
-            .await
+        let mut conn = self.pool.acquire().await?;
+        self.me_on(&mut conn, principal).await
     }
 
-    /// The account with the role that another admin gave it, which is the one it has after signing
-    /// in with a password.
-    pub(super) async fn account(&self, user_id: UserId) -> Result<Me, DbError> {
-        self.account_as(user_id, None).await
+    /// [`Db::me`] as `conn` sees it: see [`Db::account_on`].
+    async fn me_on(
+        &self,
+        conn: &mut PgConnection,
+        principal: &SessionPrincipal,
+    ) -> Result<Me, DbError> {
+        let role = Some(principal.instance_role());
+        self.account_on(conn, principal.user_id(), role).await
     }
 
-    /// The account with this role, or else its own.
-    async fn account_as(&self, user_id: UserId, role: Option<InstanceRole>) -> Result<Me, DbError> {
+    /// The account as `conn` sees it, with this role. Without one it has the role that another admin gave it,
+    /// which is the one it has after signing in with a password.
+    ///
+    /// A transaction that answers with the account reads it with this before its `COMMIT`: whoever looks after
+    /// it says that the database is gone, of a change that is stored.
+    pub(super) async fn account_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: UserId,
+        role: Option<InstanceRole>,
+    ) -> Result<Me, DbError> {
         let row: Option<AccountRow> =
             sqlx::query_as("SELECT email, display_name, instance_role FROM users WHERE id = $1")
                 .bind(user_id.0)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&mut *conn)
                 .await?;
         let row = row.ok_or(Refusal::SIGN_IN_FIRST)?;
         let instance_role = match role {
             Some(role) => role,
             None => decode(row.instance_role.as_str())?,
         };
-        let new_workspaces = {
-            let mut conn = self.pool.acquire().await?;
-            let rules = &self.new_workspaces;
-            rules.right_of(&mut conn, user_id, instance_role).await?
-        };
+        let rules = &self.new_workspaces;
+        let new_workspaces = rules.right_of(conn, user_id, instance_role).await?;
         Ok(Me {
             user_id,
             email: decode(row.email)?,
             display_name: decode(row.display_name)?,
             instance_role,
-            workspaces: self.workspaces_of(user_id).await?,
+            workspaces: workspaces_of(conn, user_id).await?,
             new_workspaces,
         })
     }
@@ -136,30 +146,34 @@ impl Db {
             .bind(name.as_str())
             .execute(tx.conn())
             .await?;
+        let me = self.me_on(tx.conn(), principal).await?;
         tx.commit().await?;
-        self.me(principal).await
+        Ok(me)
     }
+}
 
-    async fn workspaces_of(&self, user_id: UserId) -> Result<Vec<WorkspaceSummary>, DbError> {
-        let rows: Vec<MembershipRow> = sqlx::query_as(
-            "SELECT w.id, w.name, w.slug, m.role
-               FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
-              WHERE m.user_id = $1 ORDER BY lower(w.name), w.id",
-        )
-        .bind(user_id.0)
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(WorkspaceSummary {
-                    id: WorkspaceId(row.id),
-                    name: decode(row.name)?,
-                    slug: decode(row.slug)?,
-                    role: decode(row.role.as_str())?,
-                })
+async fn workspaces_of(
+    conn: &mut PgConnection,
+    user_id: UserId,
+) -> Result<Vec<WorkspaceSummary>, DbError> {
+    let rows: Vec<MembershipRow> = sqlx::query_as(
+        "SELECT w.id, w.name, w.slug, m.role
+           FROM memberships m JOIN workspaces w ON w.id = m.workspace_id
+          WHERE m.user_id = $1 ORDER BY lower(w.name), w.id",
+    )
+    .bind(user_id.0)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(WorkspaceSummary {
+                id: WorkspaceId(row.id),
+                name: decode(row.name)?,
+                slug: decode(row.slug)?,
+                role: decode(row.role.as_str())?,
             })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 /// Stores an account that signs in with a password. The only place that does.
