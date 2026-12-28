@@ -136,6 +136,16 @@ describe("eslint refuses", () => {
     }
   });
 
+  it("the code of a screen that is fetched where no test waits for it", async () => {
+    const routes = "src/app/routes.tsx";
+    const watched = `import { fetched } from "@/lib/fetched-code"; export const shell = fetched(() => import("./shell"));`;
+    expect(await broken(routes, watched)).toEqual([]);
+    for (const bare of [`() => import("./shell")`, `{ fetch: () => import("./shell") }`]) {
+      const code = `export const shell = ${bare};`;
+      expect(await broken(routes, code), bare).toEqual(["no-restricted-syntax"]);
+    }
+  });
+
   it("nothing less because of a comment", async () => {
     const assertion = `declare const a: unknown; export const b = a as string;`;
     const rule = `${TS}/consistent-type-assertions`;
