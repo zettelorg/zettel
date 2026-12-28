@@ -49,7 +49,7 @@ const NAMES: [&str; 11] = [
     "UPDATE files f SET name = 'FILE-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM files) n WHERE n.id = f.id",
     // One more link on each page.
-    "INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, fetched_at, site)
+    "INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, fetched_at, host)
      SELECT workspace_id, uuidv7(), id, 'https://example.org/one', sha256('one'), 'ready', now(), 'example.org' FROM pages",
     "UPDATE link_previews p SET title = 'LINK-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM link_previews) n WHERE n.id = p.id",

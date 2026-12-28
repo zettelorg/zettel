@@ -30,8 +30,9 @@ const COME_BACK: Duration = Duration::from_secs(10);
 
 /// Lists what the server has found behind links on a page, oldest first and 100 at a time.
 ///
-/// All texts in it come from other sites. A picture is downloaded like a file of the page. While one is fetched,
-/// its state is `waiting`, and `pages_changed` tells when that is over.
+/// The title and the description of each are words of other sites. `host` is whose server answered, as this server
+/// found it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and
+/// `pages_changed` tells when that is over.
 #[utoipa::path(
     get,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews",

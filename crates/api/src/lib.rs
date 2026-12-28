@@ -160,7 +160,7 @@ pub use page::{
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use previews::{
     FetchLinkPreview, LineError, LinkPreview, LinkPreviewContent, LinkPreviewLine, LinkPreviewList,
-    LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewSite, PreviewTitle,
+    LinkPreviewState, LinkPreviewUse, PreviewDescription, PreviewHost, PreviewTitle,
 };
 pub use public::{
     CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,

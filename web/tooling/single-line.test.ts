@@ -33,7 +33,6 @@ it("the document says for every text of one line which characters it may hold", 
     "InviteLabel",
     "PageTitle",
     "PreviewDescription",
-    "PreviewSite",
     "PreviewTitle",
     "SearchText",
   ]);

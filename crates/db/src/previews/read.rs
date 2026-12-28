@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList, PreviewDescription,
-    PreviewSite, PreviewTitle,
+    PreviewHost, PreviewTitle,
 };
 
 use super::life::shown_preview;
@@ -22,7 +22,7 @@ pub(super) struct PreviewRow {
     href: String,
     state: String,
     fetched_at: Option<OffsetDateTime>,
-    site: Option<String>,
+    host: Option<String>,
     title: Option<String>,
     description: Option<String>,
     picture_id: Option<Uuid>,
@@ -31,15 +31,16 @@ pub(super) struct PreviewRow {
 impl PreviewRow {
     /// The texts of a stranger are cleaned again as they are read, by the rule of today. What was stored under an
     /// older rule and has a character in it that the rule no longer takes is so shown without it, and cannot keep
-    /// anybody from the previews of its page. A site of which nothing is left shows nothing.
+    /// anybody from the previews of its page. A host that is none by the rule of today shows nothing, until the link
+    /// is fetched again.
     pub(super) fn read(self) -> Result<LinkPreview, DbError> {
         let found = self
             .fetched_at
-            .zip(self.site.as_deref().and_then(PreviewSite::of));
-        let shown = found.map(|(fetched_at, site)| LinkPreviewContent {
+            .zip(self.host.as_deref().and_then(PreviewHost::of));
+        let shown = found.map(|(fetched_at, host)| LinkPreviewContent {
             title: self.title.as_deref().and_then(PreviewTitle::of),
             description: self.description.as_deref().and_then(PreviewDescription::of),
-            site,
+            host,
             picture: self.picture_id.map(FileId),
             fetched_at: fetched_at.into(),
         });
@@ -65,7 +66,7 @@ impl Db {
         after: Option<LinkPreviewId>,
     ) -> Result<LinkPreviewList, DbError> {
         let rows: Vec<PreviewRow> = sqlx::query_as(concat!(
-            "SELECT v.id, v.href, v.state, v.fetched_at, v.site, v.title, v.description, v.picture_id
+            "SELECT v.id, v.href, v.state, v.fetched_at, v.host, v.title, v.description, v.picture_id
                FROM link_previews v
               WHERE v.workspace_id = $1 AND v.page_id = $2 AND ($3::uuid IS NULL OR v.id > $3) AND ",
             shown_preview!("v"),

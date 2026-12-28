@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result};
 use bytes::Bytes;
 use futures_util::stream;
 use sha2::{Digest as _, Sha256};
-use zettel_api::{AccessLevel, LinkHref, LinkPreview, PageId, PreviewSite, PreviewTitle, WebLink};
+use zettel_api::{AccessLevel, LinkHref, LinkPreview, PageId, PreviewHost, PreviewTitle, WebLink};
 use zettel_db::files::{Incoming, Sha256Hash, Stored};
 use zettel_db::previews::{
     AskedPreview, BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome,
@@ -88,9 +88,9 @@ impl Stage {
         title: &str,
         picture: Option<&(Incoming, Stored)>,
     ) -> Result<(), DbError> {
-        let (site, title) = (PreviewSite::of("example.org"), PreviewTitle::of(title));
+        let (host, title) = (PreviewHost::of("example.org"), PreviewTitle::of(title));
         let found = FoundPreview {
-            site: &site.context("no site").map_err(DbError::Internal)?,
+            host: &host.context("no host").map_err(DbError::Internal)?,
             title: title.as_ref(),
             description: None,
             picture: picture.map(|(incoming, stored)| (incoming, stored)),

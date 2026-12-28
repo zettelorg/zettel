@@ -107,7 +107,7 @@ impl Db {
                     asked_by = CASE WHEN p.state = 'waiting' THEN p.asked_by ELSE excluded.asked_by END,
                     asked_at = CASE WHEN p.state = 'waiting' THEN p.asked_at ELSE now() END,
                     tries = CASE WHEN p.state = 'waiting' THEN p.tries ELSE 0 END
-             RETURNING id, href, state, fetched_at, site, title, description, picture_id",
+             RETURNING id, href, state, fetched_at, host, title, description, picture_id",
         )
         .bind(workspace)
         .bind(LinkPreviewId::generate().0)

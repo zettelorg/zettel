@@ -20,7 +20,7 @@ use tokio::task::{JoinSet, spawn_blocking};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use url::Url;
-use zettel_api::{PreviewDescription, PreviewSite, PreviewTitle};
+use zettel_api::{PreviewDescription, PreviewHost, PreviewTitle};
 use zettel_db::files::{CHUNK_BYTES, Incoming, PutError, Stored};
 use zettel_db::previews::{BusyWith, FoundPreview, LedTo, PreviewCost, PreviewJob, PreviewOutcome};
 use zettel_db::{Db, DbError};
@@ -48,7 +48,7 @@ const TRY_AGAIN: Duration = Duration::from_secs(1);
 /// What there is to show, before it is stored.
 #[derive(Debug)]
 struct Found {
-    site: PreviewSite,
+    host: PreviewHost,
     title: Option<PreviewTitle>,
     description: Option<PreviewDescription>,
     picture: Option<(Incoming, Stored)>,
@@ -197,7 +197,7 @@ impl Worker {
         };
         let outcome = match &fetched.found {
             Ok(found) => PreviewOutcome::Found(FoundPreview {
-                site: &found.site,
+                host: &found.host,
                 title: found.title.as_ref(),
                 description: found.description.as_ref(),
                 picture: found.picture.as_ref().map(|(to, stored)| (to, stored)),
@@ -334,16 +334,17 @@ fn is_picture(media: MediaType) -> bool {
     }
 }
 
-/// What a site says becomes the types that only cleaned and cut text has. Nothing else of it is kept.
+/// What a site says becomes the types that only cleaned and cut text has, and whose server it was is the host of
+/// the address that answered. Nothing else of it is kept. A host that is none, which no name that can be looked up
+/// is, has nothing to show.
 fn cleaned(said: Described) -> Option<(Found, Option<Url>)> {
     let title = said.title.as_deref().and_then(PreviewTitle::of);
     let description = said.description.as_deref().and_then(PreviewDescription::of);
     if title.is_none() && description.is_none() {
         return None;
     }
-    let site = said.site.as_deref().and_then(PreviewSite::of);
     let found = Found {
-        site: site.or_else(|| PreviewSite::of(&said.host))?,
+        host: PreviewHost::of(&said.host)?,
         title,
         description,
         picture: None,

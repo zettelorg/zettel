@@ -177,7 +177,7 @@ export type { LinkPreviewList } from "./generated/LinkPreviewList";
 export type { LinkPreviewState } from "./generated/LinkPreviewState";
 export type { LinkPreviewUse } from "./generated/LinkPreviewUse";
 export type { PreviewDescription } from "./generated/PreviewDescription";
-export type { PreviewSite } from "./generated/PreviewSite";
+export type { PreviewHost } from "./generated/PreviewHost";
 export type { PreviewTitle } from "./generated/PreviewTitle";
 export type { WebLink } from "./generated/WebLink";
 export type { LinkState } from "./generated/LinkState";

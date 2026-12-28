@@ -18,10 +18,11 @@ CREATE TABLE link_previews (
     asked_by UUID, -- in whose name it is fetched
     asked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     tries SMALLINT NOT NULL DEFAULT 0, -- how many times the server has begun with it
-    -- What was found the last time that it worked. All of it is text of strangers, one line each, cleaned and cut by
-    -- `zettel_api::PreviewTitle` and the like before it is stored.
+    -- What was found the last time that it worked. The title and the description are text of strangers, one line
+    -- each, cleaned and cut by `zettel_api::PreviewTitle` and the like before it is stored. The host is the name or
+    -- the number of the server that answered, which this server has from the address and never from the page.
     fetched_at TIMESTAMPTZ,
-    site TEXT,
+    host TEXT,
     title TEXT,
     description TEXT,
     picture_id UUID, -- a blob that only previews have
@@ -34,9 +35,10 @@ CREATE TABLE link_previews (
     CONSTRAINT link_previews_sha256_check CHECK (octet_length(href_sha256) = 32),
     CONSTRAINT link_previews_href_check CHECK (href ~* '^https?://' AND char_length(href) <= 2048),
     CONSTRAINT link_previews_text_check CHECK (
-        char_length(site) <= 100 AND char_length(title) <= 300 AND char_length(description) <= 500),
+        char_length(host) <= 253 AND host ~ '^([a-z0-9._-]+|\[[0-9a-f:]+\])$'
+        AND char_length(title) <= 300 AND char_length(description) <= 500),
     CONSTRAINT link_previews_found_check CHECK (
-        (fetched_at IS NULL) = (site IS NULL)
+        (fetched_at IS NULL) = (host IS NULL)
         AND (state <> 'ready' OR fetched_at IS NOT NULL)
         AND (fetched_at IS NOT NULL OR num_nonnulls(title, description, picture_id) = 0))
 );

@@ -1,13 +1,17 @@
 //! What a link leads to, as the server has fetched it: a title, a description and a picture, to show in the place
 //! of the bare address.
 //!
-//! All of it was written by strangers. It is text to show, and never HTML.
+//! The title and the description were written by strangers. They are text to show, and never HTML. Whose server it
+//! was is found out by this one ([`PreviewHost`]): the page has no say in that.
+
+use std::net::Ipv6Addr;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::newtypes::{is_forbidden, is_invisible, is_joiner};
+use crate::text::wire_text;
 use crate::words::words;
 use crate::{
     Day, DisplayName, FileId, LinkPreviewId, Timestamp, UserId, WebLink, WorkspaceId, WorkspaceName,
@@ -165,10 +169,47 @@ stranger_line! {
     /// What a page of another site says about itself. Plain text of a stranger: one line, and all of it shows.
     PreviewDescription, "the description of a preview", max = 500
 }
-stranger_line! {
-    /// What another site calls itself, or the name of its server. Plain text of a stranger: one line, and all of
-    /// it shows.
-    PreviewSite, "the site of a preview", max = 100
+
+wire_text! {
+    /// The name of the server that answered when a link was fetched, after every redirect, as an address has it:
+    /// `example.org`, or its number. This server finds it out from the address. What the page calls itself is not
+    /// kept, because any page can take the name of another.
+    #[derive(Debug)]
+    PreviewHost {
+        what: "the host of a preview",
+        rule: "small letters, digits, dots, hyphens and underscores, or an address in numbers",
+        format: "host-name",
+        chars: 1..=253,
+        normalize: |raw| raw,
+        accept: is_host,
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+impl PreviewHost {
+    /// The host of an address, as `url` writes it for `http` and `https`: a name in small ASCII letters (one in
+    /// another alphabet is `xn--…` there, so two names that look alike do not look alike here), or a number.
+    /// `None` for anything else, a name with a space or a capital letter in it among them.
+    #[must_use]
+    pub fn of(host: &str) -> Option<Self> {
+        Self::try_from(host.to_owned()).ok()
+    }
+}
+
+/// Whether this is how the host of an address is written.
+fn is_host(text: &str) -> bool {
+    let is_of_a_name =
+        |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_');
+    let in_brackets = text.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+    match in_brackets {
+        // An address of IPv6, in the one spelling that it has. One that only holds an address of IPv4 is written
+        // as that.
+        Some(number) => number
+            .parse::<Ipv6Addr>()
+            .is_ok_and(|ip| ip.to_string() == number && ip.to_ipv4_mapped().is_none()),
+        None => text.chars().all(is_of_a_name) && text.chars().any(|c| c.is_ascii_alphanumeric()),
+    }
 }
 
 /// What became of the last time that somebody asked.
@@ -197,12 +238,13 @@ pub struct LinkPreview {
     pub shown: Option<LinkPreviewContent>,
 }
 
-/// What the other site says about the page. All of its texts are plain text, never HTML.
+/// What was found behind the link. `title` and `description` are what the other site says about the page: plain
+/// text, never HTML. `host` is whose server answered, as this server found it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct LinkPreviewContent {
     pub title: Option<PreviewTitle>,
     pub description: Option<PreviewDescription>,
-    pub site: PreviewSite,
+    pub host: PreviewHost,
     /// To download like a file of the page. It is not in the list of its files.
     pub picture: Option<FileId>,
     pub fetched_at: Timestamp,
@@ -353,12 +395,12 @@ mod tests {
     fn a_text_of_a_stranger_is_only_what_was_cleaned_and_cut() {
         assert_eq!(PreviewTitle::of(" A\n title ").unwrap().as_str(), "A title");
         assert_eq!(
-            PreviewSite::of(&"s".repeat(101))
+            PreviewDescription::of(&"s".repeat(501))
                 .unwrap()
                 .as_str()
                 .chars()
                 .count(),
-            100
+            500
         );
         assert_eq!(PreviewDescription::of("\u{200b}"), None);
         for (text, expected) in [
@@ -383,5 +425,43 @@ mod tests {
         assert!(PreviewDescription::try_from(long).is_ok());
         let cut = PreviewTitle::of(&"é".repeat(400)).unwrap();
         assert_eq!(PreviewTitle::try_from(String::from(cut.clone())), Ok(cut));
+    }
+
+    /// Nothing that a page could write to be taken for somebody else is a host.
+    #[test]
+    fn a_host_is_only_what_an_address_has() {
+        for (text, expected) in [
+            ("example.org", true),
+            ("sub.example.org.", true),
+            ("xn--bcher-kva.example", true),
+            ("my_box.home.arpa", true),
+            ("nas", true),
+            ("192.168.1.5", true),
+            ("[::1]", true),
+            ("[2001:db8::1]", true),
+            ("Example.org", false),
+            ("example.org ", false),
+            ("The Example", false),
+            ("bücher.example", false),
+            ("example.org/login", false),
+            ("example.org:8080", false),
+            ("ana@example.org", false),
+            ("[2001:DB8::1]", false),
+            ("[2001:db8:0::1]", false),
+            ("[::ffff:192.168.1.5]", false),
+            ("[::ffff:c0a8:105]", false),
+            ("[example.org]", false),
+            ("::1", false),
+            ("...", false),
+            ("", false),
+        ] {
+            assert_eq!(PreviewHost::of(text).is_some(), expected, "{text:?}");
+            let read = from_value::<PreviewHost>(json!(text));
+            assert_eq!(read.is_ok(), expected, "{text:?}");
+        }
+        let longest = format!("{}.example", "a".repeat(245));
+        assert_eq!(longest.len(), PreviewHost::MAX_CHARS);
+        assert!(PreviewHost::of(&longest).is_some());
+        assert!(PreviewHost::of(&format!("a{longest}")).is_none());
     }
 }

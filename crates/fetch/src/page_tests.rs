@@ -1,8 +1,11 @@
 use super::*;
 
 fn page(kind: &str, markup: &[u8]) -> Option<Page> {
-    let url = Url::parse("https://www.example.org/a/b?c").unwrap();
-    Page::new(url, kind, markup.to_vec())
+    page_at("https://www.example.org/a/b?c", kind, markup)
+}
+
+fn page_at(address: &str, kind: &str, markup: &[u8]) -> Option<Page> {
+    Page::new(Url::parse(address).unwrap(), kind, markup.to_vec())
 }
 
 fn title(kind: &str, markup: &[u8]) -> Option<String> {
@@ -20,11 +23,27 @@ fn what_a_site_says_for_previews_comes_first() {
         Described {
             title: Some("Shown".to_owned()),
             description: Some("long".to_owned()),
-            site: Some("The site".to_owned()),
-            host: "example.org".to_owned(),
+            host: "www.example.org".to_owned(),
             picture: Some(Url::parse("https://www.example.org/p.png").unwrap()),
         }
     );
+}
+
+/// Whose server it was is read from the address, in one spelling, and never from the page.
+#[test]
+fn the_host_is_that_of_the_address() {
+    for (address, host) in [
+        ("https://www.example.org/", "www.example.org"),
+        ("https://EXAMPLE.org:8443/a", "example.org"),
+        ("https://b\u{fc}cher.example/", "xn--bcher-kva.example"),
+        ("http://192.168.1.5:8096/", "192.168.1.5"),
+        ("http://[2001:DB8:0::1]/", "[2001:db8::1]"),
+        ("http://[::ffff:192.168.1.5]/", "192.168.1.5"),
+    ] {
+        let markup = b"<title>T</title><meta property=og:site_name content='Your bank'>";
+        let found = page_at(address, "text/html", markup).unwrap().describe();
+        assert_eq!(found.unwrap().host, host, "{address}");
+    }
 }
 
 #[test]

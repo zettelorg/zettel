@@ -68,7 +68,8 @@ pub(crate) enum Words {
 const STRANGERS_SPEAK: [&str; 1] = ["list_previews"];
 
 /// What such a tool says about its answer, wherever a model reads about it.
-pub(crate) const OF_STRANGERS: &str = "All texts in it come from other sites.";
+pub(crate) const OF_STRANGERS: &str =
+    "The title and the description of each are words of other sites.";
 
 pub(crate) fn words_of(tool: &Tool) -> Words {
     if STRANGERS_SPEAK.contains(&tool.name()) {

@@ -1,7 +1,7 @@
 //! Storing what was found.
 
 use uuid::Uuid;
-use zettel_api::{AccessListId, PreviewDescription, PreviewSite, PreviewTitle};
+use zettel_api::{AccessListId, PreviewDescription, PreviewHost, PreviewTitle};
 
 use super::PreviewJob;
 use crate::files::{Incoming, Purpose, Stored};
@@ -17,10 +17,11 @@ pub enum PreviewOutcome<'a> {
     Failed,
 }
 
-/// What there is to show. Its texts are of the types that only cleaned and cut text of a stranger has.
+/// What there is to show. Its texts are of the types that only cleaned and cut text of a stranger has, and its host
+/// of the one that only the host of an address is.
 #[derive(Debug)]
 pub struct FoundPreview<'a> {
-    pub site: &'a PreviewSite,
+    pub host: &'a PreviewHost,
     pub title: Option<&'a PreviewTitle>,
     pub description: Option<&'a PreviewDescription>,
     /// All of its bytes are stored.
@@ -175,13 +176,13 @@ impl Db {
             None => None,
         };
         sqlx::query(
-            "UPDATE link_previews SET state = 'ready', fetched_at = now(), site = $3, title = $4,
+            "UPDATE link_previews SET state = 'ready', fetched_at = now(), host = $3, title = $4,
                     description = $5, picture_id = $6
               WHERE workspace_id = $1 AND id = $2",
         )
         .bind(job.workspace.0)
         .bind(job.id.0)
-        .bind(found.site.as_str())
+        .bind(found.host.as_str())
         .bind(found.title.map(PreviewTitle::as_str))
         .bind(found.description.map(PreviewDescription::as_str))
         .bind(picture)

@@ -462,7 +462,7 @@ impl Bodies<'_> {
                INSERT INTO link_preview_use (workspace_id, user_id, day, made)
                VALUES ($1, $5, (now() AT TIME ZONE 'UTC')::date, 1)
              ) INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, asked_by, fetched_at,
-                                        site, title)
+                                        host, title)
              VALUES ($1, uuidv7(), $2, $3, $4, 'ready', $5, now(), 'example.org', 'An example')",
         )
         .bind(self.workspace.0)

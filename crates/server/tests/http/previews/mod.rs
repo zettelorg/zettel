@@ -199,14 +199,15 @@ async fn a_link_becomes_a_preview_for_everybody_who_reads_the_page() -> Result<(
     let LinkPreviewContent {
         title,
         description,
-        site,
+        host,
         ..
     } = shown;
     let title = title.as_ref().map(PreviewTitle::as_str);
     assert_eq!(title, Some("A title & more"));
     let description = description.as_ref().map(PreviewDescription::as_str);
     assert_eq!(description, Some("<b>Bold</b> words"));
-    assert_eq!(site.as_str(), "The Example");
+    // Whose server it was is what the address says, whatever the page calls itself.
+    assert_eq!(host.as_str(), "example.org");
     assert_eq!(stage.internet.requests().len(), 2);
 
     // A guest who reads the page sees it, and gets the picture from this server, as a picture and nothing else.

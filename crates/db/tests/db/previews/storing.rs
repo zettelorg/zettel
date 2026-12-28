@@ -40,12 +40,12 @@ async fn what_was_found_is_shown_with_its_picture() -> Result<()> {
     let LinkPreviewContent {
         title,
         description,
-        site,
+        host,
         ..
     } = preview.shown.unwrap();
     let title = title.as_ref().map(PreviewTitle::as_str);
     assert_eq!(
-        (title, description, site.as_str()),
+        (title, description, host.as_str()),
         (Some("A title"), None, "example.org")
     );
 
@@ -119,20 +119,22 @@ async fn the_table_takes_texts_as_long_as_the_types_make_them() -> Result<()> {
     stage.ask(&stage.member, page, LINK).await?;
     let job = stage.claim().await?;
     let long = "é".repeat(1000);
-    let site = PreviewSite::of(&long).context("no site")?;
+    // The longest name that an address can have.
+    let host = format!("{}.example", "a".repeat(PreviewHost::MAX_CHARS - 8));
+    let host = PreviewHost::of(&host).context("no host")?;
     let title = PreviewTitle::of(&long).context("no title")?;
     let description = PreviewDescription::of(&long).context("no description")?;
-    let lengths = [site.as_str(), title.as_str(), description.as_str()];
+    let lengths = [host.as_str(), title.as_str(), description.as_str()];
     assert_eq!(
         lengths.map(|text| text.chars().count()),
         [
-            PreviewSite::MAX_CHARS,
+            PreviewHost::MAX_CHARS,
             PreviewTitle::MAX_CHARS,
             PreviewDescription::MAX_CHARS
         ]
     );
     let found = FoundPreview {
-        site: &site,
+        host: &host,
         title: Some(&title),
         description: Some(&description),
         picture: None,
@@ -145,11 +147,15 @@ async fn the_table_takes_texts_as_long_as_the_types_make_them() -> Result<()> {
     let seen = stage.seen(&stage.member, page).await?.remove(0);
     let shown = seen.shown.context("nothing is shown")?;
     assert_eq!(
-        (shown.site, shown.title, shown.description),
-        (site, Some(title), Some(description))
+        (shown.host, shown.title, shown.description),
+        (host, Some(title), Some(description))
     );
     for longer in [
-        "UPDATE link_previews SET site = site || 'x'",
+        "UPDATE link_previews SET host = host || 'x'",
+        // Nor a host that is none: what a page calls itself, a name in capital letters, one with a path.
+        "UPDATE link_previews SET host = 'The Example'",
+        "UPDATE link_previews SET host = 'Example.org'",
+        "UPDATE link_previews SET host = 'example.org/login'",
         "UPDATE link_previews SET title = title || 'x'",
         "UPDATE link_previews SET description = description || 'x'",
     ] {
@@ -172,8 +178,7 @@ async fn a_stored_text_is_cleaned_again_when_it_is_read() -> Result<()> {
     // A zero width space, a mark of direction, a tag character and a line break: what `of` takes out today.
     let older = "UPDATE link_previews
                     SET title = 'A' || chr(8203) || ' title' || chr(8238) || chr(917601) || chr(10) || 'of old',
-                        description = chr(8203) || chr(8238),
-                        site = 'example' || chr(8203) || '.org'
+                        description = chr(8203) || chr(8238)
                   WHERE href = $1";
     assert_eq!(stage.test_db.run(older, &[LINK]).await?, 1);
     let of_link = |seen: Vec<LinkPreview>| seen.into_iter().find(|it| it.href.as_str() == LINK);
@@ -185,13 +190,14 @@ async fn a_stored_text_is_cleaned_again_when_it_is_read() -> Result<()> {
         (
             shown.title.as_ref().map(PreviewTitle::as_str),
             shown.description,
-            shown.site.as_str()
+            shown.host.as_str()
         ),
         (Some("A title of old"), None, "example.org")
     );
-    // A site of which nothing shows: the preview is there, with nothing to show.
-    let empty = "UPDATE link_previews SET site = chr(8203) WHERE href = $1";
-    stage.test_db.run(empty, &[LINK]).await?;
+    // A host that the table takes and that is none by the rule of the type: the preview is there, with nothing to
+    // show.
+    let no_host = "UPDATE link_previews SET host = '...' WHERE href = $1";
+    stage.test_db.run(no_host, &[LINK]).await?;
     let seen = stage.seen(&stage.member, page).await?;
     assert_eq!(seen.len(), 2);
     let preview = of_link(seen).context("it is not there")?;

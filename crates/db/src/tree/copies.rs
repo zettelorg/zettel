@@ -239,9 +239,9 @@ impl CopyPlan {
         let pages = self.pages();
         sqlx::query(
             "INSERT INTO link_previews (workspace_id, id, page_id, href, href_sha256, state, asked_by, asked_at,
-                                        fetched_at, site, title, description, picture_id)
+                                        fetched_at, host, title, description, picture_id)
              SELECT $1, uuidv7(), page.copy, p.href, p.href_sha256, 'ready', $4, p.asked_at,
-                    p.fetched_at, p.site, p.title, p.description, p.picture_id
+                    p.fetched_at, p.host, p.title, p.description, p.picture_id
                FROM unnest($2::uuid[], $3::uuid[]) AS page (id, copy)
                JOIN link_previews p ON p.workspace_id = $1 AND p.page_id = page.id
                JOIN page_projection text ON text.workspace_id = $1 AND text.page_id = page.copy

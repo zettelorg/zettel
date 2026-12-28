@@ -1,6 +1,9 @@
 //! A page that has come, and what it says about itself.
 
+use std::net::IpAddr;
+
 use url::{Host, Url};
+use zettel_reach::unwrapped;
 
 use crate::head::Head;
 
@@ -20,9 +23,9 @@ pub struct Page {
 pub struct Described {
     pub title: Option<String>,
     pub description: Option<String>,
-    /// What the site calls itself.
-    pub site: Option<String>,
-    /// The name of its server.
+    /// The name of the server that sent it, as its address has it: the last one, after every redirect. A number is
+    /// written as the system connects to it, and one of IPv6 in brackets. What the page calls itself is not read:
+    /// any page can take the name of another.
     pub host: String,
     /// The address of its picture, which is one more that a stranger has chosen.
     pub picture: Option<Url>,
@@ -70,7 +73,6 @@ impl Page {
         Some(Described {
             title: owned(title),
             description: owned(description),
-            site: owned(head.meta(&["og:site_name"])),
             host: self.host(),
             picture: picture.and_then(|address| self.url.join(address.trim()).ok()),
         })
@@ -78,8 +80,12 @@ impl Page {
 
     fn host(&self) -> String {
         match self.url.host() {
-            Some(Host::Domain(name)) => name.strip_prefix("www.").unwrap_or(name).to_owned(),
-            Some(host @ (Host::Ipv4(_) | Host::Ipv6(_))) => host.to_string(),
+            Some(Host::Domain(name)) => name.to_owned(),
+            Some(Host::Ipv4(ip)) => ip.to_string(),
+            Some(Host::Ipv6(ip)) => match unwrapped(ip.into()) {
+                IpAddr::V4(ip) => ip.to_string(),
+                IpAddr::V6(ip) => format!("[{ip}]"),
+            },
             None => String::new(),
         }
     }
