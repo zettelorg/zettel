@@ -6,9 +6,12 @@ import { SidebarSlot } from "@/app/sidebar-slot";
 import { Icon, sidebarRow } from "@/ui";
 
 import { AccessChangeConfirm } from "./AccessChangeConfirm";
+import { isMoveQuestion } from "./actions";
 import { parentKey } from "./model";
 import { MoveDialog } from "./MoveDialog";
+import { called } from "./names";
 import { PageTree } from "./PageTree";
+import { belowPage, PublicConfirm } from "./PublicConfirm";
 import { useLive, useTree } from "./tree";
 import { useNewPage } from "./use-new-page";
 import { useTreeActions } from "./use-tree-actions";
@@ -41,9 +44,9 @@ function NewPage() {
 }
 
 /**
- * Asks before a move that changes who can open the page, and sends it when the person agrees.
- * One question at a time, the oldest first: each names its own page, and its answer moves that
- * page and no other.
+ * Asks before a move that changes who can open the page, or that puts it where a public link
+ * shows it, and sends it when the person agrees. One question at a time, the oldest first: each
+ * names its own page, and its answer moves that page and no other.
  */
 function MoveConsent() {
   const { asking } = useLive();
@@ -51,23 +54,38 @@ function MoveConsent() {
   const state = useTree();
   const { accept } = useTreeActions();
   // A page that is gone cannot be moved any more: its question goes with it, unasked.
-  const gone = asked !== undefined && state.status === "ready" && !state.tree.byId.has(asked.page);
+  const gone =
+    asked !== undefined && state.status === "ready" && !state.tree.byId.has(asked.move.page);
   useEffect(() => {
     if (gone) asking.set(asking.get().filter((one) => one !== asked));
   }, [gone, asking, asked]);
   if (asked === undefined || gone) return null;
-  const title = state.status === "ready" ? (state.tree.byId.get(asked.page)?.title ?? "") : "";
-  return (
-    <AccessChangeConfirm
-      // A new dialog for the next question, with nothing left of the last one.
-      key={`${asked.page} ${parentKey(asked.parent)}`}
-      action="move"
-      title={title}
-      destination={asked.parent}
-      onConfirm={() => accept(asked)}
-      onClose={() => asking.set(asking.get().filter((one) => one !== asked))}
-    />
-  );
+  const { page, parent } = asked.move;
+  const title = state.status === "ready" ? (state.tree.byId.get(page)?.title ?? "") : "";
+  const dialog = {
+    action: "move",
+    // The yes to one question may bring the other: that one is put, and this dialog is done.
+    onConfirm: () =>
+      accept(asked).catch((error: unknown) => {
+        if (!isMoveQuestion(error)) throw error;
+      }),
+    onClose: () => asking.set(asking.get().filter((one) => one !== asked)),
+  } as const;
+  // A new dialog for the next question, with nothing left of the last one.
+  const key = `${page} ${parentKey(parent)} ${asked.about}`;
+  switch (asked.about) {
+    case "access_change":
+      return <AccessChangeConfirm key={key} {...dialog} title={title} destination={parent} />;
+    case "public":
+      return (
+        <PublicConfirm
+          key={key}
+          {...dialog}
+          named={called({ title })}
+          place={belowPage(parent.in === "page" ? parent.page_id : null)}
+        />
+      );
+  }
 }
 
 /** "Move to…" for the page that was asked about. Focus goes back to its row, wherever it is then. */

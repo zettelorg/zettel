@@ -4,7 +4,14 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { keys } from "@/api/keys";
 import { request } from "@/api/request";
-import type { Import, ImportId, ImportItemFilter, ItemOrdinal, StartImport } from "@/api/types";
+import type {
+  Import,
+  ImportId,
+  ImportItemFilter,
+  ItemOrdinal,
+  PublicConsent,
+  StartImport,
+} from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { refusals, useChange } from "@/features/changes";
 
@@ -187,18 +194,30 @@ const startRefusals = refusals(
   ["page_trashed", "That place is in the trash. Choose another one."],
 );
 
-/** Starts an import that is ready. The screen then shows it running. */
+/** What starts an import: where it goes and what comes along, and what the person agreed to. */
+export interface Starting {
+  body: StartImport;
+  /** Their yes to a public link showing the new pages in that place. Without it the server asks. */
+  public: PublicConsent;
+}
+
+/**
+ * Starts an import that is ready. The screen then shows it running. Where a public link shows
+ * the place, the server asks first and starts nothing.
+ */
 export function useStart(shown: Import) {
   const workspace = useWorkspace();
   const client = useQueryClient();
   const queryKey = keys.import(workspace.id, shown.id);
-  return useChange<StartImport, Import>({
-    send: (body) =>
+  return useChange<Starting, Import>({
+    send: ({ body, public: consent }) =>
       request(`POST ${W}/imports/{import_id}/start`, {
         path: { workspace_id: workspace.id, import_id: shown.id },
-        query: { public: null },
+        query: { public: consent },
         body,
       }),
+    // A question that is put to the person, and no failure to report.
+    wanted: ["would_be_public"],
     notDone: () => "The import was not started.",
     known: () => startRefusals,
     unknown: () => "We don't know if the import was started.",

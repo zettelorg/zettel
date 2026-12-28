@@ -11,6 +11,11 @@ export const canEdit = {
 /** What a page without a title is called wherever it is listed. */
 export const UNTITLED = "Untitled";
 
+/** The one word for a page that a public link shows, wherever such a page is marked. */
+export const PUBLIC = "Public";
+/** The same for whoever points at the mark. */
+export const PUBLIC_MEANS = "Anybody with the link can read this page, without an account";
+
 /** How a page is called in a sentence. */
 export function called({ title }: Pick<PageNode, "title">): string {
   return title === "" ? "this untitled page" : `“${title}”`;

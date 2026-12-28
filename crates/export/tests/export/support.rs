@@ -126,6 +126,7 @@ impl Sheet {
             level: AccessLevel::View,
             updated_at: at(),
             edited_by: Some(edited_by_ana()),
+            is_public: false,
         };
         let file = |(id, name, bytes): &(FileId, String, Vec<u8>)| StoredFile {
             id: *id,
@@ -139,7 +140,6 @@ impl Sheet {
                 state: PageState::Live,
                 created_by: Some(person(9, "Ana")),
                 created_at: at(),
-                is_public: false,
             },
             tags: self.tags.clone(),
             files: self.files.iter().map(file).collect(),

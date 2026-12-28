@@ -230,6 +230,12 @@ const invites = createRoute({
   component: lazyRouteComponent(settings, "InvitesPage"),
 });
 
+const publicLinks = createRoute({
+  getParentRoute: () => settingsLayout,
+  path: "/links",
+  component: lazyRouteComponent(settings, "PublicLinksPage"),
+});
+
 const tokens = createRoute({
   getParentRoute: () => settingsLayout,
   path: "/tokens",
@@ -341,6 +347,7 @@ const settingsPages = [
   members,
   groups,
   invites,
+  publicLinks,
   tokens,
   audit,
   searchIndex,

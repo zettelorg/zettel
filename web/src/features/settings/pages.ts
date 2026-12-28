@@ -12,6 +12,7 @@ const code = {
   members: () => import("./members/members"),
   groups: () => import("./groups/groups"),
   invites: () => import("./invites/invites"),
+  links: () => import("./links/links"),
   tokens: () => import("./tokens/tokens"),
   audit: () => import("./audit/audit"),
   search: () => import("./search/search"),
@@ -27,6 +28,9 @@ export const GeneralPage = lazy(async () => ({ default: (await code.general()).G
 export const MembersPage = lazy(async () => ({ default: (await code.members()).MembersPage }));
 export const GroupsPage = lazy(async () => ({ default: (await code.groups()).GroupsPage }));
 export const InvitesPage = lazy(async () => ({ default: (await code.invites()).InvitesPage }));
+export const PublicLinksPage = lazy(async () => ({
+  default: (await code.links()).PublicLinksPage,
+}));
 export const TokensPage = lazy(async () => ({ default: (await code.tokens()).TokensPage }));
 export const AuditPageView = lazy(async () => ({ default: (await code.audit()).AuditPageView }));
 export const SearchIndexPage = lazy(async () => ({

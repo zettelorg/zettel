@@ -48,6 +48,8 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
     level: "view",
     updated_at: timestamp(new Date()),
     edited_by: null,
+    // Whether a link above shows it is the server's to say, with the page it makes.
+    is_public: false,
   };
 }
 

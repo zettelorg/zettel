@@ -7,6 +7,7 @@ import type {
   Invite,
   NewGuestInvite,
   PageId,
+  PublicConsent,
   RestrictKeep,
   SetGrant,
   WorkspaceId,
@@ -98,19 +99,32 @@ export function useRestrict(page_id: PageId) {
   });
 }
 
-/** Drops the page's own list, so that it is shared like the place it is in again. */
+/**
+ * Drops the page's own list, so that it is shared like the place it is in again. Where a public
+ * link shows that place, the server asks first, and the answer is sent with the next attempt.
+ */
 export function useInherit(page_id: PageId) {
   const { id } = useWorkspace();
   return useSureChange({
-    send: (_nothing: null) =>
+    send: (consent: PublicConsent) =>
       request(`POST ${P}/access/inherit`, {
         path: { workspace_id: id, page_id },
-        query: { public: null },
+        query: { public: consent },
       }),
     lists: listsOf(id, page_id),
     notDone: () => "The page is still restricted.",
     known: () => inheritRefusals,
+    // A question that is put to the person, and no failure to report.
+    wanted: ["would_be_public"],
   });
+}
+
+/** The page that a page is directly below, or `null` for one at the top of its space. */
+export function useParentId(page_id: PageId, enabled: boolean): PageId | null {
+  const { id } = useWorkspace();
+  const { data: page } = useQuery({ ...pageQuery(id, page_id), enabled });
+  const placement = page?.node.placement;
+  return placement?.at === "child" ? placement.parent_id : null;
 }
 
 /**
@@ -121,7 +135,7 @@ export function useParentName(page_id: PageId, enabled: boolean): string {
   const { id } = useWorkspace();
   const { data: page } = useQuery({ ...pageQuery(id, page_id), enabled });
   const placement = page?.node.placement;
-  const parent_id = placement?.at === "child" ? placement.parent_id : null;
+  const parent_id = useParentId(page_id, enabled);
   const parent = useQuery({
     ...pageQuery(id, parent_id ?? page_id),
     enabled: enabled && parent_id !== null,

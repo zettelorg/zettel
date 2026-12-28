@@ -21,7 +21,8 @@ hit. You only ever find what you may open.
 
 ![A misspelled word finds a recipe by its text, and three words find a birthday](docs/images/finding.gif)
 
-**Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. Several
+**Share exactly what you want.** A page is shared like the place it is in, or restricted to some people. A public link
+lets anybody read one page without an account, with the pages below it if you want, until you end it. Several
 workspaces on one server know nothing of each other.
 
 ![The dialog that shares a page, with who can open it and what they may do](docs/images/share.png)
@@ -40,7 +41,7 @@ with an icon and a window of its own.
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
 their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
 And everything that you can open comes out again, as Markdown or HTML in one ZIP, with its pictures and files.
-What is not there: bringing notes from other programs, databases, comments, public links, an assistant of its own, and an app for the desktop. All of that is planned. Until
+What is not there: bringing notes from other programs, databases, comments, an assistant of its own, and an app for the desktop. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it

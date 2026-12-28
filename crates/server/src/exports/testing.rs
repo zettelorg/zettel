@@ -44,6 +44,7 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
         level: AccessLevel::View,
         updated_at: now,
         edited_by: None,
+        is_public: false,
     };
     let data = PageData {
         page: Page {
@@ -51,7 +52,6 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
             state: PageState::Live,
             created_by: None,
             created_at: now,
-            is_public: false,
         },
         tags: Vec::new(),
         files: Vec::new(),

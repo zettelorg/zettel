@@ -1,0 +1,223 @@
+//! Whoever reads a page is told when a public link begins to show it, or stops: by the signal for pages that are to
+//! be read again, for the access list of each, so that nobody else hears of them.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result};
+use tokio::sync::broadcast::Receiver;
+use zettel_api::{
+    AccessChangeConsent, AccessListId, MovePage, PageId, PageOrder, ParentRef, PublicConsent,
+    PublicLinkSettings, PublicLinksSwitch, PublicReach,
+};
+use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
+use zettel_test_support::fixtures::Tree;
+
+use super::{FOR_EVER, publish, secret};
+use crate::tree::support::Stage;
+
+/// The pages that each list's readers were told to read again and that keep their list, by all commits since the
+/// last time. Whatever else was announced is not in here.
+fn told(signals: &mut Receiver<Arc<Committed>>) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
+    let mut told: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+    while let Ok(committed) = signals.try_recv() {
+        let Committed::Workspace { signals, .. } = committed.as_ref() else {
+            continue;
+        };
+        for signal in signals {
+            if let WorkspaceSignal::Pages(PageSet::Changed {
+                before,
+                after,
+                page_ids,
+            }) = signal
+                && before == after
+            {
+                told.entry(*before).or_default().extend(page_ids);
+            }
+        }
+    }
+    told
+}
+
+fn lists<const N: usize>(
+    lists: [(AccessListId, &[PageId]); N],
+) -> BTreeMap<AccessListId, BTreeSet<PageId>> {
+    let lists = lists.map(|(list, pages)| (list, pages.iter().copied().collect()));
+    lists.into()
+}
+
+/// The pages that `who` sees marked as public.
+async fn marked(db: &Db, who: &Scope) -> Result<BTreeSet<PageId>> {
+    let tree = db.tree_page(who, None).await?;
+    anyhow::ensure!(tree.next.is_none(), "more pages than one part has");
+    let marked = tree.pages.into_iter().filter(|page| page.is_public);
+    Ok(marked.map(|page| page.id).collect())
+}
+
+#[tokio::test]
+async fn a_link_that_comes_shows_other_pages_or_goes_is_told_to_the_readers_of_those_pages()
+-> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages, owner) = (&stage.db, &stage.pages, &stage.owner);
+    // Not `restricted`, which is below `child`: no link above it shows it.
+    let all = lists([
+        (pages.team.list, &[pages.root, pages.child]),
+        (pages.extended_list, &[pages.extended]),
+    ]);
+    let alone = PublicLinkSettings {
+        shows: PublicReach::Page,
+        ..FOR_EVER
+    };
+    let dated = PublicLinkSettings {
+        ends_at: Some(serde_json::from_value("2126-12-25T00:00:00Z".into())?),
+        ..alone
+    };
+    let mut signals = db.signals();
+
+    db.create_public_link(owner, pages.root, FOR_EVER, &secret())
+        .await?;
+    assert_eq!(told(&mut signals), all, "made");
+    // The pages below lose it, and get it back.
+    db.change_public_link(owner, pages.root, alone).await?;
+    assert_eq!(told(&mut signals), all, "for the page alone");
+    // Neither another day nor another address makes a page public that was not.
+    db.change_public_link(owner, pages.root, dated).await?;
+    db.renew_public_link(owner, pages.root, &secret()).await?;
+    assert_eq!(told(&mut signals), lists([]), "the same pages as before");
+    db.change_public_link(owner, pages.root, FOR_EVER).await?;
+    assert_eq!(told(&mut signals), all, "with the pages below again");
+
+    db.change_public_link(owner, pages.root, alone).await?;
+    told(&mut signals);
+    db.revoke_public_link(owner, pages.root).await?;
+    let only_the_page = lists([(pages.team.list, &[pages.root])]);
+    assert_eq!(told(&mut signals), only_the_page, "ended");
+    db.revoke_public_link(owner, pages.root).await?;
+    assert_eq!(told(&mut signals), lists([]), "there was none to end");
+    stage.close().await
+}
+
+/// The rule for who is told goes down from the link, and the rule for what is public goes up from the page. They
+/// have to say the same.
+#[tokio::test]
+async fn everybody_is_told_of_exactly_the_pages_that_they_see_marked_otherwise() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let people = [&stage.owner, &stage.admin, &stage.member, &stage.guest];
+    let alone = PublicLinkSettings {
+        shows: PublicReach::Page,
+        ..FOR_EVER
+    };
+    let mut signals = db.signals();
+    let mut seen_marked = 0;
+    for (keeper, page, settings) in [
+        (&stage.owner, pages.root, FOR_EVER),
+        (&stage.owner, pages.child, alone),
+        // Restricted, below a page whose link shows what is below it, with a link of its own.
+        (&stage.member, pages.restricted, FOR_EVER),
+        (&stage.member, pages.diary, FOR_EVER),
+    ] {
+        for is_made in [true, false] {
+            let mut before = Vec::new();
+            for who in people {
+                before.push(marked(db, who).await?);
+            }
+            if is_made {
+                db.create_public_link(keeper, page, settings, &secret())
+                    .await?;
+            } else {
+                db.revoke_public_link(keeper, page).await?;
+            }
+            let told = told(&mut signals);
+            for (who, before) in people.into_iter().zip(before) {
+                let now = marked(db, who).await?;
+                let differs: BTreeSet<PageId> =
+                    before.symmetric_difference(&now).copied().collect();
+                let readable = db.readable_lists(who).await?;
+                let heard = told
+                    .iter()
+                    .filter(|(list, _)| readable.level(**list).is_some());
+                let heard: BTreeSet<PageId> = heard.flat_map(|(_, pages)| pages).copied().collect();
+                assert_eq!(heard, differs, "{who:?} when {page:?} is public: {is_made}");
+                seen_marked += differs.len();
+            }
+        }
+    }
+    assert!(seen_marked > 12, "hardly anybody saw a mark: {seen_marked}");
+    stage.close().await
+}
+
+#[tokio::test]
+async fn a_page_that_comes_below_a_public_one_or_leaves_takes_what_is_below_it_along() -> Result<()>
+{
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    let moved = tree.page(pages.team.top(), "Beside").await?;
+    let inside = tree
+        .page(ParentRef::Page { page_id: moved }, "Inside")
+        .await?;
+    publish(db, &stage.owner, pages.root).await?;
+    let owner = stage.owner.clone().publishing(PublicConsent::Accept);
+    let to = |parent| MovePage {
+        parent,
+        order: PageOrder::Last,
+        access_change: AccessChangeConsent::Ask,
+    };
+    let both = lists([(pages.team.list, &[moved, inside])]);
+    let mut signals = db.signals();
+
+    let there = ParentRef::Page {
+        page_id: pages.root,
+    };
+    assert!(
+        db.move_page(&owner, moved, &to(there))
+            .await?
+            .node
+            .is_public
+    );
+    assert_eq!(told(&mut signals), both, "in");
+    // From one public place to another: only the page that moved is somewhere else.
+    let further = ParentRef::Page {
+        page_id: pages.child,
+    };
+    db.move_page(&owner, moved, &to(further)).await?;
+    assert_eq!(told(&mut signals), lists([(pages.team.list, &[moved])]));
+    assert!(
+        !db.move_page(&owner, moved, &to(pages.team.top()))
+            .await?
+            .node
+            .is_public
+    );
+    assert_eq!(told(&mut signals), both, "out");
+    stage.close().await
+}
+
+#[tokio::test]
+async fn links_that_are_turned_off_for_the_workspace_are_told_like_each_that_ends() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (db, pages) = (&stage.db, &stage.pages);
+    publish(db, &stage.owner, pages.root).await?;
+    publish(db, &stage.member, pages.diary).await?;
+    let mut signals = db.signals();
+    db.set_public_links(&stage.owner, PublicLinksSwitch::Off)
+        .await?;
+    let all = lists([
+        (pages.team.list, &[pages.root, pages.child]),
+        (pages.extended_list, &[pages.extended]),
+        (pages.private.list, &[pages.diary]),
+    ]);
+    assert_eq!(told(&mut signals), all);
+    let marked = marked(db, &stage.member).await?;
+    assert_eq!(marked, BTreeSet::new());
+    // Nothing is left to end, and nobody is told anything.
+    db.set_public_links(&stage.owner, PublicLinksSwitch::Off)
+        .await?;
+    assert!(signals.try_recv().is_err());
+    let context = "the member reads the diary";
+    db.readable_lists(&stage.member)
+        .await?
+        .level(pages.private.list)
+        .context(context)?;
+    stage.close().await
+}

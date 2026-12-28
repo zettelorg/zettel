@@ -7,7 +7,6 @@ use zettel_doc::blocks::SearchText;
 use super::uuids;
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
-use crate::tenancy::read_all;
 use crate::tree::{NodeRow, nodes};
 use crate::{Db, DbError, Scope};
 
@@ -40,13 +39,13 @@ struct Row {
     workspace: String,
 }
 
-impl TryFrom<Row> for FoundPage {
-    type Error = DbError;
-
-    fn try_from(row: Row) -> Result<Self, DbError> {
-        Ok(Self {
+impl Row {
+    /// The result as `scope` sees it.
+    fn seen_by(self, scope: &Scope) -> Result<FoundPage, DbError> {
+        let row = self;
+        Ok(FoundPage {
             path: path(row.space_name, row.above)?,
-            node: row.node.try_into()?,
+            node: row.node.seen_by(scope)?,
             text: SearchText::from_stored(row.text),
             workspace: decode(row.workspace)?,
         })
@@ -111,7 +110,8 @@ impl Db {
         let rows = as_reader::<Row>(SHOWN, scope)
             .bind(uuids(pages))
             .bind(chars);
-        read_all(rows.fetch_all(&self.pool).await?)
+        let rows = rows.fetch_all(&self.pool).await?;
+        rows.into_iter().map(|row| row.seen_by(scope)).collect()
     }
 
     /// The whole text of a page, for one whose words stand further down than [`FoundPage::text`] goes. `None` if
