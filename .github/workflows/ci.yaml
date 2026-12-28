@@ -24,7 +24,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    # Releases (cliff.toml).
+    # Releases: release-please puts the tag on the commit (release-please.yaml, release-please-config.json).
     tags: ["[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 

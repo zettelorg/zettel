@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# Releases, by release-please. docs/ci.md says how a release is made.
+#
+# Every push to main brings one pull request up to date, "chore(release): 1.2.3", with CHANGELOG.md and the
+# next version in it, both from the Conventional Commits since the last release (release-please-config.json).
+# Merging it is the release: the run of this workflow for that merge puts the tag 1.2.3 on the commit and writes
+# the release on GitHub, and the tag starts ci.yaml, which publishes the image and the chart after its gates.
+#
+# This is the one workflow with a secret: the key of a GitHub App. Whatever a run does with GitHub's own token
+# starts no other workflow, so the pull request would get no checks and the tag would publish nothing. It runs
+# for main alone and never for a pull request, so a pull request cannot get at the key.
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The app's token does the work. The token of the run gets nothing.
+permissions: {}
+
+concurrency:
+  # One at a time, and none is ended: a run that is stopped half way would leave a tag without its release.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: The pull request of the next release, or its tag
+    # Somebody can start it by hand on any branch. It is about main whatever it is started on.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Until somebody has set the app up (docs/ci.md, Settings), every push to main would fail here. It says
+      # what is missing instead, and does nothing.
+      - name: Whether the app is set up
+        id: app
+        env:
+          CLIENT_ID: ${{ secrets.BOT_CLIENT_ID }}
+          PRIVATE_KEY: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -n "$CLIENT_ID" && -n "$PRIVATE_KEY" ]]; then
+            echo "there=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No release is prepared::The secrets BOT_CLIENT_ID and BOT_APP_PRIVATE_KEY are not set. docs/ci.md says how."
+            echo "there=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: A token of the app
+        id: token
+        if: steps.app.outputs.there == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          # Less than the app may have: the branch and the tag, the pull request, and its labels.
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Release Please
+        if: steps.app.outputs.there == 'true'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

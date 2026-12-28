@@ -11,7 +11,7 @@ api/openapi.json
 web/src/api/generated/
 web/src/editor/contract/generated/
 
-# git-cliff prepends to this on every release.
+# release-please writes this, in the pull request of every release.
 CHANGELOG.md
 
 # Lockfiles: cargo, mise and pnpm rewrite these wholesale.
