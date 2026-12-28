@@ -2,6 +2,7 @@ import { Fragment } from "@tiptap/pm/model";
 import { type Command, type EditorState, Selection, type Transaction } from "@tiptap/pm/state";
 import { StepMap } from "@tiptap/pm/transform";
 
+import { asCopy } from "../schema/copy";
 import {
   type FlatBlock,
   previousSibling,
@@ -134,7 +135,10 @@ export const deleteBlocks: Command = (state, dispatch) => {
   return true;
 };
 
-/** Puts a copy of the selected blocks and their children below them, and selects it. */
+/**
+ * Puts a copy of the selected blocks and their children below them, and selects it. The copy has the
+ * words and how they look, and neither the comments on them nor the mentions themselves: `asCopy`.
+ */
 export const duplicateBlocks: Command = (state, dispatch) => {
   const blocks = readBlocks(state.doc);
   const run = withChildren(blocks, touchedRun(state));
@@ -146,7 +150,7 @@ export const duplicateBlocks: Command = (state, dispatch) => {
   closeGap(tr, blocks, run.to);
   const copies = tr.doc.children
     .slice(run.from, run.to)
-    .map((node) => node.type.create({ ...node.attrs, id: null }, node.content));
+    .map((node) => node.type.create({ ...node.attrs, id: null }, asCopy(node.content)));
   tr.insert(end, copies);
   // A child whose parent is not selected becomes a child of the block above the copy.
   shift(tr, readBlocks(tr.doc), { from: run.to, to: run.to + copies.length }, 0);

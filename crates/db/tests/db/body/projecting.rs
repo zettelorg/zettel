@@ -6,11 +6,12 @@ use anyhow::{Context as _, Result};
 use time::OffsetDateTime;
 use tokio::sync::broadcast::Receiver;
 use uuid::Uuid;
-use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId};
-use zettel_collab::{LogSeq, Position};
+use zettel_api::{AccessListId, Block, BlockContent, Inline, Mark, PageId, ThreadId};
+use zettel_collab::{LogSeq, Plan, Position};
 use zettel_db::body::{PROJECTOR_VERSION, PageContent, Projection};
 use zettel_db::{Committed, DbError, PageSet, WorkspaceSignal};
-use zettel_doc::engine::{DocEngine as _, Element, Node, TextRun};
+use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
+use zettel_doc::engine::{DocEngine as _, Edit, Element, Node, TextRange, TextRun};
 use zettel_test_support::fixtures::{Tree, paragraph};
 use zettel_test_support::open_page::load;
 
@@ -135,6 +136,120 @@ async fn text_from_before_the_page_was_renamed_gets_into_the_index() -> Result<(
     let same = "SELECT 1::text FROM pages WHERE id = $1::uuid AND edited_by = id";
     let same = server.test_db.texts(same, &[&page.0.to_string()]).await?;
     assert_eq!(same.len(), 1);
+    server.close().await
+}
+
+/// The server puts the mark of a new comment on all the text of the page, for a member who commented.
+async fn comment(server: &Server, page: PageId) -> Result<ThreadId> {
+    let thread_id = ThreadId::generate();
+    let mark = comment_mark(thread_id);
+    let plan = Plan::new(0, move |_, _| {
+        let (range, most) = (TextRange::everything(), COMMENT_RANGE);
+        Ok(vec![Edit::AddMark { range, mark, most }])
+    });
+    let mut open = server.open(page).await?;
+    open.edit_as_server(server.member(), plan.as_server());
+    server.save_all(&mut open).await?;
+    Ok(thread_id)
+}
+
+/// A comment is no edit of the page, and neither is text that the server puts back: it writes both by itself,
+/// in entries without an author. They are content, so the page is projected again, and its date and its last
+/// editor stay those of the last entry that somebody wrote.
+#[tokio::test]
+async fn what_the_server_writes_by_itself_is_no_edit_of_the_page() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let threads = [comment(&server, page).await?, comment(&server, page).await?];
+    typed_at(&server, page, &[10, 11, 12, 13, 14]).await?;
+    let id = page.0.to_string();
+    let authors = "SELECT coalesce(author_id::text, 'the server') FROM page_doc_update
+                    WHERE page_id = $1::uuid ORDER BY seq";
+    let authors = server.test_db.texts(authors, &[&id]).await?;
+    let member = Some(server.member().0.to_string());
+    let its_own = Some("the server".to_owned());
+    assert_eq!(authors[2..], [member.clone(), its_own.clone(), its_own]);
+    let last = end(&server.read(page).await?);
+    let editor = async || {
+        let editor = "SELECT edited_by::text FROM pages WHERE id = $1::uuid";
+        server.test_db.texts(editor, &[&id]).await
+    };
+    let commented = |threads: &[ThreadId]| {
+        let marks = threads.iter().map(|thread_id| Mark::Comment {
+            thread_id: *thread_id,
+        });
+        let text = vec![Inline::Text {
+            text: "a".to_owned(),
+            marks: marks.collect(),
+        }];
+        vec![Block::new(BlockContent::Paragraph { text })]
+    };
+
+    assert!(project(&server, page, at(last, 3), text(&["a"])).await?);
+    let edited = marks(&server, page).await?;
+    assert_eq!(hour(edited.0), (2027, 12));
+    assert_eq!(editor().await?, std::slice::from_ref(&member));
+
+    // The first mark, an hour later: other content, the same text, and nobody has edited anything.
+    assert!(project(&server, page, at(last, 4), commented(&threads[..1])).await?);
+    assert_eq!(marks(&server, page).await?, edited);
+    assert_eq!(editor().await?, [member]);
+
+    // Somebody renames the page, and then the second mark is projected: the last edit is the new title, and
+    // not the text of the member from before it.
+    let rename = "UPDATE pages SET title = 'New', updated_at = '2027-01-01 13:30Z', edited_by = id WHERE id = $1";
+    server.run(rename, page).await?;
+    let renamed = marks(&server, page).await?;
+    assert!(project(&server, page, last, commented(&threads)).await?);
+    assert_eq!(marks(&server, page).await?, renamed);
+    assert_eq!(editor().await?, [Some(id.clone())]);
+    server.close().await
+}
+
+/// Whose edit the last one was is asked of the log alone: the last entry up to the projected one that somebody
+/// wrote. Whether that entry changed a block nobody asks, as nobody did before the server wrote marks for
+/// comments. So a person whose entry left the blocks as they were is named, at the time of that entry, once
+/// the server has written something after it.
+#[tokio::test]
+async fn the_last_editor_is_who_wrote_last_whatever_that_entry_changed() -> Result<()> {
+    let server = Server::start().await?;
+    let page = server.pages.child;
+    server.write(page, &["Three"]).await?;
+    let thread = comment(&server, page).await?;
+    typed_at(&server, page, &[10, 11, 12, 13]).await?;
+    let id = page.0.to_string();
+    let last = end(&server.read(page).await?);
+    assert_eq!(last.seq, LogSeq::new(4));
+    // The third entry is another person's, and changes no block.
+    let other = server.world.a.admin.id;
+    sqlx::query("UPDATE page_doc_update SET author_id = $2 WHERE page_id = $1 AND seq = 3")
+        .bind(page.0)
+        .bind(other.0)
+        .execute(server.test_db.pool())
+        .await?;
+    let editor = async || {
+        let editor = "SELECT edited_by::text FROM pages WHERE id = $1::uuid";
+        server.test_db.texts(editor, &[&id]).await
+    };
+
+    assert!(project(&server, page, at(last, 2), text(&["a"])).await?);
+    let edited = marks(&server, page).await?;
+    assert_eq!(hour(edited.0), (2027, 11));
+    assert_eq!(editor().await?, [Some(server.member().0.to_string())]);
+    assert!(project(&server, page, at(last, 3), text(&["a"])).await?);
+    assert_eq!(marks(&server, page).await?, edited);
+    assert_eq!(editor().await?, [Some(server.member().0.to_string())]);
+
+    // The mark of the comment is projected: other content, and the last entry of a person is the third.
+    let text = vec![Inline::Text {
+        text: "a".to_owned(),
+        marks: vec![Mark::Comment { thread_id: thread }],
+    }];
+    let commented = vec![Block::new(BlockContent::Paragraph { text })];
+    assert!(project(&server, page, last, commented).await?);
+    assert_eq!(hour(marks(&server, page).await?.0), (2027, 12));
+    assert_eq!(editor().await?, [Some(other.0.to_string())]);
     server.close().await
 }
 

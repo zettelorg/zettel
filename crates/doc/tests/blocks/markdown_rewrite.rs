@@ -4,8 +4,9 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, PageTitle, TableRow, TextExchange, ThreadId, TodoState, WIRE_LIMITS,
+    MarkdownLoss, PageTitle, TableRow, TextExchange, TodoState, WIRE_LIMITS,
 };
+use zettel_doc::blocks::COMMENT_RANGE;
 use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
 
 use crate::markdown_support::{
@@ -21,7 +22,7 @@ pub(crate) fn colored() -> Mark {
 }
 
 fn comment(id: &str) -> Mark {
-    let thread_id = ThreadId::try_from(id.to_owned()).unwrap();
+    let thread_id = crate::support::thread(id);
     Mark::Comment { thread_id }
 }
 
@@ -110,13 +111,15 @@ fn a_replaced_end_of_a_colored_stretch_loses_its_color() {
     assert_rewritten(rewritten, &wanted, &[MarkdownLoss::Color]);
 }
 
-/// Every comment thread that ever touched a paragraph is a mark of its own on it.
+/// Every comment thread that ever touched a paragraph is a mark of its own on it, and each of its words has as
+/// many of them as a text can have.
 #[test]
 fn many_comments_on_a_long_paragraph_cost_little() {
     let threads: Vec<_> = (0..1_000).map(|n| comment(&format!("t{n:04}"))).collect();
     let line = |word: &str| {
         let words = (0..200).map(|n| {
-            let marks: Vec<_> = threads.iter().skip(n * 2).cloned().collect();
+            let about = threads.iter().skip(n * 2).take(COMMENT_RANGE.overlap);
+            let marks: Vec<_> = about.cloned().collect();
             marked(
                 &format!("word{n} and so on, a hundred characters in all or so, {word} "),
                 &marks,

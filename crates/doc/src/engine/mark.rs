@@ -50,7 +50,12 @@ impl MarkName {
     /// The type of the mark: the name up to the hash.
     #[must_use]
     pub fn mark_type(&self) -> &str {
-        self.0.split_once("--").map_or(&self.0, |(kind, _)| kind)
+        Self::type_of(&self.0)
+    }
+
+    /// The same of a name as it is in a document.
+    pub(super) fn type_of(name: &str) -> &str {
+        name.split_once("--").map_or(name, |(kind, _)| kind)
     }
 }
 

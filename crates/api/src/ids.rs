@@ -85,6 +85,11 @@ wire_id! {
     PublicLinkId
 }
 
+wire_id! {
+    /// A comment thread. The words that it is about carry it as a mark.
+    ThreadId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -103,6 +108,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     ImportId::export_all(config)?;
     AiConnectionId::export_all(config)?;
     PublicLinkId::export_all(config)?;
+    ThreadId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     VersionId::export_all(config)
 }

@@ -5,6 +5,7 @@
 
 use thiserror::Error;
 
+use super::anchor::RangeLimit;
 use super::lib0::WireError;
 
 /// Why something was turned away. The document is exactly as it was before.
@@ -102,6 +103,12 @@ pub enum EditRefusal {
     RangeGone,
     #[error("there is no text in the range")]
     EmptyRange,
+    #[error(
+        "the range has more text than one mark may be put on: {} UTF-16 units in {} texts", most.units, most.texts
+    )]
+    RangeTooLong { most: RangeLimit },
+    #[error("some of the text in the range has {} marks of this kind already", most.overlap)]
+    TooManyMarks { most: RangeLimit },
 }
 
 /// Why an edit was not made.
