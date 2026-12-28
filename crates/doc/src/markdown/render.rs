@@ -9,7 +9,7 @@ use super::escape::{Position, longest_run, push_address, push_text};
 use super::names::Book;
 use super::spans::{Place, line, page_link};
 use super::table::{MAX_FILLERS, table};
-use super::{ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR};
+use super::{ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, toggle};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -365,7 +365,7 @@ impl Writer<'_> {
 
     fn toggle(&mut self, indent: u8, text: &[Inline]) {
         let line = line(text, Place::OneLine, self.book, &mut self.lost);
-        self.add(&format!("<details><summary>{line}</summary>"));
+        self.add(&toggle::first_line(&line));
         self.hosts.push(Host {
             indent,
             outside: self.prefix.len(),

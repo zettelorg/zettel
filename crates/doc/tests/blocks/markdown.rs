@@ -109,7 +109,7 @@ fn toggles() {
             (2, paragraph("h")),
             (0, bulleted("i")),
         ]),
-        "<details><summary>a \\<b> \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
+        "<details><summary>a \\&lt;b&gt; \\*c\\*</summary>\n\nd\n\n<details><summary>e</summary>\n\n\
          </details>\n\n</details>\n\n- f\n\n  <details><summary>g</summary>\n\n  h\n\n  \
          </details>\n\n- i\n",
     );

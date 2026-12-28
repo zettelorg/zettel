@@ -35,6 +35,10 @@
 //!
 //! No other HTML means anything. It becomes text, and as text it is written.
 //!
+//! The line of a toggle stands inside of HTML, where whoever reads Markdown takes nothing for Markdown and no
+//! backslash counts. So its Markdown is written there as HTML writes text, `&amp;`, `&lt;` and `&gt;`, and
+//! read back from that. No other text of a page stands in a block of HTML.
+//!
 //! # What is lost
 //!
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
