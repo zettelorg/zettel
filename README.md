@@ -32,7 +32,8 @@ workspaces on one server know nothing of each other.
 
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights.
+notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
+with an icon and a window of its own.
 
 ## How far it is
 

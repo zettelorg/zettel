@@ -12,4 +12,7 @@
     // Storage is blocked: follow the system.
   }
   document.documentElement.dataset["theme"] = dark ? "dark" : "light";
+  // The bar of the system above the page has the page's colour: --canvas in tokens.css.
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.setAttribute("content", dark ? "#1c1b1a" : "#ffffff");
 }

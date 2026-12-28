@@ -9,11 +9,28 @@ const script = read("../public/theme.js");
 const store = read("../src/ui/theme.ts");
 const key = /THEME_STORAGE_KEY = "([^"]+)"/.exec(store)?.[1] ?? "";
 
-/** Runs the script in a browser with this system theme and storage, and returns the page's theme. */
-function themeOf(system: "light" | "dark", saved: string | null | Error): unknown {
+/** What the script made of a page: its theme, and the colour of the system's bar above it. */
+interface Started {
+  theme: unknown;
+  bar: string;
+}
+
+/** Runs the script in a browser with this system theme and storage. */
+function start(system: "light" | "dark", saved: string | null | Error): Started {
   const dataset: Record<string, unknown> = {};
+  const bar = { content: /<meta name="theme-color" content="([^"]+)"/.exec(html)?.[1] ?? "" };
   runInNewContext(script, {
-    document: { documentElement: { dataset } },
+    document: {
+      documentElement: { dataset },
+      querySelector: (selector: string) =>
+        selector === 'meta[name="theme-color"]'
+          ? {
+              setAttribute(name: string, value: string) {
+                if (name === "content") bar.content = value;
+              },
+            }
+          : null,
+    },
     matchMedia: (query: string) => ({ matches: query === `(prefers-color-scheme: ${system})` }),
     localStorage: {
       getItem(name: string) {
@@ -22,8 +39,11 @@ function themeOf(system: "light" | "dark", saved: string | null | Error): unknow
       },
     },
   });
-  return dataset["theme"];
+  return { theme: dataset["theme"], bar: bar.content };
 }
+
+const themeOf = (system: "light" | "dark", saved: string | null | Error) =>
+  start(system, saved).theme;
 
 /**
  * The theme is applied twice: by public/theme.js before the first paint, and by src/ui/theme.ts
@@ -48,6 +68,44 @@ describe("public/theme.js", () => {
 
   it.each(["light", "dark"] as const)("follows a %s system when storage is blocked", (system) => {
     expect(themeOf(system, new Error("The operation is insecure."))).toBe(system);
+  });
+});
+
+/**
+ * The system draws a bar above the page: the status bar of a phone, the title bar of the installed
+ * app. It has the colour of the page, which is written down where no stylesheet reaches: in the
+ * page before its styles are there, in the script that knows the theme first, in the store that
+ * changes it later, and in the manifest, which has room for one theme only.
+ */
+describe("the colour of the system's bar", () => {
+  const tokens = read("../src/ui/styles/tokens.css");
+  const canvas = (theme: "light" | "dark") =>
+    new RegExp(`\\[data-theme="${theme}"\\] \\{[^}]*?--canvas: (#[0-9a-f]{6});`).exec(tokens)?.[1];
+  const manifest = read("../public/manifest.webmanifest");
+
+  it("is the page's colour in each theme, as the script sets it before the first paint", () => {
+    expect(canvas("light")).toMatch(/^#/);
+    expect(canvas("dark")).toMatch(/^#/);
+    expect(start("light", null).bar).toBe(canvas("light"));
+    expect(start("dark", null).bar).toBe(canvas("dark"));
+    expect(start("light", "dark").bar).toBe(canvas("dark"));
+    expect(start("dark", "light").bar).toBe(canvas("light"));
+  });
+
+  it("is the light one in the page as it arrives, before the script that needs it there", () => {
+    const tag = `<meta name="theme-color" content="${canvas("light") ?? ""}" />`;
+    expect(html).toContain(tag);
+    expect(html.indexOf(tag)).toBeLessThan(html.indexOf("/theme.js"));
+  });
+
+  it("is the same in the store that changes the theme later", () => {
+    expect(store).toContain(`light: "${canvas("light") ?? ""}",`);
+    expect(store).toContain(`dark: "${canvas("dark") ?? ""}",`);
+  });
+
+  it("is the light one in the manifest, for the bar and for the window before the page is there", () => {
+    expect(manifest).toContain(`"theme_color": "${canvas("light") ?? ""}"`);
+    expect(manifest).toContain(`"background_color": "${canvas("light") ?? ""}"`);
   });
 });
 

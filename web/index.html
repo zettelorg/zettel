@@ -2,11 +2,22 @@
 <html lang="en" class="h-full">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- The page reaches the edges of a phone's screen and keeps its own distance from the notch
+         and the bar at the bottom (the safe-area tokens). Where the browser can, the keyboard of
+         a phone makes the page shorter instead of covering its lower part. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light dark" />
+    <!-- The colour of the system's bar above the page: that of the page. theme.js sets the dark one. -->
+    <meta name="theme-color" content="#ffffff" />
     <title>Zettel</title>
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <!-- For the home screen of a phone of Apple's: the picture and the name under it, which would
+         otherwise be the title of the page that happened to be open. -->
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Zettel" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- Before anything is drawn: see the file. Not a module, which would run too late. -->
     <script src="/theme.js"></script>
