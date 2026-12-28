@@ -4,7 +4,7 @@ import { text } from "node:stream/consumers";
 import { expect, test, type Page } from "@playwright/test";
 
 import { claim } from "./support/app.ts";
-import { expectAccessibleAtEverySize } from "./support/axe.ts";
+import { expectAccessible, expectAccessibleAtEverySize } from "./support/axe.ts";
 import { join } from "./support/pages.ts";
 
 /**
@@ -72,11 +72,18 @@ test("a provider is connected, switched on for a workspace, and agreed to", asyn
   await page.getByRole("option", { name: "Another one that speaks like OpenAI" }).click();
   await form.getByRole("textbox", { name: "Address" }).fill(address());
   await form.getByRole("textbox", { name: "Name" }).fill("At home");
-  // No password field, so the browser does not offer to keep the key.
+  // Hidden as a password is, with a button for whoever wants to read what they typed.
   const key = form.getByLabel("Key", { exact: true });
-  await expect(key).toHaveAttribute("type", "text");
-  await expect(key).toHaveCSS("-webkit-text-security", "disc");
+  await expect(key).toHaveAttribute("type", "password");
+  await expect(key).toHaveAttribute("autocomplete", "off");
   await key.fill(KEY);
+  const show = form.getByRole("button", { name: "Show it" });
+  await show.click();
+  await expect(key).toHaveAttribute("type", "text");
+  await expect(key).toHaveValue(KEY);
+  await expectAccessible(page);
+  await show.click();
+  await expect(key).toHaveAttribute("type", "password");
   // A new connection is for no workspace until one is chosen.
   await expect(form.getByRole("combobox", { name: "Which workspaces may use it" })).toContainText(
     "Only those that I choose",

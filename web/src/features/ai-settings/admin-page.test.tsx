@@ -107,9 +107,8 @@ describe("a new connection", () => {
     const form = await screen.findByRole("dialog", { name: "New connection" });
     expect(within(form).getByLabelText("Address")).toHaveValue("https://api.anthropic.com");
     const key = within(form).getByLabelText("Key");
-    // Hidden as it is typed, and no field that a browser offers to keep.
-    expect(key).toHaveAttribute("data-masked");
-    expect(key).toHaveAttribute("type", "text");
+    // Hidden as a password is, and nothing that the browser is asked to fill in or to keep.
+    expect(key).toHaveAttribute("type", "password");
     expect(key).toHaveAttribute("autocomplete", "off");
     await user.type(key, "sk-made-up-0123456789");
     await user.click(within(form).getByRole("button", { name: "Add and check" }));

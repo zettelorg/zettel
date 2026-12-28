@@ -40,11 +40,6 @@
     opacity: 1;
   }
 
-  /* A secret in a field that is no password field, so that no browser offers to keep it: SecretField. */
-  input[data-masked] {
-    -webkit-text-security: disc;
-  }
-
   button,
   [role="button"],
   [role="tab"],
