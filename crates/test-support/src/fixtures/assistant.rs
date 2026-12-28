@@ -128,7 +128,7 @@ impl AssistantWorld {
                INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
                VALUES ($1::uuid, $4::uuid, $5::uuid, 1)
              ), lookups AS (
-               INSERT INTO ai_lookups (workspace_id, turn_id, position, kind, words, page_id)
+               INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, words, page_id)
                VALUES ($1::uuid, $4::uuid, 1, 'search', 'rent due', NULL),
                       ($1::uuid, $4::uuid, 2, 'page', NULL, $5::uuid)
              )

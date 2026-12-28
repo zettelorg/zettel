@@ -181,7 +181,7 @@ pub(super) async fn is_running(
 impl Db {
     /// Stores a question of the caller as the one that is being answered now.
     ///
-    /// It asks first whether the assistant works for them ([`assistant_for`]) and whether they and the workspace
+    /// It asks first whether the assistant works for them (`assistant_for`) and whether they and the workspace
     /// have something left of the day, and refuses with [`NotBegun`] if not. Then nothing is stored.
     ///
     /// # Errors
@@ -334,10 +334,10 @@ impl Db {
                SELECT $1, ended.id, given.page_id, given.number
                  FROM ended, unnest($10::uuid[], $11::int[]) AS given(page_id, number)
              ), lookups AS (
-               INSERT INTO ai_lookups (workspace_id, turn_id, position, kind, words, page_id)
-               SELECT $1, ended.id, looked.position, looked.kind, looked.words, looked.page_id
+               INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, words, page_id)
+               SELECT $1, ended.id, looked.step, looked.kind, looked.words, looked.page_id
                  FROM ended, unnest($12::text[], $13::text[], $14::uuid[])
-                        WITH ORDINALITY AS looked(kind, words, page_id, position)
+                        WITH ORDINALITY AS looked(kind, words, page_id, step)
              ) SELECT id FROM ended",
         )
         .bind(turn.scope.workspace_id().0)

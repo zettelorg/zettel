@@ -77,11 +77,12 @@ CREATE TABLE ai_sources (
 CREATE TABLE ai_lookups (
     workspace_id UUID NOT NULL,
     turn_id UUID NOT NULL,
-    position INTEGER NOT NULL,
+    -- Which one of the turn it was: the first is 1.
+    step INTEGER NOT NULL,
     kind TEXT NOT NULL,
     words TEXT,
     page_id UUID,
-    PRIMARY KEY (workspace_id, turn_id, position),
+    PRIMARY KEY (workspace_id, turn_id, step),
     CONSTRAINT ai_lookups_kind_check CHECK (kind IN ('search', 'page', 'spaces', 'tags', 'recent')),
     CONSTRAINT ai_lookups_words_check CHECK ((kind = 'search') = (words IS NOT NULL) AND char_length(words) <= 500),
     CONSTRAINT ai_lookups_page_check CHECK ((kind = 'page') = (page_id IS NOT NULL)),

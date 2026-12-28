@@ -197,7 +197,7 @@ pub(super) async fn turns_before(
     let sources = sources.bind(workspace.0).bind(&ids).fetch_all(pool);
     let looked_up = sqlx::query_as(
         "SELECT turn_id, kind, words, page_id FROM ai_lookups
-          WHERE workspace_id = $1 AND turn_id = ANY($2) ORDER BY position",
+          WHERE workspace_id = $1 AND turn_id = ANY($2) ORDER BY step",
     );
     let looked_up = looked_up.bind(workspace.0).bind(&ids).fetch_all(pool);
     let (sources, looked_up): (Vec<(Uuid, Uuid, i32)>, Vec<LookupRow>) =

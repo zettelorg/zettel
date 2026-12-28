@@ -45,6 +45,11 @@ delete_workspace                 Refused  destroy  no: RefusesTokens  -
 get_assistant                    Refused  read     no: RefusesTokens  -
 confirm_assistant                Refused  change   no: RefusesTokens  -
 drop_assistant_agreement         Refused  destroy  no: RefusesTokens  -
+list_assistant_conversations     Refused  read     no: RefusesTokens  -
+create_assistant_conversation    Refused  add      no: RefusesTokens  -
+get_assistant_conversation       Refused  read     no: RefusesTokens  -
+rename_assistant_conversation    Refused  change   no: RefusesTokens  -
+delete_assistant_conversation    Refused  destroy  no: RefusesTokens  -
 get_assistant_settings           Refused  read     no: RefusesTokens  -
 set_assistant_settings           Refused  change   no: RefusesTokens  -
 list_audit                       Admin    read     listed             -

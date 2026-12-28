@@ -228,6 +228,7 @@ const idOfMade = {
   invite: "invite_id",
   token: "token_id",
   ai_connection: "connection_id",
+  ai_conversation: "conversation_id",
   public_link: "public_link_id",
 } as const satisfies Record<Made["kind"], string>;
 

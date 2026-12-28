@@ -202,8 +202,8 @@ async fn somebody_who_is_no_admin_any_more_connects_nothing() -> Result<()> {
     let wanted = wish.with(NewKey::None);
     let another = AiConnectionId::generate();
     for refused in [
-        db.add_ai_connection(&root, another, wanted).await,
-        db.change_ai_connection(&root, id, wanted).await,
+        db.add_ai_connection(&root, another, wanted).await.map(drop),
+        db.change_ai_connection(&root, id, wanted).await.map(drop),
         db.delete_ai_connection(&root, id).await,
         db.note_ai_models(&root, id, &wish.address, &[]).await,
     ] {

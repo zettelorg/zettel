@@ -69,6 +69,7 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
         TagWorld::create(&test_db, workspace, &pages).await?;
         ImportWorld::create(&test_db, workspace, &pages).await?;
         AssistantWorld::create(&test_db, workspace).await?;
+        AssistantWorld::talk(&test_db, workspace, &workspace.member, pages.child).await?;
         PublicWorld::create(&test_db, workspace, &pages).await?;
     }
     // A line in both logs, so that no table is empty.

@@ -79,7 +79,7 @@ const TALKS: &str = "WITH talks AS (
     INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
     SELECT t.workspace_id, t.id, p.id, row_number() OVER (PARTITION BY t.id ORDER BY p.id)
       FROM turns t CROSS JOIN pages p
-) INSERT INTO ai_lookups (workspace_id, turn_id, position, kind, page_id)
+) INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, page_id)
   SELECT t.workspace_id, t.id, row_number() OVER (PARTITION BY t.id ORDER BY p.id), 'page', p.id
     FROM turns t CROSS JOIN pages p";
 
