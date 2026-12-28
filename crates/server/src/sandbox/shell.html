@@ -70,8 +70,12 @@
         };
 
         // ── What it says to the page around it ────────────────────────────────────────────────────────
-        // Over a port that nothing else in here has. The page counts all else that comes from here.
+        // Over a port that nothing else in here has: no script of a source runs while a message from it
+        // or to it is heard. The page counts what comes over it all the same, and all else that comes
+        // from here.
         const send = method(MessagePort, "postMessage");
+        const { setTimeout } = own;
+        const later = (work) => apply(setTimeout, own, [work, 0]);
         let port = null;
         const tell = (news) => {
           if (port !== null) send(port, news);
@@ -114,6 +118,16 @@
           };
         }
         Object.defineProperty(own, "focus", { value: nothing });
+        // To show what is wrong with a field takes the keyboard to it, in Firefox even out of the page around
+        // this one. Until the reader has come in, the answer is given and nothing is shown.
+        for (const name of Object.getOwnPropertyNames(own)) {
+          const type = /^(HTML\w+Element|ElementInternals)$/.test(name) ? own[name] : null;
+          if (!type || !Object.hasOwn(type.prototype, "reportValidity")) continue;
+          const [report, check] = [method(type, "reportValidity"), method(type, "checkValidity")];
+          type.prototype.reportValidity = function () {
+            return isIn && hasKeyboard(document) ? report(this) : check(this);
+          };
+        }
         // The way out. It is heard before anything in the source hears it, and nothing takes it away: what
         // removes the listeners of a page, opening it anew, is not possible here.
         const keyOf = getter(KeyboardEvent, "key");
@@ -334,7 +348,10 @@
             port.onmessage = (order) => {
               isIn = dataOf(order).isIn === true;
             };
-            show(dataOf(event));
+            // In a turn of its own. For as long as this message is heard, everything on the page can ask
+            // for it by `window.event`, and it holds the port.
+            const given = dataOf(event);
+            later(() => show(given));
           },
           true,
         );

@@ -92,6 +92,29 @@ function keyboard(): void {
     await expect(page.getByText(/they took the keyboard/)).toHaveCount(0);
   });
 
+  test("a block that shows what is wrong with a field takes no letter from the page", async ({
+    page,
+  }) => {
+    // Every field that can be wrong, shown as wrong all the time. A browser puts the keyboard there.
+    const shows = `${LISTENS}<form id="f"><input id="r" required><select id="s" required><option value=""></option></select>
+      <textarea id="a" required></textarea></form><p id="on"></p><script>
+      const all = ["f", "r", "s", "a"].map((id) => document.getElementById(id));
+      setInterval(() => {
+        for (const one of all) one.reportValidity();
+        all[1].setCustomValidity("no");
+        document.getElementById("on").textContent = String(all[1].reportValidity());
+      }, 10);
+    </script>`;
+    await openRun(page, [{ html: shows }, { line: "one" }]);
+    // The answer is still given: the field is wrong.
+    await expect(result(page).locator("#on")).toHaveText("false");
+    const typed = " and forty letters that all stay in the page";
+    await typeIn(page, 0, typed);
+    await expect(line(page, 0)).toHaveText(`one${typed}`);
+    await expect(result(page).locator("#got")).toHaveText("");
+    await expect(page.getByText(/they took the keyboard/)).toHaveCount(0);
+  });
+
   test("a pointer that comes to rest on a block does not let it have the keyboard", async ({
     page,
   }) => {
@@ -173,6 +196,11 @@ function endurance(): void {
     await expect(result(page).locator("p")).toHaveText("a");
     await typeIn(page, 0, " goes on");
     await expect(line(page, 0)).toHaveText("one goes on");
+    // The yes is gone with that. Whoever comes again is asked, and told why.
+    await page.reload();
+    await expect(page.getByText(/they kept the page busy/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run its scripts" })).toBeVisible();
+    await expect(result(page).locator("p")).toHaveText("a");
   });
 
   test("a source that stops the page does not start by itself again, in a new tab either", async ({
@@ -283,6 +311,37 @@ function ways(): void {
     await expect(first.locator("#link")).toBeVisible();
     expect(opened).toEqual([]);
     expect(page.url()).toBe(address);
+  });
+
+  test("a block finds nothing of what the page says to it", async ({ page }) => {
+    // The page hands a block its source in a message, with the line between the two. Whatever a source
+    // has running from its first moment looks for that message, and listens for more.
+    const looks = `${LISTENS}<p id="seen"></p><script>
+      const seen = document.getElementById("seen"), found = new Set();
+      const look = (when) => {
+        const now = when + ":" + (window.event ? window.event.type : "none");
+        if (found.has(now)) return;
+        found.add(now);
+        seen.textContent = [...found].sort().join(" ");
+      };
+      look("first");
+      Promise.resolve().then(() => look("next"));
+      new MutationObserver(() => look("change")).observe(document, { subtree: true, childList: true });
+      addEventListener("message", () => look("heard"), true);
+      setInterval(() => look("later"), 5);
+    </script>`;
+    await openRun(page, [{ line: "one" }, { html: looks }]);
+    const seen = result(page).locator("#seen");
+    await expect(seen).toHaveText(/later:none/);
+    // The page says over that line that the reader comes in, and the block that they leave.
+    await goInto(page);
+    await page.keyboard.press("a");
+    await expect(result(page).locator("#got")).toHaveText("a");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("textbox", { name: "Page text" })).toBeFocused();
+    await typeIn(page, 0, " goes on");
+    await expect(line(page, 0)).toHaveText("one goes on");
+    await expect(seen).toHaveText("change:none first:none later:none next:none");
   });
 
   test("the word HTML stays in sight over a block that looks like something else", async ({

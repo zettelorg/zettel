@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stopFrames } from "../../format/testing";
 import { lastFrame, ready, says, strays, stubLines } from "../testing";
-import { Frame, type FrameNews, MOST_STRAYS } from "./frame";
+import { Frame, type FrameNews, MOST_SAID, MOST_STRAYS } from "./frame";
+import { readSaid } from "./said";
 
 const source = { html: "<p>a", runs: true, libraries: ["lib"] };
 
@@ -44,25 +45,80 @@ describe("the frame that a source is shown in", () => {
     expect(again).not.toHaveBeenCalled();
   });
 
-  it("is believed only on that line, and only what it can say", () => {
+  it("is believed only on that line", () => {
     ready(lastFrame());
-    for (const data of [{ is: "drawn" }, { is: "leave" }, { is: "height", height: 9 }]) {
-      strays(lastFrame(), data);
-    }
     for (const data of [
-      null,
-      "drawn",
-      { is: "ended", why: "greedy" },
-      { is: "height" },
-      { is: "height", height: "9" },
-      { is: "height", height: NaN },
+      { is: "drawn", hasScript: true },
+      { is: "leave" },
+      { is: "height", height: 9 },
     ]) {
-      says(lastFrame(), data);
+      strays(lastFrame(), data);
     }
     screen_.next();
     expect(news).toEqual([]);
     says(lastFrame(), { is: "drawn", hasScript: true });
     expect(news).toEqual([{ is: "drawn", waits: true }]);
+  });
+
+  // The one place where it is decided what a frame may say: three small things, and each exactly.
+  it("can say three things on it, and nothing beside them", () => {
+    const ours = [
+      { is: "drawn", hasScript: false },
+      { is: "height", height: 9.5 },
+      { is: "leave" },
+    ];
+    for (const said of ours) expect(readSaid(said)).toEqual(said);
+    for (const data of [
+      null,
+      undefined,
+      "drawn",
+      7,
+      [],
+      {},
+      { is: "ended", why: "greedy" },
+      { is: "toString" },
+      { is: "drawn" },
+      { is: "drawn", hasScript: 1 },
+      { is: "height" },
+      { is: "height", height: "9" },
+      { is: "height", height: Number.NaN },
+      { is: "height", height: Infinity },
+      { is: "height", height: 9, more: [1, 2, 3] },
+      { is: "leave", height: 9 },
+      { is: "drawn", hasScript: true, html: "x".repeat(100) },
+    ]) {
+      expect(readSaid(data), JSON.stringify(data)).toBeNull();
+    }
+  });
+
+  it.each([{ is: "ended", why: "greedy" }, { is: "height", height: 9, more: [1] }, null])(
+    "is ended by %j on that line, which the empty page would not say",
+    (data) => {
+      says(lastFrame(), data);
+      expect(news).toEqual([{ is: "ended", why: "flooded" }]);
+      expect(frame.element.isConnected).toBe(false);
+    },
+  );
+
+  it("is ended when it is said twice that the source stands", () => {
+    says(lastFrame(), { is: "drawn", hasScript: false });
+    says(lastFrame(), { is: "drawn", hasScript: false });
+    expect(news).toEqual([
+      { is: "drawn", waits: false },
+      { is: "ended", why: "flooded" },
+    ]);
+  });
+
+  it("is ended when more is said on that line than the empty page says, and not for the same over time", () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(5000);
+    const height = () => says(lastFrame(), { is: "height", height: 9 });
+    for (let n = 0; n < MOST_SAID; n++) height();
+    now.mockReturnValue(6000);
+    for (let n = 0; n < MOST_SAID; n++) height();
+    expect(frame.element.isConnected).toBe(true);
+    height();
+    expect(news).toEqual([{ is: "ended", why: "flooded" }]);
+    expect(frame.element.isConnected).toBe(false);
   });
 
   it("has its last height read once for each picture of the screen", () => {
