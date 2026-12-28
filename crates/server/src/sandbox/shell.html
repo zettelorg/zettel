@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>A block of a page</title>
+  </head>
+  <body>
+    <script>
+      // The empty page in which a block shows its HTML. It holds nothing of anybody's: the page around it
+      // hands it the source, once. This is the only script that ever runs here: the policy that this file is
+      // sent with names it by its hash (`sandbox/mod.rs`), so no script, no handler and no address of a
+      // source runs, whatever is in it, and nothing is loaded from anywhere.
+      //
+      // What is left to do here is what no policy says: to take out of a source what a browser would
+      // connect to or look up without a script, to say how high it is, and to hear the key that leads out.
+      (() => {
+        const page = window.parent;
+        // Opened by itself, it stays empty.
+        if (page === window) return;
+        const tell = (news) => page.postMessage(news, "*");
+
+        // A source runs nothing, but it names things. A field called `remove` in a form stands where the
+        // function of that name is looked for, and so does a picture called `body` in a document. So what
+        // is asked of a node of the source is taken from the kind of node, never looked up on the node.
+        const { apply } = Reflect;
+        const getter = (type, name) => {
+          const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
+          return (of) => apply(get, of, []);
+        };
+        const method = (type, name) => {
+          const call = type.prototype[name];
+          return (of, ...given) => apply(call, of, given);
+        };
+        const typeOf = getter(Node, "nodeType");
+        const nameOf = getter(Element, "localName");
+        const spaceOf = getter(Element, "namespaceURI");
+        const attributesOf = getter(Element, "attributes");
+        const rootOf = getter(Document, "documentElement");
+        const inDocument = method(Document, "querySelectorAll");
+        const byId = method(Document, "getElementById");
+        const [matches, remove, replace, dropNode, bring] = [
+          method(Element, "matches"),
+          method(Element, "remove"),
+          method(Element, "replaceWith"),
+          method(Element, "removeAttributeNode"),
+          method(Element, "scrollIntoView"),
+        ];
+        const isElement = (node) => {
+          try {
+            return typeOf(node) === 1;
+          } catch {
+            return false;
+          }
+        };
+
+        // ── The way out ───────────────────────────────────────────────────────────────────────────────
+        // The reader comes in by pressing a button of the page around this one, and types into the fields
+        // of a source if it has any. Escape leads back to the text.
+        addEventListener(
+          "keydown",
+          (event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            tell({ is: "leave" });
+          },
+          true,
+        );
+
+        // ── Addresses ─────────────────────────────────────────────────────────────────────────────────
+        // An address is `href`, with whatever prefix, on an element of whatever kind. A press follows it
+        // wherever a browser takes the element for a link, and in a formula that can be any element, so
+        // nothing here goes by a list of the elements that are links. A drawing is the one place where it
+        // is known what is none: there only `a` follows its address, and every other element draws from
+        // it, as a shape that is used again does, a path for text, or a picture.
+        //
+        // Two addresses stay in a source: one to a place in the source itself, and a picture that is
+        // written out, on what draws a picture from it, which is `image` and `feImage` of a drawing.
+        const DRAWING = "http://www.w3.org/2000/svg";
+        const IS_PICTURE = /^[\t\n\f\r ]*data:image\//i;
+        const unprefixed = (name) => name.slice(name.lastIndexOf(":") + 1);
+        const isAddress = (name) => /^href$/i.test(unprefixed(name));
+        const isWithin = (address) => address[0] === "#";
+        const isDrawn = (element) => spaceOf(element) === DRAWING;
+        const follows = (element) => !isDrawn(element) || nameOf(element) === "a";
+        const drawsPicture = (element) =>
+          isDrawn(element) && /^(image|feimage)$/i.test(nameOf(element));
+        /** The address that a press on this would follow, if it has one. */
+        const addressOf = (node) => {
+          if (!isElement(node) || !follows(node)) return undefined;
+          return [...attributesOf(node)].find(({ localName }) => isAddress(localName))?.value;
+        };
+
+        // ── Presses ───────────────────────────────────────────────────────────────────────────────────
+        // One rule: a press on what has an address, or on what is inside it, does nothing of what a
+        // browser would do with it. A browser makes a `click` or an `auxclick` of every way to press: any
+        // button, with any key held, and the keys that press what the keyboard is on. Both are stopped
+        // here, so no window and no tab opens, no file is saved, and the frame goes nowhere, not even to a
+        // place in itself, whatever the element is and whatever a browser does for the key that is held.
+        // A plain press on an address within the source is done here instead: that place is shown.
+        const isPlain = ({ type, button, ctrlKey, metaKey, shiftKey, altKey }) =>
+          type === "click" && button === 0 && !(ctrlKey || metaKey || shiftKey || altKey);
+        const named = (address) => {
+          try {
+            return decodeURIComponent(address.slice(1));
+          } catch {
+            return address.slice(1);
+          }
+        };
+        const placeOf = (name) =>
+          byId(document, name) ??
+          inDocument(document, `a[name="${CSS.escape(name)}"]`)[0] ??
+          (name === "" || name === "top" ? rootOf(document) : undefined);
+        const onPress = (event) => {
+          const address = event
+            .composedPath()
+            .map(addressOf)
+            .find((one) => one !== undefined);
+          if (address === undefined) return;
+          event.preventDefault();
+          if (!isPlain(event) || !isWithin(address)) return;
+          const place = placeOf(named(address));
+          if (place !== undefined) bring(place);
+        };
+        addEventListener("click", onPress, true);
+        addEventListener("auxclick", onPress, true);
+
+        // ── Markup ────────────────────────────────────────────────────────────────────────────────────
+        // It is read apart from this page, where nothing in it loads and no shadow root is made of it, and
+        // put here once what follows is out of it.
+        const parser = new DOMParser();
+
+        // A frame inside would be a page of its own, and what it loads is asked for by the browser.
+        const FRAMES = "iframe, frame, object, embed, fencedframe";
+        // Of `meta` only the one stays that says in which colours a block is drawn. Every other tells the
+        // browser something: to go elsewhere after a while, or what to send along with a request.
+        const META = 'meta:not([name="color-scheme" i]), meta[http-equiv]';
+        // What makes a browser connect, look a name up or go elsewhere without any script. A script is
+        // among them though the policy alone keeps it from running: it is the second lock for that, and
+        // the page around this one says under the block that there was one.
+        const TAKEN_OUT = `script, link, base, ${META}, ${FRAMES}`;
+
+        // ── Attributes ────────────────────────────────────────────────────────────────────────────────
+        // One rule: an attribute goes when a block would, by it, do something outside its own box or to the
+        // browser of the reader. Its name alone says so, with whatever prefix, on whatever element:
+        //   - it runs something: every handler (`on…`);
+        //   - it moves the keyboard without a press in the block: `accesskey`, `autofocus`;
+        //   - it says what a press or a sent form does to the browser or tells another server, which is a
+        //     window, a file, a line at the foot of the browser or a request: `target`, `formtarget`,
+        //     `xlink:show`, `xlink:actuate`, `download`, `ping`, `attributionsrc`, `action`, `formaction`,
+        //     `actiontype`;
+        //   - it is an address that does not stay, see above;
+        //   - it names one of these for an animation to set later (`attributeName`).
+        // What a block is drawn from (`src`, `srcset`, `poster`, `style`, `background`) stays: the policy
+        // of this page lets it draw what is written out in the source, and nothing from anywhere. So does
+        // what only goes with a request (`referrerpolicy`, `crossorigin`), since none leaves.
+        const isHandler = (name) => /^on/i.test(name);
+        const ACTS = new Set([
+          ...["accesskey", "autofocus"],
+          ...["target", "formtarget", "show", "actuate", "download", "ping", "attributionsrc"],
+          ...["action", "formaction", "actiontype"],
+        ]);
+        const acts = (name) =>
+          isHandler(name) || ACTS.has(unprefixed(name).toLowerCase()) || isAddress(name);
+        const RUNS = /^[\s\0-\x1f]*javascript:/i;
+        /** Takes out of an element what that rule names. Tells whether something of it would have run. */
+        const clean = (element) => {
+          let hasScript = nameOf(element) === "script";
+          for (const node of [...attributesOf(element)]) {
+            const { localName, value } = node;
+            const stays =
+              isAddress(localName) &&
+              (isWithin(value) || (drawsPicture(element) && IS_PICTURE.test(value)));
+            const isSetLater = /^attributename$/i.test(localName) && acts(value.trim());
+            hasScript ||= isHandler(localName) || (acts(localName) && RUNS.test(value));
+            if ((acts(localName) && !stays) || isSetLater) dropNode(element, node);
+          }
+          if (matches(element, TAKEN_OUT)) remove(element);
+          return hasScript;
+        };
+
+        // ── The source ────────────────────────────────────────────────────────────────────────────────
+        let told = -1;
+        const heights = new ResizeObserver(() => {
+          const { height } = rootOf(document).getBoundingClientRect();
+          if (height === told) return;
+          told = height;
+          tell({ is: "height", height });
+        });
+        const show = (html) => {
+          const parsed = parser.parseFromString(html, "text/html");
+          const hasScript = [...inDocument(parsed, "*")].map(clean).includes(true);
+          replace(rootOf(document), rootOf(parsed));
+          heights.observe(rootOf(document));
+          tell({ is: "drawn", hasScript });
+        };
+
+        // Once, from the page around this one. Any window that knows of this one can post here.
+        let isGiven = false;
+        addEventListener("message", (event) => {
+          if (isGiven || event.source !== page) return;
+          isGiven = true;
+          show(String(event.data.html));
+        });
+        addEventListener("load", () => tell({ is: "ready" }), { once: true });
+      })();
+    </script>
+  </body>
+</html>

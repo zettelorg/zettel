@@ -9,6 +9,7 @@ import { openBody, pageBodyOptions } from "../collab/body";
 import { charactersOf } from "../collab/characters";
 import type { CompositionGate } from "../collab/composition";
 import type { MergeGuard } from "../collab/mergeGuard";
+import { madeId } from "../schema/ids";
 import { LoopLimit } from "./limits";
 
 /**
@@ -59,7 +60,9 @@ export class Client {
     const doc = new Y.Doc();
     doc.clientID = clientId;
     Y.applyUpdate(doc, page);
-    const { guard, gate, extensions } = openBody(doc, () => `c${this.index}-${this.created++}`);
+    const { guard, gate, extensions } = openBody(doc, () =>
+      madeId(`c${this.index}-${this.created++}`),
+    );
     const left = this.without;
     const editor = new Editor({
       element: document.createElement("div"),

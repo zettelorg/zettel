@@ -3,9 +3,10 @@ use std::io::Cursor;
 
 use proptest::prelude::*;
 use zettel_api::{
-    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, Inline, LinkHref, Mark,
-    TableCell, TableRow,
+    Block, BlockContent, CellKind, CellSpan, DisplayName, ExportFormat, Indent, Inline, LinkHref,
+    Mark, TableCell, TableRow,
 };
+use zettel_doc::markdown::Names;
 use zettel_doc::media::runs_from_disk;
 use zettel_export::{Exported, MAX_PATH, PageRecord};
 use zettel_text::FoldedName;
@@ -198,6 +199,69 @@ fn html_has_nothing_of_what_somebody_typed_as_html() {
             );
         }
     }
+}
+
+/// A block that shows HTML, whose source ends everything that could hold it: the fence of Markdown, with
+/// runs of backticks of its own, and the code of the HTML export.
+const SOURCE: &str = "<script>alert(1)</script>\n```\n````\n# no heading\n\
+                      </code></pre><script>alert(2)</script><img src=x onerror=alert(3)>\n~~~";
+const DIAGRAM: &str = "flowchart LR\n  A[\"</code><script>alert(4)</script>\"] --> B";
+
+fn shown() -> Vec<Block> {
+    let html = BlockContent::Html {
+        height: None,
+        text: SOURCE.to_owned(),
+    };
+    let diagram = BlockContent::Code {
+        language: Some("mermaid".to_owned().try_into().unwrap()),
+        text: DIAGRAM.to_owned(),
+    };
+    let block = |content| Block {
+        id: None,
+        indent: Indent::MIN,
+        content,
+    };
+    vec![block(html), block(diagram)]
+}
+
+#[test]
+fn a_block_that_shows_html_or_a_diagram_is_its_source_in_an_export() {
+    let sheets = vec![Sheet::new(1, None, "Shown", shown())];
+    let mut setting = Setting::new(ExportFormat::Markdown);
+    let markdown = &texts(&written(&setting, &sheets))["General/Shown.md"];
+    let (_, text) = markdown.split_once("\n---\n\n").unwrap();
+    // The fence is longer than the longest run of backticks in the source, so the source does not end it.
+    let fence = "`````html preview\n";
+    assert!(text.starts_with(fence), "{text}");
+    let mermaid = format!("\n```mermaid\n{DIAGRAM}\n```\n");
+    assert!(text.ends_with(&mermaid), "{text}");
+    // Read as Markdown it is those two blocks again, with every letter, and no line of the source is a block.
+    let read = zettel_doc::markdown::parse(text, &Names::default()).unwrap();
+    let contents: Vec<_> = read.blocks.into_iter().map(|block| block.content).collect();
+    let given: Vec<_> = shown().into_iter().map(|block| block.content).collect();
+    assert_eq!(contents, given);
+
+    setting.format = ExportFormat::Html;
+    let html = &texts(&written(&setting, &sheets))["General/Shown.html"];
+    only_our_tags(html);
+    assert_eq!(html.matches("<script").count(), 0);
+    assert_eq!(html.matches("<img").count(), 0);
+    // Both are code, and each ends where we end it.
+    assert_eq!(html.matches("<pre").count(), 2);
+    assert_eq!(html.matches("</code></pre>").count(), 2);
+    assert!(
+        html.contains(
+            "<pre data-language=\"html\"><code>&lt;script&gt;alert(1)&lt;/script&gt;\n```"
+        )
+    );
+    assert!(
+        html.contains(
+            "&lt;/code&gt;&lt;/pre&gt;&lt;script&gt;alert(2)&lt;/script&gt;&lt;img src=x"
+        )
+    );
+    assert!(html.contains("<pre data-language=\"mermaid\"><code>flowchart LR\n"));
+    // No drawing is made of a diagram.
+    assert_eq!(html.matches("<svg").count(), 0);
 }
 
 /// The names of all entries, as they are written, after a look at each: it leads nowhere but into the folder

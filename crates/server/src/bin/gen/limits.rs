@@ -1,5 +1,5 @@
-//! `WireLimits.ts`: the limits that the UI has to know, each as a type of one number. The UI writes them
-//! down again as values, and `tsc` compares the two.
+//! `WireLimits.ts`: the limits that the UI has to know, each as a type of one number or one text. The UI
+//! writes them down again as values, and `tsc` compares the two.
 
 use std::fmt::Write as _;
 
@@ -28,13 +28,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_limit_is_a_number_of_its_own() {
+    fn every_limit_is_a_value_of_its_own() {
         let file = render(&WIRE_LIMITS).unwrap();
         assert!(file.contains("\n  max_indent: 32;\n"), "{file}");
         assert!(
             file.contains("\n  body_request_bytes: 8388608;\n"),
             "{file}"
         );
-        assert_eq!(file.matches(';').count(), 18, "{file}");
+        assert!(
+            file.contains("\n  id_alphabet: \"-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz\";\n"),
+            "{file}"
+        );
+        assert_eq!(file.matches(';').count(), 20, "{file}");
     }
 }

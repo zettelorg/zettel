@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+html5ever = { workspace = true }
 percent-encoding = { workspace = true }
 pulldown-cmark = { workspace = true }
 serde = { workspace = true }

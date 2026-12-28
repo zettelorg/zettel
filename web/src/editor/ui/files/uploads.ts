@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 
 import { ApiError, errorMessage } from "@/api/errors";
-import type { StoredFile } from "@/api/types";
+import type { BlockId, StoredFile } from "@/api/types";
 
 import { nowKnown } from "./known";
 import { originOf, release } from "./origins";
@@ -49,13 +49,13 @@ const previewOf = (file: File): string | null =>
   file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
 
 /** Whether an upload is still the one the record has: one that was stopped or replaced is not. */
-const isSame = (record: PageRecord, key: string, running: Running): boolean => {
+const isSame = (record: PageRecord, key: BlockId, running: Running): boolean => {
   const now = record.uploads.get().get(key);
   return now?.is === "uploading" && now.stop === running.stop;
 };
 
 /** Writes how far an upload is, as long as it is still the upload of its block. */
-function tell(record: PageRecord, key: string, running: Running): void {
+function tell(record: PageRecord, key: BlockId, running: Running): void {
   if (!isSame(record, key, running)) return;
   record.uploads.set(new Map(record.uploads.get()).set(key, running));
 }
@@ -64,7 +64,7 @@ function tell(record: PageRecord, key: string, running: Running): void {
  * Ends an upload in whatever way: its picture is given back to the browser, and its blocks show
  * what `left` says, or nothing more. An upload that another one has replaced ends unseen.
  */
-function end(record: PageRecord, key: string, running: Running, left: Upload | null): void {
+function end(record: PageRecord, key: BlockId, running: Running, left: Upload | null): void {
   if (!isSame(record, key, running)) return;
   if (running.preview !== null) {
     URL.revokeObjectURL(running.preview);
@@ -82,7 +82,7 @@ function end(record: PageRecord, key: string, running: Running, left: Upload | n
  * the record now. That need not be the one the upload was started for, which may have been given up
  * for another of the same page meanwhile.
  */
-function arrive(record: PageRecord, key: string, running: Running, stored: StoredFile): void {
+function arrive(record: PageRecord, key: BlockId, running: Running, stored: StoredFile): void {
   nowKnown(record.known, [stored]);
   // The picture is the one that was shown while it was sent, and as large.
   const shape = running.preview === null ? undefined : record.shapes.get(running.preview);
@@ -100,7 +100,7 @@ function arrive(record: PageRecord, key: string, running: Running, stored: Store
  * nothing, and nothing else is changed for it. A failure that may pass, a broken connection or a
  * server that is asked too often, is tried again by itself after each of `WAITS`.
  */
-export function upload(doc: Y.Doc, files: FileStore, block: string, file: File): void {
+export function upload(doc: Y.Doc, files: FileStore, block: BlockId, file: File): void {
   if (doc.isDestroyed) return;
   const record = recordOf(doc);
   const key = originOf(record, block);

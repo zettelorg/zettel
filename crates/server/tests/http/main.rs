@@ -21,6 +21,7 @@ mod pages;
 mod personal;
 mod public;
 mod refusals;
+mod sandbox;
 mod search;
 mod session;
 mod sharing;

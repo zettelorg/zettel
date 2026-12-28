@@ -202,6 +202,28 @@ describe("a page of a public link", () => {
     expect(screen.getByText("This picture is not here")).toBeInTheDocument();
   });
 
+  it("shows an HTML block and a diagram as their source, and draws nothing of either", async () => {
+    const html = '<b id="made">bold</b><script>run()</script><a href="https://example.org">out</a>';
+    const diagram = "flowchart LR\n  A --> B";
+    mockApi({
+      [`GET ${S}`]: () =>
+        shared({
+          shows: "page",
+          blocks: [
+            { indent: 0, content: { type: "html", height: null, text: html } },
+            { indent: 0, content: { type: "code", language: "mermaid", text: diagram } },
+          ],
+        }),
+    });
+    const { container } = open(`/shared/${secret}`);
+    expect(await screen.findByText(html)).toBeInTheDocument();
+    const sources = [...container.querySelectorAll("pre code")].map((code) => code.textContent);
+    expect(sources).toEqual([html, diagram]);
+    // No frame, nothing that the source names, no picture, and no link out of the page.
+    expect(container.querySelector("iframe, #made, script")).toBeNull();
+    expect(container.querySelector("article")?.querySelector("img, svg, a")).toBeNull();
+  });
+
   it("says that a page without a title has none, and that an empty one is empty", async () => {
     mockApi({ [`GET ${S}`]: () => shared({ page: ref(plan, ""), shows: "page", blocks: [] }) });
     open(`/shared/${secret}`);

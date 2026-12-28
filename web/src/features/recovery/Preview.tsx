@@ -146,7 +146,8 @@ interface ContentProps {
 
 /** A block of any kind. What is no text is named, or drawn as plainly as it can be. */
 function Content({ content, number, level, names }: ContentProps) {
-  if (content.type === "code") {
+  // The source of HTML, as code: nothing runs in a page that is only looked at.
+  if (content.type === "code" || content.type === "html") {
     return (
       <pre className="overflow-x-auto rounded-md bg-sunken px-3 py-2 font-mono text-code whitespace-pre">
         {content.text}

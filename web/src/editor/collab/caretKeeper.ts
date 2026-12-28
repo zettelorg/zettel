@@ -9,7 +9,8 @@ import { charactersOf } from "./characters";
 import { type Context, contextAt, findPlace } from "./context";
 import { placeIn, units } from "./inlineContent";
 import type { MergeGuard } from "./mergeGuard";
-import { blockId, originalId } from "./blocks";
+import { originalId } from "../schema/ids";
+import { blockId } from "./blocks";
 import { holdersOf } from "./textSlots";
 import { UndoCaret } from "./undoCaret";
 

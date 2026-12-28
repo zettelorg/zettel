@@ -145,7 +145,7 @@ fn type_at(
 fn add(world: &mut World, who: usize, at: usize) {
     if let Some(count) = blocks(world, who) {
         let word = world.oracle.word();
-        let id = format!("b-{word}");
+        let id = format!("b-{}", word.trim_end_matches([';', ',']));
         let typed = vec![word.clone()];
         let browser = &mut world.browsers[who];
         browser.change(typed, |editor| {

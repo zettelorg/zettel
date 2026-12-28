@@ -31,6 +31,7 @@ describe("a page as plain text", () => {
         block({ type: "quote", text: [plain("So it goes")] }),
         block({ type: "divider" }),
         block({ type: "code", language: null, text: "let a = 1;\nlet b = 2;" }),
+        block({ type: "html", height: null, text: "<b>source</b>" }),
       ]),
     ).toBe(
       [
@@ -44,6 +45,7 @@ describe("a page as plain text", () => {
         "---",
         "let a = 1;",
         "let b = 2;",
+        "<b>source</b>",
       ].join("\n"),
     );
   });

@@ -1,7 +1,9 @@
 import * as Y from "yjs";
 
-import type { CreateId } from "../schema/ids";
-import { blockId, blocksOf, insertBelow, originalId, rescuedBy } from "./blocks";
+import type { BlockId } from "@/api/types";
+
+import { type CreateId, originalId, rescuedBy, rescueName } from "../schema/ids";
+import { blockId, blocksOf, insertBelow } from "./blocks";
 import { holdsInlineContent, insertInline, placeIn, splitAt, units } from "./inlineContent";
 import { setAttributes } from "./inlinePieces";
 import type { LostPiece, LostRun, LostText } from "./lostContent";
@@ -55,7 +57,7 @@ class Homes {
   }
 
   /** The block, or one that is a copy of the same. */
-  find(id: string | null): Y.XmlElement | undefined {
+  find(id: BlockId | null): Y.XmlElement | undefined {
     if (id === null) return undefined;
     const name = originalId(id);
     return this.byId.get(id) ?? this.byId.get(name) ?? this.byName.get(name);
@@ -63,12 +65,12 @@ class Homes {
 }
 
 /** The first character of a run names the block that is made for it, whoever makes it. */
-export function rescueId({ client, pieces }: LostText): string | null {
+export function rescueId({ client, pieces }: LostText): BlockId | null {
   const first = pieces.find(({ piece }) => piece.type === "text") ?? pieces[0];
-  return client === null || !first ? null : `r${client}-${first.clock}`;
+  return client === null || !first ? null : rescueName({ client, clock: first.clock });
 }
 
-function insertBlock(body: Y.XmlFragment, run: LostRun, block: Y.XmlElement, id: string): void {
+function insertBlock(body: Y.XmlFragment, run: LostRun, block: Y.XmlElement, id: BlockId): void {
   insertBelow(body, run.above(), block);
   setAttributes(block, { id, kind: "paragraph", indent: run.indent });
 }
