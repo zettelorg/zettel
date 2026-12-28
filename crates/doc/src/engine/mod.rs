@@ -112,7 +112,7 @@ pub use protocol::{Message, MessageError, MessagePart};
 pub use remains::Remains;
 pub use snapshot::{Snapshot, Stored};
 pub use tree::{Element, Node, Revision, TextRun, Tree};
-pub use unseen::{AddedText, Erased, UnseenText};
+pub use unseen::{AddedText, Erased, Stands, UnseenText};
 pub use value::{AttrValue, Attributes, Number, OpaqueValue};
 pub(crate) use weight::PER_THING;
 pub use weight::{UpdateWeight, weigh_document, weigh_stored, weigh_update};
@@ -178,7 +178,8 @@ pub trait DocEngine: Sized + Send {
 
     /// Every letter that an update adds under the id of this client and this document does not have,
     /// also what the same update deletes again and what it brings for a place that is gone. Each piece
-    /// has the clock of its first letter, and they come in the order of their clocks.
+    /// has the clock of its first letter, and they come in the order of their clocks. Each says whether it
+    /// was written directly behind the one before, as one text with it.
     ///
     /// Ask before applying the update. One that only repeats what is known adds nothing, and neither
     /// does one that is not valid. The answer is never longer than the update.

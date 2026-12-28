@@ -23,6 +23,7 @@ import { Client, canonical, treeOf } from "./client.mjs";
 import { block, everyBlock, random, randomEdit } from "./edits.mjs";
 import { late } from "./late.mjs";
 import { schema } from "./schema.mjs";
+import { written } from "./written.mjs";
 
 const encoded = (write) => {
   const encoder = encoding.createEncoder();
@@ -357,3 +358,4 @@ save("messages", messages());
 }
 
 save("late", late());
+save("written", written());

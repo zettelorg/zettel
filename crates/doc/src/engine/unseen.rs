@@ -9,7 +9,7 @@ use std::ops::Range;
 use super::client::ClientId;
 use super::clocks::Clocks;
 use super::ranges::{Ranges, contains, of, union, within, without};
-use super::update::{Holds, Section, UpdateScan};
+use super::update::{Holds, Place, Section, UpdateScan};
 
 /// A piece of text that nobody has decided to delete: what one client wrote and reads in one go.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,12 +159,59 @@ impl Characters {
     }
 }
 
+/// Where a string stands when an update writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    /// Directly behind the letters that the update has written last: the two read as one text, and were
+    /// written as one. There may be marks between them, and nothing else.
+    Behind,
+    /// Anywhere else. Its clock follows that of the letters before it, and its place does not.
+    Apart,
+}
+
 /// Letters that an update adds, and the clocks that they have from now on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddedText {
     /// Of the first UTF-16 unit. The others follow without a gap.
     pub clock: u64,
     pub text: String,
+    /// Whether it goes on where the one before it ends.
+    pub stands: Stands,
+}
+
+/// A text has few marks. A string behind more of them than this begins a text of its own.
+const MOST_MARKS: usize = 32;
+
+/// The letters that an update has written last, and what can be behind them without being in between.
+#[derive(Default)]
+struct Written {
+    /// The clock of the last letter.
+    end: Option<u64>,
+    /// The marks behind it, each behind that letter or behind another of them.
+    marks: Vec<u64>,
+}
+
+impl Written {
+    /// Whether what has this neighbour on its left stands directly behind the letters.
+    fn is_before(&self, left: Option<u64>) -> bool {
+        left.is_some_and(|left| self.end == Some(left) || self.marks.contains(&left))
+    }
+
+    fn mark(&mut self, clock: u64, left: Option<u64>) {
+        if self.marks.len() < MOST_MARKS && self.is_before(left) {
+            self.marks.push(clock);
+        }
+    }
+
+    fn text(&mut self, clocks: &Range<u64>, left: Option<u64>) -> Stands {
+        let stands = match self.is_before(left) {
+            true => Stands::Behind,
+            false => Stands::Apart,
+        };
+        self.end = Some(clocks.end - 1);
+        self.marks.clear();
+        stands
+    }
 }
 
 /// The letters of this client that an update brings and a document does not have, in the order of
@@ -177,13 +224,40 @@ pub(super) fn added_text(
     let client = client.get();
     let known = clocks.of(client);
     let mut added = Vec::new();
+    let mut written = Written::default();
     let theirs = update.sections.iter().filter(|part| part.client == client);
     for (id, step) in theirs.flat_map(Section::steps) {
         let clock = id.clock.max(known);
         let clocks = clock..id.clock + step.len;
-        if let (Holds::Text(text), false) = (step.holds, clocks.is_empty()) {
-            let text = Characters::new(text, id.clock).get(&clocks);
-            added.push(AddedText { clock, text });
+        // What the document has in part was not written here from its beginning.
+        let left = match step.place {
+            Place::Beside {
+                left: Some(left), ..
+            } if left.client == client && id.clock >= known => Some(left.clock),
+            Place::Beside { .. }
+            | Place::Root
+            | Place::In(_)
+            | Place::Attribute(_)
+            | Place::Nowhere => None,
+        };
+        match step.holds {
+            Holds::Text(text) if !clocks.is_empty() => {
+                let stands = written.text(&clocks, left);
+                let text = Characters::new(text, id.clock).get(&clocks);
+                added.push(AddedText {
+                    clock,
+                    text,
+                    stands,
+                });
+            }
+            Holds::Mark if !clocks.is_empty() => written.mark(id.clock, left),
+            Holds::Text(_)
+            | Holds::Mark
+            | Holds::Gap
+            | Holds::Element
+            | Holds::TextNode
+            | Holds::Value
+            | Holds::Nothing => {}
         }
     }
     added
