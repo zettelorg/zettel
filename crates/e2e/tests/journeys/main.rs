@@ -22,6 +22,7 @@ mod new_server;
 mod once;
 mod operator;
 mod pages;
+mod previews;
 mod public;
 mod search;
 mod sent_again;

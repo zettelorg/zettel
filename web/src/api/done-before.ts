@@ -7,6 +7,9 @@ import type {
   FileId,
   FileList,
   GroupId,
+  LinkPreview,
+  LinkPreviewId,
+  LinkPreviewList,
   LoginRequest,
   Made,
   PageId,
@@ -130,6 +133,25 @@ export async function fileOnPage(
       query: { after },
     });
     const found = part.files.find(({ id }) => id === file_id);
+    if (found !== undefined) return found;
+    after = part.next;
+  } while (after !== null);
+  return undefined;
+}
+
+/** What a page shows of a link, in the list of all that it has. */
+async function linkPreview(
+  ask: Ask,
+  path: { workspace_id: WorkspaceId; page_id: PageId },
+  href: string,
+): Promise<LinkPreview | undefined> {
+  let after: LinkPreviewId | null = null;
+  do {
+    const part: LinkPreviewList = await ask(
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
+      { path, query: { after } },
+    );
+    const found = part.previews.find((preview) => preview.href === href);
     if (found !== undefined) return found;
     after = part.next;
   } while (after !== null);
@@ -275,6 +297,10 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", input),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": ({
+    ask,
+    input: { path, body },
+  }) => linkPreview(ask, path, body.href),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
   // Its page has one, and a new address takes the place of the one that got lost.
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,

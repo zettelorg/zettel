@@ -9,6 +9,7 @@ use std::path::Path;
 use zettel_api::WIRE_LIMITS;
 use zettel_db::SESSION_LIFETIME;
 use zettel_db::files::MOST_ON_A_PAGE;
+use zettel_fetch::Schemes;
 
 use super::*;
 use crate::http::connections;
@@ -22,6 +23,10 @@ const CHART: &str = include_str!("../../../deploy/helm/zettel/values.yaml");
 const COMPOSE: &str = include_str!("../../../compose.yaml");
 const DOCKERFILE: &str = include_str!("../../../Dockerfile");
 
+/// Reads the same sources, for another list.
+#[path = "ways_out_tests.rs"]
+mod ways_out;
+
 const DATABASE: (&str, &str) = ("DATABASE_URL", "postgres://zettel:hunter2@db/zettel");
 
 /// Everything that has to be there with a sign-in provider.
@@ -34,10 +39,11 @@ const COMPLETE: [(&str, &str); 5] = [
 ];
 
 /// Crates that are no part of the server. A new crate counts as one until it is listed here.
-const NOT_IN_THE_SERVER: [&str; 8] = [
+const NOT_IN_THE_SERVER: [&str; 9] = [
     "ai-mock",
     "cli",
     "e2e",
+    "fetch-mock",
     "find-wasm",
     "oidc-mock",
     "search-eval",
@@ -205,6 +211,9 @@ fn defaults() -> BTreeMap<String, String> {
     let filter = |raw: Option<&str>| log_filter(raw.map(OsString::from)).unwrap().to_string();
     assert_eq!(filter(None), filter(Some("info")));
     assert_eq!(bare.memory, Memory::of_this_process());
+    let LinkPreviews::On(fetched) = &bare.link_previews else {
+        panic!("previews are off");
+    };
     let defaults = [
         ("DATABASE_URL", needed("DATABASE_URL")),
         ("RUST_LOG", "info".to_owned()),
@@ -212,6 +221,31 @@ fn defaults() -> BTreeMap<String, String> {
         (
             "ZETTEL_CACHE_DIR",
             Path::new("/tmp").join(cache).display().to_string(),
+        ),
+        (
+            "ZETTEL_EMBEDS",
+            match bare.embeds {
+                Embeds::On => "on",
+                Embeds::Off => "off",
+            }
+            .to_owned(),
+        ),
+        (
+            "ZETTEL_LINK_PREVIEWS",
+            match &bare.link_previews {
+                LinkPreviews::On(rules) if rules.schemes() == Schemes::OnlyHttps => "on",
+                LinkPreviews::On(_) => "with-http",
+                LinkPreviews::Off => "off",
+            }
+            .to_owned(),
+        ),
+        (
+            "ZETTEL_LINK_PREVIEWS_ALLOW",
+            none(fetched.allowed().is_empty()),
+        ),
+        (
+            "ZETTEL_LINK_PREVIEWS_REFUSE",
+            none(fetched.refused().is_empty()),
         ),
         (
             "ZETTEL_MCP",

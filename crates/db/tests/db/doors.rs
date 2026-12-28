@@ -105,6 +105,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/job.rs: Machine",
         "imports/links.rs: Machine",
         "imports/over.rs: Machine",
+        "previews/work.rs: Machine",
         "public/ends.rs: Machine",
         "sso/attempts.rs: SigningIn",
         "sso/invites.rs: SigningIn",
@@ -192,6 +193,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",
+        // The server takes a preview that somebody has asked for, and counts how often it has begun. It takes a
+        // start back that ended because the database was gone: twice, a link has one try more, never one fewer.
+        "previews/work.rs: claim_preview",
+        "previews/work.rs: give_back_preview",
         // The same for a public link, and how often. Nobody asks for it.
         "public/opened.rs: add_opened",
         // No change: it asks whether Postgres is there.

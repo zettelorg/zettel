@@ -1,4 +1,4 @@
-=== read, a space, tools=core: 9 tools, 7628 characters
+=== read, a space, tools=core: 9 tools, 7637 characters
 find_tools
 get_page
 get_token
@@ -9,7 +9,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, a space, tools=all: 20 tools, 12552 characters
+=== read, a space, tools=all: 21 tools, 13204 characters
 find_tools
 get_page
 get_page_audience
@@ -22,6 +22,7 @@ list_files
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -31,7 +32,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, a space, tools=core: 15 tools, 14533 characters
+=== write, a space, tools=core: 15 tools, 14541 characters
 change_page
 create_page
 find_tools
@@ -48,7 +49,7 @@ search_pages
 trash_page
 write_page
 
-=== write, a space, tools=all: 37 tools, 25767 characters
+=== write, a space, tools=all: 38 tools, 26419 characters
 change_page
 copy_files
 create_page
@@ -67,6 +68,7 @@ list_files
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -87,7 +89,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== read, the workspace, tools=core: 9 tools, 7666 characters
+=== read, the workspace, tools=core: 9 tools, 7675 characters
 find_tools
 get_page
 get_token
@@ -98,7 +100,7 @@ read_page
 run_read_tool
 search_pages
 
-=== read, the workspace, tools=all: 25 tools, 14178 characters
+=== read, the workspace, tools=all: 26 tools, 14830 characters
 find_tools
 get_page
 get_page_access
@@ -116,6 +118,7 @@ list_members
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -125,7 +128,7 @@ list_trashed_pages
 read_page
 search_pages
 
-=== write, the workspace, tools=core: 15 tools, 14571 characters
+=== write, the workspace, tools=core: 15 tools, 14579 characters
 change_page
 create_page
 find_tools
@@ -142,7 +145,7 @@ search_pages
 trash_page
 write_page
 
-=== write, the workspace, tools=all: 44 tools, 28764 characters
+=== write, the workspace, tools=all: 45 tools, 29416 characters
 change_page
 change_tag
 copy_files
@@ -168,6 +171,7 @@ list_members
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -188,7 +192,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== full, the workspace, tools=core: 24 tools, 20526 characters
+=== full, the workspace, tools=core: 24 tools, 20534 characters
 change_page
 change_space
 create_page
@@ -214,7 +218,7 @@ set_space_access
 trash_page
 write_page
 
-=== full, the workspace, tools=all: 53 tools, 34719 characters
+=== full, the workspace, tools=all: 54 tools, 35371 characters
 change_page
 change_space
 change_tag
@@ -244,6 +248,7 @@ list_members
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages
@@ -269,7 +274,7 @@ untag_page
 write_page
 write_page_blocks
 
-=== admin, the workspace, tools=core: 34 tools, 26778 characters
+=== admin, the workspace, tools=core: 34 tools, 26786 characters
 add_group_member
 change_member_role
 change_page
@@ -305,7 +310,7 @@ set_space_access
 trash_page
 write_page
 
-=== admin, the workspace, tools=all: 66 tools, 42090 characters
+=== admin, the workspace, tools=all: 67 tools, 42742 characters
 add_group_member
 change_member_role
 change_page
@@ -344,6 +349,7 @@ list_members
 list_page_backlinks
 list_page_tree
 list_pages
+list_previews
 list_recent_pages
 list_spaces
 list_tagged_pages

@@ -8,6 +8,7 @@ admin delete-assistant-connection <CONNECTION>
 admin list-accounts
 admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
+admin preview-use
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
 assistant confirm --origin <ORIGIN>
@@ -77,6 +78,8 @@ pages search [--after <AFTER>] [--filters <JSON>...] [--sort <best|edited_newest
 pages trash <PAGE>
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
+previews fetch <PAGE> --href <HREF>
+previews list <PAGE> [--after <ID>]
 search rebuild
 search state
 server health

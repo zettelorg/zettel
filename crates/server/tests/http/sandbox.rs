@@ -8,11 +8,14 @@ use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use sha2::{Digest as _, Sha256};
+use zettel_server::{Config, Embeds};
 
 use crate::support::{Answer, App};
 
-/// The parts of the one policy of an answer, by their names.
-fn policy(answer: &Answer) -> Result<BTreeMap<String, String>> {
+/// The parts of the one policy of an answer, by their names. Of two parts with one name a browser keeps the
+/// first and drops the other without a word, and of two policies it lets pass only what both allow: a second
+/// one is a mistake wherever it is.
+pub(crate) fn policy(answer: &Answer) -> Result<BTreeMap<String, String>> {
     let all: Vec<_> = answer
         .headers
         .get_all("content-security-policy")
@@ -21,12 +24,15 @@ fn policy(answer: &Answer) -> Result<BTreeMap<String, String>> {
     let [policy] = all.as_slice() else {
         anyhow::bail!("{} policies", all.len());
     };
-    let parts = policy.to_str()?.split(';').map(str::trim);
-    let split = |part: &str| {
-        let (name, value) = part.split_once(' ').context("a part without a value")?;
-        Ok((name.to_owned(), value.to_owned()))
-    };
-    parts.map(split).collect()
+    let mut parts = BTreeMap::new();
+    for part in policy.to_str()?.split(';').map(str::trim) {
+        // `sandbox` alone is a part too: everything is taken away.
+        let (name, value) = part.split_once(' ').unwrap_or((part, ""));
+        anyhow::ensure!(!name.is_empty(), "an empty part in {policy:?}");
+        let twice = parts.insert(name.to_owned(), value.to_owned());
+        anyhow::ensure!(twice.is_none(), "{name} twice in {policy:?}");
+    }
+    Ok(parts)
 }
 
 const STILL: &str = "/sandbox/still";
@@ -88,6 +94,13 @@ async fn no_script_runs_but_the_one_of_the_page_itself() -> Result<()> {
     let (script, _) = rest.split_once("</script>").context("no end of it")?;
     assert!(!rest.contains("<script"), "a second script");
     let hash = BASE64_STANDARD.encode(Sha256::digest(script));
+    // All that the page may do, word for word: a part more or less is a wall more or less.
+    let whole = format!(
+        "sandbox allow-scripts; default-src 'none'; script-src 'sha256-{hash}'; \
+         style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; \
+         base-uri 'none'; frame-ancestors 'self'; webrtc 'block'"
+    );
+    assert_eq!(still.headers["content-security-policy"], *whole);
     let policy = policy(&still)?;
     assert_eq!(policy["script-src"], format!("'sha256-{hash}'"));
     // Nothing that a page asks for by itself, and no list of films, which can name others to fetch.
@@ -97,11 +110,20 @@ async fn no_script_runs_but_the_one_of_the_page_itself() -> Result<()> {
     Ok(())
 }
 
-/// `'self'` would let the frame go to the API, with the session of the reader. And no other address under
-/// `/sandbox/` is a page with a policy of its own: an answer that let scripts of a source run would be one.
+/// All that a page of the UI may do, word for word. Its last part is the list of what may be in a frame: the
+/// page above, and the paths of the sites that a page can show something of, unless the server has them off.
+const PAGE: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
+                    style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
+                    form-action 'self'; frame-ancestors 'none'; frame-src http://localhost:8080/sandbox/still";
+const EMBEDS: &str = " https://www.youtube-nocookie.com/embed/ https://player.vimeo.com/video/ \
+                      https://www.openstreetmap.org/export/embed.html https://www.loom.com/embed/ \
+                      https://open.spotify.com/embed/";
+
+/// `'self'` would let the frame go to the API, with the session of the reader, and a whole site of somebody
+/// else to its sign-in page. And no other address under `/sandbox/` is a page with a policy of its own: an
+/// answer that let scripts of a source run would be one.
 #[tokio::test]
-async fn a_page_of_the_ui_can_frame_that_address_only() -> Result<()> {
-    let app = App::without_database()?;
+async fn a_page_of_the_ui_can_frame_that_address_and_the_sites_of_embeds_only() -> Result<()> {
     let others = [
         "/sandbox",
         "/sandbox/html",
@@ -115,18 +137,27 @@ async fn a_page_of_the_ui_can_frame_that_address_only() -> Result<()> {
         format!("/shared/{secret}"),
         format!("/shared/{secret}/0197a2bc-0000-7000-8000-000000000001"),
     ];
-    let app_page = policy(&app.get("/").await?)?;
-    let uris = ["/", "/w/family"].into_iter().chain(others);
-    for uri in uris.chain(visited.iter().map(String::as_str)) {
-        let page = policy(&app.get(uri).await?)?;
-        assert_eq!(
-            page["frame-src"], "http://localhost:8080/sandbox/still",
-            "{uri}"
-        );
-        assert_eq!(page["frame-ancestors"], "'none'", "{uri}");
-        assert_eq!(page["script-src"], "'self' 'wasm-unsafe-eval'", "{uri}");
-        assert_eq!(page.get("sandbox"), None, "{uri}");
-        assert_eq!(page, app_page, "{uri}");
+    for (embeds, expected) in [
+        (Embeds::On, format!("{PAGE}{EMBEDS}")),
+        (Embeds::Off, PAGE.to_owned()),
+    ] {
+        let config = Config {
+            embeds,
+            ..Config::for_tests()
+        };
+        let app = App::without_database_but(config)?;
+        let uris = ["/", "/w/family"].into_iter().chain(others);
+        for uri in uris.chain(visited.iter().map(String::as_str)) {
+            let answer = app.get(uri).await?;
+            let sent: Vec<_> = answer
+                .headers
+                .get_all("content-security-policy")
+                .iter()
+                .collect();
+            assert_eq!(sent, [expected.as_str()], "{uri}");
+            // No part of it is there twice, and it is not the page of a block.
+            assert_eq!(policy(&answer)?.get("sandbox"), None, "{uri}");
+        }
     }
     Ok(())
 }

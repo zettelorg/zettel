@@ -407,7 +407,7 @@ impl Truth {
             known.ids.extend(self.connections.iter().map(|it| it.1));
         }
         let workspaces: BTreeSet<_> = self.members.iter().map(|it| it.workspace).collect();
-        // That they are there, and nothing that is in them.
+        // That they are there, and nothing that is in them. They are also told for whom the server fetches previews.
         if caller.runs_the_server {
             known.ids.extend(&workspaces);
         }
