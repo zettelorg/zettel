@@ -8,7 +8,7 @@ use reqwest::{Method, Response, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zettel_api::{ApiErrorBody, ApiErrorCode, CHANGE_KEY, ChangeKey, SessionId, WorkspaceId};
-use zettel_ops::{Catalog, Operation};
+use zettel_ops::{Catalog, Method as Asks, Operation};
 use zettel_test_support::Cookies;
 use zettel_test_support::fixtures::Actor;
 
@@ -60,12 +60,22 @@ enum Credential {
     Token(String),
 }
 
+/// Which of their changes somebody names with a [`ChangeKey`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// The ones that a test gives a key itself.
+    OnlyGiven,
+    /// Each one, with a new key, as the web page does.
+    EachChange,
+}
+
 /// Somebody at a browser, or a program with a token.
 #[derive(Debug)]
 pub struct Person {
     server: String,
     http: reqwest::Client,
     credential: Credential,
+    names: Names,
 }
 
 impl Person {
@@ -77,7 +87,14 @@ impl Person {
             server,
             http: http.build()?,
             credential,
+            names: Names::OnlyGiven,
         })
+    }
+
+    /// From now on each change that they ask for has a name of its own, as those of the web page have. The
+    /// transaction of a named change stores the name first, with the id of whoever asks.
+    pub fn name_changes(&mut self) {
+        self.names = Names::EachChange;
     }
 
     fn at_browser(server: String, cookies: Cookies) -> Result<Self> {
@@ -332,6 +349,13 @@ impl Call<'_> {
         Ok(url)
     }
 
+    /// A name for the change that this asks for, if they name each one and a test has not named this one.
+    fn name(&self, operation: &Operation) -> Option<(&'static str, String)> {
+        let is_named = self.headers.iter().any(|(name, _)| *name == CHANGE_KEY);
+        let names = self.person.names == Names::EachChange && operation.method != Asks::Get;
+        (names && !is_named).then(|| (CHANGE_KEY, ChangeKey::generate().0.to_string()))
+    }
+
     async fn send(self) -> Result<Response, CallError> {
         let operation = operation(self.operation)?;
         let address = self.address(operation)?;
@@ -342,7 +366,9 @@ impl Call<'_> {
             .request(method.context("a method")?, address)
             // What a browser says about a page of this server.
             .header("sec-fetch-site", "same-origin");
-        for (name, value) in self.headers.iter().cloned().chain(self.person.credential()) {
+        let said = self.headers.iter().cloned();
+        let said = said.chain(self.person.credential());
+        for (name, value) in said.chain(self.name(operation)) {
             request = request.header(name, value);
         }
         request = match self.body.context("writing the request")? {
