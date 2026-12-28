@@ -6,6 +6,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
+import { fetched } from "@/lib/fetched-code";
 import { takeLinkFragment } from "@/lib/link-fragment";
 
 import { askEarly } from "./ask-early";
@@ -19,23 +20,24 @@ import { RootLayout } from "./root-layout";
 import { latestSession } from "./session";
 import { WorkspaceLayout } from "./workspace";
 
-// Each of these is a chunk of its own, loaded when one of its screens is first shown.
-const shell = () => import("./shell");
-const auth = () => import("@/features/auth");
-const account = () => import("@/features/account");
-const settings = () => import("@/features/settings");
-const admin = () => import("@/features/admin");
-const sso = () => import("@/features/sso");
-const tree = () => import("@/features/tree");
-const finder = () => import("@/features/switcher");
-const personal = () => import("@/features/home");
-const page = () => import("@/features/page");
-const trash = () => import("@/features/trash");
-const spaces = () => import("@/features/spaces");
-const orphans = () => import("@/features/orphans");
-const tags = () => import("@/features/tags");
-const assistant = () => import("@/features/ai-settings");
-const imports = () => import("@/features/imports");
+// Each of these is a chunk of its own, loaded when one of its screens is first shown. All of them go
+// through `fetched`, so that a test can wait for what is under way when it ends.
+const shell = fetched(() => import("./shell"));
+const auth = fetched(() => import("@/features/auth"));
+const account = fetched(() => import("@/features/account"));
+const settings = fetched(() => import("@/features/settings"));
+const admin = fetched(() => import("@/features/admin"));
+const sso = fetched(() => import("@/features/sso"));
+const tree = fetched(() => import("@/features/tree"));
+const finder = fetched(() => import("@/features/switcher"));
+const personal = fetched(() => import("@/features/home"));
+const page = fetched(() => import("@/features/page"));
+const trash = fetched(() => import("@/features/trash"));
+const spaces = fetched(() => import("@/features/spaces"));
+const orphans = fetched(() => import("@/features/orphans"));
+const tags = fetched(() => import("@/features/tags"));
+const assistant = fetched(() => import("@/features/ai-settings"));
+const imports = fetched(() => import("@/features/imports"));
 
 /** For what is asked ahead of time: whoever needs the answer asks again, and shows a failure. */
 const unseen = () => undefined;
