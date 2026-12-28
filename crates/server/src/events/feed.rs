@@ -166,7 +166,7 @@ pub(super) fn tell(
     let after = reloaded.unwrap_or(before);
     let mut pages = Pages::new(before, reloaded);
     // Pages of which only the values changed are followed apart, and by the same rule: no reader is told the
-    // id of one that they could see at no time.
+    // id of one that they could see at no time. So it goes with them where they are put afterwards.
     let mut values = Pages::new(before, reloaded);
     let mut others = Others::default();
     let mut is_touched = false;
@@ -181,7 +181,10 @@ pub(super) fn tell(
     });
     for signal in signals.flatten() {
         match signal {
-            WorkspaceSignal::Pages(set) => pages.add(set),
+            WorkspaceSignal::Pages(set) => {
+                pages.add(set);
+                values.go_with(set);
+            }
             WorkspaceSignal::Values { list, page_ids } => {
                 values.follow_all(Some(*list), Some(*list), page_ids);
             }
@@ -256,6 +259,19 @@ impl Others {
     }
 }
 
+/// The list that the pages of `set` were on, the one that they are on, and the pages. `None` is the trash.
+fn places(set: &PageSet) -> (Option<AccessListId>, Option<AccessListId>, &[PageId]) {
+    match set {
+        PageSet::Appeared { after, page_ids } => (None, Some(*after), page_ids),
+        PageSet::Disappeared { before, page_ids } => (Some(*before), None, page_ids),
+        PageSet::Changed {
+            before,
+            after,
+            page_ids,
+        } => (Some(*before), Some(*after), page_ids),
+    }
+}
+
 /// Changed pages that the reader may have seen, or can see.
 struct Pages<'a> {
     before: &'a Access,
@@ -302,16 +318,19 @@ impl<'a> Pages<'a> {
     }
 
     fn add(&mut self, set: &PageSet) {
-        let (before, after, page_ids) = match set {
-            PageSet::Appeared { after, page_ids } => (None, Some(*after), page_ids),
-            PageSet::Disappeared { before, page_ids } => (Some(*before), None, page_ids),
-            PageSet::Changed {
-                before,
-                after,
-                page_ids,
-            } => (Some(*before), Some(*after), page_ids),
-        };
+        let (before, after, page_ids) = places(set);
         self.follow_all(before, after, page_ids);
+    }
+
+    /// The pages of `set` that are followed already are where it has put them. It begins to follow none: a
+    /// page whose values changed where the reader could not see it is not named for having moved.
+    fn go_with(&mut self, set: &PageSet) {
+        let (_, after, page_ids) = places(set);
+        for page in page_ids {
+            if let Some(fate) = self.fates.get_mut(page) {
+                fate.list = after;
+            }
+        }
     }
 
     /// Pages that were on one list and are on another now. `None` is the trash.

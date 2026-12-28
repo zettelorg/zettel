@@ -53,18 +53,48 @@ async fn a_page_that_moves_is_named_with_its_values_where_it_can_be_read() -> Re
     let rig = Rig::new().await?;
     let page = PageId::generate();
     let (always, never) = (Some(List::Always), Some(List::Never));
-    // It has a value, and then the reader cannot open it: it is gone, and asking for its values finds nothing.
+    // It has a value, and then the reader cannot open it: it is gone, and there is nothing to ask of it.
     let told = rig.told(vec![
         vec![rig.valued(List::Always, vec![page])],
         vec![rig.moved(always, never, vec![page])],
     ]);
-    assert_eq!(told, [removed(page), values(vec![page])]);
+    assert_eq!(told, [removed(page)]);
+    // It moves to where the reader still opens it: both are told.
+    let told = rig.told(vec![
+        vec![rig.valued(List::Always, vec![page])],
+        vec![rig.moved(always, always, vec![page])],
+    ]);
+    assert_eq!(told, [changed(page), values(vec![page])]);
     // It got its value where the reader could not see it, at a time that the reader must not learn.
     let told = rig.told(vec![
         vec![rig.valued(List::Never, vec![page])],
         vec![rig.moved(never, always, vec![page])],
     ]);
     assert_eq!(told, [changed(page)]);
+    // It had left the list of its value before the reader could read that list: they never saw it.
+    for hidden in [None, never] {
+        let told = rig.told_after(vec![
+            vec![rig.valued(List::AfterOnly, vec![page])],
+            vec![rig.moved(Some(List::AfterOnly), hidden, vec![page])],
+            vec![touching(&rig)],
+        ]);
+        assert_eq!(told, [WorkspaceEvent::AccessChanged], "{hidden:?}");
+    }
+    // Where it is now is what counts, also when it came back.
+    let told = rig.told_after(vec![
+        vec![rig.valued(List::AfterOnly, vec![page])],
+        vec![rig.moved(Some(List::AfterOnly), never, vec![page])],
+        vec![rig.moved(never, Some(List::AfterOnly), vec![page])],
+        vec![touching(&rig)],
+    ]);
+    assert_eq!(
+        told,
+        [
+            changed(page),
+            values(vec![page]),
+            WorkspaceEvent::AccessChanged
+        ]
+    );
     rig.test_db.close().await
 }
 
