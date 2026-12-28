@@ -8,8 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 use zettel_api::{
-    Block, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle, Person, Placement,
-    Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, Timestamp, UserId,
+    Block, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle, Person,
+    Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, Timestamp, UserId,
     WorkspaceId, WorkspaceName,
 };
 
@@ -169,6 +169,9 @@ pub struct PageRecord {
     /// `null` once that account is deleted.
     pub created_by: Option<UserId>,
     pub updated_at: Timestamp,
+    /// Who edited it last, and through what, as the tree of the API says it to this reader. `null` if nobody
+    /// knows, or that account is gone.
+    pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
     pub content: PageContent,
 }

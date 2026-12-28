@@ -179,7 +179,8 @@ impl Archive {
         self.counts.pages += 1;
         self.tags.extend(&record.tags);
         self.people.extend(data.names.people);
-        let by = data.page.created_by;
+        let edited_by = record.edited_by.as_ref().map(|by| by.person.clone());
+        let by = [data.page.created_by, edited_by].into_iter().flatten();
         self.people
             .extend(by.map(|by| (by.user_id, by.display_name)));
         if let Some(why) = problem {
@@ -419,6 +420,7 @@ fn record(path: &EntryPath, data: &PageData, files: &[FilePlace]) -> PageRecord 
         created_at: data.page.created_at,
         created_by: data.page.created_by.as_ref().map(|by| by.user_id),
         updated_at: node.updated_at,
+        edited_by: node.edited_by.clone(),
         files: files.iter().map(file).collect(),
         content: data.content.clone(),
     }

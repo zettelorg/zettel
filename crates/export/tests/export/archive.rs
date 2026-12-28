@@ -5,8 +5,8 @@ use zettel_api::{
 use zettel_export::{Exported, LeftFile, Manifest, PageContent, PageRecord, Why};
 
 use crate::support::{
-    Setting, Sheet, file_id, page_id, space, space_id, tag, tag_id, texts, unpacked, user_id,
-    written,
+    Setting, Sheet, edited_by_ana, file_id, page_id, space, space_id, tag, tag_id, texts, unpacked,
+    user_id, written,
 };
 
 fn text(text: &str) -> Inline {
@@ -139,6 +139,7 @@ fn the_same_as_markdown_has_no_tree_and_the_same_files_for_zettel() {
     assert_eq!(record.path, "General/Trip/Route/Day 1.md");
     assert_eq!(record.parent_id, Some(page_id(2)));
     assert_eq!(record.created_by, Some(user_id(9)));
+    assert_eq!(record.edited_by, Some(edited_by_ana()));
 }
 
 #[test]
