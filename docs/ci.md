@@ -110,6 +110,9 @@ it: after every push to `main`, `release-please.yaml` brings it up to date with 
    (`0.3.1` → `0.3.2`) and a breaking change (`feat!:`) the next minor (`0.4.0`); from 1.0.0 on it is as semver says. The
    first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
    version, which only release-please writes.
+   The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
+   that, release-please would read the last 500, and even that list is longer than the text of a pull request may be.
+   After the first release that line means nothing and can go.
 2. **`CHANGELOG.md`** gets a section for that version in the same pull request, with a line for every commit and a link
    to it, sorted by type. The pull request title check reads its types from the same file, so a title that would be in
    no section does not pass.
