@@ -31,6 +31,10 @@ disconnect_provider              Refused  share    no: RefusesTokens  -
 get_readiness                    NotAsked read     no: NeedsNoToken   -
 get_session                      NotAsked read     no: NeedsNoToken   -
 claim_instance                   NotAsked add      no: NeedsNoToken   -
+open_public_link                 NotAsked read     no: NeedsNoToken   -
+get_public_page                  NotAsked read     no: NeedsNoToken   -
+list_public_pages                NotAsked read     no: NeedsNoToken   -
+download_public_file             NotAsked read     no: NeedsNoToken   -
 get_token                        Read     read     core               in a space
 create_workspace                 Refused  add      no: RefusesTokens  -
 get_workspace                    Read     read     listed             -
@@ -94,6 +98,11 @@ renew_guest_invite_link          Refused  share    no: RefusesTokens  -
 read_page                        Read     read     core               in a space
 write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space
+get_public_link                  Refused  read     no: RefusesTokens  -
+change_public_link               Refused  share    no: RefusesTokens  -
+create_public_link               Refused  share    no: RefusesTokens  -
+revoke_public_link               Refused  share    no: RefusesTokens  -
+renew_public_link                Refused  share    no: RefusesTokens  -
 get_page_recovery                Read     read     listed             in a space
 restore_page                     Write    change   listed             in a space
 open_page_socket                 Read     read     no: Socket         in a space
@@ -102,6 +111,8 @@ tag_page                         Write    change   listed             in a space
 untag_page                       Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
+list_public_links                Refused  read     no: RefusesTokens  -
+set_public_links                 Refused  share    no: RefusesTokens  -
 list_recent_pages                Read     read     core               in a space
 search_pages                     Read     read     core               in a space
 rebuild_search                   Admin    change   by name            -

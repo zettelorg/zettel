@@ -39,6 +39,7 @@ hex = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 ipnet = { workspace = true }
+percent-encoding = { workspace = true }
 rustix = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 ring = { workspace = true }

@@ -11,4 +11,9 @@ export type Page = { node: PageNode, state: PageState,
 /**
  * `null` once that account is deleted.
  */
-created_by: Person | null, created_at: Timestamp, };
+created_by: Person | null, created_at: Timestamp, 
+/**
+ * Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,
+ * without an account.
+ */
+is_public: boolean, };

@@ -438,7 +438,7 @@ async fn a_space_that_somebody_makes_is_open_and_the_one_that_comes_with_them_is
 }
 
 /// The last migration before the one of the assistant.
-const BEFORE: i64 = 20_261_228_001_200;
+const BEFORE: i64 = 20_261_228_002_000;
 
 #[tokio::test]
 async fn what_was_there_before_is_open_unless_it_is_private() -> Result<()> {

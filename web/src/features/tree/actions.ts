@@ -194,6 +194,7 @@ export function treeActions(context: ActionContext): TreeActions {
         send: () =>
           request("POST /api/workspaces/{workspace_id}/pages/{page_id}/move", {
             path: { ...path, page_id: input.page },
+            query: { public: null },
             body: { parent: input.parent, order: input.order, access_change },
           }),
         landed: onePage,

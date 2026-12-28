@@ -50,5 +50,6 @@ export function pageOf(node: PageNode) {
     state: { state: "live" } as const,
     created_by: null,
     created_at: node.updated_at,
+    is_public: false,
   };
 }

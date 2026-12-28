@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use crate::newtypes::wire_id;
 use crate::{
-    AiConnectionId, ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, SpaceId, TagId,
-    WorkspaceId,
+    AiConnectionId, ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, PublicLinkId, SpaceId,
+    TagId, WorkspaceId,
 };
 
 /// The header with the [`ChangeKey`] of a request.
@@ -87,6 +87,8 @@ made! {
     /// Its secret was in the answer, and nobody can see it again.
     Token { token_id: ApiTokenId } = "token",
     AiConnection { connection_id: AiConnectionId } = "ai_connection",
+    /// Its address was in the answer, and nobody can see it again.
+    PublicLink { public_link_id: PublicLinkId } = "public_link",
 }
 
 impl Made {
@@ -107,7 +109,8 @@ impl Made {
             | Self::Import { .. }
             | Self::Invite { .. }
             | Self::Token { .. }
-            | Self::AiConnection { .. } => 0,
+            | Self::AiConnection { .. }
+            | Self::PublicLink { .. } => 0,
         }
     }
 }

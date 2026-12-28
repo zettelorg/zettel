@@ -1,7 +1,7 @@
 //! What is said about the text of a page, before it is changed.
 
 use super::deed::{Deed, Readers};
-use super::measure::{people_on, place_of};
+use super::measure::{is_public, people_on, place_of};
 use crate::DbError;
 use crate::body::TextChange;
 use crate::tree::LivePage;
@@ -19,7 +19,10 @@ impl WorkspaceTx {
             return Ok(());
         }
         let people = people_on(self, page.list().effective()).await?;
-        let readers = Readers::of(&people);
+        let readers = Readers {
+            is_public: is_public(self, page.page_id()).await?,
+            ..Readers::of(&people)
+        };
         let page = place_of(self, (page.space_id(), Some(page.page_id()))).await?;
         self.tell(match change {
             TextChange::Append => Deed::Write { to: page, readers },

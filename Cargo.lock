@@ -5945,6 +5945,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "percent-encoding",
  "proptest",
  "reqwest",
  "ring",

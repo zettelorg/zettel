@@ -7,7 +7,7 @@ use super::*;
 use crate::write::tests::{scope, world};
 
 /// How many rows all steps of a plan have looked at, those that they left out as well.
-fn looked_at(plan: &Value) -> f64 {
+pub(crate) fn looked_at(plan: &Value) -> f64 {
     let number = |name: &str| plan[name].as_f64().unwrap_or_default();
     let here = number("Actual Rows")
         + number("Rows Removed by Filter")

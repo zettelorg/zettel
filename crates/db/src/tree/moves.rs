@@ -13,6 +13,7 @@ use super::read::read_page;
 use super::relabel::{Goes, Relisted, relist};
 use super::{Container, LivePage};
 use crate::access::{PageList, list_in, prune_invites_below};
+use crate::public::Publicity;
 use crate::tenancy::note_old_place;
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceSignal};
@@ -72,13 +73,15 @@ fn access_effect(list: PageList, destination: AccessListId) -> AccessEffect {
 
 /// Puts `page` in another place, or in another order in the place where it is. It decides everything
 /// first: the caller has read `page` as somebody who may edit it, and here they need `edit` on the
-/// place as well. If the move changes who can read the page they need `full` on it, and to agree.
+/// place as well. If the move changes who can read the page they need `full` on it, and to agree. So they do, with
+/// another yes, if a public link shows the page there and did not `before`.
 ///
 /// Every page below goes with it, also those that are in the trash or hidden from the caller.
 pub(super) async fn relocate(
     tx: &mut WorkspaceTx,
     mut page: LivePage,
     to: &MovePage,
+    before: Publicity,
 ) -> Result<(), DbError> {
     page.belongs_to(tx)?;
     let place = tx.container(to.parent, AccessLevel::Edit).await?;
@@ -128,7 +131,8 @@ pub(super) async fn relocate(
         tx.signal(WorkspaceSignal::AccessChanged(readers));
         prune_invites_below(tx, page.page_id()).await?;
     }
-    Ok(())
+    tx.agree_to_publish(page.page_id(), before, page.level())
+        .await
 }
 
 /// Refuses a place that is the page itself or below it, which would cut the pages off from their space.
@@ -209,7 +213,9 @@ impl Db {
     /// As for `WorkspaceTx::live_page` and `WorkspaceTx::container`, where the caller needs `edit`.
     /// `conflict` if the page would be below itself, and `bad_request` if the order names no page
     /// there that they can see. If the move changes who can see the page, `forbidden` without `full`
-    /// on it, and `access_would_change` without their consent. Otherwise fails if a query fails.
+    /// on it, and `access_would_change` without their consent. If a public link shows it there,
+    /// [`Refusal::PUBLIC_TAKES_FULL`] and [`Refusal::WOULD_BE_PUBLIC`] in the same way. Otherwise fails if a query
+    /// fails.
     pub async fn move_page(
         &self,
         scope: &Scope,
@@ -229,7 +235,8 @@ impl Db {
         let live = tx.live_page(page, AccessLevel::Edit).await?;
         note_old_place(&mut tx, live.space_id(), live.parent_id()).await?;
         let before = tx.look_at_page(page, None).await?;
-        relocate(&mut tx, live, to).await?;
+        let shown = tx.publicity(page).await?;
+        relocate(&mut tx, live, to, shown).await?;
         tx.tell_move(page, before).await?;
         let moved = read_page(tx.conn(), scope, page).await?;
         tx.commit().await?;

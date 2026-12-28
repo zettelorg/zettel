@@ -16,6 +16,7 @@ use crate::cpu::Cpu;
 use crate::events::EventSockets;
 use crate::files::Files;
 use crate::http::Limits;
+use crate::public::Unread;
 use crate::search::Search;
 use crate::sso::SsoProviderState;
 
@@ -32,6 +33,7 @@ pub struct AppState {
     collab: Collab,
     files: Files,
     content_turns: ContentTurns,
+    unread: Unread,
     read_counts: Arc<ReadCounts>,
     search: Search,
     sso: Option<Arc<SsoProviderState>>,
@@ -68,7 +70,8 @@ impl AppState {
             assistant: Arc::new(Assistant::new(config.secret_key.as_ref())),
             files: Files::default(),
             content_turns: ContentTurns::default(),
-            db,
+            unread: Unread::with(config.memory),
+            db: db.with_public_links(config.public_links.into()),
             sso: sso.map(Arc::new),
             config: Arc::new(config),
             hasher: PasswordHasher::default(),
@@ -169,6 +172,11 @@ impl AppState {
     /// Whose turn it is to read, change or copy large pages for the API.
     pub(crate) fn content_turns(&self) -> &ContentTurns {
         &self.content_turns
+    }
+
+    /// The answers that visitors have not taken yet.
+    pub(crate) fn unread(&self) -> &Unread {
+        &self.unread
     }
 
     /// What programs have read, until it is stored.

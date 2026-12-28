@@ -128,8 +128,8 @@ impl Db {
     }
 
     /// By the rules of the lists that show such a thing. No two things have the same id, so it need not say
-    /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite or a
-    /// token.
+    /// what kind it looks for. `$6` is whether a person asks: no program sees an import, an invite, a public link
+    /// or a token.
     async fn sees(&self, scope: &Scope, made: Made) -> Result<bool, DbError> {
         let (is_visible,) = as_reader(
             concat!(
@@ -161,6 +161,10 @@ impl Db {
                     WHERE i.workspace_id = $1 AND i.id = $5 AND $6
                       AND CASE WHEN i.page_id IS NULL THEN me.role IN ('owner', 'admin')
                                ELSE r.level = 40 END
+                   UNION ALL
+                   SELECT 1 FROM public_links l JOIN pages p ON p.workspace_id = $1 AND p.id = l.page_id
+                     JOIN readable r ON r.id = p.access_list_id AND r.level = 40
+                    WHERE l.workspace_id = $1 AND l.id = $5 AND $6
                    UNION ALL
                    SELECT 1 FROM api_tokens t
                     WHERE t.workspace_id = $1 AND t.id = $5 AND t.user_id = $2 AND $6

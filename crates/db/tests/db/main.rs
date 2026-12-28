@@ -15,6 +15,7 @@ mod imports;
 mod once;
 mod personal;
 mod principal;
+mod public;
 mod removal;
 mod search;
 mod spelling;

@@ -93,5 +93,6 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
     state: { state: "live" },
     created_by: { user_id: ana, display_name: "Ana" },
     created_at: testTime("2026-12-01T10:00:00Z"),
+    is_public: false,
   };
 }

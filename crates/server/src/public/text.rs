@@ -1,0 +1,209 @@
+//! The text of a page as a visitor gets it.
+//!
+//! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is no text for
+//! visitors until somebody has thought about it. What names something that the link does not show loses its id.
+//! The words themselves stay as they were written.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use url::Url;
+use zettel_api::{
+    Block, BlockContent, DisplayName, FileId, Inline, LinkHref, LinkTarget, Mark, PageId,
+    PublicBlock, PublicContent, PublicInline, PublicMark, PublicPageRef, PublicTableCell,
+    PublicTableRow, StoredFile, TableCell, TableRow, UserId,
+};
+
+use crate::app_error::AppError;
+
+/// What the text may name, because its reader gets it as well.
+#[derive(Debug)]
+pub(super) struct Known<'a> {
+    /// The address of this server.
+    origin: &'a str,
+    pages: BTreeSet<PageId>,
+    /// Which one of the names each person has.
+    people: BTreeMap<UserId, u32>,
+    files: BTreeSet<FileId>,
+}
+
+impl<'a> Known<'a> {
+    pub(super) fn new(
+        origin: &'a str,
+        (pages, people, files): (&[PublicPageRef], &[(UserId, DisplayName)], &[StoredFile]),
+    ) -> Result<Self, AppError> {
+        let people = people.iter().enumerate().map(|(place, (person, _))| {
+            let place = u32::try_from(place).map_err(|error| AppError::Internal(error.into()))?;
+            Ok::<_, AppError>((*person, place))
+        });
+        Ok(Self {
+            origin,
+            pages: pages.iter().map(|page| page.page_id).collect(),
+            people: people.collect::<Result<_, _>>()?,
+            files: files.iter().map(|file| file.id).collect(),
+        })
+    }
+
+    fn page(&self, page: PageId) -> Option<PageId> {
+        self.pages.get(&page).copied()
+    }
+
+    fn file(&self, file: FileId) -> Option<FileId> {
+        self.files.get(&file).copied()
+    }
+
+    /// An address on this server that is no public link leads a visitor nowhere, and may say what a workspace is
+    /// called and which pages it has.
+    fn leads_inside(&self, address: &str) -> bool {
+        Url::parse(address).is_ok_and(|url| {
+            url.origin().ascii_serialization() == self.origin && !url.path().starts_with("/shared/")
+        })
+    }
+
+    /// `None` for a look that says something about what the visitor does not see: then the text has none.
+    fn mark(&self, mark: Mark) -> Option<PublicMark> {
+        Some(match mark {
+            Mark::Bold => PublicMark::Bold,
+            Mark::Italic => PublicMark::Italic,
+            Mark::Underline => PublicMark::Underline,
+            Mark::Strike => PublicMark::Strike,
+            Mark::Code => PublicMark::Code,
+            Mark::Link { href } => return self.link(href),
+            Mark::Color { text, background } => PublicMark::Color { text, background },
+            Mark::Comment { thread_id: _ } => return None,
+        })
+    }
+
+    fn link(&self, href: LinkHref) -> Option<PublicMark> {
+        match href.target() {
+            LinkTarget::Page(page) => {
+                let page_id = self.page(page)?;
+                Some(PublicMark::Page { page_id })
+            }
+            LinkTarget::File(file) => {
+                let file_id = self.file(file)?;
+                Some(PublicMark::File { file_id })
+            }
+            LinkTarget::Web(address) if self.leads_inside(address) => None,
+            LinkTarget::Web(_) => Some(PublicMark::Link { href }),
+        }
+    }
+
+    fn inline(&self, inline: Inline) -> PublicInline {
+        match inline {
+            Inline::Text { text, marks } => PublicInline::Text {
+                text,
+                marks: marks
+                    .into_iter()
+                    .filter_map(|mark| self.mark(mark))
+                    .collect(),
+            },
+            Inline::LineBreak => PublicInline::LineBreak,
+            Inline::Mention { id: _, user_id } => PublicInline::Mention {
+                person: self.people.get(&user_id).copied(),
+            },
+            Inline::PageLink { page_id } => PublicInline::PageLink {
+                page_id: self.page(page_id),
+            },
+        }
+    }
+
+    fn line(&self, line: Vec<Inline>) -> Vec<PublicInline> {
+        line.into_iter().map(|inline| self.inline(inline)).collect()
+    }
+
+    fn row(&self, row: TableRow) -> PublicTableRow {
+        let cells = row.cells.into_iter().map(|cell| {
+            let TableCell {
+                kind,
+                columns,
+                rows,
+                text,
+            } = cell;
+            PublicTableCell {
+                kind,
+                columns,
+                rows,
+                text: self.line(text),
+            }
+        });
+        PublicTableRow {
+            cells: cells.collect(),
+        }
+    }
+
+    fn content(&self, content: BlockContent) -> PublicContent {
+        use {BlockContent as B, PublicContent as P};
+        match content {
+            B::Paragraph { text } => P::Paragraph {
+                text: self.line(text),
+            },
+            B::Heading { level, text } => P::Heading {
+                level,
+                text: self.line(text),
+            },
+            B::Bulleted { text } => P::Bulleted {
+                text: self.line(text),
+            },
+            B::Numbered { start, text } => P::Numbered {
+                start,
+                text: self.line(text),
+            },
+            B::Todo { state, text } => P::Todo {
+                state,
+                text: self.line(text),
+            },
+            B::Toggle { text } => P::Toggle {
+                text: self.line(text),
+            },
+            B::Quote { text } => P::Quote {
+                text: self.line(text),
+            },
+            B::Callout { icon, color, text } => P::Callout {
+                icon,
+                color,
+                text: self.line(text),
+            },
+            B::Code { language, text } => P::Code { language, text },
+            B::Divider => P::Divider,
+            B::Image {
+                file_id,
+                alt,
+                width,
+            } => P::Image {
+                file_id: file_id.and_then(|file| self.file(file)),
+                alt,
+                width,
+            },
+            B::File { file_id, name } => P::File {
+                file_id: file_id.and_then(|file| self.file(file)),
+                name,
+            },
+            B::PageLink { page_id } => P::PageLink {
+                page_id: self.page(page_id),
+            },
+            B::Table { rows } => P::Table {
+                rows: rows.into_iter().map(|row| self.row(row)).collect(),
+            },
+            B::Unsupported { name: _, text } => P::Unsupported { text },
+        }
+    }
+}
+
+pub(super) fn for_visitors(blocks: Vec<Block>, known: &Known<'_>) -> Vec<PublicBlock> {
+    let blocks = blocks.into_iter().map(|block| {
+        let Block {
+            id: _,
+            indent,
+            content,
+        } = block;
+        PublicBlock {
+            indent,
+            content: known.content(content),
+        }
+    });
+    blocks.collect()
+}
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod tests;

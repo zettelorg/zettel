@@ -73,7 +73,7 @@ ALTER TABLE done_changes
     DROP CONSTRAINT done_changes_made_kind_check,
     ADD CONSTRAINT done_changes_made_kind_check CHECK (made_kind IN (
         'page', 'copy', 'space', 'group', 'workspace', 'file', 'files', 'tag', 'import', 'invite', 'token',
-        'ai_connection'
+        'public_link', 'ai_connection'
     )),
     -- A connection is in no workspace.
     DROP CONSTRAINT done_changes_made_check,

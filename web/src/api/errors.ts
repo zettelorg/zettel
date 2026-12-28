@@ -32,6 +32,7 @@ export const errorBehaviour = {
   last_full_access: "inline",
   inherited_access_is_wider: "inline",
   access_would_change: "inline",
+  would_be_public: "toast",
   page_trashed: "toast",
   title_changed: "inline",
   parent_trashed: "inline",
@@ -145,6 +146,8 @@ const lostSecrets: Record<Made["kind"], string | null> = {
   tag: null,
   import: null,
   ai_connection: null,
+  // The words for a link say what to do.
+  public_link: null,
 };
 
 function doneWords(error: ApiError): string {
