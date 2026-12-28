@@ -43,6 +43,7 @@ describe("the list of spaces", () => {
       "Rename…",
       "Change icon…",
       "Move down",
+      "Export",
       "Delete…",
     ]);
     expect(await actionsOf(user, "Design")).toEqual([
@@ -51,12 +52,13 @@ describe("the list of spaces", () => {
       "Change icon…",
       "Move up",
       "Move down",
+      "Export",
       "Delete…",
     ]);
-    // Without full access there is nothing to change, only to read.
-    expect(await actionsOf(user, "Ops")).toEqual(["Who can open it…"]);
+    // Without full access there is nothing to change, only to read and to take along.
+    expect(await actionsOf(user, "Ops")).toEqual(["Who can open it…", "Export"]);
     // A private space keeps its name, its one person and its place.
-    expect(await actionsOf(user, "Private")).toEqual(["Change icon…"]);
+    expect(await actionsOf(user, "Private")).toEqual(["Change icon…", "Export"]);
   });
 
   it("offers to delete a private space that nobody owns any more, and no other", async () => {
@@ -71,8 +73,8 @@ describe("the list of spaces", () => {
     expect(await row("Left behind")).toHaveTextContent(
       "A private space whose owner has left the workspace.",
     );
-    expect(await actionsOf(user, "Left behind")).toEqual(["Change icon…", "Delete…"]);
-    expect(await actionsOf(user, "Private")).toEqual(["Change icon…"]);
+    expect(await actionsOf(user, "Left behind")).toEqual(["Change icon…", "Export", "Delete…"]);
+    expect(await actionsOf(user, "Private")).toEqual(["Change icon…", "Export"]);
   });
 
   it("lets only admins make a space", async () => {

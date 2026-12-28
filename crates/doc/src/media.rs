@@ -97,6 +97,56 @@ impl MediaType {
     }
 }
 
+/// The endings of names that the common browsers open as a page when the file is on a disk: a document of markup,
+/// in which a script can run or which looks like a page of somebody's own, and not a text or a download.
+///
+/// They are the endings that the browsers' own tables give to the types that they show so, and nothing that one
+/// trial happened to find. To compare them again:
+///
+/// - Which types: Chromium shows `text/html`, `text/xml` and the `kSupportedNonImageTypes` of
+///   `third_party/blink/common/mime_util/mime_util.cc` as markup (`application/xml`, `application/xhtml+xml`,
+///   `image/svg+xml`, `application/rss+xml`, `application/atom+xml`, and `multipart/related` and `message/rfc822`
+///   as a kept page). Firefox shows `gHTMLTypes`, `gXMLTypes` and `gSVGTypes` of `layout/build/nsContentDLF.cpp`,
+///   which adds `application/rdf+xml` and `application/mathml+xml`.
+/// - Which endings: `kPrimaryMappings` and `kSecondaryMappings` of Chromium's `net/base/mime_util.cc`, and
+///   `defaultMimeEntries` and `extraMimeEntries` of Firefox's `uriloader/exthandler/nsExternalHelperAppService.cpp`.
+///   For an ending that is not in their own table both ask the system, which on Linux is freedesktop's
+///   `shared-mime-info` (`data/freedesktop.org.xml.in`): its endings for the same types are here too.
+/// - `hta` is in no table of a browser: Windows runs it as an application of HTML.
+///
+/// Every other type of `text/` is shown as plain text, and whatever a browser does not show it downloads.
+pub const PAGE_ENDINGS: [&str; 26] = [
+    // text/html
+    "htm", "html", "shtm", "shtml", "ehtml", // application/xhtml+xml
+    "xht", "xhtm", "xhtml", // image/svg+xml
+    "svg", "svgz", // text/xml and application/xml
+    "xml", "xsl", "xslt", "xbl", "xsd", "rng",
+    // application/rss+xml and application/atom+xml
+    "rss", "atom", // application/rdf+xml and application/mathml+xml
+    "rdf", "rdfs", "owl", "mml",
+    // multipart/related and message/rfc822: a page that was kept with all its parts
+    "mht", "mhtml", "eml", // Windows
+    "hta",
+];
+
+/// Whether the common browsers open a file of this name as a page when it is clicked on a disk.
+///
+/// There nothing says what a file is but its name, and a browser believes the ending whatever the bytes are:
+/// a picture that is called `.html` is read as HTML. So this is a rule about names, and [`sniff`], which is
+/// about bytes, cannot answer it. A server says the type by itself and never asks this.
+///
+/// It is not about what a system does with a file that somebody opens by itself, such as a program or a
+/// shortcut: a browser downloads those or shows them as text.
+#[must_use]
+pub fn runs_from_disk(name: &str) -> bool {
+    // Windows takes no dot or space at the end of a name for a part of it.
+    let name = name.trim_end_matches(['.', ' ']);
+    let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+    PAGE_ENDINGS
+        .iter()
+        .any(|page| ending.eq_ignore_ascii_case(page))
+}
+
 /// How much of a file [`sniff`] looks at. More does no harm.
 pub const SNIFF_BYTES: usize = 512;
 

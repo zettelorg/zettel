@@ -12,7 +12,7 @@ mod refused;
 mod restoring;
 mod stored;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod versions;
 mod writing;
 
@@ -21,7 +21,9 @@ use utoipa_axum::routes;
 
 pub(crate) use copies::duplicate;
 pub(crate) use incoming::name_text;
-pub(crate) use memory::{ContentTurns, claim_for_visitor};
+pub(crate) use memory::{Claim, ContentTurns, claim_for_visitor};
+pub(crate) use names::NameBook;
+pub(crate) use stored::{Content, Found, read_for_export};
 
 use crate::AppState;
 

@@ -14,7 +14,8 @@
 //! ```
 //!
 //! [`rewrite()`] changes a page that is there already: what Markdown cannot say stays on everything that
-//! did not change.
+//! did not change. [`render_at()`] writes Markdown that leaves Zettel, with links that work in a folder of
+//! files.
 //!
 //! # What is ours
 //!
@@ -33,7 +34,13 @@
 //! word and `**`, and behind a link that would otherwise be a block. Inside a link to a page it
 //! says that the text is the author's own, even if it is the title of the page.
 //!
-//! No other HTML means anything. It becomes text, and as text it is written.
+//! No other HTML means anything. It becomes text, and as text it is written: a `<` of a page's text is
+//! `&lt;`, and a `&` that could begin the name of a character is `&amp;`. The older kinds of Markdown read
+//! those as text too, and know no backslash before either.
+//!
+//! The line of a toggle stands inside of HTML, where whoever reads Markdown takes nothing for Markdown and no
+//! backslash counts. So its Markdown is written there as HTML writes text, `&amp;`, `&lt;` and `&gt;`, and
+//! read back from that. No other text of a page stands in a block of HTML.
 //!
 //! # What is lost
 //!
@@ -57,9 +64,9 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
-pub use names::{Names, NamesFingerprint};
+pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
-pub use render::{RenderError, Rendered, render};
+pub use render::{RenderError, Rendered, render, render_at};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 pub use weight::weigh_markdown;
 

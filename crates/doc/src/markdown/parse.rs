@@ -489,7 +489,7 @@ impl<'a> Builder<'a> {
             if let Some((summary, after)) = toggle::begin(rest) {
                 self.html_text(&mut text)?;
                 self.begin_block()?;
-                let text = self.read_text(one_line(summary));
+                let text = self.read_text(one_line(&summary));
                 self.open(BlockContent::Toggle { text })?;
                 rest = after;
                 continue;

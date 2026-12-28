@@ -10,7 +10,7 @@ use crate::app_error::AppError;
 /// Names that are looked up when a text has them. A name that the caller may not know is asked for once and
 /// then missing, like that of something that is not there.
 #[derive(Debug)]
-pub(super) struct NameBook<'a> {
+pub(crate) struct NameBook<'a> {
     db: &'a Db,
     scope: &'a Scope,
     asked: Links,
@@ -18,7 +18,7 @@ pub(super) struct NameBook<'a> {
 }
 
 impl<'a> NameBook<'a> {
-    pub(super) fn new(db: &'a Db, scope: &'a Scope) -> Self {
+    pub(crate) fn new(db: &'a Db, scope: &'a Scope) -> Self {
         Self {
             db,
             scope,
@@ -27,12 +27,12 @@ impl<'a> NameBook<'a> {
         }
     }
 
-    pub(super) fn names(&self) -> &Names {
+    pub(crate) fn names(&self) -> &Names {
         &self.names
     }
 
     /// Looks up what is named in `blocks`. `false`: all of it was looked up before.
-    pub(super) async fn learn(&mut self, blocks: &[Block]) -> Result<bool, AppError> {
+    pub(crate) async fn learn(&mut self, blocks: &[Block]) -> Result<bool, AppError> {
         let Links { pages, people, .. } = links(blocks);
         let pages = pages.difference(&self.asked.pages).copied().collect();
         let people = people.difference(&self.asked.people).copied().collect();
