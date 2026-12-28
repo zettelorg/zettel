@@ -94,6 +94,8 @@ proptest = { workspace = true }
 tempfile = { workspace = true }
 # `brotli`: a test decodes what the server compressed.
 reqwest = { workspace = true, features = ["brotli"] }
+# The tests of requests ask for answers packed, as a browser does, and unpack them.
+tower-http = { workspace = true, features = ["decompression-br", "decompression-gzip"] }
 # `test-util`: waiting without waiting.
 tokio = { workspace = true, features = ["test-util"] }
 # Archives that are no exports of Trilium.
