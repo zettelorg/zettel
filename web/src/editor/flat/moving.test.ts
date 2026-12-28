@@ -1,7 +1,18 @@
-import { NodeSelection } from "@tiptap/pm/state";
+import { EditorState, NodeSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
-import { after, caretOf, pageAfter, pageOf, selecting, shownPage } from "../fuzz/page";
+import {
+  after,
+  caretOf,
+  notedBlocks,
+  notedPieces,
+  pageAfter,
+  pageOf,
+  piecesOf,
+  schema,
+  selecting,
+  shownPage,
+} from "../fuzz/page";
 import {
   type Destination,
   deleteBlocks,
@@ -91,4 +102,16 @@ it("a copy goes below the original and its children, without their ids, and is s
   const copied = after(selecting(page, [1, 1]), duplicateBlocks);
   expect(copied && shownPage(copied)).toEqual(["a", ">b", ">>c", ">b", ">>c", ">d", "e", ">f"]);
   expect(copied && caretOf(copied)).toEqual([null, 1]);
+});
+
+it("a copy of a block has the words of it, no comment on them, and a mention of its own", () => {
+  const doc = schema.nodeFromJSON({ type: "doc", content: notedBlocks });
+  const copied = after(selecting(EditorState.create({ doc }), [0, 2]), duplicateBlocks);
+  const [original, copy, below] = copied?.doc.children ?? [];
+  expect(piecesOf(original)).toEqual(notedPieces);
+  const pieces = piecesOf(copy);
+  expect(pieces.slice(0, 3)).toEqual(["buy ", "eggs:bold", " with "]);
+  expect(pieces[3]).toMatch(/^@[0-9a-z]{12}$/);
+  expect(copy?.lastChild?.attrs["userId"]).toBe(original?.lastChild?.attrs["userId"]);
+  expect(below?.textContent).toBe("later");
 });

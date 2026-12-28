@@ -8,7 +8,7 @@ import { select, type } from "../fuzz/client";
 import { closeClientsAfterEach, openClient, Pair, runAt } from "../fuzz/pair";
 import { block, storedPage } from "../fuzz/seed";
 import { fromBase64, toBase64 } from "./base64";
-import { editedBlocks, pageCases } from "./pages";
+import { editedBlocks, pageCases, threads } from "./pages";
 
 closeClientsAfterEach();
 
@@ -23,9 +23,9 @@ function editedPage(): Uint8Array {
   runAt(pair.b, 2, 0, indent);
   runAt(pair.a, 1, 0, turnInto({ kind: "todo" }));
   select(pair.a, 2, 0, 2);
-  pair.a.editor.commands.setMark("comment", { threadId: "t-1" });
+  pair.a.editor.commands.setMark("comment", { threadId: threads.first });
   select(pair.b, 2, 1, 3);
-  pair.b.editor.commands.setMark("comment", { threadId: "t-2" });
+  pair.b.editor.commands.setMark("comment", { threadId: threads.second });
   expect(pair.merged()).toBe("heading:Plan | todo:three! | >two");
   return Y.encodeStateAsUpdate(pair.a.doc);
 }

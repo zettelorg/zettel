@@ -1,7 +1,7 @@
 //! Older versions of a page: what is different in them, and how one comes back.
 
 use proptest::prelude::*;
-use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss, ThreadId};
+use zettel_api::{Block, BlockChange, BlockContent, Inline, Mark, MarkdownLoss};
 use zettel_doc::blocks::{Extent, bring_back, compare, count_letters, read, replace};
 use zettel_doc::engine::{DocEngine as _, Element};
 
@@ -91,7 +91,7 @@ fn brought_back(
 
 #[test]
 fn a_comment_comes_back_only_if_the_page_still_has_it() {
-    let thread_id = ThreadId::try_from("t".to_owned()).unwrap();
+    let thread_id = crate::support::thread("t");
     let comment = Mark::Comment { thread_id };
     let words = |marks: &[Mark]| BlockContent::Paragraph {
         text: vec![marked("Eggs", marks)],

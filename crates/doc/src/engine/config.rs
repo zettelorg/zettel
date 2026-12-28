@@ -26,20 +26,57 @@ impl<const N: usize> From<[&str; N]> for TextHolders {
     }
 }
 
+/// The names of the elements whose text may carry marks.
+///
+/// An editor deletes an element of another kind as soon as its text has a mark, with all that is in it. So a
+/// mark that is put on a range of the document ([`Edit::AddMark`](super::Edit::AddMark)) goes on the texts of
+/// these elements only, and leaves out whatever else lies between the two ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarkHolders(BTreeSet<String>);
+
+impl MarkHolders {
+    #[must_use]
+    pub fn contains(&self, element: &str) -> bool {
+        self.0.contains(element)
+    }
+}
+
+impl<const N: usize> From<[&str; N]> for MarkHolders {
+    fn from(names: [&str; N]) -> Self {
+        names.into_iter().collect()
+    }
+}
+
+impl<'a> FromIterator<&'a str> for MarkHolders {
+    fn from_iter<I: IntoIterator<Item = &'a str>>(names: I) -> Self {
+        Self(names.into_iter().map(str::to_owned).collect())
+    }
+}
+
 /// The settings of one document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub limits: Limits,
     pub text_holders: TextHolders,
+    pub mark_holders: MarkHolders,
 }
 
 impl Config {
-    /// The default limits, and these elements that must have a text.
+    /// The default limits, and these elements that must have a text. No element takes a mark over a range
+    /// until [`Config::with_marks_in`] names it.
     #[must_use]
     pub fn new(text_holders: impl Into<TextHolders>) -> Self {
         Self {
             limits: Limits::default(),
             text_holders: text_holders.into(),
+            mark_holders: MarkHolders::default(),
         }
+    }
+
+    /// The same, with these elements whose text may carry marks.
+    #[must_use]
+    pub fn with_marks_in(mut self, mark_holders: impl Into<MarkHolders>) -> Self {
+        self.mark_holders = mark_holders.into();
+        self
     }
 }

@@ -67,6 +67,7 @@ export interface WireIds {
   SessionId: SessionId;
   SpaceId: SpaceId;
   TagId: TagId;
+  ThreadId: ThreadId;
   TokenActivityId: TokenActivityId;
   UserId: UserId;
   VersionId: VersionId;
@@ -118,7 +119,6 @@ interface WireTexts {
   ResetToken: ResetToken;
   SearchCursor: SearchCursor;
   SetupToken: SetupToken;
-  ThreadId: ThreadId;
   TrashCursor: TrashCursor;
   WorkspaceSlug: WorkspaceSlug;
 }
@@ -140,7 +140,6 @@ const shapes = {
   // The server makes every one, and reads its own. Here it is only what a test's server answers with.
   SearchCursor: /^[0-9A-Za-z_=-]{1,200}$/,
   SetupToken: token,
-  ThreadId: nameInDocument,
   // Microseconds and the id of a page, as a test or a saved answer holds a place in the trash.
   TrashCursor: /^\d{1,19}_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/,
   WorkspaceSlug: /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/,

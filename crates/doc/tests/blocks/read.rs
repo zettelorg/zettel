@@ -8,8 +8,8 @@ use zettel_doc::blocks::read;
 use zettel_doc::engine::{AttrValue, Attributes, Element, MarkName, Node, Number, TextRun};
 
 use crate::support::{
-    FILE, PAGE, USER, block_id, file_id, link, marked, page_id, paragraph, text, text_block, tree,
-    user_id,
+    FILE, PAGE, USER, block_id, commented, file_id, link, marked, page_id, paragraph, text,
+    text_block, tree, user_id,
 };
 
 fn read_all(nodes: Vec<Node>) -> Vec<Block> {
@@ -286,18 +286,18 @@ fn everything_inside_a_line() {
 #[test]
 fn marks_are_a_set_in_a_fixed_order() {
     let with = |name: &str, value: &str| Attributes::from([(name.to_owned(), value.into())]);
-    let thread = |id: &str| MarkName::overlapping("comment", &[("threadId", Some(id))]);
-    let run = TextRun::new("a")
-        .with_mark(thread("t2"), with("threadId", "t2"))
-        .with_mark(thread("t1"), with("threadId", "t1"))
+    let thread = |name: &str| commented("", name).marks;
+    let mut run = TextRun::new("a")
         .with_mark(MarkName::plain("comment--x"), with("threadId", "no id"))
         .with_mark(MarkName::plain("color"), with("background", "blue"))
         .with_mark(MarkName::plain("link"), with("href", "https://example.org"))
         .with_mark(MarkName::plain("highlight"), Attributes::new())
         .with_mark(MarkName::plain("strike"), Attributes::new())
         .with_mark(MarkName::plain("bold"), Attributes::new());
-    let comment = |id: &str| Mark::Comment {
-        thread_id: ThreadId::try_from(id.to_owned()).unwrap(),
+    run.marks.extend(thread("t2"));
+    run.marks.extend(thread("t1"));
+    let comment = |name: &str| Mark::Comment {
+        thread_id: crate::support::thread(name),
     };
     let marks = [
         Mark::Bold,
@@ -313,6 +313,46 @@ fn marks_are_a_set_in_a_fixed_order() {
     let text = vec![marked("a", &marks)];
     let element = Element::new("textBlock").with_child(run);
     assert_eq!(read_one(element), BlockContent::Paragraph { text });
+}
+
+/// The id of a thread is a UUID in the letters that the server writes. Anything else is no comment: the
+/// browser of anybody who may edit can write such a mark, and nothing may take it for a thread.
+#[test]
+fn a_comment_mark_without_the_id_of_a_thread_is_no_mark() {
+    let id = "0190b2f0-7c3a-7e4b-9a51-0242ac12000a";
+    let mark = |written: &str| {
+        let name = MarkName::overlapping("comment", &[("threadId", Some(written))]);
+        let attributes = Attributes::from([("threadId".to_owned(), written.into())]);
+        TextRun::new("a").with_mark(name, attributes)
+    };
+    let read = |run: TextRun| read_one(Element::new("textBlock").with_child(run));
+    let plain = BlockContent::Paragraph {
+        text: vec![text("a")],
+    };
+    let not_ids = [
+        "t1".to_owned(),
+        String::new(),
+        id.to_uppercase(),
+        id.replace('-', ""),
+        format!("{{{id}}}"),
+        format!("urn:uuid:{id}"),
+        format!(" {id}"),
+        format!("{id}\0"),
+    ];
+    for written in not_ids {
+        assert_eq!(read(mark(&written)), plain, "{written:?}");
+    }
+    let no_text = TextRun::new("a").with_mark(MarkName::plain("comment"), Attributes::new());
+    assert_eq!(read(no_text), plain);
+    let number = Attributes::from([("threadId".to_owned(), 7.into())]);
+    let numbered = TextRun::new("a").with_mark(MarkName::plain("comment--n"), number);
+    assert_eq!(read(numbered), plain);
+
+    let thread_id = ThreadId(uuid::Uuid::parse_str(id).unwrap());
+    let with_comment = BlockContent::Paragraph {
+        text: vec![marked("a", &[Mark::Comment { thread_id }])],
+    };
+    assert_eq!(read(mark(id)), with_comment);
 }
 
 #[test]

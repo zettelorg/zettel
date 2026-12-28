@@ -1,9 +1,7 @@
 //! How much a change is about.
 
 use proptest::prelude::*;
-use zettel_api::{
-    Block, BlockContent, FileId, Inline, LinkHref, Mark, ThreadId, TodoState, UserId,
-};
+use zettel_api::{Block, BlockContent, FileId, Inline, LinkHref, Mark, TodoState, UserId};
 use zettel_doc::blocks::Extent;
 
 use crate::generate::any_blocks;
@@ -102,7 +100,7 @@ fn a_comment_that_goes_and_a_link_that_leads_elsewhere_are_said() {
         href: LinkHref::try_from(href.to_owned()).unwrap(),
     };
     let comment = Mark::Comment {
-        thread_id: ThreadId::try_from("t1".to_owned()).unwrap(),
+        thread_id: crate::support::thread("t1"),
     };
     let changed = Extent {
         blocks: 1,

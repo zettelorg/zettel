@@ -20,11 +20,15 @@ mod limits;
 #[cfg(test)]
 mod messages;
 #[cfg(test)]
+mod overlap;
+#[cfg(test)]
 mod peers;
 #[cfg(test)]
 mod plain_text;
 #[cfg(test)]
 mod properties;
+#[cfg(test)]
+mod ranges;
 #[cfg(test)]
 mod texts;
 #[cfg(test)]

@@ -13,7 +13,11 @@ use zettel_doc::engine::{
 };
 
 pub(crate) fn config() -> Config {
-    Config::new(["textBlock", "codeBlock", "tableCell", "tableHeader"])
+    Config::new(["textBlock", "codeBlock", "tableCell", "tableHeader"]).with_marks_in([
+        "textBlock",
+        "tableCell",
+        "tableHeader",
+    ])
 }
 
 pub(crate) fn settings(policy: Policy) -> Settings {
