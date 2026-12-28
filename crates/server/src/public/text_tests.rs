@@ -304,7 +304,7 @@ fn with_line_ends(nodes: &mut [Node]) {
 }
 
 /// Looks of every kind, each on a part of the letters: links that a visitor keeps, and ones that are left out.
-fn looks(random: &mut Random, length: usize, shown_page: PageId) -> Vec<(Range<usize>, Mark)> {
+fn looks(random: &mut Random, length: usize, shown_page: PageId) -> Vec<Marked> {
     let link = |address: String| Mark::Link {
         href: LinkHref::parse(&address).unwrap(),
     };
@@ -337,15 +337,18 @@ fn looks(random: &mut Random, length: usize, shown_page: PageId) -> Vec<(Range<u
         .collect()
 }
 
+/// A mark on a part of the letters of a line.
+type Marked = (Range<usize>, Mark);
+
 /// The same line twice, without the threads and with them: a piece for each letter, and now and then
 /// something between two letters that is no text.
 fn two_lines(
     random: &mut Random,
     letters: &[char],
-    (looks, threads): (&[(Range<usize>, Mark)], &[(Range<usize>, Mark)]),
+    (looks, threads): (&[Marked], &[Marked]),
     shown_page: PageId,
 ) -> [Vec<Inline>; 2] {
-    let on = |marks: &[(Range<usize>, Mark)], place: usize| {
+    let on = |marks: &[Marked], place: usize| {
         let there = marks.iter().filter(|(part, _)| part.contains(&place));
         there.map(|(_, mark)| mark.clone()).collect::<Vec<_>>()
     };

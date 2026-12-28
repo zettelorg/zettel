@@ -22,10 +22,10 @@ fn with_comment(text: &str, id: ThreadId) -> TextRun {
 /// Every line of a page, in order.
 fn lines(blocks: &[Block]) -> Vec<&[Inline]> {
     fn line(block: &Block) -> &[Inline] {
-        match &block.content {
-            BlockContent::Paragraph { text } => text.as_slice(),
-            other => panic!("{other:?} is no paragraph"),
-        }
+        let BlockContent::Paragraph { text } = &block.content else {
+            panic!("{:?} is no paragraph", block.content)
+        };
+        text.as_slice()
     }
     blocks.iter().map(line).collect()
 }
@@ -42,7 +42,13 @@ fn threads(page: &OctoEngine) -> Vec<ThreadId> {
         });
     let thread = |mark| match mark {
         Mark::Comment { thread_id } => Some(thread_id),
-        _ => None,
+        Mark::Bold
+        | Mark::Italic
+        | Mark::Underline
+        | Mark::Strike
+        | Mark::Code
+        | Mark::Link { .. }
+        | Mark::Color { .. } => None,
     };
     marks.filter_map(thread).collect()
 }
@@ -108,7 +114,7 @@ fn a_comment_that_ends_inside_an_end_of_a_line_adds_no_line() {
                 text,
                 marks: Vec::new(),
             },
-            other => other,
+            other @ (Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. }) => other,
         });
         canonical_line(&plain.collect::<Vec<_>>())
     };
