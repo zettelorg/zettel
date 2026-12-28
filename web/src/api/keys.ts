@@ -1,4 +1,12 @@
-import type { ImportId, PageId, SpaceId, TagId, WorkspaceId } from "./types";
+import type {
+  CompareWith,
+  ImportId,
+  PageId,
+  SpaceId,
+  TagId,
+  VersionId,
+  WorkspaceId,
+} from "./types";
 
 /**
  * Every query key. All keys of a workspace start with `keys.workspace(id)`, so invalidating that
@@ -30,6 +38,12 @@ export const keys = {
   spaceAudience: (w: WorkspaceId, s: SpaceId) => ["w", w, "spaces", s, "audience"] as const,
   tree: (w: WorkspaceId) => ["w", w, "tree"] as const,
   page: (w: WorkspaceId, p: PageId) => ["w", w, "page", p] as const,
+  /** Below the page: the text it has now, read once to be looked at and not to be worked on. */
+  pageText: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "text"] as const,
+  /** Its older versions, and below them what is read of each. */
+  versions: (w: WorkspaceId, p: PageId) => ["w", w, "page", p, "versions"] as const,
+  versionChanges: (w: WorkspaceId, p: PageId, v: VersionId, compared: CompareWith) =>
+    ["w", w, "page", p, "versions", v, compared] as const,
   access: (w: WorkspaceId, p: PageId) => ["w", w, "access", p] as const,
   pageInvites: (w: WorkspaceId, p: PageId) => ["w", w, "page-invites", p] as const,
   pageFiles: (w: WorkspaceId, p: PageId) => ["w", w, "page-files", p] as const,

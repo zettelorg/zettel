@@ -5,6 +5,8 @@
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
 mod assistants;
+mod chance;
+mod known;
 mod people;
 mod random;
 mod reads;
@@ -31,10 +33,17 @@ use self::truth::{EDIT, Truth};
 use crate::support::App;
 use crate::tenancy::{send, uri, world as two_workspaces};
 
-/// Gives every page, space, file, tag, archive and imported note a name that is a mark.
-const NAMES: [&str; 6] = [
+/// Gives every page, older version, space, file, tag, archive and imported note a name that is a mark.
+const NAMES: [&str; 9] = [
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
+    "UPDATE pages p SET edited_by = p.created_by, edited_via = 'mcp', edited_token = 'TOKEN-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
+    "UPDATE page_revision r SET contributor_vias = array_fill('rest'::text, ARRAY[cardinality(contributors)]),
+            contributor_tokens = array_fill('TOKEN-' || 100000 + n.number || '.', ARRAY[cardinality(contributors)])
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM page_revision) n WHERE n.id = r.id",
+    "UPDATE page_revision r SET title = 'OLD-' || 100000 + n.number || '.', name = 'OLD-' || 200000 + n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM page_revision) n WHERE n.id = r.id",
     "UPDATE spaces s SET name = 'ROOM-' || n.number || '.'
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM spaces) n WHERE n.id = s.id",
     "UPDATE files f SET name = 'FILE-' || n.number || '.'
@@ -59,6 +68,13 @@ async fn mark(stage: &Stage) -> Result<()> {
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)
          SELECT workspace_id, uuidv7(), 'space_created', id, name, 'session' FROM spaces",
+        &[],
+    )
+    .await?;
+    // And when the text of a page is put back.
+    db.run(
+        "INSERT INTO audit_log (workspace_id, id, action, subject_id, via)
+         SELECT workspace_id, uuidv7(), 'page_version_restored', id, 'session' FROM pages",
         &[],
     )
     .await?;
@@ -185,6 +201,8 @@ fn stage_is_varied(changes: &Changes) -> Result<()> {
         "write",
         "write anew",
         "duplicate",
+        "name a version",
+        "restore a version",
     ] {
         let made = changes.get(what).is_some_and(|(made, _)| *made > 0);
         ensure!(made, "no `{what}` succeeded: {changes:?}");

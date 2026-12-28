@@ -21,7 +21,7 @@ use zettel_db::body::{ServerLock, Started};
 use zettel_db::{Channel, Committed, Db, NotBuilt};
 use zettel_server::auth::{HashingRoom, PasswordHasher};
 use zettel_server::collab::WriterDb;
-use zettel_server::{AppState, Collab, Config, Cpu, Memory, Search};
+use zettel_server::{AppState, Collab, Config, Cpu, Haste, Memory, Search};
 use zettel_test_support::fixtures::Actor;
 use zettel_test_support::{TestDb, unreachable_pool};
 
@@ -235,10 +235,16 @@ impl Call {
 
     /// Sends the request, and leaves the answer where it is.
     pub(crate) async fn unread(self) -> Result<axum::response::Response> {
+        self.unread_on(Haste::default()).await
+    }
+
+    /// The same on this connection.
+    pub(crate) async fn unread_on(self, connection: Haste) -> Result<axum::response::Response> {
         let mut request = Request::builder().method(self.method).uri(self.uri);
         for (name, value) in self.headers {
             request = request.header(name, value);
         }
+        let request = request.extension(connection);
         let request = request.body(Body::from(self.body))?;
         Ok(self.router.oneshot(request).await?)
     }

@@ -212,6 +212,7 @@ ids!(
     zettel_api::ImportId,
     zettel_api::PageId,
     zettel_api::SpaceId,
+    zettel_api::VersionId,
     zettel_api::TagId,
     zettel_api::UserId
 );

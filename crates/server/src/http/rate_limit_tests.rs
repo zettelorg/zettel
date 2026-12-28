@@ -91,6 +91,12 @@ fn neighbours_share_an_address() {
     assert_ne!(around("10.0.0.1"), around("10.0.0.2"));
     assert_eq!(around("10.0.0.1").len(), 1);
     assert_eq!(Network::around(None).count(), 1);
+    // However one is made, it is the same.
+    for address in ["::ffff:10.0.0.1", "10.0.0.1", "2001:db8:1:2ff::1"] {
+        let nearest = Network::nearest(ip(address));
+        assert_eq!(nearest.and_around().collect::<Vec<_>>(), around(address));
+        assert_eq!(Some(nearest), around(address).first().copied());
+    }
     let here = around("2001:db8:1:2ff::1");
     for (place, inside, outside) in [
         (0, "2001:db8:1:2ff:ffff::9", "2001:db8:1:2fe::1"),

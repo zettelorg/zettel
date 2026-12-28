@@ -2,7 +2,9 @@ use anyhow::Result;
 use futures_util::FutureExt as _;
 use zettel_api::{BlockContent, Inline, Mark};
 use zettel_collab::{StoredBody, fresh_document};
-use zettel_doc::blocks::{Copies, Extent, copy_of, links, read, seed, seed_again};
+use zettel_doc::blocks::{
+    Copies, Extent, bring_back, compare, copy_of, links, read, seed, seed_again,
+};
 use zettel_doc::engine::{ClientId, DocEngine as _, OctoEngine, weigh_document};
 use zettel_doc::markdown::{Names, Rewrite, render, rewrite, weigh_markdown};
 use zettel_doc::schema::engine_config;
@@ -60,6 +62,27 @@ fn done(blocks: &[Block]) -> Vec<(&'static str, usize, usize)> {
                 (Extent::between(&blocks, &new.blocks), blocks)
             }),
             of_json + weigh_markdown(&markdown),
+        ),
+        (
+            "compare two versions",
+            peak(|| {
+                let older: Vec<Block> = serde_json::from_str(&json).unwrap();
+                let mut newer: Vec<Block> = serde_json::from_str(&json).unwrap();
+                // Nearly all of them are at another place.
+                newer.reverse();
+                (compare(&older, &newer), older, newer)
+            }),
+            2 * of_json,
+        ),
+        (
+            "bring back a version",
+            peak(|| {
+                let current: Vec<Block> = serde_json::from_str(&json).unwrap();
+                let older = serde_json::from_str(&json).unwrap();
+                let (wanted, _) = bring_back(&current, older);
+                (Extent::between(&current, &wanted), current, wanted)
+            }),
+            2 * of_json,
         ),
         (
             "read a document",

@@ -3,6 +3,8 @@
 mod access;
 mod backlinks;
 mod copies;
+mod editors;
+mod history;
 mod markdown;
 mod reading;
 mod recovery;

@@ -71,14 +71,14 @@ mod slot;
 mod update;
 
 pub use batch::{
-    Batch, BatchOutcome, BodyId, ClientRow, EditName, EditTicket, PeerId, Receipt, Row, SaveResult,
-    Unsaved,
+    Batch, BatchOutcome, BodyId, ClientRow, EditName, EditTicket, LoggedEdit, PeerId, Receipt, Row,
+    SaveResult, Through, Unsaved,
 };
 pub use catch_up::{CatchUp, History, LogView};
 pub use close::{AfterClose, CloseReason};
 pub use document::StoredBody;
 pub use note::{Note, NoteChange, NoteKey};
-pub use plans::Planned;
+pub use plans::{Planned, check_blocks};
 pub use policy::Policy;
 pub use position::{Generation, LogEntry, LogSeq, Position, WriterEpoch};
 pub use room::{

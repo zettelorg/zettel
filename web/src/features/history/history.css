@@ -1,0 +1,108 @@
+/* What changed in a version of a page, drawn over the blocks of `features/blocks`. Each mark is a
+   tint, a sign in the margin and a word for a screen reader: never the colour alone. */
+@layer components {
+  .hv {
+    /* The margin that the signs stand in. */
+    --hv-margin: 1.75rem;
+    padding-inline: var(--hv-margin) 0.5rem;
+  }
+
+  .hv-line {
+    position: relative;
+  }
+
+  /* The text begins where its side does: the room above a first heading is for what is above it. */
+  .hv > .hv-line:first-child,
+  .hv > .hv-line:first-child > .rb-blk {
+    margin-block-start: 0;
+  }
+
+  .hv-line[data-change] {
+    margin-block-start: var(--rb-gap);
+    margin-inline: calc(-1 * var(--hv-margin)) -0.5rem;
+    padding-block: 0.125rem;
+    padding-inline: var(--hv-margin) 0.5rem;
+    border-radius: var(--radius-sm);
+  }
+
+  /* The room above a marked block is the mark's, so that the tint is as tall as the block. */
+  .hv-line[data-change] .rb-blk {
+    margin-block-start: 0;
+  }
+
+  .hv-line[data-change="added"] {
+    background: var(--ok-soft);
+  }
+
+  .hv-line[data-change="removed"] {
+    background: var(--danger-soft);
+  }
+
+  .hv-line[data-change="changed"] {
+    background: var(--warn-soft);
+  }
+
+  .hv-line[data-change="moved"] {
+    background: var(--tag-blue-bg);
+  }
+
+  .hv-sign {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-start: 0.375rem;
+    display: grid;
+    place-items: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  .hv-line[data-change="added"] > .hv-sign {
+    color: var(--ok);
+  }
+
+  .hv-line[data-change="removed"] > .hv-sign {
+    color: var(--danger);
+  }
+
+  .hv-line[data-change="changed"] > .hv-sign {
+    color: var(--warn);
+  }
+
+  .hv-line[data-change="moved"] > .hv-sign {
+    color: var(--tag-blue-ink);
+  }
+
+  /* What a changed block said before, below what it says in the newer text. */
+  .hv-before {
+    margin-block: 0.25rem 0.125rem;
+    padding-block-start: 0.25rem;
+    border-block-start: 1px dashed color-mix(in srgb, var(--warn) 45%, transparent);
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+  }
+
+  .hv-before-label {
+    display: block;
+    color: var(--warn);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  /* A long run of blocks that are the same in both texts, behind a button. */
+  .hv-fold {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0.75rem;
+    margin-inline-start: calc(-1 * var(--hv-margin));
+  }
+
+  .hv-fold::before,
+  .hv-fold::after {
+    content: "";
+    flex: 1;
+    block-size: 1px;
+    background: var(--line-strong);
+  }
+}

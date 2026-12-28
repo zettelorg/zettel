@@ -87,6 +87,9 @@ pub enum AuditAction {
     /// Only of team spaces. What somebody does with their private one is their own business.
     SpaceOpenedToAssistant,
     SpaceClosedToAssistant,
+    /// Somebody put the text of a page back as an older version has it. The page is named only to an admin who can
+    /// open it, and to whoever did it.
+    PageVersionRestored,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
     /// Anybody who has the address can read a page from now on. This line and the three after it name the page
@@ -160,6 +163,7 @@ words! {
         AssistantMoved = "assistant_moved",
         SpaceOpenedToAssistant = "space_opened_to_assistant",
         SpaceClosedToAssistant = "space_closed_to_assistant",
+        PageVersionRestored = "page_version_restored",
         AccessTakenOver = "access_taken_over",
         PublicLinkCreated = "public_link_created",
         PublicLinkChanged = "public_link_changed",

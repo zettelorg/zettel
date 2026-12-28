@@ -14,6 +14,7 @@ pub mod body;
 mod cleanup;
 mod codec;
 mod connect;
+mod editor;
 mod error;
 pub mod files;
 mod identity;

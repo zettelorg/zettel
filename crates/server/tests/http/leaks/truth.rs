@@ -9,6 +9,7 @@ use uuid::Uuid;
 use zettel_api::AuditAction;
 use zettel_test_support::TestDb;
 
+use super::known::{Known, marks};
 use super::people::Caller;
 use super::texts;
 use super::visitors::PublicLink;
@@ -35,8 +36,11 @@ const STATE: &str = "SELECT json_build_object(
       'space', space_id, 'parent', parent_id, 'title', title, 'other_names', other_names,
       'trash_root', trash_root_id)
       ORDER BY id), '[]') FROM pages),
+  'edited_with', (SELECT coalesce(json_object_agg(id, edited_token), '{}') FROM pages WHERE edited_token IS NOT NULL),
   'files', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id, 'name', name)
       ORDER BY id), '[]') FROM files),
+  'versions', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id) ORDER BY id), '[]')
+      FROM page_revision),
   'tags', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'name', name,
       'pages', (SELECT coalesce(json_agg(page_id ORDER BY page_id), '[]') FROM property_values v
                  WHERE v.workspace_id = o.workspace_id AND v.option_id = o.id)) ORDER BY id), '[]')
@@ -122,6 +126,13 @@ impl File {
     }
 }
 
+/// An older version of a page.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Version {
+    pub(super) id: Uuid,
+    pub(super) page: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Tag {
     pub(super) workspace: Uuid,
@@ -194,7 +205,10 @@ pub(super) struct Truth {
     pub(super) lists: Vec<List>,
     grants: Vec<Grant>,
     pub(super) pages: Vec<Page>,
+    /// What the token is called that has edited a page.
+    edited_with: BTreeMap<Uuid, String>,
     pub(super) files: Vec<File>,
+    pub(super) versions: Vec<Version>,
     pub(super) tags: Vec<Tag>,
     pub(super) imports: Vec<Import>,
     pub(super) invites: Vec<Invite>,
@@ -215,22 +229,9 @@ pub(super) struct Truth {
     /// What stands on each page, or has stood there.
     #[serde(skip)]
     texts: BTreeMap<Uuid, Known>,
-}
-
-/// Everything that an answer to somebody may name.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Known {
-    pub(super) ids: BTreeSet<Uuid>,
-    /// Titles of pages and names of spaces.
-    pub(super) marks: BTreeSet<String>,
-}
-
-impl Known {
-    pub(super) fn and(mut self, other: Self) -> Self {
-        self.ids.extend(other.ids);
-        self.marks.extend(other.marks);
-        self
-    }
+    /// What only its older versions have, for whoever may edit it.
+    #[serde(skip)]
+    older: BTreeMap<Uuid, Known>,
 }
 
 impl Truth {
@@ -240,7 +241,8 @@ impl Truth {
         let mut truth: Self = serde_json::from_str(&row)?;
         let members = truth.members.iter();
         truth.ever = members.map(|it| (it.workspace, it.user)).collect();
-        truth.texts = texts::read(db).await?;
+        truth.texts = texts::read(db, texts::NOW).await?;
+        truth.older = texts::read(db, texts::BEFORE).await?;
         Ok(truth)
     }
 
@@ -251,14 +253,31 @@ impl Truth {
         Ok(truth)
     }
 
-    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something.
+    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something, and what
+    /// the server does by itself some time after a text was changed: it keeps a version, and what was replaced goes from
+    /// the document.
     pub(super) fn is_unchanged_in(&self, other: &Self) -> bool {
         let programs_did = self.programs_did.clone();
-        *self
-            == Self {
-                programs_did,
-                ..other.clone()
-            }
+        let mut texts = other.texts.iter();
+        let has_no_new_text = texts.all(|(page, now)| {
+            let then = self.texts.get(page);
+            then.is_some_and(|then| now.is_within(then))
+        });
+        has_no_new_text
+            && *self
+                == Self {
+                    programs_did,
+                    versions: self.versions.clone(),
+                    older: self.older.clone(),
+                    edited_with: self.edited_with.clone(),
+                    texts: self.texts.clone(),
+                    ..other.clone()
+                }
+    }
+
+    /// Whether a version of a page was kept, or has gone, since then.
+    pub(super) fn has_other_versions(&self, then: &Self) -> bool {
+        self.versions != then.versions
     }
 
     pub(super) fn role(&self, workspace: Uuid, user: Uuid) -> Option<&str> {
@@ -467,6 +486,17 @@ impl Truth {
                     known.marks.extend(marks(&file.name));
                 }
             }
+            if level >= EDIT {
+                let token = self.edited_with.get(&page.id);
+                known
+                    .marks
+                    .extend(token.map(|it| marks(it)).unwrap_or_default());
+            }
+            if level >= EDIT && page.trash_root.is_none() {
+                let versions = self.versions.iter().filter(|it| it.page == page.id);
+                known.ids.extend(versions.map(|version| version.id));
+                known = known.and(self.older.get(&page.id).cloned().unwrap_or_default());
+            }
             if level == FULL {
                 let mut invites: Vec<_> = self.invites.iter().collect();
                 invites.retain(|invite| invite.page == Some(page.id));
@@ -564,19 +594,4 @@ impl Truth {
             }
         }
     }
-}
-
-/// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
-/// on.
-pub(super) fn marks(text: &str) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    for word in [
-        "SECRET-", "TEXT-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
-    ] {
-        for (at, _) in text.match_indices(word) {
-            let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
-            found.insert(text[at..end].to_owned());
-        }
-    }
-    found
 }

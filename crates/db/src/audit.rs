@@ -3,6 +3,7 @@
 //! An entry is an enum, not free text, so nobody can write a page's title into a log that admins
 //! read. The names in it are the ones admins gave.
 
+mod apart;
 mod read;
 
 use std::fmt;
@@ -13,13 +14,15 @@ use zettel_api::{
     AccessListId, AiAddress, AiConnectionId, AiConnectionName, AiModelName, ApiTokenId,
     AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule, InviteId, InviteRole,
     PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope,
-    UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    TokenVia, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
+use zettel_collab::Through;
 
 use crate::DbError;
+pub(crate) use apart::{record_apart, record_edit};
 pub(crate) use read::{PAGE_ROWS, older_than, page, without_the_extra_row};
 
-/// Something that happened in a workspace.
+/// Something that happened in a workspace. What happens to the text of a page is written down by `record_edit`.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkspaceAudit<'a> {
     WorkspaceRenamed {
@@ -539,33 +542,12 @@ impl InstanceAudit<'_> {
     }
 }
 
-/// Writes to a workspace's log what happened there without its lock: an invite ended with the password of whoever
-/// made it, or a public link with the account of whoever kept it. Everything else comes from `WorkspaceTx::audit`.
-/// Why there is no lock is said at `end_all_invites_of`. Without an `actor` nobody in the workspace did it.
-pub(crate) async fn record_apart(
-    conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    entry: &WorkspaceAudit<'_>,
-    actor: Option<UserId>,
-) -> Result<(), DbError> {
-    let line = entry.line(workspace);
-    sqlx::query(
-        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(workspace.0)
-    .bind(AuditEntryId::generate().0)
-    .bind(actor.map(|actor| actor.0))
-    .bind(line.action.as_str())
-    .bind(line.subject)
-    .bind(line.detail)
-    .bind(VIA_SESSION)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// The words of `audit_log.via`.
+/// The words of `audit_log.via`. A program has the word of its [`TokenVia`].
 pub(crate) const VIA_SESSION: &str = "session";
-pub(crate) const VIA_REST: &str = "rest";
-pub(crate) const VIA_MCP: &str = "mcp";
+pub(crate) const VIA_REST: &str = TokenVia::Rest.as_str();
+pub(crate) const VIA_MCP: &str = TokenVia::Mcp.as_str();
+
+/// How `audit_log.via` says that somebody came in: with a program, or without one.
+pub(crate) fn via_of(through: Option<Through>) -> &'static str {
+    through.map_or(VIA_SESSION, |it| it.via.as_str())
+}

@@ -1,10 +1,8 @@
 //! What can be offered of a page of which some part is broken.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{BodyPoint, PageId, SubpageCopy};
-use zettel_db::body::{
-    Damage, DamagedBody, NewRevision, Opened, PageContent, Projection, RevisionCause,
-};
+use zettel_api::{BodyPoint, PageId, SubpageCopy, VersionCause};
+use zettel_db::body::{Damage, DamagedBody, NewRevision, Opened, PageContent, Projection};
 use zettel_doc::blocks::{SearchText, read};
 use zettel_doc::engine::{ClientId, DocEngine as _};
 use zettel_test_support::fixtures::paragraph;
@@ -286,7 +284,7 @@ async fn a_page_with_a_past_and_no_document_is_damaged() -> Result<()> {
         let body = server.body(page).await?;
         let content = PageContent::new(vec![paragraph("Precious")]);
         let at = end(&server.read(page).await?);
-        let cause = RevisionCause::Auto;
+        let cause = VersionCause::Auto;
         let revision = NewRevision { at, cause, content };
         db.capture_revision(writer, &body, &revision).await?;
         for sql in [

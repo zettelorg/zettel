@@ -1,0 +1,192 @@
+//! Somebody goes back to an older version of a page that others have open.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, ensure};
+use tokio::sync::watch;
+use zettel_api::{
+    ApiErrorCode, MarkdownBody, PageId, RestoredVersion, VersionCause, VersionId, VersionList,
+    VersionMarkdown, WriteMarkdown, WrittenMarkdown,
+};
+use zettel_e2e::{CallError, Member, Stage};
+use zettel_test_support::{Browser, PageClient};
+
+use super::{at, lines, think};
+
+/// So many lines are typed at least before the old version comes back, and after it.
+const LINES: usize = 5;
+
+async fn replace(member: &Member, page: PageId, text: &str) -> Result<()> {
+    let all = WriteMarkdown::Replace {
+        markdown: text.to_owned(),
+        expected: None,
+    };
+    let write = member.call("write_page", &[&page]).body(&all);
+    write.get::<WrittenMarkdown>().await?;
+    Ok(())
+}
+
+async fn read(member: &Member, page: PageId) -> Result<Vec<String>> {
+    let read = member.call("read_page", &[&page]).get::<MarkdownBody>();
+    Ok(lines(&read.await?.markdown))
+}
+
+/// The newest version that was kept because a program replaced the text.
+async fn replaced(member: &Member, page: PageId) -> Result<VersionId> {
+    let list = member.call("list_versions", &[&page]).get::<VersionList>();
+    let versions = list.await?.versions;
+    let mut versions = versions.iter();
+    let version = versions.find(|version| version.cause == VersionCause::BeforeReplace);
+    Ok(version.context("nothing was kept")?.id)
+}
+
+/// Sends it again as long as somebody else is faster, as a person would.
+async fn restore(member: &Member, page: PageId, version: VersionId) -> Result<RestoredVersion> {
+    for round in 0..200 {
+        let restore = member.call("restore_version", &[&page, &version]);
+        match restore.get::<RestoredVersion>().await {
+            Err(CallError::Refused(body)) if body.code == ApiErrorCode::PageBusy => {
+                think(round).await?;
+            }
+            answer => return Ok(answer?),
+        }
+    }
+    anyhow::bail!("somebody typed all the time")
+}
+
+/// What somebody has typed, by what they saw when they did.
+#[derive(Debug, Default)]
+struct Typed {
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+/// Types until the old text is there and has been for some lines.
+async fn type_on(
+    open: &mut PageClient,
+    pause: Duration,
+    typed_enough: &watch::Sender<bool>,
+) -> Result<Typed> {
+    let mut typed = Typed::default();
+    while typed.after.len() < LINES {
+        let line = format!("Line {}.", typed.before.len() + typed.after.len());
+        let has_old_text = open.lines().iter().any(|line| line == "The plan");
+        open.write(&line).await?;
+        if has_old_text {
+            typed.after.push(line);
+        } else {
+            typed.before.push(line);
+        }
+        typed_enough.send_replace(typed.before.len() >= LINES);
+        open.listen(pause).await?;
+    }
+    open.saved().await?;
+    Ok(typed)
+}
+
+#[tokio::test]
+async fn an_old_version_comes_back_while_somebody_types() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (a, page) = (&stage.world.a, stage.pages.root);
+    let owner = stage.member(&a.owner)?;
+    let began = Instant::now();
+    replace(&owner, page, "The plan\n\nEggs\n").await?;
+    replace(&owner, page, "Something else\n").await?;
+    // Long enough on this machine for the page to be read and changed between two lines, mostly.
+    let pause = (began.elapsed() * 2).max(Duration::from_millis(100));
+    let version = replaced(&owner, page).await?;
+
+    let mut mia = PageClient::open(at(&stage, page), &a.member, Browser::new(1)?).await?;
+    let mut adam = PageClient::open(at(&stage, page), &a.admin, Browser::new(2)?).await?;
+    let (enough, mut is_enough) = watch::channel(false);
+    let restoring = async {
+        is_enough.wait_for(|enough| *enough).await?;
+        restore(&owner, page, version).await
+    };
+    let typing = type_on(&mut mia, pause, &enough);
+    let (typed, restored) = tokio::try_join!(typing, restoring)?;
+
+    let now = read(&owner, page).await?;
+    let on_page: BTreeSet<_> = now.iter().map(String::as_str).collect();
+    assert_eq!(
+        on_page.len(),
+        now.len(),
+        "something is there twice: {now:?}"
+    );
+    ensure!(!on_page.contains("Something else"), "{now:?}");
+    for line in ["The plan", "Eggs"]
+        .into_iter()
+        .chain(typed.after.iter().map(String::as_str))
+    {
+        ensure!(on_page.contains(line), "{line} is not on the page: {now:?}");
+    }
+    // What was typed before is on the page if it came a moment too late for the version, or else in it.
+    let kept = restored.kept.context("nothing was kept")?;
+    let list = owner.call("list_versions", &[&page]).get::<VersionList>();
+    let versions = list.await?.versions.into_iter();
+    let before = versions.filter(|version| version.cause == VersionCause::BeforeRestore);
+    let before: Vec<_> = before.map(|version| version.id).collect();
+    assert_eq!(before, [kept], "one, however often it began again");
+    let kept = owner.call("read_version", &[&page, &kept]);
+    let kept = lines(&kept.get::<VersionMarkdown>().await?.markdown);
+    ensure!(kept.contains(&"Something else".to_owned()), "{kept:?}");
+    for line in &typed.before {
+        let is_somewhere = kept.contains(line) || on_page.contains(line.as_str());
+        ensure!(is_somewhere, "{line} is lost: {kept:?}, {now:?}");
+    }
+    for tab in [&mut mia, &mut adam] {
+        tab.until(|tab| tab.lines() == now).await?;
+    }
+    stage.end().await
+}
+
+/// The text, the version of what was there, and the line in the log: all of it is there, or the page is as it was.
+#[tokio::test]
+async fn a_server_that_is_killed_has_restored_all_of_it_or_nothing() -> Result<()> {
+    let mut stage = Stage::new().await?;
+    let page = stage.pages.child;
+    let owner = stage.member(&stage.world.a.owner)?;
+    replace(&owner, page, "The plan\n").await?;
+    let mut restored = 0;
+    for round in 0..6 {
+        let text = format!("Round {round}");
+        replace(&owner, page, &text).await?;
+        let version = plan(&owner, page).await?;
+        let restoring = owner.call("restore_version", &[&page, &version]);
+        let moment = Duration::from_millis(4 * round);
+        let (answer, killed) = tokio::join!(restoring.get::<RestoredVersion>(), async {
+            tokio::time::sleep(moment).await;
+            stage.server.kill().await
+        });
+        killed?;
+        stage.server = stage.server.settings().clone().start().await?;
+        let now = read(&owner, page).await?;
+        if now == ["The plan"] {
+            restored += 1;
+            let kept = "SELECT 1::text FROM page_revision WHERE page_id = $1::uuid AND cause = 'before_restore'
+                           AND blocks::text LIKE '%' || $2 || '%'";
+            let kept = stage.db.texts(kept, &[&page.0.to_string(), &text]).await?;
+            assert_eq!(kept.len(), 1, "{text} was not kept");
+        } else {
+            assert_eq!(now, [text]);
+            ensure!(answer.is_err(), "it was answered, and is lost: {answer:?}");
+        }
+        let logged = "SELECT 1::text FROM audit_log WHERE action = 'page_version_restored'";
+        let logged = stage.db.texts(logged, &[]).await?;
+        assert_eq!(logged.len(), restored, "round {round}");
+    }
+    stage.end().await
+}
+
+/// The version with the plan and nothing else.
+async fn plan(member: &Member, page: PageId) -> Result<VersionId> {
+    let list = member.call("list_versions", &[&page]).get::<VersionList>();
+    for version in list.await?.versions {
+        let read = member.call("read_version", &[&page, &version.id]);
+        if lines(&read.get::<VersionMarkdown>().await?.markdown) == ["The plan"] {
+            return Ok(version.id);
+        }
+    }
+    anyhow::bail!("the plan is gone")
+}

@@ -59,6 +59,7 @@ mod audit;
 mod blocks;
 mod body;
 mod collab;
+mod editor;
 mod error;
 mod event;
 mod files;
@@ -84,6 +85,7 @@ mod text;
 mod time;
 mod token;
 mod tree;
+mod version;
 mod words;
 mod workspace;
 
@@ -121,6 +123,7 @@ pub use body::{
     WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
+pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
@@ -128,7 +131,7 @@ pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, AiConnectionId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId,
     ImportId, InviteId, PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId,
-    WorkspaceId,
+    VersionId, WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -196,6 +199,10 @@ pub use token::{
     TokenScope,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
+pub use version::{
+    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
+    VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
+};
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
 
@@ -259,6 +266,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     activity::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;
+    editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
     personal::export(&config)?;
@@ -266,6 +274,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     sso::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
+    version::export(&config)?;
     collab::export(&config)?;
     files::export(&config)?;
     tags::export(&config)?;

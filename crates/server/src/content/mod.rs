@@ -9,9 +9,11 @@ mod memory;
 mod names;
 mod recovery;
 mod refused;
+mod restoring;
 mod stored;
 #[cfg(test)]
 mod testing;
+mod versions;
 mod writing;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -35,4 +37,10 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(recovery::get_page_recovery))
         .routes(routes!(recovery::recover_page))
         .routes(routes!(backlinks::list_page_backlinks))
+        .routes(routes!(versions::list_versions))
+        .routes(routes!(versions::get_version))
+        .routes(routes!(versions::read_version))
+        .routes(routes!(versions::get_version_changes))
+        .routes(routes!(versions::rename_version))
+        .routes(routes!(restoring::restore_version))
 }
