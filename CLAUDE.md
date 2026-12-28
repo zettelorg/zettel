@@ -31,7 +31,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
   types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
   `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
-  `crates/export/tests/export/every_kind.rs` fails without one.
+  `crates/export/tests/export/every_kind.rs` fails without one. The threads of a page are in its file for Zettel alone, written one at a time
+  after it; a new kind of thread or comment gets its example in `tests/export/threads.rs`.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
 - `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else

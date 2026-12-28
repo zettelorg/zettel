@@ -13,3 +13,5 @@ mod hostile;
 mod memory;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod threads;

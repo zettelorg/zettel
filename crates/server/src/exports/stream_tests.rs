@@ -3,10 +3,10 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, anyhow};
 use futures_util::FutureExt as _;
-use zettel_api::{ApiTokenSecret, ExportFormat, PageId, TokenScope};
+use zettel_api::{ApiTokenSecret, ExportFormat, PageId, ThreadState, TokenScope};
 use zettel_db::{Channel, SecretHash};
 use zettel_export::{Manifest, PageRecord, Why};
-use zettel_test_support::fixtures::{BodyWorld, Tree};
+use zettel_test_support::fixtures::{BodyWorld, Comments, Tree, words};
 
 use super::super::tree::{Begun, Wanted, begin};
 use super::*;
@@ -166,8 +166,12 @@ async fn whoever_is_let_in_no_longer_gets_no_further_page() -> Result<()> {
         let mut export = begun_as(&stage, &scope).await?;
         export.look_again = LOOK_AGAIN;
         told(export.next().await)?.context("no bytes")?;
-        let (made, Step::Pages(next) | Step::Files(Files { then: next, .. })) =
-            (export.ready.len(), &export.step)
+        let (
+            made,
+            Step::Pages(next)
+            | Step::Files(Files { then: next, .. })
+            | Step::Threads(_, Files { then: next, .. }),
+        ) = (export.ready.len(), &export.step)
         else {
             anyhow::bail!("it is over after one piece");
         };
@@ -184,11 +188,11 @@ async fn whoever_is_let_in_no_longer_gets_no_further_page() -> Result<()> {
         }
         assert_eq!(ended, Some(ends_as), "{reader:?}: {change}");
         if ends_as.is_some() {
-            let files_of_the_page = matches!(export.step, Step::Files(_));
+            let files_of_the_page = matches!(export.step, Step::Files(_) | Step::Threads(..));
             assert!(taken <= made || files_of_the_page, "{reader:?}: {change}");
             let asked = match &export.step {
                 Step::Pages(asked) => *asked,
-                Step::Files(files) => files.then,
+                Step::Files(files) | Step::Threads(_, files) => files.then,
                 Step::Closing | Step::Done => usize::MAX,
             };
             assert!(
@@ -278,5 +282,88 @@ async fn an_export_that_takes_too_long_breaks_off_and_gives_the_turn_back() -> R
     let line = Haste::default();
     let next = exports.turn(stage.scope.user_id(), &line);
     told(next.now_or_never().context("it waits")?)?;
+    stage.close().await
+}
+
+/// The page of the fixtures with three threads on it: one with a single comment, and two with three.
+async fn with_threads(stage: &Stage) -> Result<(PageId, [zettel_api::ThreadId; 3])> {
+    let (a, page) = (&stage.world.a, stage.pages.root);
+    let write = Comments::new(&stage.test_db, a);
+    let (short, _) = write.thread(page, &a.member, &words("One")).await?;
+    let mut long = [short; 2];
+    for thread in &mut long {
+        (*thread, _) = write.thread(page, &a.owner, &words("First")).await?;
+        for answer in ["Second", "Third"] {
+            let line = words(answer);
+            write.answer((page, *thread), &a.member, &line).await?;
+        }
+    }
+    Ok((page, [short, long[0], long[1]]))
+}
+
+/// Takes pieces until the threads of a page are next.
+async fn until_threads(export: &mut Export) -> Result<Vec<u8>> {
+    let mut taken = Vec::new();
+    while !matches!(export.step, Step::Threads(..)) {
+        let piece = told(export.next().await)?.context("no page has threads")?;
+        taken.extend_from_slice(&piece);
+    }
+    Ok(taken)
+}
+
+/// A thread is read when its turn comes, as a page is, however short it is: what is said in it meanwhile is in
+/// the archive, one that is deleted meanwhile is not, and one that is resolved meanwhile is there once, resolved.
+#[tokio::test]
+async fn a_thread_is_read_when_its_turn_comes() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (page, [short, deleted, grown]) = with_threads(&stage).await?;
+    let (db, a) = (&stage.test_db, &stage.world.a);
+    let write = Comments::new(db, a);
+    let (alone, _) = write.thread(page, &a.member, &words("Alone")).await?;
+    let (asked, _) = write.thread(page, &a.member, &words("Asked")).await?;
+    let mut export = begun(&stage).await?;
+    let first = until_threads(&mut export).await?;
+    let late = words("Said afterwards");
+    let late = write.answer((page, grown), &a.owner, &late).await?;
+    let answer = words("Answered afterwards");
+    let answer = write.answer((page, asked), &a.owner, &answer).await?;
+    write.resolve(short, &a.owner).await?;
+    for gone in [deleted, alone] {
+        let gone = gone.0.to_string();
+        db.run("DELETE FROM comments WHERE thread_id = $1::uuid", &[&gone])
+            .await?;
+        let delete = "DELETE FROM comment_threads WHERE id = $1::uuid";
+        assert_eq!(db.run(delete, &[&gone]).await?, 1);
+    }
+
+    let entries = rest(&mut export, first.into()).await?;
+    let threads = record(&entries, page).context("no page")?.threads;
+    let ids: Vec<_> = threads.iter().map(|thread| thread.id).collect();
+    assert_eq!(ids, [short, grown, asked]);
+    let [resolved, grown, asked] = threads.as_slice() else {
+        anyhow::bail!("{threads:?}");
+    };
+    assert_eq!(resolved.status.state(), ThreadState::Resolved);
+    for (thread, last, all) in [(grown, late, 4), (asked, answer, 2)] {
+        let comments: Vec<_> = thread.comments.iter().map(|comment| comment.id).collect();
+        assert_eq!((comments.last(), comments.len()), (Some(&last), all));
+    }
+    drop(export);
+    stage.close().await
+}
+
+/// Whoever loses a page while its threads are on their way gets no further one: the answer breaks off, as it
+/// does for the page itself.
+#[tokio::test]
+async fn whoever_loses_the_page_gets_no_further_thread_of_it() -> Result<()> {
+    let stage = Stage::new().await?;
+    let (page, _) = with_threads(&stage).await?;
+    let mut export = begun(&stage).await?;
+    until_threads(&mut export).await?;
+    let tree = Tree::new(&stage.test_db, &stage.world.a);
+    tree.by(&stage.world.a.owner).trash(page).await?;
+    let refused = export.next().await.err().context("it went on")?;
+    assert_eq!(ApiError::from(refused).code(), ApiErrorCode::NotFound);
+    drop(export);
     stage.close().await
 }

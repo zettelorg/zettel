@@ -5,6 +5,8 @@ use zettel_db::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_doc::markdown::Names;
 use zettel_export::{PageContent, PageData};
 
+use super::threads::Threads;
+
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::content::{Claim, Content, Found, NameBook, read_for_export};
@@ -17,6 +19,8 @@ pub(super) struct Read {
     pub(super) data: PageData,
     /// `None` for a page whose content is damaged, of which there is nothing to keep.
     pub(super) claim: Option<Claim>,
+    /// Its threads of comments, which come after it. `None` for a page without any.
+    pub(super) threads: Option<Threads>,
 }
 
 /// How often a page is asked for again when there is no memory for it. Each time it waited for some.
@@ -59,9 +63,10 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
     let asked = tokio::try_join!(
         db.page(&access),
         db.tags_on_page(&access),
-        files(db, &access)
+        files(db, &access),
+        Threads::begin(db, &access)
     );
-    let (page, tags, files) = asked?;
+    let (page, tags, files, threads) = asked?;
     let (content, names, claim) = match read_for_export(state, &access).await? {
         Found::Whole((Content { blocks, .. }, claim)) => {
             let mut book = NameBook::new(db, access.scope());
@@ -77,11 +82,16 @@ async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppErro
         files,
         content,
         names,
+        threads: match threads {
+            Some(_) => zettel_export::Threads::Follow,
+            None => zettel_export::Threads::None,
+        },
     };
     Ok(Read {
         access,
         data,
         claim,
+        threads,
     })
 }
 
