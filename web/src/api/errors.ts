@@ -130,6 +130,10 @@ const lostWords: Record<Lost, string> = {
   news: "This was done, but the answer got lost on the way to you. Look at what is there now before you do anything else.",
 };
 
+function lostIn(error: ApiError): Lost {
+  return error instanceof DoneBefore ? error.lost : "news";
+}
+
 function doneWords(error: ApiError): string {
   const lost = "but it got lost on the way to you, and it cannot be shown again.";
   switch (error.body?.made?.kind) {
@@ -147,7 +151,7 @@ function doneWords(error: ApiError): string {
     case "tag":
     case "public_link":
     case undefined:
-      return lostWords[error instanceof DoneBefore ? error.lost : "news"];
+      return lostWords[lostIn(error)];
   }
 }
 
