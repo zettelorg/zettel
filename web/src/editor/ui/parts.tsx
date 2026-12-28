@@ -30,6 +30,7 @@ import { pageBlockView, PageLinks } from "./pages/pageViews";
 import { addSubpage, askForPage, pageSources } from "./pages/source";
 import { BlockSelecting } from "./select/selecting";
 import { MarkdownShortcuts } from "./shortcuts";
+import type { LoadShown } from "./shown/lazy";
 import { type BlockMakers, slashSource } from "./slash/source";
 import { Suggest, type Source } from "./suggest/suggest";
 import { SuggestMenu } from "./suggest/SuggestMenu";
@@ -59,13 +60,18 @@ export interface BlockUiOptions {
    * which a page fetches as soon as it stands. Without it, the one every page fetches.
    */
   loadHandle?: LoadHandle;
+  /**
+   * Fetches what shows HTML and diagrams. It is a file of its own, which a page without such a block
+   * never asks for. Without it, the one every page fetches.
+   */
+  loadShown?: LoadShown;
 }
 
 type Part = LayerPart["Part"];
 
 /** Every extension of this folder, and what each of them draws over the page. */
 export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
-  const { pages = null, files = null, loadFiles, loadFormat, loadHandle } = options;
+  const { pages = null, files = null, loadFiles, loadFormat, loadHandle, loadShown } = options;
   const uploads: FilesContext = { files };
   const lazy = loadFiles ? lazyFiles(loadFiles) : sharedFiles;
   const makers: BlockMakers = {
@@ -96,7 +102,9 @@ export function assemble(options: BlockUiOptions = {}): AnyExtension[] {
     suggest: ({ editor }) => <SuggestMenu editor={editor} sources={sources} />,
   };
   const parts = Object.entries(drawn).map(([name, Part]) => ({ name, Part }));
-  const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals, formatLazy) };
+  const page = files?.page ?? null;
+  const code = { format: formatLazy, page, ...(loadShown && { shown: lazily(loadShown) }) };
+  const views = { pageBlock: pageBlockView(pages), codeBlock: codeBlockView(portals, code) };
   return [
     BlockViews.configure({ more: views }),
     PageLinks.configure({ pages }),

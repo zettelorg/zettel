@@ -46,6 +46,11 @@
     "content": { "type": "callout", "icon": "💡", "color": "amber", "text": [] }
   },
   { "id": "h", "indent": 0, "content": { "type": "code", "language": "c++", "text": "int a;\n" } },
+  {
+    "id": "h1",
+    "indent": 0,
+    "content": { "type": "html", "height": 240, "text": "<h1>Trip</h1>" }
+  },
   { "id": "i", "indent": 0, "content": { "type": "divider" } },
   {
     "id": "j",

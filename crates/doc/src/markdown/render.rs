@@ -8,7 +8,7 @@ use zettel_api::{
 use super::escape::{Position, longest_run, push_text};
 use super::spans::{Place, line, page_link};
 use super::table::{MAX_FILLERS, table};
-use super::{ICON, Losses, Names, NamesFingerprint, SEPARATOR};
+use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, SEPARATOR};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -178,6 +178,12 @@ impl Writer<'_> {
             BlockContent::Code { language, text } => {
                 let language = language.as_ref().map_or("", |language| language.as_str());
                 self.code(language, text)?;
+            }
+            BlockContent::Html { height, text } => {
+                if height.is_some() {
+                    self.lost.insert(MarkdownLoss::HtmlHeight);
+                }
+                self.code(HTML_BLOCK, text)?;
             }
             BlockContent::Divider => self.add("---"),
             BlockContent::Image {
@@ -370,9 +376,9 @@ impl Writer<'_> {
         }
     }
 
-    fn code(&mut self, language: &str, text: &str) -> Result<(), RenderError> {
+    fn code(&mut self, info: &str, text: &str) -> Result<(), RenderError> {
         let fence = "`".repeat(longest_run(text).max(2) + 1);
-        self.add(&format!("{fence}{language}"));
+        self.add(&format!("{fence}{info}"));
         if !text.is_empty() {
             self.lines(text.split('\n'))?;
         }

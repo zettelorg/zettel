@@ -61,8 +61,10 @@ const httpClient = `^(?:${httpClients.join("|").replaceAll(".", "\\.")})(?:$|/)`
  * @typedef {{ selector: string, message: string }} SyntaxBan
  */
 
+/** Not a client here: its text, for the frame that shows somebody's HTML, which reaches no network. */
+const GIVEN_AS_TEXT = "^(?!jquery/dist/jquery\\.min\\.js\\?raw$)";
 /** @type {ImportBan} */
-const httpClientImports = { regex: httpClient, message: USE_API_CLIENT };
+const httpClientImports = { regex: GIVEN_AS_TEXT + httpClient, message: USE_API_CLIENT };
 /** @type {ImportBan} */
 const generatedImports = {
   regex: "(?:^|/)generated/",

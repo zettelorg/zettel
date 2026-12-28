@@ -53,17 +53,18 @@ fn a_field_is_never_left_out() {
     ));
 }
 
-fn assert_limits<T>(min: u8, max: u8)
+fn assert_limits<T, N>(min: N, max: N)
 where
-    T: DeserializeOwned + Debug + utoipa::PartialSchema + Into<u8>,
+    T: DeserializeOwned + Debug + utoipa::PartialSchema + Into<N>,
+    N: Copy + Debug + PartialEq + serde::Serialize + Into<i32>,
 {
     for good in [min, max] {
         let read: T = serde_json::from_value(json!(good)).unwrap();
         assert_eq!(read.into(), good);
     }
     for bad in [
-        json!(i32::from(min) - 1),
-        json!(max + 1),
+        json!(min.into() - 1),
+        json!(max.into() + 1),
         json!("1"),
         json!(1.5),
     ] {
@@ -71,16 +72,17 @@ where
     }
     let schema = serde_json::to_value(T::schema()).unwrap();
     assert_eq!(schema["type"], "integer", "{schema}");
-    assert_eq!(schema["minimum"], min, "{schema}");
-    assert_eq!(schema["maximum"], max, "{schema}");
+    assert_eq!(schema["minimum"], json!(min), "{schema}");
+    assert_eq!(schema["maximum"], json!(max), "{schema}");
     assert!(schema["format"].is_string(), "{schema}");
 }
 
 #[test]
 fn numbers_keep_their_limits() {
-    assert_limits::<Indent>(0, 32);
-    assert_limits::<ImageWidth>(10, 100);
-    assert_limits::<CellSpan>(1, 100);
+    assert_limits::<Indent, u8>(0, 32);
+    assert_limits::<ImageWidth, u8>(10, 100);
+    assert_limits::<HtmlHeight, u16>(40, 2000);
+    assert_limits::<CellSpan, u8>(1, 100);
     let error = CellSpan::try_from(0).unwrap_err();
     assert_eq!(error.to_string(), "the span of a cell must be 1 to 100");
 }

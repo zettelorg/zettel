@@ -2,7 +2,7 @@
 
 export type WireLimits = {
   body_request_bytes: 8388608;
-  doc_schema_version: 2;
+  doc_schema_version: 3;
   document_bytes: 16777216;
   file_name_chars: 255;
   import_bytes: 8589934592;

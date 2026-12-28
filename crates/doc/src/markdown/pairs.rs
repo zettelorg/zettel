@@ -122,7 +122,12 @@ fn pair_in_order(plain: &[Block], old: &[usize], new: &[Block], changed: &[usize
 fn is_same_kind(a: &BlockContent, b: &BlockContent) -> bool {
     match (a.as_line(), b.as_line()) {
         (Some((a, _)), Some((b, _))) => a == b,
-        (None, None) => std::mem::discriminant(a) == std::mem::discriminant(b),
+        (None, None) => {
+            let is_code = |it: &BlockContent| {
+                matches!(it, BlockContent::Code { .. } | BlockContent::Html { .. })
+            };
+            std::mem::discriminant(a) == std::mem::discriminant(b) || is_code(a) && is_code(b)
+        }
         (Some(_), None) | (None, Some(_)) => false,
     }
 }
@@ -151,6 +156,7 @@ fn value(have: &BlockContent, old: &[char], want: &BlockContent, new: &[char]) -
 fn text_of(content: &BlockContent) -> Vec<char> {
     match content {
         BlockContent::Code { text, .. }
+        | BlockContent::Html { text, .. }
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.chars().collect(),

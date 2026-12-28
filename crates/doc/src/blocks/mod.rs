@@ -66,6 +66,7 @@ mod sequence;
 mod size;
 mod text;
 mod text_parts;
+mod visible;
 mod weight;
 mod write;
 

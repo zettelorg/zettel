@@ -1082,6 +1082,37 @@
             "type": "object"
           },
           {
+            "description": "HTML that is shown as a page would show it, in a frame that reaches neither this page nor the\nnetwork. Scripts and styles in it run.",
+            "properties": {
+              "height": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HtmlHeight",
+                    "description": "`null` is as high as what it shows, within limits."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "description": "The source.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "html"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "type": {
                 "enum": [
@@ -1960,6 +1991,13 @@
           "degraded"
         ],
         "type": "string"
+      },
+      "HtmlHeight": {
+        "description": "The height of what an HTML block shows, in pixels.",
+        "format": "int32",
+        "maximum": 2000,
+        "minimum": 40,
+        "type": "integer"
       },
       "Icon": {
         "description": "The emoji in front of a page or a space.",
@@ -3899,11 +3937,12 @@
         "type": "object"
       },
       "MarkdownLoss": {
-        "description": "Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.\n\n- `color`: colours of text, and the grey of a callout, which Markdown has as blue.\n- `comment`: where a comment is.\n- `image_width`.\n- `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first\n  row or missing there, and tables without any cell.\n- `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.\n  They are on a level above.\n- `list_number`: a number that is over 999,999,999 or belongs to a to-do.\n- `unknown_block`: a block that this version does not know. Its text is a paragraph.\n- `address`: an address that no link can have, relative ones included.\n- `link_title`: what a link shows when the pointer is over it.\n- `link_definition`: an address that was defined and not used.\n- `image`: a picture from the web or within a line, which is a link.\n- `heading_level`: a heading below level 3, which is one of level 3.\n- `table_alignment`.\n- `code_info`: what stands behind the language of a code block.",
+        "description": "Something that Markdown cannot say, or a page cannot hold. The text it was about is always kept.\n\n- `color`: colours of text, and the grey of a callout, which Markdown has as blue.\n- `comment`: where a comment is.\n- `image_width`.\n- `html_height`.\n- `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first\n  row or missing there, and tables without any cell.\n- `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.\n  They are on a level above.\n- `list_number`: a number that is over 999,999,999 or belongs to a to-do.\n- `unknown_block`: a block that this version does not know. Its text is a paragraph.\n- `address`: an address that no link can have, relative ones included.\n- `link_title`: what a link shows when the pointer is over it.\n- `link_definition`: an address that was defined and not used.\n- `image`: a picture from the web or within a line, which is a link.\n- `heading_level`: a heading below level 3, which is one of level 3.\n- `table_alignment`.\n- `code_info`: what stands behind the language of a code block.",
         "enum": [
           "color",
           "comment",
           "image_width",
+          "html_height",
           "table_layout",
           "nesting",
           "list_number",

@@ -59,6 +59,8 @@ export default defineConfig({
       // `ws` forwards WebSocket upgrades. `changeOrigin: false` keeps the browser's `Host`, so
       // the server sees the same host and `Origin` as it does in production.
       "/api": { target: apiTarget, changeOrigin: false, ws: true },
+      // The empty page in which a block shows its HTML.
+      "/sandbox": { target: apiTarget, changeOrigin: false },
     },
   },
   build: {

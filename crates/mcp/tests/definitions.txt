@@ -2922,6 +2922,33 @@ get too large. `page_busy`: nothing was changed, and the same can be sent again.
               "type": "object"
             },
             {
+              "description": "HTML that is shown as a page would show it, in a frame that reaches neither this page nor the\nnetwork. Scripts and styles in it run.",
+              "properties": {
+                "height": {
+                  "description": "`null` is as high as what it shows, within limits.\nThe height of what an HTML block shows, in pixels.",
+                  "format": "int32",
+                  "maximum": 2000,
+                  "minimum": 40,
+                  "type": "integer"
+                },
+                "text": {
+                  "description": "The source.",
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "html"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "type"
+              ],
+              "type": "object"
+            },
+            {
               "properties": {
                 "type": {
                   "enum": [

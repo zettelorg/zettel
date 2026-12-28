@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>A block of a page</title>
+  </head>
+  <body>
+    <script>
+      // The empty page in which a block shows its HTML. It holds nothing of anybody's: the page around it
+      // hands it the source, once. What keeps the source in here is the policy that this file is sent with
+      // (`sandbox/mod.rs`), and so is whether any script but this one runs.
+      //
+      // This script does what no policy can. A source can replace whatever it finds on this page, so all that
+      // is needed after it has begun to run is taken before, and called without looking anything up. No
+      // function and no port of ours is ever handed to something that the source could have replaced.
+      (() => {
+        const page = window.parent;
+        // Opened by itself, it stays empty.
+        if (page === window) return;
+
+        const { apply } = Reflect;
+        const text = String;
+        const { toLowerCase } = String.prototype;
+        const own = window;
+        const getter = (type, name) => {
+          const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
+          return (of) => apply(get, of, []);
+        };
+        const method = (type, name) => {
+          const call = type.prototype[name];
+          return (of, ...given) => apply(call, of, given);
+        };
+
+        const typeOf = getter(Node, "nodeType");
+        const nameOf = getter(Element, "localName");
+        const attributesOf = getter(Element, "attributes");
+        const count = getter(NodeList, "length");
+        const rootOf = getter(Document, "documentElement");
+        const [headOf, bodyOf] = [getter(Document, "head"), getter(Document, "body")];
+        const [matches, inElement] = [
+          method(Element, "matches"),
+          method(Element, "querySelectorAll"),
+        ];
+        const inDocument = method(Document, "querySelectorAll");
+        const inFragment = method(DocumentFragment, "querySelectorAll");
+        const [remove, replace, after] = [
+          method(Element, "remove"),
+          method(Element, "replaceWith"),
+          method(Element, "after"),
+        ];
+        const [attribute, setAttribute, dropAttribute, dropNode] = [
+          method(Element, "getAttribute"),
+          method(Element, "setAttribute"),
+          method(Element, "removeAttribute"),
+          method(Element, "removeAttributeNode"),
+        ];
+        const listen = method(EventTarget, "addEventListener");
+        const [prevent, stop, pathOf] = [
+          method(Event, "preventDefault"),
+          method(Event, "stopImmediatePropagation"),
+          method(Event, "composedPath"),
+        ];
+        const isElement = (node) => {
+          try {
+            return typeOf(node) === 1;
+          } catch {
+            return false;
+          }
+        };
+
+        // ── What it says to the page around it ────────────────────────────────────────────────────────
+        // Over a port that nothing else in here has. The page counts all else that comes from here.
+        const send = method(MessagePort, "postMessage");
+        let port = null;
+        const tell = (news) => {
+          if (port !== null) send(port, news);
+        };
+
+        // ── What is taken away ────────────────────────────────────────────────────────────────────────
+        const take = (owner, name) => {
+          if (name in owner) Object.defineProperty(owner, name, { value: undefined });
+        };
+        const nothing = () => undefined;
+        // A connection between two browsers, which no policy covers in Firefox and Safari.
+        for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) {
+          take(own, name);
+        }
+        // What the reader has copied stays, whatever they press in here.
+        take(Navigator.prototype, "clipboard");
+        const command = method(Document, "execCommand");
+        Document.prototype.execCommand = function (name, ...rest) {
+          const wanted = text(name);
+          const known = apply(toLowerCase, wanted, []);
+          return known === "copy" || known === "cut" ? false : command(this, wanted, ...rest);
+        };
+        // The way back in the history leads out of the page that the reader is on.
+        for (const name of ["back", "forward", "go", "pushState", "replaceState"]) {
+          History.prototype[name] = nothing;
+        }
+        take(own, "navigation");
+
+        // ── The keyboard ──────────────────────────────────────────────────────────────────────────────
+        // It is the reader's, who comes in by pressing a button of the page around this one. Until then, and
+        // from the moment that they leave, nothing in here asks for it. A source that finds another way is
+        // ended by that page.
+        let isIn = false;
+        const hasKeyboard = method(Document, "hasFocus");
+        for (const type of ["HTMLElement", "SVGElement", "MathMLElement"]) {
+          if (!own[type]) continue;
+          const focus = method(own[type], "focus");
+          own[type].prototype.focus = function (options) {
+            if (isIn && hasKeyboard(document)) focus(this, options);
+          };
+        }
+        Object.defineProperty(own, "focus", { value: nothing });
+        // The way out. It is heard before anything in the source hears it, and nothing takes it away: what
+        // removes the listeners of a page, opening it anew, is not possible here.
+        const keyOf = getter(KeyboardEvent, "key");
+        listen(
+          own,
+          "keydown",
+          (event) => {
+            if (!event.isTrusted || keyOf(event) !== "Escape") return;
+            prevent(event);
+            stop(event);
+            isIn = false;
+            tell({ is: "leave" });
+          },
+          true,
+        );
+
+        // ── Links ─────────────────────────────────────────────────────────────────────────────────────
+        // One that leads elsewhere leads nowhere, and would leave the browser's own error in its place. With
+        // a key held, or the middle button, a browser opens a window for it all the same.
+        const [ctrlOf, metaOf, shiftOf, buttonOf] = [
+          "ctrlKey",
+          "metaKey",
+          "shiftKey",
+          "button",
+        ].map((name) => getter(MouseEvent, name));
+        const isWithin = (address) => address !== null && address[0] === "#";
+        const onClick = (event) => {
+          const path = pathOf(event);
+          let isLink = false;
+          for (let at = 0; at < path.length; at++) {
+            const node = path[at];
+            if (!isElement(node) || (nameOf(node) !== "a" && nameOf(node) !== "area")) continue;
+            isLink = !isWithin(attribute(node, "href") ?? attribute(node, "xlink:href"));
+          }
+          if (isLink || ctrlOf(event) || metaOf(event) || shiftOf(event) || buttonOf(event) === 1) {
+            prevent(event);
+          }
+        };
+        const guardLinks = (root) => {
+          listen(root, "click", onClick, true);
+          listen(root, "auxclick", onClick, true);
+        };
+        guardLinks(own);
+
+        // ── Frames inside ─────────────────────────────────────────────────────────────────────────────
+        // One would come with all of the above again. It is taken out before it has loaded.
+        const FRAMES = "iframe, frame, object, embed, fencedframe, portal";
+        const observe = method(MutationObserver, "observe");
+        const Observer = MutationObserver;
+        const addedNodes = getter(MutationRecord, "addedNodes");
+        const clearIn = (node) => {
+          if (!isElement(node)) return;
+          if (matches(node, FRAMES)) {
+            remove(node);
+            return;
+          }
+          const inside = inElement(node, FRAMES);
+          for (let at = count(inside) - 1; at >= 0; at--) remove(inside[at]);
+        };
+        const clear = (changes) => {
+          for (let change = 0; change < changes.length; change++) {
+            const added = addedNodes(changes[change]);
+            for (let at = count(added) - 1; at >= 0; at--) clearIn(added[at]);
+          }
+        };
+        const watch = (root) => {
+          observe(new Observer(clear), root, { childList: true, subtree: true });
+          return root;
+        };
+        watch(document);
+        // Nobody sees into a closed shadow root from outside, so each is watched when it is made. A clone
+        // would make one unseen, and so does markup that is read by one of the functions called unsafe.
+        const attachShadow = method(Element, "attachShadow");
+        Element.prototype.attachShadow = function (options) {
+          const root = attachShadow(this, { ...options, clonable: false });
+          guardLinks(root);
+          return watch(root);
+        };
+        for (const owner of [
+          Document,
+          Document.prototype,
+          Element.prototype,
+          DocumentFragment.prototype,
+          ShadowRoot.prototype,
+        ]) {
+          for (const name of Object.getOwnPropertyNames(owner)) {
+            if (/unsafe$|^stream/i.test(name)) take(owner, name);
+          }
+        }
+
+        // ── Markup ────────────────────────────────────────────────────────────────────────────────────
+        // It is read apart from this page, where nothing in it runs or loads and no shadow root is made of
+        // it, and put here as nodes. A name in it can stand for a part of a page that is asked for by that
+        // name, so each part is asked for by its getter.
+        const parser = new DOMParser();
+        const parse = method(DOMParser, "parseFromString");
+        const read = (html) => parse(parser, html, "text/html");
+
+        // An address within the source, or for a picture, one that is written out in it. Every other can be
+        // connected to when somebody only points at it.
+        const IS_PICTURE = /^[\t\n\f\r ]*data:image\//i;
+        const TAKEN_OUT = `script, link, base, meta[http-equiv], ${FRAMES}`;
+        /** Takes out of an element what runs or connects. Tells whether there was a script. */
+        const clean = (element) => {
+          const kind = nameOf(element);
+          const isLink = kind === "a" || kind === "area";
+          let hasScript = kind === "script";
+          for (const node of [...attributesOf(element)]) {
+            const { localName, value } = node;
+            const isHandler = /^on/i.test(localName);
+            const isAddress = /^(href|ping|action|formaction)$/i.test(localName);
+            const stays = isWithin(value) || (!isLink && IS_PICTURE.test(value));
+            // An animation can set an address later.
+            const isSetLater = /^attributename$/i.test(localName) && /href/i.test(value);
+            hasScript ||= isHandler || (isAddress && /^[\s\0-\x1f]*javascript:/i.test(value));
+            if (isHandler || isSetLater || (isAddress && !stays)) dropNode(element, node);
+          }
+          if (matches(element, TAKEN_OUT)) remove(element);
+          return hasScript;
+        };
+
+        // ── Scripts ───────────────────────────────────────────────────────────────────────────────────
+        const newElement = method(Document, "createElement");
+        const newFragment = method(Document, "createDocumentFragment");
+        const appendTo = method(DocumentFragment, "append");
+        const textOf = getter(Node, "textContent");
+        const childrenOf = getter(Node, "childNodes");
+        /** What the script that runs now has written, `null` while none runs. */
+        let written = null;
+        /** A script that was read apart does not run. A copy of it does, where it stands. */
+        const start = (script) => {
+          const copy = newElement(document, "script");
+          const given = attributesOf(script);
+          for (let at = 0; at < given.length; at++) {
+            setAttribute(copy, given[at].name, given[at].value);
+          }
+          copy.text = textOf(script);
+          written = "";
+          replace(script, copy);
+          const more = written;
+          written = null;
+          if (more !== "") add(more, (nodes) => after(copy, nodes));
+        };
+        const startAll = (scripts) => {
+          for (let at = 0; at < count(scripts); at++) start(scripts[at]);
+        };
+        const add = (html, put) => {
+          const parsed = read(html);
+          const nodes = newFragment(document);
+          for (const part of [headOf(parsed), bodyOf(parsed)]) {
+            const children = childrenOf(part);
+            while (count(children) > 0) appendTo(nodes, children[0]);
+          }
+          const scripts = inFragment(nodes, "script");
+          put(nodes);
+          startAll(scripts);
+        };
+        // The page has been read long ago, so writing to it would replace it, and with it all of the above.
+        // What a script writes comes behind that script instead, and later at the end.
+        const write = function (...parts) {
+          let more = "";
+          for (let at = 0; at < parts.length; at++) more += text(parts[at]);
+          if (written !== null) written += more;
+          else add(more, (nodes) => bodyOf(document).append(nodes));
+        };
+        Document.prototype.write = write;
+        Document.prototype.writeln = function (...parts) {
+          write(...parts, "\n");
+        };
+        Document.prototype.open = function () {
+          return this;
+        };
+        Document.prototype.close = nothing;
+
+        // ── The source ────────────────────────────────────────────────────────────────────────────────
+        const boxOf = method(Element, "getBoundingClientRect");
+        const heightOf = getter(DOMRectReadOnly, "height");
+        let told = -1;
+        const heights = new ResizeObserver(() => {
+          const height = heightOf(boxOf(rootOf(document)));
+          if (height === told) return;
+          told = height;
+          tell({ is: "height", height });
+        });
+        const show = ({ html, runs, libraries }) => {
+          const parsed = read(html);
+          const all = [...inDocument(parsed, "*")];
+          const hasScript = !runs && all.map(clean).includes(true);
+          for (const element of all) dropAttribute(element, "autofocus");
+          for (const frame of inDocument(parsed, FRAMES)) remove(frame);
+          const scripts = inDocument(parsed, "script");
+          const body = bodyOf(parsed);
+          const onLoad = attribute(body, "onload");
+          replace(rootOf(document), rootOf(parsed));
+          heights.observe(rootOf(document));
+          tell({ is: "drawn", hasScript });
+          if (!runs) return;
+          for (const library of libraries) (0, eval)(library);
+          // Set here, it is about this window.
+          if (onLoad !== null) setAttribute(body, "onload", onLoad);
+          startAll(scripts);
+          document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+          own.dispatchEvent(new Event("load"));
+        };
+
+        // Another block can post messages here. A source hears only its own.
+        const [sourceOf, dataOf] = [getter(MessageEvent, "source"), getter(MessageEvent, "data")];
+        const portsOf = getter(MessageEvent, "ports");
+        listen(
+          own,
+          "message",
+          (event) => {
+            const from = sourceOf(event);
+            if (from === own) return;
+            stop(event);
+            if (from !== page || port !== null) return;
+            port = portsOf(event)[0];
+            port.onmessage = (order) => {
+              isIn = dataOf(order).isIn === true;
+            };
+            show(dataOf(event));
+          },
+          true,
+        );
+        // Once it has loaded: no event of its own comes between those of the source.
+        listen(own, "load", () => page.postMessage({ is: "ready" }, "*"), { once: true });
+      })();
+    </script>
+  </body>
+</html>

@@ -22,6 +22,16 @@ fn code(text: &str) -> BlockContent {
     }
 }
 
+/// What it says, and none of what makes it.
+#[test]
+fn an_html_block_is_found_by_what_it_shows() {
+    let html = BlockContent::Html {
+        height: None,
+        text: "<style>p{}</style><h1>Trip \u{1}&amp; train</h1>\n<p>by\nnight".to_owned(),
+    };
+    assert_eq!(lines(&of(vec![html])), ["Trip & train", "by", "night"]);
+}
+
 fn table(cells: Vec<Vec<Inline>>) -> BlockContent {
     let cell = |text| TableCell {
         kind: CellKind::Data,

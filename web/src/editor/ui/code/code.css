@@ -7,7 +7,8 @@
   }
 
   .blk-code {
-    overflow: hidden;
+    /* Not `hidden`, which would keep the head of a block from staying in sight. */
+    overflow: clip;
     border-radius: var(--radius-md);
     background: var(--sunken);
   }
@@ -22,6 +23,11 @@
     tab-size: 4;
     white-space: pre;
     overflow-wrap: normal;
+  }
+
+  /* The source of a picture that is shown, while it is closed. */
+  .blk-code[data-closed] > pre {
+    display: none;
   }
 
   /* Where the Tab key stops in front of the code: nothing to see, and no place in its first line. */

@@ -27,6 +27,7 @@ mod personal;
 mod places;
 mod redacted;
 mod router;
+mod sandbox;
 mod search;
 mod setting_names;
 mod sharing;

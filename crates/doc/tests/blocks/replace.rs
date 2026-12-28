@@ -1,6 +1,8 @@
 //! Changing a page into another version of itself.
 
-use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TextKind, ThreadId, TodoState};
+use zettel_api::{
+    Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, ThreadId, TodoState,
+};
 use zettel_doc::blocks::{WriteError, read, replace};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
@@ -155,6 +157,32 @@ fn a_block_that_becomes_another_node_is_replaced() {
         matches!(&edits[..], [Edit::Replace { range, .. }] if *range == (1..2)),
         "{edits:?}"
     );
+}
+
+/// So what somebody types in the source meanwhile stays.
+#[test]
+fn code_that_is_shown_as_html_from_now_on_keeps_its_text() {
+    let code = BlockContent::Code {
+        language: None,
+        text: "<p>".to_owned(),
+    };
+    let html = |height: Option<u16>| BlockContent::Html {
+        height: height.map(|height| HtmlHeight::try_from(height).unwrap()),
+        text: "<p>".to_owned(),
+    };
+    let mut page = page(Vec::new());
+    let mut wanted = vec![block("a", 0, code.clone())];
+    change(&mut page, &wanted);
+    for content in [html(None), html(Some(300)), html(None), code] {
+        wanted[0].content = content;
+        let edits = change(&mut page, &wanted);
+        let is_attribute = |edit: &Edit| matches!(edit, Edit::SetAttribute { .. });
+        assert!(
+            !edits.is_empty() && edits.iter().all(is_attribute),
+            "{edits:?}"
+        );
+        assert_eq!(read(&page.tree().unwrap()), wanted);
+    }
 }
 
 #[test]

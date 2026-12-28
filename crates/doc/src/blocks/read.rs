@@ -7,14 +7,14 @@ use serde::Deserialize;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
-    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, Indent, Inline, LinkHref,
-    Mark, TableCell, TableRow, TextKind, TodoState,
+    Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, HtmlHeight, Indent, Inline,
+    LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
 };
 
 use super::line::{Line, canonical_marks, clean, single_line};
 use super::outline::Outline;
 use crate::engine::{AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Tree};
-use crate::schema::{MarkKind, NodeKind, attribute};
+use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
 
 /// The blocks of a document.
 ///
@@ -82,9 +82,20 @@ fn content(element: &Element, attributes: Reader<'_>) -> Option<BlockContent> {
     let leaf = match kind {
         NodeKind::TextBlock => return Some(text_block(element, attributes)),
         NodeKind::CodeBlock => {
-            return Some(BlockContent::Code {
-                language: attributes.parsed(attribute::LANGUAGE),
-                text: text_below(&element.children),
+            let text = text_below(&element.children);
+            return Some(match attributes.text(attribute::VIEW) {
+                Some(AS_HTML) => BlockContent::Html {
+                    height: attributes
+                        .whole(attribute::HEIGHT)
+                        .and_then(|height| u16::try_from(height).ok())
+                        .and_then(|height| HtmlHeight::try_from(height).ok()),
+                    text,
+                },
+                // An unknown way to show it, from a newer version, is still code.
+                Some(_) | None => BlockContent::Code {
+                    language: attributes.parsed(attribute::LANGUAGE),
+                    text,
+                },
             });
         }
         NodeKind::Table => {

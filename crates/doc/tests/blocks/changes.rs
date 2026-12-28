@@ -452,7 +452,7 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
                 .map(|cell| &mut cell.text)
                 .collect()
         }
-        BlockContent::Code { text, .. } => {
+        BlockContent::Code { text, .. } | BlockContent::Html { text, .. } => {
             let at = place.index(text.chars().count() + 1);
             let at = text.char_indices().nth(at).map_or(text.len(), |(at, _)| at);
             text.insert_str(at, new);

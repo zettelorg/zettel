@@ -4,6 +4,7 @@ use zettel_api::{Block, BlockContent, Inline};
 use zettel_text::BlockKind;
 
 use super::line::{clean, single_line};
+use super::visible::visible_text;
 
 /// Stands in front of a line that is a heading.
 const HEADING: char = '\u{1}';
@@ -88,6 +89,11 @@ impl Draft {
             | BlockContent::Image { alt: text, .. }
             | BlockContent::File { name: text, .. } => {
                 let text = clean(text);
+                let mut lines = text.lines();
+                lines.all(|line| self.add_line(&unmarked(line), BlockKind::Text))
+            }
+            BlockContent::Html { text, .. } => {
+                let text = visible_text(&clean(text));
                 let mut lines = text.lines();
                 lines.all(|line| self.add_line(&unmarked(line), BlockKind::Text))
             }

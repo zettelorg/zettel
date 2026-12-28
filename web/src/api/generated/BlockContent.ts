@@ -3,6 +3,7 @@ import type { BlockColor } from "./BlockColor";
 import type { CodeLanguage } from "./CodeLanguage";
 import type { FileId } from "./FileId";
 import type { HeadingLevel } from "./HeadingLevel";
+import type { HtmlHeight } from "./HtmlHeight";
 import type { Icon } from "./Icon";
 import type { ImageWidth } from "./ImageWidth";
 import type { Inline } from "./Inline";
@@ -14,7 +15,15 @@ export type BlockContent = { "type": "paragraph", text: Array<Inline>, } | { "ty
 /**
  * The number of this item. `null` goes on from the item before, or begins at 1.
  */
-start: number | null, text: Array<Inline>, } | { "type": "todo", state: TodoState, text: Array<Inline>, } | { "type": "toggle", text: Array<Inline>, } | { "type": "quote", text: Array<Inline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<Inline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "divider" } | { "type": "image", 
+start: number | null, text: Array<Inline>, } | { "type": "todo", state: TodoState, text: Array<Inline>, } | { "type": "toggle", text: Array<Inline>, } | { "type": "quote", text: Array<Inline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<Inline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "html", 
+/**
+ * `null` is as high as what it shows, within limits.
+ */
+height: HtmlHeight | null, 
+/**
+ * The source.
+ */
+text: string, } | { "type": "divider" } | { "type": "image", 
 /**
  * `null` while the picture is uploaded, or when it is lost.
  */

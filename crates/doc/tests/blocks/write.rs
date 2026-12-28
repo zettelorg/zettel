@@ -127,6 +127,8 @@ fn defaults_are_left_out_and_values_have_their_types() {
     assert_eq!(values("start"), [4.into()]);
     assert_eq!(values("indent"), [1.into(), 1.into(), 2.into()]);
     assert_eq!(values("width"), [50.into()]);
+    assert_eq!(values("view"), ["html".into()]);
+    assert_eq!(values("height"), [240.into()]);
     assert_eq!(values("color"), ["amber".into()]);
 }
 

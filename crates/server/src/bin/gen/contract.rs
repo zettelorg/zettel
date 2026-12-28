@@ -116,6 +116,10 @@ fn example_pages() -> [(&'static str, Value); 2] {
             0,
             json!({ "type": "code", "language": "rust", "text": "fn main() {\n}\n" }),
         ),
+        (
+            0,
+            json!({ "type": "html", "height": 240, "text": "<h1>Trip</h1>\n<script>\n</script>" }),
+        ),
         (0, json!({ "type": "divider" })),
         (
             0,

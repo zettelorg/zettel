@@ -1,6 +1,7 @@
 //! Headers that every response of a kind carries.
 
 use axum::extract::Request;
+use axum::http::header::InvalidHeaderValue;
 use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::Response;
@@ -12,11 +13,14 @@ use super::is_api;
 /// - The browser may compile WebAssembly, for our own code that matches titles in the quick switcher.
 ///   `eval` and scripts written into the page stay forbidden.
 /// - The editor and the components write some styles into the page.
-const CONTENT_SECURITY_POLICY: HeaderValue = HeaderValue::from_static(
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; \
      style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-     form-action 'self'; frame-ancestors 'none'",
-);
+     form-action 'self'; frame-ancestors 'none'";
+
+/// The same for a page of the UI, with what it may put into a frame.
+pub(crate) fn ui_policy(frames: &str) -> Result<HeaderValue, InvalidHeaderValue> {
+    HeaderValue::try_from(format!("{CONTENT_SECURITY_POLICY}; {frames}"))
+}
 
 /// For the documentation, which is somebody else's page with scripts and styles of its own.
 const DOCS_POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
@@ -31,11 +35,13 @@ pub(crate) async fn describe(request: Request, next: Next) -> Response {
     let nosniff = HeaderValue::from_static("nosniff");
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
     let same_origin = HeaderValue::from_static("same-origin");
-    headers.insert(header::REFERRER_POLICY, same_origin);
+    headers
+        .entry(header::REFERRER_POLICY)
+        .or_insert(same_origin);
     let policy = if is_docs {
         DOCS_POLICY
     } else {
-        CONTENT_SECURITY_POLICY
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY)
     };
     headers
         .entry(header::CONTENT_SECURITY_POLICY)

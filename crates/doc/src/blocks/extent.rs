@@ -106,6 +106,7 @@ fn is_same(have: &Block, want: &Block) -> bool {
 fn letters(content: &BlockContent) -> impl Iterator<Item = Unit> {
     let own = match content {
         BlockContent::Code { text, .. }
+        | BlockContent::Html { text, .. }
         | BlockContent::Unsupported { text, .. }
         | BlockContent::Image { alt: text, .. }
         | BlockContent::File { name: text, .. } => text.as_str(),
@@ -158,6 +159,7 @@ impl Things {
             | BlockContent::Quote { .. }
             | BlockContent::Callout { .. }
             | BlockContent::Code { .. }
+            | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => {}
@@ -336,7 +338,9 @@ fn bare(content: &BlockContent) -> BlockContent {
         line.clear();
     }
     match &mut content {
-        BlockContent::Code { text, .. } | BlockContent::Unsupported { text, .. } => text.clear(),
+        BlockContent::Code { text, .. }
+        | BlockContent::Html { text, .. }
+        | BlockContent::Unsupported { text, .. } => text.clear(),
         BlockContent::Image { file_id, alt, .. } => {
             *file_id = None;
             alt.clear();

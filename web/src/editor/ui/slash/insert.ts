@@ -11,7 +11,7 @@ import {
 import type { BlockColor } from "@/api/types";
 
 import { type FlatBlock, indexAt, readBlocks } from "../../flat/model";
-import { type Target, turnInto } from "../../flat/turnInto";
+import { codeAttributes, type Target, turnInto } from "../../flat/turnInto";
 import { belowFamily } from "../steps";
 
 /** The block with the caret, if the caret is in a block of the page and not in a table. */
@@ -78,8 +78,9 @@ export const insertLeaf = (name: string, attrs: Record<string, unknown> = {}): C
 
 /** What a new line of that kind is made with. */
 function made(schema: Schema, target: Target, attrs: Record<string, unknown>): Node {
-  return target.kind === "code"
-    ? getNodeType("codeBlock", schema).create({ indent: attrs["indent"] })
+  const code = codeAttributes(target);
+  return code
+    ? getNodeType("codeBlock", schema).create({ indent: attrs["indent"], ...code })
     : textBlock(schema, { ...attrs, ...target });
 }
 

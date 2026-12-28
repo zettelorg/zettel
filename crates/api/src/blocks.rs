@@ -81,37 +81,37 @@ impl BlockId {
 #[error("{what} must be {min} to {max}")]
 pub struct NumberError {
     what: &'static str,
-    min: u8,
-    max: u8,
+    min: u16,
+    max: u16,
 }
 
 /// Declares a small whole number with limits, which are written once, here.
 macro_rules! small_number {
-    ($(#[$meta:meta])* $name:ident, $what:literal, $min:tt..=$max:tt) => {
+    ($(#[$meta:meta])* $name:ident($number:tt, $repr:literal), $what:literal, $min:tt..=$max:tt) => {
         $(#[$meta])*
         #[derive(
             Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
             Serialize, Deserialize, ToSchema, TS,
         )]
-        #[serde(try_from = "u8", into = "u8")]
-        #[schema(value_type = u8, minimum = $min, maximum = $max)]
+        #[serde(try_from = $repr, into = $repr)]
+        #[schema(value_type = $number, minimum = $min, maximum = $max)]
         #[ts(type = "number")]
-        pub struct $name(u8);
+        pub struct $name($number);
 
         impl $name {
             pub const MIN: Self = Self($min);
             pub const MAX: Self = Self($max);
 
             #[must_use]
-            pub const fn get(self) -> u8 {
+            pub const fn get(self) -> $number {
                 self.0
             }
         }
 
-        impl TryFrom<u8> for $name {
+        impl TryFrom<$number> for $name {
             type Error = NumberError;
 
-            fn try_from(number: u8) -> Result<Self, Self::Error> {
+            fn try_from(number: $number) -> Result<Self, Self::Error> {
                 if ($min..=$max).contains(&number) {
                     Ok(Self(number))
                 } else {
@@ -120,7 +120,7 @@ macro_rules! small_number {
             }
         }
 
-        impl From<$name> for u8 {
+        impl From<$name> for $number {
             fn from(number: $name) -> Self {
                 number.0
             }
@@ -130,15 +130,19 @@ macro_rules! small_number {
 
 small_number! {
     /// How deep a block is nested.
-    Indent, "indent", 0..=32
+    Indent(u8, "u8"), "indent", 0..=32
 }
 small_number! {
     /// The width of an image in percent of the width of the text.
-    ImageWidth, "image width", 10..=100
+    ImageWidth(u8, "u8"), "image width", 10..=100
+}
+small_number! {
+    /// The height of what an HTML block shows, in pixels.
+    HtmlHeight(u16, "u16"), "the height of an HTML block", 40..=2000
 }
 small_number! {
     /// How many columns or rows a table cell covers.
-    CellSpan, "the span of a cell", 1..=100
+    CellSpan(u8, "u8"), "the span of a cell", 1..=100
 }
 
 /// One block of a page.
@@ -187,6 +191,14 @@ pub enum BlockContent {
     },
     Code {
         language: Option<CodeLanguage>,
+        text: String,
+    },
+    /// HTML that is shown as a page would show it, in a frame that reaches neither this page nor the
+    /// network. Scripts and styles in it run.
+    Html {
+        /// `null` is as high as what it shows, within limits.
+        height: Option<HtmlHeight>,
+        /// The source.
         text: String,
     },
     Divider,
@@ -344,6 +356,7 @@ pub enum Mark {
 /// - `color`: colours of text, and the grey of a callout, which Markdown has as blue.
 /// - `comment`: where a comment is.
 /// - `image_width`.
+/// - `html_height`.
 /// - `table_layout`: merged cells, rows of different lengths, header cells elsewhere than in the first
 ///   row or missing there, and tables without any cell.
 /// - `nesting`: children of a block that cannot have any in Markdown, and more levels than a page has.
@@ -365,6 +378,7 @@ pub enum MarkdownLoss {
     Color,
     Comment,
     ImageWidth,
+    HtmlHeight,
     TableLayout,
     Nesting,
     ListNumber,
@@ -412,6 +426,7 @@ impl BlockContent {
             Self::Quote { text } => Some((TextKind::Quote, text)),
             Self::Callout { text, .. } => Some((TextKind::Callout, text)),
             Self::Code { .. }
+            | Self::Html { .. }
             | Self::Divider
             | Self::Image { .. }
             | Self::File { .. }

@@ -41,7 +41,9 @@ fn canonical_content(content: &BlockContent) -> BlockContent {
         *line = canonical_line(line);
     }
     match &mut content {
-        BlockContent::Code { text, .. } => *text = clean(text).into_owned(),
+        BlockContent::Code { text, .. } | BlockContent::Html { text, .. } => {
+            *text = clean(text).into_owned()
+        }
         BlockContent::Image { alt: line, .. } | BlockContent::File { name: line, .. } => {
             *line = single_line(line);
         }

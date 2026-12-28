@@ -112,9 +112,10 @@ fn same_body(have: &BlockContent, want: &BlockContent) -> bool {
         return have == want;
     }
     match (have, want) {
-        (BlockContent::Code { text: have, .. }, BlockContent::Code { text: want, .. }) => {
-            have == want
-        }
+        (
+            BlockContent::Code { text: have, .. } | BlockContent::Html { text: have, .. },
+            BlockContent::Code { text: want, .. } | BlockContent::Html { text: want, .. },
+        ) => have == want,
         (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) => have == want,
         // All that is left has no children.
         (_, _) => true,
@@ -137,7 +138,9 @@ impl Changes<'_> {
             (BlockContent::Table { rows: have }, BlockContent::Table { rows: want }) => {
                 self.table(path, element, have, want)
             }
-            (_, BlockContent::Code { text, .. }) => self.code(path, element, text),
+            (_, BlockContent::Code { text, .. } | BlockContent::Html { text, .. }) => {
+                self.code(path, element, text)
+            }
             (_, _) => Ok(()),
         }
     }

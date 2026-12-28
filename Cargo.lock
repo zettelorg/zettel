@@ -5741,6 +5741,7 @@ version = "0.0.0"
 dependencies = [
  "allocation-counter",
  "base64 0.23.1",
+ "html5ever",
  "proptest",
  "pulldown-cmark",
  "serde",

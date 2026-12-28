@@ -47,7 +47,9 @@ function openStored(page: Uint8Array, { clientId = 100, load }: CodePageOptions)
   act(() => {
     const all = [
       ...extensions,
-      BlockViews.configure({ more: { codeBlock: codeBlockView(portals, sharedFormat) } }),
+      BlockViews.configure({
+        more: { codeBlock: codeBlockView(portals, { format: sharedFormat }) },
+      }),
       load ? CodeHighlight.configure({ load }) : CodeHighlight,
       CodeKeys,
       SelectText,
