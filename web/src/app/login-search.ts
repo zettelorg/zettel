@@ -13,8 +13,9 @@ export function ssoSearch(search: Record<string, unknown>): { sso?: string } {
 /**
  * All that the login page reads from its address; anything else is dropped. `next` is where to go
  * afterwards. With `signed_out` the page waits for the person and sends nobody to a provider by
- * itself, and neither with `password`, the address to remember for a day without the provider, nor
- * with `sso`, after a failure. `with` names a provider to start at once.
+ * itself, and neither with `sso`, after a failure, nor with `password`: the address to remember for
+ * a day without the provider, which has the password form also where passwords are for admins.
+ * `with` names a provider to start at once.
  */
 interface LoginSearch {
   next?: string;

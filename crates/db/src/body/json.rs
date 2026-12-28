@@ -6,7 +6,7 @@
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 use zettel_api::Block;
-use zettel_doc::blocks::links;
+use zettel_doc::blocks::{count_letters, links};
 
 use super::PageContent;
 use crate::DbError;
@@ -23,6 +23,8 @@ pub(super) struct ContentColumns {
     pub(super) blocks: String,
     /// The pages that it names.
     pub(super) links: Vec<Uuid>,
+    /// How many letters there are.
+    pub(super) letters: usize,
 }
 
 impl ContentColumns {
@@ -41,6 +43,7 @@ impl ContentColumns {
         Ok(Self {
             blocks: blocks.map_err(|error| DbError::Internal(error.into()))?,
             links: links.pages.iter().map(|page| page.0).collect(),
+            letters: count_letters(content.blocks()),
         })
     }
 }

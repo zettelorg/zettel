@@ -1,7 +1,8 @@
 //! Words and numbers that stand in the schema as well as in the code.
 
 use anyhow::Result;
-use zettel_db::body::{Damage, PROJECTOR_VERSION, RevisionCause};
+use zettel_api::VersionCause;
+use zettel_db::body::{Damage, PROJECTOR_VERSION};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, World};
 
@@ -19,7 +20,8 @@ async fn the_schema_knows_the_words_of_the_code() -> Result<()> {
     let db = TestDb::new().await?;
     let damages = Damage::ALL.map(Damage::as_str);
     assert_eq!(allowed(&db, "page_doc_damage_check").await?, damages);
-    let causes = RevisionCause::ALL.map(RevisionCause::as_str);
+    let causes = VersionCause::ALL.iter().map(|cause| cause.as_str());
+    let causes: Vec<_> = causes.collect();
     assert_eq!(allowed(&db, "page_revision_cause_check").await?, causes);
     db.close().await
 }

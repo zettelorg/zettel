@@ -11,6 +11,7 @@ mod read;
 mod receive;
 mod serve;
 
+use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use utoipa_axum::router::OpenApiRouter;
@@ -24,10 +25,10 @@ pub(crate) use read::Shown;
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::http::Network;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
-use crate::http::turns::Room;
+use crate::http::turns::{Lanes, Room};
+use crate::http::{Haste, Hurry, Network, Parts, Together};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::receive;
@@ -43,6 +44,7 @@ const UPLOADS: Size = Size {
         running: 3,
         waiting: 7,
     },
+    around: &[],
     crowd: 0,
 };
 
@@ -57,21 +59,29 @@ const DOWNLOADS: Size = Size {
         running: 32,
         waiting: 96,
     },
+    around: &[],
     // As many as there are connections. Everything else then waits a moment for one as well.
     crowd: TOTAL - 280,
 };
 
-/// For visitors with public links, who have places of their own: they never wait for somebody who is signed in, nor
-/// the other way round.
+/// How many files visitors with public links download at the same time. They have places of their own: they never
+/// wait for somebody who is signed in, nor the other way round.
+const VISITORS_AT_ONCE: usize = 48;
+
+/// What one of them has of those at most, whatever addresses they have: the same part as of the room for pages.
+const OF_ONE_VISITOR: Parts = Parts::of(VISITORS_AT_ONCE);
+const OF_WIDER_NETWORKS: [usize; 2] = OF_ONE_VISITOR.wider();
+
 const VISITS: Size = Size {
     in_all: Room {
-        running: 30,
-        waiting: 70,
+        running: VISITORS_AT_ONCE,
+        waiting: 52,
     },
     for_each: Room {
-        running: 8,
-        waiting: 64,
+        running: OF_ONE_VISITOR.nearest(),
+        waiting: 48,
     },
+    around: &OF_WIDER_NETWORKS,
     crowd: 200,
 };
 
@@ -93,8 +103,13 @@ type Upload = Place<UserId>;
 /// The right to receive one.
 #[derive(Debug)]
 pub(crate) enum FileTurn {
-    OfMember { _place: Place<UserId> },
-    OfVisitor { _place: Place<Network> },
+    OfMember {
+        _place: Place<UserId>,
+    },
+    OfVisitor {
+        _place: Place<Network>,
+        _hurry: Hurry,
+    },
 }
 
 /// What the uploads and downloads of a server share. Clones share it.
@@ -103,6 +118,8 @@ pub struct Files {
     uploads: FairLine<UserId>,
     downloads: FairLine<UserId>,
     visits: FairLine<Network>,
+    /// How much each visitor has taken, on all their connections.
+    taken: Lanes<Network, AtomicUsize>,
 }
 
 impl Default for Files {
@@ -111,6 +128,7 @@ impl Default for Files {
             uploads: FairLine::new(UPLOADS),
             downloads: FairLine::new(DOWNLOADS),
             visits: FairLine::new(VISITS),
+            taken: Lanes::default(),
         }
     }
 }
@@ -125,9 +143,20 @@ impl Files {
         Ok(FileTurn::OfMember { _place: place })
     }
 
-    pub(crate) async fn visit(&self, network: Network) -> Result<FileTurn, AppError> {
+    /// For somebody at `network`, who asks on this connection. Once it is their turn they have to be fast enough: with
+    /// all the files that they take at the same time, because a browser asks for as many as there are places for one
+    /// address, and each of them has only a part of the line then.
+    pub(crate) async fn visit(
+        &self,
+        network: Network,
+        connection: &Haste,
+    ) -> Result<FileTurn, AppError> {
         let place = self.visits.turn(network, PATIENCE).await?;
-        Ok(FileTurn::OfVisitor { _place: place })
+        let taken = Together::from(self.taken.of(network, AtomicUsize::default));
+        Ok(FileTurn::OfVisitor {
+            _place: place,
+            _hurry: connection.hurry_with(&taken),
+        })
     }
 }
 

@@ -11,7 +11,7 @@ pub(crate) const CREDENTIALS: &str = "config/ztl/credentials.toml";
 
 pub(crate) fn me() -> String {
     format!(
-        r#"{{"user_id":"{ID}","email":"ana@example.org","display_name":"Ana","instance_role":"admin",
+        r#"{{"user_id":"{ID}","email":"ana@example.org","display_name":"Ana","instance_role":"admin","new_workspaces":{{"state":"allowed"}},
         "workspaces":[{{"id":"{ID}","name":"Family","slug":"family","role":"owner"}}]}}"#
     )
 }

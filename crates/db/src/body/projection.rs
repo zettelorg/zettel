@@ -166,7 +166,7 @@ async fn store_links(
     Ok(())
 }
 
-/// Moves the date of the page to the last edit in its content, and never back, and tells the search index
+/// Moves the date of the page to the last edit in its content, and never back, writes down whose edit that was, and tells the search index
 /// that its copy is old. The trigger on the table would not notice an edit from before the page was renamed,
 /// because the date is a later one already.
 pub(super) async fn date_page(
@@ -180,11 +180,23 @@ pub(super) async fn date_page(
     }
     sqlx::query(
         "UPDATE pages p
-            SET updated_at = CASE WHEN $5 THEN GREATEST(p.updated_at, (
-                    SELECT u.created_at FROM page_doc_update u
-                     WHERE u.workspace_id = $1 AND u.page_id = $2 AND u.generation = $3 AND u.seq = $4))
-                    ELSE p.updated_at END,
+            SET updated_at = CASE WHEN $5 THEN GREATEST(p.updated_at, last.edited_at) ELSE p.updated_at END,
+                edited_by = CASE WHEN last.counts THEN last.author_id ELSE p.edited_by END,
+                edited_via = CASE WHEN last.counts THEN last.via ELSE p.edited_via END,
+                edited_token = CASE WHEN last.counts THEN last.token_name ELSE p.edited_token END,
                 search_version = CASE WHEN $6 THEN gen_random_uuid() ELSE p.search_version END
+           FROM (SELECT o.id, entry.created_at AS edited_at, person.*,
+                        -- Not if somebody has renamed the page since, or nobody but the server has edited it.
+                        $5 AND person.author_id IS NOT NULL AND entry.created_at >= o.updated_at AS counts
+                   FROM pages o
+                   LEFT JOIN page_doc_update entry
+                          ON entry.workspace_id = $1 AND entry.page_id = $2 AND entry.generation = $3 AND entry.seq = $4
+                   LEFT JOIN LATERAL (
+                        SELECT u.author_id, u.via, u.token_name FROM page_doc_update u
+                         WHERE u.workspace_id = $1 AND u.page_id = $2 AND u.generation = $3 AND u.seq <= $4
+                           AND u.author_id IS NOT NULL
+                         ORDER BY u.seq DESC LIMIT 1) person ON TRUE
+                  WHERE o.workspace_id = $1 AND o.id = $2) last
           WHERE p.workspace_id = $1 AND p.id = $2",
     )
     .bind(body.workspace.0)
@@ -219,7 +231,7 @@ impl Db {
     /// there already, or the page is gone.
     ///
     /// If the blocks differ from those stored, `pages.updated_at` becomes the time of the last edit in them,
-    /// and never goes back. If the text differs, the page gets a new `search_version` as well: the trigger
+    /// and never goes back, and `edited_by` whoever made it. If the text differs, the page gets a new `search_version` as well: the trigger
     /// would miss an edit from before the page was renamed. Every projection that changed something is
     /// announced as [`BodyProjected`](crate::WorkspaceSignal::BodyProjected), and as
     /// [`Pages`](crate::WorkspaceSignal::Pages) at most once a minute for a page.

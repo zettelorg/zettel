@@ -158,6 +158,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/me/sessions": nothing,
   "DELETE /api/me/sessions/{session_id}": nothing,
   "DELETE /api/me/sign-in/{provider}": nothing,
+  "DELETE /api/admin/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": async ({
@@ -245,6 +246,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
   "POST /api/workspaces/{workspace_id}/search/rebuild": ({ ask, input: { path } }) =>
     ask("GET /api/workspaces/{workspace_id}/search/state", { path }),
@@ -268,6 +270,7 @@ const answers: { [Route in Change]: Again<Route> } = {
     return now.link ?? undefined;
   },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,

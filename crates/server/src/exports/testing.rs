@@ -43,6 +43,7 @@ pub(crate) fn exported(blocks: Vec<Block>, format: ExportFormat) -> Archive {
         icon: None,
         level: AccessLevel::View,
         updated_at: now,
+        edited_by: None,
     };
     let data = PageData {
         page: Page {

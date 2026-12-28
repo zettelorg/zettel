@@ -11,6 +11,7 @@ use super::locate::placement;
 use super::{PageAccess, PageIds, part};
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::codec::decode;
+use crate::editor::{How, editor};
 use crate::public::shows_page_cte;
 use crate::tenancy::{person, read_all};
 use crate::{Db, DbError, Refusal, Scope};
@@ -55,13 +56,15 @@ macro_rules! nodes {
                       AS parent_is_readable,
                     CASE WHEN CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
                               IN (SELECT id FROM readable) THEN p.position END AS position,
-                    p.title, p.other_names, p.icon, p.updated_at,
+                    p.title, p.other_names, p.icon, p.updated_at, p.edited_by,
+                    editor.display_name AS editor_name, p.edited_via, p.edited_token,
                     ",
             readable_level!("p.access_list_id"),
             " AS level",
             $columns,
             " FROM chosen p
               LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
+              LEFT JOIN users editor ON editor.id = p.edited_by
               LEFT JOIN access_lists top
                 ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL ",
             $joins,
@@ -84,6 +87,10 @@ pub(crate) struct NodeRow {
     icon: Option<String>,
     level: i16,
     updated_at: OffsetDateTime,
+    edited_by: Option<Uuid>,
+    editor_name: Option<String>,
+    edited_via: Option<String>,
+    edited_token: Option<String>,
 }
 
 impl TryFrom<NodeRow> for PageNode {
@@ -91,6 +98,8 @@ impl TryFrom<NodeRow> for PageNode {
 
     fn try_from(row: NodeRow) -> Result<Self, DbError> {
         let names = row.other_names.into_iter().map(decode);
+        let level = decode(row.level)?;
+        let how = How::read(row.edited_via, row.edited_token)?;
         Ok(Self {
             id: PageId(row.id),
             space_id: row.space_id.map(SpaceId),
@@ -99,8 +108,9 @@ impl TryFrom<NodeRow> for PageNode {
             title: decode(row.title)?,
             other_names: names.collect::<Result<_, _>>()?,
             icon: row.icon.map(decode).transpose()?,
-            level: decode(row.level)?,
+            level,
             updated_at: row.updated_at.into(),
+            edited_by: editor(person(row.edited_by, row.editor_name)?, how, level),
         })
     }
 }

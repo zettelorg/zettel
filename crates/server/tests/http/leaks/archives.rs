@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read as _};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use uuid::Uuid;
 use zip::ZipArchive;
 
-use super::truth::MARKS;
+use super::known::MARKS;
 
 /// Where an export keeps each page as Zettel reads it.
 const PAGES: &str = "zettel/pages/";
@@ -68,8 +68,18 @@ pub(super) fn text(body: &[u8]) -> Result<Option<String>> {
     Ok(Some(with_dots(&text)))
 }
 
+/// An export of everything has the pages that its reader can open, all of them and no other.
+pub(super) fn has_only(body: &[u8], expected: BTreeSet<Uuid>) -> Result<()> {
+    let exported = pages(body)?;
+    ensure!(
+        exported == expected,
+        "the export has {exported:?} and not {expected:?}"
+    );
+    Ok(())
+}
+
 /// The pages that are in an export.
-pub(super) fn pages(body: &[u8]) -> Result<BTreeSet<Uuid>> {
+fn pages(body: &[u8]) -> Result<BTreeSet<Uuid>> {
     let entries = entries(body).context("it is no archive")??;
     let names = entries
         .iter()
@@ -85,7 +95,7 @@ fn a_mark_without_its_dot_is_a_mark() {
         text,
         "ROOM-1./SECRET-12./SECRET-3.md has TEXT-4. and FILE-70."
     );
-    let marks = super::truth::marks(&text);
+    let marks = super::known::marks(&text);
     let expected = ["FILE-70.", "ROOM-1.", "SECRET-12.", "SECRET-3.", "TEXT-4."];
     assert_eq!(marks, expected.map(str::to_owned).into());
 }

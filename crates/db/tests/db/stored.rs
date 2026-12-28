@@ -9,10 +9,11 @@ use sqlx::PgPool;
 use zettel_api::{
     AccessLevel, BlockColor, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon,
     ImportItemFilter, InstanceRole, InviteLabel, InviteRole, Made, PageTitle, Position, ReturnPath,
-    SpaceName, TagName, TokenName, TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    SpaceName, TagName, TokenName, TokenScope, VersionName, WorkspaceName, WorkspaceRole,
+    WorkspaceSlug,
 };
 
-use zettel_test_support::fixtures::{Imports, PageWorld, Tags};
+use zettel_test_support::fixtures::{BodyWorld, Imports, PageWorld, Tags};
 
 use crate::support::world;
 
@@ -66,7 +67,8 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
     )
     .execute(pool)
     .await?;
-    PageWorld::create(&db, &world.a).await?;
+    let pages = PageWorld::create(&db, &world.a).await?;
+    BodyWorld::create(&db, &world.a, &pages).await?;
     let tags = Tags::new(&db, &world.a).await?;
     tags.tag("Soup", BlockColor::Blue, &[]).await?;
     let imports = Imports::new(&db, &world.a);
@@ -116,6 +118,10 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<Position>(
             "UPDATE pages SET position = $1 WHERE id = (SELECT id FROM pages LIMIT 1)",
             "a".repeat(Position::MAX_CHARS),
+        )?,
+        column::<VersionName>(
+            "UPDATE page_revision SET name = $1",
+            wide(VersionName::MAX_CHARS),
         )?,
         column::<TagName>(
             "UPDATE property_options SET name = $1",

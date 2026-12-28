@@ -1,7 +1,7 @@
 //! Changing a page into another version of itself.
 
 use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TextKind, ThreadId, TodoState};
-use zettel_doc::blocks::{WriteError, read, replace};
+use zettel_doc::blocks::{WriteError, check_new, read, replace};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
 };
@@ -235,6 +235,8 @@ fn a_changed_block_keeps_the_comments_it_has() {
         panic!("no paragraph");
     };
     line[1] = text(" two");
+    let there = read(&page.tree().unwrap());
+    assert_eq!(check_new(&there, &wanted), Ok(()));
     change(&mut page, &wanted);
     let Node::Element(changed) = &page.tree().unwrap().children[0] else {
         panic!("no element");
@@ -251,6 +253,7 @@ fn a_changed_block_keeps_the_comments_it_has() {
     };
     let error = replace(&page.tree().unwrap(), &wanted).unwrap_err();
     assert_eq!(error, WriteError::Comment { block: 1 });
+    assert_eq!(check_new(&there, &wanted), Err(error));
 }
 
 /// It is taken out and put in again, and is the same to the letter.
@@ -359,6 +362,9 @@ fn a_new_block_that_can_only_be_read_is_refused() {
     let error = replace(&page.tree().unwrap(), &wanted).unwrap_err();
     let name = "canvas".to_owned();
     assert_eq!(error, WriteError::Unsupported { block: 3, name });
+    assert_eq!(check_new(&wanted[..3], &wanted), Err(error));
+    // As long as it is on the page, it may stay there.
+    assert_eq!(check_new(&wanted, &wanted), Ok(()));
 
     wanted[3].content = paragraph("fine");
     assert!(replace(&page.tree().unwrap(), &wanted).is_ok());

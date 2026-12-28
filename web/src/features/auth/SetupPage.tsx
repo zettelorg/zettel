@@ -136,7 +136,10 @@ const ready = (
       </p>
     }
   >
-    <ActionLink to="/login">Sign in</ActionLink>
+    {/* The address that has the password form whatever the server is set to. */}
+    <ActionLink to="/login" search={{ password: true }}>
+      Sign in
+    </ActionLink>
   </AuthPage>
 );
 

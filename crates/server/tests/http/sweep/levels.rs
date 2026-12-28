@@ -139,6 +139,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_pages::cases(),
         super::cases_live::cases(),
         super::cases_bodies::cases(),
+        super::cases_versions::cases(),
         super::cases_files::cases(),
         super::cases_exports::cases(),
         super::cases_tags::cases(),

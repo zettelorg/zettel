@@ -58,6 +58,7 @@ mod audit;
 mod blocks;
 mod body;
 mod collab;
+mod editor;
 mod error;
 mod event;
 mod export;
@@ -84,6 +85,7 @@ mod text;
 mod time;
 mod token;
 mod tree;
+mod version;
 mod words;
 mod workspace;
 
@@ -94,11 +96,14 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 pub use account::{
-    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, PasswordResetDone, ResetAccount,
-    ResetPassword, SessionDevice, SessionInfo, SessionKind, SessionState, UpdateProfile,
+    ChangePassword, ClaimInstance, InstanceRole, LoginRequest, Me, NewWorkspaces,
+    PasswordResetDone, ResetAccount, ResetPassword, SessionDevice, SessionInfo, SessionKind,
+    SessionState, UpdateProfile,
 };
 pub use activity::{ActivityOutcome, TokenActivity, TokenActivityPage, TokenReads, TokenVia};
-pub use admin::{AccountRole, AccountStatus, AdminUser, CopyableLink, UpdateUser, UserChange};
+pub use admin::{
+    AccountRole, AccountStatus, AdminUser, AdminWorkspace, CopyableLink, UpdateUser, UserChange,
+};
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
@@ -111,6 +116,7 @@ pub use body::{
     WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
+pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
 pub use export::ExportFormat;
@@ -118,7 +124,8 @@ pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, File
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
-    PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId, WorkspaceId,
+    PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId, VersionId,
+    WorkspaceId,
 };
 pub use import::{
     Import, ImportFile, ImportItem, ImportItemFilter, ImportItemState, ImportItems, ImportLeft,
@@ -186,6 +193,10 @@ pub use token::{
     TokenScope,
 };
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
+pub use version::{
+    BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,
+    VersionCause, VersionChange, VersionChanges, VersionList, VersionMarkdown, VersionName,
+};
 pub use words::UnknownWord;
 pub use workspace::{NewWorkspace, UpdateWorkspace, WorkspaceRole, WorkspaceSummary};
 
@@ -249,6 +260,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     activity::export(&config)?;
     sharing::export(&config)?;
     space::export(&config)?;
+    editor::export(&config)?;
     tree::export(&config)?;
     page::export(&config)?;
     personal::export(&config)?;
@@ -256,6 +268,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     sso::export(&config)?;
     blocks::export(&config)?;
     body::export(&config)?;
+    version::export(&config)?;
     collab::export(&config)?;
     export::export(&config)?;
     files::export(&config)?;

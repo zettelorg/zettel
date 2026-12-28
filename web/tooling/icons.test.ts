@@ -175,6 +175,23 @@ describe("where the icon is named", () => {
     for (const address of addresses) expect(address).toMatch(/^\/(?!\/)/);
   });
 
+  it("has in the manifest what a browser asks for before it offers to install", () => {
+    const fields: unknown = JSON.parse(manifest);
+    expect(fields).toMatchObject({
+      id: "/",
+      name: "Zettel",
+      short_name: "Zettel",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+    });
+    // One picture of each size that a launcher asks for, and one that it may cut to its own shape.
+    for (const size of ["192x192", "512x512"]) {
+      expect(manifest).toMatch(new RegExp(`"sizes": "${size}", "type": "image/png" \\}`));
+    }
+    expect(manifest.match(/"purpose": "maskable"/g)).toHaveLength(1);
+  });
+
   it("has a file of the icon at the address that the Helm chart gives", () => {
     const chart = read("deploy/helm/zettel/Chart.yaml");
     const address = /^icon: (\S+)$/m.exec(chart)?.[1] ?? "";

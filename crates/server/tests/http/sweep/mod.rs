@@ -22,11 +22,13 @@ mod cases_spaces;
 mod cases_sso;
 mod cases_tags;
 mod cases_tenancy;
+mod cases_versions;
 mod confined;
 mod effects;
 mod given;
 mod heard;
 mod levels;
+mod makers;
 mod once;
 mod promise;
 mod rooms;
@@ -182,6 +184,9 @@ impl Sweep<'_> {
             }
         }
         self.people_outside_the_audience_are_forbidden().await?;
+        if self.promise.audience() == Some(Audience::WorkspaceMaker) {
+            makers::check(self).await?;
+        }
         self.tokens_need_their_scope().await?;
         if self.promise.effect() == Some(Effect::Read) {
             self.the_whole_audience_gets_in().await?;
@@ -507,6 +512,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_pages::cases(),
         cases_live::cases(),
         cases_bodies::cases(),
+        cases_versions::cases(),
         cases_files::cases(),
         cases_exports::cases(),
         cases_tags::cases(),
@@ -558,6 +564,11 @@ async fn sweep_pages() -> Result<()> {
 #[tokio::test]
 async fn sweep_bodies() -> Result<()> {
     sweep(cases_bodies::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_versions() -> Result<()> {
+    sweep(cases_versions::cases()).await
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use zettel_db::{Refusal, SecretHash};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::http::{Client, Visit};
+use crate::http::{Client, Haste, Visit};
 
 /// A visitor with a link that is good now, and their turn, which is over when this is dropped. The secret is the
 /// `{secret}` in the path. It looks at nothing else: neither at a cookie nor at a token.
@@ -20,6 +20,8 @@ use crate::http::{Client, Visit};
 pub(crate) struct Visiting {
     pub(crate) visitor: Visitor,
     pub(crate) visit: Visit,
+    /// Of the connection that they ask on.
+    pub(crate) haste: Haste,
 }
 
 /// As text: what is no secret is no other error than a wrong one.
@@ -36,7 +38,13 @@ impl FromRequestParts<AppState> for Visiting {
         let visit = state.limits().visit(client.ip).await?;
         let secret = secret(parts, state).await.ok_or(Refusal::LINK_INVALID)?;
         let visitor = state.db().visitor(&SecretHash::of(&secret)).await?;
-        Ok(Self { visitor, visit })
+        // A request without one comes from a test that has no connection.
+        let haste = parts.extensions.get::<Haste>().cloned();
+        Ok(Self {
+            visitor,
+            visit,
+            haste: haste.unwrap_or_default(),
+        })
     }
 }
 

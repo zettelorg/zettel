@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use tokio::time::Instant;
-use zettel_api::{AccessLevel, PageServerMessage};
+use zettel_api::{AccessLevel, PageServerMessage, VersionCause};
 use zettel_collab::{CloseReason, Generation, LogEntry, LogSeq, Note, Policy, StoredBody};
-use zettel_db::body::{Behind, Damage, Needs, RevisionCause};
+use zettel_db::body::{Behind, Damage, Needs};
 use zettel_doc::engine::{ClientId, UnseenText};
 use zettel_test_support::{Browser, lines};
 
@@ -45,7 +45,7 @@ async fn while_somebody_types_a_page_is_settled_every_ten_seconds() -> Result<()
         );
         // The first version is kept, and the next one ten minutes later, or when she goes.
         assert_eq!(page.revisions.len(), 1);
-        assert_eq!(page.revisions[0].cause, RevisionCause::Auto);
+        assert_eq!(page.revisions[0].cause, VersionCause::Auto);
         assert_eq!(page.snapshot, None, "the log is short");
     });
     Ok(())
@@ -140,7 +140,7 @@ async fn a_page_with_many_clients_gets_a_new_document_when_nobody_is_there() -> 
         assert_eq!(page.generation, Generation::new(2));
         assert_eq!(
             page.revisions.last().unwrap().cause,
-            RevisionCause::BeforeRestart
+            VersionCause::BeforeRestart
         );
         assert_eq!(
             stored_lines(&page.content()),
@@ -244,6 +244,7 @@ async fn a_new_server_finishes_what_the_last_one_has_left() -> Result<()> {
     });
     assert!(!next.rooms().registry.has(rig.bodies[1]), "it stays open");
     assert!(rig.store.cleaned() > 0);
+    assert!(rig.store.thinned() > 0);
     Ok(())
 }
 

@@ -56,6 +56,23 @@ describe("theme", () => {
     stop();
   });
 
+  it("gives the bar that the system draws above the page the colour of the page", () => {
+    const bar = document.createElement("meta");
+    bar.name = "theme-color";
+    document.head.append(bar);
+    const stop = startThemeSync();
+    expect(bar.content).toBe("#ffffff");
+    setThemePreference("dark");
+    expect(bar.content).toBe("#1c1b1a");
+    act(() => {
+      setMediaQuery(DARK, true);
+      setThemePreference("system");
+    });
+    expect(bar.content).toBe("#1c1b1a");
+    stop();
+    bar.remove();
+  });
+
   it("forgets the choice when set back to system", () => {
     setThemePreference("dark");
     setMediaQuery(DARK, false);

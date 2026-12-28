@@ -38,6 +38,7 @@ describe("the menu of a page", () => {
       "Export",
       "Other names…",
       "Move to…",
+      "Version history",
       "Move to trash",
     ]);
   });
@@ -60,6 +61,7 @@ describe("the menu of a page", () => {
       "Export",
       "Other names…",
       "Move to…",
+      "Version history",
       "Move to trash",
     ]);
   });

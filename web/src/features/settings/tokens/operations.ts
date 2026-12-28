@@ -85,6 +85,14 @@ export const deeds: Record<string, Deed> = {
   restrict_page: deed("restricted {page}", "restrict {page}", "by_hand"),
   write_page: deed("changed the text of {page}", "change the text of {page}"),
   write_page_blocks: deed("changed the text of {page}", "change the text of {page}"),
+  restore_version: deed(
+    "put an older version of {page} back",
+    "put an older version of {page} back",
+  ),
+  rename_version: deed(
+    "named an older version of {page}, or took its name away",
+    "name an older version of {page}, or take its name away",
+  ),
   upload_file: deed("put a file on {page}", "put a file on {page}"),
   copy_files: deed("copied files to {page}", "copy files to {page}"),
   tag_page: deed("put a tag on a page", "put a tag on a page"),

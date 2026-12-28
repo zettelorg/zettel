@@ -3,10 +3,10 @@ use std::io::{Cursor, Read as _};
 
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, Block, BlockColor, DisplayName, ExportFormat, FileId, FileKind, FileName,
-    OtherName, Page, PageId, PageNode, PageState, PageTitle, Person, Placement, Position, Space,
-    SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, TagName, Timestamp, UserId, WorkspaceId,
-    WorkspaceName,
+    AccessLevel, Block, BlockColor, DisplayName, EditedThrough, Editor, ExportFormat, FileId,
+    FileKind, FileName, OtherName, Page, PageId, PageNode, PageState, PageTitle, Person, Placement,
+    Position, Space, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, TagName, Timestamp,
+    UserId, WorkspaceId, WorkspaceName,
 };
 use zettel_doc::markdown::Names;
 use zettel_export::{
@@ -49,6 +49,14 @@ pub(crate) fn person(number: u128, name: &str) -> Person {
     Person {
         user_id: user_id(number),
         display_name: DisplayName::try_from(name.to_owned()).unwrap(),
+    }
+}
+
+/// Who has edited every page of these tests last: Ana, through an AI client.
+pub(crate) fn edited_by_ana() -> Editor {
+    Editor {
+        person: person(9, "Ana"),
+        through: Some(EditedThrough::Mcp { token: None }),
     }
 }
 
@@ -114,6 +122,7 @@ impl Sheet {
             icon: None,
             level: AccessLevel::View,
             updated_at: at(),
+            edited_by: Some(edited_by_ana()),
         };
         let file = |(id, name, bytes): &(FileId, String, Vec<u8>)| StoredFile {
             id: *id,

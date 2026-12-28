@@ -14,6 +14,8 @@ mod extent;
 #[cfg(test)]
 mod generate;
 #[cfg(test)]
+mod history;
+#[cfg(test)]
 mod markdown;
 #[cfg(test)]
 mod markdown_hostile;

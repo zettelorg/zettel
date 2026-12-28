@@ -32,12 +32,14 @@ workspaces on one server know nothing of each other.
 
 And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
 [command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights.
+notes, with your rights. On a phone or a computer the browser can [install it](docs/install.md#as-an-app-on-a-phone-or-a-computer),
+with an icon and a window of its own.
 
 ## How far it is
 
 **It is young, and there is no release yet.** What is above works today, and so does bringing your notes over from Trilium, with
-their tree, pictures, files, links and labels. What is not there: bringing notes from other programs, looking at older versions of a page, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
+their tree, pictures, files, links and labels. Every page has a history: who wrote what, what changed, and the way back to an older version.
+What is not there: bringing notes from other programs, databases, comments, public links, an assistant of its own, export, and an app for the desktop. All of that is planned. Until
 there is a first release, make a backup before each update, and keep a copy of what matters.
 
 ## Run it
@@ -76,7 +78,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, the room for files, and what a large import needs.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, and how much people with a public link can take.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.
 

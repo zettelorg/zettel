@@ -180,6 +180,20 @@ export function MenuGroup({ label, children }: { label: string; children: ReactN
   );
 }
 
+/**
+ * Words in a menu that are no choice, such as who last changed what the menu is about. The arrow
+ * keys pass them by, so they never hold the only copy of something.
+ */
+export function MenuNote({ children }: { children: ReactNode }) {
+  return (
+    <BaseMenu.Group>
+      <BaseMenu.GroupLabel className="px-2 pt-1 pb-1.5 text-xs text-ink-muted">
+        {children}
+      </BaseMenu.GroupLabel>
+    </BaseMenu.Group>
+  );
+}
+
 export function MenuSeparator() {
   return <BaseMenu.Separator className={menuSeparator} />;
 }

@@ -115,12 +115,19 @@ async fn a_page_gets_other_names_beside_its_title() -> Result<()> {
     stage.close().await
 }
 
+/// When a page was edited last, and by whom.
+type Edited = (OffsetDateTime, Option<Uuid>);
+
 /// When each page was last edited.
-async fn dates(stage: &Stage) -> Result<BTreeMap<Uuid, OffsetDateTime>> {
-    let dates: Vec<(Uuid, OffsetDateTime)> = sqlx::query_as("SELECT id, updated_at FROM pages")
+async fn dates(stage: &Stage) -> Result<BTreeMap<Uuid, Edited>> {
+    let edited = "SELECT id, updated_at, edited_by FROM pages";
+    let edited: Vec<(Uuid, OffsetDateTime, Option<Uuid>)> = sqlx::query_as(edited)
         .fetch_all(stage.test_db.pool())
         .await?;
-    Ok(dates.into_iter().collect())
+    Ok(edited
+        .into_iter()
+        .map(|(id, at, by)| (id, (at, by)))
+        .collect())
 }
 
 /// Search and the date that people see rest on it. Every write to pages is here, and only a new title moves
@@ -180,7 +187,7 @@ async fn only_a_new_title_makes_a_page_newer() -> Result<()> {
     let copy = copy_pages(db, owner, root, SubpageCopy::All).await?.page;
     unchanged("a copy").await?;
     assert_eq!(copy.node.updated_at, copy.created_at);
-    let since_yesterday = OffsetDateTime::from(copy.created_at) - old[&root.0];
+    let since_yesterday = OffsetDateTime::from(copy.created_at) - old[&root.0].0;
     assert!(
         since_yesterday.whole_hours() > 22,
         "a copy is as old as the original"

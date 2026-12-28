@@ -9,11 +9,12 @@ use crate::support::App;
 
 /// All others are tried on a server without the right to write the text of pages, which does nothing by
 /// itself.
-const CHANGE_TEXT: [&str; 4] = [
+const CHANGE_TEXT: [&str; 5] = [
     "PUT /api/workspaces/{workspace_id}/pages/{page_id}/body",
     "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown",
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/body/recover",
     "POST /api/workspaces/{workspace_id}/pages/{page_id}/duplicate",
+    "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore",
 ];
 
 pub(super) async fn app_for(op: &str, db: &TestDb) -> Result<App> {

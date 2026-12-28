@@ -1,16 +1,14 @@
 import { useState } from "react";
 
-import { messageAt } from "@/api/form-problem";
 import type { WorkspaceSummary } from "@/api/types";
 import { useWorkspace } from "@/app/session";
 import { ExportLinks } from "@/features/export";
-import { Button, TextField } from "@/ui";
+import { Button } from "@/ui";
 
 import { Confirm } from "../shared/confirm";
-import { FormDialog } from "../shared/form-dialog";
+import { DeleteWorkspaceDialog } from "../shared/delete-workspace";
 import { Section, SettingsPage } from "../shared/frame";
 import { NameForm } from "../shared/name-form";
-import { problemIn } from "../shared/refusals";
 import { atLeast } from "../shared/roles";
 import { useDeleteWorkspace, useLeaveWorkspace, useRenameWorkspace } from "./use-general";
 
@@ -87,30 +85,13 @@ function DeleteDialog({
   workspace: WorkspaceSummary;
   onClose: () => void;
 }) {
-  const [typed, setTyped] = useState("");
   const remove = useDeleteWorkspace();
-  const { name, slug } = workspace;
   return (
-    <FormDialog
-      tone="danger"
-      title={`Delete ${name} for everyone?`}
-      description={`Every page, file, group and invite in ${name} is deleted, for all of its members. This cannot be undone. Nobody can open it from then on. Its text and files are erased from the server within minutes. Backups that were made before still have it.`}
-      submitLabel="Delete workspace"
-      pending={remove.isPending}
-      ready={typed === slug}
-      error={messageAt(problemIn(remove.error, { inputs: {}, unknown: remove.lost }), "form")}
-      onSubmit={() => remove.mutate(undefined)}
+    <DeleteWorkspaceDialog
+      workspace={workspace}
+      remove={{ ...remove, mutate: () => remove.mutate(undefined) }}
       onClose={onClose}
-    >
-      <TextField
-        label={`Type ${slug} to confirm`}
-        value={typed}
-        onValueChange={setTyped}
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-      />
-    </FormDialog>
+    />
   );
 }
 

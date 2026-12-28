@@ -39,6 +39,7 @@ use crate::router::documented;
             zettel_api::ExportFormat,
             zettel_api::FileDisposition,
             zettel_api::ImportItemFilter,
+            zettel_api::CompareWith,
             zettel_api::PublicConsent,
             // In the path of what a visitor asks for.
             zettel_api::PublicLinkSecret,

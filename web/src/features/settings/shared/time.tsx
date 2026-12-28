@@ -2,12 +2,11 @@ import { useState } from "react";
 
 import { timestamp } from "@/api/boundary";
 import type { Timestamp } from "@/api/types";
-import { fromNow } from "@/lib/from-now";
+import { fromNow, momentOf } from "@/lib/from-now";
 
 export { fromNow };
 
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const moments = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const day = 24 * 60 * 60;
 
 export function formatDate(at: Timestamp): string {
@@ -15,7 +14,7 @@ export function formatDate(at: Timestamp): string {
 }
 
 export function formatMoment(at: Timestamp): string {
-  return moments.format(new Date(at));
+  return momentOf(at);
 }
 
 /**

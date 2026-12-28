@@ -9,6 +9,7 @@ mod cost;
 mod fixtures;
 #[cfg(test)]
 mod full_disk;
+mod history;
 mod inspecting;
 mod links;
 mod migration;
@@ -24,4 +25,6 @@ mod starting_over;
 #[cfg(test)]
 mod storm;
 mod support;
+#[cfg(test)]
+mod thinning;
 mod words;

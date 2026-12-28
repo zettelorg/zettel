@@ -10,8 +10,10 @@ it("puts every key of a workspace below that workspace's own", () => {
   const t = testId("TagId", 4);
   const i = testId("ImportId", 5);
   const { workspace, spaceAccess, spaceAudience, ...inWorkspaces } = keys;
-  const { page, access, pageInvites, pageFiles, backlinks, recovery, ...rest } = inWorkspaces;
-  const { session, devices, adminUsers, adminAudit, adminSso, invitePreview, ...others } = rest;
+  const { page, access, pageInvites, pageFiles, backlinks, recovery, ...ofPages } = inWorkspaces;
+  const { pageText, versions, versionChanges, ...rest } = ofPages;
+  const { adminUsers, adminWorkspaces, adminAudit, adminSso, ...forAll } = rest;
+  const { session, devices, invitePreview, ...others } = forAll;
   const { signInMethods, accountSignIn, pendingConnection, ...inOne } = others;
   const { pageTags, taggedPages, import: anImport, importItems, ...ofWorkspace } = inOne;
   const below = [
@@ -21,6 +23,9 @@ it("puts every key of a workspace below that workspace's own", () => {
     ...[page, access, pageInvites, pageFiles, backlinks, recovery, pageTags].map((key) =>
       key(w, p),
     ),
+    ...[pageText, versions].map((key) => key(w, p)),
+    versionChanges(w, p, testId("VersionId", 6), "before"),
+    versionChanges(w, p, testId("VersionId", 6), "now"),
     taggedPages(w, t),
     ...[anImport, importItems].map((key) => key(w, i)),
   ];
@@ -30,8 +35,16 @@ it("puts every key of a workspace below that workspace's own", () => {
   expect(taggedPages(w, t).slice(0, 4)).toEqual(keys.tagged(w));
   expect(pageTags(w, p).slice(0, 3)).toEqual(keys.tags(w));
 
-  const admin = [adminUsers, adminAudit, adminSso];
+  const admin = [adminUsers, adminWorkspaces, adminAudit, adminSso];
   const signIn = [session, devices, signInMethods, accountSignIn, pendingConnection, invitePreview];
   const all = [...signIn, ...admin, workspace(w), ...below];
   expect(new Set(all.map((key) => JSON.stringify(key))).size).toBe(all.length);
+});
+
+it("puts what is read of the versions of a page below the page, and below its list of them", () => {
+  const w = testId("WorkspaceId", 1);
+  const p = testId("PageId", 2);
+  const one = keys.versionChanges(w, p, testId("VersionId", 6), "now");
+  expect(one.slice(0, 4)).toEqual(keys.page(w, p));
+  expect(one.slice(0, 5)).toEqual(keys.versions(w, p));
 });

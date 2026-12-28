@@ -2,6 +2,7 @@ import { clear } from "idb-keyval";
 
 import type { Me } from "@/api/types";
 import { runErasers } from "@/lib/erasers";
+import { clearConnecting } from "@/lib/connecting";
 import { clearSignedOut, clearStay, owedNote } from "@/lib/signed-out";
 import { eraseStored, readStored, writeStored } from "@/lib/storage";
 
@@ -86,4 +87,5 @@ export async function claimBrowser({ user_id }: Me): Promise<void> {
   // it is the same person as before, whose own notes are kept.
   clearSignedOut();
   clearStay();
+  clearConnecting();
 }

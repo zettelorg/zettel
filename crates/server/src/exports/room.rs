@@ -31,6 +31,7 @@ const TURNS: Size = Size {
         running: 1,
         waiting: 2,
     },
+    around: &[],
     crowd: 0,
 };
 

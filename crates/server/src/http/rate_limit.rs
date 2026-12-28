@@ -16,6 +16,7 @@ use super::Client;
 use super::buckets::{Buckets, Rate};
 use super::callers::Callers;
 use super::connections::Connections;
+use super::fair::Key;
 use super::visits::Visits;
 use crate::AppState;
 use crate::app_error::AppError;
@@ -50,6 +51,13 @@ const PER_TOKEN_CHANGES: Rate = Rate {
 const PER_SHARER: Rate = Rate {
     size: 60,
     refill: Duration::from_millis(500),
+};
+
+/// For making workspaces, by one account. A request that is refused counts too, or somebody could try out which
+/// workspaces there are by their addresses.
+const PER_MAKER: Rate = Rate {
+    size: 5,
+    refill: Duration::from_secs(30),
 };
 
 /// The routes that take a secret from a link, and the one that stores a sign-in that somebody begins
@@ -88,37 +96,49 @@ pub(crate) struct Network {
 }
 
 impl Network {
+    /// The network of so many bits around `ip`. Nothing else makes one, so two ways to write an address are one network
+    /// everywhere: an IPv4 address inside IPv6 (`::ffff:192.0.2.1`) is the IPv4 address, and an IPv4 address is a network
+    /// by itself, however many bits are asked for. The other ways to put an IPv4 address into an IPv6 one, such as 6to4,
+    /// are left as they are: each gives one /48 at most, which counts as one.
+    fn of(ip: Option<IpAddr>, prefix: u32) -> Self {
+        let ip = ip.map(|ip| match ip.to_canonical() {
+            IpAddr::V4(v4) => IpAddr::V4(v4),
+            IpAddr::V6(v6) => {
+                let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
+                IpAddr::V6(Ipv6Addr::from_bits(bits))
+            }
+        });
+        Self { ip, prefix }
+    }
+
     /// The narrowest network around `ip`: whoever is one person, as far as can be known.
     pub(crate) fn nearest(ip: Option<IpAddr>) -> Self {
-        let nearest = Self::around(ip).next().map(|(_, network)| network);
-        nearest.unwrap_or(Self {
-            ip: None,
-            prefix: PREFIXES[0].0,
-        })
+        Self::of(ip, PREFIXES[0].0)
+    }
+
+    /// It and the wider ones around it, the narrowest first. IPv4 has only itself.
+    pub(crate) fn and_around(self) -> impl Iterator<Item = Self> {
+        Self::around(self.ip).map(|(_, network)| network)
     }
 
     /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
     /// the limit applies. IPv4 has only the first.
     pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
-        let ip = ip.map(|ip| ip.to_canonical());
+        // The wider ones are around the narrowest, which has settled what kind of address it is.
+        let Self { ip, .. } = Self::nearest(ip);
         let count = if ip.is_some_and(|ip| ip.is_ipv6()) {
             PREFIXES.len()
         } else {
             1
         };
-        PREFIXES
-            .into_iter()
-            .take(count)
-            .map(move |(prefix, times)| {
-                let ip = ip.map(|ip| match ip {
-                    IpAddr::V4(v4) => IpAddr::V4(v4),
-                    IpAddr::V6(v6) => {
-                        let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
-                        IpAddr::V6(Ipv6Addr::from_bits(bits))
-                    }
-                });
-                (times, Self { ip, prefix })
-            })
+        let prefixes = PREFIXES.into_iter().take(count);
+        prefixes.map(move |(prefix, times)| (times, Self::of(ip, prefix)))
+    }
+}
+
+impl Key for Network {
+    fn around(self) -> impl Iterator<Item = Self> {
+        self.and_around()
     }
 }
 
@@ -133,6 +153,7 @@ pub struct Limits {
     changes_by_ai: Buckets<ApiTokenId>,
     rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
+    new_workspaces: Buckets<UserId>,
     pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
@@ -149,6 +170,7 @@ impl Default for Limits {
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
+            new_workspaces: Buckets::new(PER_MAKER),
             visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
@@ -206,6 +228,12 @@ impl Limits {
     /// Counts a change of who may do what.
     pub(crate) fn share(&self, user: UserId) -> Result<(), AppError> {
         let taken = self.sharing.take(&user, Instant::now());
+        taken.map_err(|wait| AppError::RateLimited { wait })
+    }
+
+    /// Counts an attempt to make a workspace.
+    pub(crate) fn new_workspace(&self, user: UserId) -> Result<(), AppError> {
+        let taken = self.new_workspaces.take(&user, Instant::now());
         taken.map_err(|wait| AppError::RateLimited { wait })
     }
 

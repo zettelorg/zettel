@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use zettel_db::Db;
+use zettel_db::{Db, NewWorkspaceRules};
 
 use crate::activity::ReadCounts;
 use crate::auth::{PasswordHasher, SessionCookie};
@@ -41,6 +41,18 @@ pub struct AppState {
     sockets: TaskTracker,
 }
 
+/// The addresses that rules for groups of the provider name are reserved, whether there is such a workspace or not.
+fn new_workspaces(config: &Config) -> NewWorkspaceRules {
+    let joins = config.sso.iter().flat_map(|sso| &sso.workspaces);
+    let fills = config.sso.iter().flat_map(|sso| &sso.groups);
+    let named = joins.map(|rule| &rule.workspace);
+    let named = named.chain(fills.map(|rule| &rule.workspace));
+    NewWorkspaceRules {
+        makers: config.new_workspaces,
+        reserved: named.cloned().collect(),
+    }
+}
+
 impl AppState {
     /// The state of a server on the database that `config` names, whose migrations are applied first. For
     /// whoever has no [`Db`] of their own.
@@ -63,6 +75,7 @@ impl AppState {
         zettel_tls::use_ring();
         let sso = config.sso.clone().map(SsoProviderState::new);
         let cpu = Cpu::default();
+        let db = db.with_new_workspaces(new_workspaces(&config));
         Self {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),

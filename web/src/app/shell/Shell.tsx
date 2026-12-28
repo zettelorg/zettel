@@ -13,6 +13,7 @@ import { AccountMenu } from "./AccountMenu";
 import { AwayFinder } from "./away-finder";
 import { usePageIntent } from "./page-intent";
 import { NoWorkspaceSidebar, WorkspaceSidebar } from "./sidebars";
+import { HistoryButtons, usePlaceKept } from "./ways";
 
 /** How long the code of the editor waits for a quiet moment at most. */
 const IDLE_AT_LATEST_MS = 3000;
@@ -78,6 +79,7 @@ export function Shell() {
   const newWorkspace = useCallback(() => setCreating(true), []);
   usePageIntent();
   useEditorAhead();
+  usePlaceKept();
 
   return (
     <ShellFrame value={true}>
@@ -89,19 +91,23 @@ export function Shell() {
             sidebarOpen={drawer}
             onSidebarOpenChange={setDrawer}
             sidebar={
-              workspace === undefined ? (
-                <NoWorkspaceSidebar />
-              ) : (
-                <WorkspaceSidebar
-                  workspace={workspace}
-                  actionsPlace={setActions}
-                  treePlace={setTree}
-                  onNewWorkspace={newWorkspace}
-                />
-              )
+              <>
+                <HistoryButtons place="sidebar" />
+                {workspace === undefined ? (
+                  <NoWorkspaceSidebar />
+                ) : (
+                  <WorkspaceSidebar
+                    workspace={workspace}
+                    actionsPlace={setActions}
+                    treePlace={setTree}
+                    onNewWorkspace={newWorkspace}
+                  />
+                )}
+              </>
             }
             topBar={
               <>
+                <HistoryButtons place="top bar" />
                 <div
                   ref={setTopbar}
                   className="peer flex min-w-0 flex-1 items-center gap-1.5 empty:hidden"

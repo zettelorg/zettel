@@ -393,13 +393,46 @@ a link, also if `RUST_LOG` is `off`. Whoever opens it first makes the first acco
 
 Everybody else needs an invite from a workspace, or [single sign-on](#single-sign-on).
 
+**Who can let people in.** An invite makes an account for whoever has none, so everybody who can invite lets people into your server:
+
+- owners and admins of a workspace, as members and as guests. Whoever makes a workspace is its owner;
+- every member of a workspace who has full access to a page, as a guest of that page. Everybody has that to the pages in their own private space.
+
+`ZETTEL_NEW_WORKSPACES=admins` keeps people from making workspaces of their own, and changes nothing about these.
+
+### `ZETTEL_NEW_WORKSPACES`
+
+Who makes workspaces, besides the server admins.
+
+- **Default:** `anyone`
+- **Values:** `anyone`: everybody whom the server admins have let in as more than a guest, up to [a number](#the-limits) for each person. `admins`: only server admins.
+- **Example:** `ZETTEL_NEW_WORKSPACES=admins`
+- **Depends on:** nothing
+
+An account can make workspaces only if the server admins let it in as more than a guest:
+
+- it is, or was, a member of a workspace that a server admin made, or a rule in `ZETTEL_OIDC_WORKSPACES` made it a member;
+- or it came through the sign-in provider by itself, with `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`, and no rule made it only a guest.
+
+An account that came in only through a workspace that somebody else made, or only as a guest, cannot, also after that has ended. Losing a workspace changes nothing about it: somebody whom a
+rule with `:follow` takes out again, or who disconnects from the provider, can make workspaces if they could before, and the ones they made stay theirs.
+
+The addresses that `ZETTEL_OIDC_WORKSPACES` and `ZETTEL_OIDC_GROUPS` name are for server admins alone, because everybody in the group would join whatever is there. **Server admin → Workspaces**
+lists every workspace with who made it and how much room its files take, and deletes one.
+
+```console
+ZETTEL_NEW_WORKSPACES=everyone
+Error: ZETTEL_NEW_WORKSPACES="everyone" must be anyone or admins
+```
+
 ### `ZETTEL_PASSWORD_SIGN_IN`
 
 Whose password signs them in.
 
 - **Default:** `everyone`
 - **Values:** `everyone`, or `admins`: only server admins sign in with a password, so that there is a way in while the provider is down. Somebody
-  who is an admin only by a group of the provider does not count.
+  who is an admin only by a group of the provider does not count. The sign-in page then has no form for
+  a password: it is at `https://notes.example.org/login?password`.
 - **Example:** `ZETTEL_PASSWORD_SIGN_IN=admins`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`, without which nobody else could sign in.
 
@@ -558,7 +591,8 @@ Who gets an account by signing in through the provider for the first time.
 - **Default:** `invited`
 - **Values:** `invited`: only somebody who has opened an invite. `anyone`: whoever the provider lets through, so decide there who that is.
 - **Example:** `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`
-- **Depends on:** `ZETTEL_OIDC_ISSUER`. With `anyone` also set `ZETTEL_OIDC_WORKSPACES`: a new account is in no workspace otherwise, and sees nothing.
+- **Depends on:** `ZETTEL_OIDC_ISSUER`. A new account is in no workspace, unless `ZETTEL_OIDC_WORKSPACES` puts it into one. It can make its own, if
+  `ZETTEL_NEW_WORKSPACES` lets it.
 
 ```console
 ZETTEL_OIDC_NEW_ACCOUNTS=everyone
@@ -675,7 +709,8 @@ Whether a page can be shared with people who have no account, by a link that onl
 - **Example:** `ZETTEL_PUBLIC_LINKS=off`
 - **Depends on:** `ZETTEL_PUBLIC_URL`, where the links lead: `https://notes.example.org/shared/…`
 
-The admins of a workspace can turn them off for that workspace as well, which ends its links for good.
+The admins of a workspace can turn them off for that workspace as well, which ends its links for good. How much people without an account can
+take, and how fast they have to take it, is in [limits.md](limits.md#pages-for-everybody).
 
 A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
 `ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
@@ -727,7 +762,7 @@ Error: ZETTEL_MEMORY="100MiB" must be at least 256MiB
 ### Files
 
 Files are in the database. There is no folder for them to set, and a backup of the database has them all. How large one can be, and how much
-room a workspace has, are [settings in the database](#the-limits-for-files).
+room a workspace has, are [settings in the database](#the-limits).
 
 ### What nobody can change
 
@@ -849,14 +884,15 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                           | In the browser                                                                    | At first                                     |
-| ------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                    | whoever opened the setup link                |
-| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                           | it can                                       |
-| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                     | nobody has one                               |
-| Another workspace              | the menu with the workspaces, then _New workspace…_                               | the one that was made with the first account |
-| What happened                  | **Audit log**                                                                     | it is kept from the first day                |
-| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them | off                                          |
+| What                           | In the browser                                                                                            | At first                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
+| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
+| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
+| Another workspace              | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
+| All workspaces                 | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
+| What happened                  | **Audit log**                                                                                             | it is kept from the first day                |
+| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
 
 The same with `ztl`:
 
@@ -868,21 +904,23 @@ ztl admin change-account <USER> --change disable
 ztl admin change-account <USER> --change enable
 ztl admin create-reset-link <USER>
 ztl workspaces create --name "Family" --slug family
+ztl admin list-all-workspaces
 ztl admin list-instance-audit
 ztl admin sso-overview
 ```
 
 What belongs to one workspace, such as its members, groups, invites and API tokens, is under **Settings** in that workspace.
 
-### The limits for files
+### The limits
 
 They are in the database, in the only row of the table `instance_settings`. There is no page for them yet. [limits.md](limits.md) shows how to change them with Docker.
 
-| Name in the database    | At first               | Least and most  | What it means                                                          |
-| ----------------------- | ---------------------- | --------------- | ---------------------------------------------------------------------- |
-| `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB  | the largest file that can be put on a page                             |
-| `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0          | how much room all files of one workspace may take                      |
-| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export that can be uploaded to bring notes in from Trilium |
+| Name in the database    | At first               | Least and most  | What it means                                                                                |
+| ----------------------- | ---------------------- | --------------- | -------------------------------------------------------------------------------------------- |
+| `max_file_bytes`        | `268435456` (256 MiB)  | 1 MiB to 4 GiB  | the largest file that can be put on a page                                                   |
+| `workspace_quota_bytes` | `21474836480` (20 GiB) | from 0          | how much room all files of one workspace may take                                            |
+| `workspaces_per_person` | `3`                    | from 1          | how many workspaces somebody can have made that are still there. Server admins have no limit |
+| `max_import_bytes`      | `8589934592` (8 GiB)   | 1 MiB to 64 GiB | the largest export that can be uploaded to bring notes in from Trilium                       |
 
 On Kubernetes with CloudNativePG, this allows files of 1 GiB:
 

@@ -3,6 +3,8 @@ get_sso_overview                 Refused  read     no: RefusesTokens  -
 list_accounts                    Refused  read     no: RefusesTokens  -
 change_account                   Refused  share    no: RefusesTokens  -
 create_reset_link                Refused  share    no: RefusesTokens  -
+list_all_workspaces              Refused  read     no: RefusesTokens  -
+delete_any_workspace             Refused  destroy  no: RefusesTokens  -
 get_pending_connection           NotAsked read     no: NeedsNoToken   -
 confirm_connection               NotAsked change   no: NeedsNoToken   -
 drop_connection                  NotAsked change   no: NeedsNoToken   -
@@ -100,6 +102,12 @@ list_tags_on_page                Read     read     listed             in a space
 tag_page                         Write    change   listed             in a space
 untag_page                       Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
+list_versions                    Write    read     listed             in a space
+get_version                      Write    read     listed             in a space
+get_version_changes              Write    read     listed             in a space
+read_version                     Write    read     listed             in a space
+rename_version                   Write    change   listed             in a space
+restore_version                  Write    change   listed             in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
 list_public_links                Refused  read     no: RefusesTokens  -
 set_public_links                 Refused  share    no: RefusesTokens  -

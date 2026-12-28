@@ -7,7 +7,7 @@ use super::decide::{Given, KnownGroups, Shift, Standing, Step, decide, highest, 
 use super::rows::{Place, is_connected, places, store};
 use crate::identity::locks::lock_enabled;
 use crate::once::Unnamed;
-use crate::tenancy::{finish_people, give_role, put_in_group, take_from_group, take_out};
+use crate::tenancy::{LetInBy, finish_people, give_role, put_in_group, take_from_group, take_out};
 use crate::write::{LockedTx, WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, WorkspaceAudit};
 
@@ -208,7 +208,7 @@ impl Follower<'_> {
             return Ok(Seen::No);
         };
         let (rule, to) = (&self.rule(new), new.role.into());
-        give_role(tx, user, from, to).await?;
+        give_role(tx, user, (from, to), LetInBy::Rule).await?;
         let entry = WorkspaceAudit::MemberRoleChangedByGroup {
             user,
             from,
