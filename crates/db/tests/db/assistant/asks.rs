@@ -4,19 +4,20 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, FileId, PageOrder, SpaceAssistant, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiErrorCode, FileId, PageOrder, SpaceAssistant, UserId, WorkspaceId,
+    WorkspaceRole,
 };
 use zettel_db::{Authority, Db, Principal, Reach, Refusal, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, PageWorld};
 
 use super::address;
-use crate::support::{refusal, refused_as, scope, session, world};
+use crate::support::{refusal, refused_as, scope, session_hash, world};
 
 /// `actor` as the assistant shows them.
 async fn asking(db: &Db, actor: &Actor) -> Result<Principal> {
-    let person = session(db, actor).await?.context("not signed in")?;
-    Ok(Principal::assistant_of(&person))
+    let found = db.assistant_by_session(&session_hash(actor)?).await?;
+    found.context("not signed in")
 }
 
 async fn enters(db: &Db, actor: &Actor, workspace: WorkspaceId) -> Result<Option<Refusal>> {
@@ -106,6 +107,81 @@ async fn the_assistant_asks_only_while_the_workspace_has_it_and_its_person_agree
     assert_eq!(enters(&db, owner, a).await?, None);
     db.choose_assistant(&person, None).await?;
     assert_eq!(enters(&db, owner, a).await?, off);
+    test_db.close().await
+}
+
+/// The assistant is for those who are more than guests. What somebody agreed to before they were made a guest
+/// does not come back with the role: they are asked anew.
+#[tokio::test]
+async fn a_guest_has_no_assistant_whatever_agreement_is_left() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let assistant = AssistantWorld::create(&test_db, &world.a).await?;
+    let (a, member) = (world.a.id, &world.a.member);
+    assistant.agree(&test_db, &world.a, member).await?;
+    assert_eq!(enters(&db, member, a).await?, None);
+    let ids = [&a.0.to_string(), &member.id.0.to_string()];
+    let agreed = async || {
+        let agreements =
+            "SELECT origin FROM ai_agreements WHERE workspace_id = $1::uuid AND user_id = $2::uuid";
+        anyhow::Ok(test_db.texts(agreements, &[ids[0], ids[1]]).await?.len())
+    };
+
+    // Past the server, so that the agreement is still there.
+    let guest = "UPDATE memberships SET role = 'guest' WHERE workspace_id = $1::uuid AND user_id = $2::uuid";
+    test_db.run(guest, &[ids[0], ids[1]]).await?;
+    let for_members = Some(Refusal::ASSISTANT_FOR_MEMBERS);
+    assert_eq!(
+        (agreed().await?, enters(&db, member, a).await?),
+        (1, for_members)
+    );
+    let back = "UPDATE memberships SET role = 'member' WHERE workspace_id = $1::uuid AND user_id = $2::uuid";
+    test_db.run(back, &[ids[0], ids[1]]).await?;
+    assert_eq!(enters(&db, member, a).await?, None);
+
+    // As an admin does it: the agreement goes with the role.
+    let owner = scope(&db, &world.a.owner, a).await?;
+    db.change_role(&owner, member.id, WorkspaceRole::Guest)
+        .await?;
+    assert_eq!(
+        (agreed().await?, enters(&db, member, a).await?),
+        (0, for_members)
+    );
+    db.change_role(&owner, member.id, WorkspaceRole::Member)
+        .await?;
+    let not_agreed = Some(Refusal::ASSISTANT_NOT_AGREED);
+    assert_eq!(
+        (agreed().await?, enters(&db, member, a).await?),
+        (0, not_agreed)
+    );
+    let person = scope(&db, member, a).await?;
+    db.agree_to_ai(&person, &address(AssistantWorld::ORIGIN)?)
+        .await?;
+    assert_eq!(enters(&db, member, a).await?, None);
+    test_db.close().await
+}
+
+/// The server asks for a person who is at a browser. That is no use of their session.
+#[tokio::test]
+async fn the_assistant_leaves_the_session_of_its_person_as_it_is() -> Result<()> {
+    let (test_db, world, _) = world().await?;
+    let owner = &world.a.owner;
+    let id = owner.session.0.to_string();
+    let long_ago =
+        "UPDATE sessions SET last_seen_at = now() - interval '2 hours', user_agent = 'a browser'
+                     WHERE id = $1::uuid";
+    test_db.run(long_ago, &[&id]).await?;
+    let row = "SELECT to_jsonb(s)::text FROM sessions s WHERE id = $1::uuid";
+    let before = test_db.texts(row, &[&id]).await?;
+    assert_eq!(before.len(), 1);
+
+    // A handle with connections of its own: closing it waits for whatever is written after an answer.
+    let db = zettel_db::connect_to_change(&test_db.url()).await?;
+    let found = db.assistant_by_session(&session_hash(owner)?).await?;
+    let found = found.context("the session is good")?;
+    assert_eq!(found.user_id(), owner.id);
+    db.close().await;
+
+    assert_eq!(test_db.texts(row, &[&id]).await?, before);
     test_db.close().await
 }
 
@@ -242,5 +318,25 @@ async fn the_assistant_is_told_the_titles_of_open_pages_and_the_name_of_nobody()
     let titles: Vec<_> = told.pages.keys().copied().collect();
     assert_eq!(titles, [pages.root], "one of them is in a closed space");
     assert!(told.people.is_empty(), "{:?}", told.people);
+
+    // Nor who made a page, edited it last or put it in the trash.
+    // The member has put a page in the trash, and here has made and edited another.
+    let by_member =
+        "UPDATE pages SET created_by = $1::uuid, edited_by = $1::uuid WHERE id = $2::uuid";
+    let member = world.a.member.id;
+    let ids = [member.0.to_string(), pages.root.0.to_string()];
+    test_db.run(by_member, &[&ids[0], &ids[1]]).await?;
+    for (scope, is_told) in [(&person, true), (&inside, false)] {
+        let told = |who: Option<UserId>| assert_eq!(who, is_told.then_some(member), "{is_told}");
+        let page = db.page_access(scope, pages.root, AccessLevel::View).await?;
+        let page = db.page(&page).await?;
+        told(page.created_by.map(|person| person.user_id));
+        told(page.node.edited_by.map(|editor| editor.person.user_id));
+        let trash = db.trash(scope, None).await?.pages;
+        assert!(!trash.is_empty(), "nothing is in the trash");
+        for line in trash {
+            told(line.by.map(|person| person.user_id));
+        }
+    }
     test_db.close().await
 }

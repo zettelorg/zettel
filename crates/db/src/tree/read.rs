@@ -9,7 +9,7 @@ use zettel_api::{
 
 use super::locate::placement;
 use super::{PageAccess, PageIds, part};
-use crate::access::{as_reader, readable_cte, readable_level};
+use crate::access::{as_reader, named, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::public::shows_page_cte;
@@ -37,14 +37,14 @@ const SHORT_PART: u16 = 100;
 ///
 /// `chosen` in the place of the last argument begins earlier: it is the whole query for the pages.
 macro_rules! nodes {
-    ($columns:expr, $joins:literal, $which:literal) => {
+    ($columns:expr, $joins:expr, $which:literal) => {
         nodes!($columns, $joins, chosen (
             "SELECT * FROM pages
               WHERE workspace_id = $1 AND (access_list_id IN (SELECT id FROM readable)) IS TRUE AND ",
             $which
         ))
     };
-    ($columns:expr, $joins:literal, chosen ($($chosen:tt)+)) => {
+    ($columns:expr, $joins:expr, chosen ($($chosen:tt)+)) => {
         concat!(
             readable_cte!(),
             ", chosen AS MATERIALIZED (",
@@ -63,9 +63,9 @@ macro_rules! nodes {
             " AS level",
             $columns,
             " FROM chosen p
-              LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
-              LEFT JOIN users editor ON editor.id = p.edited_by
-              LEFT JOIN access_lists top
+              LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id ",
+            $crate::access::named!("editor", "p.edited_by"),
+            " LEFT JOIN access_lists top
                 ON top.workspace_id = $1 AND top.space_id = p.space_id AND top.page_id IS NULL ",
             $joins,
             " ORDER BY p.id"
@@ -142,8 +142,10 @@ pub(super) async fn read_page(
             shows_page_cte!("$5"),
             " SELECT EXISTS (SELECT 1 FROM public)) AS is_public"
         ),
-        "LEFT JOIN users creator ON creator.id = p.created_by
-         LEFT JOIN users trasher ON trasher.id = p.trashed_by",
+        concat!(
+            named!("creator", "p.created_by"),
+            named!("trasher", "p.trashed_by")
+        ),
         "id = $5"
     );
     let found = as_reader::<FullRow>(sql, scope).bind(page.0);

@@ -154,6 +154,9 @@ impl Reading<'_> {
         };
         names_only(&known, &answer)?;
         let text = whole_texts(&answer)?;
+        if self.caller.is_assistant {
+            self.truth.names_nobody(&text)?;
+        }
         ensure!(
             !has_secret(&without_version(&text)),
             "it has a secret: {text}"

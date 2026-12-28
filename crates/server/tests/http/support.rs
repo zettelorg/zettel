@@ -58,6 +58,22 @@ impl Packing {
     }
 }
 
+/// Every row of every table, whole, each with the name of its table: to see that nothing at all is different
+/// after a request.
+pub(crate) async fn whole_rows(db: &TestDb) -> Result<std::collections::BTreeSet<String>> {
+    let rows = db
+        .texts(
+            "SELECT c.relname || ' ' || row::text
+               FROM pg_class c, unnest(xpath('//r/text()', query_to_xml(format(
+                      'SELECT to_jsonb(t) AS r FROM %I t', c.relname), true, false, ''))) AS row
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'",
+            &[],
+        )
+        .await?;
+    anyhow::ensure!(rows.len() > 50, "too few rows: {rows:?}");
+    Ok(rows.into_iter().flatten().collect())
+}
+
 /// The application, served to one test.
 #[derive(Debug, Clone)]
 pub(crate) struct App {
@@ -162,6 +178,22 @@ impl App {
             router: app.router.layer(Extension(Channel::Mcp)),
             ..app
         }
+    }
+
+    /// One with connections of its own, so that [`App::settled`] can wait for it and the test still has
+    /// its own.
+    pub(crate) async fn apart(db: &TestDb) -> Result<Self> {
+        let db = zettel_db::connect_to_change(&db.url()).await?;
+        Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+    }
+
+    /// Waits for what this one writes after its answers, such as when a session was last used, and gives
+    /// its connections back: it answers nothing afterwards. For one of [`App::apart`], or with rooms.
+    pub(crate) async fn settled(self) {
+        if self.rooms.is_some() {
+            return self.stop().await;
+        }
+        self.db.close().await;
     }
 
     /// The same server, asked by its own assistant: only a request that the server makes itself comes this way,

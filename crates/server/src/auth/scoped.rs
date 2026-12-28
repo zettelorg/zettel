@@ -14,7 +14,7 @@ use zettel_tools::Approval;
 use super::principal::principal;
 use crate::app_error::AppError;
 use crate::openapi::operation;
-use crate::{AppState, activity, mcp};
+use crate::{AppState, activity, http, mcp};
 
 /// A member who passed the gate `G`. The workspace is the `{workspace_id}` in the path.
 ///
@@ -135,6 +135,10 @@ async fn enter<G: Gate>(
     let caller = principal(parts, state)
         .await?
         .ok_or(Refusal::SIGN_IN_FIRST)?;
+    // The routes of the assistant are a list, and it holds here as well as in front of every route.
+    if let Credential::Assistant { .. } = caller.credential() {
+        http::on_its_list(&parts.method, &parts.extensions)?;
+    }
     // Something that is no id names no workspace.
     let Ok(Path(InWorkspace { workspace_id })) = Path::from_request_parts(parts, state).await
     else {

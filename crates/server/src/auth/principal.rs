@@ -134,10 +134,11 @@ pub(crate) async fn principal(
             let found = directory.principal_by_token(&secret, channel).await?;
             Ok(found.map(|program| program.naming(change(parts))))
         }
-        // The session is looked up like every other, so one that has ended is nobody here either.
+        // A session that has ended is nobody here either. The person did not come themselves, so this is no
+        // use of it, and nothing is written down about it.
         Presented::Assistant(secret) => {
-            let person = session(&secret, parts, state).await?;
-            Ok(person.as_ref().map(Principal::assistant_of))
+            let directory = directory(parts, state)?;
+            Ok(directory.assistant_by_session(&secret).await?)
         }
     }
 }

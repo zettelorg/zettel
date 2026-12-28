@@ -42,11 +42,12 @@ macro_rules! in_use {
 
 const IN_USE: &str = in_use!("", "");
 
-/// The same, and when the person `$2` agreed that their text goes where it goes now. An agreement is for one
-/// origin, so a connection that moved has none.
+/// The same, with what the person `$2` is in the workspace, and when they agreed that their text goes where it
+/// goes now. An agreement is for one origin, so a connection that moved has none.
 const FOR_PERSON: &str = in_use!(
-    ", a.agreed_at",
-    "LEFT JOIN ai_agreements a
+    ", m.role, a.agreed_at",
+    "LEFT JOIN memberships m ON m.workspace_id = w.workspace_id AND m.user_id = $2
+     LEFT JOIN ai_agreements a
        ON a.workspace_id = w.workspace_id AND a.user_id = $2 AND a.origin = c.origin"
 );
 
@@ -74,6 +75,9 @@ pub struct AssistantInUse {
 pub enum AssistantFor {
     /// The workspace has no assistant, or may not use its connection any more.
     Off,
+    /// It has one, and not for this person: they are a guest, or not in the workspace. What a guest agreed
+    /// to before they were one does not count.
+    NotForGuests,
     /// It has one, and the person has not agreed that their text goes where it goes now.
     NotAgreed {
         used: AssistantInUse,
@@ -85,26 +89,31 @@ pub enum AssistantFor {
 }
 
 /// The one answer to whether the assistant works for `person` in `workspace`. Whoever is about to read
-/// for them, or to send something of theirs to a provider, asks this first and each time: a switch, an offer
-/// and an agreement can all be taken back in between.
+/// for them, or to send something of theirs to a provider, asks this first and each time: a switch, an offer,
+/// a role and an agreement can all be taken back in between.
 ///
-/// It does not ask whether they are a member: [`Db::enter`] has. A guest has agreed to nothing
-/// (`agree_to_ai`, `withdraw_all`).
+/// One statement says all four. Whoever is made a guest loses their agreement as well (`withdraw_all`), so one
+/// who is a member again is asked anew; this does not rely on that.
 pub(crate) async fn assistant_for(
     conn: impl PgExecutor<'_>,
     workspace: WorkspaceId,
     person: UserId,
 ) -> Result<AssistantFor, DbError> {
-    let row: Option<(Uuid, String, String, Option<OffsetDateTime>)> = sqlx::query_as(FOR_PERSON)
+    let row: Option<ForPersonRow> = sqlx::query_as(FOR_PERSON)
         .bind(workspace.0)
         .bind(person.0)
         .fetch_optional(conn)
         .await?;
-    let Some((connection, model, origin, agreed_at)) = row else {
+    let Some(row) = row else {
         return Ok(AssistantFor::Off);
     };
-    let used = used(connection, model, origin)?;
-    Ok(match agreed_at {
+    let role: Option<WorkspaceRole> = row.role.as_deref().map(decode).transpose()?;
+    match role {
+        None | Some(WorkspaceRole::Guest) => return Ok(AssistantFor::NotForGuests),
+        Some(WorkspaceRole::Member | WorkspaceRole::Admin | WorkspaceRole::Owner) => {}
+    }
+    let used = used(row.connection_id, row.model, row.origin)?;
+    Ok(match row.agreed_at {
         Some(at) => AssistantFor::Agreed {
             used,
             at: at.into(),
@@ -113,11 +122,26 @@ pub(crate) async fn assistant_for(
     })
 }
 
+#[derive(sqlx::FromRow)]
+struct ForPersonRow {
+    connection_id: Uuid,
+    model: String,
+    origin: String,
+    role: Option<String>,
+    agreed_at: Option<OffsetDateTime>,
+}
+
 impl Refusal {
     /// For the assistant, in a workspace that has none or may not use its connection any more.
     pub const ASSISTANT_OFF: Self = Self::new(
         ApiErrorCode::Forbidden,
         "the assistant is off in this workspace",
+    );
+
+    /// For the assistant, for a guest of the workspace. It works for members only.
+    pub const ASSISTANT_FOR_MEMBERS: Self = Self::new(
+        ApiErrorCode::Forbidden,
+        "the assistant is not for guests of this workspace",
     );
 
     /// For the assistant, for a person who has not agreed that their text goes where it goes now.
@@ -136,6 +160,7 @@ pub(crate) async fn assistant_may_ask(
 ) -> Result<(), DbError> {
     match assistant_for(conn, workspace, person).await? {
         AssistantFor::Off => Err(Refusal::ASSISTANT_OFF.into()),
+        AssistantFor::NotForGuests => Err(Refusal::ASSISTANT_FOR_MEMBERS.into()),
         AssistantFor::NotAgreed { .. } => Err(Refusal::ASSISTANT_NOT_AGREED.into()),
         AssistantFor::Agreed { .. } => Ok(()),
     }

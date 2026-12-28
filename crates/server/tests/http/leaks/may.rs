@@ -1,12 +1,40 @@
 //! What somebody may do who asks: at a browser, with a program, or as the assistant of the server for a person.
 //! It is worked out from the rows that [`Truth`] has read, and never by the lists that the server goes by.
 
+use std::collections::BTreeSet;
+
+use anyhow::{Result, ensure};
 use uuid::Uuid;
 
 use super::people::Caller;
+use super::reads::ids_in;
 use super::truth::{Import, Page, Space, Tag, Truth, VIEW};
 
+/// What every person is called here, with a number and a `.` after it.
+const PERSON: &str = "PERSON-";
+
 impl Truth {
+    /// Fails if a text tells of a person: by a name, which is a mark here, or by the id of an account, its own
+    /// person's included. Nor does it say where this server is. That is all the assistant may be answered:
+    /// what it reads goes to a provider of language models, and nobody was asked about that but its person.
+    pub(super) fn names_nobody(&self, text: &str) -> Result<()> {
+        ensure!(
+            !text.contains(PERSON),
+            "it has the name of a person: {text}"
+        );
+        let accounts: BTreeSet<Uuid> = self.accounts.iter().copied().collect();
+        let accounts: Vec<_> = ids_in(text).intersection(&accounts).copied().collect();
+        ensure!(
+            accounts.is_empty(),
+            "it has the accounts {accounts:?}: {text}"
+        );
+        ensure!(
+            !text.contains("\"url\":\"http"),
+            "it has an address of the server: {text}"
+        );
+        Ok(())
+    }
+
     /// Whether a program can still sign in. Everybody at a browser can.
     pub(super) fn is_signed_in(&self, caller: &Caller) -> bool {
         let is_there = |id| self.tokens.iter().any(|token| token.id == id);

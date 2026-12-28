@@ -1,74 +1,90 @@
-//! The assistant of the server as one more caller of every route. It gets in where a token for one space gets in
-//! that only reads, and nowhere else. Where it gets in it shows nothing of a space that is closed to it, and
-//! wherever it asks, nothing is different afterwards.
+//! The assistant of the server as one more caller of every route. It gets in where a list says so, and nowhere
+//! else. Where it gets in it shows nothing of a space that is closed to it, and wherever it asks, no row of
+//! any table is different afterwards.
 //!
 //! It asks for somebody who may do everything in both workspaces, so only what it is can be the reason.
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{ApiErrorCode, TokenScope};
-use zettel_ops::{Answer as Documented, Audience, Effect};
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::world::Credential;
-use super::{Case, Promise, Sweep, confined, effects};
+use super::{Case, Promise, Sweep, confined};
+use crate::support::{App, whole_rows};
+
+/// The routes that answer the assistant, by the ids of their operations, one in a line. Every other route
+/// refuses it. It is written down here so that one more is a decision: the sweep fails on a route that answers
+/// and is not in the list, and on a line whose route refuses.
+const ANSWERS: &str = include_str!("assistant.txt");
+
+/// What every route but those says to it.
+const ONLY_READS: &str = "the assistant reads pages and does nothing else";
 
 pub(super) async fn check(case: &Case, promise: &Promise) -> Result<()> {
     let mut sweep = Sweep::new(case, promise).await?;
-    sweep.app = sweep.app.as_the_assistant();
-    let checked = asks(&sweep).await;
+    // One with connections of its own: what it writes after an answer is waited for below.
+    let apart = App::apart(&sweep.db).await?.as_the_assistant();
+    std::mem::replace(&mut sweep.app, apart).stop().await;
+    let checked = asks(&mut sweep).await;
     sweep.db.close().await?;
     checked.context("as the assistant")
 }
 
-/// Whether the document says of a route what it says of those that the assistant may ask. Nothing in the
-/// server reads it this way: there the gate of each route decides.
+/// Whether the list has the route of this case.
 fn gets_in(promise: &Promise) -> bool {
-    let Some(operation) = promise.operation else {
-        return false;
-    };
-    let is_for_members = match operation.audience {
-        Audience::Member
-        | Audience::FullMember
-        | Audience::WorkspaceAdmin
-        | Audience::WorkspaceOwner => true,
-        Audience::Public
-        | Audience::Session
-        | Audience::InstanceAdmin
-        | Audience::WorkspaceMaker
-        | Audience::Token => false,
-    };
-    // It keeps nothing open: what it may read is asked anew with each request.
-    let ends = match operation.answer {
-        Documented::Socket => false,
-        Documented::Nothing
-        | Documented::Json(_)
-        | Documented::Bytes(_)
-        | Documented::Events(_)
-        | Documented::Redirect => true,
-    };
-    is_for_members && ends && promise.in_space() && promise.token == Some(TokenScope::Read)
+    let id = promise.operation.map(|operation| operation.id.as_str());
+    id.is_some_and(|id| ANSWERS.lines().any(|line| line == id))
 }
 
-async fn asks(sweep: &Sweep<'_>) -> Result<()> {
-    let world = &sweep.world;
+#[test]
+fn every_line_of_the_list_is_a_route_that_a_program_for_one_space_may_read() -> Result<()> {
+    let lines: Vec<_> = ANSWERS.lines().collect();
+    ensure!(lines.is_sorted(), "sort the list");
+    let promises = super::promises()?;
+    for line in lines {
+        let mut named = promises.values().filter(|promise| {
+            let id = promise.operation.map(|operation| operation.id.as_str());
+            id == Some(line)
+        });
+        let promise = named
+            .next()
+            .with_context(|| format!("{line} is no route"))?;
+        // It is the rule that the gate of the route has for a token, and the assistant passes no other.
+        let reads = promise.in_space() && promise.token == Some(TokenScope::Read);
+        ensure!(reads, "{line} is not for a program that reads in one space");
+    }
+    Ok(())
+}
+
+async fn asks(sweep: &mut Sweep<'_>) -> Result<()> {
+    let world = sweep.world.clone();
     let (a, both) = (&world.a, &world.both);
     world.assistant.agree(&sweep.db, a, both).await?;
     AssistantWorld::open(&sweep.db, world.pages.team.id).await?;
+    // Long enough ago that the server writes down the next use of a session.
+    let unused = "UPDATE sessions SET last_seen_at = now() - interval '2 hours'";
+    sweep.db.run(unused, &[]).await?;
     let person = Credential::cookie(both);
-    let before = effects::Rows::read(&sweep.db).await?;
+    let before = whole_rows(&sweep.db).await?;
     if gets_in(sweep.promise) {
         reads_what_is_open(sweep, &person).await?;
     } else {
         let call = person.add_to(sweep.call(&sweep.params())?);
         let answer = call.undescribed().await?;
         let refused = answer.refused_as().context("it is not refused")?;
+        let words = answer.error()?.message;
         ensure!(
-            refused == (403, ApiErrorCode::Forbidden),
-            "it gets in: {answer:?}"
+            refused == (403, ApiErrorCode::Forbidden) && words == ONLY_READS,
+            "it gets as far as the route: {answer:?}"
         );
     }
-    let after = effects::Rows::read(&sweep.db).await?;
-    effects::check(Some(Effect::Read), &before, &after).context("it changed something")?;
+    // Not the smallest thing is different, also of what a server writes once the answer is out: when and
+    // from where a session was last used.
+    let asked = std::mem::replace(&mut sweep.app, App::new(&sweep.db).as_the_assistant());
+    asked.settled().await;
+    let after = whole_rows(&sweep.db).await?;
+    let different: Vec<_> = before.symmetric_difference(&after).collect();
+    ensure!(different.is_empty(), "a row is different: {different:?}");
     if gets_in(sweep.promise) {
         // Its person takes back that their text goes to the provider.
         let withdrawn = "DELETE FROM ai_agreements WHERE user_id = $1::uuid";

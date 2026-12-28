@@ -116,10 +116,57 @@ macro_rules! for_assistant {
 }
 pub(crate) use for_assistant;
 
+/// The account that `$id` names, joined as `$alias`, in a statement that begins with [`readable_cte`] and says
+/// who did something: who made a page, edited it last or put it in the trash.
+///
+/// The assistant is told of nobody. What it reads goes to a provider of language models, and nobody was asked
+/// about that but its person. So for it no account is there, and with it neither a name nor an id: a
+/// statement that names somebody joins them through this, and has nothing to decide. [`names_people`] says
+/// the same outside of a statement.
+macro_rules! named {
+    ($alias:literal, $id:literal) => {
+        concat!(
+            " LEFT JOIN users ",
+            $alias,
+            " ON ",
+            $alias,
+            ".id = ",
+            $id,
+            " AND (",
+            $crate::access::for_assistant!(),
+            ") IS NOT TRUE "
+        )
+    };
+}
+pub(crate) use named;
+
+/// The id of an account as a column of such a statement, by the same rule: nothing for the assistant.
+macro_rules! account {
+    ($id:literal) => {
+        concat!(
+            "CASE WHEN (",
+            $crate::access::for_assistant!(),
+            ") IS NOT TRUE THEN ",
+            $id,
+            " END"
+        )
+    };
+}
+pub(crate) use account;
+
+/// Whether somebody with this reach is told who people are: by a name, or by the id of an account. Everybody
+/// is but the assistant, as [`named`] has it in a statement.
+pub(crate) fn names_people(reach: Reach) -> bool {
+    match reach {
+        Reach::Workspace | Reach::Space(_) => true,
+        Reach::OpenToAssistant => false,
+    }
+}
+
 /// Where a credential may go, as the `$4` of [`readable_cte`]: the spaces that it is confined to by name.
 /// `NULL` if it is confined to none; the one space of a program that is for one; and no space at all for the
 /// assistant, which is confined to the spaces that are open to it, as the database knows them at that
-/// moment. Only this function writes it, and only the two macros above read it.
+/// moment. Only this function writes it, and only [`goes_everywhere`] and [`for_assistant`] read it.
 fn reach_value(reach: Reach) -> Option<Vec<Uuid>> {
     match reach {
         Reach::Workspace => None,

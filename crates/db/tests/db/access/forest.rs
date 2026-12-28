@@ -14,7 +14,7 @@ use zettel_db::{Db, PagePlace, Principal, Reach, Refusal, Standing, Visit};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
-use crate::support::{principal, refusal, session, token_holder, world};
+use crate::support::{principal, refusal, session_hash, token_holder, world};
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]
@@ -395,8 +395,8 @@ async fn the_assistant_reads_for_its_person_in_open_spaces_and_nowhere_else() ->
         assistant.agree(&test_db, &world.a, person).await?;
     }
     let asking = async |actor: &Actor| {
-        let person = session(&db, actor).await?.context("not signed in")?;
-        anyhow::Ok(Principal::assistant_of(&person))
+        let found = db.assistant_by_session(&session_hash(actor)?).await?;
+        found.context("not signed in")
     };
     let view = AccessLevel::View;
     for actor in people {
@@ -426,9 +426,9 @@ async fn the_assistant_reads_for_its_person_in_open_spaces_and_nowhere_else() ->
             assert!(seen >= least, "{seen} of {open:?} prove little");
         }
     }
-    // A guest has agreed to nothing, and somebody who is not in the workspace is told that it is not there.
+    // A guest has no assistant, and somebody who is not in the workspace is told that it is not there.
     let refused = db.enter(&asking(guest).await?, world.a.id).await;
-    assert_eq!(refusal(refused)?, Refusal::ASSISTANT_NOT_AGREED);
+    assert_eq!(refusal(refused)?, Refusal::ASSISTANT_FOR_MEMBERS);
     let refused = db.enter(&asking(&world.b.owner).await?, world.a.id).await;
     assert_eq!(refusal(refused)?, Refusal::NO_WORKSPACE);
     test_db.close().await

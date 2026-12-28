@@ -28,7 +28,10 @@ export function decides({ kind, level }: Space, me: UserId): boolean {
 
 const words: Record<SpaceAssistant, string> = { open: "Open", closed: "Closed" };
 
-/** What is asked before a space is opened: it is the reader's own, or that of others as well. */
+/**
+ * What is asked before a space is opened. Opening is by space: the assistant then reads a page of it for
+ * everybody who can open that page, also one of a private space that its owner has shared.
+ */
 function openQuestion(space: Space, workspace: string) {
   const isPrivate = space.kind.kind === "private";
   return {
@@ -36,8 +39,8 @@ function openQuestion(space: Space, workspace: string) {
       ? "Open your private space to the assistant?"
       : `Open “${space.name}” to the assistant?`,
     description: isPrivate
-      ? "When you ask the assistant something, it may read your private pages and send them to the provider. It reads them for nobody else. You can close it again at any time, but what was sent before stays with the provider."
-      : `The assistant of ${workspace} may read its pages for everybody who can open them, and send them to the provider. You can close it again at any time, but what was sent before stays with the provider.`,
+      ? "When you ask the assistant something, it may read the pages of your private space and send them to the provider. A page of this space that you have shared with somebody is read for them as well, when they ask. You can close it again at any time, but what was sent before stays with the provider."
+      : `When somebody asks the assistant of ${workspace} something, it may read every page of this space that they can open, and send it to the provider. A page that only some people can open is read for those people. You can close it again at any time, but what was sent before stays with the provider.`,
     confirmLabel: "Open to the assistant",
   };
 }
@@ -66,7 +69,7 @@ export function Spaces() {
   return (
     <Section
       title="Spaces it may read"
-      description="Team spaces are open to the assistant until somebody with full access closes them. A private space is closed until its owner opens it, and nobody else is told. The assistant never reads for you what you cannot open yourself."
+      description="Team spaces are open to the assistant until somebody with full access closes them. A private space is closed until its owner opens it, and nobody else is told. In an open space the assistant reads a page for everybody who can open that page, and never for you what you cannot open yourself."
     >
       <Failures of={change.failures} />
       <ListSection

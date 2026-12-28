@@ -194,20 +194,6 @@ impl Principal {
             Credential::Assistant { .. } => Reach::OpenToAssistant,
         }
     }
-
-    /// The person of this session, as the assistant of the server asks for them. Whoever makes the request
-    /// says that it is the assistant's: see [`Channel::Assistant`].
-    #[must_use]
-    pub fn assistant_of(person: &SessionPrincipal) -> Self {
-        Self {
-            user_id: person.user_id,
-            credential: Credential::Assistant {
-                session: person.session_id,
-            },
-            // It changes nothing, so there is nothing to name.
-            change: None,
-        }
-    }
 }
 
 /// Where a token goes that is for `space`, or for no space by name.
@@ -411,16 +397,46 @@ impl Db {
         secret: &SecretHash<SessionSecret>,
         client: ClientInfo<'_>,
     ) -> Result<Option<SessionPrincipal>, DbError> {
-        let row: Option<SessionRow> = sqlx::query_as(session_where!("s.token_sha256 = $2"))
-            .bind(NOTE_USE_AFTER)
-            .bind(secret.as_bytes())
-            .fetch_optional(&self.pool)
-            .await?;
-        let Some(row) = row else { return Ok(None) };
+        let Some(row) = self.session_row(secret).await? else {
+            return Ok(None);
+        };
         if row.stale {
             self.note_use(Used::Session(SessionId(row.id)), client);
         }
         row.try_into().map(Some)
+    }
+
+    /// The person of the session with this secret, as the assistant of the server asks for them: nobody if the
+    /// session is not valid. Whoever makes the request says that it is the assistant's
+    /// ([`Channel::Assistant`]). The person is at a browser meanwhile, and the server that asks for them does
+    /// not use their session: nothing is written down about it, neither when nor from where.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn assistant_by_session(
+        &self,
+        secret: &SecretHash<SessionSecret>,
+    ) -> Result<Option<Principal>, DbError> {
+        let row = self.session_row(secret).await?;
+        Ok(row.map(|row| Principal {
+            user_id: UserId(row.user_id),
+            credential: Credential::Assistant {
+                session: SessionId(row.id),
+            },
+            // It changes nothing, so there is nothing to name.
+            change: None,
+        }))
+    }
+
+    async fn session_row(
+        &self,
+        secret: &SecretHash<SessionSecret>,
+    ) -> Result<Option<SessionRow>, DbError> {
+        let found = sqlx::query_as(session_where!("s.token_sha256 = $2"))
+            .bind(NOTE_USE_AFTER)
+            .bind(secret.as_bytes());
+        Ok(found.fetch_optional(&self.pool).await?)
     }
 
     /// The API token with this secret, if it is valid, for a request that came by `channel`. When it was used is written down afterwards, at

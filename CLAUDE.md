@@ -237,9 +237,11 @@ one transaction that commits: a second one would be told that it is done.
    of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
    client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
-   A route with `x-in-space` that a token with `read` may call is also asked by the server's own assistant
-   (`Channel::Assistant`): for a person, with their session, and never about a space that is closed to it. It gets
-   in nowhere else, and `sweep/for_assistant.rs` tries it on every route.
+   The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
+   closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
+   which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
+   no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
+   `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
 7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.

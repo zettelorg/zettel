@@ -12,7 +12,7 @@ use super::announce::{announce_gone, announce_new, with_lists};
 use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
-use crate::access::{as_reader, readable_cte, readable_level};
+use crate::access::{as_reader, named, readable_cte, readable_level};
 use crate::approval::hides_some_below;
 use crate::codec::decode;
 use crate::public::Publicity;
@@ -44,9 +44,9 @@ const TRASH: &str = concat!(
             trasher.display_name AS trasher_name,
             above.trashed_at IS NULL AS can_go_back
        FROM pages p
-       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id
-       LEFT JOIN users trasher ON trasher.id = p.trashed_by
-      WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
+       LEFT JOIN pages above ON above.workspace_id = $1 AND above.id = p.parent_id ",
+    named!("trasher", "p.trashed_by"),
+    " WHERE p.workspace_id = $1 AND p.trash_root_id IS NOT NULL
         AND (p.access_list_id IN (SELECT id FROM readable)) IS TRUE
         AND (p.trash_root_id = p.id OR above.id IS NULL
              OR above.access_list_id NOT IN (SELECT id FROM readable))

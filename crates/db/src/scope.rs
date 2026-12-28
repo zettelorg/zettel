@@ -9,6 +9,7 @@ use zettel_api::{
 };
 use zettel_collab::Through;
 
+use crate::access::names_people;
 use crate::approval::{Approver, Deed};
 use crate::assistant::assistant_may_ask;
 use crate::audit::via_of;
@@ -150,6 +151,14 @@ impl Scope {
             Reach::Workspace => false,
             Reach::Space(_) | Reach::OpenToAssistant => true,
         }
+    }
+
+    /// Whether an answer to this caller tells of people: by a name, or by the id of an account. One to the
+    /// assistant does not, and says neither where this server is: what it is answered goes to a provider of
+    /// language models, and nobody was asked about that but its person. In a statement `named!` is this rule.
+    #[must_use]
+    pub fn names_people(&self) -> bool {
+        names_people(self.reach())
     }
 
     /// The program that edits something for this person, if it is one.

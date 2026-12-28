@@ -112,7 +112,7 @@ async fn nothing_that_a_client_sends_makes_a_request_the_assistants() -> Result<
 const NAMED_IN: [&str; 3] = [
     // Reads it from the extensions of a request, and makes the credential of it.
     "auth/principal.rs",
-    // Refuses it outside of the routes for the members of a workspace.
+    // Refuses it whatever is not on the list of its routes, which is there.
     "http/assistant.rs",
     // Lets it pass without a turn, which its person holds.
     "http/callers.rs",
@@ -217,7 +217,8 @@ async fn the_assistant_stops_with_the_session_the_agreement_the_switch_and_the_o
     let role = "UPDATE memberships SET role = 'guest' WHERE workspace_id = $1::uuid AND user_id = $2::uuid";
     db.run(role, &[&workspace, &member.id.0.to_string()])
         .await?;
-    assert!(!pages_in(&asked(&app, a, member).await?)?.contains(&pages.root));
+    // A guest has no assistant, whatever they agreed to before.
+    assert_eq!(refused(member).await?, forbidden);
     let closed = "UPDATE spaces SET assistant = 'closed' WHERE id = $1::uuid";
     db.run(closed, &[&pages.team.id.0.to_string()]).await?;
     assert_eq!(pages_in(&asked(&app, a, owner).await?)?, BTreeSet::new());
@@ -251,6 +252,9 @@ async fn the_assistant_is_nobody_outside_of_a_workspace() -> Result<()> {
         (Method::GET, "/api/no-such-route"),
         (Method::GET, "/api/admin/assistant"),
         (Method::GET, "/"),
+        // The endpoint for AI clients is beside the application, and no way in either.
+        (Method::GET, "/api/mcp"),
+        (Method::POST, "/api/mcp"),
     ] {
         for actor in [&world.a.owner, &world.instance_admin] {
             let call = app.call(method.clone(), path).cookie(actor);

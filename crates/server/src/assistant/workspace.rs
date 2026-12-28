@@ -36,7 +36,8 @@ pub(crate) async fn get_assistant(
     Scoped(scope, _): Scoped<FullMemberSession>,
 ) -> Result<Json<AiStanding>, AppError> {
     let (used, agreement) = match state.db().assistant_for(&scope).await? {
-        AssistantFor::Off => return Ok(Json(AiStanding::Off)),
+        // The gate lets no guest in, so nobody is told this of themselves.
+        AssistantFor::Off | AssistantFor::NotForGuests => return Ok(Json(AiStanding::Off)),
         AssistantFor::NotAgreed { used } => (used, AiAgreement::Missing),
         AssistantFor::Agreed { used, at } => (used, AiAgreement::Given { at }),
     };

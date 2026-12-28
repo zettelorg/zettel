@@ -25,6 +25,7 @@ mod upgrade;
 mod values;
 mod visits;
 
+pub(crate) use assistant::{on_its_list, only_its_reads};
 pub(crate) use callers::{Place, admit};
 pub(crate) use client_ip::client_info;
 pub(crate) use extract::{
@@ -73,7 +74,7 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
         .layer(from_fn_with_state(state.clone(), activity::follow))
         .layer(from_fn_with_state(state.clone(), admit))
         .layer(from_fn_with_state(state.clone(), rate_limit::limit_links))
-        .layer(from_fn(assistant::in_workspaces_only))
+        .layer(from_fn(assistant::only_its_reads))
         .layer(from_fn_with_state(state, origin::same_origin_only))
         .layer(compression::layer())
         // Rewrites the request before `compression::layer` reads it.

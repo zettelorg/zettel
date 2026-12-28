@@ -340,7 +340,7 @@ async fn everybody_agrees_for_themselves_and_for_one_address() -> Result<()> {
 /// Where the text of the caller goes with their agreement, as the one function says that everything asks.
 async fn agreed_to(db: &Db, scope: &Scope) -> Result<Option<AiAddress>> {
     Ok(match db.assistant_for(scope).await? {
-        AssistantFor::Off | AssistantFor::NotAgreed { .. } => None,
+        AssistantFor::Off | AssistantFor::NotForGuests | AssistantFor::NotAgreed { .. } => None,
         AssistantFor::Agreed { used, .. } => Some(used.origin),
     })
 }
