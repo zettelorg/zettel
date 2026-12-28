@@ -1,6 +1,7 @@
 //! Who gets which pages.
 
 use anyhow::Result;
+use axum::http::{HeaderName, StatusCode};
 use zettel_api::{ApiErrorCode, PageId, TokenScope};
 
 use super::support::{By, Stage};
@@ -203,5 +204,35 @@ async fn nobody_exports_what_they_cannot_open() -> Result<()> {
         .get(By::Person(&a.owner), "/export?format=pdf")
         .await?;
     assert_eq!(unknown.refused_as()?, (400, ApiErrorCode::BadRequest));
+    stage.db.close().await
+}
+
+/// Another site can make a browser follow a link, and the cookie goes along. It would read nothing, but the
+/// person has one turn to export, so that link begins nothing. A program is not a browser that was sent.
+#[tokio::test]
+async fn a_link_on_another_site_begins_no_export() -> Result<()> {
+    let stage = Stage::new().await?;
+    let a = &stage.world.a;
+    let sent = |by, rest: &str, from: &'static str| {
+        let call = stage.call(by, rest);
+        call.header(HeaderName::from_static("sec-fetch-site"), from)
+            .send()
+    };
+    let page = format!("/pages/{}/export", stage.pages.root.0);
+    let space = format!("/spaces/{}/export", stage.pages.team.id.0);
+    for rest in ["/export", page.as_str(), space.as_str()] {
+        for from in ["cross-site", "same-site"] {
+            let answer = sent(By::Person(&a.member), rest, from).await?;
+            let refused = (403, ApiErrorCode::CrossOrigin);
+            assert_eq!(answer.refused_as()?, refused, "{rest} {from}");
+        }
+        for from in ["same-origin", "none"] {
+            let answer = sent(By::Person(&a.member), rest, from).await?;
+            assert_eq!(answer.status, StatusCode::OK, "{rest} {from}");
+        }
+    }
+    // What a browser may read from elsewhere is as it was.
+    let tree = sent(By::Person(&a.member), "/tree", "cross-site").await?;
+    assert_eq!(tree.status, StatusCode::OK);
     stage.db.close().await
 }
