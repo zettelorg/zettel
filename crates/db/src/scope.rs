@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId,
-    TokenScope, TokenVia, UserId, WorkspaceId, WorkspaceRole,
+    AccessLevel, ApiTokenId, PublicConsent, PublicLinksSwitch, SessionId, SpaceId, TokenScope,
+    TokenVia, UserId, WorkspaceId, WorkspaceRole,
 };
 use zettel_collab::Through;
 
@@ -69,6 +69,46 @@ pub struct Scope {
     /// What this caller says to a page that a public link would show after what they do.
     publishing: PublicConsent,
 }
+
+/// A session that is good still: the condition on the rows `s` of `sessions` and `u` of its account, for the
+/// session with the id that `$id` is bound to. Whatever asks whether somebody is signed in still has it from
+/// here.
+macro_rules! session_is_good {
+    ($id:literal) => {
+        concat!(
+            "s.id = ",
+            $id,
+            " AND s.expires_at > now() AND u.disabled_at IS NULL"
+        )
+    };
+}
+
+/// The same for an API token of the workspace `$1`: the rows `t` of `api_tokens` and `u` of its account.
+macro_rules! token_is_good {
+    ($id:literal) => {
+        concat!(
+            "t.workspace_id = $1 AND t.id = ",
+            $id,
+            " AND t.expires_at > now() AND u.disabled_at IS NULL"
+        )
+    };
+}
+
+/// Whether what a caller came in with is good still, as one value of a statement that asks something else
+/// too. `$session` and `$token` are bound by [`Scope::bind_entry`], and at most one of them is not `NULL`.
+/// It locks nothing: [`Scope::hold`] is for a write.
+macro_rules! is_let_in {
+    ($session:literal, $token:literal) => {
+        concat!(
+            "(EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE ",
+            $crate::scope::session_is_good!($session),
+            ") OR EXISTS (SELECT 1 FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE ",
+            $crate::scope::token_is_good!($token),
+            "))"
+        )
+    };
+}
+pub(crate) use {is_let_in, session_is_good, token_is_good};
 
 /// What a [`Scope`] rests on, and what has to be valid still when it writes.
 #[derive(Debug, Clone, Copy)]
@@ -370,10 +410,35 @@ impl Scope {
                 role
             }
         };
+        Ok(self.as_now(role)?)
+    }
+
+    /// This scope with the role that its account has now.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NO_WORKSPACE`] for someone who is no member any more.
+    pub(crate) fn as_now(&self, role: Option<WorkspaceRole>) -> Result<Self, Refusal> {
         Ok(Self {
             role: role.ok_or(Refusal::NO_WORKSPACE)?,
             ..self.clone()
         })
+    }
+
+    /// Binds the session and the token that [`is_let_in`] asks about, in this order. Whoever came in with
+    /// neither is let in by nothing.
+    pub(crate) fn bind_entry<'q, T>(
+        &self,
+        query: sqlx::query::QueryAs<'q, sqlx::Postgres, T, sqlx::postgres::PgArguments>,
+    ) -> sqlx::query::QueryAs<'q, sqlx::Postgres, T, sqlx::postgres::PgArguments> {
+        let (session, token) = match self.entered_with {
+            EnteredWith::Session(id) => (Some(id.0), None),
+            EnteredWith::Token { id, .. } => (None, Some(id.0)),
+            // The assistant rests on more than the session of its person: the switch, the offer, their role
+            // and their agreement, which that question does not ask. Nothing of it goes on for so long.
+            EnteredWith::Joining | EnteredWith::Assistant(_) => (None, None),
+        };
+        query.bind(session).bind(token)
     }
 
     async fn hold_token(
@@ -385,12 +450,12 @@ impl Scope {
             .bind(self.user_id.0)
             .execute(&mut *conn)
             .await?;
-        let row = sqlx::query_scalar(
+        let row = sqlx::query_scalar(concat!(
             "SELECT m.role FROM api_tokens t JOIN users u ON u.id = t.user_id
                LEFT JOIN memberships m ON m.workspace_id = t.workspace_id AND m.user_id = t.user_id
-              WHERE t.workspace_id = $1 AND t.id = $2 AND t.expires_at > now()
-                AND u.disabled_at IS NULL",
-        )
+              WHERE ",
+            token_is_good!("$2"),
+        ))
         .bind(self.workspace_id.0)
         .bind(id.0)
         .fetch_optional(conn)
@@ -406,12 +471,13 @@ pub(crate) async fn hold_session(
     workspace: WorkspaceId,
     id: SessionId,
 ) -> Result<Option<WorkspaceRole>, DbError> {
-    let row = sqlx::query_scalar(
+    let row = sqlx::query_scalar(concat!(
         "SELECT m.role FROM sessions s JOIN users u ON u.id = s.user_id
            LEFT JOIN memberships m ON m.workspace_id = $1 AND m.user_id = s.user_id
-          WHERE s.id = $2 AND s.expires_at > now() AND u.disabled_at IS NULL
-            FOR KEY SHARE OF s",
-    )
+          WHERE ",
+        session_is_good!("$2"),
+        " FOR KEY SHARE OF s",
+    ))
     .bind(workspace.0)
     .bind(id.0)
     .fetch_optional(conn)
@@ -424,75 +490,6 @@ pub(crate) async fn hold_session(
 fn held_role(row: Option<Option<String>>) -> Result<Option<WorkspaceRole>, DbError> {
     let role = row.ok_or(Refusal::SIGN_IN_FIRST)?;
     role.as_deref().map(decode).transpose()
-}
-
-impl Refusal {
-    /// For a workspace that does not exist and for one the caller is not in: the two must not be
-    /// told apart.
-    pub const NO_WORKSPACE: Self = Self::new(ApiErrorCode::NotFound, "no such workspace");
-
-    /// For a member whose role does not allow something.
-    pub const ROLE_TOO_LOW: Self = Self::new(
-        ApiErrorCode::Forbidden,
-        "your role in this workspace does not allow this",
-    );
-
-    /// For an API token whose scope does not allow something its owner may do.
-    pub const TOKEN_TOO_WEAK: Self = Self::new(
-        ApiErrorCode::Forbidden,
-        "this API token does not allow this",
-    );
-
-    /// For a program that may only go into one space, and asks for something else.
-    pub const CONFINED: Self =
-        Self::new(ApiErrorCode::Forbidden, "this API token is for one space");
-
-    /// For the assistant of the server, whatever it asks for that is not reading pages.
-    pub const ASSISTANT_ONLY_READS: Self = Self::new(
-        ApiErrorCode::Forbidden,
-        "the assistant reads pages and does nothing else",
-    );
-
-    /// For someone who would join a workspace twice.
-    pub const ALREADY_A_MEMBER: Self =
-        Self::new(ApiErrorCode::Conflict, "already a member of this workspace");
-
-    /// For somebody who is signed in, and is no admin of this server.
-    pub const NOT_AN_ADMIN: Self = Self::new(
-        ApiErrorCode::Forbidden,
-        "only an admin of this server may do this",
-    );
-
-    /// For the right password of an account that has to sign in through the provider. A wrong one stays
-    /// `invalid_credentials`, so this tells nobody anything about somebody else's account.
-    pub const PASSWORD_SIGN_IN_OFF: Self = Self::new(
-        ApiErrorCode::PasswordSignInOff,
-        "this account signs in through the provider, not with a password",
-    );
-
-    /// For a change to the ways into an account, by a session that is older than 15 minutes.
-    pub const REAUTHENTICATE: Self =
-        Self::new(ApiErrorCode::Reauthenticate, "sign in again to do this");
-
-    /// For a yes to a question that nobody asked, or too long ago.
-    pub const NOTHING_TO_CONFIRM: Self = Self::new(
-        ApiErrorCode::NotFound,
-        "there is nothing to confirm, or it took too long",
-    );
-
-    /// For an account, or somebody at the provider, that is connected already.
-    pub const CONNECTED_ALREADY: Self = Self::new(
-        ApiErrorCode::Conflict,
-        "one of the two is connected already",
-    );
-
-    /// For a setup, invite or reset link that cannot be used. One answer for all of them, so that it
-    /// does not tell whether there ever was such a link.
-    pub const LINK_INVALID: Self =
-        Self::new(ApiErrorCode::LinkInvalid, "this link is not valid any more");
-
-    /// For someone who shows no valid credential.
-    pub const SIGN_IN_FIRST: Self = Self::new(ApiErrorCode::Unauthenticated, "sign in first");
 }
 
 impl Db {
@@ -552,5 +549,17 @@ impl Db {
             public_links: self.public_links,
             publishing: PublicConsent::Ask,
         })
+    }
+
+    /// The caller as they are in the workspace now. For what has been going on for a while, such as a download
+    /// or an export: whoever was let in an hour ago may have left since.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::SIGN_IN_FIRST`] for a session or a token that is not valid any more, and
+    /// [`Refusal::NO_WORKSPACE`] for someone who has left. Otherwise fails if a query fails.
+    pub async fn enter_again(&self, scope: &Scope) -> Result<Scope, DbError> {
+        let mut conn = self.pool.acquire().await?;
+        scope.hold(&mut conn).await
     }
 }

@@ -5,10 +5,13 @@
 //! it gives them each level that is too low, on
 //! every list, and expects `forbidden`.
 
+use std::io::{Cursor, Read as _};
+
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::Value;
 use zettel_api::{AccessLevel, ApiErrorCode, PageId, SearchResponse, TreePage};
+use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
 use super::world::Credential;
@@ -65,8 +68,8 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
     Ok(())
 }
 
-/// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, or a search that
-/// found nothing.
+/// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, a search that
+/// found nothing, or an export without a page.
 pub(super) fn is_empty_list(body: &[u8]) -> bool {
     match serde_json::from_slice(body) {
         Ok(Value::Array(list)) => list.is_empty(),
@@ -74,8 +77,27 @@ pub(super) fn is_empty_list(body: &[u8]) -> bool {
             .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
         Ok(part) => serde_json::from_value::<TreePage>(part)
             .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
-        Err(_) => false,
+        Err(_) => is_empty_export(body),
     }
+}
+
+/// Whether these bytes are an export with what every archive has, and nothing else: no page, and none that is
+/// said to be missing.
+fn is_empty_export(body: &[u8]) -> bool {
+    let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(body)) else {
+        return false;
+    };
+    let ours = ["index.html", "zettel/export.json"];
+    let is_bare = (0..archive.len()).all(|number| {
+        let entry = archive.by_index(number);
+        entry.is_ok_and(|entry| entry.name().is_ok_and(|name| ours.contains(&&*name)))
+    });
+    let mut manifest = Vec::new();
+    let read = archive.by_name("zettel/export.json");
+    let read = read.map(|mut entry| entry.read_to_end(&mut manifest).is_ok());
+    let manifest = Manifest::read(&manifest);
+    let has_none = manifest.is_ok_and(|it| it.counts.pages == 0 && it.left_out.is_empty());
+    is_bare && read.is_ok_and(|read| read) && has_none
 }
 
 /// The answer for a page or space that does not exist, if the path names one.
@@ -119,6 +141,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_bodies::cases(),
         super::cases_versions::cases(),
         super::cases_files::cases(),
+        super::cases_exports::cases(),
         super::cases_tags::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),

@@ -25,7 +25,8 @@ pub enum NameError {
 /// Characters no name may contain. Postgres cannot store a NUL in `text` at all; the other control
 /// characters and separators break anything that shows a name on one line, and the direction
 /// embeddings, overrides and isolates let a name reorder the text around it.
-pub(crate) fn is_forbidden(c: char) -> bool {
+#[must_use]
+pub fn is_forbidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 

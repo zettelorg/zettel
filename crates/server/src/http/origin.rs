@@ -2,7 +2,7 @@
 //!
 //! Browsers send the session cookie along with requests that another site makes them send. So a
 //! request that changes something has to come from a page of this server, which browsers tell in a
-//! header that no page can set.
+//! header that no page can set. So has a request for what there is little of: a turn to export.
 
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderName, Method, header};
@@ -17,6 +17,15 @@ const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 /// The one route that somebody else's server calls. It sends neither header, and the handler reads
 /// no cookie: it trusts only the signed token in the body.
 const CALLED_BY_A_PROVIDER: (Method, &str) = (Method::POST, "/api/auth/sso/{provider}/logout");
+
+/// The routes whose GET takes a turn, of which a person has one. Another site can make a browser follow a link
+/// to one, with the cookie: it reads nothing of the answer, but the turn is taken. A test compares them with the
+/// document.
+const TAKE_A_TURN: [&str; 3] = [
+    "/api/workspaces/{workspace_id}/export",
+    "/api/workspaces/{workspace_id}/pages/{page_id}/export",
+    "/api/workspaces/{workspace_id}/spaces/{space_id}/export",
+];
 
 /// Refuses what the rule refuses, before any handler or limit sees it.
 pub(crate) async fn same_origin_only(
@@ -40,7 +49,9 @@ pub(crate) async fn same_origin_only(
 /// Whether the rule lets a request to `route` pass, on a server that browsers reach at `own`.
 fn may_pass(method: &Method, route: &str, headers: &HeaderMap, own: &str) -> bool {
     let (provider_method, provider_route) = CALLED_BY_A_PROVIDER;
-    !changes_something(method, headers)
+    let is_asked_of_us = changes_something(method, headers)
+        || (TAKE_A_TURN.contains(&route) && is_sent_by_a_site(headers));
+    !is_asked_of_us
         || (*method == provider_method && route == provider_route)
         // The cookie does not count then (`auth/principal.rs`), and no page can add this header to
         // a request to another site without asking first.
@@ -61,6 +72,13 @@ fn opens_websocket(headers: &HeaderMap) -> bool {
         .iter()
         .flat_map(|line| line.as_bytes().split(|byte| *byte == b','))
         .any(|protocol| protocol.trim_ascii().eq_ignore_ascii_case(b"websocket"))
+}
+
+/// Whether a browser says that a page sent it there, of whatever site, and not the person by an address of their
+/// own. A program says nothing, and neither does a browser that does not trust the connection: there such a link
+/// is followed as before.
+fn is_sent_by_a_site(headers: &HeaderMap) -> bool {
+    headers.contains_key(SEC_FETCH_SITE) && !says_only(headers, &SEC_FETCH_SITE, "none")
 }
 
 /// Whether the browser says that a page of this server sent the request. Browsers that do not know
@@ -208,6 +226,41 @@ mod tests {
             }
         }
         assert!(passes(&Method::GET, "/api/x", &[("upgrade", b"h2c")]));
+    }
+
+    /// A link on another site begins no export, and a person, a page of this server and a program do.
+    #[test]
+    fn another_site_takes_nobodys_turn_to_export() {
+        for route in TAKE_A_TURN {
+            for (sent, allowed) in SAID {
+                // The address is the person's own then, or a program asks.
+                let site = sent.iter().filter(|(name, _)| *name == "sec-fetch-site");
+                let site: Vec<&[u8]> = site.map(|(_, said)| *said).collect();
+                let by_nobody_else = site.is_empty() || site == [b"none"];
+                let passed = passes(&Method::GET, route, sent);
+                assert_eq!(passed, allowed || by_nobody_else, "{route} {sent:?}");
+            }
+            let both: Sent = &[
+                ("sec-fetch-site", b"none"),
+                ("sec-fetch-site", b"cross-site"),
+            ];
+            assert!(!passes(&Method::GET, route, both));
+        }
+        let elsewhere: Sent = &[("sec-fetch-site", b"cross-site")];
+        assert!(passes(
+            &Method::GET,
+            "/api/workspaces/{workspace_id}/pages/{page_id}",
+            elsewhere
+        ));
+
+        let catalog = crate::openapi::catalog().unwrap();
+        let exports = catalog
+            .operations()
+            .iter()
+            .filter(|it| it.group.as_str() == "exports");
+        let exports: Vec<_> = exports.map(|it| (it.method, it.path.as_str())).collect();
+        let listed = TAKE_A_TURN.map(|route| (zettel_ops::Method::Get, route));
+        assert_eq!(exports, listed);
     }
 
     #[test]

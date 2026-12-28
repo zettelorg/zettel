@@ -62,6 +62,7 @@ mod collab;
 mod editor;
 mod error;
 mod event;
+mod export;
 mod files;
 mod href;
 mod ids;
@@ -126,6 +127,7 @@ pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, Stora
 pub use editor::{EditedThrough, Editor};
 pub use error::{ApiErrorBody, ApiErrorCode};
 pub use event::WorkspaceEvent;
+pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
@@ -149,7 +151,9 @@ pub use member::{
     AfterGroup, Group, GroupFilling, GroupInput, Member, MemberAccount, Person, RemovedFromGroup,
     UpdateMember,
 };
-pub use newtypes::{Branded, BytesError, NameError, SecretError, is_hex_secret, is_invisible};
+pub use newtypes::{
+    Branded, BytesError, NameError, SecretError, is_forbidden, is_hex_secret, is_invisible,
+};
 pub use once::{CHANGE_KEY, ChangeKey, Made};
 pub use page::{
     AccessChangeConsent, DuplicatePage, DuplicatedPage, KnownTitles, KnownTitlesError, MovePage,
@@ -276,6 +280,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     body::export(&config)?;
     version::export(&config)?;
     collab::export(&config)?;
+    export::export(&config)?;
     files::export(&config)?;
     tags::export(&config)?;
     import::export(&config)?;

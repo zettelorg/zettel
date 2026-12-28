@@ -275,6 +275,10 @@ async fn what_the_assistant_reads_for_a_while_ends_with_the_agreement() -> Resul
     let no_file = FileId::generate();
     let still = db.is_still_readable(&page, no_file).await;
     assert_eq!(refused_as(still), Some(ApiErrorCode::NotFound));
+    // From page to page, as an export goes, it does not go at all: that question asks about a session or a
+    // token alone, and the assistant rests on more.
+    let on = db.enter_again_at(&inside, pages.root).await;
+    assert_eq!(refusal(on)?, Refusal::SIGN_IN_FIRST);
 
     let person = scope(&db, owner, a).await?;
     db.withdraw_from_ai(&person).await?;

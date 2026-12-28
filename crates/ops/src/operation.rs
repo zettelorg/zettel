@@ -124,13 +124,32 @@ pub enum Answer {
     /// A 204.
     Nothing,
     Json(Shape),
-    Bytes(Extent),
+    Bytes(Bytes),
     /// `text/event-stream`: one event after the other, each of this type as JSON, until the last one.
     Events(SchemaRef),
     /// A 101: the route opens a WebSocket.
     Socket,
     /// Nothing but a 3xx: for browsers only.
     Redirect,
+}
+
+/// The bytes of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bytes {
+    pub media: Media,
+    pub extent: Extent,
+}
+
+words! {
+    /// What the document says that bytes are.
+    pub Media {
+        /// A file as somebody stored it. The answer itself names the type that the file has. A body that is
+        /// sent is of this kind and of no other: it is what lifts the limits on the time and the size of an
+        /// upload.
+        File = "application/octet-stream",
+        /// An archive that is made while it is sent, and the answer says so too.
+        Zip = "application/zip",
+    }
 }
 
 /// How much of the bytes one answer has.

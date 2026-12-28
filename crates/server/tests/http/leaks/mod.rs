@@ -4,6 +4,7 @@
 //! `NAMES`. And every page has the word `TEXT-<number>.` on it, wherever something of its text is kept. So an answer that names one of them can be seen, whatever the rest of it is. Who may open which page
 //! is worked out a second time in [`truth`], and everything a route says is held against that.
 
+mod archives;
 mod assistants;
 mod chance;
 mod known;

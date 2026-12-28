@@ -174,6 +174,17 @@ mod tests {
         tokio::time::sleep(TIME_LIMIT + Duration::from_secs(10)).await;
     }
 
+    /// Begins at once, and goes on when every other request is given up: a download of much.
+    async fn long() -> impl axum::response::IntoResponse {
+        let late = async {
+            tokio::time::sleep(TIME_LIMIT + Duration::from_secs(10)).await;
+            Ok("late")
+        };
+        let pieces = stream::iter([Ok::<_, io::Error>("early")]).chain(stream::once(late));
+        let kind = [(header::CONTENT_TYPE, "application/zip")];
+        (kind, Body::from_stream(pieces))
+    }
+
     async fn fail() -> ApiError {
         tracing::error!("it went wrong");
         ApiError::internal()
@@ -199,6 +210,7 @@ mod tests {
             .route("/api/panic", get(panic))
             .route("/api/never", get(never).post(never))
             .route("/api/fail", get(fail))
+            .route("/api/long", get(long))
             .route("/api/after-reading", post(after_reading))
             .route("/api/own", get(describe_itself))
             .route(FILES, get(never).post(upload))
@@ -280,6 +292,24 @@ mod tests {
         assert_eq!((status.as_u16(), code), (503, ApiErrorCode::Unavailable));
         assert_eq!(headers[header::CACHE_CONTROL], "no-store");
         assert_eq!(before.elapsed().as_secs(), 30);
+    }
+
+    /// The limit is for the time until an answer begins. What is sent then, such as an export, takes as long
+    /// as it takes, and each piece leaves as it is when it is there.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_has_begun_is_sent_to_its_end() {
+        let request = Request::get("/api/long").header(header::ACCEPT_ENCODING, "br, gzip");
+        let before = tokio::time::Instant::now();
+        let response = app().oneshot(request.body(Body::empty()).unwrap());
+        let response = response.await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(!response.headers().contains_key(header::CONTENT_ENCODING));
+        let mut pieces = response.into_body().into_data_stream();
+        assert_eq!(pieces.next().await.unwrap().unwrap(), "early");
+        assert_eq!(before.elapsed(), Duration::ZERO);
+        assert_eq!(pieces.next().await.unwrap().unwrap(), "late");
+        assert_eq!(before.elapsed().as_secs(), 40);
+        assert!(pieces.next().await.is_none());
     }
 
     #[tokio::test(start_paused = true)]

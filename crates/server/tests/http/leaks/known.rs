@@ -24,17 +24,31 @@ impl Known {
     }
 }
 
+/// What each kind of mark begins with. A number and a dot follow.
+pub(super) const MARKS: [&str; 9] = [
+    "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+];
+
 /// The words in a text that belong to one thing and to nothing else: `SECRET-12.`, `ROOM-3.`, `FILE-1.` and so
 /// on.
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for word in [
-        "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
-    ] {
+    for word in MARKS {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);
             found.insert(text[at..end].to_owned());
         }
     }
     found
+}
+
+/// Every id in a text, whatever is around it.
+pub(super) fn ids_in(text: &str) -> BTreeSet<Uuid> {
+    const LENGTH: usize = 36;
+    let is_id = |start: usize| text.get(start..start + LENGTH);
+    (0..text.len())
+        .filter_map(is_id)
+        .filter(|word| word.as_bytes().get(8) == Some(&b'-'))
+        .filter_map(|word| Uuid::try_parse(word).ok())
+        .collect()
 }
