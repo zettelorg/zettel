@@ -65,6 +65,8 @@ pub(crate) enum Deed {
     Rearrange,
     /// Replaces whatever is there: it reads the page right before that.
     Overwrite,
+    /// Comments on all the text: the server puts the mark there for it, in its own name.
+    Comment,
 }
 
 /// `who` is a browser and `at` a place on the page. Both wrap around.
@@ -233,6 +235,7 @@ fn a_program() -> impl Strategy<Value = Step> {
         1 => Just(Deed::Rewrite),
         2 => Just(Deed::Rearrange),
         1 => Just(Deed::Overwrite),
+        2 => Just(Deed::Comment),
     ];
     (at(), deed).prop_map(|(at, deed)| Step::Program { at, deed })
 }

@@ -15,7 +15,7 @@ use y_octo::{
 use super::convert::{
     Maker, attribute_from_value, attribute_to_any, attributes_to_any, has_text, mark_to_any,
 };
-use super::range::texts_in;
+use super::range::{Texts, most_marks_like, texts_in};
 use super::read::id_of;
 use super::text::Line;
 use super::writing::Change;
@@ -196,19 +196,33 @@ pub(super) fn plan<'e>(
             name,
             value,
         } => attribute(root, element, name, value),
-        Edit::AddMark { range, mark } => {
+        Edit::AddMark { range, mark, most } => {
             check_mark(mark)?;
+            let parts = texts_in(doc, root, range, &Texts::ToMark(&config.mark_holders))?;
+            if !most.allows(parts.iter().map(|part| part.len)) {
+                return Err(EditRefusal::RangeTooLong { most: *most });
+            }
+            if most_marks_like(&parts, &mark.name) >= most.overlap {
+                return Err(EditRefusal::TooManyMarks { most: *most });
+            }
             Ok(Plan::Marks {
-                parts: texts_in(doc, root, range)?,
+                parts,
                 marks: vec![(mark.name.as_str(), attributes_to_any(&mark.attributes))],
                 weight: mark.name.as_str().len() + attributes_weight(&mark.attributes),
             })
         }
-        Edit::RemoveMark { range, name } => Ok(Plan::Marks {
-            parts: texts_in(doc, root, range)?,
-            marks: vec![(name.as_str(), Any::Null)],
-            weight: name.as_str().len(),
-        }),
+        Edit::RemoveMark { range, name } => {
+            // A range can be the whole document, and the mark is on a few words of it, or on none.
+            let parts = match texts_in(doc, root, range, &Texts::Carrying(name.as_str())) {
+                Err(EditRefusal::EmptyRange) => return Ok(Plan::Nothing),
+                other => other?,
+            };
+            Ok(Plan::Marks {
+                parts,
+                marks: vec![(name.as_str(), Any::Null)],
+                weight: name.as_str().len(),
+            })
+        }
         Edit::ReplaceText { text, range, runs } => {
             check_runs(runs)?;
             let changed = line(root, text)?.replace(range, runs)?;

@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
-use crate::{FileId, Icon, LinkHref, PageId, UserId};
+use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId};
 
 wire_text! {
     /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
@@ -21,21 +21,6 @@ wire_text! {
         what: "block id",
         rule: "ASCII letters, digits, dots, hyphens and underscores",
         format: "block-id",
-        chars: 1..=200,
-        normalize: |raw| raw,
-        accept: is_id,
-        read: as_str,
-        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
-    }
-}
-
-wire_text! {
-    /// The comment thread that a stretch of text belongs to.
-    #[derive(Debug, PartialOrd, Ord)]
-    ThreadId {
-        what: "thread id",
-        rule: "ASCII letters, digits, dots, hyphens and underscores",
-        format: "thread-id",
         chars: 1..=200,
         normalize: |raw| raw,
         accept: is_id,
@@ -60,7 +45,6 @@ wire_text! {
 }
 
 branded!(BlockId);
-branded!(ThreadId);
 
 fn is_id(text: &str) -> bool {
     text.bytes()

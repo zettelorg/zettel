@@ -6,6 +6,8 @@ mod changes;
 #[cfg(test)]
 mod changes_tables;
 #[cfg(test)]
+mod comments;
+#[cfg(test)]
 mod copy;
 #[cfg(test)]
 mod editor_pages;

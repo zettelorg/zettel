@@ -8,9 +8,10 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, Indent, Inline, LinkHref,
-    Mark, TableCell, TableRow, TextKind, TodoState,
+    Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
 };
 
+use super::comment::comment_mark;
 use super::line::{Line, canonical_marks, clean, single_line};
 use super::outline::Outline;
 use crate::engine::{AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Tree};
@@ -282,7 +283,7 @@ pub(super) fn mark(name: &MarkName, value: &MarkValue) -> Option<Mark> {
             background: attributes.word(attribute::BACKGROUND),
         },
         MarkKind::Comment => Mark::Comment {
-            thread_id: attributes.parsed(attribute::THREAD_ID)?,
+            thread_id: attributes.thread(name)?,
         },
     })
 }
@@ -334,6 +335,15 @@ impl<'a> Reader<'a> {
     fn id<T: Deserialize<'a>>(self, name: &str) -> Option<T> {
         let text: StrDeserializer<'a, ValueError> = self.text(name)?.into_deserializer();
         T::deserialize(text).ok()
+    }
+
+    /// The thread of the comment mark `name`, only if the mark is the one that the server writes for it, to
+    /// the letter. A thread has that one name, and a mark with its id under another name, in another spelling
+    /// or with more in it is no mark of the thread.
+    fn thread(self, name: &MarkName) -> Option<ThreadId> {
+        let id: ThreadId = self.id(attribute::THREAD_ID)?;
+        let ours = comment_mark(id);
+        (*name == ours.name && *self.0 == ours.attributes).then_some(id)
     }
 
     fn whole(self, name: &str) -> Option<i64> {

@@ -144,6 +144,13 @@ impl Browser {
         });
     }
 
+    /// What its editor wrote by itself when it took a mark from elsewhere. It sends that like its own edits.
+    fn tidy(&mut self, updates: Vec<Vec<u8>>) {
+        for bytes in updates {
+            self.change(Vec::new(), |_| bytes);
+        }
+    }
+
     /// Whether it has edits that are not known to be stored, sent or not. Not all have words in them.
     pub(crate) fn has_unsent(&self) -> bool {
         !self.buffer.is_empty() || !self.unsettled.is_empty()
@@ -237,7 +244,8 @@ impl Browser {
     fn log(&mut self, log: &LogFrame) -> Effects {
         let lost = self.lost_in(log);
         for entry in &log.entries {
-            self.editor.receive(entry.as_bytes());
+            let tidied = self.editor.receive(entry.as_bytes());
+            self.tidy(tidied);
         }
         self.point = Some(log.through);
         let mut effects = Effects::default();
@@ -381,7 +389,8 @@ impl Browser {
             effects.was_restored = true;
             return effects;
         }
-        self.editor.receive(document.update.as_bytes());
+        let tidied = self.editor.receive(document.update.as_bytes());
+        self.tidy(tidied);
         self.point = Some(document.through);
         Effects::default()
     }

@@ -21,7 +21,7 @@ struct Typed {
     proxy: Proxy,
     started: Started,
     bodies: [BodyRef; 2],
-    open: [OpenPage; 2],
+    open: Box<[OpenPage; 2]>,
     batches: [Arc<Batch>; 2],
 }
 
@@ -53,7 +53,7 @@ async fn typed() -> Result<Typed> {
         proxy,
         started,
         bodies,
-        open: [a, b],
+        open: Box::new([a, b]),
         batches: [one, two],
     })
 }
