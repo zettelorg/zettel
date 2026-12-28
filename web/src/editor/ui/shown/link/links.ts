@@ -27,22 +27,36 @@ export interface Followed<Value> {
 }
 
 /**
- * What the app knows of where the links of a page lead. The blocks that show a link follow it, and
- * a page without such a block never asks the server for it. Nothing here is in the document.
+ * What the server knows of where the links of a page lead, and what it does about them. Whoever
+ * shows the page gives it, and keeps it the same object while the page is the same. A page without
+ * a block that shows a link never asks the server for any of it.
  */
-export interface LinkShows {
+export interface LinkSource {
   offers: Followed<Asked<Offers>>;
   /** What the server found behind each link that it was asked about, by the link. */
   previews: Followed<Asked<ReadonlyMap<string, LinkPreview>>>;
-  /** The tries of whoever has this page open here, by the link. One that the server took is none. */
-  tries: Followed<ReadonlyMap<string, Try>>;
   /** Asks once more for what could not be loaded. */
   again: () => void;
   /**
-   * Has the server fetch what the link leads to, for the first time or once more, because a person
-   * asked for that now. What comes of it is in `tries` and then in `previews`.
+   * Has the server look at what the link leads to, for the first time or once more. It ends when
+   * the server has taken that on, with the link in `previews`, and fails with what the server said.
    */
-  ask: (href: string) => void;
+  find: (href: string) => Promise<void>;
   /** Where the picture of a preview is: a file on this server, never the other site. */
   picture: (file: FileId) => string;
+}
+
+/**
+ * What the app knows of where the links of a page lead: that of the server, and what whoever has
+ * the page open here has asked for. The blocks that show a link follow it. Nothing here is in the
+ * document.
+ */
+export interface LinkShows extends Omit<LinkSource, "find"> {
+  /** The tries of whoever has this page open here, by the link. One that the server took is none. */
+  tries: Followed<ReadonlyMap<string, Try>>;
+  /**
+   * Has the server fetch what the link leads to, because a person asked for that now. What comes
+   * of it is in `tries` and then in `previews`.
+   */
+  ask: (href: string) => void;
 }

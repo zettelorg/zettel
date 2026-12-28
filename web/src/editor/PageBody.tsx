@@ -21,7 +21,7 @@ import type { Maker, Typing } from "./session/view";
 import "./session/session.css";
 import type { FileStore, PageDirectory } from "./ui";
 import { pageFiles } from "./ui/files/pageFiles";
-import type { LinkShows } from "./ui/shown/link/links";
+import type { LinkShows, LinkSource } from "./ui/shown/link/links";
 import { pageLinks } from "./ui/shown/link/pageLinks";
 import { blockWithId, idAt } from "./ui/steps";
 
@@ -32,6 +32,8 @@ export interface PageBodyProps {
   level: AccessLevel;
   /** The pages of the workspace, for links to them. Keep it the same object while it is the same. */
   pages: PageDirectory;
+  /** What the server knows of where the links of the page lead. The same object, as `pages` is. */
+  links: LinkSource;
   /**
    * Who made the page, once the page itself has said: `null` until then. Of a page that turns out
    * to be gone, only whoever made it gets all of its text to copy.
@@ -321,14 +323,13 @@ function useGone(isGone: boolean, workspace: WorkspaceId, page: PageId): void {
   }, [isGone, client, workspace, page]);
 }
 
-function Open({ session, workspace, page, level, pages }: OpenProps) {
+function Open({ session, workspace, page, level, pages, links: known }: OpenProps) {
   const view = useSyncExternalStore(
     (listener) => session.subscribe(listener),
     () => session.view,
   );
   const files = useMemo(() => pageFiles(workspace, page), [workspace, page]);
-  const client = useQueryClient();
-  const links = useMemo(() => pageLinks(client, workspace, page), [client, workspace, page]);
+  const links = useMemo(() => pageLinks(known), [known]);
   const stopped = stoppedFor(view);
   const waiting = waitingFor(view);
   const isGone = stopped === "gone" || stopped === "forbidden";
