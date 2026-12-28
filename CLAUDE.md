@@ -18,7 +18,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
-  blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
+  blocks and back), `markdown/`, `media` (what a file is, by its bytes), `embeds` (which links are
+  shown in a frame, and the one list of their sites). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
