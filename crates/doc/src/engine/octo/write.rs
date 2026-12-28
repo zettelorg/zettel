@@ -15,7 +15,7 @@ use y_octo::{
 use super::convert::{
     Maker, attribute_from_value, attribute_to_any, attributes_to_any, has_text, mark_to_any,
 };
-use super::range::texts_in;
+use super::range::{carries, texts_in};
 use super::read::id_of;
 use super::text::Line;
 use super::writing::Change;
@@ -196,19 +196,34 @@ pub(super) fn plan<'e>(
             name,
             value,
         } => attribute(root, element, name, value),
-        Edit::AddMark { range, mark } => {
+        Edit::AddMark { range, mark, most } => {
             check_mark(mark)?;
+            let parts = texts_in(doc, root, range)?;
+            if !most.allows(parts.iter().map(|part| part.len)) {
+                return Err(EditRefusal::RangeTooLong { most: *most });
+            }
             Ok(Plan::Marks {
-                parts: texts_in(doc, root, range)?,
+                parts,
                 marks: vec![(mark.name.as_str(), attributes_to_any(&mark.attributes))],
                 weight: mark.name.as_str().len() + attributes_weight(&mark.attributes),
             })
         }
-        Edit::RemoveMark { range, name } => Ok(Plan::Marks {
-            parts: texts_in(doc, root, range)?,
-            marks: vec![(name.as_str(), Any::Null)],
-            weight: name.as_str().len(),
-        }),
+        Edit::RemoveMark { range, name } => {
+            // A range can be the whole document, and the mark is on a few words of it, or on none.
+            let mut parts = match texts_in(doc, root, range) {
+                Err(EditRefusal::EmptyRange) => Vec::new(),
+                other => other?,
+            };
+            parts.retain(|part| carries(&part.text, name.as_str()));
+            if parts.is_empty() {
+                return Ok(Plan::Nothing);
+            }
+            Ok(Plan::Marks {
+                parts,
+                marks: vec![(name.as_str(), Any::Null)],
+                weight: name.as_str().len(),
+            })
+        }
         Edit::ReplaceText { text, range, runs } => {
             check_runs(runs)?;
             let changed = line(root, text)?.replace(range, runs)?;

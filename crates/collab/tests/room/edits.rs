@@ -3,15 +3,19 @@
 use std::sync::{Arc, Weak};
 
 use zettel_api::{
-    Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, WIRE_LIMITS,
+    Block, BlockContent, EditRefusal as EditRefusalOnPage, PageServerMessage, ThreadId, WIRE_LIMITS,
 };
 use zettel_collab::{
-    CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Receipt, ReloadReason,
-    SaveResult,
+    Allowance, CloseReason, EditName, EditRefused, EditTicket, Input, Output, Plan, Policy,
+    Receipt, ReloadReason, SaveResult,
 };
-use zettel_doc::engine::{DocEngine, Edit, EditRefusal, Element, NodePath, TextRun};
+use zettel_doc::blocks::{COMMENT_RANGE, comment_mark};
+use zettel_doc::engine::{
+    DocEngine, Edit, EditRefusal, Element, MarkName, Node, NodePath, TextRange, TextRun,
+};
 
 use crate::support::account;
+use crate::support::db::Db;
 use crate::support::rig::{Rig, logs, messages};
 
 fn insert(index: usize, text: &str) -> Edit {
@@ -301,4 +305,125 @@ fn a_receipt_of_a_change_of_nothing_is_stored_before_the_answer() {
     assert_eq!(answers(&mut rig), [(3, Ok(rig.db.point(1)))]);
     assert!(turn.upgrade().is_none());
     assert!(!rig.has_unsaved());
+}
+
+/// The mark of a comment on all the text of the page: the server writes it for whoever commented, and
+/// it will take `bytes` of memory until it is saved.
+fn comment(ticket: u64, who: u128, bytes: usize) -> (Input, MarkName) {
+    let mark = comment_mark(ThreadId::generate());
+    let name = mark.name.clone();
+    let plan = Plan::new(bytes, move |_, _| {
+        let (range, most) = (TextRange::everything(), COMMENT_RANGE);
+        Ok(vec![Edit::AddMark { range, mark, most }])
+    });
+    let input = Input::Edit {
+        plan: plan.as_server(),
+        author: account(who),
+        ticket: EditTicket(ticket),
+    };
+    (input, name)
+}
+
+/// The names of the marks on the words of the first block.
+fn marks(rig: &Rig) -> Vec<MarkName> {
+    let tree = rig.db.document().tree().unwrap();
+    let Some(Node::Element(block)) = tree.children.first() else {
+        panic!("no block");
+    };
+    let Some(Node::Text(runs)) = block.children.first() else {
+        panic!("no text");
+    };
+    runs[0].marks.keys().cloned().collect()
+}
+
+/// Nobody has edited a page by commenting on it. What the server writes for a comment is still the
+/// commenter's to wait for: it is their share of the page that fills up, and nobody else's.
+#[test]
+fn what_the_server_writes_for_somebody_has_no_author_and_waits_at_their_cost() {
+    let policy = Policy {
+        share_bytes: 10_000,
+        ..Policy::default()
+    };
+    let mut rig = Rig::with(Db::new(), policy);
+    let mut ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "words");
+    rig.send(&ana, update);
+    rig.save_all();
+
+    let (first, one) = comment(1, 7, 0);
+    rig.input(first);
+    // While that waits, more of the same account does not fit, and as much of another one does.
+    rig.input(comment(2, 7, 20_000).0);
+    assert_eq!(answers(&mut rig), [(2, Err(EditRefused::Busy))]);
+    let (other, two) = comment(3, 8, 20_000);
+    rig.input(other);
+    assert_eq!(answers(&mut rig), [], "answered after the commit");
+    rig.save_all();
+    let last = rig.db.last();
+    let stored = [(1, Ok(rig.db.point(last - 1))), (3, Ok(rig.db.point(last)))];
+    assert_eq!(answers(&mut rig), stored);
+
+    let authors: Vec<_> = rig.db.history().map(|(_, row)| row.author).collect();
+    assert_eq!(authors, [Some(account(1)), None, None]);
+    let mut there = marks(&rig);
+    there.sort();
+    let mut expected = [one, two];
+    expected.sort();
+    assert_eq!(there, expected);
+    // Everybody on the page gets the marks like any other edit, and the words are as they were.
+    let frames = rig.read(&mut ana);
+    assert_eq!(logs(&frames).len(), 2);
+    assert_eq!(ana.editor.text(), "words");
+    assert_eq!(rig.text(), ["words"]);
+    // Once it is saved, the account has its share again.
+    rig.input(comment(4, 7, 20_000).0);
+    rig.save_all();
+    assert!(matches!(answers(&mut rig)[..], [(4, Ok(_))]));
+}
+
+/// An account that has broken the page too often writes nothing to it, and the server writes nothing
+/// to it in its place either.
+#[test]
+fn the_server_writes_nothing_for_an_account_that_may_only_read() {
+    let mut rig = Rig::new();
+    let ana = rig.join(1, 1);
+    let update = ana.editor.add_block(0, "a", "words");
+    rig.send(&ana, update);
+    rig.save_all();
+    let allow = |rig: &mut Rig, allowance| {
+        let account = account(7);
+        rig.input(Input::Allow { account, allowance });
+    };
+    allow(&mut rig, Allowance::Reading);
+    rig.input(comment(1, 7, 0).0);
+    assert_eq!(answers(&mut rig), [(1, Err(EditRefused::Busy))]);
+    assert!(!rig.has_unsaved());
+    assert_eq!(marks(&rig), []);
+    // Nobody else is kept from it.
+    let (other, theirs) = comment(2, 8, 0);
+    rig.input(other);
+    rig.save_all();
+    assert!(matches!(answers(&mut rig)[..], [(2, Ok(_))]));
+    assert_eq!(marks(&rig), [theirs]);
+    // Less than everything is still enough, when it is not this, and so is all of it again.
+    let rest = [
+        Allowance::KnownClients,
+        Allowance::Full,
+        Allowance::Everything,
+    ];
+    for (ticket, allowance) in (3..).zip(rest) {
+        allow(&mut rig, allowance);
+        rig.input(comment(ticket, 7, 0).0);
+        rig.save_all();
+        assert!(
+            matches!(answers(&mut rig)[..], [(_, Ok(_))]),
+            "{allowance:?}"
+        );
+    }
+    assert_eq!(marks(&rig).len(), 4);
+    assert!(
+        rig.db
+            .history()
+            .all(|(seq, row)| row.author.is_none() || *seq == 1)
+    );
 }

@@ -1,7 +1,7 @@
 //! Finds the text between two anchors.
 
 use y_octo::{
-    AbsolutePosition, Doc, Id, RelativePosition, TextDeltaOp, TextInsert, TypeIdentity, Value,
+    AbsolutePosition, Any, Doc, Id, RelativePosition, TextDeltaOp, TextInsert, TypeIdentity, Value,
     XMLFragment, XMLText,
 };
 
@@ -187,6 +187,17 @@ pub(super) fn content(text: &XMLText) -> Result<String, EditRefusal> {
     } else {
         Err(EditRefusal::ForeignContent)
     }
+}
+
+/// Whether some of the text has the mark with this name.
+pub(super) fn carries(text: &XMLText, name: &str) -> bool {
+    text.to_delta().iter().any(|op| match op {
+        TextDeltaOp::Insert { format, .. } | TextDeltaOp::Retain { format, .. } => format
+            .as_ref()
+            .and_then(|marks| marks.get(name))
+            .is_some_and(|value| *value != Any::Null),
+        TextDeltaOp::Delete { .. } => false,
+    })
 }
 
 /// The start of the character that `offset` is in. Yjs replaces both halves of a character that is

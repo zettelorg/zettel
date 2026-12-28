@@ -26,6 +26,8 @@ mod plain_text;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
+mod ranges;
+#[cfg(test)]
 mod texts;
 #[cfg(test)]
 mod timing;

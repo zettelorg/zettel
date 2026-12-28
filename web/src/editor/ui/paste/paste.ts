@@ -1,9 +1,11 @@
 import { type Editor, Extension } from "@tiptap/core";
-import { DOMSerializer, type Fragment } from "@tiptap/pm/model";
+import { DOMSerializer, type Fragment, Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 import type { PageId } from "@/api/types";
+import { isApple } from "@/lib/platform";
 
+import { asCopy } from "../../schema/copy";
 import { fileIdOf } from "../files/kinds";
 import { type LazyFiles, sharedFiles } from "../files/lazy";
 import type { PageRecord } from "../files/record";
@@ -63,6 +65,12 @@ export interface PasteOptions {
   lazy: LazyFiles | null;
 }
 
+/**
+ * Whether what is dragged stays where it was, and a second piece of it is dropped: with the key that
+ * the system has for that. The editor asks this as well, so both know the same answer.
+ */
+const dropCopies = (event: DragEvent): boolean => (isApple() ? event.altKey : event.ctrlKey);
+
 /** By this name the plugin is found, to give an open editor another one. */
 const key = new PluginKey("pasteCleaning");
 
@@ -89,11 +97,25 @@ export function pastePlugin(
     pasted = "";
     return false;
   };
+  // Whether the drop that is being handled moves text of this page. Then it is the same text in
+  // another place, with its comments and its mentions. Anything else that arrives is a copy.
+  let moved = false;
   return new Plugin({
     key,
     appendTransaction: (transactions, _before, state) => caretAfterPaste(transactions, state),
     props: {
-      handleDOMEvents: { paste: forget, drop: forget },
+      handleDOMEvents: {
+        paste: forget,
+        drop: (view, event) => {
+          moved = view.dragging !== null && !dropCopies(event);
+          return forget();
+        },
+      },
+      dragCopies: dropCopies,
+      transformPasted: (slice, view) =>
+        moved && view.dragging !== null
+          ? slice
+          : new Slice(asCopy(slice.content), slice.openStart, slice.openEnd),
       transformPastedText: (text) => {
         pasted = "";
         return text;

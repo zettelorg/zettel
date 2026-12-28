@@ -33,6 +33,10 @@ pub struct WireLimits {
     pub other_name_chars: usize,
     pub search_text_chars: usize,
     pub search_filters: usize,
+    /// How much text one comment may be about: UTF-16 units, which is what a selection in a browser counts in,
+    pub comment_range_units: usize,
+    /// and the pieces of text that they are in. A line has one, and one more after each line break and mention.
+    pub comment_range_texts: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -54,6 +58,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
     search_filters: SearchRequest::MAX_FILTERS,
+    comment_range_units: 5_000,
+    comment_range_texts: 100,
 };
 
 #[cfg(test)]
@@ -77,6 +83,8 @@ mod tests {
             "other_name_chars": 200,
             "search_text_chars": 500,
             "search_filters": 20,
+            "comment_range_units": 5_000,
+            "comment_range_texts": 100,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

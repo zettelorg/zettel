@@ -50,7 +50,11 @@ impl Line {
     }
 }
 
-pub(super) fn canonical_line(inlines: &[Inline]) -> Vec<Inline> {
+/// The line in its one form: neighbouring pieces of text with the same marks are one piece, and the marks of
+/// each are in their one order, each kind once. Whoever takes marks off a line calls this afterwards, and
+/// nobody can tell from its pieces where they were.
+#[must_use]
+pub fn canonical_line(inlines: &[Inline]) -> Vec<Inline> {
     let mut line = Line::default();
     for inline in inlines {
         line.push(inline.clone());

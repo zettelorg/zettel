@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use super::anchor::TextRange;
+use super::anchor::{RangeLimit, TextRange};
 use super::mark::{Mark, MarkName, MarkValue};
 use super::tree::{Node, TextRun};
 use super::value::AttrValue;
@@ -76,8 +76,14 @@ pub enum Edit {
         marks: BTreeMap<MarkName, Option<MarkValue>>,
     },
     /// Puts a mark on text. Yjs stores marks on text only: one over a mention does nothing.
-    AddMark { range: TextRange, mark: Mark },
-    /// Takes the mark with this name off the text.
+    AddMark {
+        range: TextRange,
+        mark: Mark,
+        /// More text than this is refused with [`EditRefusal::RangeTooLong`](super::EditRefusal::RangeTooLong).
+        most: RangeLimit,
+    },
+    /// Takes the mark with this name off the text, wherever in the range it is. Nothing is written into a
+    /// text that does not have it, so [`TextRange::everything`] takes it off a whole document.
     RemoveMark { range: TextRange, name: MarkName },
 }
 

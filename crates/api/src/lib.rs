@@ -108,7 +108,7 @@ pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
     ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError, TableCell, TableRow, TextExchange,
-    TextKind, ThreadId, TodoState,
+    TextKind, TodoState,
 };
 pub use body::{
     LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,
@@ -122,7 +122,7 @@ pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, File
 pub use href::{HrefCase, LinkHref, LinkTarget, href_cases};
 pub use ids::{
     AccessListId, ApiTokenId, AuditEntryId, ConnectionId, FileId, GroupId, ImportId, InviteId,
-    PageId, PublicLinkId, SessionId, SpaceId, TagId, TokenActivityId, UserId, VersionId,
+    PageId, PublicLinkId, SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId,
     WorkspaceId,
 };
 pub use import::{

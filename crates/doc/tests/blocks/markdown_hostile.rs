@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockContent, CellKind, CellSpan, Inline, Mark, MarkdownLoss, TableCell, TableRow,
-    ThreadId, WIRE_LIMITS,
+    WIRE_LIMITS,
 };
 use zettel_doc::blocks::{read, replace};
 use zettel_doc::engine::{DocEngine, Edit, Element, TextRun};
@@ -126,7 +126,7 @@ fn a_long_address_is_repeated_only_so_often() {
 /// Each of the many new pieces inside of a text with many comments would get all of them.
 #[test]
 fn comments_are_repeated_only_so_often() {
-    let thread = |n| ThreadId::try_from(format!("t{n:04}")).unwrap();
+    let thread = |n| crate::support::thread(&format!("t{n:04}"));
     let marks: Vec<_> = (0..2_000)
         .map(|n| Mark::Comment {
             thread_id: thread(n),

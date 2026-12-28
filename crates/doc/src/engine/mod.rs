@@ -96,7 +96,7 @@ mod written;
 
 use std::ops::Range;
 
-pub use anchor::{Anchor, TextRange};
+pub use anchor::{Anchor, RangeLimit, TextRange};
 pub use awareness::{Awareness, AwarenessEntry, AwarenessUpdate};
 pub use client::ClientId;
 pub use config::{Config, TextHolders};

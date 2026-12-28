@@ -1,5 +1,6 @@
 //! Documents that real Yjs and y-tiptap wrote.
 
+use zettel_doc::blocks::COMMENT_RANGE;
 use zettel_doc::engine::{Anchor, ApplyError, DocEngine, Edit, Mark, MarkName, Refusal, TextRange};
 
 use crate::documents::{apply, empty, is_unchanged, loaded, writer};
@@ -149,6 +150,7 @@ fn a_mark_covers_the_text_selected_in_the_browser() {
             let add = Edit::AddMark {
                 range: range.clone(),
                 mark,
+                most: COMMENT_RANGE,
             };
             let without_breaks = |text: &str| text.replace('|', "");
             if text.is_empty() {

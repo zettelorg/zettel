@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, ImageWidth, Inline, Mark,
-    MarkdownLoss, PageTitle, TableRow, TextExchange, ThreadId, TodoState, WIRE_LIMITS,
+    MarkdownLoss, PageTitle, TableRow, TextExchange, TodoState, WIRE_LIMITS,
 };
 use zettel_doc::markdown::{Losses, Names, Rewrite, RewriteError, Rewritten, render, rewrite};
 
@@ -21,7 +21,7 @@ pub(crate) fn colored() -> Mark {
 }
 
 fn comment(id: &str) -> Mark {
-    let thread_id = ThreadId::try_from(id.to_owned()).unwrap();
+    let thread_id = crate::support::thread(id);
     Mark::Comment { thread_id }
 }
 

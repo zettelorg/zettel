@@ -19,4 +19,6 @@ export const limits = {
   other_name_chars: 200,
   search_text_chars: 500,
   search_filters: 20,
+  comment_range_units: 5_000,
+  comment_range_texts: 100,
 } as const satisfies WireLimits;
