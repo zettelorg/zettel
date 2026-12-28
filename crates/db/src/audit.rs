@@ -323,7 +323,7 @@ pub(crate) struct Line {
     pub(crate) detail: Option<String>,
 }
 
-fn line(action: AuditAction, subject: Uuid) -> Line {
+fn plain(action: AuditAction, subject: Uuid) -> Line {
     Line {
         action,
         subject,
@@ -334,7 +334,7 @@ fn line(action: AuditAction, subject: Uuid) -> Line {
 fn detailed(action: AuditAction, subject: Uuid, detail: &str) -> Line {
     Line {
         detail: Some(detail.to_owned()),
-        ..line(action, subject)
+        ..plain(action, subject)
     }
 }
 
@@ -366,15 +366,15 @@ impl WorkspaceAudit<'_> {
                 let what = by_rule(&change, rule);
                 detailed(A::MemberRoleChangedByGroup, user.0, &what)
             }
-            Self::MemberRemoved { user } => line(A::MemberRemoved, user.0),
+            Self::MemberRemoved { user } => plain(A::MemberRemoved, user.0),
             Self::MemberRemovedByGroup { user, rule } => {
                 detailed(A::MemberRemovedByGroup, user.0, &rule.to_string())
             }
             Self::MemberDisconnected { user, rule } => {
                 detailed(A::MemberDisconnected, user.0, &rule.to_string())
             }
-            Self::MemberLeft { user } => line(A::MemberLeft, user.0),
-            Self::OwnerRecovered { user } => line(A::OwnerRecovered, user.0),
+            Self::MemberLeft { user } => plain(A::MemberLeft, user.0),
+            Self::OwnerRecovered { user } => plain(A::OwnerRecovered, user.0),
             Self::GroupCreated { group, name } => detailed(A::GroupCreated, group.0, name.as_str()),
             Self::GroupRenamed { group, to } => detailed(A::GroupRenamed, group.0, to.as_str()),
             Self::GroupDeleted { group, name } => detailed(A::GroupDeleted, group.0, name.as_str()),
@@ -397,28 +397,28 @@ impl WorkspaceAudit<'_> {
             Self::InviteCreated { invite, role } => {
                 detailed(A::InviteCreated, invite.0, role.as_str())
             }
-            Self::InviteLinkRenewed { invite } => line(A::InviteLinkRenewed, invite.0),
-            Self::InviteRevoked { invite } => line(A::InviteRevoked, invite.0),
-            Self::PageInviteCreated { invite } => line(A::PageInviteCreated, invite.0),
-            Self::PageInviteLinkRenewed { invite } => line(A::PageInviteLinkRenewed, invite.0),
-            Self::PageInviteRevoked { invite } => line(A::PageInviteRevoked, invite.0),
+            Self::InviteLinkRenewed { invite } => plain(A::InviteLinkRenewed, invite.0),
+            Self::InviteRevoked { invite } => plain(A::InviteRevoked, invite.0),
+            Self::PageInviteCreated { invite } => plain(A::PageInviteCreated, invite.0),
+            Self::PageInviteLinkRenewed { invite } => plain(A::PageInviteLinkRenewed, invite.0),
+            Self::PageInviteRevoked { invite } => plain(A::PageInviteRevoked, invite.0),
             Self::TokenCreated { token, scope } => {
                 detailed(A::TokenCreated, token.0, scope.as_str())
             }
-            Self::TokenRevoked { token } => line(A::TokenRevoked, token.0),
+            Self::TokenRevoked { token } => plain(A::TokenRevoked, token.0),
             Self::SpaceCreated { space, name } => detailed(A::SpaceCreated, space.0, name.as_str()),
             Self::SpaceRenamed { space, to } => detailed(A::SpaceRenamed, space.0, to.as_str()),
             Self::SpaceDeleted { space, name } => detailed(A::SpaceDeleted, space.0, name.as_str()),
-            Self::SpaceAccessChanged { space } => line(A::SpaceAccessChanged, space.0),
-            Self::PrivateSpaceReturned { owner } => line(A::PrivateSpaceReturned, owner.0),
+            Self::SpaceAccessChanged { space } => plain(A::SpaceAccessChanged, space.0),
+            Self::PrivateSpaceReturned { owner } => plain(A::PrivateSpaceReturned, owner.0),
             Self::TagDeleted { tag, name } => detailed(A::TagDeleted, tag.0, name.as_str()),
             Self::AssistantSwitchedOn { model, origin } => {
                 let what = format!("{} ({})", model.as_str(), origin.as_str());
                 detailed(A::AssistantSwitchedOn, workspace.0, &what)
             }
-            Self::AssistantSwitchedOff => line(A::AssistantSwitchedOff, workspace.0),
-            Self::SpaceOpenedToAssistant { space } => line(A::SpaceOpenedToAssistant, space.0),
-            Self::SpaceClosedToAssistant { space } => line(A::SpaceClosedToAssistant, space.0),
+            Self::AssistantSwitchedOff => plain(A::AssistantSwitchedOff, workspace.0),
+            Self::SpaceOpenedToAssistant { space } => plain(A::SpaceOpenedToAssistant, space.0),
+            Self::SpaceClosedToAssistant { space } => plain(A::SpaceClosedToAssistant, space.0),
             Self::AccessTakenOver { list, reason } => {
                 detailed(A::AccessTakenOver, list.0, reason.as_str())
             }
@@ -428,12 +428,12 @@ impl WorkspaceAudit<'_> {
             Self::PublicLinkChanged { page, settings } => {
                 detailed(A::PublicLinkChanged, page.0, &described(settings))
             }
-            Self::PublicLinkRenewed { page } => line(A::PublicLinkRenewed, page.0),
+            Self::PublicLinkRenewed { page } => plain(A::PublicLinkRenewed, page.0),
             Self::PublicLinkEnded { page, why } => {
                 detailed(A::PublicLinkEnded, page.0, why.as_str())
             }
-            Self::PublicLinksTurnedOn => line(A::PublicLinksTurnedOn, workspace.0),
-            Self::PublicLinksTurnedOff => line(A::PublicLinksTurnedOff, workspace.0),
+            Self::PublicLinksTurnedOn => plain(A::PublicLinksTurnedOn, workspace.0),
+            Self::PublicLinksTurnedOff => plain(A::PublicLinksTurnedOff, workspace.0),
         }
     }
 }
@@ -479,7 +479,7 @@ impl InstanceAudit<'_> {
     fn line(&self) -> Line {
         use AuditAction as A;
         match *self {
-            Self::InstanceClaimed { by } => line(A::InstanceClaimed, by.0),
+            Self::InstanceClaimed { by } => plain(A::InstanceClaimed, by.0),
             Self::WorkspaceCreated { workspace, name } => {
                 detailed(A::WorkspaceCreated, workspace.0, name.as_str())
             }
@@ -493,17 +493,17 @@ impl InstanceAudit<'_> {
                 let what = format!("{} ({pages}, {members})", name.as_str());
                 detailed(A::WorkspaceDeleted, workspace.0, &what)
             }
-            Self::UserDisabled { user } => line(A::UserDisabled, user.0),
-            Self::UserEnabled { user } => line(A::UserEnabled, user.0),
-            Self::UserMadeAdmin { user } => line(A::UserMadeAdmin, user.0),
-            Self::UserAdminRemoved { user } => line(A::UserAdminRemoved, user.0),
-            Self::ResetLinkCreated { user } => line(A::ResetLinkCreated, user.0),
-            Self::PasswordReset { user } => line(A::PasswordReset, user.0),
-            Self::SsoAccountCreated { user } => line(A::SsoAccountCreated, user.0),
-            Self::SsoConnected { user } => line(A::SsoConnected, user.0),
-            Self::SsoDisconnected { user } => line(A::SsoDisconnected, user.0),
-            Self::SsoAdminGranted { user } => line(A::SsoAdminGranted, user.0),
-            Self::SsoAdminRevoked { user } => line(A::SsoAdminRevoked, user.0),
+            Self::UserDisabled { user } => plain(A::UserDisabled, user.0),
+            Self::UserEnabled { user } => plain(A::UserEnabled, user.0),
+            Self::UserMadeAdmin { user } => plain(A::UserMadeAdmin, user.0),
+            Self::UserAdminRemoved { user } => plain(A::UserAdminRemoved, user.0),
+            Self::ResetLinkCreated { user } => plain(A::ResetLinkCreated, user.0),
+            Self::PasswordReset { user } => plain(A::PasswordReset, user.0),
+            Self::SsoAccountCreated { user } => plain(A::SsoAccountCreated, user.0),
+            Self::SsoConnected { user } => plain(A::SsoConnected, user.0),
+            Self::SsoDisconnected { user } => plain(A::SsoDisconnected, user.0),
+            Self::SsoAdminGranted { user } => plain(A::SsoAdminGranted, user.0),
+            Self::SsoAdminRevoked { user } => plain(A::SsoAdminRevoked, user.0),
             Self::AiConnectionAdded { id, name, origin } => {
                 detailed(A::AiConnectionAdded, id.0, &at(name, origin))
             }
