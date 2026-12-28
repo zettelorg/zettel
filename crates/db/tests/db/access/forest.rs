@@ -3,18 +3,18 @@
 
 use std::collections::HashMap;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use proptest::prelude::*;
 use proptest::strategy::ValueTree as _;
 use proptest::test_runner::TestRunner;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, TokenScope, UserId,
+    AccessLevel, AccessListId, Grantee, GroupId, PageId, ParentRef, SpaceId, TokenScope, UserId,
 };
-use zettel_db::{Db, PagePlace, Principal, Reach, Standing, Visit};
+use zettel_db::{Db, PagePlace, Principal, Reach, Refusal, Standing, Visit};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
+use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
-use crate::support::{principal, token_holder, world};
+use crate::support::{principal, refusal, session_hash, token_holder, world};
 
 /// One page in a random forest. Numbers are cut to what there is.
 #[derive(Debug, Clone)]
@@ -48,6 +48,8 @@ fn sketches(count: usize) -> Result<Vec<Sketch>> {
 pub(super) struct List {
     pub(super) above: Option<AccessListId>,
     pub(super) grants: HashMap<Grantee, AccessLevel>,
+    /// The space of what it is about, also if it starts afresh.
+    space: Option<SpaceId>,
 }
 
 /// What the test knows about one workspace.
@@ -59,6 +61,8 @@ pub(super) struct Forest {
     pub(super) pages: Vec<(PageId, AccessListId)>,
     pub(super) members: HashMap<GroupId, Vec<UserId>>,
     pub(super) guest: UserId,
+    /// The spaces that the assistant may read.
+    open: Vec<SpaceId>,
 }
 
 impl Forest {
@@ -103,6 +107,7 @@ impl Forest {
             pages: Vec::new(),
             members,
             guest: guest.id,
+            open: Vec::new(),
         };
         let mut places = Vec::new();
         let some = Grantee::User { user_id: owner.id };
@@ -111,7 +116,10 @@ impl Forest {
             ("Grove", [some, Grantee::Everyone]),
         ] {
             let space = tree.team_space(name).await?;
-            let mut list = List::default();
+            let mut list = List {
+                space: Some(space.id),
+                ..List::default()
+            };
             for grantee in who {
                 tree.grant(space.list, grantee, AccessLevel::Edit).await?;
                 list.grants.insert(grantee, AccessLevel::Edit);
@@ -122,6 +130,7 @@ impl Forest {
         }
         for sketch in sketches(120)? {
             let (parent, above) = places[sketch.below % places.len()];
+            let space = forest.lists[&above].space;
             let page_id = tree.page(parent, "tree").await?;
             let (own, above) = if sketch.extends {
                 (tree.extend(page_id).await?, Some(above))
@@ -130,6 +139,7 @@ impl Forest {
             };
             let mut list = List {
                 above,
+                space,
                 ..List::default()
             };
             for (who, level) in sketch.grants {
@@ -187,7 +197,8 @@ impl Forest {
     }
 
     /// The same for a program that goes no further than `reach`. Up to the top: a list that starts
-    /// afresh on the way is not in the space, and one below the space's own has more readers than that.
+    /// afresh on the way is not in the space, and one below the space's own has more readers than that. The
+    /// assistant has every list of a space that is open to it, also one that starts afresh.
     fn level_within(
         &self,
         reach: Reach,
@@ -195,8 +206,15 @@ impl Forest {
         list: AccessListId,
     ) -> Option<AccessLevel> {
         let level = self.level(person, list)?;
-        let Reach::Space(space) = reach else {
-            return Some(level);
+        let space = match reach {
+            Reach::Workspace => return Some(level),
+            Reach::Space(space) => space,
+            Reach::OpenToAssistant => {
+                let space = self.lists[&list].space;
+                return space
+                    .is_some_and(|space| self.open.contains(&space))
+                    .then_some(level);
+            }
         };
         let mut top = list;
         while let Some(above) = self.lists[&top].above {
@@ -244,15 +262,21 @@ async fn compare(
     });
     let visits: Vec<_> = visits.collect();
     let standings = db.standings(scope.workspace_id(), &visits).await?;
+    // The assistant keeps no page open: a connection that shows its credential is one of nobody.
+    let (stays, gone) = match scope.reach() {
+        Reach::Workspace | Reach::Space(_) => (true, Standing::NoPage),
+        Reach::OpenToAssistant => (false, Standing::SignedOut),
+    };
     for ((page, list), standing) in here.pages.iter().zip(&standings) {
-        let expected = lists.level(*list).map_or(Standing::NoPage, |level| {
+        let level = lists.level(*list).filter(|_| stays);
+        let expected = level.map_or(gone, |level| {
             let place = PagePlace::Live;
             Standing::May { level, place }
         });
         assert_eq!(*standing, expected, "{person:?} on {page:?}");
     }
     let foreign = &standings[here.pages.len()..];
-    assert!(foreign.iter().all(|standing| *standing == Standing::NoPage));
+    assert!(foreign.iter().all(|standing| *standing == gone));
     for (page, _) in &elsewhere.pages {
         assert!(
             db.page_access(scope, *page, AccessLevel::View)
@@ -348,5 +372,64 @@ async fn whoever_reads_what_a_confined_token_writes_can_read_all_that_it_reads()
         writable > 3 && read_only > 20,
         "{writable} and {read_only} prove little"
     );
+    test_db.close().await
+}
+
+/// The assistant reads what its person reads, in the spaces that are open to it, and no more than a reader.
+/// Its person may do everything in a closed space: nothing of it is there.
+#[tokio::test]
+async fn the_assistant_reads_for_its_person_in_open_spaces_and_nowhere_else() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let mut a = Forest::grow(&test_db, &world.a, &world.both).await?;
+    let b = Forest::grow(&test_db, &world.b, &world.both).await?;
+    let assistant = AssistantWorld::create(&test_db, &world.a).await?;
+    let Fixture {
+        owner,
+        admin,
+        member,
+        guest,
+        ..
+    } = &world.a;
+    let people = [owner, admin, member, &world.both];
+    for person in &people[1..] {
+        assistant.agree(&test_db, &world.a, person).await?;
+    }
+    let asking = async |actor: &Actor| {
+        let found = db.assistant_by_session(&session_hash(actor)?).await?;
+        found.context("not signed in")
+    };
+    let view = AccessLevel::View;
+    for actor in people {
+        let caller = asking(actor).await?;
+        let seen = compare(&db, &caller, &world.a, &a, &b, view).await?;
+        assert_eq!(seen, 0, "every space is closed");
+    }
+    let (forest, grove) = (a.spaces[0].id, a.spaces[1].id);
+    for (open, least) in [
+        (vec![forest], 5),
+        (vec![forest, grove], 10),
+        (vec![grove], 5),
+    ] {
+        for space in [forest, grove] {
+            let word = if open.contains(&space) {
+                "open"
+            } else {
+                "closed"
+            };
+            let sql = "UPDATE spaces SET assistant = $2 WHERE id = $1::uuid";
+            test_db.run(sql, &[&space.0.to_string(), word]).await?;
+        }
+        a.open.clone_from(&open);
+        for actor in people {
+            let caller = asking(actor).await?;
+            let seen = compare(&db, &caller, &world.a, &a, &b, view).await?;
+            assert!(seen >= least, "{seen} of {open:?} prove little");
+        }
+    }
+    // A guest has no assistant, and somebody who is not in the workspace is told that it is not there.
+    let refused = db.enter(&asking(guest).await?, world.a.id).await;
+    assert_eq!(refusal(refused)?, Refusal::ASSISTANT_FOR_MEMBERS);
+    let refused = db.enter(&asking(&world.b.owner).await?, world.a.id).await;
+    assert_eq!(refusal(refused)?, Refusal::NO_WORKSPACE);
     test_db.close().await
 }

@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::archives;
+use super::known::ids_in;
 use super::people::{Caller, Stage};
-use super::reads::{ids_in, names_only};
+use super::reads::names_only;
 use super::truth::{Truth, VIEW};
 
 /// The id and the level of everything in a list.
@@ -44,7 +45,8 @@ pub(super) async fn complete(
 ) -> Result<()> {
     let is_in = truth.role(workspace, caller.user).is_some()
         && caller.only_with.is_none_or(|only| only == workspace)
-        && truth.is_signed_in(caller);
+        && truth.is_signed_in(caller)
+        && truth.is_asked_for(workspace, caller);
     if !is_in {
         return Ok(());
     }
@@ -65,7 +67,11 @@ pub(super) async fn complete(
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
     let export = format!("/api/workspaces/{workspace}/export");
     let export = caller.get(&stage.app, &export).await?;
-    archives::has_only(&export.body, live.keys().copied().collect())?;
+    if caller.is_assistant {
+        archives::is_refused(export.status)?;
+    } else {
+        archives::has_only(&export.body, live.keys().copied().collect())?;
+    }
 
     // The server that has made all changes: its index is behind some of them.
     let search =

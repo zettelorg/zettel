@@ -28,7 +28,9 @@ impl Db {
     }
 
     /// The titles of those of `pages` that the caller can see, in the trash or not, and the names of those of
-    /// `people` who are in the workspace. Whoever is missing in the answer is not to be named.
+    /// `people` who are in the workspace. Whoever is missing in the answer is not to be named. The assistant is
+    /// told the name of nobody: what it reads goes to a provider, and nobody was asked about that but its
+    /// person.
     ///
     /// # Errors
     ///
@@ -39,7 +41,7 @@ impl Db {
         pages: &BTreeSet<PageId>,
         people: &BTreeSet<UserId>,
     ) -> Result<Names, DbError> {
-        let people = names_of_people(&self.pool, scope.workspace_id(), people);
+        let people = names_of_people(&self.pool, scope, people);
         let (pages, people) = tokio::try_join!(self.titles(scope, pages), people)?;
         Ok(Names { pages, people })
     }
@@ -65,13 +67,14 @@ impl Db {
     }
 }
 
-/// The names of those of `people` who are in the workspace, as everybody there may know them.
+/// The names of those of `people` who are in the workspace, as everybody there may know them. The assistant is
+/// told the name of nobody.
 pub(crate) async fn names_of_people(
     conn: impl PgExecutor<'_>,
-    workspace: WorkspaceId,
+    scope: &Scope,
     people: &BTreeSet<UserId>,
 ) -> Result<BTreeMap<UserId, DisplayName>, DbError> {
-    if people.is_empty() {
+    if people.is_empty() || !scope.names_people() {
         return Ok(BTreeMap::new());
     }
     let ids: Vec<Uuid> = people.iter().map(|person| person.0).collect();
@@ -79,7 +82,7 @@ pub(crate) async fn names_of_people(
         "SELECT u.id, u.display_name FROM memberships m JOIN users u ON u.id = m.user_id
           WHERE m.workspace_id = $1 AND m.user_id = ANY($2)",
     )
-    .bind(workspace.0)
+    .bind(scope.workspace_id().0)
     .bind(ids)
     .fetch_all(conn)
     .await?;

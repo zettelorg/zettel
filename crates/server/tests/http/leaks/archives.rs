@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, ensure};
+use axum::http::StatusCode;
 use uuid::Uuid;
 use zip::ZipArchive;
 
@@ -74,6 +75,15 @@ pub(super) fn has_only(body: &[u8], expected: BTreeSet<Uuid>) -> Result<()> {
     ensure!(
         exported == expected,
         "the export has {exported:?} and not {expected:?}"
+    );
+    Ok(())
+}
+
+/// An export is everything at once, and is not among what the assistant of the server reads.
+pub(super) fn is_refused(status: StatusCode) -> Result<()> {
+    ensure!(
+        status == StatusCode::FORBIDDEN,
+        "the assistant asked for an export and was answered {status}"
     );
     Ok(())
 }

@@ -28,6 +28,7 @@ mod personal;
 mod principal;
 pub mod public;
 mod queue;
+mod refusals;
 mod removal;
 mod scope;
 pub mod search;

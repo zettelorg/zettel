@@ -139,6 +139,15 @@ pub(super) fn all_there(
     if !truth.page(page).is_some_and(is_theirs) {
         return Ok(());
     }
+    let is_said = lists(operation) || operation.id.as_str() == "get_thread";
+    // The assistant of the server reads nothing that is said: its routes are a list, and these are not on it.
+    if caller.is_assistant && is_said {
+        ensure!(
+            !answer.status.is_success(),
+            "the assistant reads {uri}: {answer:?}"
+        );
+        return Ok(());
+    }
     let on_page = || threads.iter().filter(|thread| thread.page == page);
     if lists(operation) {
         let list: ThreadList = answer

@@ -1,6 +1,6 @@
 //! The assistant of a workspace.
 
-use zettel_api::AiConnectionId;
+use zettel_api::{AiConnectionId, SpaceId};
 
 use super::{Actor, Fixture};
 use crate::TestDb;
@@ -80,6 +80,17 @@ impl AssistantWorld {
             "INSERT INTO ai_models (connection_id, model, tools) VALUES ($1::uuid, $2, 'yes')";
         db.run(sql, &[&self.connection.0.to_string(), model])
             .await?;
+        Ok(())
+    }
+
+    /// Opens a space to the assistant. Those of the fixtures are closed, as the column has it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn open(db: &TestDb, space: SpaceId) -> anyhow::Result<()> {
+        let sql = "UPDATE spaces SET assistant = 'open' WHERE id = $1::uuid";
+        db.run(sql, &[&space.0.to_string()]).await?;
         Ok(())
     }
 

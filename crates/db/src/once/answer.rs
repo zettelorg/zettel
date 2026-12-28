@@ -5,7 +5,7 @@ use uuid::Uuid;
 use zettel_api::{Made, UserId, WorkspaceId};
 
 use super::NamedChange;
-use crate::access::as_reader;
+use crate::access::{as_reader, goes_everywhere};
 use crate::comments::{TO_READ_COMMENTS, readable_comments, readable_threads};
 use crate::tags::seen_tags;
 use crate::{Authority, Db, DbError, Principal, Refusal, Scope};
@@ -143,7 +143,9 @@ impl Db {
                     WHERE l.workspace_id = $1 AND l.space_id = $5 AND l.page_id IS NULL
                    UNION ALL
                    SELECT 1 FROM groups g CROSS JOIN me
-                    WHERE g.workspace_id = $1 AND g.id = $5 AND me.role <> 'guest' AND $4 IS NULL
+                    WHERE g.workspace_id = $1 AND g.id = $5 AND me.role <> 'guest' AND ",
+                goes_everywhere!(),
+                "
                    UNION ALL
                    SELECT 1 FROM files f JOIN pages p ON p.workspace_id = $1 AND p.id = f.page_id
                      JOIN readable r ON r.id = p.access_list_id

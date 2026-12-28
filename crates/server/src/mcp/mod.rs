@@ -14,7 +14,7 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, FromRequest as _, Request, State};
 use axum::http::{HeaderValue, header};
-use axum::middleware::{Next, from_fn_with_state};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, any};
 use axum::{Extension, Router};
@@ -56,9 +56,11 @@ fn tools(app: Router) -> anyhow::Result<MethodRouter> {
     Ok(zettel_mcp::service(app, catalog()?, VERSION)?)
 }
 
-/// The layers of the application are inside, so the endpoint needs its own.
+/// The layers of the application are inside, so the endpoint needs its own. It is no route of the assistant
+/// of the server, which is told so here as everywhere.
 fn framed(endpoint: MethodRouter) -> Router {
-    http::framed(Router::new().route(PATH, endpoint), TIME_LIMIT)
+    let endpoint = Router::new().route(PATH, endpoint);
+    http::framed(endpoint.layer(from_fn(http::only_its_reads)), TIME_LIMIT)
 }
 
 /// Lets a request in that comes with a valid token, and with options that exist.

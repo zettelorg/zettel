@@ -15,7 +15,7 @@ use zettel_test_support::TestDb;
 
 use super::archives;
 use super::complete::complete;
-use super::known::{Known, marks};
+use super::known::{Known, ids_in, marks};
 use super::people::{Caller, Stage};
 use super::said::{self, Thread};
 use super::truth::{File, Truth};
@@ -43,17 +43,6 @@ struct Question {
     about: Option<Uuid>,
     uri: String,
     body: Value,
-}
-
-/// Every id in a text, whatever is around it.
-pub(super) fn ids_in(text: &str) -> BTreeSet<Uuid> {
-    const LENGTH: usize = 36;
-    let is_id = |start: usize| text.get(start..start + LENGTH);
-    (0..text.len())
-        .filter_map(is_id)
-        .filter(|word| word.as_bytes().get(8) == Some(&b'-'))
-        .filter_map(|word| Uuid::try_parse(word).ok())
-        .collect()
 }
 
 /// Whether there is something like the secret of a link, a session or a token in a text.
@@ -162,6 +151,9 @@ impl Reading<'_> {
         };
         names_only(&known, &answer)?;
         let text = whole_texts(&answer)?;
+        if self.caller.is_assistant {
+            self.truth.names_nobody(&text)?;
+        }
         ensure!(
             !has_secret(&without_version(&text)),
             "it has a secret: {text}"
@@ -415,7 +407,8 @@ pub(super) async fn everything(
     let mut problems = Vec::new();
     let search = Search::in_memory(Db::from_pool(stage.db.pool().clone()), Cpu::default());
     let threads = said::threads(&stage.db).await?;
-    for some in stage.callers.chunks(AT_ONCE) {
+    let readers: Vec<_> = stage.callers.iter().chain(&stage.assistants).collect();
+    for some in readers.chunks(AT_ONCE) {
         let mut readings = Vec::new();
         for caller in some {
             let truth = (truth, threads.as_slice());

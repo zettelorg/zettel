@@ -195,7 +195,7 @@ pub(super) async fn people_of(
     scope: &Scope,
     threads: &[Kept],
 ) -> Result<Names, DbError> {
-    let people = names_of_people(conn, scope.workspace_id(), &named(threads).people).await?;
+    let people = names_of_people(conn, scope, &named(threads).people).await?;
     Ok(Names {
         people,
         ..Names::default()
