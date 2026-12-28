@@ -99,7 +99,7 @@ previews fetch <PAGE> --href <HREF>
 previews list <PAGE> [--after <ID>]
 properties change <PROPERTY> --edit <rename|set_offers> [--name <NAME>] [--offers.offers <any_page|rows_of>] [--offers.page-id <PAGE>]
 properties change-option <PROPERTY> <OPTION> --edit <rename|set_color|move> [--color <grey|blue|green|amber|rose|violet>] [--name <NAME>] [--to.to <first|last|after>] [--to.option-id <OPTION>]
-properties change-page <PAGE> <PROPERTY> --edit <set_text|set_url|set_number|set_tick|set_days|set_option|change_options|change_tags|change_people|change_pages|clear> [--add <JSON>] [--days.days <one|span>] [--days.day <DAY>] [--days.first <FIRST>] [--days.last <LAST>] [--expected.seen <anything|empty|text>] [--expected.text <TEXT>] [--number <NUMBER>] [--option-id <OPTION>] [--remove <JSON>] [--text <TEXT>] [--tick <ticked|unticked>] [--url <URL>]
+properties change-page <PAGE> <PROPERTY> --edit <set_text|set_url|set_number|set_tick|set_days|set_option|change_options|change_tags|change_people|change_pages|clear> [--add <JSON>] [--days.days <one|span>] [--days.day <DAY>] [--days.first <FIRST>] [--days.last <LAST>] [--expected.seen <anything|empty|text|url>] [--expected.text <TEXT>] [--expected.url <URL>] [--number <NUMBER>] [--option-id <OPTION>] [--remove <JSON>] [--text <TEXT>] [--tick <ticked|unticked>] [--url <URL>]
 properties create --kind.kind <text|number|checkbox|date|select|multi_select|person|relation|url> [--kind.offers.offers <any_page|rows_of>] [--kind.offers.page-id <PAGE>] --name <NAME>
 properties create-option <PROPERTY> --color.color <by_name|this> [--color.is <grey|blue|green|amber|rose|violet>] --name <NAME> --to.to <first|last|after> [--to.option-id <OPTION>]
 properties delete <PROPERTY>

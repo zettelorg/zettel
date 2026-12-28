@@ -65,8 +65,9 @@ pub struct PageNode {
     pub is_public: bool,
 }
 
-/// Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of databases: a row is
-/// asked for by its id, or with the rows of its database.
+/// Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that
+/// the reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,
+/// and names that row as what it is in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct TreePage {
     pub pages: Vec<PageNode>,

@@ -997,8 +997,8 @@ trash. `conflict`: the cell would hold more than 100 things.
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "$defs": {
-    "SeenText": {
-      "description": "What a text or an address may replace.",
+    "SeenValue": {
+      "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
       "oneOf": [
         {
           "description": "The last change wins.",
@@ -1031,7 +1031,7 @@ trash. `conflict`: the cell would hold more than 100 things.
           "type": "object"
         },
         {
-          "description": "For an address, the address as text.",
+          "description": "The cell of a text held this. That of an address never does.",
           "properties": {
             "seen": {
               "enum": [
@@ -1040,7 +1040,7 @@ trash. `conflict`: the cell would hold more than 100 things.
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -1049,6 +1049,29 @@ trash. `conflict`: the cell would hold more than 100 things.
           },
           "required": [
             "text",
+            "seen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cell of an address held this. That of a text never does.",
+          "properties": {
+            "seen": {
+              "enum": [
+                "url"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+              "format": "link-address",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
             "seen"
           ],
           "type": "object"
@@ -1071,10 +1094,10 @@ trash. `conflict`: the cell would hold more than 100 things.
               "type": "string"
             },
             "expected": {
-              "$ref": "#/$defs/SeenText"
+              "$ref": "#/$defs/SeenValue"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -1098,7 +1121,7 @@ trash. `conflict`: the cell would hold more than 100 things.
               "type": "string"
             },
             "expected": {
-              "$ref": "#/$defs/SeenText"
+              "$ref": "#/$defs/SeenValue"
             },
             "url": {
               "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -1124,7 +1147,7 @@ trash. `conflict`: the cell would hold more than 100 things.
               "type": "string"
             },
             "number": {
-              "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+              "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
               "format": "double",
               "type": "number"
             }
@@ -1552,8 +1575,8 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "$defs": {
-    "SeenText": {
-      "description": "What a text or an address may replace.",
+    "SeenValue": {
+      "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
       "oneOf": [
         {
           "description": "The last change wins.",
@@ -1586,7 +1609,7 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
           "type": "object"
         },
         {
-          "description": "For an address, the address as text.",
+          "description": "The cell of a text held this. That of an address never does.",
           "properties": {
             "seen": {
               "enum": [
@@ -1595,7 +1618,7 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -1604,6 +1627,29 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
           },
           "required": [
             "text",
+            "seen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cell of an address held this. That of a text never does.",
+          "properties": {
+            "seen": {
+              "enum": [
+                "url"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+              "format": "link-address",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
             "seen"
           ],
           "type": "object"
@@ -1634,10 +1680,10 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
                         "type": "string"
                       },
                       "expected": {
-                        "$ref": "#/$defs/SeenText"
+                        "$ref": "#/$defs/SeenValue"
                       },
                       "text": {
-                        "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+                        "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
                         "format": "cell-text",
                         "maxLength": 2000,
                         "minLength": 1,
@@ -1661,7 +1707,7 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
                         "type": "string"
                       },
                       "expected": {
-                        "$ref": "#/$defs/SeenText"
+                        "$ref": "#/$defs/SeenValue"
                       },
                       "url": {
                         "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -1687,7 +1733,7 @@ or a value does not fit its property. `value_changed`: a text is not the one tha
                         "type": "string"
                       },
                       "number": {
-                        "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                        "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                         "format": "double",
                         "type": "number"
                       }
@@ -2495,7 +2541,7 @@ was given only a part of its setup, and can save it as a new view.
                       "type": "string"
                     },
                     "number": {
-                      "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                      "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                       "format": "double",
                       "type": "number"
                     }
@@ -2983,7 +3029,7 @@ was given only a part of its setup, and can save it as a new view.
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -4066,8 +4112,8 @@ the trash.
 {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
 {
   "$defs": {
-    "SeenText": {
-      "description": "What a text or an address may replace.",
+    "SeenValue": {
+      "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
       "oneOf": [
         {
           "description": "The last change wins.",
@@ -4100,7 +4146,7 @@ the trash.
           "type": "object"
         },
         {
-          "description": "For an address, the address as text.",
+          "description": "The cell of a text held this. That of an address never does.",
           "properties": {
             "seen": {
               "enum": [
@@ -4109,7 +4155,7 @@ the trash.
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -4118,6 +4164,29 @@ the trash.
           },
           "required": [
             "text",
+            "seen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cell of an address held this. That of a text never does.",
+          "properties": {
+            "seen": {
+              "enum": [
+                "url"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+              "format": "link-address",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
             "seen"
           ],
           "type": "object"
@@ -4198,10 +4267,10 @@ the trash.
                     "type": "string"
                   },
                   "expected": {
-                    "$ref": "#/$defs/SeenText"
+                    "$ref": "#/$defs/SeenValue"
                   },
                   "text": {
-                    "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+                    "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
                     "format": "cell-text",
                     "maxLength": 2000,
                     "minLength": 1,
@@ -4225,7 +4294,7 @@ the trash.
                     "type": "string"
                   },
                   "expected": {
-                    "$ref": "#/$defs/SeenText"
+                    "$ref": "#/$defs/SeenValue"
                   },
                   "url": {
                     "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -4251,7 +4320,7 @@ the trash.
                     "type": "string"
                   },
                   "number": {
-                    "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                    "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                     "format": "double",
                     "type": "number"
                   }
@@ -5145,7 +5214,7 @@ than a test, a sort or a group needs. `conflict`: the database has 50 views, whi
                       "type": "string"
                     },
                     "number": {
-                      "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                      "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                       "format": "double",
                       "type": "number"
                     }
@@ -5633,7 +5702,7 @@ than a test, a sort or a group needs. `conflict`: the database has 50 views, whi
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -6821,7 +6890,7 @@ Counts the rows of a view that the caller can open, up to 10,000.
                       "type": "string"
                     },
                     "number": {
-                      "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                      "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                       "format": "double",
                       "type": "number"
                     }
@@ -7309,7 +7378,7 @@ Counts the rows of a view that the caller can open, up to 10,000.
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -8196,7 +8265,7 @@ those. Of a relation, the pages that the caller cannot open are not named.
 }
 
 === list_page_tree
-Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.
+Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.
 
 They come as a flat list. Each says what it is below, unless the caller cannot see that page.
 
@@ -8804,8 +8873,8 @@ is not the one that was expected.
 {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
 {
   "$defs": {
-    "SeenText": {
-      "description": "What a text or an address may replace.",
+    "SeenValue": {
+      "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
       "oneOf": [
         {
           "description": "The last change wins.",
@@ -8838,7 +8907,7 @@ is not the one that was expected.
           "type": "object"
         },
         {
-          "description": "For an address, the address as text.",
+          "description": "The cell of a text held this. That of an address never does.",
           "properties": {
             "seen": {
               "enum": [
@@ -8847,7 +8916,7 @@ is not the one that was expected.
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,
@@ -8856,6 +8925,29 @@ is not the one that was expected.
           },
           "required": [
             "text",
+            "seen"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The cell of an address held this. That of a text never does.",
+          "properties": {
+            "seen": {
+              "enum": [
+                "url"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+              "format": "link-address",
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
             "seen"
           ],
           "type": "object"
@@ -8966,10 +9058,10 @@ is not the one that was expected.
                     "type": "string"
                   },
                   "expected": {
-                    "$ref": "#/$defs/SeenText"
+                    "$ref": "#/$defs/SeenValue"
                   },
                   "text": {
-                    "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+                    "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
                     "format": "cell-text",
                     "maxLength": 2000,
                     "minLength": 1,
@@ -8993,7 +9085,7 @@ is not the one that was expected.
                     "type": "string"
                   },
                   "expected": {
-                    "$ref": "#/$defs/SeenText"
+                    "$ref": "#/$defs/SeenValue"
                   },
                   "url": {
                     "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
@@ -9019,7 +9111,7 @@ is not the one that was expected.
                     "type": "string"
                   },
                   "number": {
-                    "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                    "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                     "format": "double",
                     "type": "number"
                   }
@@ -10487,7 +10579,7 @@ kind, or a place is from another list. `not_found`: the page is no database, or 
                       "type": "string"
                     },
                     "number": {
-                      "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+                      "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
                       "format": "double",
                       "type": "number"
                     }
@@ -10975,7 +11067,7 @@ kind, or a place is from another list. `not_found`: the page is no database, or 
               "type": "string"
             },
             "text": {
-              "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+              "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
               "format": "cell-text",
               "maxLength": 2000,
               "minLength": 1,

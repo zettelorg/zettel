@@ -5,7 +5,7 @@ import type { Days } from "./Days";
 import type { LinkHref } from "./LinkHref";
 import type { OptionId } from "./OptionId";
 import type { PageId } from "./PageId";
-import type { SeenText } from "./SeenText";
+import type { SeenValue } from "./SeenValue";
 import type { TagId } from "./TagId";
 import type { Tick } from "./Tick";
 import type { UserId } from "./UserId";
@@ -14,4 +14,4 @@ import type { UserId } from "./UserId";
  * One change to what a page has of a property. Each of them can be sent twice and is the same as once.
  * It has to fit the kind of the property.
  */
-export type ValueEdit = { "edit": "set_text", text: CellText, expected: SeenText, } | { "edit": "set_url", url: LinkHref, expected: SeenText, } | { "edit": "set_number", number: CellNumber, } | { "edit": "set_tick", tick: Tick, } | { "edit": "set_days", days: Days, } | { "edit": "set_option", option_id: OptionId, } | { "edit": "change_options", add: Array<OptionId>, remove: Array<OptionId>, } | { "edit": "change_tags", add: Array<TagId>, remove: Array<TagId>, } | { "edit": "change_people", add: Array<UserId>, remove: Array<UserId>, } | { "edit": "change_pages", add: Array<PageId>, remove: Array<PageId>, } | { "edit": "clear" };
+export type ValueEdit = { "edit": "set_text", text: CellText, expected: SeenValue, } | { "edit": "set_url", url: LinkHref, expected: SeenValue, } | { "edit": "set_number", number: CellNumber, } | { "edit": "set_tick", tick: Tick, } | { "edit": "set_days", days: Days, } | { "edit": "set_option", option_id: OptionId, } | { "edit": "change_options", add: Array<OptionId>, remove: Array<OptionId>, } | { "edit": "change_tags", add: Array<TagId>, remove: Array<TagId>, } | { "edit": "change_people", add: Array<UserId>, remove: Array<UserId>, } | { "edit": "change_pages", add: Array<PageId>, remove: Array<PageId>, } | { "edit": "clear" };

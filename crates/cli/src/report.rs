@@ -127,7 +127,9 @@ fn after_refusal(refusal: &Refusal) -> Option<&'static str> {
             Some("Read the page again, and make the change to the version it has now")
         }
         ApiErrorCode::ValueChanged => {
-            Some("Read the properties of the page again, and say the text that is there with `expected`")
+            Some(
+                "Read the properties of the page again, and say what is there with --expected.seen text and --expected.text, or url and --expected.url",
+            )
         }
         ApiErrorCode::PageDamaged => {
             Some("Whoever can edit the page can recover it, in the browser")

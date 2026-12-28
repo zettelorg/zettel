@@ -236,7 +236,7 @@ pub use token::{
 pub use tree::{PageNode, PageOrder, ParentRef, Placement, TreePage};
 pub use value::{
     CellNumber, CellText, Days, NamedEdit, NamedValue, NotFinite, OtherPages, PageProperty,
-    PropertyValue, RelatedPage, RelatedState, SeenText, Tick, ValueEdit, ValueNow,
+    PropertyValue, RelatedPage, RelatedState, SeenValue, Tick, ValueEdit, ValueNow,
 };
 pub use version::{
     BlockChange, CompareWith, KeptVersion, RenameVersion, RestoredVersion, VersionBody,

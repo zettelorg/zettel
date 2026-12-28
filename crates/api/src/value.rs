@@ -14,7 +14,8 @@ use crate::{
 };
 
 wire_text! {
-    /// The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.
+    /// The text in a cell. It may have several lines. White space around it is removed, so that the first and
+    /// the last line are never blank. There is no empty one: a cell without text has no value.
     #[derive(Debug)]
     CellText {
         what: "text of a value",
@@ -34,8 +35,9 @@ fn is_text(text: &str) -> bool {
     text.chars().all(is_shown)
 }
 
-/// A number in a cell: any that JSON can say, so neither infinite nor "not a number". It comes back as it
-/// was sent, to the last digit.
+/// A number in a cell: a double of 64 bits, neither infinite nor "not a number". So about 15 digits of it
+/// count, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.
+/// What is stored comes back the same every time.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, ToSchema, TS)]
 #[serde(try_from = "f64", into = "f64")]
 #[schema(value_type = f64)]
@@ -180,16 +182,19 @@ pub enum ValueNow {
     Value { value: PropertyValue },
 }
 
-/// What a text or an address may replace.
+/// What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold
+/// of the two can be said here as it was read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "seen", rename_all = "snake_case")]
-pub enum SeenText {
+pub enum SeenValue {
     /// The last change wins.
     Anything,
     /// The cell had no value.
     Empty,
-    /// For an address, the address as text.
+    /// The cell of a text held this. That of an address never does.
     Text { text: CellText },
+    /// The cell of an address held this. That of a text never does.
+    Url { url: LinkHref },
 }
 
 /// One change to what a page has of a property. Each of them can be sent twice and is the same as once.
@@ -201,12 +206,12 @@ pub enum ValueEdit {
     /// and the answer is `value_changed`.
     SetText {
         text: CellText,
-        expected: SeenText,
+        expected: SeenValue,
     },
     /// As for a text.
     SetUrl {
         url: LinkHref,
-        expected: SeenText,
+        expected: SeenValue,
     },
     SetNumber {
         number: CellNumber,
@@ -360,6 +365,39 @@ mod tests {
     }
 
     #[test]
+    fn white_space_around_a_text_is_removed() {
+        let text = CellText::try_from(" \n one\n\ttwo \n".to_owned()).unwrap();
+        assert_eq!(text.as_str(), "one\n\ttwo");
+        assert!(CellText::try_from(" \n".to_owned()).is_err());
+    }
+
+    /// An address is kept as it was sent, and may be longer than a text.
+    #[test]
+    fn whatever_a_cell_holds_can_be_said_as_what_was_seen() {
+        let long = format!("https://example.org/{}", "a".repeat(2028));
+        // Not composed: a text would be another one.
+        let apart = "https://example.org/e\u{301}";
+        for address in [long.as_str(), apart] {
+            let held = PropertyValue::Url {
+                url: LinkHref::parse(address).unwrap(),
+            };
+            let held = serde_json::to_value(held).unwrap();
+            let seen = json!({ "seen": "url", "url": held["url"] });
+            let read: SeenValue = serde_json::from_value(seen).unwrap();
+            let SeenValue::Url { url } = read else {
+                panic!("not an address: {read:?}");
+            };
+            assert_eq!(url.as_str(), address);
+        }
+        let held = PropertyValue::Text {
+            text: CellText::try_from("a".repeat(2000)).unwrap(),
+        };
+        let held = serde_json::to_value(held).unwrap();
+        let seen = json!({ "seen": "text", "text": held["text"] });
+        assert!(serde_json::from_value::<SeenValue>(seen).is_ok());
+    }
+
+    #[test]
     fn a_span_ends_after_it_begins() {
         let span =
             |first: &str, last: &str| json!({ "days": "span", "first": first, "last": last });
@@ -374,6 +412,7 @@ mod tests {
         let page = PageId::generate();
         let edits = [
             json!({ "edit": "set_text", "text": "Seeds", "expected": { "seen": "empty" } }),
+            json!({ "edit": "set_url", "url": "https://example.org/", "expected": { "seen": "url", "url": "https://example.org/old" } }),
             json!({ "edit": "set_number", "number": 2.5 }),
             json!({ "edit": "set_tick", "tick": "ticked" }),
             json!({ "edit": "set_days", "days": { "days": "span", "first": "2026-05-01", "last": "2026-05-03" } }),

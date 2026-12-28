@@ -113,7 +113,7 @@ export type { WriteBody } from "../generated/WriteBody";
 export type { WriteMarkdown } from "../generated/WriteMarkdown";
 export type { WrittenBody } from "../generated/WrittenBody";
 export type { WrittenMarkdown } from "../generated/WrittenMarkdown";
-export type { SeenText } from "../generated/SeenText";
+export type { SeenValue } from "../generated/SeenValue";
 export type { SetupSeen } from "../generated/SetupSeen";
 export type { ShownColumn } from "../generated/ShownColumn";
 export type { SortBy } from "../generated/SortBy";

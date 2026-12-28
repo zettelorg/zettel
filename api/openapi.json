@@ -2321,7 +2321,7 @@
         "type": "string"
       },
       "CellNumber": {
-        "description": "A number in a cell: any that JSON can say, so neither infinite nor \"not a number\". It comes back as it\nwas sent, to the last digit.",
+        "description": "A number in a cell: a double of 64 bits, neither infinite nor \"not a number\". So about 15 digits of it\ncount, a whole number is exact up to 2^53, and whatever has more digits is stored as the nearest double.\nWhat is stored comes back the same every time.",
         "format": "double",
         "type": "number"
       },
@@ -2333,7 +2333,7 @@
         "type": "integer"
       },
       "CellText": {
-        "description": "The text in a cell. It may have several lines. There is no empty one: a cell without text has no value.",
+        "description": "The text in a cell. It may have several lines. White space around it is removed, so that the first and\nthe last line are never blank. There is no empty one: a cell without text has no value.",
         "format": "cell-text",
         "maxLength": 2000,
         "minLength": 1,
@@ -11752,8 +11752,8 @@
         "format": "secret",
         "type": "string"
       },
-      "SeenText": {
-        "description": "What a text or an address may replace.",
+      "SeenValue": {
+        "description": "What a text or an address may replace: what the cell held when somebody looked. Whatever a cell can hold\nof the two can be said here as it was read.",
         "oneOf": [
           {
             "description": "The last change wins.",
@@ -11786,7 +11786,7 @@
             "type": "object"
           },
           {
-            "description": "For an address, the address as text.",
+            "description": "The cell of a text held this. That of an address never does.",
             "properties": {
               "seen": {
                 "enum": [
@@ -11800,6 +11800,25 @@
             },
             "required": [
               "text",
+              "seen"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The cell of an address held this. That of a text never does.",
+            "properties": {
+              "seen": {
+                "enum": [
+                  "url"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "$ref": "#/components/schemas/LinkHref"
+              }
+            },
+            "required": [
+              "url",
               "seen"
             ],
             "type": "object"
@@ -13750,7 +13769,7 @@
         "type": "object"
       },
       "TreePage": {
-        "description": "Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of databases: a row is\nasked for by its id, or with the rows of its database.",
+        "description": "Up to 5,000 pages of the tree, by id, without those in the trash and without the rows of the databases that\nthe reader can open: a row is asked for by its id, or with the rows of its database. A page below a row is here,\nand names that row as what it is in.",
         "properties": {
           "next": {
             "oneOf": [
@@ -13908,7 +13927,7 @@
                 "type": "string"
               },
               "expected": {
-                "$ref": "#/components/schemas/SeenText"
+                "$ref": "#/components/schemas/SeenValue"
               },
               "text": {
                 "$ref": "#/components/schemas/CellText"
@@ -13931,7 +13950,7 @@
                 "type": "string"
               },
               "expected": {
-                "$ref": "#/components/schemas/SeenText"
+                "$ref": "#/components/schemas/SeenValue"
               },
               "url": {
                 "$ref": "#/components/schemas/LinkHref"
@@ -29163,7 +29182,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash.",
+        "summary": "Lists the pages the caller can see, by id and 5,000 at a time, without those in the trash and the rows of databases.",
         "tags": [
           "pages"
         ],
