@@ -12,6 +12,7 @@ use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
 use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
+use crate::assistant::withdraw_all;
 use crate::codec::decode;
 use crate::sso::keep_by_hand;
 use crate::tenancy::{LetInBy, keep_let_in};
@@ -149,6 +150,9 @@ pub(crate) async fn give_role(
         && let Some(list) = give_private_space(tx, user).await?
     {
         tx.signal(WorkspaceSignal::SpacesChanged(list));
+    }
+    if to == WorkspaceRole::Guest {
+        withdraw_all(tx, user).await?;
     }
     if to < WorkspaceRole::Admin {
         end_invites_of(tx.conn(), workspace, user).await?;

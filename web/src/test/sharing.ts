@@ -70,6 +70,7 @@ export function aSpace(changes: Partial<Space> = {}): Space {
     icon: null,
     position: positions[0],
     level: "full",
+    assistant: "open",
     ...changes,
   };
 }

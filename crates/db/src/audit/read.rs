@@ -88,9 +88,12 @@ enum Secret {
 fn secret_of(action: AuditAction) -> Secret {
     use AuditAction as A;
     match action {
-        A::SpaceCreated | A::SpaceRenamed | A::SpaceDeleted | A::SpaceAccessChanged => {
-            Secret::Space
-        }
+        A::SpaceCreated
+        | A::SpaceRenamed
+        | A::SpaceDeleted
+        | A::SpaceAccessChanged
+        | A::SpaceOpenedToAssistant
+        | A::SpaceClosedToAssistant => Secret::Space,
         A::AccessTakenOver => Secret::List,
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
@@ -138,6 +141,14 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::TokenCreated
         | A::TokenRevoked
         | A::PrivateSpaceReturned
+        | A::AiConnectionAdded
+        | A::AiConnectionChanged
+        | A::AiConnectionKeyChanged
+        | A::AiConnectionDeleted
+        | A::AssistantSwitchedOn
+        | A::AssistantSwitchedOff
+        | A::AssistantTakenAway
+        | A::AssistantMoved
         | A::PublicLinksTurnedOn
         | A::PublicLinksTurnedOff
         // An admin knows of all tags.

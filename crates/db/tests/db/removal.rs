@@ -16,7 +16,9 @@ use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
+use zettel_test_support::fixtures::{
+    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
+};
 
 use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
@@ -24,7 +26,9 @@ use crate::tenancy::{tenant_rows, until_waiting};
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-const UNTIL_REMOVED: [&str; 23] = [
+const UNTIL_REMOVED: [&str; 25] = [
+    "ai_connection_workspaces",
+    "ai_workspaces",
     "access_grants",
     "access_lists",
     "audit_log",
@@ -58,6 +62,7 @@ async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     BodyWorld::create(test_db, workspace, &pages).await?;
     TagWorld::create(test_db, workspace, &pages).await?;
     ImportWorld::create(test_db, workspace, &pages).await?;
+    AssistantWorld::create(test_db, workspace).await?;
     Ok(pages)
 }
 
