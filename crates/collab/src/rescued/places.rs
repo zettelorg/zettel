@@ -110,36 +110,51 @@ impl<'a, Texts: Fn(&Place) -> usize> Ways<'a, Texts> {
     }
 
     /// The ways that have come as far as the next letter which a way has come to. They go on with each
-    /// place that begins there, and without. A place that has no letter in common with another one is
-    /// taken if it can be: to leave it out would be good for nothing. Returns how much work that was, or
-    /// `None` at the end.
-    fn step(&mut self, next: &mut usize) -> Option<usize> {
-        let (at, here) = self.open.pop_first()?;
+    /// place that begins there, and without. The work of each is taken from `steps` before it is done: a
+    /// way that they do not pay for stays where it is, with those behind it, and no step is left. `None`
+    /// at the end.
+    fn step(&mut self, next: &mut usize, steps: &mut usize) -> Option<()> {
+        let (at, mut here) = self.open.pop_first()?;
         let places = self.places.get(*next..).unwrap_or_default();
         *next += places.partition_point(|place| place.letters.start < at);
         let places = self.places.get(*next..).unwrap_or_default();
         let begin_here = *next..*next + places.partition_point(|place| place.letters.start == at);
-        let work = here.len() * (begin_here.len() + 1) * (WAY + SHAPE * self.counted.len());
+        let work = (begin_here.len() + 1) * (WAY + SHAPE * self.counted.len());
         // Without a place that begins here, on to the next one that does.
         let on = match places.first() {
             Some(place) if place.letters.start > at => place.letters.start,
             Some(_) => at + 1,
             None => {
+                *steps = steps.saturating_sub(here.len() * work);
                 self.end(here);
-                return Some(work);
+                return Some(());
             }
         };
-        for (taken, way) in here {
-            let mut needs_no_other_way = false;
-            for index in begin_here.clone() {
-                let is_alone = self.alone.get(index) == Some(&true);
-                needs_no_other_way |= self.take(index, &taken, way) && is_alone;
-            }
-            if !needs_no_other_way {
-                self.put(on, taken, way);
-            }
+        while let Some((taken, way)) = here.pop_first() {
+            let Some(left) = steps.checked_sub(work) else {
+                here.insert(taken, way);
+                self.open.insert(at, here);
+                *steps = 0;
+                return Some(());
+            };
+            *steps = left;
+            self.go_on(&taken, way, begin_here.clone(), on);
         }
-        Some(work)
+        Some(())
+    }
+
+    /// A way goes on from the letter that it has come to: with each of the places that begin there, and
+    /// without, to the letter `on`. A place that has no letter in common with another one is taken if it
+    /// can be: to leave it out would be good for nothing.
+    fn go_on(&mut self, taken: &Taken, way: Way, begin_here: Range<usize>, on: usize) {
+        let mut needs_no_other_way = false;
+        for index in begin_here {
+            let is_alone = self.alone.get(index) == Some(&true);
+            needs_no_other_way |= self.take(index, taken, way) && is_alone;
+        }
+        if !needs_no_other_way {
+            self.put(on, taken.clone(), way);
+        }
     }
 
     /// No place begins behind these ways.
@@ -183,7 +198,8 @@ fn alone(places: &[Place]) -> Vec<bool> {
 /// most letters of texts that such places can have together, and of those ways one with the most stretches
 /// that a page has put back with them. They come out in their order. `texts` says how many
 /// texts of its shape can stand at a place: the more, the later the place is. The work is taken from
-/// `steps`: when none are left, the best that was found by then comes out.
+/// `steps`, and none is done that they do not pay for: when too few are left, the best that was found by
+/// then comes out.
 pub(super) fn most_letters(
     mut places: Vec<Place>,
     texts: impl Fn(&Place) -> usize,
@@ -192,12 +208,7 @@ pub(super) fn most_letters(
     places.sort_by_key(|place| (place.letters.start, place.letters.end));
     let mut ways = Ways::new(&places, texts);
     let mut next = 0;
-    while *steps > 0 {
-        let Some(work) = ways.step(&mut next) else {
-            break;
-        };
-        *steps = steps.saturating_sub(work);
-    }
+    while *steps > 0 && ways.step(&mut next, steps).is_some() {}
     ways.best()
 }
 
@@ -311,12 +322,34 @@ mod tests {
         });
         let places: Vec<_> = places.collect();
         assert_eq!(of_each(&best(&places, |_| 3)), [3, 3]);
-        // Enough for the ways that take the second "aa", and not for those that go on behind it.
-        let mut steps = 6 * (WAY + 2 * SHAPE);
+        // Enough for the way that takes the second "aa", and not for those that go on behind it: one way
+        // at the first letter with two places, two at the second letter with none, and at the third the
+        // first two of three, with two places each.
+        let enough = (3 + 2 + 2 * 3) * (WAY + 2 * SHAPE);
+        let mut steps = enough;
         let taken = most_letters(places.clone(), |_| 3, &mut steps);
         assert_eq!((steps, of_each(&taken)), (0, [0, 2]));
+        // A step less, and the way that has the first "aa" goes on no more.
+        let mut steps = enough - 1;
+        let taken = most_letters(places.clone(), |_| 3, &mut steps);
+        assert_eq!((steps, of_each(&taken)), (0, [0, 1]));
+        // Three steps pay for no way.
         let mut steps = 3;
         let taken = most_letters(places, |_| 3, &mut steps);
-        assert_eq!((steps, taken.len()), (0, 1));
+        assert_eq!((steps, taken), (0, Vec::new()));
+    }
+
+    /// What a way costs is known before it goes on. A thousand texts begin at the first letter: a way
+    /// that the steps do not pay for takes none of them, by however little.
+    #[test]
+    fn a_way_that_the_steps_do_not_pay_for_does_not_go_on() {
+        let places: Vec<_> = (0..1_000).map(|shape| place(shape, 0..shape + 1)).collect();
+        let way = 1_001 * WAY;
+        let mut steps = way - 1;
+        assert_eq!(most_letters(places.clone(), |_| 1, &mut steps), []);
+        assert_eq!(steps, 0);
+        let mut steps = way;
+        let taken = most_letters(places, |_| 1, &mut steps);
+        assert_eq!((steps, taken), (0, vec![place(999, 0..1_000)]));
     }
 }
