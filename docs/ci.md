@@ -106,8 +106,10 @@ time for updates.
 **Merge the pull request "chore(release): 1.2.3".** [release-please](https://github.com/googleapis/release-please) keeps
 it: after every push to `main`, `release-please.yaml` brings it up to date with what has landed since the last release.
 
-1. **The version** comes from the Conventional Commits since then. Below 1.0.0 a `feat` or a `fix` gives the next patch
-   (`0.3.1` → `0.3.2`) and a breaking change (`feat!:`) the next minor (`0.4.0`); from 1.0.0 on it is as semver says. The
+1. **The version** comes from the Conventional Commits since then. Below 1.0.0 a commit of any type, `docs` and `ci`
+   included, gives the next patch (`0.3.1` → `0.3.2`) and a breaking change (`feat!:`) the next minor (`0.4.0`). From
+   1.0.0 on a `feat` gives the next minor, a breaking change the next major and anything else the next patch. So there
+   is a pull request of the next release as soon as anything has landed, and it waits until somebody wants one. The
    first release is `0.1.0`. `release-please-config.json` has these rules, and `.release-please-manifest.json` the last
    version, which only release-please writes, as it does `version.txt`.
    The changelog of the first release begins where releases were set up (`bootstrap-sha`). Of the 1,650 commits before
@@ -159,11 +161,13 @@ The cache may make a job faster and is not to make one fail. If it is empty or a
 for a pull request has a secret, and the token of a run can only read. From a fork it cannot be more, whatever the workflow says. Its caches
 are its own: GitHub shows them to nobody else. What it uses are the runners.
 
-**There is one secret**, the key of the app that makes releases, and only `release-please.yaml` uses it, for `main`. With it somebody can
-write to branches, pull requests and tags of this repository, as far as the rules below let the app.
+**There is one secret**, the key of the app that makes releases, and only `release-please.yaml` uses it. With it somebody can write to
+branches, pull requests and tags of this repository, as far as the rules below let the app, which is more than write access gives: the app
+may make the tags of releases. So the key is in the environment `release`, which GitHub gives to a job of `main` and refuses to every other
+branch, whatever its workflow says. The key is as safe as `main` is.
 
-**Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission, and
-can read that key in the same way. So give write access only to people who may publish and release.
+**Whoever can push a branch to this repository can publish from it**, because they can edit the workflow and ask for the permission. So
+give write access only to people who may publish.
 
 `main` reads only caches that `main` has written. Even so, **nothing that is published is built from a cache.** Code from npm runs in the
 jobs of `main` too, and what writes a cache could put something into it. So the image that is published is built with `--no-cache`, from
@@ -187,8 +191,10 @@ The gates need no secrets and no variables. Releases need one app. This is what 
    those who may release. The app of the next point is on its bypass list, or it cannot tag.
 5. **The app that makes releases.** The organisation → **Settings → Developer settings → GitHub Apps → New GitHub App**: any name, any
    homepage, no webhook, and of the _Repository permissions_ **Contents**, **Issues** and **Pull requests**, each _Read and write_. Then
-   **Install App**, for this repository only. Two secrets of the repository (**Settings → Secrets and variables → Actions**) tell the
-   workflow about it: `BOT_CLIENT_ID`, the _Client ID_ on the app's page, and `BOT_APP_PRIVATE_KEY`, the whole file that **Generate a
-   private key** downloads. Until both are there, `release-please.yaml` says so in its run and does nothing.
+   **Install App**, for this repository only. Two secrets tell the workflow about it: `BOT_CLIENT_ID`, the _Client ID_ on the app's
+   page, and `BOT_APP_PRIVATE_KEY`, the whole file that **Generate a private key** downloads. They are secrets of the environment
+   `release` (**Settings → Environments**), whose _Deployment branches and tags_ are _Selected branches and tags_ with `main` alone, and
+   not secrets of the repository, which every branch could read. Until both are there, `release-please.yaml` says so in its run and
+   does nothing.
 6. **Renovate**, if somebody is to propose updates: install [the app](https://github.com/apps/renovate) for this repository. It reads
    `.renovaterc.json5`, needs the issues of the repository for its dashboard, and makes its labels by itself.

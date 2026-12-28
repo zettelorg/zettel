@@ -8,8 +8,9 @@
 # the release on GitHub, and the tag starts ci.yaml, which publishes the image and the chart after its gates.
 #
 # This is the one workflow with a secret: the key of a GitHub App. Whatever a run does with GitHub's own token
-# starts no other workflow, so the pull request would get no checks and the tag would publish nothing. It runs
-# for main alone and never for a pull request, so a pull request cannot get at the key.
+# starts no other workflow, so the pull request would get no checks and the tag would publish nothing. The key
+# is in the environment `release`, which GitHub gives to a job of main and to no other branch, so neither a pull
+# request nor a branch that somebody pushes with a workflow of its own can get at it.
 name: Release Please
 
 on:
@@ -30,6 +31,11 @@ jobs:
     name: The pull request of the next release, or its tag
     # Somebody can start it by hand on any branch. It is about main whatever it is started on.
     if: github.ref == 'refs/heads/main'
+    # Both secrets are in this environment, which only main may use (docs/ci.md, Settings). Nothing is deployed
+    # here, so it leaves no deployment behind for every push.
+    environment:
+      name: release
+      deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
