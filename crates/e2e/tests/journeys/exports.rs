@@ -124,7 +124,7 @@ async fn what_somebody_can_open_is_exported_and_opened_again() -> Result<()> {
     assert_eq!(manifest["counts"]["files"], 1);
     assert_eq!(manifest["counts"]["file_bytes"], map.len());
 
-    // The page as people read it, as Zettel reads it, and its file beside it.
+    // The page as people read it, as Zettel reads it, and its file in the folder for the files of the page.
     let record = export.json(&format!("zettel/pages/{}.json", trip.0))?;
     assert_eq!(record["title"], "Trip");
     let path = record["path"].as_str().context("no path")?;
@@ -138,7 +138,7 @@ async fn what_somebody_can_open_is_exported_and_opened_again() -> Result<()> {
     };
     assert_eq!(stored["id"], file.id.0.to_string());
     let beside = stored["path"].as_str().context("no path")?;
-    assert_eq!(beside, path.replace("Trip.md", "Trip/whole.bin"));
+    assert_eq!(beside, path.replace("Trip.md", "Trip/_files/whole.bin"));
     assert!(
         export.entries.get(beside) == Some(&map),
         "the file is not as it was sent"
