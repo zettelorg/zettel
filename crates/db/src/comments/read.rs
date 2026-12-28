@@ -15,7 +15,7 @@ use crate::body::names_of_people;
 use crate::{Db, DbError, Refusal, Scope};
 
 /// What somebody needs on a page to read its threads and comments. This is the one place that says so: every
-/// statement that reads them for somebody is made by [`threads_of`], which asks for it.
+/// statement that reads them for somebody is made by `threads_of!`, which asks for it.
 pub const TO_READ_COMMENTS: AccessLevel = AccessLevel::View;
 
 /// How many threads one part of a list has.

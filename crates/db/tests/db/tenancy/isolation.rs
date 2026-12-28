@@ -10,7 +10,8 @@ use zettel_api::{
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, PublicWorld, TagWorld, World,
+    AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, PublicWorld,
+    TagWorld, World,
 };
 
 use super::invites::{invite, link, made};
@@ -34,6 +35,15 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     invite(db, &both, InviteRole::Member, n).await?;
     Ok(both)
 }
+
+/// Everybody who wrote a comment is mentioned in the text of its page and told of the comment, everywhere.
+/// Nothing writes these tables yet.
+pub(super) const TOLD: [&str; 2] = [
+    "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
+     SELECT workspace_id, page_id, id::text, author_id FROM comments",
+    "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
+     SELECT workspace_id, id, author_id, 'reply', page_id, thread_id, id, author_id FROM comments",
+];
 
 /// A group of the provider let everybody in, everywhere.
 pub(super) const BY_A_RULE: &str =
@@ -66,6 +76,10 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         ImportWorld::create(&test_db, workspace, pages).await?;
         AssistantWorld::create(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, pages).await?;
+        CommentWorld::create(&test_db, workspace, pages).await?;
+    }
+    for told in TOLD {
+        test_db.run(told, &[]).await?;
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;

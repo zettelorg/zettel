@@ -4,10 +4,10 @@ use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld,
+    AssistantWorld, BodyWorld, CommentWorld, ImportWorld, PageWorld, PublicWorld, TagWorld,
 };
 
-use super::isolation::BY_A_RULE;
+use super::isolation::{BY_A_RULE, TOLD};
 use super::{announced, tenant_rows};
 use crate::support::{refused_as, scope, world};
 
@@ -70,6 +70,10 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
         ImportWorld::create(&test_db, workspace, &pages).await?;
         AssistantWorld::create(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, &pages).await?;
+        CommentWorld::create(&test_db, workspace, &pages).await?;
+    }
+    for told in TOLD {
+        test_db.run(told, &[]).await?;
     }
     // A line in both logs, so that no table is empty.
     let name = WorkspaceName::try_from("Family".to_owned())?;
