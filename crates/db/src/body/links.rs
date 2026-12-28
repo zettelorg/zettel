@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::PgExecutor;
 use uuid::Uuid;
-use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId, WorkspaceId};
+use zettel_api::{DisplayName, PageId, PageList, PageTitle, UserId};
 use zettel_doc::markdown::Names;
 
 use crate::access::{as_reader, readable_cte};

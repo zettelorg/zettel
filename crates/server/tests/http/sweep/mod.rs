@@ -485,7 +485,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         if promise.in_space() {
             found.push(Box::pin(confined::check(case, promise)).await);
         }
-        found.push(for_assistant::check(case, promise).await);
+        found.push(Box::pin(for_assistant::check(case, promise)).await);
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }
