@@ -80,6 +80,9 @@ const ELSEWHERE: usize = 3;
 /// The text of each page as it is settled.
 type Settled = BTreeMap<Uuid, String>;
 
+/// What is stored of the pages that a link can show: their text, and what the server found behind their links.
+type Stored<'a> = (&'a Settled, &'a [Preview]);
+
 /// Everything about one link.
 struct Visitor<'a> {
     app: App,
@@ -129,8 +132,9 @@ pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
         Ok((page.parse()?, text.to_owned()))
     });
     let settled: Settled = settled.collect::<Result<_>>()?;
+    let stored: Stored = (&settled, previews.as_slice());
     let asks = async |secret: &str, link: Option<&PublicLink>| -> Result<()> {
-        let visitor = Visitor::new(db, (secret, link), truth, (&settled, &previews)).await?;
+        let visitor = Visitor::new(db, (secret, link), truth, stored).await?;
         let asked = visitor.ask_for_everything().await;
         asked.with_context(|| format!("with the link {link:?}"))
     };
@@ -147,7 +151,7 @@ pub(super) async fn everything(stage: &Stage, truth: &Truth) -> Result<usize> {
     let mut commented = 0;
     for link in truth.public_links.iter().filter(|link| truth.is_good(link)) {
         let secret = secrets.get(&link.id).context("no secret")?;
-        let unmoved = hears_nothing_of_comments(stage, (truth, &settled), (secret, link)).await;
+        let unmoved = hears_nothing_of_comments(stage, (truth, stored), (secret, link)).await;
         let unmoved = unmoved.with_context(|| format!("with the link {link:?}"))?;
         commented += usize::from(unmoved);
     }
@@ -163,14 +167,14 @@ type Shown = (StatusCode, [Option<HeaderValue>; 2], Bytes);
 /// nobody who asks here.
 async fn hears_nothing_of_comments(
     stage: &Stage,
-    (truth, settled): (&Truth, &Settled),
+    (truth, stored): (&Truth, Stored<'_>),
     (secret, link): (&str, &PublicLink),
 ) -> Result<bool> {
     let at_a_browser = |it: &&Caller| it.user == link.kept_by && it.token().is_none();
     let Some(keeper) = stage.callers.iter().find(at_a_browser) else {
         return Ok(false);
     };
-    let visitor = || Visitor::new(&stage.db, (secret, Some(link)), truth, settled);
+    let visitor = || Visitor::new(&stage.db, (secret, Some(link)), truth, stored);
     let before = visitor().await?;
     let seen = before.all_that_is_shown().await?;
     let mut begun = 0;
@@ -257,7 +261,7 @@ impl<'a> Visitor<'a> {
         db: &TestDb,
         (secret, link): (&'a str, Option<&PublicLink>),
         truth: &'a Truth,
-        (settled, previews): (&'a Settled, &'a [Preview]),
+        (settled, previews): Stored<'a>,
     ) -> Result<Self> {
         let link = link.filter(|link| truth.is_good(link));
         let shows = |page: &&Page| link.is_some_and(|link| truth.shows(link, page));
