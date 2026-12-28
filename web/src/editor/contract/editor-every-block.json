@@ -233,7 +233,36 @@
       "indent": 0,
       "content": {
         "type": "link_preview",
-        "href": "https://example.org/trip"
+        "text": [
+          {
+            "type": "text",
+            "text": "The trip ",
+            "marks": [
+              {
+                "type": "link",
+                "href": "https://example.org/trip"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "there",
+            "marks": [
+              {
+                "type": "bold"
+              },
+              {
+                "type": "link",
+                "href": "https://example.org/trip"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": " ",
+            "marks": []
+          }
+        ]
       }
     },
     {
@@ -241,7 +270,18 @@
       "indent": 1,
       "content": {
         "type": "embed",
-        "href": "https://vimeo.com/76979871"
+        "text": [
+          {
+            "type": "text",
+            "text": "https://vimeo.com/76979871",
+            "marks": [
+              {
+                "type": "link",
+                "href": "https://vimeo.com/76979871"
+              }
+            ]
+          }
+        ]
       }
     },
     {
