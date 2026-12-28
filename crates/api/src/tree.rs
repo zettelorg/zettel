@@ -59,6 +59,9 @@ pub struct PageNode {
     pub updated_at: Timestamp,
     /// Who did that. `null` if nobody knows, or that account is gone.
     pub edited_by: Option<Editor>,
+    /// Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,
+    /// without an account.
+    pub is_public: bool,
 }
 
 /// Up to 5,000 pages of the tree, by id, without those in the trash.
@@ -98,6 +101,7 @@ mod tests {
                 "person": { "user_id": UserId::generate(), "display_name": "Ana" },
                 "through": { "kind": "mcp", "token": null },
             },
+            "is_public": false,
         });
         let read: PageNode = serde_json::from_value(node.clone()).unwrap();
         assert_eq!(

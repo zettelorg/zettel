@@ -1,16 +1,16 @@
 import { File as FileIcon, ImageOff } from "lucide-react";
 import { useState } from "react";
 
-import type { BlockContent, FileId, TableCell } from "@/api/types";
+import type { FileId } from "@/api/types";
 import { Icon } from "@/ui";
 
 import { InlineText, PageName } from "./inline";
 import { ScrollStop } from "./scroll-stop";
-import type { BlockSources } from "./sources";
+import type { BlockSources, ReadCell, ReadContent } from "./sources";
 
-type Of<Type extends BlockContent["type"]> = Extract<BlockContent, { type: Type }>;
+type Of<Type extends ReadContent["type"]> = Extract<ReadContent, { type: Type }>;
 
-interface LeafProps<Type extends BlockContent["type"]> {
+interface LeafProps<Type extends ReadContent["type"]> {
   content: Of<Type>;
   sources: BlockSources;
 }
@@ -93,7 +93,7 @@ export function PageLeaf({ content, sources }: LeafProps<"page_link">) {
   return <PageName page={content.page_id} sources={sources} className="rb-page" />;
 }
 
-function Cell({ cell, sources }: { cell: TableCell; sources: BlockSources }) {
+function Cell({ cell, sources }: { cell: ReadCell; sources: BlockSources }) {
   const Tag = cell.kind === "header" ? "th" : "td";
   return (
     <Tag colSpan={cell.columns} rowSpan={cell.rows} dir="auto">
@@ -102,6 +102,10 @@ function Cell({ cell, sources }: { cell: TableCell; sources: BlockSources }) {
   );
 }
 
+/** The rows of a table, each as its cells. */
+const rowsOf = (content: Of<"table">): readonly (readonly ReadCell[])[] =>
+  content.rows.map(({ cells }) => cells);
+
 /** A table in a box of its own, which scrolls sideways where the table is wider than the page. */
 export function TableLeaf({ content, sources }: LeafProps<"table">) {
   return (
@@ -109,9 +113,9 @@ export function TableLeaf({ content, sources }: LeafProps<"table">) {
       <ScrollStop label="Table. The arrow keys scroll it." />
       <table>
         <tbody>
-          {content.rows.map((row, at) => (
+          {rowsOf(content).map((cells, at) => (
             <tr key={at}>
-              {row.cells.map((cell, column) => (
+              {cells.map((cell, column) => (
                 <Cell key={column} cell={cell} sources={sources} />
               ))}
             </tr>
@@ -122,12 +126,16 @@ export function TableLeaf({ content, sources }: LeafProps<"table">) {
   );
 }
 
-/** A block that this version of the app does not know: its text, and that it is more than that. */
+/**
+ * A block that this version of the app does not know: its text, and that it is more than that. A
+ * visitor is not told what the block is called.
+ */
 export function UnknownLeaf({ content }: LeafProps<"unsupported">) {
+  const named = "name" in content ? ` (${content.name})` : "";
   return (
     <div className="rb-unknown">
       <span className="rb-unknown-note">
-        A block that this version of Zettel cannot show ({content.name}). Its text:
+        A block that this version of Zettel cannot show{named}. Its text:
       </span>
       {content.text}
     </div>

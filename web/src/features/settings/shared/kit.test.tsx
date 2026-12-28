@@ -158,6 +158,22 @@ describe("SecretDialog", () => {
     expect(within(dialog).getByText(/^Works until .*2027/)).toBeInTheDocument();
   });
 
+  it("says of the address of a public link what it lets anybody do, and that it has no end of its own", async () => {
+    const address = `https://notes.example.org/shared/${"cd".repeat(32)}`;
+    await renderAtAnAddress(
+      <SecretDialog
+        secret={{ kind: "public_link", value: address, expiresAt: null }}
+        onClose={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Copy the public link" });
+    expect(within(dialog).getByLabelText("Public link")).toHaveValue(address);
+    expect(within(dialog).getByRole("note")).toHaveTextContent(
+      "This address is shown only this once. Copy it now and give it to whoever should read the page. Anybody who has it can read the page, without an account. If it gets lost, make a new address for the link. The old one then stops working.",
+    );
+    expect(within(dialog).getByText("Works until somebody ends it.")).toBeInTheDocument();
+  });
+
   it("closes with the button that says it was copied", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

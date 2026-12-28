@@ -17,6 +17,10 @@ const sizes = {
   page: "text-h1 leading-[1.15] shell:text-title",
 } as const;
 
+/** How a heading of each size is drawn, for a heading that is drawn without a router around it. */
+export const headingLook = (size: keyof typeof sizes): string =>
+  `${sizes[size]} font-bold tracking-title outline-none`;
+
 export interface PageHeadingProps {
   /** The name of the screen. It is also the title of the window. */
   title: string;
@@ -93,7 +97,7 @@ export function PageHeading({
       ref={heading}
       tabIndex={-1}
       aria-label={children === undefined ? undefined : title}
-      className={`${sizes[size]} font-bold tracking-title outline-none ${className ?? ""}`}
+      className={`${headingLook(size)} ${className ?? ""}`}
     >
       {children ?? title}
     </h1>

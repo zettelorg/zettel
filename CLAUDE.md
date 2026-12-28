@@ -260,7 +260,9 @@ says what the link shows. What a visitor gets has types of its own (`crates/api/
 decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
 ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
 (`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
-in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
+in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
+told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
+themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
 
 ## UI
 

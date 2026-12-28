@@ -1,4 +1,37 @@
-import type { FileDisposition, FileId, Icon, PageId, UserId } from "@/api/types";
+import type {
+  Block,
+  FileDisposition,
+  FileId,
+  Icon,
+  Inline,
+  Mark,
+  PageId,
+  PublicBlock,
+  PublicInline,
+  PublicMark,
+  PublicTableCell,
+  TableCell,
+  UserId,
+} from "@/api/types";
+
+/**
+ * A block to read: as a member of the workspace gets it, or as a visitor of a public link does.
+ * The two are drawn by the same code, which branches on every kind of either, so that a new kind
+ * of block, of a piece of a line or of a mark stops the build until it is drawn for both.
+ */
+export type ReadBlock = Pick<Block, "indent" | "content"> | PublicBlock;
+export type ReadContent = ReadBlock["content"];
+export type ReadInline = Inline | PublicInline;
+export type ReadMark = Mark | PublicMark;
+export type ReadCell = TableCell | PublicTableCell;
+
+/**
+ * How a link to another site is drawn for a reader. `plain`: a link like any other, for somebody
+ * who reads what the people of their own workspace wrote. `marked`: with a sign that it leaves
+ * and where to, for a visitor, who reads what a stranger wrote under the address of this site.
+ * `refused`: as its words, because the address should never have come.
+ */
+export type Leaving = "plain" | "marked" | "refused";
 
 /** A page as the reader may see it. */
 export interface LinkedPage {
@@ -19,13 +52,22 @@ export interface BlockSources {
   page: (id: PageId) => LinkedPage | null;
   /** What a person is called, or `null` if the reader may not know. */
   person: (id: UserId) => string | null;
+  /**
+   * The same for a visitor, who gets names without accounts: by the place of the name in the list
+   * that came with the page.
+   */
+  mentioned: (place: number) => string | null;
   /** Where a file of the page is fetched, or `null` if this reader cannot have it. */
   file: (id: FileId, disposition: FileDisposition) => string | null;
+  /** How a link to this address, which is one of the web, is drawn. */
+  leaving: (href: string) => Leaving;
 }
 
 /** For blocks that are drawn where nothing is known of pages, people and files. */
 export const noSources: BlockSources = {
   page: () => null,
   person: () => null,
+  mentioned: () => null,
   file: () => null,
+  leaving: () => "plain",
 };

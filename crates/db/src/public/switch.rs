@@ -83,8 +83,8 @@ impl Db {
         })
         .await?;
         if to == PublicLinksSwitch::Off {
-            let ended = sqlx::query_scalar(
-                "DELETE FROM public_links WHERE workspace_id = $1 RETURNING page_id",
+            let ended = sqlx::query_as(
+                "DELETE FROM public_links WHERE workspace_id = $1 RETURNING page_id, shows",
             );
             let ended = ended.bind(workspace.0).fetch_all(tx.conn()).await?;
             log_ends(&mut tx, ended, LinkEnd::TurnedOff).await?;

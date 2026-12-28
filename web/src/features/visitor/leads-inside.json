@@ -1,0 +1,177 @@
+{
+  "origin": "https://notes.example.org",
+  "cases": [
+    {
+      "address": "https://notes.example.org/sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/w/family",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/w/family/p/plan-0190b2f0-7c3a-7e4b-9a51-0242ac120002",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/api/docs",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/?next=/shared/abc",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/#/shared/abc",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/shared",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/Shared/abc",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/w/shared/abc",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org//shared/abc",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/shared/../w/family",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/shared/%2e%2e/w/family",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/shared/abc/../../sign-in",
+      "inside": true
+    },
+    {
+      "address": "HTTPS://NOTES.EXAMPLE.ORG/sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://Notes.Example.org:443/sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://user@notes.example.org/sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://user:word@notes.example.org/sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org\\sign-in",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org\\@other.example.org/",
+      "inside": true
+    },
+    {
+      "address": "https://notes.example.org/shared/abc",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org/shared/abc/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org/shared/abc?x=1#y",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org/shared/",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org/shared/abc/../def",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org:8443/sign-in",
+      "inside": false
+    },
+    {
+      "address": "http://notes.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org./sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://sub.notes.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://notes.example.org.other.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://other.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://other.example.org/?to=https://notes.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "https://other.example.org@notes.example.com/",
+      "inside": false
+    },
+    {
+      "address": "https://example.org/shared/abc",
+      "inside": false
+    },
+    {
+      "address": "mailto:ana@notes.example.org",
+      "inside": false
+    },
+    {
+      "address": "tel:+15550100",
+      "inside": false
+    },
+    {
+      "address": "zettel:page/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
+      "inside": false
+    },
+    {
+      "address": "//notes.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "/sign-in",
+      "inside": false
+    },
+    {
+      "address": "notes.example.org/sign-in",
+      "inside": false
+    },
+    {
+      "address": "not an address",
+      "inside": false
+    },
+    {
+      "address": "",
+      "inside": false
+    }
+  ]
+}

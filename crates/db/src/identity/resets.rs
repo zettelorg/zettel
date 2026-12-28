@@ -120,7 +120,7 @@ impl Db {
             record_apart(tx.conn(), workspace, &ended, Some(user)).await?;
         }
         // For the same reason: whoever held the account may have made one, to read on.
-        end_links_of(tx.conn(), user, LinkEnd::PasswordReset, Some(user)).await?;
+        end_links_of(&mut tx, user, LinkEnd::PasswordReset, Some(user)).await?;
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;

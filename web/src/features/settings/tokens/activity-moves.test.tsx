@@ -47,7 +47,7 @@ describe("a page that a program moved", () => {
       expect(api.calls(`POST ${P}/{page_id}/move`)).toEqual([
         {
           path: { workspace_id, page_id: stews.id },
-          query: {},
+          query: { public: "ask" },
           body: {
             parent: { in: "space", space_id: engineering.id },
             order: { to: "last" },

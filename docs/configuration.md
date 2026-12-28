@@ -884,7 +884,7 @@ backup is put back, links that were withdrawn since are there again: see [backup
 
 The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that
 log to yourself, or have the proxy leave out what comes after `/shared/` and `/api/shared/`. If a proxy asks everybody to sign in before
-they get to Zettel, it has to let `/shared/`, `/api/shared/` and `/assets/` through.
+they get to Zettel, it has to let `/shared/`, `/api/shared/` and `/assets/` through, and `/theme.js`, without which a page starts in the light theme.
 
 ```console
 ZETTEL_PUBLIC_LINKS=no
