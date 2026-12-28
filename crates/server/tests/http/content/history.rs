@@ -11,7 +11,8 @@ use zettel_api::{
     MarkdownLoss, PageId, RestoredVersion, TokenScope, VersionBody, VersionCause, VersionChange,
     VersionChanges, VersionId, VersionList, VersionMarkdown,
 };
-use zettel_test_support::fixtures::{Actor, Bodies, paragraph};
+use zettel_doc::engine::{Element, TextRun};
+use zettel_test_support::fixtures::{Actor, Bodies, Tree, paragraph};
 
 use super::support::{Stage, append, refused, replace, text_of};
 use crate::tenancy::{send, uri};
@@ -319,6 +320,42 @@ async fn what_cannot_come_back_is_told() -> Result<()> {
     let restored = stage.restore(page, version).await?;
     assert_eq!(restored.lost, [MarkdownLoss::UnknownBlock]);
     assert_eq!(stage.lines(page).await?, ["Soup or salad?", "Bread"]);
+    stage.close().await
+}
+
+/// A block that this version does not know stays what it is when it is still on the page. The version here is from
+/// between a merge and its repair: two people made two kinds of one block, so two blocks have one id.
+#[tokio::test]
+async fn a_block_that_nobody_can_write_stays_when_a_version_comes_back() -> Result<()> {
+    let stage = Stage::new().await?;
+    let tree = Tree::new(&stage.db, &stage.world.a);
+    let page = tree.page(stage.pages.team.top(), "Kitchen").await?;
+    let line = |text: &str| Element::new("textBlock").with_child(TextRun::new(text));
+    let canvas = Element::new("canvas").with_attribute("id", "b0");
+    let nodes = vec![
+        canvas.with_child(line("Floor plan")).into(),
+        line("Bread").into(),
+    ];
+    let bodies = Bodies::new(&stage.db, &stage.world.a).await?;
+    bodies.draw(page, nodes).await?;
+    let unknown = stage.blocks(page).await?.blocks.swap_remove(0);
+    ensure!(
+        matches!(unknown.content, BlockContent::Unsupported { .. }),
+        "{unknown:?}"
+    );
+
+    let mut version = [paragraph("Eggs"), unknown.clone(), paragraph("Milk")];
+    version[0].id.clone_from(&unknown.id);
+    let version = stage.older(page, &version).await?;
+    let restored = stage.restore(page, version).await?;
+    assert_eq!(restored.lost, []);
+    let after = stage.blocks(page).await?.blocks;
+    let [first, same, last] = after.as_slice() else {
+        anyhow::bail!("{after:?}");
+    };
+    assert_eq!(texts(&[first.clone(), last.clone()]), ["Eggs", "Milk"]);
+    assert_eq!(same, &unknown);
+    assert_ne!(first.id, unknown.id);
     stage.close().await
 }
 

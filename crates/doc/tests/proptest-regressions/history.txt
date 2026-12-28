@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc fe43bbcd5b9aec0cadae9a70c2d2a0d009b1f6e4bc057b439c7de6c51d2c075e # shrinks to (now, then) = ([Element(Element { name: "poll", attributes: {"id": Text("b0")}, children: [Element(Element { name: "textBlock", attributes: {}, children: [Text([TextRun { text: "a\nb", marks: {} }])] })] }), Element(Element { name: "textBlock", attributes: {}, children: [Text([TextRun { text: "a", marks: {} }])] })], [Element(Element { name: "textBlock", attributes: {"id": Text("b0")}, children: [] }), Element(Element { name: "poll", attributes: {"id": Text("b0")}, children: [Element(Element { name: "textBlock", attributes: {}, children: [Text([TextRun { text: "a\nb", marks: {} }])] })] }), Element(Element { name: "textBlock", attributes: {"id": Text("b1")}, children: [] }), Element(Element { name: "textBlock", attributes: {"id": Text("b2")}, children: [] }), Element(Element { name: "textBlock", attributes: {"id": Text("b3")}, children: [] })])
