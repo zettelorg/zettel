@@ -1,9 +1,16 @@
-//! Every route that changes something is called while the database is lost with the `COMMIT` of the change: it
-//! answers as it does when nothing goes wrong.
+//! Every route that stores the name of its change is called while the database is lost with the `COMMIT` of the
+//! change: it answers as it does when nothing goes wrong.
 //!
 //! So what a route answers with is read before that `COMMIT`. A handler that looks afterwards says that the
-//! database is gone, of a change that is stored, as soon as the two come apart. Signing in and setting the server
-//! up, which this does not reach, have their tests in `crates/db/tests/db/identity`.
+//! database is gone, of a change that is stored, as soon as the two come apart.
+//!
+//! The routes of `NOT_TOLD` and `SUCCEEDS_ELSEWHERE` are not called here: they store no name, or do not succeed in
+//! the world of the sweep. Of those, signing in with a password and setting the server up answer with an account,
+//! and have their tests in `crates/db/tests/db/identity`. The others have no such test. They ask the database
+//! nothing after they have written, because they answer with nothing, or with what was there before: signing out,
+//! visiting a page, checking a connection of the assistant, going to a provider, and connecting an account to
+//! one or taking it away. One of them that begins to answer with what is stored gets its test with
+//! `TestDb::lose_after`.
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::ChangeKey;

@@ -245,8 +245,8 @@ one transaction that commits: a second one would be told that it is done.
    It asks for its answer plain, as gzip and as brotli in turn, as a browser does, and unpacks it (`Packing` in
    `tests/http/support.rs`): an answer that is a stream of its own has to stand a compression that reads it.
    Every change is sent twice with one `Change-Key` (`sweep/once.rs`): a route that does not answer `already_done` then
-   needs a line in `NOT_TOLD` that says why. And once while the database is lost with its `COMMIT` (`sweep/lost.rs`):
-   a handler asks the database nothing after the function that writes.
+   needs a line in `NOT_TOLD` that says why. One that stores its name is also sent once while the database is lost
+   with its `COMMIT` (`sweep/lost.rs`): a handler asks the database nothing after the function that writes.
    A route that only reads, a search by POST included, gets its rule in `tests/http/leaks/` if it brings a new
    kind of parameter, body or answer, and the test fails without one: random people read everything there, and may
    see only what they can open.
