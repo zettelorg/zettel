@@ -26,6 +26,13 @@ use crate::{ApiError, AppState, Lane};
 /// their access was taken away. A page is asked about when its turn comes, whatever the time.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
 
+/// How long an export may take. Whoever takes it at the least speed gets about 675 MiB in that time, and the
+/// turn is for somebody else after it, whatever is left.
+pub(super) const LONGEST: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// What is said in the log of an export that took too long.
+pub(super) const TOOK_TOO_LONG: &str = "an export may take twelve hours, and this one took longer";
+
 /// The most that is given out at a time.
 const PIECE: usize = 256 << 10;
 
@@ -39,6 +46,8 @@ pub(super) struct Export {
     began_as: WorkspaceRole,
     looked: Instant,
     look_again: Duration,
+    began: Instant,
+    longest: Duration,
     /// Always there, but while the processor has it.
     archive: Option<Archive>,
     kept: Kept,
@@ -90,6 +99,8 @@ impl Export {
             scope,
             looked: Instant::now(),
             look_again: LOOK_AGAIN,
+            began: Instant::now(),
+            longest: LONGEST,
             archive: Some(archive),
             kept,
             step: Step::Pages(0),
@@ -135,11 +146,15 @@ impl Export {
         }
     }
 
-    /// Fails if the server stops, and now and then asks who reads, as [`Export::look`] does.
+    /// Fails if the server stops or the export has taken too long, and now and then asks who reads, as
+    /// [`Export::look`] does.
     async fn look_again(&mut self) -> Result<(), AppError> {
         if self.state.shutdown().is_cancelled() {
             let message = "the server is stopping";
             return Err(AppError::refused(ApiErrorCode::Unavailable, message));
+        }
+        if self.began.elapsed() >= self.longest {
+            return Err(AppError::refused(ApiErrorCode::RateLimited, TOOK_TOO_LONG));
         }
         if self.looked.elapsed() < self.look_again {
             return Ok(());

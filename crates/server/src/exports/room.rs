@@ -12,9 +12,9 @@ use tokio::time::timeout;
 use zettel_api::{ApiErrorCode, UserId};
 
 use crate::app_error::AppError;
-use crate::http::TIME_LIMIT;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{COME_BACK, Room};
+use crate::http::{Haste, Hurry, TIME_LIMIT};
 use crate::memory::Memory;
 use crate::places::Places;
 
@@ -51,8 +51,13 @@ const LEAST: usize = 16 * MIB;
 const TOO_MANY_PAGES: &str = "this server has not enough memory to export so many pages at once: export a \
      space or a page, or give the server more memory";
 
-/// The right to export, until it is dropped.
-pub(super) type Turn = Place<UserId>;
+/// The right to export, until it is dropped. There are few of them, so whoever has one has to take the export
+/// at the least speed of the server, like a visitor: a connection that is slower is closed, and the turn is free.
+#[derive(Debug)]
+pub(super) struct Turn {
+    _place: Place<UserId>,
+    _hurry: Hurry,
+}
 
 /// What the exports of a server share. Clones share it.
 #[derive(Debug, Clone)]
@@ -74,13 +79,18 @@ impl Exports {
         }
     }
 
-    /// Waits until this account may export. Ask after it is known that it may read what it asks for.
+    /// Waits until this account may export, on the connection that it asks on, which has to hurry from then
+    /// on. Ask after it is known that it may read what it asks for.
     ///
     /// # Errors
     ///
     /// `rate_limited` if that takes too long, or too many wait.
-    pub(super) async fn turn(&self, user: UserId) -> Result<Turn, AppError> {
-        self.turns.turn(user, PATIENCE).await
+    pub(super) async fn turn(&self, user: UserId, connection: &Haste) -> Result<Turn, AppError> {
+        let place = self.turns.turn(user, PATIENCE).await?;
+        Ok(Turn {
+            _place: place,
+            _hurry: connection.hurry(),
+        })
     }
 
     /// Memory for one export, which has none yet.
@@ -154,8 +164,10 @@ impl Kept {
 mod tests {
     use futures_util::FutureExt as _;
 
+    use super::super::stream::{LONGEST, TOOK_TOO_LONG};
     use super::*;
     use crate::ApiError;
+    use crate::http::Taking;
 
     fn code(error: AppError) -> ApiErrorCode {
         ApiError::from(error).code()
@@ -227,6 +239,15 @@ mod tests {
         assert!(words.contains("waits five seconds for them"));
         assert!(words.contains("Whoever waits longer than ten seconds"));
         assert_eq!((PATIENCE_FOR_MEMORY.as_secs(), PATIENCE.as_secs()), (5, 10));
+        // How fast an export has to be taken, and for how long at most.
+        let least = usize::try_from(zettel_db::files::LEAST_SPEED).unwrap();
+        assert!(words.contains("Whoever takes an export has to take 16 KiB a second"));
+        assert!(words.contains("whenever it has waited a minute for them in all"));
+        assert_eq!((least, Taking::WINDOW.as_secs()), (16 * 1024, 60));
+        assert!(words.contains("an export may take twelve hours, which is about 675 MiB"));
+        let longest = usize::try_from(LONGEST.as_secs()).unwrap();
+        assert_eq!((longest / 3600, least * longest / MIB), (12, 675));
+        assert!(words.contains(TOOK_TOO_LONG), "the words in the log");
     }
 
     #[tokio::test]
@@ -239,14 +260,66 @@ mod tests {
     async fn one_account_exports_one_thing_at_a_time() {
         let exports = Exports::with(Memory::from_mib(1024));
         let (ana, ben) = (UserId::generate(), UserId::generate());
-        let first = exports.turn(ana).await.unwrap();
-        assert!(exports.turn(ana).now_or_never().is_none(), "two at once");
-        let of_ben = exports.turn(ben).now_or_never().expect("he waits");
-        let refused = exports.turn(ana).await.unwrap_err();
+        let line = Haste::default();
+        let first = exports.turn(ana, &line).await.unwrap();
+        assert!(
+            exports.turn(ana, &line).now_or_never().is_none(),
+            "two at once"
+        );
+        let of_ben = exports.turn(ben, &line).now_or_never().expect("he waits");
+        let refused = exports.turn(ana, &line).await.unwrap_err();
         assert_eq!(code(refused), ApiErrorCode::RateLimited);
         // Whoever hangs up gives the turn back.
         drop(first);
-        exports.turn(ana).now_or_never().unwrap().unwrap();
+        exports.turn(ana, &line).now_or_never().unwrap().unwrap();
         drop(of_ben);
+    }
+
+    /// Four readers who take a byte now and then would keep everybody else from exporting for as long as they
+    /// like. So a turn makes its connection hurry: the server looks at it as at a visitor's, and closes one
+    /// that drips, which gives the turn to the next.
+    #[tokio::test(start_paused = true)]
+    async fn whoever_drips_loses_the_connection_and_the_turn() {
+        const SECOND: Duration = Duration::from_secs(1);
+        let least = usize::try_from(zettel_db::files::LEAST_SPEED).unwrap();
+        let exports = Exports::with(Memory::from_mib(1024));
+        let readers: Vec<UserId> = (0..TURNS.in_all.running)
+            .map(|_| UserId::generate())
+            .collect();
+        let mut lines = Vec::new();
+        for (number, reader) in readers.iter().enumerate() {
+            let taking = Taking::new(Taking::WINDOW);
+            assert!(taking.look_in().is_none(), "nobody has to hurry yet");
+            let turn = exports.turn(*reader, &taking.haste()).await.unwrap();
+            assert!(taking.look_in().is_some(), "an export has to be taken");
+            // The first one takes what a line of 128 kbit/s carries, and the others less.
+            let each_second = if number == 0 { least } else { least - 1 };
+            lines.push((taking, Some(turn), each_second));
+        }
+        let waiting = UserId::generate();
+        let other = Haste::default();
+        assert!(exports.turn(waiting, &other).now_or_never().is_none());
+        // What the server does with a connection: it notes how long it has waited and how much was taken, and
+        // closes it when that is too little, which drops whatever answers on it.
+        let window = usize::try_from(Taking::WINDOW.as_secs()).unwrap();
+        for second in 1..=window {
+            for (taking, turn, each_second) in &mut lines {
+                if !taking.is_fast_enough(SECOND, *each_second) {
+                    assert_eq!(second, window, "it is looked at after the whole window");
+                    drop(turn.take());
+                }
+            }
+        }
+        let open: Vec<bool> = lines.iter().map(|(_, turn, _)| turn.is_some()).collect();
+        assert_eq!(open, [true, false, false, false]);
+        for (taking, turn, _) in &lines {
+            assert_eq!(taking.look_in().is_some(), turn.is_some());
+        }
+        // The turns are free for whoever waited.
+        exports
+            .turn(waiting, &other)
+            .now_or_never()
+            .unwrap()
+            .unwrap();
     }
 }

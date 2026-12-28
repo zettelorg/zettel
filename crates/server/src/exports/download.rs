@@ -14,7 +14,7 @@ use crate::app_error::AppError;
 use crate::auth::{AnyMember, FullMember, PageScoped};
 use crate::error::Refusals;
 use crate::files::content_disposition;
-use crate::http::{PathParams, Place, Query};
+use crate::http::{Haste, PathParams, Place, Query};
 use crate::pages::PagePath;
 use crate::spaces::SpacePath;
 use crate::{ApiError, AppState};
@@ -58,8 +58,9 @@ pub(crate) async fn download_workspace_export(
     PageScoped(scope, _): PageScoped<AnyMember>,
     Query(As { format }): Query<As>,
     place: Place,
+    line: Haste,
 ) -> Result<Response, AppError> {
-    answer(&state, scope, (Wanted::Workspace, format), &place).await
+    answer(&state, scope, (Wanted::Workspace, format), (&place, &line)).await
 }
 
 /// Downloads the pages of a space that the caller can open, as one ZIP.
@@ -93,9 +94,10 @@ pub(crate) async fn download_space_export(
     PathParams(SpacePath { space_id }): PathParams<SpacePath>,
     Query(As { format }): Query<As>,
     place: Place,
+    line: Haste,
 ) -> Result<Response, AppError> {
     let wanted = Wanted::space(&state, &scope, space_id).await?;
-    answer(&state, scope, (wanted, format), &place).await
+    answer(&state, scope, (wanted, format), (&place, &line)).await
 }
 
 /// Downloads a page and the pages below it that the caller can open, as one ZIP.
@@ -129,6 +131,7 @@ pub(crate) async fn download_page_export(
     PathParams(PagePath { page_id }): PathParams<PagePath>,
     Query(As { format }): Query<As>,
     place: Place,
+    line: Haste,
 ) -> Result<Response, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let page = page.await?;
@@ -140,22 +143,23 @@ pub(crate) async fn download_page_export(
         &state,
         scope,
         (Wanted::Page(Box::new(page)), format),
-        &place,
+        (&place, &line),
     )
     .await
 }
 
 /// Begins the export of what `scope` may read of `wanted`. Whoever calls this has made sure that they can open it.
+/// `place` is that of the request among those of its account, and `line` the connection that it came on.
 async fn answer(
     state: &AppState,
     scope: Scope,
     (wanted, format): (Wanted, Option<ExportFormat>),
-    place: &Place,
+    (place, line): (&Place, &Haste),
 ) -> Result<Response, AppError> {
     // An export that somebody downloads slowly must not hold up what they click on meanwhile.
     place.give_back();
     let exports = state.exports();
-    let turn = exports.turn(scope.user_id()).await?;
+    let turn = exports.turn(scope.user_id(), line).await?;
     let mut kept = exports.memory();
     let wanted = (&wanted, format.unwrap_or_default());
     let Begun { plan, head, name } = begin(state, &scope, wanted, &mut kept).await?;

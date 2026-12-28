@@ -11,6 +11,7 @@ use zettel_test_support::fixtures::{BodyWorld, Tree};
 use super::super::tree::{Begun, Wanted, begin};
 use super::*;
 use crate::content::testing::Stage;
+use crate::http::Haste;
 
 fn told<T>(answer: Result<T, AppError>) -> Result<T> {
     answer.map_err(|error| anyhow!(error))
@@ -34,7 +35,8 @@ async fn program(stage: &Stage) -> Result<Scope> {
 async fn begun_as(stage: &Stage, scope: &Scope) -> Result<Export> {
     BodyWorld::create(&stage.test_db, &stage.world.a, &stage.pages).await?;
     let state = &stage.state;
-    let turn = told(state.exports().turn(scope.user_id()).await)?;
+    let line = Haste::default();
+    let turn = told(state.exports().turn(scope.user_id(), &line).await)?;
     let mut kept = state.exports().memory();
     let wanted = (&Wanted::Workspace, ExportFormat::Markdown);
     let Begun { plan, head, .. } = told(begin(state, scope, wanted, &mut kept).await)?;
@@ -250,8 +252,31 @@ async fn whoever_hangs_up_gives_the_turn_and_the_memory_back() -> Result<()> {
     told(export.next().await)?.context("no bytes")?;
     let exports = stage.state.exports();
     let member = stage.scope.user_id();
-    assert!(exports.turn(member).now_or_never().is_none(), "two at once");
+    let line = Haste::default();
+    let second = exports.turn(member, &line);
+    assert!(second.now_or_never().is_none(), "two at once");
     drop(export);
-    told(exports.turn(member).now_or_never().context("it waits")?)?;
+    let next = exports.turn(member, &line);
+    told(next.now_or_never().context("it waits")?)?;
+    stage.close().await
+}
+
+/// A turn is not for as long as its reader likes: after the longest time the answer breaks off, wherever it is.
+#[tokio::test]
+async fn an_export_that_takes_too_long_breaks_off_and_gives_the_turn_back() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut export = begun(&stage).await?;
+    told(export.next().await)?.context("no bytes")?;
+    assert_eq!(export.longest, LONGEST);
+    export.longest = export.began.elapsed();
+    let refused = export.next().await.err().context("it went on")?;
+    let said = refused.to_string();
+    assert_eq!(said, TOOK_TOO_LONG);
+    assert_eq!(ApiError::from(refused).code(), ApiErrorCode::RateLimited);
+    drop(export);
+    let exports = stage.state.exports();
+    let line = Haste::default();
+    let next = exports.turn(stage.scope.user_id(), &line);
+    told(next.now_or_never().context("it waits")?)?;
     stage.close().await
 }

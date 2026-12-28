@@ -72,8 +72,8 @@ seconds.
 Whoever finds no room is told `rate_limited`, and to come back a second later.
 
 **A least speed.** While a page or a file is on its way to a visitor, they have to take 16 KiB a second, which a line of 128 kbit/s carries.
-Zettel looks whenever it has waited a minute for them in all, and closes the connection if less than that has gone through. Nothing of this
-holds for people who are signed in.
+Zettel looks whenever it has waited a minute for them in all, and closes the connection if less than that has gone through. Of people who are
+signed in this holds only while they take an [export](#exports).
 
 - A page counts by itself. On a line of 128 kbit/s or more, a page of any size arrives. On a slower one it arrives only if it is through
   within the first minute: about 500 KiB at 64 kbit/s. Pages are compressed on their way, so that is a long page.
@@ -111,6 +111,14 @@ a server with about 2.7 GiB. The pages are counted while the tree is read, befor
   back. It is never started with memory that is not there.
 - One export runs at a time for an account, and two more of its own wait. Twelve wait on a server. Whoever waits longer than ten
   seconds is told to come back, too.
+
+**A least speed and a longest time.** A server has four turns, so nobody keeps one for as long as they like. Whoever takes an export
+has to take 16 KiB a second, as a visitor has to for a page: Zettel looks whenever it has waited a minute for them in all, and closes
+the connection if less than that has gone through. And an export may take twelve hours, which is about 675 MiB at the least speed
+and 10 GiB on a line of 2 Mbit/s. Either way the answer breaks off, and the turn is free for the next one. What has arrived is no
+archive: it has no directory and no `zettel/export.json` at its end, so no program opens it, and `ztl export` keeps no file. For the
+longest time the log of the server says `an export may take twelve hours, and this one took longer`. A proxy that takes the answer
+faster than its reader does is the reader for Zettel, as for visitors.
 
 A file in an export is as large as a file may be anyway. A page whose Markdown would be too large is in the archive with its
 blocks, and `Left out.txt` says so.
