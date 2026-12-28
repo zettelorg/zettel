@@ -53,8 +53,7 @@ impl Settings {
             .set("DATABASE_URL", database_url)
             .set("ZETTEL_BIND", address.to_string())
             .set("ZETTEL_PUBLIC_URL", format!("http://{address}"))
-            .set("ZETTEL_CACHE_DIR", cache)
-            .set("NO_COLOR", "1"))
+            .set("ZETTEL_CACHE_DIR", cache))
     }
 
     #[must_use]

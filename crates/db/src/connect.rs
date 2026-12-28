@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use anyhow::{Context as _, ensure};
+use anyhow::{Context as _, anyhow, bail, ensure};
 use sqlx::migrate::Migrator;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Connection as _, PgConnection, PgPool};
 
 use crate::Db;
@@ -46,8 +46,8 @@ const BODY_LOCK_LIMIT: (&str, &str) = ("lock_timeout", "1s");
 
 /// Connects to `database_url` and applies every pending migration.
 ///
-/// This is for commands that change accounts. It takes no part in who may write bodies: see
-/// [`start`](crate::body::start) for the server.
+/// This is for `zettel migrate`. It takes no part in who may write bodies: see [`start`](crate::body::start) for the
+/// server.
 ///
 /// # Errors
 ///
@@ -55,9 +55,22 @@ const BODY_LOCK_LIMIT: (&str, &str) = ("lock_timeout", "1s");
 /// migration fails.
 pub async fn connect_and_migrate(database_url: &str) -> anyhow::Result<Db> {
     let options = read_url(database_url)?;
-    let mut one = connect_one(options.clone()).await?;
+    let mut one = connect_first(database_url, &options).await?;
     migrate(&mut one).await?;
     one.close().await.context("closing a connection")?;
+    connect_pools(options).await
+}
+
+/// Connects to change accounts, beside a running server or without one. It applies no migration: an older server
+/// may be running, and would find tables that it does not know.
+///
+/// # Errors
+///
+/// Fails if the database is unreachable or older than Postgres 18, or if its tables are not those of this
+/// version of Zettel.
+pub async fn connect_to_change(database_url: &str) -> anyhow::Result<Db> {
+    let options = read_url(database_url)?;
+    require_this_version(database_url, &options).await?;
     connect_pools(options).await
 }
 
@@ -73,10 +86,7 @@ const INSPECTING: u32 = 6;
 /// version of Zettel.
 pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
     let options = read_url(database_url)?.options([("default_transaction_read_only", "on")]);
-    let mut one = connect_one(options.clone()).await?;
-    refuse_old_server(&mut one).await?;
-    refuse_other_tables(&mut one).await?;
-    one.close().await.context("closing a connection")?;
+    require_this_version(database_url, &options).await?;
     let options = limited(options).options([
         // Reading a large table once takes minutes. Reading a page has a limit of its own.
         ("statement_timeout", "0"),
@@ -85,6 +95,16 @@ pub async fn connect_to_inspect(database_url: &str) -> anyhow::Result<Db> {
         ("enable_seqscan", "off"),
     ]);
     Ok(Db::from_pool(connect(options, INSPECTING).await?))
+}
+
+async fn require_this_version(
+    database_url: &str,
+    options: &PgConnectOptions,
+) -> anyhow::Result<()> {
+    let mut one = connect_first(database_url, options).await?;
+    refuse_old_server(&mut one).await?;
+    refuse_other_tables(&mut one).await?;
+    one.close().await.context("closing a connection")
 }
 
 async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
@@ -107,18 +127,30 @@ async fn refuse_other_tables(conn: &mut PgConnection) -> anyhow::Result<()> {
         .collect();
     ensure!(
         applied.iter().all(|one| ours.contains(one)),
-        "this database is of a newer version of Zettel than this program"
+        "this database is of a newer version of Zettel than this program. Use the `zettel` of that version"
     );
     ensure!(
         applied.len() == ours.len(),
-        "this database is of an older version of Zettel. `zettel migrate` brings it up to date, as the start of \
-         a server does"
+        "this database is of an older version of Zettel. If a server of that version is still running, use its own \
+         `zettel`. If none is, `zettel migrate` brings the database up to date, as the start of a server does"
     );
     Ok(())
 }
 
 /// `COMMIT` is answered when it is on the disk, and not before.
 pub(crate) const DURABLE: (&str, &str) = ("synchronous_commit", "on");
+
+/// What to try if the address looks as if it ends in the middle of the password.
+const SPECIAL: &str =
+    "If the password has a /, ? or # in it, write %2F, %3F or %23 instead: the address ends there";
+
+/// Whether there is an `@` after the part of the address that has the host. Then what looks like the host and the
+/// port may be the user and the beginning of the password, and must not be shown.
+fn may_be_cut(database_url: &str) -> bool {
+    let address = database_url.split_once("://").map(|(_, rest)| rest);
+    let rest = address.and_then(|rest| rest.split_once(['/', '?', '#']));
+    rest.is_some_and(|(_, rest)| rest.contains('@'))
+}
 
 /// The settings that every connection has. The driver takes a URL with any scheme, and would look for Postgres
 /// where a MySQL is.
@@ -127,9 +159,25 @@ pub(crate) fn read_url(database_url: &str) -> anyhow::Result<PgConnectOptions> {
         .iter()
         .any(|scheme| database_url.starts_with(scheme));
     ensure!(is_postgres, "DATABASE_URL is not a Postgres URL");
-    let options: PgConnectOptions = database_url
-        .parse()
-        .context("DATABASE_URL is not a Postgres URL")?;
+    let options: PgConnectOptions = match database_url.parse() {
+        Ok(options) => options,
+        // The reason would be a port that nobody has written.
+        Err(_) if may_be_cut(database_url) => {
+            bail!("DATABASE_URL is not a Postgres URL. {SPECIAL}")
+        }
+        Err(error) => {
+            return Err(anyhow::Error::from(error).context("DATABASE_URL is not a Postgres URL"));
+        }
+    };
+    let needs_tls = matches!(
+        options.get_ssl_mode(),
+        PgSslMode::Require | PgSslMode::VerifyCa | PgSslMode::VerifyFull
+    );
+    ensure!(
+        !needs_tls,
+        "sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If \
+         you trust the network in between, take it out or set it to disable"
+    );
     Ok(options.options([
         // The planner expects far more access lists than there are, and Postgres then compiles queries that
         // take a few milliseconds. The compiling takes several hundred.
@@ -146,6 +194,43 @@ pub(crate) async fn connect_one(options: PgConnectOptions) -> anyhow::Result<PgC
     let pool = connect(options, 1).await?;
     let conn = pool.acquire().await.context("connecting to DATABASE_URL")?;
     Ok(conn.detach())
+}
+
+/// How long the last try may take that finds out why there is no connection.
+const LAST_TRY: Duration = Duration::from_secs(1);
+
+/// The first connection of a program, whose failure somebody reads who has just written the settings. A pool only
+/// says that its time was up, whatever it ran into, so this looks once more.
+pub(crate) async fn connect_first(
+    database_url: &str,
+    options: &PgConnectOptions,
+) -> anyhow::Result<PgConnection> {
+    let error = match connect_one(options.clone()).await {
+        Ok(conn) => return Ok(conn),
+        Err(error) => error,
+    };
+    if !matches!(error.downcast_ref(), Some(sqlx::Error::PoolTimedOut)) {
+        return Err(error);
+    }
+    let silent = nothing_answers(database_url, options);
+    match tokio::time::timeout(LAST_TRY, PgConnection::connect_with(options)).await {
+        Ok(Ok(conn)) => Ok(conn),
+        Ok(Err(error @ sqlx::Error::Io(_))) => Err(anyhow::Error::from(error).context(silent)),
+        // It does answer: it is still starting, or has no connection left.
+        Ok(Err(error)) => Err(anyhow::Error::from(error).context("connecting to DATABASE_URL")),
+        Err(_elapsed) => Err(anyhow!(silent)),
+    }
+}
+
+fn nothing_answers(database_url: &str, options: &PgConnectOptions) -> String {
+    if may_be_cut(database_url) {
+        return format!("nothing answers where DATABASE_URL leads. {SPECIAL}");
+    }
+    format!(
+        "nothing answers at {}:{}, where DATABASE_URL leads. Is Postgres running there, and can this machine reach it?",
+        options.get_host(),
+        options.get_port()
+    )
 }
 
 fn limited(options: PgConnectOptions) -> PgConnectOptions {
@@ -193,6 +278,11 @@ pub(crate) async fn connect(options: PgConnectOptions, connections: u32) -> anyh
 
 pub(crate) async fn migrate(conn: &mut PgConnection) -> anyhow::Result<()> {
     refuse_old_server(conn).await?;
+    // Otherwise Postgres says at each start that a table is there already, and the log has it.
+    sqlx::query("SET client_min_messages = warning")
+        .execute(&mut *conn)
+        .await
+        .context("asking Postgres to say less")?;
     MIGRATOR.run(conn).await.context("applying migrations")
 }
 
@@ -216,6 +306,7 @@ fn require_version(version: i32) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::AsyncWriteExt as _;
     use zettel_api::WorkspaceId;
     use zettel_test_support::TestDb;
 
@@ -293,6 +384,78 @@ mod tests {
             let error = format!("{:#}", read_url(bad).unwrap_err());
             assert!(error.contains("DATABASE_URL"), "{error}");
             assert!(!error.contains("hunter2"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_password_that_ends_the_address_is_explained_and_not_shown() {
+        for cut in ["/", "?", "#"] {
+            let error = read_url(&format!("postgres://a:hunter{cut}2@db/a")).unwrap_err();
+            let error = format!("{error:#}");
+            assert!(
+                error.contains("%23") && !error.contains("hunter"),
+                "{error}"
+            );
+            // Its beginning looks like a port.
+            let url = format!("postgres://a:4711{cut}2@db/a");
+            let error = nothing_answers(&url, &read_url(&url).unwrap());
+            assert!(error.contains("%23") && !error.contains("4711"), "{error}");
+        }
+        let url = "postgres://a:hunter2@db:4711/a";
+        let error = nothing_answers(url, &read_url(url).unwrap());
+        assert!(
+            error.contains(" db:4711,") && !error.contains("hunter2"),
+            "{error}"
+        );
+    }
+
+    /// Somebody who listens like Postgres, and has only this answer.
+    async fn refusal_of_one_who_says(answer: &[u8]) -> anyhow::Result<String> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("postgres://a:hunter2@{}/a", listener.local_addr()?);
+        let answering = async {
+            let mut open = Vec::new();
+            loop {
+                let (mut stream, _) = listener.accept().await?;
+                stream.write_all(answer).await?;
+                open.push(stream);
+            }
+        };
+        let options = read_url(&url)?;
+        let error = tokio::select! {
+            connected = connect_first(&url, &options) => connected.err().context("it connected")?,
+            ended = answering => return ended,
+        };
+        Ok(format!("{error:#}"))
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_not_ready_is_not_taken_for_one_that_is_not_there()
+    -> anyhow::Result<()> {
+        let mut starting = vec![b'E', 0, 0, 0, 53];
+        starting.extend(b"SFATAL\0VFATAL\0C57P03\0Mthe system is starting up\0\0");
+        let (starting, silent) = tokio::try_join!(
+            refusal_of_one_who_says(&starting),
+            refusal_of_one_who_says(&[])
+        )?;
+        assert!(starting.contains("is starting up"), "{starting}");
+        assert!(!starting.contains("nothing answers"), "{starting}");
+        assert!(silent.contains("nothing answers at 127.0.0.1:"), "{silent}");
+        Ok(())
+    }
+
+    #[test]
+    fn only_an_address_that_insists_on_tls_is_refused() {
+        for (mode, is_fine) in [
+            ("disable", true),
+            ("allow", true),
+            ("prefer", true),
+            ("require", false),
+            ("verify-ca", false),
+            ("verify-full", false),
+        ] {
+            let read = read_url(&format!("postgres://a:hunter2@db/a?sslmode={mode}"));
+            assert_eq!(read.is_ok(), is_fine, "{mode}");
         }
     }
 

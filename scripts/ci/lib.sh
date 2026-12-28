@@ -84,7 +84,8 @@ fetch() {
 # once it answers /api/health, so it has migrated the database.
 start_server() {
   docker run --detach --name "$2" --network "$1" \
-    -e "DATABASE_URL=postgres://zettel:zettel@$1-pg:5432/$3" "${@:5}" "$4" >/dev/null &&
+    -e "DATABASE_URL=postgres://zettel:zettel@$1-pg:5432/$3" -e ZETTEL_PUBLIC_URL=http://localhost:8080 \
+    "${@:5}" "$4" >/dev/null &&
     retry fetch "$1" "http://$2:8080/api/health"
 }
 

@@ -17,9 +17,8 @@ Everything else has a value that is right for most.
 
 - Docker Compose says `required variable POSTGRES_PASSWORD is missing a value`.
 - Helm says `ZETTEL_PUBLIC_URL is missing`.
-- The server itself says `DATABASE_URL must be set to a Postgres URL`. If it has that one and not `ZETTEL_PUBLIC_URL`, it starts, takes the address
-  that it listens at for its own, and says so in the log. In a container that is `http://0.0.0.0:8080`: the setup link and every other link lead nowhere, and
-  only a browser on the same machine can sign in.
+- The server itself says `DATABASE_URL must be set to a Postgres URL`. If it has that one and not `ZETTEL_PUBLIC_URL`, a container says
+  `ZETTEL_PUBLIC_URL must be set`. Without a container it starts, takes the address that it listens at for its own, and says so in the log.
 - Without `ZETTEL_TRUSTED_PROXIES` everything seems to work. But behind a proxy all people look like one, so somebody who guesses passwords locks
   everybody out for a while.
 
@@ -32,7 +31,12 @@ for all of them:
 - An empty one counts as one that is not there.
 - With one that it cannot read, the server does not start. The last thing that it says begins with `Error:` and names the variable. This page shows
   what it says, below an example of a wrong value.
-- It does not know a name that is misspelled, and cannot tell you. If a setting seems to do nothing, compare its name first.
+- Settings that are on or off can also be `true` or `false`.
+- If the name of one is misspelled, the server starts without it. The log says so at each start, for every variable that begins with `ZETTEL_`:
+
+```text
+WARN zettel_server::config: ZETTEL_PUBLC_URL is not a setting of Zettel and does nothing. Did you mean ZETTEL_PUBLIC_URL?
+```
 
 ### With Docker Compose
 
@@ -56,8 +60,7 @@ docker compose up --detach --wait
 This starts Zettel again if anything has changed. Put a value into single quotes if it has a `$` or a `#` in it: without them Compose may leave
 a part of it out.
 
-`compose.yaml` itself decides `DATABASE_URL` and `ZETTEL_BIND`, so these two do nothing in `.env`. Do not put `ZETTEL_CACHE_DIR` there: it would lead away from
-the volume that is meant for it. Some more names are only for `compose.yaml`:
+`compose.yaml` itself decides `DATABASE_URL`, `ZETTEL_BIND` and `ZETTEL_CACHE_DIR`, so these three do nothing in `.env`. Some more names are only for `compose.yaml`:
 
 | Name                  | Default          | What it is                                                                                                            |
 | --------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -118,10 +121,11 @@ ingress:
 kubectl create secret generic zettel-oidc --from-literal=client-id=zettel --from-literal=client-secret='q7$Rk2#v'
 ```
 
-- **Put `"on"` and `"off"` into quotes.** Without them YAML makes `true` and `false` out of them, and the server refuses those.
+- YAML makes `true` and `false` out of `on` and `off` without quotes. The server takes both, so the quotes do not matter here. In a Deployment that you
+  write yourself Kubernetes wants them.
 - `DATABASE_URL` is there already, and reads the Secret `zettel-db-app`: [kubernetes.md](kubernetes.md#2-postgres).
 - `helm upgrade` with new values starts the server again. A changed Secret does not. This does: `kubectl rollout restart deployment zettel`.
-- `resources.limits.memory` is Kubernetes' own, and is written `2Gi`. `ZETTEL_MEMORY` would be `2GiB`, and is not needed.
+- `resources.limits.memory` is Kubernetes' own, and the server finds it by itself. `ZETTEL_MEMORY` is not needed.
 
 [values.yaml](../deploy/helm/zettel/values.yaml) names every variable.
 
@@ -191,7 +195,8 @@ too.
 The address that people have in their browser. Links that Zettel makes begin with it, and it decides which browsers may sign in: whoever comes by another
 address mostly cannot.
 
-- **Default:** `http://127.0.0.1:8080`, or whatever `ZETTEL_BIND` says, with `http://` in front.
+- **Default:** `http://127.0.0.1:8080`, or whatever `ZETTEL_BIND` says, with `http://` in front. Required if that is every address of the machine, as in
+  the image.
 - **Values:** `https://` or `http://`, a name or an IP address, and the port if people type one. No path: Zettel needs a name for itself, and cannot
   live below `https://example.org/notes`.
 - **Example:** `ZETTEL_PUBLIC_URL=https://notes.example.org`
@@ -220,6 +225,12 @@ ZETTEL_PUBLIC_URL=https://ana:secret@notes.example.org
 Error: ZETTEL_PUBLIC_URL must not contain a user name or a password
 ```
 
+```console
+ZETTEL_BIND=0.0.0.0:8080
+ZETTEL_PUBLIC_URL=
+Error: ZETTEL_PUBLIC_URL must be set to the address that people have in their browser, such as https://notes.example.org. ZETTEL_BIND=0.0.0.0:8080 is every address of this machine, and no link can lead there
+```
+
 If it is an address that could be right and is not yours, the server starts. Its answer to a browser that comes by another address, without HTTPS, is
 `this request does not come from the address of this server (ZETTEL_PUBLIC_URL)`.
 
@@ -235,7 +246,7 @@ Where the program itself listens. It is not what people type.
 
 ```console
 ZETTEL_BIND=localhost
-Error: ZETTEL_BIND="localhost" is not a socket address
+Error: ZETTEL_BIND="localhost" is not an IP address with a port, such as 0.0.0.0:8080
 
 Caused by:
     invalid socket address syntax
@@ -308,15 +319,11 @@ DATABASE_URL=mysql://zettel:password@db.example.org/zettel
 Error: DATABASE_URL is not a Postgres URL
 ```
 
-With a `#` in the password it takes what is before that for the port:
+With a `#`, a `/` or a `?` in the password the address ends there:
 
 ```console
 DATABASE_URL=postgres://zettel:pass#word@db.example.org/zettel
-Error: DATABASE_URL is not a Postgres URL
-
-Caused by:
-    0: error with configuration: invalid port number
-    1: invalid port number
+Error: DATABASE_URL is not a Postgres URL. If the password has a /, ? or # in it, write %2F, %3F or %23 instead: the address ends there
 ```
 
 ### What Zettel needs of Postgres
@@ -343,24 +350,22 @@ A pooler that shares sessions:
 Error: DATABASE_URL does not lead to Postgres itself, but to a pooler that gives each transaction to another session, such as PgBouncer with `pool_mode = transaction`. Zettel would lose text behind it. Connect to Postgres directly, or set the pooler to `pool_mode = session`
 ```
 
-An address that insists on TLS, with `sslmode=require`, `verify-ca` or `verify-full`. Take that out:
+An address that insists on TLS, with `sslmode=require`, `verify-ca` or `verify-full`:
 
 ```console
 DATABASE_URL=postgres://zettel:password@db.example.org:5432/zettel?sslmode=require
-Error: connecting to DATABASE_URL
-
-Caused by:
-    0: error occurred while attempting to establish a TLS connection: TLS upgrade required by connect options but SQLx was built without TLS support enabled
-    1: TLS upgrade required by connect options but SQLx was built without TLS support enabled
+Error: sslmode in DATABASE_URL, or PGSSLMODE, asks for TLS, and Zettel can speak to Postgres only without it. If you trust the network in between, take it out or set it to disable
 ```
 
-Nothing answers at that address. It tries for 5 seconds. The host or the port is wrong, a firewall is in between, or Postgres is not running:
+Nothing answers at that address. It tries for some seconds. The host or the port is wrong, a firewall is in between, or Postgres is not running. If a firewall swallows what
+is sent, there is nothing below the first line:
 
 ```text
-Error: connecting to DATABASE_URL
+Error: nothing answers at db.example.org:5432, where DATABASE_URL leads. Is Postgres running there, and can this machine reach it?
 
 Caused by:
-    pool timed out while waiting for an open connection
+    0: error communicating with database: Connection refused (os error 111)
+    1: Connection refused (os error 111)
 ```
 
 Another server still runs on this database:
@@ -369,7 +374,7 @@ Another server still runs on this database:
 Error: another Zettel server is running on this database. Stop it first: two servers would overwrite what people type
 ```
 
-Below `Caused by` there can also be:
+Below `connecting to DATABASE_URL` and `Caused by` there can also be:
 
 | It says                                                                                     | which means                                                                              |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -481,7 +486,7 @@ A wrong one shows only when somebody signs in: the log then has `invalid_client`
 The secret that belongs to the client id.
 
 - **Default:** required, once there is an issuer, or `ZETTEL_OIDC_CLIENT_SECRET_FILE` in its place.
-- **Values:** what the provider shows as "Client Secret", without anything around it. A space at its end is taken for a part of it.
+- **Values:** what the provider shows as "Client Secret", without anything around it. One line break at its end does not count. A space there is taken for a part of it.
 - **Example:** `ZETTEL_OIDC_CLIENT_SECRET=q7Rk2v`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 
@@ -525,7 +530,7 @@ What the button on the sign-in page calls the provider.
 
 ```console
 ZETTEL_OIDC_NAME=the sign-in service of everybody in our house
-Error: ZETTEL_OIDC_NAME
+Error: ZETTEL_OIDC_NAME must be a name of at most 40 characters in one line, such as authentik
 
 Caused by:
     provider name must be at most 40 characters
@@ -636,13 +641,13 @@ Error: ZETTEL_OIDC_SESSION_DAYS="365" is not a number from 1 to 180
 Whether the sign-in page goes on to the provider by itself.
 
 - **Default:** `false`
-- **Values:** `true` or `false`. With `true` the page itself is still at `https://notes.example.org/login?password`.
+- **Values:** `true` or `false`, or `on` or `off`. With `true` the page itself is still at `https://notes.example.org/login?password`.
 - **Example:** `ZETTEL_OIDC_AUTO_REDIRECT=true`
 - **Depends on:** `ZETTEL_OIDC_ISSUER`
 
 ```console
 ZETTEL_OIDC_AUTO_REDIRECT=yes
-Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be true or false
+Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be on or off, or true or false
 ```
 
 ### `ZETTEL_MCP`
@@ -650,13 +655,13 @@ Error: ZETTEL_OIDC_AUTO_REDIRECT="yes" must be true or false
 Whether AI assistants can connect, at `/api/mcp`. [mcp.md](mcp.md) says what they can do then.
 
 - **Default:** `on`. Nothing connects by itself: somebody has to make an API token for it first.
-- **Values:** `on` or `off`. With `off` there is no such address. API tokens go on working for everything else.
+- **Values:** `on` or `off`, or `true` or `false`. With `off` there is no such address. API tokens go on working for everything else.
 - **Example:** `ZETTEL_MCP=off`
 - **Depends on:** nothing
 
 ```console
-ZETTEL_MCP=false
-Error: ZETTEL_MCP="false" must be on or off
+ZETTEL_MCP=no
+Error: ZETTEL_MCP="no" must be on or off, or true or false
 ```
 
 ## Memory, files and limits
@@ -666,17 +671,18 @@ Error: ZETTEL_MCP="false" must be on or off
 How much memory the server may use in all. Open pages get up to half of it.
 
 - **Default:** found at the start: the limit of the container, or else all that the machine has. The log says how much, as `memory that this server may use`.
-- **Values:** a whole number with `MiB` or `GiB`, at least `256MiB`. `M`, `MB`, `G` and `GB` mean the same. Not `2Gi`, and not `2g`.
+- **Values:** a whole number with `MiB` or `GiB`, at least `256MiB`. `M`, `MB`, `Mi`, `G`, `GB` and `Gi` mean the same, in small letters as well.
 - **Example:** `ZETTEL_MEMORY=2GiB`
-- **Depends on:** the limit of the container. More than that is a mistake: the system would end the server.
+- **Depends on:** the limit of the container. More than that is a mistake: the system would end the server. The log says so at the start, as
+  `ZETTEL_MEMORY is more than there is for this server`.
 
 In a container leave it alone, and change the limit: `ZETTEL_MEMORY_LIMIT` with Compose, `resources.limits.memory` on Kubernetes. Set it if there is no container and other
 programs need some of the memory, such as Postgres on the same machine. 1 GiB is enough for a small team. When there is no room for another page, those that nobody has open
 any more are closed first.
 
 ```console
-ZETTEL_MEMORY=2Gi
-Error: ZETTEL_MEMORY="2Gi" must be a number with MiB or GiB, such as 2GiB
+ZETTEL_MEMORY=2048
+Error: ZETTEL_MEMORY="2048" must be a number with MiB or GiB, such as 2GiB
 ```
 
 ```console
@@ -745,14 +751,19 @@ How much the server writes into its log.
 
 ```console
 RUST_LOG=zettel=loud
-Error: RUST_LOG="zettel=loud,rmcp=off,html5ever=off,markup5ever=off" is not a log filter such as info,zettel_db=debug
+Error: RUST_LOG="zettel=loud" is not a log filter such as info,zettel_db=debug
 
 Caused by:
     0: error parsing level filter: expected one of "off", "error", "warn", "info", "debug", "trace", or a number 0-5
     1: error parsing level filter: expected one of "off", "error", "warn", "info", "debug", "trace", or a number 0-5
 ```
 
-A level that is misspelled and stands alone, such as `RUST_LOG=inof`, is taken for the name of a part, and then the log is empty.
+```console
+RUST_LOG=inof
+Error: RUST_LOG="inof": "inof" is neither error, warn, info, debug, trace or off, nor a part of the server. A part has its level after it, such as info,zettel_db=debug
+```
+
+The log has colors only at a terminal.
 
 The server adds `rmcp=off`, `html5ever=off` and `markup5ever=off` itself, unless you name one of them: the first writes several lines for each request of an AI
 assistant, and the other two a line for each word of the notes that somebody imports. The log goes to standard output, so `docker compose logs zettel` and
@@ -792,13 +803,13 @@ These do not belong to Zettel. The parts that it is made of read them, and some 
 | `PGPORT`         | The port, in the same way                                                                                                             |
 | `PGUSER`         | The user, in the same way                                                                                                             |
 | `PGDATABASE`     | The database, in the same way                                                                                                         |
-| `PGSSLMODE`      | With `require` or more Zettel does not start: it cannot speak TLS with Postgres                                                       |
+| `PGSSLMODE`      | With `require`, `verify-ca` or `verify-full` Zettel does not start: it cannot speak TLS with Postgres                                 |
 | `SSL_CERT_FILE`  | A file with the certificate authorities that the sign-in provider may have its certificate from. It takes the place of the usual ones |
 | `SSL_CERT_DIR`   | Folders with such files                                                                                                               |
 | `HTTPS_PROXY`    | A proxy on the way out, to the sign-in provider. Zettel calls nobody else                                                             |
 | `NO_PROXY`       | The names that need no such proxy                                                                                                     |
 | `TMPDIR`         | Where `ZETTEL_CACHE_DIR` is by default                                                                                                |
-| `NO_COLOR`       | With `1` the log has no colors, for whoever keeps it in a file                                                                        |
+| `NO_COLOR`       | With `1` the log has no colors at a terminal either                                                                                   |
 | `RUST_BACKTRACE` | With `1` an error at the start also says where in the program it happened. Leave it out unless somebody asks you for that             |
 
 `ztl`, the command line for people, has variables of its own: [ztl.md](ztl.md#4-in-scripts).
@@ -855,19 +866,20 @@ kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 
 
 ## The commands of the program
 
-The server's own program, `zettel`, starts the server when it is called without anything. With one of these words it does something else, and ends. It
-needs the same variables as the server, so the simplest way is to run it where the server is:
+The server's own program, `zettel`, starts the server when it is called without anything. With one of these words it does something else, and ends. The
+simplest way is to run it where the server is, because it needs some of the same variables: `verify` and `migrate` only `DATABASE_URL`, `health` only `ZETTEL_BIND`, and the other
+two all of them.
 
 ```sh
 docker compose exec zettel zettel reset-link ana@example.org
 kubectl exec deployment/zettel -- zettel reset-link ana@example.org
 ```
 
-If the server is stopped, `docker compose run --rm zettel` with the rest of the line does the same. With anything that it does not know, it says:
+If the server is stopped, `docker compose run --rm zettel` with the rest of the line does the same. `zettel --help` lists the commands. With anything that it does not know, it says:
 
 ```console
-zettel --help
-Error: usage: zettel, to start the server, or zettel reset-link <email>, or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health
+zettel start
+Error: usage: zettel, to start the server, or zettel reset-link <email>, or zettel sso-move-issuer <old> <new>, or zettel verify, or zettel migrate, or zettel health, or zettel --version
 ```
 
 ### `zettel reset-link`
@@ -879,6 +891,12 @@ docker compose exec zettel zettel reset-link ana@example.org
 ```
 
 If there is nobody with this address, it says `Error: no such account`.
+
+This one and the next do not change a database that is of another version of Zettel, because its server may still be running. They say:
+
+```text
+Error: this database is of an older version of Zettel. If a server of that version is still running, use its own `zettel`. If none is, `zettel migrate` brings the database up to date, as the start of a server does
+```
 
 ### `zettel sso-move-issuer`
 
@@ -924,4 +942,12 @@ Asks the server on the same machine whether it answers. It says nothing and ends
 
 ```sh
 docker compose exec zettel zettel health
+```
+
+### `zettel --version`
+
+Says which version this is, such as `zettel 1.4.0`, and needs no setting.
+
+```sh
+docker compose exec zettel zettel --version
 ```

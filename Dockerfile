@@ -87,7 +87,7 @@ COPY --from=builder /src/target/release/zettel /usr/local/bin/zettel
 COPY --from=builder --chown=65532:65532 /cache /var/cache
 ENV ZETTEL_CACHE_DIR=/var/cache/zettel
 # Listen on all interfaces inside the container (the binary defaults to loopback).
-# DATABASE_URL has no default and must be supplied at run time
+# DATABASE_URL and ZETTEL_PUBLIC_URL have no default here and must be supplied at run time
 # (`docker run -e DATABASE_URL=postgres://...`); migrations run on startup.
 ENV ZETTEL_BIND=0.0.0.0:8080
 # glibc gives large blocks back to the system at once only as long as this does not grow by itself, which it

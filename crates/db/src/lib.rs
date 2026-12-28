@@ -39,7 +39,7 @@ mod write;
 
 pub use access::{PageList, ReadableLists, Standing, Visit};
 pub use audit::{Actor, InstanceAudit, WorkspaceAudit};
-pub use connect::{connect_and_migrate, connect_to_inspect};
+pub use connect::{connect_and_migrate, connect_to_change, connect_to_inspect};
 pub use error::{Constraint, DbError, Refusal};
 pub use identity::{NewAccount, NewSession, ResetIssuer, SESSION_LIFETIME, SetupState};
 pub use inspect::{Table, Totals, Walk, is_unreadable};

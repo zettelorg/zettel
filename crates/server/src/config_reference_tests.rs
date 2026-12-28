@@ -12,6 +12,8 @@ use zettel_db::files::MOST_ON_A_PAGE;
 
 use super::*;
 use crate::http::connections;
+use crate::log_filter::log_filter;
+use crate::setting_names::{OF_COMPOSE, SETTINGS};
 use crate::sso::USUAL_SCOPES;
 
 const REFERENCE: &str = include_str!("../../../docs/configuration.md");
@@ -113,8 +115,8 @@ fn all_that_is_read() -> BTreeSet<String> {
     }
     assert_eq!(
         computed,
-        ["server/src/config.rs"],
-        "only `Config::from_env` reads any variable that it is asked for"
+        ["server/src/config.rs", "server/src/config.rs"],
+        "only `Config::from_env` looks for names that nobody knows, and reads any variable that it is asked for"
     );
     names
 }
@@ -269,6 +271,16 @@ fn the_reference_has_every_variable_that_is_read_and_no_other() {
 }
 
 #[test]
+fn a_name_that_is_no_setting_is_found_among_all_that_are() {
+    let mut read = asked();
+    read.retain(|name| name.starts_with("ZETTEL_"));
+    assert_eq!(BTreeSet::from(SETTINGS.map(str::to_owned)), read);
+    let mut compose: BTreeSet<String> = of_compose().into_keys().collect();
+    compose.retain(|name| name.starts_with("ZETTEL_") && !read.contains(name));
+    assert_eq!(BTreeSet::from(OF_COMPOSE.map(str::to_owned)), compose);
+}
+
+#[test]
 fn the_defaults_in_the_reference_are_those_of_the_code() {
     let documented = sections().into_iter().map(|(name, section)| {
         let default = line(section, "Default").map(value);
@@ -328,8 +340,10 @@ fn the_values_of_the_chart_name_every_variable() {
 fn nothing_names_a_variable_that_nobody_reads() {
     let mut known = all_that_is_read();
     known.extend(of_compose().into_keys());
-    // The beginning of several, and one that Kubernetes would make by itself.
-    known.extend(["ZETTEL_OIDC_", "ZETTEL_PORT"].map(str::to_owned));
+    // The beginnings of several, and one that Kubernetes would make by itself.
+    known.extend(["ZETTEL_", "ZETTEL_OIDC_", "ZETTEL_PORT"].map(str::to_owned));
+    // What the reference shows as misspelled.
+    known.insert("ZETTEL_PUBLC_URL".to_owned());
     for (file, text) in [
         ("docs/configuration.md", REFERENCE),
         ("README.md", README),
@@ -350,6 +364,11 @@ fn what_the_image_and_compose_set_is_in_the_reference() {
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
     assert_eq!(table("What the container image sets by itself"), image);
+    // The file `.env` goes to the server as a whole, so what must not change is said again.
+    for (name, value) in image.iter().filter(|(name, _)| name.starts_with("ZETTEL_")) {
+        let line = format!("\n      {name}: {value}\n");
+        assert!(COMPOSE.contains(&line), "compose.yaml does not set {name}");
+    }
 
     let read = all_that_is_read();
     let mut compose = of_compose();

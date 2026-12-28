@@ -31,13 +31,14 @@ impl Memory {
         self.0
     }
 
-    /// Reads a setting such as `800MiB`, `2GiB` or `2G`.
+    /// Reads a setting such as `800MiB` or `2GiB`, or `2Gi` as Kubernetes writes it, or `2g` as Docker does.
     pub(crate) fn parse(raw: &str) -> anyhow::Result<Self> {
         let raw = raw.trim();
         let digits = raw.trim_end_matches(|c: char| !c.is_ascii_digit());
-        let unit = match raw[digits.len()..].trim() {
-            "M" | "MB" | "MiB" => MIB,
-            "G" | "GB" | "GiB" => 1024 * MIB,
+        let unit = raw[digits.len()..].trim().to_ascii_lowercase();
+        let unit = match unit.as_str() {
+            "m" | "mb" | "mi" | "mib" => MIB,
+            "g" | "gb" | "gi" | "gib" => 1024 * MIB,
             _ => 0,
         };
         ensure!(
@@ -59,15 +60,25 @@ impl Memory {
         Self::found_below(Path::new("/"))
     }
 
+    /// The limit that the system tells, if this is more.
+    pub(crate) fn is_more_than(self) -> Option<usize> {
+        limit_below(Path::new("/")).filter(|limit| self.0 > *limit)
+    }
+
     /// The same with `/proc` and `/sys` in another folder.
     fn found_below(root: &Path) -> Self {
-        let groups = fs::read_to_string(root.join("proc/self/cgroup")).unwrap_or_default();
-        let limits = groups.lines().filter_map(|line| limit_of(root, line));
-        let machine = fs::read_to_string(root.join("proc/meminfo"));
-        let machine = machine.ok().and_then(|text| total(&text));
-        let least = limits.chain(machine).min();
-        least.map_or(Self::UNKNOWN, |bytes| Self(bytes).max(Self::LEAST))
+        let limit = limit_below(root);
+        limit.map_or(Self::UNKNOWN, |bytes| Self(bytes).max(Self::LEAST))
     }
+}
+
+/// What the groups around the process may use, or else what the machine has, as far as the system tells.
+fn limit_below(root: &Path) -> Option<usize> {
+    let groups = fs::read_to_string(root.join("proc/self/cgroup")).unwrap_or_default();
+    let limits = groups.lines().filter_map(|line| limit_of(root, line));
+    let machine = fs::read_to_string(root.join("proc/meminfo"));
+    let machine = machine.ok().and_then(|text| total(&text));
+    limits.chain(machine).min()
 }
 
 /// The least limit of the group that a line of `/proc/self/cgroup` names, and of those around it.
@@ -195,6 +206,10 @@ mod tests {
             ("2G", 2048),
             (" 2 GiB ", 2048),
             ("512MB", 512),
+            ("2Gi", 2048),
+            ("512Mi", 512),
+            ("2g", 2048),
+            ("800m", 800),
         ] {
             assert_eq!(Memory::parse(raw).unwrap(), Memory::from_mib(mib), "{raw}");
         }
@@ -216,5 +231,7 @@ mod tests {
     #[test]
     fn this_machine_tells() {
         assert!(Memory::of_this_process() >= Memory::LEAST);
+        assert_eq!(Memory(0).is_more_than(), None);
+        assert!(Memory(usize::MAX).is_more_than().is_some());
     }
 }
