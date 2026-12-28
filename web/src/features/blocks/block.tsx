@@ -1,16 +1,16 @@
 import { ChevronDown, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { Block, BlockContent, HeadingLevel, TextKind } from "@/api/types";
+import type { HeadingLevel, TextKind } from "@/api/types";
 import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
 import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
 import type { Look } from "./looks";
-import type { BlockSources } from "./sources";
+import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
-type TextContent = Extract<BlockContent, { type: TextKind }>;
-type LeafContent = Exclude<BlockContent, TextContent>;
+type TextContent = Extract<ReadContent, { type: TextKind }>;
+type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
 type Depths = CSSProperties & { "--rb-indent": number; "--rb-frame-indent"?: number };
@@ -122,6 +122,14 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
   switch (content.type) {
     case "code":
       return <CodeLeaf content={content} sources={sources} />;
+    case "html":
+      // Its source. Nothing of it is drawn here.
+      return (
+        <CodeLeaf
+          content={{ type: "code", language: "html", text: content.text }}
+          sources={sources}
+        />
+      );
     case "divider":
       return <hr className="rb-divider" />;
     case "image":
@@ -138,7 +146,7 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
 }
 
 export interface BlockViewProps {
-  block: Block;
+  block: ReadBlock;
   /** From `looksOf` over the text the block is in, or `ALONE`. */
   look: Look;
   sources: BlockSources;
@@ -150,8 +158,10 @@ export interface BlockViewProps {
  */
 export function BlockView({ block, look, sources }: BlockViewProps) {
   const { content, indent } = block;
-  // Code and a block that is not known have their text as it was typed, without marks.
-  if (!("text" in content) || content.type === "code" || content.type === "unsupported") {
+  // Code, HTML and a block that is not known have their text as it was typed, without marks.
+  const isTyped =
+    content.type === "code" || content.type === "html" || content.type === "unsupported";
+  if (!("text" in content) || isTyped) {
     return (
       <div {...rowProps(indent, look)} data-kind={content.type}>
         {leaf(content, sources)}

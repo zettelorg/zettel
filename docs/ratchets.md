@@ -284,6 +284,8 @@ Only what fails a gate is listed. The gate is in brackets.
 - API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
+- The code of each screen is fetched through `fetched` in `src/app/routes.tsx` (`lint:ui`), and a test
+  that ends waits for what is still under way (`test:ui`, `src/test/rest.test.ts`).
 - `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`
   holds only `.ts` and `.tsx` (`ratchet:complexity`).
 - Functions and files stay under the caps above (`ratchet:complexity`, `ratchet:lines`).

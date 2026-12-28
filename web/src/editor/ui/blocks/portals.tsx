@@ -78,7 +78,7 @@ export class ReactBlockView extends BlockView {
     };
   }
 
-  protected override changed(): void {
+  protected override changed(_before: Node): void {
     this.portal.props.set(this.partProps());
   }
 

@@ -2,6 +2,7 @@
 
 mod call;
 mod error;
+mod incoming;
 mod patience;
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -9,16 +10,17 @@ use std::time::Duration;
 
 use reqwest::header::{self, HeaderMap, HeaderValue};
 use reqwest::{ClientBuilder, Method, RequestBuilder, StatusCode, Url, redirect, retry};
-use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
 use zettel_api::{ApiErrorCode, CHANGE_KEY, ChangeKey};
-use zettel_ops::{Answer, Catalog, Operation};
+use zettel_ops::{Answer, Catalog, Media, Operation};
 
 pub(crate) use self::call::{
     Call, END_SESSION, GET_INFO, GET_PAGE, GET_SESSION, GET_TOKEN, START_SESSION,
 };
 use self::error::chain;
 pub(crate) use self::error::{ClientError, Code, Refusal, Sent};
+pub(crate) use self::incoming::Incoming;
 use self::patience::Patience;
 use crate::credentials::Credential;
 use crate::path::{ApiPath, Segment};
@@ -149,17 +151,36 @@ impl<'a> Client<'a> {
         Ok((answer.map_err(not_understood), headers))
     }
 
-    /// Sends one request, again if that can help, and judges the answer. Everything goes through here.
+    /// Sends one request, again if that can help, and judges the answer. Everything with an answer that is
+    /// read whole goes through here.
     ///
     /// A change has one key however often it is sent, so that nothing on the way can make it happen twice.
     pub(crate) async fn exchange(&self, outgoing: &Outgoing) -> Result<Reply, ClientError> {
         let only_reads = outgoing.method == Method::GET;
-        let mut patience = Patience::new(only_reads);
         let key = (!only_reads).then(ChangeKey::generate);
+        let once = async || {
+            let reply = self.once(outgoing, key).await?;
+            Ok(if reply.status.is_success() {
+                Ok(reply)
+            } else {
+                Err(reply)
+            })
+        };
+        self.patiently(only_reads, once).await
+    }
+
+    /// Asks until there is an answer, as often as asking again can help. What `once` gives is the answer, or
+    /// inside of it the one that refuses.
+    async fn patiently<T>(
+        &self,
+        only_reads: bool,
+        mut once: impl AsyncFnMut() -> Result<Result<T, Reply>, Failed>,
+    ) -> Result<T, ClientError> {
+        let mut patience = Patience::new(only_reads);
         loop {
-            let (error, pause) = match self.once(outgoing, key).await {
-                Ok(reply) if reply.status.is_success() => return Ok(reply),
-                Ok(reply) => {
+            let (error, pause) = match once().await {
+                Ok(Ok(answer)) => return Ok(answer),
+                Ok(Err(reply)) => {
                     let pause = patience.after_answer(reply.status, &reply.headers);
                     (self.refused(&reply), pause)
                 }
@@ -271,7 +292,7 @@ impl<'a> Client<'a> {
     /// or from another site.
     pub(crate) fn file<'r>(&self, reply: &'r Reply) -> Result<&'r [u8], ClientError> {
         let kind = reply.headers.get(header::CONTENT_TYPE);
-        if kind.is_some_and(|kind| kind == "application/octet-stream") {
+        if kind.is_some_and(|kind| kind == Media::File.to_string().as_str()) {
             return Ok(&reply.body);
         }
         Err(self.foreign(reply))
@@ -295,9 +316,15 @@ impl<'a> Client<'a> {
         let body = None;
         let outgoing = Outgoing { method, url, body };
         let reply = self.once(&outgoing, None).await.ok()?;
-        let info: zettel_api::Info = serde_json::from_slice(&reply.body).ok()?;
+        let info: AnyInfo = serde_json::from_slice(&reply.body).ok()?;
         Some(info.version)
     }
+}
+
+/// What every server has ever said about itself. An older one does not know the rest of what this version does.
+#[derive(Deserialize)]
+struct AnyInfo {
+    version: String,
 }
 
 fn builder(server: &Server) -> ClientBuilder {
@@ -366,31 +393,7 @@ impl Failed {
 
 /// Sends a request once and reads the whole answer, whatever its status is.
 pub(crate) async fn deliver(request: RequestBuilder, address: &str) -> Result<Reply, Failed> {
-    let failed = |error| Failed::new(error, address);
-    let mut response = request.send().await.map_err(failed)?;
-    let status = response.status();
-    let headers = std::mem::take(response.headers_mut());
-    let limit = if status.is_success() {
-        MAX_ANSWER
-    } else {
-        MAX_REFUSAL
-    };
-    let mut body = Vec::new();
-    while let Some(piece) = response.chunk().await.map_err(failed)? {
-        if body.len() + piece.len() > limit {
-            let error = ClientError::TooLarge {
-                address: address.to_owned(),
-                limit,
-            };
-            return Err(Failed { error, lost: false });
-        }
-        body.extend_from_slice(&piece);
-    }
-    Ok(Reply {
-        status,
-        headers,
-        body,
-    })
+    Incoming::of(request, address).await?.whole().await
 }
 
 fn method(operation: &Operation) -> Method {

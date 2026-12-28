@@ -38,12 +38,11 @@ impl FromRequestParts<AppState> for Visiting {
         let visit = state.limits().visit(client.ip).await?;
         let secret = secret(parts, state).await.ok_or(Refusal::LINK_INVALID)?;
         let visitor = state.db().visitor(&SecretHash::of(&secret)).await?;
-        // A request without one comes from a test that has no connection.
-        let haste = parts.extensions.get::<Haste>().cloned();
+        let Ok(haste) = Haste::from_request_parts(parts, state).await;
         Ok(Self {
             visitor,
             visit,
-            haste: haste.unwrap_or_default(),
+            haste,
         })
     }
 }

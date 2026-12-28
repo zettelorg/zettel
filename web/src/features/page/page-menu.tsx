@@ -1,6 +1,7 @@
 import {
   Copy,
   CornerUpRight,
+  Download,
   Ellipsis,
   History,
   Link2,
@@ -12,6 +13,7 @@ import {
 import { useState } from "react";
 
 import type { PageNode } from "@/api/types";
+import { ExportMenu } from "@/features/export";
 import { lastEditedBy, preparePageHistory } from "@/features/history";
 import { OtherNames } from "@/features/search";
 import { PagePicker } from "@/features/tree";
@@ -126,7 +128,8 @@ export interface PageMenuProps {
 
 /**
  * What can be done with the page on the screen, behind one button in the top bar. A reader who
- * may not change the page still gets its link and their favourites, and who last edited it.
+ * may not change the page still gets its link, their favourites and the page as files, and who
+ * last edited it.
  */
 export function PageMenu({ node, menu, onHistory }: PageMenuProps) {
   const [moving, setMoving] = useState(false);
@@ -148,6 +151,7 @@ export function PageMenu({ node, menu, onHistory }: PageMenuProps) {
           Copy link
         </MenuItem>
         <DuplicateItem menu={menu} />
+        <ExportMenu icon={Download} exported={{ what: "page", page: node.id }} />
         {hasNames && (
           <MenuItem icon={TextCursorInput} onClick={() => setNaming(true)}>
             Other names…

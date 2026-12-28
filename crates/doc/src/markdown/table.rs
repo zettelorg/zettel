@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use zettel_api::{CellKind, CellSpan, MarkdownLoss, TableCell, TableRow};
 
+use super::Losses;
+use super::names::Book;
 use super::spans::{Place, line};
-use super::{Losses, Names};
 
 /// The most cells on a page that are only there to fill the place of a merged or missing one. A few
 /// kilobytes of merged cells and empty rows can ask for millions.
@@ -17,7 +18,7 @@ pub(super) const MAX_FILLERS: usize = 100_000;
 /// into the first of the cells it covers, so that all others keep their columns.
 pub(super) fn table(
     rows: &[TableRow],
-    names: &Names,
+    book: Book<'_>,
     lost: &mut Losses,
     fillers: &mut usize,
 ) -> Option<Vec<String>> {
@@ -31,7 +32,7 @@ pub(super) fn table(
     for (row, columns) in rows.iter().zip(&layout.rows) {
         let mut cell = |index: Option<usize>| {
             let cell = index.and_then(|index| row.cells.get(index));
-            cell.map(|cell| line(&cell.text, Place::Cell, names, lost))
+            cell.map(|cell| line(&cell.text, Place::Cell, book, lost))
         };
         let cells = columns.iter().map(|index| cell(*index).unwrap_or_default());
         lines.push(written(cells));

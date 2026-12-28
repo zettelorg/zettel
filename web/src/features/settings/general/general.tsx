@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { WorkspaceSummary } from "@/api/types";
 import { useWorkspace } from "@/app/session";
+import { ExportLinks } from "@/features/export";
 import { Button } from "@/ui";
 
 import { Confirm } from "../shared/confirm";
@@ -33,6 +34,21 @@ function NameSection({ workspace }: { workspace: WorkspaceSummary }) {
       <p className="mt-1 max-w-[64ch] text-sm text-ink-muted">
         Address: /w/{workspace.slug}. Only admins and owners can change the name.
       </p>
+    </Section>
+  );
+}
+
+/**
+ * The way out with everything: for everybody, since each gets what they can open. It says so once,
+ * and never what else there is.
+ */
+function ExportSection({ workspace }: { workspace: WorkspaceSummary }) {
+  return (
+    <Section
+      title="Export"
+      description={`Download the pages of ${workspace.name} as files in one ZIP, in folders like the tree, with their pictures and files beside them. The export has the pages that you can open. Markdown is for other programs, and HTML opens in any browser.`}
+    >
+      <ExportLinks exported={{ what: "workspace" }} />
     </Section>
   );
 }
@@ -92,12 +108,13 @@ function DeleteSection({ workspace }: { workspace: WorkspaceSummary }) {
   );
 }
 
-/** The workspace's name, and the two ways out of it. Deleting is for owners. */
+/** The workspace's name, its pages as files, and the two ways out of it. Deleting is for owners. */
 export function GeneralPage() {
   const workspace = useWorkspace();
   return (
     <SettingsPage title="General">
       <NameSection workspace={workspace} />
+      <ExportSection workspace={workspace} />
       <LeaveSection workspace={workspace} />
       {workspace.role === "owner" && <DeleteSection workspace={workspace} />}
     </SettingsPage>

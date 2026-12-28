@@ -9,9 +9,13 @@ use zettel_find::{Errors, FirstLetter, Speller, WordEnd};
 const OURS: &str = "ZETTEL_";
 
 /// Every setting that begins so. `config_reference_tests.rs` compares it with what is read.
-pub(crate) const SETTINGS: [&str; 23] = [
+pub(crate) const SETTINGS: [&str; 27] = [
     "ZETTEL_BIND",
     "ZETTEL_CACHE_DIR",
+    "ZETTEL_EMBEDS",
+    "ZETTEL_LINK_PREVIEWS",
+    "ZETTEL_LINK_PREVIEWS_ALLOW",
+    "ZETTEL_LINK_PREVIEWS_REFUSE",
     "ZETTEL_MCP",
     "ZETTEL_MEMORY",
     "ZETTEL_NEW_WORKSPACES",

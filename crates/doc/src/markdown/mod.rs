@@ -14,7 +14,8 @@
 //! ```
 //!
 //! [`rewrite()`] changes a page that is there already: what Markdown cannot say stays on everything that
-//! did not change.
+//! did not change. [`render_at()`] writes Markdown that leaves Zettel, with links that work in a folder of
+//! files.
 //!
 //! # What is ours
 //!
@@ -23,6 +24,7 @@
 //! | callout                          | an alert, with the icon before the text: `💡<!-- icon --> …`  |
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
+//! | HTML block                       | a fence with `html preview` behind it                         |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |
 //! | line break                       | `\` at the end of a line, or `<br>` where there is one line only |
@@ -32,13 +34,20 @@
 //! word and `**`, and behind a link that would otherwise be a block. Inside a link to a page it
 //! says that the text is the author's own, even if it is the title of the page.
 //!
-//! No other HTML means anything. It becomes text, and as text it is written.
+//! No other HTML means anything. It becomes text, and as text it is written: a `<` of a page's text is
+//! `&lt;`, and a `&` that could begin the name of a character is `&amp;`. The older kinds of Markdown read
+//! those as text too, and know no backslash before either.
+//!
+//! The line of a toggle stands inside of HTML, where whoever reads Markdown takes nothing for Markdown and no
+//! backslash counts. So its Markdown is written there as HTML writes text, `&amp;`, `&lt;` and `&gt;`, and
+//! read back from that. No other text of a page stands in a block of HTML.
 //!
 //! # What is lost
 //!
 //! Text never is. For everything else, both directions say what they could not keep: see [`MarkdownLoss`].
 
 mod escape;
+mod fence;
 mod inline;
 mod merge;
 mod names;
@@ -55,9 +64,9 @@ use std::collections::BTreeSet;
 
 use zettel_api::MarkdownLoss;
 
-pub use names::{Names, NamesFingerprint};
+pub use names::{Names, NamesFingerprint, Places, RelativeAddress};
 pub use parse::{ParseError, Parsed, parse};
-pub use render::{RenderError, Rendered, render};
+pub use render::{RenderError, Rendered, render, render_at};
 pub use rewrite::{Rewrite, RewriteError, Rewritten, rewrite};
 pub use weight::weigh_markdown;
 
@@ -69,6 +78,9 @@ const SEPARATOR: &str = "<!-- -->";
 
 /// Stands behind the icon of a callout.
 const ICON: &str = "<!-- icon -->";
+
+/// What stands behind the fence of an HTML block. Without the second word it is code.
+const HTML_BLOCK: &str = "html preview";
 
 /// The address of a mention. No link can have it.
 const USER: &str = "zettel:user/";

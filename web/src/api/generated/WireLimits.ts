@@ -2,20 +2,28 @@
 
 export type WireLimits = {
   body_request_bytes: 8388608;
+  comment_bytes: 16384;
+  comment_chars: 2000;
   comment_overlap: 20;
+  comment_people: 20;
   comment_range_texts: 100;
   comment_range_units: 5000;
-  doc_schema_version: 2;
+  doc_schema_version: 3;
   document_bytes: 16777216;
   file_name_chars: 255;
+  id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+  id_chars: 200;
   import_bytes: 8589934592;
   link_chars: 2048;
   max_indent: 32;
   other_name_chars: 200;
   other_names: 10;
   page_blocks: 20000;
+  page_threads: 2000;
+  quote_chars: 200;
   search_filters: 20;
   search_text_chars: 500;
   tag_name_chars: 100;
+  thread_comments: 100;
   update_bytes: 8388608;
 };

@@ -115,7 +115,11 @@ fn own_attributes(kind: NodeKind) -> Attributes {
                 null(attribute::START),
             ]
         }
-        NodeKind::CodeBlock => vec![null(attribute::LANGUAGE)],
+        NodeKind::CodeBlock => vec![
+            null(attribute::LANGUAGE),
+            null(attribute::VIEW),
+            null(attribute::HEIGHT),
+        ],
         NodeKind::Image => vec![
             null(attribute::FILE_ID),
             null(attribute::ALT),
@@ -175,7 +179,7 @@ mod tests {
 
     /// The hash of the description of each version. **Never change a row that has shipped**: a
     /// changed description is a new version, with a new row.
-    const FROZEN: [(u32, &str); 2] = [
+    const FROZEN: [(u32, &str); 3] = [
         (
             1,
             "2743ee528cc06ed855c887c1fb60ce6d4ef11ce8208ddb8d1479c49e028c35c8",
@@ -184,6 +188,11 @@ mod tests {
         (
             2,
             "9a07e8b730d596d8a66321029a346a40ac10de4fec55c13ecaeaa3678c55ff29",
+        ),
+        // A block of code can be shown as what it makes, and says how high.
+        (
+            3,
+            "d711322f5a562ac67d009ab87fe088cc0c951866f3db60b32883ef618d7ac931",
         ),
     ];
 
@@ -201,7 +210,7 @@ mod tests {
     #[test]
     fn the_description_reads_like_a_prosemirror_schema() {
         let json = serde_json::to_value(describe()).unwrap();
-        assert_eq!(json["version"], 2);
+        assert_eq!(json["version"], 3);
         assert_eq!(
             json["nodes"]["textBlock"],
             json!({

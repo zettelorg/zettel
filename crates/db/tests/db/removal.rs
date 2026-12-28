@@ -2,6 +2,7 @@
 //! it, and in the end nothing is left.
 
 mod jobs;
+mod kept;
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -17,50 +18,19 @@ use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
+    AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
 };
 
+use self::kept::UNTIL_REMOVED;
 use crate::approver::Always;
 use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{tenant_rows, until_waiting};
-
-/// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
-/// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-const UNTIL_REMOVED: [&str; 25] = [
-    "ai_connection_workspaces",
-    "ai_workspaces",
-    "access_grants",
-    "access_lists",
-    "audit_log",
-    // Only by the id of a file that somebody was let at.
-    "blob_chunks",
-    "blobs",
-    "files",
-    "groups",
-    // `Db::claim_import` leaves out deleted workspaces.
-    "import_items",
-    "imports",
-    // `Db::clean_log` removes old rows of these, whosever they are.
-    "page_doc",
-    "page_doc_client",
-    "page_doc_damaged",
-    "page_doc_unseen",
-    "page_doc_update",
-    "page_link",
-    "page_projection",
-    "page_revision",
-    "pages",
-    "properties",
-    "property_options",
-    "property_values",
-    "spaces",
-    "workspace_storage",
-];
 
 async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     let pages = PageWorld::create(test_db, workspace).await?;
     BodyWorld::create(test_db, workspace, &pages).await?;
     TagWorld::create(test_db, workspace, &pages).await?;
+    CommentWorld::create(test_db, workspace, &pages).await?;
     ImportWorld::create(test_db, workspace, &pages).await?;
     AssistantWorld::create(test_db, workspace).await?;
     Ok(pages)

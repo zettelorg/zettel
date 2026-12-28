@@ -59,6 +59,8 @@ export default defineConfig({
       // `ws` forwards WebSocket upgrades. `changeOrigin: false` keeps the browser's `Host`, so
       // the server sees the same host and `Origin` as it does in production.
       "/api": { target: apiTarget, changeOrigin: false, ws: true },
+      // The empty page in which a block shows its HTML.
+      "/sandbox": { target: apiTarget, changeOrigin: false },
     },
   },
   build: {
@@ -82,6 +84,9 @@ export default defineConfig({
           css: false,
           // Longer than one wait in a test may take (src/test/setup.ts), or that would never be named.
           testTimeout: 60_000,
+          // A test that ends waits for the code that it has asked for (src/test/setup.ts). The first
+          // time in a file, that code takes as long to arrive as a first test takes.
+          hookTimeout: 60_000,
         },
       },
       {

@@ -58,6 +58,22 @@ impl Packing {
     }
 }
 
+/// Every row of every table, whole, each with the name of its table: to see that nothing at all is different
+/// after a request.
+pub(crate) async fn whole_rows(db: &TestDb) -> Result<std::collections::BTreeSet<String>> {
+    let rows = db
+        .texts(
+            "SELECT c.relname || ' ' || row::text
+               FROM pg_class c, unnest(xpath('//r/text()', query_to_xml(format(
+                      'SELECT to_jsonb(t) AS r FROM %I t', c.relname), true, false, ''))) AS row
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'",
+            &[],
+        )
+        .await?;
+    anyhow::ensure!(rows.len() > 50, "too few rows: {rows:?}");
+    Ok(rows.into_iter().flatten().collect())
+}
+
 /// The application, served to one test.
 #[derive(Debug, Clone)]
 pub(crate) struct App {
@@ -164,6 +180,31 @@ impl App {
         }
     }
 
+    /// One with connections of its own, so that [`App::settled`] can wait for it and the test still has
+    /// its own.
+    pub(crate) async fn apart(db: &TestDb) -> Result<Self> {
+        let db = zettel_db::connect_to_change(&db.url()).await?;
+        Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+    }
+
+    /// Waits for what this one writes after its answers, such as when a session was last used, and gives
+    /// its connections back: it answers nothing afterwards. For one of [`App::apart`], or with rooms.
+    pub(crate) async fn settled(self) {
+        if self.rooms.is_some() {
+            return self.stop().await;
+        }
+        self.db.close().await;
+    }
+
+    /// The same server, asked by its own assistant: only a request that the server makes itself comes this way,
+    /// with the session of the person it asks for.
+    pub(crate) fn as_the_assistant(&self) -> Self {
+        Self {
+            router: self.router.clone().layer(Extension(Channel::Assistant)),
+            ..self.clone()
+        }
+    }
+
     /// One behind a proxy, which says in `X-Forwarded-For` where a request comes from.
     pub(crate) fn behind_a_proxy(db: &TestDb) -> Self {
         let proxy = IpAddr::from([10, 0, 0, 1]);
@@ -181,8 +222,13 @@ impl App {
 
     /// One whose database never answers.
     pub(crate) fn without_database() -> Result<Self> {
+        Self::without_database_but(Config::for_tests())
+    }
+
+    /// The same, with settings of its own.
+    pub(crate) fn without_database_but(config: Config) -> Result<Self> {
         let db = Db::from_pool(unreachable_pool()?);
-        Ok(Self::with_state(AppState::new(db, Config::for_tests())))
+        Ok(Self::with_state(AppState::new(db, config)))
     }
 
     /// What this server announces from now on.
@@ -273,6 +319,24 @@ impl Call {
     pub(crate) fn form(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    }
+
+    /// Sends the request and reads the answer, without holding it against the document: that describes what a
+    /// client gets, and no client asks as the assistant of the server does.
+    pub(crate) async fn undescribed(self) -> Result<Answer> {
+        let mut request = Request::builder().method(self.method).uri(self.uri);
+        for (name, value) in self.headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(self.body))?;
+        let response = self.router.oneshot(request).await?;
+        Ok(Answer {
+            status: response.status(),
+            is_stub: response.extensions().get::<NotBuilt>().is_some(),
+            headers: response.headers().clone(),
+            packed: None,
+            body: to_bytes(response.into_body(), usize::MAX).await?,
+        })
     }
 
     /// Sends the request, and leaves the answer where it is.

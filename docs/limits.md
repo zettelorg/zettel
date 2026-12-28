@@ -72,8 +72,8 @@ seconds.
 Whoever finds no room is told `rate_limited`, and to come back a second later.
 
 **A least speed.** While a page or a file is on its way to a visitor, they have to take 16 KiB a second, which a line of 128 kbit/s carries.
-Zettel looks whenever it has waited a minute for them in all, and closes the connection if less than that has gone through. Nothing of this
-holds for people who are signed in.
+Zettel looks whenever it has waited a minute for them in all, and closes the connection if less than that has gone through. Of people who are
+signed in this holds only while they take an [export](#exports).
 
 - A page counts by itself. On a line of 128 kbit/s or more, a page of any size arrives. On a slower one it arrives only if it is through
   within the first minute: about 500 KiB at 64 kbit/s. Pages are compressed on their way, so that is a long page.
@@ -86,3 +86,41 @@ nginx does unless it is told otherwise, is a fast reader for Zettel: then the pr
 
 None of this stops somebody with many addresses. Sixteen IPv4 addresses, or eight /48, that ask all the time and take nothing fill the room for
 pages, and other visitors are refused meanwhile. People who are signed in notice nothing. `ZETTEL_PUBLIC_LINKS=off` ends it.
+
+## Exports
+
+An export is written while it is sent, one page and one piece of a file at a time, so its size is not a limit. What an export keeps
+until its end is a line for each page: where the page is in the archive, and its two entries in the directory of the ZIP, which is
+written last. That is about 350 bytes a page with a title of 15 letters, and twice the title more for a longer one.
+
+| Pages   | Kept until the end |
+| ------- | ------------------ |
+| 10,000  | 3.5 MB             |
+| 100,000 | 35 MB              |
+| 500,000 | 175 MB             |
+
+A sixteenth of the server's memory ([`ZETTEL_MEMORY`](configuration.md#zettel_memory)) is for that, for all exports together, and at
+least 16 MiB. So a server with 1 GiB has 64 MiB, which is one export of about 190,000 pages, and a workspace of 500,000 pages needs
+a server with about 2.7 GiB. The pages are counted while the tree is read, before the first byte is sent:
+
+- An export that would keep more than all of it is refused with the status 409 and the words `this server has not enough memory to
+  export so many pages at once: export a space or a page, or give the server more memory`. A space or a page with what is below it
+  is a smaller export, and so is the same workspace for somebody who can open less of it.
+- Four exports run at a time, and they share that memory: four of 500,000 pages each need four times as much, about 10.5 GiB for the
+  server. An export that does not fit beside the others waits five seconds for them, and is then told with the status 429 to come
+  back. It is never started with memory that is not there.
+- One export runs at a time for an account, and two more of its own wait. Twelve wait on a server. Whoever waits longer than ten
+  seconds is told to come back, too.
+
+**A least speed and a longest time.** A server has four turns, so nobody keeps one for as long as they like. Whoever takes an export
+has to take 16 KiB a second, as a visitor has to for a page: Zettel looks whenever it has waited a minute for them in all, and closes
+the connection if less than that has gone through. And an export may take twelve hours, which is about 675 MiB at the least speed
+and 10 GiB on a line of 2 Mbit/s: an export of N GiB needs about N times 24 KiB a second to fit, so 48 KiB a second for 2 GiB.
+Either way the answer breaks off, and the turn is free for the next one. What has arrived is no archive: it has no directory and no
+`zettel/export.json` at its end, so no program opens it. A person sees that the download failed in the browser, which says no more
+than that, and `ztl export` says `what the server sent is not a whole archive` and keeps no file. Only the log of the server has
+the reason: `an export ended early`, and for the longest time `an export may take twelve hours, and this one took longer`. A space
+or a page is a smaller export. A proxy that takes the answer faster than its reader does is the reader for Zettel, as for visitors.
+
+A file in an export is as large as a file may be anyway. A page whose Markdown would be too large is in the archive with its
+blocks, and `Left out.txt` says so.

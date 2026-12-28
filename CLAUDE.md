@@ -18,7 +18,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
-  blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
+  blocks and back), `markdown/`, `media` (what a file is, by its bytes), `embeds` (which links are
+  shown in a frame, and the one list of their sites). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
@@ -26,14 +27,28 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   is saved together. `crates/{text,find,doc,collab}` are pure: no I/O, no async and no clock of their own.
 - `crates/import` (`zettel-import`): reads an export of Trilium, which is untrusted, and says what is in it. It
   knows no blocks: `crates/server/src/imports/` makes pages of what it finds.
+- `crates/export` (`zettel-export`): what a workspace is as files in one ZIP: the names (`Name`, which only a `Folder`
+  makes, with the room that the longest path leaves it), the `Plan` of where each page goes, a page as Markdown or HTML, the files for Zettel (`sidecar`: the
+  types that a reader of an export has too) and the ZIP itself, written piece by piece. It is pure as well, and
+  `docs/export.md` describes the format. A new kind of block gets its answer in `html_page.rs`:
+  `crates/export/tests/export/every_kind.rs` fails without one.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
+- `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
+  has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
+  connects to such an address takes a `Reachable` and nothing else. An address of IPv4 that is written as one of IPv6
+  is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
+  list.
+- `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
+  `Network` connects to a `Reachable` only, also after a redirect, and every step that comes to nothing takes the
+  same time, however many addresses a name has (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
+  a connection gets its line in `crates/server/src/ways_out_tests.rs`.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -56,11 +71,16 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `collab/` (rooms and sockets around `zettel-collab`), `mcp/` (what is around the endpoint), `activity/` (what
   programs changed and how much they read, for whoever made their tokens), `public/` (what a visitor with a
   public link gets), and one for the handlers of each area. `assistant/` has the connections to those providers: only an admin of the server enters an address, because it can
-  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `imports/` also has the
+  be in the network of the server, and `vault.rs` seals their keys with `ZETTEL_SECRET_KEY`. `cli/` has the commands of the binary, and `verify.rs` what `zettel verify` does. `exports/` reads what
+  `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
+  until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
-  (`imports/memory.rs`). What becomes of one note of each kind is in
+  (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
+  `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
+  `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
+  source from running and from the session, the page and the network, so read its comment before you change one of them.
 - `crates/test-support` (`zettel-test-support`): test-only Postgres harness, a dev-dependency of
   app crates and never a normal one. It holds the nextest setup script (`nextest-postgres`), `TestDb`,
   `fixtures`: `World` (two workspaces with people of every role), `PageWorld` (spaces and pages) and `BodyWorld`
@@ -237,6 +257,11 @@ one transaction that commits: a second one would be told that it is done.
    of the `tell_…` in `crates/db/src/approval`, before `WorkspaceTx::commit`, which fails without that for an AI
    client. A new kind of `Deed` gets its words in `crates/server/src/mcp/line.rs`. An answer with the text of a page or a file, or a search, goes in the
    lists in `crates/server/src/activity/reads.rs`.
+   The server's own assistant (`Channel::Assistant`) asks for a person, with their session, and never about a space that is
+   closed to it. Only the routes on its list answer it (`crates/server/src/http/assistant.rs`, and `tests/http/sweep/assistant.txt`,
+   which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
+   no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
+   `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
 7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
@@ -249,7 +274,9 @@ says what the link shows. What a visitor gets has types of its own (`crates/api/
 decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
 ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
 (`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
-in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
+in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on. Whoever can open a page is
+told when a link begins to show it or stops, so that the mark on it is right without a reload: `agree_to_publish` and the end of a link say so
+themselves, and anything else that changes what a link shows calls `tell_marks` (`crates/db/src/public/marks.rs`).
 
 ## UI
 
@@ -257,6 +284,10 @@ in a place calls `agree_to_publish`: only a person can say that anybody may read
   through `./`, and another feature only as `@/features/<name>`. Of the app, a feature may import only
   `session`, `sidebar-slot` and `topbar-slot`. A module imported only for its side effects is dropped
   from the build unless it is CSS.
+- **What people write never runs in the app.** HTML goes to `editor/ui/shown/html/frame.ts`, which hands it to
+  the page `/sandbox/still`, where no script of a source runs; a drawing is shown as an `<img>`. The app may frame that
+  page and nothing else. Where blocks are only read (`features/blocks`: an older version, a visitor's page) both are their
+  source, as code. `docs/html-blocks.md` says it for people.
 - **Requests:** `request("PATCH /api/…/{group_id}", { path, body }, signal)` from `@/api/request`, typed
   by the generated `ApiRoutes`. Query keys come from `@/api/keys`. Queries pass their `signal`. Each call of `request` is one
   change with a `Change-Key` of its own; whoever sends the same change again has to do so inside `client.ts`. What
@@ -267,6 +298,9 @@ in a place calls `agree_to_publish`: only a person can say that anybody may read
 - **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
   with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
+  (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
+  page, is nobody leaving: it navigates with `ignoreBlocker: true`.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request

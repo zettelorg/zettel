@@ -21,7 +21,7 @@ use super::turns::{Missed, Room, Turn, Turns};
 use super::{Client, is_api};
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::auth::{NotAnswered, Presented, presented};
+use crate::auth::{NotAnswered, Presented, channel, presented};
 use crate::meta::is_probe;
 
 /// For one account, with all its browsers and programs. 6 is what a browser opens to one server without
@@ -72,7 +72,7 @@ impl From<&Principal> for Known {
     fn from(principal: &Principal) -> Self {
         let token = match principal.credential() {
             Credential::Token { id, .. } => Some(*id),
-            Credential::Session { .. } => None,
+            Credential::Session { .. } | Credential::Assistant { .. } => None,
         };
         Self {
             user: principal.user_id(),
@@ -200,21 +200,20 @@ impl<S: Sync> FromRequestParts<S> for Place {
 /// answer once it is open, and is counted elsewhere (`events/limits.rs`).
 ///
 /// For the application, and for whatever is around it and asks for credentials itself. A request that comes
-/// from inside the server (`Channel::Mcp`) passes: whoever sends it holds a turn already, and would wait for
-/// itself.
+/// from inside the server passes: whoever sends it holds a turn already, and would wait for itself.
 pub(crate) async fn admit(
     State(state): State<AppState>,
     client: Client,
     mut request: Request,
     next: Next,
 ) -> Result<Response, AppError> {
-    let is_from_inside = request.extensions().get() == Some(&Channel::Mcp);
+    let channel = channel(request.extensions());
     let path = request.uri().path();
     let is_probe = is_probe(path);
-    if is_from_inside || !is_api(path) {
+    if is_from_inside(channel) || !is_api(path) {
         return Ok(next.run(request).await);
     }
-    let shown = presented(request.headers(), state.session_cookie());
+    let shown = presented(request.headers(), state.session_cookie(), channel);
     let Some(hash) = shown.hash() else {
         return Ok(next.run(request).await);
     };
@@ -239,6 +238,14 @@ pub(crate) async fn admit(
         state.limits().callers.known.forget(&hash);
     }
     Ok(response)
+}
+
+/// Whether the server made the request itself, for somebody whose own request is still being answered.
+fn is_from_inside(channel: Channel) -> bool {
+    match channel {
+        Channel::Rest => false,
+        Channel::Mcp | Channel::Assistant => true,
+    }
 }
 
 /// How a request goes on.
@@ -309,7 +316,7 @@ async fn look_up(
 ) -> Result<Option<Principal>, DbError> {
     match shown {
         Presented::Nothing => Ok(None),
-        Presented::Session(secret) => {
+        Presented::Session(secret) | Presented::Assistant(secret) => {
             let client = ClientInfo {
                 ip: client.ip,
                 user_agent: client.user_agent.as_deref(),

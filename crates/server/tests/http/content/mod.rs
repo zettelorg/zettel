@@ -1,6 +1,7 @@
 //! Reading and writing what is on a page, as programs do, also while people type on it.
 
 mod access;
+mod assistant;
 mod backlinks;
 mod copies;
 mod editors;

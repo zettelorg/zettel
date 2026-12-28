@@ -8,6 +8,7 @@ admin delete-assistant-connection <CONNECTION>
 admin list-accounts
 admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
+admin preview-use
 admin sso-overview
 admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
 assistant confirm --origin <ORIGIN>
@@ -17,6 +18,14 @@ assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CON
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings
 audit list [--before <ID>]
+comments add <PAGE> <THREAD> --text <JSON>...
+comments change <PAGE> <THREAD> <COMMENT> --text <JSON>...
+comments create-thread <PAGE> --target.on <page> --text <JSON>...
+comments delete <PAGE> <THREAD> <COMMENT>
+comments delete-thread <PAGE> <THREAD>
+comments list-threads <PAGE> [--state <open|resolved>] [--after <ID>]
+comments set-thread-state <PAGE> <THREAD> --state <open|resolved>
+comments thread <PAGE> <THREAD> [--after <ID>]
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]
@@ -72,6 +81,8 @@ pages search [--after <AFTER>] [--filters <JSON>...] [--sort <best|edited_newest
 pages trash <PAGE>
 pages write <PAGE> --mode <append|replace|exchange> [--expected <EXPECTED> | --no-expected] [--markdown <MARKDOWN>] [--pieces <JSON>...]
 pages write-blocks <PAGE> --mode <append|replace> --blocks <JSON>... [--expected <EXPECTED> | --no-expected]
+previews fetch <PAGE> --href <HREF>
+previews list <PAGE> [--after <ID>]
 search rebuild
 search state
 server health

@@ -1,5 +1,6 @@
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 
+import { limits } from "./limits";
 import type { RouteTable } from "./route";
 import type {
   AccessLevel,
@@ -9,6 +10,7 @@ import type {
   AuditEntryId,
   BlockId,
   ChangeKey,
+  CommentId,
   ConnectionId,
   Day,
   EditRefusal,
@@ -16,6 +18,7 @@ import type {
   GroupId,
   ImportId,
   InviteId,
+  LinkPreviewId,
   InviteToken,
   Made,
   PageId,
@@ -57,11 +60,13 @@ export interface WireIds {
   AiConnectionId: AiConnectionId;
   ApiTokenId: ApiTokenId;
   AuditEntryId: AuditEntryId;
+  CommentId: CommentId;
   ConnectionId: ConnectionId;
   FileId: FileId;
   GroupId: GroupId;
   ImportId: ImportId;
   InviteId: InviteId;
+  LinkPreviewId: LinkPreviewId;
   PageId: PageId;
   PublicLinkId: PublicLinkId;
   SessionId: SessionId;
@@ -125,7 +130,12 @@ interface WireTexts {
 
 const token = /^[0-9a-f]{64}$/;
 
-const nameInDocument = /^[0-9A-Za-z._-]{1,200}$/;
+/**
+ * The id of a block or a mention, by the one rule of the server: its characters and its
+ * length are the server's own, which `tsc` compares with `limits`. Every character of them stands for
+ * itself between the brackets, the hyphen because it is the first.
+ */
+const nameInDocument = new RegExp(`^[${limits.id_alphabet}]{1,${limits.id_chars}}$`);
 
 const shapes = {
   BlockId: nameInDocument,
@@ -219,6 +229,8 @@ const idOfMade = {
   token: "token_id",
   ai_connection: "connection_id",
   public_link: "public_link_id",
+  thread: "thread_id",
+  comment: "comment_id",
 } as const satisfies Record<Made["kind"], string>;
 
 /** Those that come with a number. */

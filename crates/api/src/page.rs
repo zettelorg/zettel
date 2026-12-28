@@ -33,9 +33,6 @@ pub struct Page {
     /// `null` once that account is deleted.
     pub created_by: Option<Person>,
     pub created_at: Timestamp,
-    /// Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,
-    /// without an account.
-    pub is_public: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]

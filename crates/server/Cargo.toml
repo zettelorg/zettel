@@ -71,6 +71,8 @@ zettel-api = { workspace = true }
 zettel-collab = { workspace = true }
 zettel-db = { workspace = true }
 zettel-doc = { workspace = true }
+zettel-export = { workspace = true }
+zettel-fetch = { workspace = true }
 zettel-find = { workspace = true }
 zettel-import = { workspace = true }
 zettel-index = { workspace = true }
@@ -87,6 +89,8 @@ allocation-counter = { workspace = true }
 # Postgres for the integration and e2e tests; see crates/test-support and .config/nextest.toml.
 zettel-ai-mock = { workspace = true }
 zettel-oidc-mock = { workspace = true }
+# An internet with the sites that previews are made of.
+zettel-fetch-mock = { workspace = true }
 # The pages and queries that search is judged by.
 zettel-search-eval = { workspace = true }
 zettel-test-support = { workspace = true }

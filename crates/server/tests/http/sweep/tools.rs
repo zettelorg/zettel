@@ -25,7 +25,7 @@ use crate::support::App;
 /// take longer with every new route.
 type Area = fn() -> Vec<Case>;
 
-const AREAS: [Area; 12] = [
+const AREAS: [Area; 14] = [
     super::cases_tenancy::cases,
     super::cases_spaces::cases,
     super::cases_pages::cases,
@@ -37,7 +37,9 @@ const AREAS: [Area; 12] = [
     super::cases_tags::cases,
     super::cases_imports::cases,
     super::cases_search::cases,
+    super::cases_previews::cases,
     super::cases_versions::cases,
+    super::cases_comments::cases,
 ];
 
 fn is_tool(operation: &Operation) -> bool {
@@ -75,7 +77,9 @@ fn arguments(case: &Case, world: &World, definition: &Value) -> Result<Value> {
     if let Some(body) = body.as_object_mut() {
         // The tool answers this itself.
         body.remove("access_change");
-        if properties["body"].is_object() {
+        // A body whose fields are no arguments is one argument as a whole. A field can be called `body` too.
+        let is_whole = body.keys().any(|field| properties[field].is_null());
+        if is_whole {
             arguments.insert("body".to_owned(), Value::Object(body.clone()));
         } else {
             arguments.append(body);
@@ -497,5 +501,7 @@ each_area! {
     tools_of_tags_are_refused_as_their_routes_are = 8,
     tools_of_imports_are_refused_as_their_routes_are = 9,
     tools_of_search_are_refused_as_their_routes_are = 10,
-    tools_of_versions_are_refused_as_their_routes_are = 11,
+    tools_of_previews_are_refused_as_their_routes_are = 11,
+    tools_of_versions_are_refused_as_their_routes_are = 12,
+    tools_of_comments_are_refused_as_their_routes_are = 13,
 }

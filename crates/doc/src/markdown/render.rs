@@ -1,14 +1,15 @@
 //! From blocks to Markdown.
 
 use zettel_api::{
-    Block, BlockColor, BlockContent, HeadingLevel, Indent, Inline, LinkHref, LinkTarget, Mark,
-    MarkdownLoss, TableRow, TextKind, TodoState,
+    Block, BlockColor, BlockContent, HeadingLevel, Indent, Inline, LinkTarget, Mark, MarkdownLoss,
+    TableRow, TextKind, TodoState,
 };
 
-use super::escape::{Position, longest_run, push_text};
+use super::escape::{Position, longest_run, push_address, push_text};
+use super::names::Book;
 use super::spans::{Place, line, page_link};
 use super::table::{MAX_FILLERS, table};
-use super::{ICON, Losses, Names, NamesFingerprint, SEPARATOR};
+use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, toggle};
 use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
 
 /// The largest number that a list item can have in Markdown.
@@ -46,6 +47,20 @@ pub enum RenderError {
 ///
 /// When the Markdown would be longer than 64 MiB, or a table has too many merged cells.
 pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> {
+    render_at(blocks, names, &Places::default())
+}
+
+/// The same for somebody who reads the Markdown outside of Zettel: a link to a page or a file that has a
+/// place in `places` leads there. What [`parse`](super::parse()) makes of such Markdown has lost those links.
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn render_at(
+    blocks: &[Block],
+    names: &Names,
+    places: &Places,
+) -> Result<Rendered, RenderError> {
     let blocks = canonical(blocks);
     let mut writer = Writer {
         out: String::new(),
@@ -55,7 +70,7 @@ pub fn render(blocks: &[Block], names: &Names) -> Result<Rendered, RenderError> 
         shown_numbers: ListNumbers::default(),
         parentheses: Vec::new(),
         after_item: false,
-        names,
+        book: Book { names, places },
         lost: Losses::new(),
         max: 64 << 20,
         fillers: MAX_FILLERS,
@@ -127,7 +142,7 @@ struct Writer<'a> {
     parentheses: Vec<bool>,
     /// Whether the last line is that of a list item with text.
     after_item: bool,
-    names: &'a Names,
+    book: Book<'a>,
     lost: Losses,
     max: usize,
     /// How many places of tables without a cell can still be written.
@@ -179,6 +194,12 @@ impl Writer<'_> {
                 let language = language.as_ref().map_or("", |language| language.as_str());
                 self.code(language, text)?;
             }
+            BlockContent::Html { height, text } => {
+                if height.is_some() {
+                    self.lost.insert(MarkdownLoss::HtmlHeight);
+                }
+                self.code(HTML_BLOCK, text)?;
+            }
             BlockContent::Divider => self.add("---"),
             BlockContent::Image {
                 file_id,
@@ -188,12 +209,14 @@ impl Writer<'_> {
                 if width.is_some() {
                     self.lost.insert(MarkdownLoss::ImageWidth);
                 }
-                self.add(&format!("!{}", file_link(alt, file_id.map(LinkHref::file))));
+                let address = file_id.map(|file| self.book.places.file(file));
+                self.add(&format!("!{}", file_link(alt, address.as_deref())));
             }
             BlockContent::File { file_id, name } => {
-                self.add(&file_link(name, file_id.map(LinkHref::file)));
+                let address = file_id.map(|file| self.book.places.file(file));
+                self.add(&file_link(name, address.as_deref()));
             }
-            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.names)),
+            BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.book)),
             BlockContent::Table { rows } => self.table(rows)?,
             BlockContent::Unsupported { text, .. } => self.unknown(text),
         }
@@ -266,7 +289,7 @@ impl Writer<'_> {
     }
 
     fn host(&mut self, indent: u8, shape: &Shape, text: &[Inline], empty: &str) {
-        let mut line = line(text, Place::Paragraph, self.names, &mut self.lost);
+        let mut line = line(text, Place::Paragraph, self.book, &mut self.lost);
         let is_empty = line.is_empty();
         if is_empty {
             line.push_str(empty);
@@ -331,7 +354,7 @@ impl Writer<'_> {
     }
 
     fn paragraph(&mut self, text: &[Inline]) {
-        let mut line = line(text, Place::Paragraph, self.names, &mut self.lost);
+        let mut line = line(text, Place::Paragraph, self.book, &mut self.lost);
         if line.is_empty() {
             line.push_str(EMPTY);
         } else if is_lone_link(text) {
@@ -342,13 +365,13 @@ impl Writer<'_> {
 
     fn heading(&mut self, level: HeadingLevel, text: &[Inline]) {
         let marker = "#".repeat(usize::from(level.number()));
-        let line = line(text, Place::OneLine, self.names, &mut self.lost);
+        let line = line(text, Place::OneLine, self.book, &mut self.lost);
         self.add(format!("{marker} {line}").trim_end());
     }
 
     fn toggle(&mut self, indent: u8, text: &[Inline]) {
-        let line = line(text, Place::OneLine, self.names, &mut self.lost);
-        self.add(&format!("<details><summary>{line}</summary>"));
+        let line = line(text, Place::OneLine, self.book, &mut self.lost);
+        self.add(&toggle::first_line(&line));
         self.hosts.push(Host {
             indent,
             outside: self.prefix.len(),
@@ -370,9 +393,9 @@ impl Writer<'_> {
         }
     }
 
-    fn code(&mut self, language: &str, text: &str) -> Result<(), RenderError> {
+    fn code(&mut self, info: &str, text: &str) -> Result<(), RenderError> {
         let fence = "`".repeat(longest_run(text).max(2) + 1);
-        self.add(&format!("{fence}{language}"));
+        self.add(&format!("{fence}{info}"));
         if !text.is_empty() {
             self.lines(text.split('\n'))?;
         }
@@ -380,7 +403,7 @@ impl Writer<'_> {
     }
 
     fn table(&mut self, rows: &[TableRow]) -> Result<(), RenderError> {
-        let lines = table(rows, self.names, &mut self.lost, &mut self.fillers);
+        let lines = table(rows, self.book, &mut self.lost, &mut self.fillers);
         let lines = lines.ok_or(RenderError::TooManyFillers { max: MAX_FILLERS })?;
         let Some((first, rest)) = lines.split_first() else {
             return Ok(());
@@ -431,11 +454,11 @@ fn is_lone_link(text: &[Inline]) -> bool {
 }
 
 /// A link with this text, which leads nowhere if the file is lost.
-fn file_link(text: &str, href: Option<LinkHref>) -> String {
+fn file_link(text: &str, address: Option<&str>) -> String {
     let mut link = String::from("[");
     push_text(&mut link, text, Position::INSIDE);
     link.push_str("](");
-    link.push_str(href.as_ref().map_or("", |href| href.as_str()));
+    push_address(&mut link, address.unwrap_or_default());
     link.push(')');
     link
 }

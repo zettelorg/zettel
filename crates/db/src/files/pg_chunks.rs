@@ -74,7 +74,7 @@ async fn insert(db: &Db, blob: &BlobRef, seq: i32, data: &[u8]) -> Result<(), Db
     let _turn = turn(db).await?;
     let stored = sqlx::query(
         "WITH blob AS (SELECT 1 FROM blobs b WHERE b.workspace_id = $1 AND b.id = $2
-                          AND b.state NOT IN ('ready', 'archive')
+                          AND b.state NOT IN ('ready', 'archive', 'picture')
                           AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id = $1 AND w.deleted_at IS NULL)
                           FOR KEY SHARE OF b)
          INSERT INTO blob_chunks (workspace_id, blob_id, seq, data)

@@ -21,6 +21,7 @@ pub(crate) fn lines(content: &BlockContent) -> Vec<&[Inline]> {
         | BlockContent::Quote { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Code { .. }
+        | BlockContent::Html { .. }
         | BlockContent::Divider
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
@@ -45,6 +46,7 @@ pub fn lines_mut(content: &mut BlockContent) -> Vec<&mut Vec<Inline>> {
             cells.map(|cell| &mut cell.text).collect()
         }
         BlockContent::Code { .. }
+        | BlockContent::Html { .. }
         | BlockContent::Divider
         | BlockContent::Image { .. }
         | BlockContent::File { .. }

@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { Block, BlockContent, Inline, Mark } from "@/api/types";
+import type { Block, BlockContent, Inline, Mark, PublicBlock, PublicContent } from "@/api/types";
 import { aBlock, words } from "@/test/history";
 import { testId } from "@/test/ids";
 
@@ -10,7 +10,7 @@ import { addressOf } from "./address";
 import { Blocks } from "./blocks";
 import { DRAWN_AT_ONCE } from "./drawn";
 import { looksOf } from "./looks";
-import { noSources, type BlockSources } from "./sources";
+import { noSources, type BlockSources, type ReadBlock } from "./sources";
 
 const of = (content: BlockContent, indent = 0): Block => ({ id: null, indent, content });
 
@@ -24,12 +24,14 @@ const sources: BlockSources = {
   page: (id) =>
     id === budget ? { title: "Budget", icon: "💰", href: "/w/family/p/budget" } : null,
   person: (id) => (id === ben ? "Ben" : null),
+  mentioned: (place) => ["Ana"][place] ?? null,
   file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
+  leaving: () => "plain",
 };
 
 const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
 
-function show(blocks: Block[], given: BlockSources = sources) {
+function show(blocks: ReadBlock[], given: BlockSources = sources) {
   return render(<Blocks blocks={blocks} sources={given} />);
 }
 
@@ -129,8 +131,12 @@ describe("the blocks of a page, to read", () => {
         ],
       }),
       of({ type: "unsupported", name: "kanban", text: "To do, doing, done" }),
+      of({ type: "html", height: null, text: "<b id=made>bold</b><script>run()</script>" }),
     ]);
     expect(container.querySelector("pre code")).toHaveTextContent("fn main() {}");
+    // An HTML block is its source here: nothing is made of it, and nothing of it runs.
+    expect(screen.getByText("<b id=made>bold</b><script>run()</script>")).toBeInTheDocument();
+    expect(container.querySelector("#made, script, iframe")).toBeNull();
     expect(screen.getByText("rust")).toBeInTheDocument();
     expect(screen.getByRole("separator")).toBeInTheDocument();
     const picture = screen.getByRole("img", { name: "The garden" });
@@ -176,6 +182,89 @@ describe("the blocks of a page, to read", () => {
   });
 });
 
+describe("the blocks of a page, as a visitor of a public link gets them", () => {
+  const shared = (content: PublicContent): PublicBlock => ({ indent: 0, content });
+
+  it("names a page that the link shows, and says of any other only that it is not shared", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "page_link", page_id: budget },
+          { type: "page_link", page_id: null },
+        ],
+      }),
+      shared({ type: "page_link", page_id: budget }),
+      shared({ type: "page_link", page_id: null }),
+    ]);
+    expect(screen.getAllByRole("link", { name: /Budget/ })).toHaveLength(2);
+    // Not a link, and no id that would tell one such page from another.
+    expect(screen.getAllByText("a page that is not shared here")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("names a person by the place of the name, and nobody whose name did not come", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "mention", person: 0 },
+          { type: "mention", person: 4 },
+          { type: "mention", person: null },
+        ],
+      }),
+    ]);
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.getAllByText("somebody")).toHaveLength(2);
+  });
+
+  it("leads to a page or a file of the link from the words of a text, and nowhere else", () => {
+    show([
+      shared({
+        type: "paragraph",
+        text: [
+          { type: "text", text: "the budget", marks: [{ type: "page", page_id: budget }] },
+          { type: "text", text: "the secret", marks: [{ type: "page", page_id: secret }] },
+          { type: "text", text: "the photo", marks: [{ type: "file", file_id: photo }] },
+          {
+            type: "text",
+            text: "elsewhere",
+            marks: [{ type: "bold" }, { type: "link", href: "https://example.org" }],
+          },
+        ],
+      }),
+    ]);
+    expect(screen.getByRole("link", { name: "the budget" })).toHaveAttribute(
+      "href",
+      "/w/family/p/budget",
+    );
+    expect(screen.getByText("the secret").closest("a")).toBeNull();
+    expect(screen.getByRole("link", { name: "the photo" })).toHaveAttribute(
+      "href",
+      `/files/${photo}?disposition=inline`,
+    );
+    const outside = screen.getByRole("link", { name: "elsewhere" });
+    expect(outside).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(outside).not.toHaveAttribute("referrerpolicy");
+  });
+
+  it("draws a picture and a file that it may have, and a block that it cannot show without a name", () => {
+    show([
+      shared({ type: "image", file_id: photo, alt: "The garden", width: null }),
+      shared({ type: "image", file_id: null, alt: "", width: null }),
+      shared({ type: "file", file_id: null, name: "lost.pdf" }),
+      shared({ type: "unsupported", text: "To do, doing, done" }),
+    ]);
+    expect(screen.getByRole("img", { name: "The garden" })).toHaveAttribute(
+      "src",
+      `/files/${photo}?disposition=inline`,
+    );
+    expect(screen.getByText("This picture is not here")).toBeInTheDocument();
+    expect(screen.getByText("This file is not here")).toBeInTheDocument();
+    expect(screen.getByText(/To do, doing, done/)).toBeInTheDocument();
+  });
+});
+
 describe("what a block is drawn with because of the blocks around it", () => {
   it("numbers the items of each level, and begins anew after anything else", () => {
     const item = (indent = 0, start: number | null = null) =>
@@ -216,7 +305,46 @@ describe("where a link in a text leads", () => {
     [`zettel:page/${budget}`, { href: "/w/family/p/budget", isOutside: false }],
     [`zettel:file/${photo}`, { href: `/files/${photo}?disposition=inline`, isOutside: false }],
   ])("%s is drawn as a link", (href, address) => {
-    expect(addressOf(href, sources)).toEqual(address);
+    expect(addressOf(href, sources)).toEqual({ ...address, leavesFor: null });
+  });
+
+  const told: BlockSources = { ...sources, leaving: () => "marked" };
+
+  it("marks a link to another site as leaving for a reader who is told so, and for nobody else", () => {
+    const line = (href: string): ReadBlock[] => [
+      of({ type: "paragraph", text: [marked("Sign in again", { type: "link", href })] }),
+    ];
+    // Somebody who reads what the people of their workspace wrote: as it always was.
+    const member = show(line("https://example.org/a"));
+    const plain = screen.getByRole("link", { name: "Sign in again" });
+    expect(plain.outerHTML).toBe(
+      '<a href="https://example.org/a" target="_blank" rel="noopener noreferrer nofollow">Sign in again</a>',
+    );
+    member.unmount();
+
+    // The host as the browser asks for it, whatever the words of the link say and however it is
+    // written: letters that only look like others are spelled out.
+    show(line("https://b\u00fccher.example.org/a"), told);
+    const leaving = screen.getByRole("link", { name: /^Sign in again/ });
+    expect(leaving).toHaveTextContent(
+      "Sign in again (leaves this site for xn--bcher-kva.example.org)",
+      { normalizeWhitespace: false },
+    );
+    expect(leaving).toHaveAttribute("target", "_blank");
+    expect(leaving).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(leaving.querySelector("svg.rb-leaves")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each([
+    ["mailto:ana@example.org", "marked"],
+    [`zettel:page/${budget}`, "refused"],
+  ] as const)("says nothing of leaving about %s, which leads to no other site", (href, leaving) => {
+    const address = addressOf(href, { ...sources, leaving: () => leaving });
+    expect(address).toMatchObject({ isOutside: false, leavesFor: null });
+  });
+
+  it("draws an address of the web that the reader is not to get as its words", () => {
+    expect(addressOf("https://example.org/a", { ...sources, leaving: () => "refused" })).toBeNull();
   });
 
   it.each([

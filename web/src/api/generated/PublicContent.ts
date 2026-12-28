@@ -3,6 +3,7 @@ import type { BlockColor } from "./BlockColor";
 import type { CodeLanguage } from "./CodeLanguage";
 import type { FileId } from "./FileId";
 import type { HeadingLevel } from "./HeadingLevel";
+import type { HtmlHeight } from "./HtmlHeight";
 import type { Icon } from "./Icon";
 import type { ImageWidth } from "./ImageWidth";
 import type { PageId } from "./PageId";
@@ -14,7 +15,15 @@ export type PublicContent = { "type": "paragraph", text: Array<PublicInline>, } 
 /**
  * The number of this item. `null` goes on from the item before, or begins at 1.
  */
-start: number | null, text: Array<PublicInline>, } | { "type": "todo", state: TodoState, text: Array<PublicInline>, } | { "type": "toggle", text: Array<PublicInline>, } | { "type": "quote", text: Array<PublicInline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<PublicInline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "divider" } | { "type": "image", 
+start: number | null, text: Array<PublicInline>, } | { "type": "todo", state: TodoState, text: Array<PublicInline>, } | { "type": "toggle", text: Array<PublicInline>, } | { "type": "quote", text: Array<PublicInline>, } | { "type": "callout", icon: Icon | null, color: BlockColor, text: Array<PublicInline>, } | { "type": "code", language: CodeLanguage | null, text: string, } | { "type": "html", 
+/**
+ * `null` is as high as what it shows, within limits.
+ */
+height: HtmlHeight | null, 
+/**
+ * The source.
+ */
+text: string, } | { "type": "divider" } | { "type": "image", 
 /**
  * One of `files`. `null` when there is no picture to show.
  */

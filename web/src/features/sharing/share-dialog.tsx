@@ -10,6 +10,7 @@ import { GrantEditor } from "./grant-editor";
 import { GuestInviteDialog, GuestInvites } from "./guest-invites";
 import { atLeastLevel } from "./levels";
 import { isOutOfDate, OutOfDate } from "./out-of-date";
+import { PublicPart } from "./public-link";
 import { useDirectory } from "./queries";
 import { RestrictSection } from "./restrict";
 import { usePageGrants, usePageSharing, type PageSharingState } from "./use-page-sharing";
@@ -162,6 +163,13 @@ function Sharing({ page, named, sharing, state }: SharingProps) {
           Everyone here can also open the pages under this one, except restricted ones.
         </p>
       )}
+      <PublicPart
+        page={page}
+        named={named}
+        mayChange={mayChange}
+        isPublic={current && state.page.data?.node.is_public === true}
+        onShow={setSecret}
+      />
       {guest !== null && (
         <GuestInviteDialog
           page={page}

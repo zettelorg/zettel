@@ -114,6 +114,7 @@ impl Weight {
     fn add_content(&mut self, content: &BlockContent) {
         match content {
             BlockContent::Code { text, .. }
+            | BlockContent::Html { text, .. }
             | BlockContent::Unsupported { text, .. }
             | BlockContent::Image { alt: text, .. }
             | BlockContent::File { name: text, .. } => self.bytes += text.len(),

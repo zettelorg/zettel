@@ -1,5 +1,5 @@
 //! What the editor in the browser has to agree on with the server, as data for the tests there: the
-//! schema of a document, which addresses a link may have, the frames of a page's socket, and pages as the
+//! schema of a document, which addresses a link may have, which of them can be in a frame, the frames of a page's socket, and pages as the
 //! server writes them.
 
 use std::collections::BTreeMap;
@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use zettel_api::{Block, Inline, Mark, ThreadId, href_cases};
 use zettel_doc::blocks::{COMMENT_RANGE, canonical_line, comment_mark, lines_mut, read, write};
+use zettel_doc::embeds::embed_cases;
 use zettel_doc::engine::{ClientId, DocEngine as _, Edit, OctoEngine, TextRange};
 use zettel_doc::schema::{describe, engine_config};
 
@@ -23,6 +24,7 @@ pub(crate) fn render() -> Result<BTreeMap<String, String>> {
     let mut files = BTreeMap::from([
         ("doc-schema.json".to_owned(), pretty(&describe())?),
         ("hrefs.json".to_owned(), pretty(&href_cases())?),
+        ("embeds.json".to_owned(), pretty(&embed_cases())?),
         ("frames.json".to_owned(), FRAMES.to_owned()),
     ]);
     let pages = example_pages();
@@ -166,6 +168,10 @@ fn example_pages() -> [(&'static str, Value); 2] {
         (
             0,
             json!({ "type": "code", "language": "rust", "text": "fn main() {\n}\n" }),
+        ),
+        (
+            0,
+            json!({ "type": "html", "height": 240, "text": "<h1>Trip</h1>\n<script>\n</script>" }),
         ),
         (0, json!({ "type": "divider" })),
         (

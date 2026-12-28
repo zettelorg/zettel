@@ -22,6 +22,8 @@ export const STEPS = [
   // What a block has beside its text.
   "tick",
   "language",
+  "view",
+  "height",
   "table",
   "files",
   "removeFile",

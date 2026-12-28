@@ -55,6 +55,13 @@ fn extras(blocks: &[Block]) -> BTreeMap<(BlockId, MarkdownLoss, String), usize> 
         {
             add(MarkdownLoss::ImageWidth, format!("{width:?}"));
         }
+        if let BlockContent::Html {
+            height: Some(height),
+            ..
+        } = &block.content
+        {
+            add(MarkdownLoss::HtmlHeight, format!("{height:?}"));
+        }
         for mark in marks {
             if matches!(mark, Mark::Color { .. }) {
                 add(MarkdownLoss::Color, format!("{mark:?}"));

@@ -3,9 +3,11 @@
 //! `db.close().await`, which drops it.
 
 mod assistant;
+mod comments;
 mod content;
 mod described;
 mod errors;
+mod exports;
 mod files;
 mod http_rules;
 mod identity;
@@ -18,8 +20,12 @@ mod openapi;
 mod operations;
 mod pages;
 mod personal;
+mod policies;
+#[cfg(test)]
+mod previews;
 mod public;
 mod refusals;
+mod sandbox;
 mod search;
 mod session;
 mod sharing;

@@ -25,7 +25,8 @@ pub enum NameError {
 /// Characters no name may contain. Postgres cannot store a NUL in `text` at all; the other control
 /// characters and separators break anything that shows a name on one line, and the direction
 /// embeddings, overrides and isolates let a name reorder the text around it.
-pub(crate) fn is_forbidden(c: char) -> bool {
+#[must_use]
+pub fn is_forbidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
@@ -55,6 +56,13 @@ pub fn is_invisible(c: char) -> bool {
                 | '\u{1d173}'..='\u{1d17a}'
                 | '\u{e0000}'..='\u{e0fff}'
         )
+}
+
+/// Of the invisible ones, those that change the letters beside them and are needed for that: the joiners that emoji
+/// and several scripts are written with, and the selectors of one form of a letter. Text of strangers keeps these
+/// and nothing else that shows nothing.
+pub(crate) fn is_joiner(c: char) -> bool {
+    matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}')
 }
 
 /// `raw` without the white space around it, and as Unicode composes it (NFC): an "é" is one character, and never

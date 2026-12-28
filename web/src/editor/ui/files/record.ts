@@ -1,6 +1,6 @@
 import type * as Y from "yjs";
 
-import type { FileId, PageId, StoredFile } from "@/api/types";
+import type { BlockId, FileId, PageId, StoredFile } from "@/api/types";
 
 import { blockId, blocksOf } from "../../collab/blocks";
 import { bodyOf } from "../../collab/body";
@@ -45,14 +45,14 @@ export interface PageRecord {
    * By the id of the block each was first sent for: a block that somebody moves is still found, and
    * its copies find it through `origins`.
    */
-  uploads: Store<ReadonlyMap<string, Upload>>;
+  uploads: Store<ReadonlyMap<BlockId, Upload>>;
   /** For each copy of a block that waits for a file, the block the file was first sent for. */
-  origins: Map<string, string>;
+  origins: Map<BlockId, BlockId>;
   /** By the id each file has on the page it is copied from. */
   copies: Store<ReadonlyMap<FileId, Copy>>;
   known: KnownFiles;
   /** The file each block was sent, by the id of the block it was first sent for, to give it again. */
-  placed: Map<string, StoredFile>;
+  placed: Map<BlockId, StoredFile>;
   /** What each copied file is on this page, by its id on the other one. */
   copied: Map<FileId, StoredFile>;
   /**
@@ -185,7 +185,7 @@ export function recordOf(doc: Y.Doc): PageRecord {
   const made = records.get(doc);
   if (made) return made;
   const record: PageRecord = {
-    uploads: createStore<ReadonlyMap<string, Upload>>(new Map()),
+    uploads: createStore<ReadonlyMap<BlockId, Upload>>(new Map()),
     origins: new Map(),
     copies: createStore<ReadonlyMap<FileId, Copy>>(new Map()),
     known: createKnown(),

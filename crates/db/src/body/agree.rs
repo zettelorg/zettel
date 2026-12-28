@@ -39,8 +39,18 @@ impl Db {
     /// As for [`Db::page_access`], where the caller needs `edit`; [`Refusal::PAGE_TRASHED`]; and
     /// [`Refusal::TOKEN_TOO_WEAK`] for a program that may only read.
     pub async fn text_to_change(&self, scope: &Scope, page: PageId) -> Result<PageAccess, DbError> {
+        self.page_to_write(scope, page, AccessLevel::Edit).await
+    }
+
+    /// Lets a caller at a live page that they want to change something about, if they have `need` on it.
+    pub(crate) async fn page_to_write(
+        &self,
+        scope: &Scope,
+        page: PageId,
+        need: AccessLevel,
+    ) -> Result<PageAccess, DbError> {
         scope.may_write()?;
-        let access = self.page_access(scope, page, AccessLevel::Edit).await?;
+        let access = self.page_access(scope, page, need).await?;
         match access.place() {
             PagePlace::Live => Ok(access),
             PagePlace::InTrash => Err(Refusal::PAGE_TRASHED.into()),

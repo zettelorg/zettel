@@ -14,6 +14,24 @@ const W = "/api/workspaces/{workspace_id}";
 const path = "/w/family/settings/general";
 const workspace_id = testId("WorkspaceId", 1);
 
+describe("the export", () => {
+  it.each<WorkspaceRole>(["owner", "member", "guest"])(
+    "is offered to a %s, who gets what they can open",
+    async (role) => {
+      mockApi({ "GET /api/session": () => anaAs(role) });
+      renderApp(path);
+      const section = await screen.findByRole("region", { name: "Export" });
+      expect(section).toHaveTextContent("The export has the pages that you can open.");
+      const address = `/api/workspaces/${workspace_id}/export`;
+      const markdown = within(section).getByRole("link", { name: "As Markdown" });
+      expect(markdown).toHaveAttribute("href", `${address}?format=markdown`);
+      expect(markdown).toHaveAttribute("download");
+      const html = within(section).getByRole("link", { name: "As HTML" });
+      expect(html).toHaveAttribute("href", `${address}?format=html`);
+    },
+  );
+});
+
 describe("the name", () => {
   it("is saved with exactly what was typed, and says so only afterwards", async () => {
     const user = userEvent.setup();

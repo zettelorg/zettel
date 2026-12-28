@@ -1,5 +1,7 @@
 import type { Editor } from "@tiptap/core";
 
+import type { BlockId } from "@/api/types";
+
 import { blockWithId, canEdit } from "../steps";
 import { type FilesContext, pageFilesOf } from "./context";
 import type { FileBlockKind } from "./kinds";
@@ -23,7 +25,7 @@ export function sendFiles(editor: Editor, context: FilesContext, placed: readonl
 export function pickInto(
   editor: Editor,
   context: FilesContext,
-  block: string,
+  block: BlockId,
   kind: FileBlockKind,
 ): void {
   if (!canEdit(editor)) return;

@@ -2,7 +2,10 @@
 
 use serde::Serialize;
 
-use crate::{FileName, Indent, LinkHref, OtherName, PageEdit, SearchRequest, SearchText, TagName};
+use crate::{
+    BlockId, CommentBody, CommentQuote, FileName, ID_ALPHABET, Indent, LinkHref, OtherName,
+    PageEdit, SearchRequest, SearchText, TagName,
+};
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
 /// its types are generated.
@@ -33,6 +36,10 @@ pub struct WireLimits {
     pub other_name_chars: usize,
     pub search_text_chars: usize,
     pub search_filters: usize,
+    /// Of the id of a block or a mention in a document.
+    pub id_chars: usize,
+    /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
+    pub id_alphabet: &'static str,
     /// How much text one comment may be about: UTF-16 units, which is what a selection in a browser counts in,
     pub comment_range_units: usize,
     /// and the pieces of text that they are in. A line has one, and one more after each line break and mention.
@@ -40,6 +47,19 @@ pub struct WireLimits {
     /// How many comments may be about the same letter. Of more than that, which only a document written by hand
     /// has, a reader gets the first by their ids.
     pub comment_overlap: usize,
+    /// Characters of text in one comment.
+    pub comment_chars: usize,
+    /// Bytes of one comment as it is stored and sent, which is as JSON: its text, marks, addresses of links,
+    /// mentions and line breaks together.
+    pub comment_bytes: usize,
+    /// Different people that one comment mentions.
+    pub comment_people: usize,
+    /// Comments in one thread.
+    pub thread_comments: usize,
+    /// Threads on one page, open and resolved together.
+    pub page_threads: usize,
+    /// Characters of the words that a thread is about, as it quotes them.
+    pub quote_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -47,7 +67,7 @@ const MIB: usize = 1 << 20;
 /// The numbers of this version. The tests of `zettel-doc` compare those of the document with the
 /// limits of its engine.
 pub const WIRE_LIMITS: WireLimits = WireLimits {
-    doc_schema_version: 2,
+    doc_schema_version: 3,
     max_indent: Indent::MAX.get(),
     update_bytes: 8 * MIB,
     document_bytes: 16 * MIB,
@@ -61,9 +81,17 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
     search_filters: SearchRequest::MAX_FILTERS,
+    id_chars: BlockId::MAX_CHARS,
+    id_alphabet: ID_ALPHABET,
     comment_range_units: 5_000,
     comment_range_texts: 100,
     comment_overlap: 20,
+    comment_chars: CommentBody::MAX_CHARS,
+    comment_bytes: CommentBody::MAX_BYTES,
+    comment_people: CommentBody::MAX_PEOPLE,
+    thread_comments: 100,
+    page_threads: 2_000,
+    quote_chars: CommentQuote::MAX_CHARS,
 };
 
 #[cfg(test)]
@@ -73,7 +101,7 @@ mod tests {
     #[test]
     fn the_numbers_are_the_published_ones() {
         let json = serde_json::json!({
-            "doc_schema_version": 2,
+            "doc_schema_version": 3,
             "max_indent": 32,
             "update_bytes": 8_388_608,
             "document_bytes": 16_777_216,
@@ -87,9 +115,17 @@ mod tests {
             "other_name_chars": 200,
             "search_text_chars": 500,
             "search_filters": 20,
+            "id_chars": 200,
+            "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
             "comment_range_units": 5_000,
             "comment_range_texts": 100,
             "comment_overlap": 20,
+            "comment_chars": 2_000,
+            "comment_bytes": 16_384,
+            "comment_people": 20,
+            "thread_comments": 100,
+            "page_threads": 2_000,
+            "quote_chars": 200,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

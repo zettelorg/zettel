@@ -3,9 +3,12 @@ import type { Node } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import * as Y from "yjs";
 
+import type { BlockId } from "@/api/types";
+
 import { idOf } from "../flat/model";
 import { aroundWrites } from "./binding";
-import { blockId, blocksOf, originalId } from "./blocks";
+import { originalId } from "../schema/ids";
+import { blockId, blocksOf } from "./blocks";
 import {
   addedItems,
   contentOf,
@@ -22,7 +25,7 @@ import { firstNot, partOf, sideBySide, type Span, SpanSet } from "./spans";
 /** Parts of a page: text, by where it was written, and blocks, by their names. */
 export interface Parts {
   text: Span[];
-  blocks: Set<string>;
+  blocks: Set<BlockId>;
 }
 
 export const nothing = (): Parts => ({ text: [], blocks: new Set() });
@@ -51,7 +54,7 @@ export interface Write {
   before: Y.XmlElement[];
   after: Y.XmlElement[];
   /** The ids of the blocks before it. */
-  ids: (string | null)[];
+  ids: (BlockId | null)[];
 }
 
 /** Has to be the outermost extension around the writes, so that it sees what the others do to them. */
@@ -157,10 +160,10 @@ function* rewritten(transaction: Y.Transaction, { changes, page, before, after }
   }
 }
 
-type Ids = readonly (string | null)[];
+type Ids = readonly (BlockId | null)[];
 
 /** The names of the blocks that are in the first list, and not in the second one. */
-function namesOnlyIn(ids: Ids, others: Ids): Set<string> {
+function namesOnlyIn(ids: Ids, others: Ids): Set<BlockId> {
   const known = new Set(others);
   const own = ids.flatMap((id) => (id === null || known.has(id) ? [] : [originalId(id)]));
   const names = new Set(own.length > 0 ? others.map((id) => id && originalId(id)) : []);

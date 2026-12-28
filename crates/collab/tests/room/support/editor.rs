@@ -86,7 +86,9 @@ impl Editor {
     /// Makes a block to insert. Yjs types are made outside a change.
     fn block(&self, block: &Shown) -> XMLElement {
         let mut element = self.doc.create_xml_element("textBlock").unwrap();
-        element.set_attribute("id", block.id.as_str()).unwrap();
+        if !block.id.is_empty() {
+            element.set_attribute("id", block.id.as_str()).unwrap();
+        }
         let mut text = self.doc.create_xml_text().unwrap();
         text.insert(0, &block.text).unwrap();
         element.push(text).unwrap();

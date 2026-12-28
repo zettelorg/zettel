@@ -1,0 +1,270 @@
+//! The files for Zettel in an archive: all that Markdown and HTML cannot say, so that an export can be read back
+//! without loss. Whoever writes them and whoever reads them have these types, and no others.
+//!
+//! - `zettel/pages/<page id>.json` is a [`PageRecord`], one for each page.
+//! - `zettel/export.json` is the [`Manifest`]. It is the last entry: an archive without it is not whole.
+//!
+//! `docs/export.md` describes the format for other programs.
+
+use serde::{Deserialize, Serialize};
+use zettel_api::{
+    Block, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle, Person,
+    Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, Timestamp, UserId,
+    WorkspaceId, WorkspaceName,
+};
+
+/// What the format is called. A file that says anything else is not ours.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Format {
+    #[default]
+    #[serde(rename = "zettel-export")]
+    ZettelExport,
+}
+
+/// The versions of the format that this program writes or reads. A change that an older reader would get
+/// wrong is a new one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub enum Version {
+    #[default]
+    One,
+}
+
+/// A version that this program does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("version {0} of the format is not one that this version of Zettel reads")]
+pub struct UnknownVersion(u32);
+
+impl TryFrom<u32> for Version {
+    type Error = UnknownVersion;
+
+    fn try_from(number: u32) -> Result<Self, Self::Error> {
+        match number {
+            1 => Ok(Self::One),
+            other => Err(UnknownVersion(other)),
+        }
+    }
+}
+
+impl From<Version> for u32 {
+    fn from(version: Version) -> Self {
+        match version {
+            Version::One => 1,
+        }
+    }
+}
+
+/// What was exported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum Exported {
+    /// Every page of the workspace that the reader can open.
+    Workspace,
+    /// Those of one space.
+    Space { space_id: SpaceId },
+    /// One page and what is below it.
+    Page { page_id: PageId },
+}
+
+/// `zettel/export.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub format: Format,
+    pub version: Version,
+    /// Of the blocks in the files of the pages.
+    pub doc_schema_version: u32,
+    /// The version of the server that wrote the archive.
+    pub app_version: String,
+    pub exported_at: Timestamp,
+    /// What the pages are written as, next to their files for Zettel.
+    pub content: ExportFormat,
+    pub exported: Exported,
+    pub workspace: WorkspaceRecord,
+    /// The spaces that the reader could open.
+    pub spaces: Vec<SpaceRecord>,
+    /// The tags that the pages have.
+    pub tags: Vec<Tag>,
+    /// The people that the pages name, as far as the reader could know them.
+    pub people: Vec<Person>,
+    pub counts: Counts,
+    /// What was to be in the archive and is not.
+    pub left_out: Vec<LeftOut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceRecord {
+    pub id: WorkspaceId,
+    pub name: WorkspaceName,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceRecord {
+    pub id: SpaceId,
+    pub kind: SpaceKind,
+    pub name: SpaceName,
+    pub icon: Option<Icon>,
+    pub position: Position,
+    /// Its folder at the top of the archive, if it has one.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Counts {
+    pub pages: u64,
+    pub files: u64,
+    pub file_bytes: u64,
+}
+
+/// Why something is not in the archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// The page was deleted, or closed to the reader, while the export ran.
+    Gone,
+    /// The content of the page could not be read. What else is known of it is in its file for Zettel.
+    Damaged,
+    /// The page is too large for Markdown. Its blocks are in its file for Zettel.
+    TooLarge,
+    /// A file of the page was to be in the archive, and its bytes were not there any more when its turn came.
+    FileLost,
+}
+
+/// One thing that is missing. It never names what the reader could not open before the export began.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub why: Why,
+    pub page_id: PageId,
+    /// The title that the reader's tree had.
+    pub title: String,
+    /// Where the page is, or would be.
+    pub path: String,
+    /// The file, if it is about one.
+    pub file: Option<LeftFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftFile {
+    pub id: FileId,
+    pub name: FileName,
+}
+
+/// `zettel/pages/<page id>.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageRecord {
+    pub id: PageId,
+    /// Of the Markdown or HTML of the page.
+    pub path: String,
+    /// `null` if the reader could not open the space.
+    pub space_id: Option<SpaceId>,
+    /// `null` at the top of a space, and when the reader may not see the page above.
+    pub parent_id: Option<PageId>,
+    pub placement: Placement,
+    pub position: Option<Position>,
+    pub title: PageTitle,
+    pub other_names: Vec<OtherName>,
+    pub icon: Option<Icon>,
+    pub tags: Vec<TagId>,
+    pub created_at: Timestamp,
+    /// `null` once that account is deleted.
+    pub created_by: Option<UserId>,
+    pub updated_at: Timestamp,
+    /// Who edited it last, and through what, as the tree of the API says it to this reader. `null` if nobody
+    /// knows, or that account is gone.
+    pub edited_by: Option<Editor>,
+    pub files: Vec<FileRecord>,
+    pub content: PageContent,
+}
+
+/// A file of a page whose bytes are in the archive: what the API says of it, and where it is. `name` is its
+/// own name. The one in `path` is another where two would be alike, or where a browser would run the file from
+/// a disk: `.txt` comes after its ending then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRecord {
+    #[serde(flatten)]
+    pub file: StoredFile,
+    pub path: String,
+}
+
+/// What is on a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PageContent {
+    /// The blocks as the API gives them: ids, colours, widths, where comments are, merged cells.
+    Whole { blocks: Vec<Block> },
+    /// It could not be read when the export was made.
+    Damaged,
+}
+
+/// Why a file for Zettel cannot be read.
+#[derive(Debug, thiserror::Error)]
+#[error("this is not a file of a Zettel export that this version reads")]
+pub struct NotRead(#[from] serde_json::Error);
+
+impl Manifest {
+    /// Reads `zettel/export.json`.
+    ///
+    /// # Errors
+    ///
+    /// When it is not that, or of a version that this program does not know.
+    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
+        Ok(serde_json::from_slice(json)?)
+    }
+}
+
+impl PageRecord {
+    /// Reads `zettel/pages/<page id>.json`.
+    ///
+    /// # Errors
+    ///
+    /// When it is not that.
+    pub fn read(json: &[u8]) -> Result<Self, NotRead> {
+        Ok(serde_json::from_slice(json)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn manifest() -> Value {
+        json!({
+            "format": "zettel-export",
+            "version": 1,
+            "doc_schema_version": 3,
+            "app_version": "0.0.0",
+            "exported_at": "2026-12-27T10:00:00.000000Z",
+            "content": "markdown",
+            "exported": { "what": "space", "space_id": "0190b2f0-7c3a-7e4b-9a51-0242ac120002" },
+            "workspace": { "id": "0190b2f0-7c3a-7e4b-9a51-0242ac120001", "name": "Family" },
+            "spaces": [],
+            "tags": [],
+            "people": [],
+            "counts": { "pages": 0, "files": 0, "file_bytes": 0 },
+            "left_out": [],
+        })
+    }
+
+    #[test]
+    fn a_manifest_is_read_as_it_was_written() {
+        let written = serde_json::to_vec(&manifest()).unwrap();
+        let read = Manifest::read(&written).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), manifest());
+    }
+
+    #[test]
+    fn another_format_or_a_later_version_is_not_read() {
+        for (field, value) in [
+            ("format", json!("trilium-export")),
+            ("version", json!(2)),
+            ("version", json!("1")),
+            ("content", json!("pdf")),
+        ] {
+            let mut other = manifest();
+            other[field] = value;
+            let written = serde_json::to_vec(&other).unwrap();
+            assert!(Manifest::read(&written).is_err(), "{field}");
+        }
+    }
+}

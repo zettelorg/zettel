@@ -1,0 +1,42 @@
+//! Whether every thread has a comment, and every comment can be read.
+
+use zettel_db::DbError;
+use zettel_db::comments::InspectedComments;
+
+use super::{Look, News, PART, readable};
+
+const THREADS: &str = "comment_threads";
+const COMMENTS: &str = "comments";
+
+impl<F: FnMut(News)> Look<'_, F> {
+    pub(super) async fn at_comments(&mut self) -> Result<(), DbError> {
+        let mut walk = self.through(THREADS);
+        loop {
+            // What cannot be read here is known since the tables were read.
+            match readable(self.db.inspect_threads(&mut walk, PART).await)? {
+                Some(None) => break,
+                Some(Some(part)) => self.name_comments(part, 0),
+                None => {}
+            }
+        }
+        let mut walk = self.through(COMMENTS);
+        loop {
+            match readable(self.db.inspect_comments(&mut walk, PART).await)? {
+                Some(None) => return Ok(()),
+                Some(Some(part)) => {
+                    let looked_at = part.looked_at;
+                    self.name_comments(part, looked_at);
+                }
+                None => {}
+            }
+        }
+    }
+
+    fn name_comments(&mut self, part: InspectedComments, comments: u64) {
+        self.found.comments += comments;
+        for damaged in part.damaged {
+            self.found.damaged_comments += 1;
+            (self.tell)(News::DamagedComment(damaged));
+        }
+    }
+}

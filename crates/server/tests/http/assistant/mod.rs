@@ -2,6 +2,7 @@
 //! a made-up one on this machine.
 
 mod connections;
+mod reads;
 mod workspace;
 
 use std::time::Duration;

@@ -10,7 +10,7 @@ use zettel_db::{PageAccess, Refusal};
 use zettel_doc::blocks;
 use zettel_doc::engine::{DocEngine as _, LoadError, Tree};
 
-use super::memory::{Claim, Size, Whose, Work, check_new, claim, whose};
+use super::memory::{Claim, Size, Whose, Work, check_new, claim, for_export, whose};
 use crate::app_error::AppError;
 use crate::collab::{damage_of, load, stored_bytes, weigh, weigh_stored};
 use crate::{AppState, Lane};
@@ -22,25 +22,30 @@ pub(super) const PAGE_DAMAGED: Refusal = Refusal::new(
 
 /// The content of a page.
 #[derive(Debug)]
-pub(super) struct Content {
-    pub(super) at: BodyPoint,
-    pub(super) blocks: Vec<Block>,
+pub(crate) struct Content {
+    pub(crate) at: BodyPoint,
+    pub(crate) blocks: Vec<Block>,
 }
 
 /// What there is of a page.
 #[derive(Debug)]
-pub(super) enum Found<T> {
+pub(crate) enum Found<T> {
     Whole(T),
     Damaged(DamagedBody),
 }
 
 /// The content of a page for its reader. Whoever goes on to make something of it keeps the claim until that is
-/// done.
+/// done. A reader who is told of nobody gets a word where somebody is mentioned, in whatever shape the content
+/// is answered.
 pub(super) async fn read(
     state: &AppState,
     page: &PageAccess,
 ) -> Result<(Content, Claim), AppError> {
-    read_to_change(state, page, 0).await
+    let (mut content, claim) = read_to_change(state, page, 0).await?;
+    if !page.scope().names_people() {
+        blocks::without_people(&mut content.blocks);
+    }
+    Ok((content, claim))
 }
 
 /// The same for whoever needs so much memory more, for what is to become of the page.
@@ -51,7 +56,7 @@ pub(super) async fn read_to_change(
 ) -> Result<(Content, Claim), AppError> {
     check_new(state, more)?;
     let whose = (whose(page.scope()), page.body());
-    match look_and_claim(state, whose, more).await? {
+    match look_and_claim(state, whose, |_| more).await? {
         Found::Whole(content) => Ok(content),
         Found::Damaged(_) => Err(PAGE_DAMAGED.into()),
     }
@@ -60,26 +65,38 @@ pub(super) async fn read_to_change(
 /// The same for whoever wants to know what is wrong with it.
 pub(super) async fn look(state: &AppState, page: &PageAccess) -> Result<Found<Content>, AppError> {
     let whose = (whose(page.scope()), page.body());
-    Ok(match look_and_claim(state, whose, 0).await? {
+    Ok(match look_and_claim(state, whose, |_| 0).await? {
         Found::Whole((content, _)) => Found::Whole(content),
         Found::Damaged(damaged) => Found::Damaged(damaged),
     })
 }
 
+/// The same for an export, which goes on without a page that is damaged, and makes more of one that is not: the
+/// claim is for all of that, until the last byte of it is given out.
+pub(crate) async fn read_for_export(
+    state: &AppState,
+    page: &PageAccess,
+) -> Result<Found<(Content, Claim)>, AppError> {
+    let whose = (whose(page.scope()), page.body());
+    look_and_claim(state, whose, for_export).await
+}
+
 /// Mostly the blocks are stored as well. While people type, and some seconds after that, the document is newer.
+/// `more` is what the caller makes of a page of this size, beside reading it.
 async fn look_and_claim(
     state: &AppState,
     (whose, body): (Whose, BodyRef),
-    more: usize,
+    more: impl Fn(Size) -> usize,
 ) -> Result<Found<(Content, Claim)>, AppError> {
     if let Some(stored) = state.db().projected_body(&body).await? {
-        let takes = Work::Blocks.takes(Size::of_json(stored.json())) + more;
+        let size = Size::of_json(stored.json());
+        let takes = Work::Blocks.takes(size) + more(size);
         let claim = claim(state, whose, takes).await?;
         let at = stored.at;
         let blocks = stored.blocks().await?;
         return Ok(Found::Whole((Content { at, blocks }, claim)));
     }
-    let takes = |size| Work::Document.takes(size) + more;
+    let takes = |size| Work::Document.takes(size) + more(size);
     let found = document(state, (whose, body), takes, |tree| blocks::read(&tree)).await?;
     Ok(match found {
         Found::Whole(Made { at, made, claim }) => {

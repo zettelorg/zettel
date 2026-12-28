@@ -10,9 +10,9 @@ use uuid::Uuid;
 use zettel_test_support::fixtures::AssistantWorld;
 
 use super::chance::Chance;
-use super::known::Known;
+use super::known::{Known, ids_in};
 use super::people::{Caller, Stage};
-use super::reads::{Tally, everything, ids_in, names_only};
+use super::reads::{Tally, everything, names_only};
 use super::steps::{Gain, Step, Steps};
 use super::truth::{FULL, Truth};
 use crate::support::Answer;
@@ -171,6 +171,8 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     super::furnish(&stage.db, &stage.world.b).await?;
     AssistantWorld::for_what_admins_made(&stage.db, &stage.world.a).await?;
     stage.add_programs(pages.team.id).await?;
+    let open = [pages.team.id, pages.private.id, pages.empty.id];
+    stage.let_the_assistant_read(&open).await?;
     super::mark(&stage).await?;
     stage.open_rooms().await?;
     let mut steps = Steps {
@@ -218,8 +220,10 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         if number % 40 == 39 || number + 1 == count {
             let read = read_all(&stage, steps.workspace, &mut truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
-            let read = super::visitors::everything(&stage.db, &truth).await;
+            let read = super::visitors::everything(&stage, &truth).await;
             read.with_context(|| format!("world {seed}, visitors after step {number}"))?;
+            // Whoever keeps a link has said something about its pages there.
+            truth = truth.next(&stage.db).await?;
         }
     }
     stage.app.stop().await;

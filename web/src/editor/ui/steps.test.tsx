@@ -100,6 +100,15 @@ function withTable(): OpenPage {
   return page;
 }
 
+/** An HTML block with the caret in its source. */
+function withHtml(): OpenPage {
+  const attrs = { id: "html", language: "html", view: "html" };
+  const html = { type: "codeBlock", attrs, content: [{ type: "text", text: "a" }] };
+  const page = openStored(pageOf(html));
+  caretAt(page, [0, 1]);
+  return page;
+}
+
 /** Marks the last `letters` letters of the first block. */
 function mark(page: OpenPage, letters: number): void {
   const size = page.editor.state.doc.child(0).content.size;
@@ -188,6 +197,22 @@ const ROWS: Record<StepName, Row> = {
     act: async () => {
       await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
       await userEvent.click(await screen.findByRole("option", { name: "Rust" }));
+    },
+  },
+  view: {
+    open: withHtml,
+    typed: "b",
+    act: async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "HTML actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Show as code" }));
+    },
+  },
+  height: {
+    open: withHtml,
+    typed: "b",
+    act: async () => {
+      const handle = await screen.findByRole("slider", { name: "Height" });
+      fireEvent.keyDown(handle, { key: "ArrowDown" });
     },
   },
   table: {

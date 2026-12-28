@@ -53,7 +53,11 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
     let mut elsewhere = sweep.world.clone();
     elsewhere.pages.team = pages.closed;
     what_is_outside_is_unknown(sweep, &token, &elsewhere, "another space").await?;
-    if sweep.method()? != Method::GET && sweep.promise.level == Some(AccessLevel::Edit) {
+    let writes = matches!(
+        sweep.promise.level,
+        Some(AccessLevel::Comment | AccessLevel::Edit)
+    );
+    if sweep.method()? != Method::GET && writes {
         let world = with_page(&sweep.world, pages.extended);
         let answer = send(sweep, &token, (sweep.case.path)(&world), &world).await?;
         let is_refused = answer.status == StatusCode::FORBIDDEN;
@@ -86,7 +90,7 @@ async fn stays_inside(sweep: &Sweep<'_>) -> Result<()> {
 }
 
 /// The same world in which every page that a case is about is `page`.
-fn with_page(world: &World, page: PageId) -> World {
+pub(super) fn with_page(world: &World, page: PageId) -> World {
     let mut world = world.clone();
     let pages = &mut world.pages;
     for about in [
@@ -111,7 +115,7 @@ async fn send(
 }
 
 /// Names what `world` names, first in the path and everywhere, then only after it.
-async fn what_is_outside_is_unknown(
+pub(super) async fn what_is_outside_is_unknown(
     sweep: &Sweep<'_>,
     token: &Credential,
     world: &World,

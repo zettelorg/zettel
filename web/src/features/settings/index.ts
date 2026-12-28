@@ -5,6 +5,7 @@ export {
   GroupsPage,
   InvitesPage,
   MembersPage,
+  PublicLinksPage,
   SearchIndexPage,
   TokensPage,
 } from "./pages";

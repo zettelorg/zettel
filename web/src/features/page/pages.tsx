@@ -10,7 +10,13 @@ import { Backlinks } from "@/features/backlinks";
 import { PageHistory } from "@/features/history";
 import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
-import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
+import {
+  atLeastLevel,
+  offersSharing,
+  pageQuery,
+  ShareButton,
+  type Asked,
+} from "@/features/sharing";
 import { PageTags } from "@/features/tags";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
@@ -22,7 +28,7 @@ import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
 import { PageMenu } from "./page-menu";
 import { Subpages } from "./subpages";
-import { Breadcrumbs } from "./topbar";
+import { Breadcrumbs, PublicBadge } from "./topbar";
 import { TrashedBanner } from "./trashed";
 import { usePageMenu } from "./use-page-menu";
 import { useVisit } from "./use-visit";
@@ -42,6 +48,10 @@ const column =
  *
  * Not while the person is on their way to another screen: replacing the address then would be a
  * navigation of its own, back to this page, and theirs would be dropped. It waits and looks again.
+ *
+ * Nobody is leaving, so nothing that holds a person back is asked (`ignoreBlocker`): a dialog
+ * with a link that is shown once would take the new address for somebody going away, ask whether
+ * to give the link up, and keep the address from ever following.
  */
 function useAddressOf(node: PageNode, address: string): void {
   const router = useRouter();
@@ -60,6 +70,7 @@ function useAddressOf(node: PageNode, address: string): void {
         to: "/w/$slug/p/$pageRef",
         params: { slug, pageRef: wanted },
         replace: true,
+        ignoreBlocker: true,
       });
     };
     timer = setTimeout(follow, ADDRESS_FOLLOWS_AFTER_MS);
@@ -129,7 +140,12 @@ function makerOf(page: Page | undefined, me: UserId): Maker | null {
   return page.created_by?.user_id === me ? "me" : "another";
 }
 
-function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
+interface LivePageProps {
+  node: PageNode;
+  maker: Maker | null;
+}
+
+function LivePage({ node, maker }: LivePageProps) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
@@ -147,7 +163,9 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
         <SaveIndicator page={node.id} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
-        <ShareButton page={node.id} />
+        {/* The node that the row of the tree draws its mark from: the two cannot differ. */}
+        {node.is_public && <PublicBadge besideShare={offersSharing(workspace.role)} />}
+        <ShareButton page={node.id} isPublic={node.is_public} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}

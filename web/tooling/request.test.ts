@@ -43,7 +43,7 @@ describe("request", () => {
     ["a missing input", `void request("GET /info");`, 2554],
     [
       "a missing field",
-      `void request("PATCH /infos/{id}", { path, query, body: { name: "x" } });`,
+      `void request("PATCH /infos/{id}", { path, query, body: { name: "x", link_previews: "on", embeds: "on" } });`,
       2741,
     ],
     [

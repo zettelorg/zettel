@@ -3,13 +3,12 @@ import "./parts.css";
 
 import { useMemo, type ReactNode } from "react";
 
-import type { Block } from "@/api/types";
 import { cx } from "@/ui";
 
 import { BlockView } from "./block";
 import { MoreBelow, useDrawn } from "./drawn";
 import { ALONE, looksOf } from "./looks";
-import type { BlockSources } from "./sources";
+import type { BlockSources, ReadBlock } from "./sources";
 
 export interface BlockTextProps {
   children: ReactNode;
@@ -25,8 +24,8 @@ export function BlockText({ children, className }: BlockTextProps) {
 }
 
 export interface BlocksProps {
-  /** From top to bottom, as a `PageBody` or a `VersionBody` has them. */
-  blocks: readonly Block[];
+  /** From top to bottom, as a `PageBody`, a `VersionBody` or a `PublicPage` has them. */
+  blocks: readonly ReadBlock[];
   sources: BlockSources;
   className?: string;
 }

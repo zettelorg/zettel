@@ -44,6 +44,27 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
 mod tests {
     use super::*;
 
+    /// Whether a page is public, what it is called and who may read it: all of that is asked for by whoever was
+    /// told, with their own rights, and is in no event.
+    #[test]
+    fn no_event_says_more_of_a_page_than_its_id() {
+        let schema = <WorkspaceEvent as utoipa::PartialSchema>::schema();
+        let schema = serde_json::to_value(schema).unwrap();
+        let kinds = schema["oneOf"].as_array().unwrap();
+        assert!(kinds.len() > 10, "{} kinds of event", kinds.len());
+        for kind in kinds {
+            for (name, said) in kind["properties"].as_object().unwrap() {
+                match name.as_str() {
+                    "type" => {}
+                    "page_ids" => {
+                        assert_eq!(said["items"]["$ref"], "#/components/schemas/PageId");
+                    }
+                    other => panic!("an event says `{other}`"),
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_event_names_its_type_next_to_its_pages() {
         let page = PageId::generate();

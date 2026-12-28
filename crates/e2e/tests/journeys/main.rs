@@ -9,6 +9,8 @@ mod deleting;
 #[cfg(test)]
 mod desk;
 mod dying;
+#[cfg(test)]
+mod exports;
 mod failing_disk;
 mod family;
 mod files;
@@ -20,6 +22,7 @@ mod new_server;
 mod once;
 mod operator;
 mod pages;
+mod previews;
 mod public;
 mod search;
 mod sent_again;

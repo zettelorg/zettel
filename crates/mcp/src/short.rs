@@ -11,6 +11,8 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 use zettel_tools::{JsonObject, Tool};
 
+use crate::definition::{OF_STRANGERS, Words, words_of};
+
 /// What an argument is made of stays if it has no more characters than this.
 const FEW: usize = 200;
 
@@ -31,6 +33,12 @@ const SAID_ELSEWHERE: [(&str, &str); 3] = [
 pub(crate) fn in_short(tool: &Tool) -> (String, Arc<JsonObject>) {
     let whole = tool.text();
     let first = whole.split("\n\n").next().unwrap_or(whole);
+    // Whose words the answer has is said wherever the tool is: a model may never ask for the rest.
+    let said = whole.find(OF_STRANGERS).map(|at| at + OF_STRANGERS.len());
+    let first = match (words_of(tool), said.and_then(|end| whole.get(..end))) {
+        (Words::AlsoOfStrangers, Some(with_it)) => with_it,
+        (Words::AlsoOfStrangers, None) | (Words::OfTheWorkspace, _) => first,
+    };
     // The second sentence of those that agree to something is what they are for.
     let stays = whole.len() <= first.len() + A_FEW_WORDS || tool.agrees_to_new_readers();
     let text = if stays {

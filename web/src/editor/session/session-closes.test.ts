@@ -4,6 +4,7 @@ import { countSignIn, sessionOver } from "@/lib/session-end";
 
 import { ben, FakeServer } from "./testing/fake-server";
 import { openView, type PageView } from "./testing/view";
+import { madeId } from "../schema/ids";
 import { DOC_SCHEMA_VERSION } from "../schema/nodes";
 
 async function opened(options: ConstructorParameters<typeof FakeServer>[0] = {}) {
@@ -108,7 +109,7 @@ describe("text that the guard has rescued and not placed yet", () => {
       {
         client: body.doc.clientID,
         erased: [],
-        blockId: "a",
+        blockId: madeId("a"),
         indent: 0,
         context: { before: Array.from("first"), after: [], offset: 5 },
         after: null,

@@ -57,6 +57,9 @@ named! {
     }
 }
 
+/// The language and the `view` of a block of code that is an HTML block.
+pub(crate) const AS_HTML: &str = "html";
+
 pub(crate) mod attribute {
     pub(crate) const ID: &str = "id";
     pub(crate) const INDENT: &str = "indent";
@@ -67,6 +70,9 @@ pub(crate) mod attribute {
     pub(crate) const COLOR: &str = "color";
     pub(crate) const START: &str = "start";
     pub(crate) const LANGUAGE: &str = "language";
+    /// Whether code is shown as what it makes.
+    pub(crate) const VIEW: &str = "view";
+    pub(crate) const HEIGHT: &str = "height";
     pub(crate) const FILE_ID: &str = "fileId";
     pub(crate) const ALT: &str = "alt";
     pub(crate) const WIDTH: &str = "width";

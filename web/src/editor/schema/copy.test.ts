@@ -3,13 +3,14 @@ import { expect, it } from "vitest";
 
 import { notedBlocks, notedPieces, piecesOf, schema } from "../fuzz/page";
 import { asCopy } from "./copy";
+import { madeId } from "./ids";
 
 const noted = () => Fragment.fromJSON(schema, notedBlocks);
 
 it("has the words and their looks, no comment, and each mention as a new one", () => {
   const original = noted();
   let made = 0;
-  const copy = asCopy(original, () => `new${made++}`);
+  const copy = asCopy(original, () => madeId(`new${made++}`));
   // The words around the bold one are whole again: nothing says where the comment was.
   expect(piecesOf(copy.firstChild ?? undefined)).toEqual(["buy ", "eggs:bold", " with ", "@new0"]);
   expect(copy.firstChild?.lastChild?.attrs["userId"]).toBe(

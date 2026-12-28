@@ -1,17 +1,16 @@
 //! Asking the person at the terminal. Questions go to standard error, so they never end up in a result.
 
 use std::io::{self, BufRead as _, IsTerminal as _, Read as _, Write as _};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rustix::termios::{
     LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
 };
 
-use tokio::sync::Notify;
-
 use crate::arguments::Secret;
 use crate::output::note;
 use crate::problem::Problem;
+use crate::stop;
 use crate::text::Clean;
 
 /// Whether somebody can read a question and answer it.
@@ -72,12 +71,6 @@ fn ask(question: &str) -> io::Result<()> {
     stderr.flush()
 }
 
-/// Says that something is about to be hidden, for whoever waits for signals.
-pub(crate) static HIDES: Notify = Notify::const_new();
-
-/// Set once somebody waits for them. A signal that came before that would end the program with nothing put back.
-pub(crate) static LISTENS: OnceLock<()> = OnceLock::new();
-
 /// What the terminal was like before something was hidden. Whoever ends the program needs it too.
 static BEFORE: Mutex<Option<Termios>> = Mutex::new(None);
 
@@ -95,8 +88,7 @@ impl Hidden {
             .remove(LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG);
         quiet.special_codes[SpecialCodeIndex::VMIN] = 1;
         quiet.special_codes[SpecialCodeIndex::VTIME] = 0;
-        HIDES.notify_one();
-        LISTENS.wait();
+        stop::listen();
         *kept() = Some(before);
         tcsetattr(&stdin, OptionalActions::Now, &quiet)?;
         Ok(Self)

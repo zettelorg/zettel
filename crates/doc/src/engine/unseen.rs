@@ -237,7 +237,7 @@ pub(super) fn added_text(
             Place::Beside { .. }
             | Place::Root
             | Place::In(_)
-            | Place::Attribute(_)
+            | Place::Attribute(..)
             | Place::Nowhere => None,
         };
         match step.holds {
@@ -256,7 +256,7 @@ pub(super) fn added_text(
             | Holds::Gap
             | Holds::Element
             | Holds::TextNode
-            | Holds::Value
+            | Holds::Value(_)
             | Holds::Nothing => {}
         }
     }

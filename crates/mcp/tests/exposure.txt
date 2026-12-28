@@ -4,6 +4,7 @@ change_assistant_connection      Refused  change   no: RefusesTokens  -
 delete_assistant_connection      Refused  destroy  no: RefusesTokens  -
 start_assistant_check            Refused  change   no: RefusesTokens  -
 list_instance_audit              Refused  read     no: RefusesTokens  -
+get_preview_use                  Refused  read     no: RefusesTokens  -
 get_sso_overview                 Refused  read     no: RefusesTokens  -
 list_accounts                    Refused  read     no: RefusesTokens  -
 change_account                   Refused  share    no: RefusesTokens  -
@@ -49,6 +50,7 @@ get_assistant_settings           Refused  read     no: RefusesTokens  -
 set_assistant_settings           Refused  change   no: RefusesTokens  -
 list_audit                       Admin    read     listed             -
 watch_events                     Read     read     no: Socket         in a space
+download_workspace_export        Read     read     no: Bytes          in a space
 list_favorites                   Read     read     listed             in a space
 list_groups                      Read     read     listed             -
 create_group                     Admin    add      by name            -
@@ -87,6 +89,7 @@ get_page_blocks                  Read     read     listed             in a space
 write_page_blocks                Write    change   listed             in a space
 recover_page                     Refused  change   no: RefusesTokens  -
 duplicate_page                   Write    add      listed             in a space
+download_page_export             Read     read     no: Bytes          in a space
 set_favorite                     Refused  change   no: RefusesTokens  -
 remove_favorite                  Refused  change   no: RefusesTokens  -
 list_files                       Read     read     listed             in a space
@@ -97,6 +100,8 @@ list_guest_invites               Refused  read     no: RefusesTokens  -
 create_guest_invite              Refused  share    no: RefusesTokens  -
 revoke_guest_invite              Refused  share    no: RefusesTokens  -
 renew_guest_invite_link          Refused  share    no: RefusesTokens  -
+list_previews                    Read     read     listed             in a space
+fetch_preview                    Refused  change   no: RefusesTokens  -
 read_page                        Read     read     core               in a space
 write_page                       Write    change   core               in a space
 move_page                        Write    change   core               in a space
@@ -111,6 +116,14 @@ open_page_socket                 Read     read     no: Socket         in a space
 list_tags_on_page                Read     read     listed             in a space
 tag_page                         Write    change   listed             in a space
 untag_page                       Write    change   listed             in a space
+list_threads                     Read     read     listed             in a space
+create_thread                    Write    add      listed             in a space
+get_thread                       Read     read     listed             in a space
+delete_thread                    Full     destroy  by name            -
+add_comment                      Write    add      listed             in a space
+change_comment                   Write    change   listed             in a space
+delete_comment                   Full     destroy  by name            -
+set_thread_state                 Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
 list_versions                    Write    read     listed             in a space
 get_version                      Write    read     listed             in a space
@@ -133,6 +146,7 @@ get_space_access                 Read     read     listed             -
 set_space_access                 Full     share    by name            -
 set_space_assistant              Refused  change   no: RefusesTokens  -
 get_space_audience               Read     read     listed             in a space
+download_space_export            Read     read     no: Bytes          in a space
 list_tags                        Read     read     listed             in a space
 create_tag                       Write    add      listed             -
 change_tag                       Write    change   listed             -

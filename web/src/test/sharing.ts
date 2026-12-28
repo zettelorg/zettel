@@ -1,7 +1,7 @@
 import { parseText } from "../api/boundary";
-import type { Group, Member, Page, Space, WorkspaceRole } from "../api/types";
+import type { Group, Member, Page, PublicLink, Space, WorkspaceRole } from "../api/types";
 import type { MockHandlers } from "./api-mock";
-import { testId, testTime } from "./ids";
+import { daysFromNow, testId, testTime } from "./ids";
 
 const W = "/api/workspaces/{workspace_id}";
 
@@ -89,11 +89,25 @@ export function aPage(changes: Partial<Page["node"]> = {}): Page {
       level: "full",
       updated_at: testTime("2026-12-20T10:00:00Z"),
       edited_by: null,
+      is_public: false,
       ...changes,
     },
     state: { state: "live" },
     created_by: { user_id: ana, display_name: "Ana" },
     created_at: testTime("2026-12-01T10:00:00Z"),
-    is_public: false,
+  };
+}
+
+/** A public link that Ana made three days ago and answers for: it shows the pages below, has no end, and nobody opened it. */
+export function aPublicLink(changes: Partial<PublicLink> = {}): PublicLink {
+  return {
+    id: testId("PublicLinkId", 1),
+    settings: { shows: "page_and_below", ends_at: null },
+    made_by: { user_id: ana, display_name: "Ana" },
+    made_at: daysFromNow(-3),
+    kept_by: { user_id: ana, display_name: "Ana" },
+    opened: 0,
+    last_opened_at: null,
+    ...changes,
   };
 }
