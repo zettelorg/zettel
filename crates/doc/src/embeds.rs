@@ -1,6 +1,7 @@
 //! What a page can show of other sites inside of itself, in a frame: videos, maps and the like.
 //!
-//! The one list of them is [`EmbedKind`]. A new one is a variant, the origin of its frame, and how its links are read.
+//! The one list of them is [`EmbedKind`]. A new one is a variant, the origin of its frame, and how its links are read,
+//! after somebody has tried it in a browser: what it shows, what it asks for, and what else is at that origin.
 //! The server allows frames of exactly these origins, and the editor has the same rules in its own terms: a test there
 //! compares them with [`embed_cases()`].
 //!
@@ -13,7 +14,7 @@ use zettel_api::LinkHref;
 
 mod links;
 
-use links::{figma, loom, openstreetmap, spotify, vimeo, youtube};
+use links::{loom, openstreetmap, spotify, vimeo, youtube};
 
 /// A site that a page can show something of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -22,7 +23,6 @@ pub enum EmbedKind {
     Youtube,
     Vimeo,
     Openstreetmap,
-    Figma,
     Loom,
     Spotify,
 }
@@ -37,11 +37,10 @@ pub enum Referrer {
 }
 
 impl EmbedKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Youtube,
         Self::Vimeo,
         Self::Openstreetmap,
-        Self::Figma,
         Self::Loom,
         Self::Spotify,
     ];
@@ -53,7 +52,6 @@ impl EmbedKind {
             Self::Youtube => "YouTube",
             Self::Vimeo => "Vimeo",
             Self::Openstreetmap => "OpenStreetMap",
-            Self::Figma => "Figma",
             Self::Loom => "Loom",
             Self::Spotify => "Spotify",
         }
@@ -67,7 +65,6 @@ impl EmbedKind {
             Self::Youtube => "https://www.youtube-nocookie.com",
             Self::Vimeo => "https://player.vimeo.com",
             Self::Openstreetmap => "https://www.openstreetmap.org",
-            Self::Figma => "https://embed.figma.com",
             Self::Loom => "https://www.loom.com",
             Self::Spotify => "https://open.spotify.com",
         }
@@ -78,9 +75,7 @@ impl EmbedKind {
     pub const fn referrer(self) -> Referrer {
         match self {
             Self::Youtube => Referrer::Server,
-            Self::Vimeo | Self::Openstreetmap | Self::Figma | Self::Loom | Self::Spotify => {
-                Referrer::Nothing
-            }
+            Self::Vimeo | Self::Openstreetmap | Self::Loom | Self::Spotify => Referrer::Nothing,
         }
     }
 
@@ -90,7 +85,6 @@ impl EmbedKind {
             Self::Youtube => youtube(link),
             Self::Vimeo => vimeo(link),
             Self::Openstreetmap => openstreetmap(link),
-            Self::Figma => figma(link),
             Self::Loom => loom(link),
             Self::Spotify => spotify(link),
         }

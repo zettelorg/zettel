@@ -24,10 +24,6 @@ fn the_links_of_each_site_become_its_frames() {
             "https://www.openstreetmap.org/export/embed.html?bbox=3.56055%2C51.79708%2C4.43945%2C52.20292&layer=mapnik&marker=52.00000%2C4.00000",
         ),
         (
-            "https://www.figma.com/file/AbCdEf0123456789/x?node-id=1-2",
-            "https://embed.figma.com/design/AbCdEf0123456789?embed-host=zettel&node-id=1-2",
-        ),
-        (
             "https://www.loom.com/share/0281766fa2d04bb788eaf19e65135184",
             "https://www.loom.com/embed/0281766fa2d04bb788eaf19e65135184",
         ),
@@ -74,7 +70,6 @@ fn check(href: &str) {
         EmbedKind::Youtube | EmbedKind::Loom | EmbedKind::Spotify => "/embed/",
         EmbedKind::Vimeo => "/video/",
         EmbedKind::Openstreetmap => "/export/embed.html",
-        EmbedKind::Figma => "/",
     };
     assert!(frame.path().starts_with(start), "{href}: {frame}");
     assert_eq!(frame.fragment(), None, "{href}");
@@ -89,5 +84,5 @@ fn every_kind_is_in_the_examples_and_some_links_are_none() {
         assert!(cases.iter().filter(is_one).count() > 1, "{kind:?}");
     }
     let of_none: Vec<_> = cases.iter().filter(|case| case.embed.is_none()).collect();
-    assert_eq!(of_none.len(), 32, "{of_none:#?}");
+    assert_eq!(of_none.len(), 30, "{of_none:#?}");
 }

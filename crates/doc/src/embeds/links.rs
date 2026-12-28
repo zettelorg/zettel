@@ -130,27 +130,6 @@ pub(super) fn openstreetmap(link: &Url) -> Option<String> {
     })
 }
 
-pub(super) fn figma(link: &Url) -> Option<String> {
-    if host(link)? != "figma.com" {
-        return None;
-    }
-    let parts = parts(link);
-    let (what, key) = match parts.as_slice() {
-        // What it was called before.
-        ["file", key, ..] => ("design", *key),
-        [what @ ("design" | "proto" | "board"), key, ..] => (*what, *key),
-        _ => return None,
-    };
-    if !is_id(key, 10..=64, "") {
-        return None;
-    }
-    let node = query(link, "node-id").filter(|node| is_id(node, 1..=40, "-"));
-    Some(match node {
-        Some(node) => format!("/{what}/{key}?embed-host=zettel&node-id={node}"),
-        None => format!("/{what}/{key}?embed-host=zettel"),
-    })
-}
-
 pub(super) fn loom(link: &Url) -> Option<String> {
     let parts = parts(link);
     match (host(link)?, parts.as_slice()) {
@@ -180,7 +159,7 @@ pub(super) fn spotify(link: &Url) -> Option<String> {
 }
 
 /// Links of every form, and some that only look like one.
-pub(super) const EXAMPLES: [&str; 62] = [
+pub(super) const EXAMPLES: [&str; 56] = [
     "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
     "http://youtube.com/watch?list=x&v=aqz-KE-bpKQ&t=90",
     "https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=1h2m3s",
@@ -222,13 +201,8 @@ pub(super) const EXAMPLES: [&str; 62] = [
     "https://www.openstreetmap.org/#map=15/52.3702/4.8952/1",
     "https://www.openstreetmap.org/",
     "https://www.openstreetmap.org/node/1#map=15/52.3702/4.8952",
+    // A site that is no kind: its link stays a link.
     "https://www.figma.com/design/AbCdEf0123456789/A-name?node-id=1-2&t=x",
-    "https://www.figma.com/file/AbCdEf0123456789/A-name",
-    "https://figma.com/proto/AbCdEf0123456789",
-    "https://www.figma.com/board/AbCdEf0123456789/A-board?node-id=0%3A1",
-    "https://www.figma.com/design/short",
-    "https://www.figma.com/community/file/1234567890",
-    "https://www.figma.com/design/AbCdEf..0123456789",
     "https://www.loom.com/share/0281766fa2d04bb788eaf19e65135184",
     "https://loom.com/embed/0281766fa2d04bb788eaf19e65135184?sid=x",
     "https://www.loom.com/share/0281766fa2d04bb788eaf19e6513518",
