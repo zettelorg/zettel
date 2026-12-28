@@ -96,7 +96,7 @@ async fn until_done(who: &Member, page: PageId) -> Result<Vec<LinkPreview>> {
 async fn at_home(site: &Site) -> Result<Stage> {
     let db = TestDb::new().await?;
     let settings = Settings::new(&db.url())?
-        .set("ZETTEL_LINK_PREVIEWS_ALLOW", &site.address.to_string())
+        .set("ZETTEL_LINK_PREVIEWS_ALLOW", site.address.to_string())
         .set("RUST_LOG", "debug");
     Stage::with(db, &settings).await
 }

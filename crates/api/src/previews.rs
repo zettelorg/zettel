@@ -34,23 +34,7 @@ const JOINERS: u8 = 2;
 ///
 /// `None` if nothing is left.
 fn line(raw: &str, most: usize) -> Option<String> {
-    let mut text = String::new();
-    // How many joiners may follow here.
-    let mut room = 0;
-    for c in raw.chars() {
-        if c.is_whitespace() || is_forbidden(c) {
-            if !text.is_empty() && !text.ends_with(' ') {
-                text.push(' ');
-            }
-            room = 0;
-        } else if !is_invisible(c) {
-            text.push(c);
-            room = JOINERS;
-        } else if is_joiner(c) && room > 0 {
-            text.push(c);
-            room -= 1;
-        }
-    }
+    let text = shown(raw);
     let text = text.trim_end();
     if text.is_empty() {
         return None;
@@ -63,7 +47,59 @@ fn line(raw: &str, most: usize) -> Option<String> {
     Some(format!("{kept}…"))
 }
 
-/// Why a text is none that [`line`] has made.
+/// What shows of `raw`, with one space wherever something parted its words.
+fn shown(raw: &str) -> String {
+    let mut text = String::new();
+    // How many joiners may follow here.
+    let mut room = 0;
+    for c in raw.chars() {
+        match Sign::of(c) {
+            Sign::Parts => {
+                if !text.is_empty() && !text.ends_with(' ') {
+                    text.push(' ');
+                }
+                room = 0;
+            }
+            Sign::Shows => {
+                text.push(c);
+                room = JOINERS;
+            }
+            Sign::Joins if room > 0 => {
+                text.push(c);
+                room -= 1;
+            }
+            Sign::Joins | Sign::Nothing => {}
+        }
+    }
+    text
+}
+
+/// What one character in the text of a stranger is to whoever reads it.
+enum Sign {
+    /// White space, or what breaks a line or turns text around: words are parted here.
+    Parts,
+    Shows,
+    /// It shows nothing by itself, and makes one sign of the letters around it.
+    Joins,
+    /// It shows nothing.
+    Nothing,
+}
+
+impl Sign {
+    fn of(c: char) -> Self {
+        if c.is_whitespace() || is_forbidden(c) {
+            Self::Parts
+        } else if !is_invisible(c) {
+            Self::Shows
+        } else if is_joiner(c) {
+            Self::Joins
+        } else {
+            Self::Nothing
+        }
+    }
+}
+
+/// Why a text is none that `line` has made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{what} must be one line of at most {max} characters that all show")]
 pub struct LineError {
@@ -71,7 +107,7 @@ pub struct LineError {
     max: usize,
 }
 
-/// Declares a text of another site. It can only be made by [`line`], so there is none that was not cleaned and
+/// Declares a text of another site. It can only be made by [`line()`], so there is none that was not cleaned and
 /// cut: `of` cleans what a site has said, and reading one from JSON or from the database takes only what `of`
 /// would have left as it is.
 macro_rules! stranger_line {
@@ -79,7 +115,7 @@ macro_rules! stranger_line {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
         #[serde(try_from = "String", into = "String")]
-        #[schema(value_type = String, min_length = 1, max_length = $max)]
+        #[schema(value_type = String, min_length = 1, max_length = $max, format = "single-line")]
         #[ts(type = "string")]
         pub struct $name(String);
 

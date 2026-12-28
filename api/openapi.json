@@ -5755,20 +5755,26 @@
       },
       "PreviewDescription": {
         "description": "What a page of another site says about itself. Plain text of a stranger: one line, and all of it shows.",
+        "format": "single-line",
         "maxLength": 500,
         "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PreviewSite": {
         "description": "What another site calls itself, or the name of its server. Plain text of a stranger: one line, and all of\nit shows.",
+        "format": "single-line",
         "maxLength": 100,
         "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PreviewTitle": {
         "description": "What a page of another site is called. Plain text of a stranger: one line, and all of it shows.",
+        "format": "single-line",
         "maxLength": 300,
         "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "ProviderCheck": {

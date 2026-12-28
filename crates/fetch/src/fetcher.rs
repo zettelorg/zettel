@@ -27,7 +27,7 @@ const PAGE_TIME: Duration = Duration::from_secs(10);
 /// The same for a picture.
 const PICTURE_TIME: Duration = Duration::from_secs(8);
 /// For the addresses of a name, and to connect to one of them. Also the least that a step takes which comes to
-/// nothing, whatever the reason: see [`Fetcher::step`].
+/// nothing, whatever the reason: `Fetcher::step` waits for it.
 pub const STEP_TIME: Duration = Duration::from_secs(4);
 
 /// How many addresses of a name are tried.

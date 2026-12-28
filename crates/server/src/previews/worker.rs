@@ -329,18 +329,18 @@ fn is_picture(media: MediaType) -> bool {
 }
 
 /// What a site says becomes the types that only cleaned and cut text has. Nothing else of it is kept.
-fn cleaned(raw: Described) -> Option<(Found, Option<Url>)> {
-    let title = raw.title.as_deref().and_then(PreviewTitle::of);
-    let description = raw.description.as_deref().and_then(PreviewDescription::of);
+fn cleaned(said: Described) -> Option<(Found, Option<Url>)> {
+    let title = said.title.as_deref().and_then(PreviewTitle::of);
+    let description = said.description.as_deref().and_then(PreviewDescription::of);
     if title.is_none() && description.is_none() {
         return None;
     }
-    let site = raw.site.as_deref().and_then(PreviewSite::of);
+    let site = said.site.as_deref().and_then(PreviewSite::of);
     let found = Found {
-        site: site.or_else(|| PreviewSite::of(&raw.host))?,
+        site: site.or_else(|| PreviewSite::of(&said.host))?,
         title,
         description,
         picture: None,
     };
-    Some((found, raw.picture))
+    Some((found, said.picture))
 }
