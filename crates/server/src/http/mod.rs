@@ -9,6 +9,7 @@ pub(crate) mod connections;
 mod extract;
 pub(crate) mod fair;
 mod file_bytes;
+pub(crate) mod frames;
 mod haste;
 mod headers;
 mod keeping;
@@ -34,7 +35,6 @@ pub(crate) use extract::{
 pub(crate) use file_bytes::FileBytes;
 pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
-pub(crate) use headers::ui_policy;
 pub(crate) use keeping::keeping;
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;
@@ -50,6 +50,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::http::HeaderValue;
 use axum::middleware::{from_fn, from_fn_with_state, map_request};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::TraceLayer;
@@ -67,6 +68,7 @@ pub(crate) fn is_api(path: &str) -> bool {
 
 /// Wraps the whole application.
 pub(crate) fn layers(app: Router, state: AppState) -> Router {
+    let ui_policy = frames::ui_policy(state.config());
     // The last layer added is the outermost, so read this from the end. A request passes them in
     // that order, and its answer goes back the other way: a panic and a timeout get the headers of
     // any answer, and the log covers all.
@@ -81,15 +83,16 @@ pub(crate) fn layers(app: Router, state: AppState) -> Router {
         // Rewrites the request before `compression::layer` reads it.
         .layer(map_request(compression::accept_identity))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
-    framed(app, TIME_LIMIT)
+    framed(app, TIME_LIMIT, ui_policy)
 }
 
 /// What is around whatever answers under `/api/`, for `layers` and for what is not inside of them: a name
 /// in the log, the headers of an answer, and an answer after a panic and after `time_limit`.
-pub(crate) fn framed(app: Router, time_limit: Duration) -> Router {
+/// `policy` is what the answers may do in a browser that say nothing about it themselves.
+pub(crate) fn framed(app: Router, time_limit: Duration, policy: HeaderValue) -> Router {
     app.layer(from_fn_with_state(time_limit, layers::limit_time))
         .layer(CatchPanicLayer::custom(layers::panicked))
-        .layer(from_fn(headers::describe))
+        .layer(from_fn_with_state(policy, headers::describe))
         .layer(TraceLayer::new_for_http().make_span_with(layers::span))
         .layer(from_fn(layers::name))
 }

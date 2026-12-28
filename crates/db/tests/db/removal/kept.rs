@@ -2,7 +2,7 @@
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-pub(super) const UNTIL_REMOVED: [&str; 27] = [
+pub(super) const UNTIL_REMOVED: [&str; 29] = [
     "ai_connection_workspaces",
     "ai_workspaces",
     "access_grants",
@@ -19,6 +19,9 @@ pub(super) const UNTIL_REMOVED: [&str; 27] = [
     // `Db::claim_import` leaves out deleted workspaces.
     "import_items",
     "imports",
+    // `Db::claim_preview` and `Db::preview_use` leave them out as well.
+    "link_preview_use",
+    "link_previews",
     // `Db::clean_log` removes old rows of these, whosever they are.
     "page_doc",
     "page_doc_client",

@@ -2987,6 +2987,19 @@
         ],
         "type": "object"
       },
+      "FetchLinkPreview": {
+        "description": "Asks the server to fetch what a link leads to, for the first time or once more.",
+        "properties": {
+          "href": {
+            "$ref": "#/components/schemas/WebLink",
+            "description": "As it is in the text of the page."
+          }
+        },
+        "required": [
+          "href"
+        ],
+        "type": "object"
+      },
       "FileDisposition": {
         "description": "What a browser does with a file.\n\n- `inline`: shows it, if it is an image, a sound or a video.\n- `attachment`: saves it.",
         "enum": [
@@ -4214,8 +4227,16 @@
         ]
       },
       "Info": {
-        "description": "Build metadata for the running server.",
+        "description": "Build metadata for the running server, and what it offers.",
         "properties": {
+          "embeds": {
+            "$ref": "#/components/schemas/Offered",
+            "description": "Whether pages show videos, maps and the like of other sites, once their reader has agreed."
+          },
+          "link_previews": {
+            "$ref": "#/components/schemas/Offered",
+            "description": "Whether somebody who edits a page can have this server fetch what a link leads to."
+          },
           "name": {
             "type": "string"
           },
@@ -4225,7 +4246,9 @@
         },
         "required": [
           "name",
-          "version"
+          "version",
+          "link_previews",
+          "embeds"
         ],
         "type": "object"
       },
@@ -4786,6 +4809,203 @@
         "maxLength": 2048,
         "minLength": 1,
         "type": "string"
+      },
+      "LinkPreview": {
+        "description": "The preview of one link on one page. All blocks of the page with this link show it.",
+        "properties": {
+          "href": {
+            "$ref": "#/components/schemas/WebLink",
+            "description": "As it was asked for."
+          },
+          "id": {
+            "$ref": "#/components/schemas/LinkPreviewId"
+          },
+          "shown": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkPreviewContent",
+                "description": "What was found the last time that it worked, whatever became of it since; `null` before the first."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/LinkPreviewState"
+          }
+        },
+        "required": [
+          "id",
+          "href",
+          "state"
+        ],
+        "type": "object"
+      },
+      "LinkPreviewContent": {
+        "description": "What was found behind the link. `title` and `description` are what the other site says about the page: plain\ntext, never HTML. `host` is whose server answered, as this server found it.",
+        "properties": {
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetched_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "host": {
+            "$ref": "#/components/schemas/PreviewHost"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "To download like a file of the page. It is not in the list of its files."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "host",
+          "fetched_at"
+        ],
+        "type": "object"
+      },
+      "LinkPreviewId": {
+        "description": "The preview of a link on a page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "LinkPreviewLine": {
+        "description": "What was fetched for one account in one workspace on one day.",
+        "properties": {
+          "day": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "failed": {
+            "description": "Those that led to an address that this server does not go to are among them.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kib": {
+            "description": "How much came in for them, in KiB.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "made": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_allowed": {
+            "description": "Links, or redirects from them, that led into a private network or to another address that this server\ndoes not go to. Many of them may be somebody who looks around.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          },
+          "workspace_name": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
+        "required": [
+          "day",
+          "user_id",
+          "display_name",
+          "workspace_id",
+          "workspace_name",
+          "made",
+          "failed",
+          "not_allowed",
+          "kib"
+        ],
+        "type": "object"
+      },
+      "LinkPreviewList": {
+        "description": "Up to 100 previews of a page, oldest first.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkPreviewId",
+                "description": "The last id of this part, to ask for the next one with; `null` on the last part."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previews": {
+            "items": {
+              "$ref": "#/components/schemas/LinkPreview"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "previews"
+        ],
+        "type": "object"
+      },
+      "LinkPreviewState": {
+        "description": "What became of the last time that somebody asked.\n\n- `waiting`: the server has yet to fetch it, or does so now.\n- `ready`: `shown` is what it has found.\n- `failed`: it could not be fetched, or there was nothing to show. Why is not said.",
+        "enum": [
+          "waiting",
+          "ready",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "LinkPreviewUse": {
+        "description": "How much this server fetches, for its admins. It names no link and no site.",
+        "properties": {
+          "lines": {
+            "description": "The last 90 days, the latest first, at most 1,000 lines.",
+            "items": {
+              "$ref": "#/components/schemas/LinkPreviewLine"
+            },
+            "type": "array"
+          },
+          "waiting": {
+            "description": "How many are asked for and not fetched yet.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting",
+          "lines"
+        ],
+        "type": "object"
       },
       "LinkState": {
         "description": "Whether an account is connected to a provider.",
@@ -6051,6 +6271,14 @@
         ],
         "type": "object"
       },
+      "Offered": {
+        "description": "Whether this server has something, as its admin has set it up.",
+        "enum": [
+          "on",
+          "off"
+        ],
+        "type": "string"
+      },
       "OrphanPlace": {
         "description": "What an access list belongs to.",
         "oneOf": [
@@ -6915,6 +7143,29 @@
           "color"
         ],
         "type": "object"
+      },
+      "PreviewDescription": {
+        "description": "What a page of another site says about itself. Plain text of a stranger: one line, and all of it shows.",
+        "format": "single-line",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "PreviewHost": {
+        "description": "The name of the server that answered when a link was fetched, after every redirect, as an address has it:\n`example.org`, or its number. This server finds it out from the address. What the page calls itself is not\nkept, because any page can take the name of another.",
+        "format": "host-name",
+        "maxLength": 253,
+        "minLength": 1,
+        "type": "string"
+      },
+      "PreviewTitle": {
+        "description": "What a page of another site is called. Plain text of a stranger: one line, and all of it shows.",
+        "format": "single-line",
+        "maxLength": 300,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
       },
       "ProviderCheck": {
         "description": "Whether the provider answers the way it should.",
@@ -10729,6 +10980,13 @@
         ],
         "type": "object"
       },
+      "WebLink": {
+        "description": "A link to somewhere else on the web: a [`LinkHref`] that begins with `http://` or `https://`. Only such a\nlink has a preview, and whatever fetches something for a link takes this and no other address.",
+        "format": "web-address",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
       "WorkspaceEvent": {
         "description": "Something changed in a workspace. An event names pages by id at most: never a title, a name or an\naccess list.",
         "oneOf": [
@@ -11605,6 +11863,54 @@
           }
         },
         "summary": "What happened to accounts and workspaces on this server, newest first, 100\nat a time.",
+        "tags": [
+          "admin"
+        ],
+        "x-audience": "instance_admin",
+        "x-token": "none"
+      }
+    },
+    "/api/admin/link-previews": {
+      "get": {
+        "description": "It names no link and no site: those are for the people who read the pages.",
+        "operationId": "get_preview_use",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPreviewUse"
+                }
+              }
+            },
+            "description": "The last 90 days"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "How much this server has fetched for previews of links, for whom and on which day.",
         "tags": [
           "admin"
         ],
@@ -12790,7 +13096,7 @@
             "description": "Build metadata"
           }
         },
-        "summary": "Name and version of the running server.",
+        "summary": "Name and version of the running server, and what it offers.",
         "tags": [
           "server"
         ],
@@ -18724,6 +19030,174 @@
         "x-audience": "full_member",
         "x-effect": "share",
         "x-level": "full",
+        "x-token": "none"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews": {
+      "get": {
+        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over.",
+        "operationId": "list_previews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LinkPreviewId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPreviewList"
+                }
+              }
+            },
+            "description": "One part of the previews"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists what the server has found behind links on a page, oldest first and 100 at a time.",
+        "tags": [
+          "previews"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      },
+      "post": {
+        "description": "Only a person at a browser can ask. The answer comes before anything is fetched. What was found the last time\nis shown until there is something newer. One that waits already is not fetched twice. `forbidden`: also when\npreviews are turned off on this server. `page_trashed`: the page is in the trash. `conflict`: the page has\npreviews of 500 links. `rate_limited`: too many wait, or were asked for.",
+        "operationId": "fetch_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchLinkPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkPreview"
+                }
+              }
+            },
+            "description": "The preview, which is waiting"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Has the server fetch what a link leads to, for the first time or once more.",
+        "tags": [
+          "previews"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-level": "edit",
         "x-token": "none"
       }
     },

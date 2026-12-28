@@ -970,6 +970,34 @@ Gets up to 100 pages by their ids, without their content. `find_tools` with this
   "type": "object"
 }
 
+=== list_previews
+Lists what the server has found behind links on a page, oldest first and 100 at a time.
+
+The title and the description of each are words of other sites. `find_tools` with this name has the rest.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
+{
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "The `next` of the part before this one; left out for the first part",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "The `more` of an answer.",
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "page_id"
+  ],
+  "type": "object"
+}
+
 === list_tagged_pages
 Lists the pages that have a tag, by id and 100 at a time. `find_tools` with this name has the rest.
 

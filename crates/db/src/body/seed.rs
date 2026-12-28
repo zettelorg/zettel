@@ -133,10 +133,18 @@ async fn store_first_content(
 ) -> Result<(), DbError> {
     let blocks = bodies.iter().map(|(_, body)| body.columns.blocks.as_str());
     let texts = bodies.iter().map(|(_, body)| body.text.as_str());
+    // Each page has a list of its own, which one array for all of them cannot hold.
+    let web_links = bodies.iter().flat_map(|(page, body)| {
+        let links = body.columns.web_links.iter();
+        links.map(|link| (page.0, link.as_slice()))
+    });
+    let (linking, web_links): (Vec<Uuid>, Vec<&[u8]>) = web_links.unzip();
     sqlx::query(
         "INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer, projector_version,
-                                      blocks, search_text)
-         SELECT $1, body.page_id, $7, $8, $2, $3, body.blocks::jsonb, body.search_text
+                                      blocks, search_text, web_links)
+         SELECT $1, body.page_id, $7, $8, $2, $3, body.blocks::jsonb, body.search_text,
+                COALESCE((SELECT array_agg(link.key) FROM unnest($9::uuid[], $10::bytea[]) AS link (page_id, key)
+                           WHERE link.page_id = body.page_id), '{}')
            FROM unnest($4::uuid[], $5::text[], $6::text[]) AS body (page_id, blocks, search_text)",
     )
     .bind(tx.scope().workspace_id().0)
@@ -147,6 +155,8 @@ async fn store_first_content(
     .bind(texts.collect::<Vec<_>>())
     .bind(generation_column(FIRST)?)
     .bind(seq_column(LogSeq::START))
+    .bind(linking)
+    .bind(web_links)
     .execute(tx.conn())
     .await?;
     Ok(())

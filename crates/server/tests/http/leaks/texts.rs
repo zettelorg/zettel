@@ -41,7 +41,8 @@ pub(super) const NOW: &str = "
     UNION ALL SELECT page_id || ' ' || encode(data, 'escape') FROM page_doc_update
     UNION ALL SELECT page_id || ' ' || encode(text, 'escape') FROM page_doc_unseen
     UNION ALL SELECT page_id || ' ' || blocks::text FROM page_projection
-    UNION ALL SELECT page_id || ' ' || concat_ws(' ', thread_id, id, body) FROM comments";
+    UNION ALL SELECT page_id || ' ' || concat_ws(' ', thread_id, id, body) FROM comments
+    UNION ALL SELECT page_id || ' ' || id || ' ' || coalesce(title, '') FROM link_previews";
 
 /// The same of its older versions, with what the page was called and what somebody calls them.
 pub(super) const BEFORE: &str = "

@@ -31,6 +31,28 @@ wire_text! {
     }
 }
 
+wire_text! {
+    /// A link to somewhere else on the web: a [`LinkHref`] that begins with `http://` or `https://`. Only such a
+    /// link has a preview, and whatever fetches something for a link takes this and no other address.
+    #[derive(Debug, PartialOrd, Ord)]
+    WebLink {
+        what: "web address",
+        rule: "characters without spaces, starting with http:// or https://",
+        format: "web-address",
+        chars: 1..=2048,
+        normalize: |raw| raw,
+        accept: is_on_the_web,
+        read: as_str,
+        typescript: (type = "string"),
+    }
+}
+
+impl From<WebLink> for LinkHref {
+    fn from(link: WebLink) -> Self {
+        Self(link.0)
+    }
+}
+
 /// Where a [`LinkHref`] leads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkTarget<'a> {
@@ -63,6 +85,12 @@ impl LinkHref {
         Self(format!("{FILE}{}", id.0))
     }
 
+    /// The same as a link on the web, if it is one.
+    #[must_use]
+    pub fn web(&self) -> Option<WebLink> {
+        is_on_the_web(&self.0).then(|| WebLink(self.0.clone()))
+    }
+
     #[must_use]
     pub fn target(&self) -> LinkTarget<'_> {
         let page = id_after(PAGE, &self.0).map(|id| LinkTarget::Page(PageId(id)));
@@ -79,22 +107,34 @@ fn id_after(prefix: &str, address: &str) -> Option<Uuid> {
         .flatten()
 }
 
+/// A scheme, and what comes after its colon, of an address without white space and the like.
+fn parts(address: &str) -> Option<(String, &str)> {
+    let is_odd = |c: char| c.is_whitespace() || is_forbidden(c);
+    let (scheme, rest) = address.split_once(':')?;
+    (!address.chars().any(is_odd)).then(|| (scheme.to_ascii_lowercase(), rest))
+}
+
+/// Whether `rest` is what follows `http:` or `https:` in an address with a host.
+///
+/// Browsers also take `https:host` and `https:\\host`. With one form, what is checked is what opens.
+fn names_a_host(rest: &str) -> bool {
+    let host = rest.strip_prefix("//");
+    host.is_some_and(|host| !host.is_empty() && !host.starts_with(['/', '\\', '?', '#']))
+}
+
+/// The one place that says what a link on the web is.
+fn is_on_the_web(address: &str) -> bool {
+    parts(address).is_some_and(|(scheme, rest)| {
+        matches!(scheme.as_str(), "http" | "https") && names_a_host(rest)
+    })
+}
+
 fn is_allowed(address: &str) -> bool {
-    if address
-        .chars()
-        .any(|c| c.is_whitespace() || is_forbidden(c))
-    {
-        return false;
-    }
-    let Some((scheme, rest)) = address.split_once(':') else {
+    let Some((scheme, rest)) = parts(address) else {
         return false;
     };
-    match scheme.to_ascii_lowercase().as_str() {
-        // Browsers also take `https:host` and `https:\\host`. With one form, what is checked is
-        // what opens.
-        "http" | "https" => rest
-            .strip_prefix("//")
-            .is_some_and(|host| !host.is_empty() && !host.starts_with(['/', '\\', '?', '#'])),
+    match scheme.as_str() {
+        "http" | "https" => names_a_host(rest),
         "mailto" | "tel" => !rest.is_empty(),
         "zettel" => [PAGE, FILE]
             .iter()
@@ -204,6 +244,22 @@ mod tests {
             assert_eq!(read.ok(), parsed.clone().ok(), "{address:?}");
             if let Ok(href) = parsed {
                 assert_eq!(href.as_str(), address);
+            }
+        }
+    }
+
+    /// Of all that a link may have as its address, the ones on the web are those with `http` or `https`.
+    #[test]
+    fn a_link_on_the_web_is_one_with_http_or_https() {
+        for HrefCase { address, allowed } in href_cases() {
+            let scheme = address.split(':').next().unwrap_or_default();
+            let is_web = allowed && ["http", "https"].contains(&scheme.to_lowercase().as_str());
+            let href = LinkHref::parse(&address).ok();
+            let web = href.as_ref().and_then(LinkHref::web);
+            assert_eq!(web.is_some(), is_web, "{address:?}");
+            assert_eq!(WebLink::try_from(address.clone()).ok(), web, "{address:?}");
+            if let Some(web) = web {
+                assert_eq!(href, Some(LinkHref::from(web)));
             }
         }
     }

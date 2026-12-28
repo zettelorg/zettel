@@ -16,8 +16,8 @@ use crate::write::ApartTx;
 use crate::{Db, DbError, PageSet, WorkspaceSignal};
 
 /// Which code made a projection. Raise it whenever the same document would give other blocks or another
-/// text, and the server makes all of them again.
-pub const PROJECTOR_VERSION: i16 = 2;
+/// text, or something else is stored of it, and the server makes all of them again.
+pub const PROJECTOR_VERSION: i16 = 3;
 
 /// The content of a page, in the two forms that are stored. Making it takes a while for a large page, and
 /// cloning it does not.
@@ -62,6 +62,8 @@ pub struct Projection {
 pub(super) struct Changes {
     pub(super) blocks: bool,
     text: bool,
+    /// How many previews went with their links.
+    previews_gone: i64,
 }
 
 /// A page whose row is locked, so that no two make something from its content at the same time.
@@ -86,6 +88,10 @@ pub(super) async fn lock_page(
 
 /// Stores blocks, text and links. `None` if what is there is as new or newer; the page's row has to be
 /// locked. A page without a projection counts as empty.
+///
+/// **A preview goes with its link.** The previews of links that the text had before and has no more are removed
+/// here, in the statement that stores which links it has now. This is the one place that stores the text of a
+/// page that was there before, so no preview outlives its link: see `previews/life.rs`.
 pub(super) async fn store_content(
     conn: &mut PgConnection,
     (body, at): (&BodyRef, Position),
@@ -95,21 +101,27 @@ pub(super) async fn store_content(
     // Of two versions of the server the one that runs now is right, also after going back to an older one.
     let changes = sqlx::query_as(
         "WITH old AS (
-           SELECT blocks, search_text FROM page_projection WHERE workspace_id = $1 AND page_id = $2
+           SELECT blocks, search_text, web_links FROM page_projection WHERE workspace_id = $1 AND page_id = $2
          ), stored AS (
            INSERT INTO page_projection AS p (workspace_id, page_id, generation, seq, writer,
-                                             projector_version, blocks, search_text)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+                                             projector_version, blocks, search_text, web_links)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
            ON CONFLICT (workspace_id, page_id) DO UPDATE
               SET generation = EXCLUDED.generation, seq = EXCLUDED.seq, writer = EXCLUDED.writer,
                   projector_version = EXCLUDED.projector_version, blocks = EXCLUDED.blocks,
-                  search_text = EXCLUDED.search_text, projected_at = now()
+                  search_text = EXCLUDED.search_text, web_links = EXCLUDED.web_links, projected_at = now()
             WHERE (p.generation, p.seq) < (EXCLUDED.generation, EXCLUDED.seq)
                OR ((p.generation, p.seq) = (EXCLUDED.generation, EXCLUDED.seq)
                    AND p.projector_version <> EXCLUDED.projector_version)
            RETURNING blocks, search_text
+         ), gone AS (
+           DELETE FROM link_previews v USING stored, old
+            WHERE v.workspace_id = $1 AND v.page_id = $2
+              AND v.href_sha256 = ANY (old.web_links) AND v.href_sha256 <> ALL ($9)
+           RETURNING v.id
          ) SELECT stored.blocks <> COALESCE(old.blocks, '[]') AS blocks,
-                  stored.search_text <> COALESCE(old.search_text, '') AS text
+                  stored.search_text <> COALESCE(old.search_text, '') AS text,
+                  (SELECT count(*) FROM gone) AS previews_gone
              FROM stored LEFT JOIN old ON TRUE",
     )
     .bind(body.workspace.0)
@@ -120,6 +132,7 @@ pub(super) async fn store_content(
     .bind(PROJECTOR_VERSION)
     .bind(columns.blocks)
     .bind(content.text().to_stored())
+    .bind(columns.web_links)
     .fetch_optional(&mut *conn)
     .await?;
     if changes.is_some() {
@@ -265,6 +278,10 @@ impl Db {
             }
             self.commit_and_tell(tx, body, changes.blocks.then_some(page))
                 .await?;
+            if changes.previews_gone > 0 {
+                // The pictures that they had.
+                self.dropped.notify_one();
+            }
             Ok(true)
         })
         .await

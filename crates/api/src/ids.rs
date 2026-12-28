@@ -61,6 +61,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// The preview of a link on a page.
+    LinkPreviewId
+}
+
+wire_id! {
     /// A tag.
     TagId
 }
@@ -114,6 +119,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AccessListId::export_all(config)?;
     ConnectionId::export_all(config)?;
     FileId::export_all(config)?;
+    LinkPreviewId::export_all(config)?;
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
     AiConnectionId::export_all(config)?;

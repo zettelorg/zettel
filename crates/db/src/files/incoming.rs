@@ -211,7 +211,7 @@ async fn give_up_for_sure(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
 async fn give_up(db: &Db, blob: &BlobRef) -> Result<(), DbError> {
     // Said like this, it looks up one row by its key. For `state = 'uploading'` Postgres may go through all of them
     // instead, each time, as long as it does not know that there are many.
-    sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive')")
+    sqlx::query("DELETE FROM blobs WHERE workspace_id = $1 AND id = $2 AND state NOT IN ('ready', 'archive', 'picture')")
         .bind(blob.workspace.0)
         .bind(blob.id)
         .execute(&db.pool)
