@@ -3,7 +3,8 @@ use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, anyhow};
 use futures_util::FutureExt as _;
-use zettel_api::{ExportFormat, PageId};
+use zettel_api::{ApiTokenSecret, ExportFormat, PageId, TokenScope};
+use zettel_db::{Channel, SecretHash};
 use zettel_export::{Manifest, PageRecord, Why};
 use zettel_test_support::fixtures::{BodyWorld, Tree};
 
@@ -17,8 +18,22 @@ fn told<T>(answer: Result<T, AppError>) -> Result<T> {
 
 /// The export of all that the member can open, which is looked at again before every piece.
 async fn begun(stage: &Stage) -> Result<Export> {
+    begun_as(stage, &stage.scope).await
+}
+
+/// The member's program, which reads what the member reads.
+async fn program(stage: &Stage) -> Result<Scope> {
+    let a = &stage.world.a;
+    let secret = a.api_token(&stage.test_db, &a.member, TokenScope::Read);
+    let secret = SecretHash::of(&ApiTokenSecret::try_from(secret.await?)?);
+    let db = stage.state.db();
+    let program = db.principal_by_token(&secret, Channel::Rest).await?;
+    Ok(db.enter(&program.context("no token")?, a.id).await?)
+}
+
+async fn begun_as(stage: &Stage, scope: &Scope) -> Result<Export> {
     BodyWorld::create(&stage.test_db, &stage.world.a, &stage.pages).await?;
-    let (state, scope) = (&stage.state, &stage.scope);
+    let state = &stage.state;
     let turn = told(state.exports().turn(scope.user_id()).await)?;
     let mut kept = state.exports().memory();
     let wanted = (&Wanted::Workspace, ExportFormat::Markdown);
@@ -100,32 +115,105 @@ async fn more_pages_than_there_is_memory_for_are_refused_before_the_first_byte()
     stage.close().await
 }
 
+/// Who reads an export: the member at a browser, or their program.
+#[derive(Debug, Clone, Copy)]
+enum Reader {
+    Person,
+    Program,
+}
+
+/// Whoever stops being allowed in the middle gets what was made of the page before, and no page after it:
+/// the answer breaks off, with no end of an archive and no list of what is left. It is the next page that
+/// asks, not the time: here nothing would be looked at for ten seconds.
 #[tokio::test]
-async fn an_export_ends_when_its_reader_is_no_member_any_more() -> Result<()> {
-    for (change, is_over) in [
-        ("SELECT 1", false),
-        // Signed out, removed, disabled.
-        ("DELETE FROM sessions", true),
-        ("DELETE FROM memberships WHERE role = 'member'", true),
-        ("UPDATE users SET disabled_at = now()", true),
+async fn whoever_is_let_in_no_longer_gets_no_further_page() -> Result<()> {
+    use ApiErrorCode::{Forbidden, NotFound, Unauthenticated};
+    use Reader::{Person, Program};
+    let demote = "UPDATE memberships SET role = 'guest' WHERE role = 'member'";
+    for (reader, change, ends_as) in [
+        (Person, "SELECT 1", None),
+        (Program, "SELECT 1", None),
+        // The session ended, the token revoked, the account disabled.
+        (Person, "DELETE FROM sessions", Some(Unauthenticated)),
+        (Program, "DELETE FROM api_tokens", Some(Unauthenticated)),
+        (
+            Person,
+            "UPDATE users SET disabled_at = now()",
+            Some(Unauthenticated),
+        ),
+        // Removed from the workspace, and made a guest of it.
+        (
+            Person,
+            "DELETE FROM memberships WHERE role = 'member'",
+            Some(NotFound),
+        ),
+        // Their tokens went with them.
+        (
+            Program,
+            "DELETE FROM memberships WHERE role = 'member'",
+            Some(Unauthenticated),
+        ),
+        (Person, demote, Some(Forbidden)),
+        (Program, demote, Some(Forbidden)),
     ] {
         let stage = Stage::new().await?;
-        let mut export = begun(&stage).await?;
+        let scope = match reader {
+            Person => stage.scope.clone(),
+            Program => program(&stage).await?,
+        };
+        let mut export = begun_as(&stage, &scope).await?;
+        export.look_again = LOOK_AGAIN;
         told(export.next().await)?.context("no bytes")?;
+        let (made, Step::Pages(next) | Step::Files(Files { then: next, .. })) =
+            (export.ready.len(), &export.step)
+        else {
+            anyhow::bail!("it is over after one piece");
+        };
+        let next = *next;
         stage.test_db.run(change, &[]).await?;
-        let mut ended = None;
+        let (mut taken, mut ended) = (0, None);
         while ended.is_none() {
             ended = match export.next().await {
                 Ok(Some(_)) => None,
-                Ok(None) => Some(false),
-                Err(error) => Some(matches!(error, AppError::Database(DbError::Refused(_)))),
+                Ok(None) => Some(None),
+                Err(error) => Some(Some(ApiError::from(error).code())),
             };
+            taken += usize::from(ended.is_none());
         }
-        assert_eq!(ended, Some(is_over), "{change}");
+        assert_eq!(ended, Some(ends_as), "{reader:?}: {change}");
+        if ends_as.is_some() {
+            let files_of_the_page = matches!(export.step, Step::Files(_));
+            assert!(taken <= made || files_of_the_page, "{reader:?}: {change}");
+            let asked = match &export.step {
+                Step::Pages(asked) => *asked,
+                Step::Files(files) => files.then,
+                Step::Closing | Step::Done => usize::MAX,
+            };
+            assert!(
+                asked <= next + 1,
+                "{reader:?}: {change}: {asked} after {next}"
+            );
+        }
         drop(export);
         stage.close().await?;
     }
     Ok(())
+}
+
+/// A reader who waits past the time gets nothing of what was made for them before.
+#[tokio::test]
+async fn what_is_ready_is_not_for_who_was_removed_while_they_waited() -> Result<()> {
+    let stage = Stage::new().await?;
+    let mut export = begun(&stage).await?;
+    while export.ready.is_empty() {
+        told(export.next().await)?.context("it is over")?;
+    }
+    let remove = "DELETE FROM memberships WHERE role = 'member'";
+    stage.test_db.run(remove, &[]).await?;
+    let refused = export.next().await.err().context("it went on")?;
+    assert_eq!(ApiError::from(refused).code(), ApiErrorCode::NotFound);
+    drop(export);
+    stage.close().await
 }
 
 /// What somebody could open when they asked and cannot open when its turn comes is not in the archive, which says
@@ -165,19 +253,5 @@ async fn whoever_hangs_up_gives_the_turn_and_the_memory_back() -> Result<()> {
     assert!(exports.turn(member).now_or_never().is_none(), "two at once");
     drop(export);
     told(exports.turn(member).now_or_never().context("it waits")?)?;
-    stage.close().await
-}
-
-/// The queries are for exports that go on for a while, not for every piece.
-#[tokio::test]
-async fn it_is_looked_at_only_now_and_then() -> Result<()> {
-    let stage = Stage::new().await?;
-    let mut export = begun(&stage).await?;
-    export.look_again = LOOK_AGAIN;
-    let first = told(export.next().await)?.context("no bytes")?;
-    stage.test_db.run("DELETE FROM sessions", &[]).await?;
-    let entries = rest(&mut export, first).await?;
-    assert!(entries.contains_key("zettel/export.json"));
-    drop(export);
     stage.close().await
 }

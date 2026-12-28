@@ -1,6 +1,6 @@
 //! One page of an export, read when its turn comes, by the functions that every reader of a page goes through.
 
-use zettel_api::{AccessLevel, FileId, PageId, StoredFile, Tag};
+use zettel_api::{FileId, PageId, StoredFile, Tag};
 use zettel_db::{Db, DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_doc::markdown::Names;
 use zettel_export::{PageContent, PageData};
@@ -22,34 +22,40 @@ pub(super) struct Read {
 /// How often a page is asked for again when there is no memory for it. Each time it waited for some.
 const TRIES: u32 = 6;
 
-/// Reads a page as `scope` sees it now. `None`: it is gone, in the trash or closed to them since the plan was
-/// made, at whichever moment that turns out.
+/// Reads a page as its reader sees it now, and says who that is by now. No page: it is gone, in the trash or
+/// closed to them since the plan was made, at whichever moment that turns out.
+///
+/// The first question of every page is also the one about what the reader came in with, so nobody whose session
+/// or token has ended gets one page more.
 ///
 /// # Errors
 ///
-/// `page_busy` if there is no memory for it for a minute.
+/// What [`Db::enter_again_at`] refuses, and `page_busy` if there is no memory for the page for a minute.
 pub(super) async fn read(
     state: &AppState,
     scope: &Scope,
     id: PageId,
-) -> Result<Option<Read>, AppError> {
+) -> Result<(Scope, Option<Read>), AppError> {
     let mut tries = 1;
     loop {
-        match read_live(state, scope, id).await {
-            Err(AppError::Database(DbError::Refused(Refusal::NO_PAGE))) => return Ok(None),
+        let (scope, access) = state.db().enter_again_at(scope, id).await?;
+        let Some(access) = access.filter(|page| page.place() == PagePlace::Live) else {
+            return Ok((scope, None));
+        };
+        match read_live(state, access).await {
+            Ok(read) => return Ok((scope, Some(read))),
+            // It went away between two questions.
+            Err(AppError::Database(DbError::Refused(Refusal::NO_PAGE))) => {
+                return Ok((scope, None));
+            }
             Err(AppError::PageBusy) if tries < TRIES => tries += 1,
-            read => return read,
+            Err(error) => return Err(error),
         }
     }
 }
 
-async fn read_live(state: &AppState, scope: &Scope, id: PageId) -> Result<Option<Read>, AppError> {
+async fn read_live(state: &AppState, access: PageAccess) -> Result<Read, AppError> {
     let db = state.db();
-    let access = db.page_access(scope, id, AccessLevel::View).await?;
-    match access.place() {
-        PagePlace::Live => {}
-        PagePlace::InTrash => return Ok(None),
-    }
     let asked = tokio::try_join!(
         db.page(&access),
         db.tags_on_page(&access),
@@ -58,7 +64,7 @@ async fn read_live(state: &AppState, scope: &Scope, id: PageId) -> Result<Option
     let (page, tags, files) = asked?;
     let (content, names, claim) = match read_for_export(state, &access).await? {
         Found::Whole((Content { blocks, .. }, claim)) => {
-            let mut book = NameBook::new(db, scope);
+            let mut book = NameBook::new(db, access.scope());
             book.learn(&blocks).await?;
             let names = book.names().clone();
             (PageContent::Whole { blocks }, names, Some(claim))
@@ -72,11 +78,11 @@ async fn read_live(state: &AppState, scope: &Scope, id: PageId) -> Result<Option
         content,
         names,
     };
-    Ok(Some(Read {
+    Ok(Read {
         access,
         data,
         claim,
-    }))
+    })
 }
 
 /// All files of a page whose bytes are there, oldest first.

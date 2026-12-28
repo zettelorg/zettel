@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, TokenScope, WorkspaceId, WorkspaceName,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, PageId, TokenScope, WorkspaceId, WorkspaceName,
     WorkspaceRole,
 };
 use zettel_db::{
@@ -401,6 +401,56 @@ async fn a_token_does_not_do_more_than_its_scope_for_an_owner() -> Result<()> {
         guest.require(WorkspaceRole::Member),
         Err(Refusal::ROLE_TOO_LOW)
     );
+    test_db.close().await
+}
+
+/// What goes on for long asks with every page who its reader is by now, and whether what they came in with is
+/// good still: one question, which gives the page only to somebody who is let in.
+#[tokio::test]
+async fn whoever_comes_to_the_next_page_is_asked_what_they_came_in_with() -> Result<()> {
+    let (test_db, world, db) = world().await?;
+    let pages = PageWorld::create(&test_db, &world.a).await?;
+    let a = &world.a;
+    let member = scope(&db, &a.member, a.id).await?;
+    let (now, page) = db.enter_again_at(&member, pages.root).await?;
+    assert_eq!(now.shown_role(), WorkspaceRole::Member);
+    assert_eq!(page.map(|page| page.page_id()), Some(pages.root));
+    // A page that is not theirs, and one that is nowhere, are no page, and they are who they were.
+    for hidden in [pages.orphaned, PageId::generate()] {
+        let (now, page) = db.enter_again_at(&member, hidden).await?;
+        assert_eq!(now.shown_role(), WorkspaceRole::Member);
+        assert!(page.is_none(), "{page:?}");
+    }
+    let demote = "UPDATE memberships SET role = 'guest' WHERE user_id = $1";
+    run(test_db.pool(), demote, &a.member).await?;
+    let (now, _) = db.enter_again_at(&member, pages.root).await?;
+    assert_eq!(now.shown_role(), WorkspaceRole::Guest);
+    let remove = "DELETE FROM memberships WHERE user_id = $1";
+    run(test_db.pool(), remove, &a.member).await?;
+    let gone = refused_as(db.enter_again_at(&member, pages.root).await);
+    assert_eq!(gone, Some(ApiErrorCode::NotFound));
+
+    // A session that has ended gets no page, though its account could read it.
+    let admin = scope(&db, &a.admin, a.id).await?;
+    assert!(db.enter_again_at(&admin, pages.root).await?.1.is_some());
+    let end = "DELETE FROM sessions WHERE user_id = $1";
+    run(test_db.pool(), end, &a.admin).await?;
+    let ended = refused_as(db.enter_again_at(&admin, pages.root).await);
+    assert_eq!(ended, Some(ApiErrorCode::Unauthenticated));
+
+    // A token that was revoked, or whose owner was disabled, gets none either.
+    for end in [
+        "DELETE FROM api_tokens WHERE user_id = $1",
+        "UPDATE users SET disabled_at = now() WHERE id = $1",
+    ] {
+        let secret = a.api_token(&test_db, &a.owner, TokenScope::Read).await?;
+        let program = token(&db, &secret).await?.context("no such token")?;
+        let program = db.enter(&program, a.id).await?;
+        assert!(db.enter_again_at(&program, pages.root).await?.1.is_some());
+        run(test_db.pool(), end, &a.owner).await?;
+        let ended = refused_as(db.enter_again_at(&program, pages.root).await);
+        assert_eq!(ended, Some(ApiErrorCode::Unauthenticated), "{end}");
+    }
     test_db.close().await
 }
 

@@ -11,7 +11,7 @@ use axum::body::Body;
 use bytes::Bytes;
 use futures_util::stream::{self, BoxStream, StreamExt as _};
 use tokio::time::Instant;
-use zettel_api::{AccessLevel, ApiErrorCode};
+use zettel_api::{ApiErrorCode, WorkspaceRole};
 use zettel_db::files::ByteRange;
 use zettel_db::{DbError, PageAccess, PagePlace, Refusal, Scope};
 use zettel_export::{Archive, Closing, FilePlace, Place};
@@ -22,7 +22,8 @@ use crate::app_error::AppError;
 use crate::content::Claim;
 use crate::{ApiError, AppState, Lane};
 
-/// How long somebody may go on reading after their access was taken away.
+/// How long somebody may go on reading one file, or wait before they take what is ready for them, after
+/// their access was taken away. A page is asked about when its turn comes, whatever the time.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
 
 /// The most that is given out at a time.
@@ -33,6 +34,9 @@ pub(super) struct Export {
     state: AppState,
     /// Who reads, as they were when it was looked at the last time.
     scope: Scope,
+    /// The role that the plan was made with. Whoever has less by now would get the rest of another
+    /// export than theirs, so theirs ends.
+    began_as: WorkspaceRole,
     looked: Instant,
     look_again: Duration,
     /// Always there, but while the processor has it.
@@ -82,6 +86,7 @@ impl Export {
     ) -> Self {
         Self {
             state: state.clone(),
+            began_as: scope.acting_role(),
             scope,
             looked: Instant::now(),
             look_again: LOOK_AGAIN,
@@ -102,9 +107,10 @@ impl Export {
             match export.next().await {
                 Ok(piece) => Ok(piece.map(|piece| (piece, export))),
                 Err(error) => {
+                    let why = error.to_string();
                     // Whatever is wrong with the server is in the log by this.
                     let code = ApiError::from(error).code();
-                    tracing::warn!(?code, "an export ended early");
+                    tracing::warn!(?code, why, "an export ended early");
                     Err(Ended(code))
                 }
             }
@@ -129,7 +135,7 @@ impl Export {
         }
     }
 
-    /// Fails if they are no member any more, or may not read the page any more that they are getting.
+    /// Fails if the server stops, and now and then asks who reads, as [`Export::look`] does.
     async fn look_again(&mut self) -> Result<(), AppError> {
         if self.state.shutdown().is_cancelled() {
             let message = "the server is stopping";
@@ -138,15 +144,37 @@ impl Export {
         if self.looked.elapsed() < self.look_again {
             return Ok(());
         }
+        self.look().await
+    }
+
+    /// Fails if what they came in with is not good any more, if they are no member any more or less of one,
+    /// or may not read the page any more that they are getting.
+    async fn look(&mut self) -> Result<(), AppError> {
         let db = self.state.db();
-        self.scope = db.enter_again(&self.scope).await?;
-        if let Some((_, page)) = &mut self.page {
-            let again = db.page_access(&self.scope, page.page_id(), AccessLevel::View);
-            *page = again.await?;
-            if page.place() == PagePlace::InTrash {
-                return Err(Refusal::NO_PAGE.into());
+        let now = match &mut self.page {
+            None => db.enter_again(&self.scope).await?,
+            Some((_, page)) => {
+                let (now, again) = db.enter_again_at(&self.scope, page.page_id()).await?;
+                *page = again
+                    .filter(|page| page.place() == PagePlace::Live)
+                    .ok_or(Refusal::NO_PAGE)?;
+                now
             }
+        };
+        self.is_now(now)
+    }
+
+    /// Takes the reader as they are now.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::ROLE_TOO_LOW`] for somebody whose role is less than the one that the plan was made with: a
+    /// guest gets no rest of a member's export, not even the list of what is left out of it.
+    fn is_now(&mut self, now: Scope) -> Result<(), AppError> {
+        if now.acting_role() < self.began_as {
+            return Err(Refusal::ROLE_TOO_LOW.into());
         }
+        self.scope = now;
         self.looked = Instant::now();
         Ok(())
     }
@@ -174,11 +202,15 @@ impl Export {
     async fn page(&mut self, number: usize) -> Result<(), AppError> {
         self.page = None;
         let Some((place, id)) = self.archive()?.plan().at(number) else {
+            // What an archive ends with names every page of the plan, so it is for who is let in still.
+            self.look().await?;
             self.step = Step::Closing;
             return Ok(());
         };
         self.step = Step::Pages(number + 1);
-        let Some(read) = page::read(&self.state, &self.scope, id).await? else {
+        let (now, read) = page::read(&self.state, &self.scope, id).await?;
+        self.is_now(now)?;
+        let Some(read) = read else {
             self.archive()?.gone(place);
             return Ok(());
         };
