@@ -46,6 +46,7 @@ pub use config::{Config, Embeds, Mcp, PublicLinks, PublicUrl};
 pub use cpu::{Cpu, CpuPanic, Lane};
 pub use error::ApiError;
 pub use files::Files;
+pub use http::{Haste, Hurry, Taking};
 pub use imports::run_imports;
 pub use log_filter::log_filter_from_env;
 pub use memory::Memory;

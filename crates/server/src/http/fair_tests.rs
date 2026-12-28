@@ -8,6 +8,8 @@ use super::*;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
+impl Key for u32 {}
+
 type Turning = Pin<Box<dyn Future<Output = Result<Place<u32>, AppError>>>>;
 
 fn line(running: (usize, usize), waiting: (usize, usize)) -> FairLine<u32> {
@@ -15,6 +17,7 @@ fn line(running: (usize, usize), waiting: (usize, usize)) -> FairLine<u32> {
     FairLine::new(Size {
         in_all: room(running.0, waiting.0),
         for_each: room(running.1, waiting.1),
+        around: &[],
         crowd: 0,
     })
 }
@@ -194,6 +197,102 @@ async fn nobody_waits_longer_than_their_patience_or_is_remembered() {
     crowd.running.clear();
     crowd.waiting.clear();
     assert!(crowd.line.people().by_key.is_empty());
+}
+
+/// A key and the tens and hundreds that it is in, as a /64 is in a /56 and a /48.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Nested(u32, u32);
+
+impl Key for Nested {
+    fn around(self) -> impl Iterator<Item = Self> {
+        [1, 10, 100]
+            .into_iter()
+            .map(move |by| Self(self.0 / by * by, by))
+    }
+}
+
+/// Somebody has a hundred keys, and uses each of them only a little.
+#[tokio::test(start_paused = true)]
+async fn many_keys_of_somebody_count_together() {
+    let room = |running, waiting| Room { running, waiting };
+    let line = FairLine::new(Size {
+        in_all: room(48, 52),
+        for_each: room(6, 48),
+        around: &[7, 8],
+        crowd: 200,
+    });
+    let come = |key: u32| {
+        let line = line.clone();
+        Box::pin(async move { line.turn(Nested(key, 1), PATIENCE).await })
+    };
+    let mut kept = Vec::new();
+    // The first ten, then the hundred, all on their own.
+    for (keys, most) in [(100..110, 7), (100..200, 8)] {
+        for key in keys {
+            let mut turn = come(key);
+            if let Poll::Ready(Ok(place)) = poll!(tokio::task::unconstrained(turn.as_mut())) {
+                kept.push(place);
+            }
+        }
+        assert_eq!(kept.len(), most);
+    }
+    // Many more wait, one or a few for each key, and those who have places do not let go of them.
+    let mut waiting: Vec<_> = (0..240).map(|key| come(100 + key % 100)).collect();
+    for turn in &mut waiting {
+        assert!(poll!(tokio::task::unconstrained(turn.as_mut())).is_pending());
+    }
+    tokio::time::advance(STUCK).await;
+    for stranger in 3..8 {
+        let mut turn = come(stranger * 100);
+        let place = poll!(tokio::task::unconstrained(turn.as_mut()));
+        assert!(matches!(place, Poll::Ready(Ok(_))), "{stranger}: {place:?}");
+        kept.extend(match place {
+            Poll::Ready(place) => place.ok(),
+            Poll::Pending => None,
+        });
+    }
+}
+
+/// They are as many as all others together, and are refused as one.
+#[tokio::test(start_paused = true)]
+async fn whoever_has_many_keys_waiting_is_refused_first() {
+    let room = |running, waiting| Room { running, waiting };
+    let line = FairLine::new(Size {
+        in_all: room(2, 10),
+        for_each: room(1, 8),
+        around: &[1, 1],
+        crowd: 0,
+    });
+    let come = |key: u32| {
+        let line = line.clone();
+        Box::pin(async move { line.turn(Nested(key, 1), PATIENCE).await })
+    };
+    let mut hog: Vec<_> = (100..111).map(come).collect();
+    let mut places = Vec::new();
+    for turn in &mut hog {
+        places.push(poll!(tokio::task::unconstrained(turn.as_mut())));
+    }
+    let mut other = come(300);
+    places.push(poll!(tokio::task::unconstrained(other.as_mut())));
+    let running = places.iter().filter(|place| place.is_ready()).count();
+    assert_eq!(running, 2, "{places:?}");
+    // As many wait as may. Each of the others has as many waiting as any key of the first.
+    let mut others = [come(301), come(302), come(303)];
+    for turn in &mut others {
+        let turn = poll!(tokio::task::unconstrained(turn.as_mut()));
+        assert!(turn.is_pending(), "{turn:?}");
+    }
+    let mut refused = 0;
+    for (turn, place) in hog.iter_mut().zip(&places) {
+        if place.is_pending() {
+            let turn = poll!(tokio::task::unconstrained(turn.as_mut()));
+            refused += usize::from(matches!(turn, Poll::Ready(Err(_))));
+        }
+    }
+    assert_eq!(refused, 3);
+    for turn in &mut others {
+        assert!(poll!(tokio::task::unconstrained(turn.as_mut())).is_pending());
+    }
 }
 
 #[derive(Debug, Clone)]

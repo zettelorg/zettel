@@ -1,5 +1,6 @@
 //! The bytes of a file on their way to somebody, which can take hours.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -11,6 +12,7 @@ use zettel_db::public::Visitor;
 use zettel_db::{Db, DbError, PageAccess};
 
 use super::FileTurn;
+use crate::http::keeping;
 
 /// How long somebody may go on reading after their access was taken away.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
@@ -43,8 +45,9 @@ pub(super) struct Download {
     looked: Instant,
     look_again: Duration,
     /// Until all of it was given out, or nobody wants it any more. A picture is taken at once, whether or not its
-    /// reader is slow: it fits into what the connection keeps for them.
-    _turn: FileTurn,
+    /// reader is slow: it fits into what the connection keeps for them. For visitors the connection has it as well, until
+    /// the last byte is written.
+    turn: Arc<FileTurn>,
 }
 
 impl Download {
@@ -63,7 +66,7 @@ impl Download {
             bytes: file.blob.store().read(&file.blob, range),
             looked: Instant::now(),
             look_again: LOOK_AGAIN,
-            _turn: turn,
+            turn: Arc::new(turn),
         }
     }
 
@@ -82,7 +85,11 @@ impl Download {
             self.reader.look_again(&self.db, self.file).await?;
             self.looked = Instant::now();
         }
-        Ok(piece)
+        Ok(match self.reader {
+            Reader::Member(_) => piece,
+            // A piece that is on its way to a visitor has the turn that it is a part of.
+            Reader::Visitor(..) => piece.map(|bytes| keeping(bytes, Arc::clone(&self.turn))),
+        })
     }
 }
 

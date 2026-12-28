@@ -1,12 +1,14 @@
+use std::net::{IpAddr, Ipv6Addr};
+
 use anyhow::{Context as _, Result};
 use zettel_api::{AccessLevel, PublicLinkSecret, UserId};
 use zettel_db::{ClientInfo, SecretHash, SessionSecret};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, PageWorld, PublicWorld, World};
 
-use super::super::{Files, TOTAL};
+use super::super::{Files, PATIENCE, TOTAL, VISITS};
 use super::*;
-use crate::http::Network;
+use crate::http::{Network, Taking};
 
 /// A download by the member that is looked at again before every piece, after its first one.
 async fn begun(test_db: &TestDb) -> Result<(Download, World, PageWorld)> {
@@ -101,7 +103,10 @@ async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
         let file = db
             .visited_file(&visitor, public.open, public.picture)
             .await?;
-        let turn = Files::default().visit(Network::nearest(None)).await;
+        let taking = Taking::new(Duration::from_secs(60));
+        let turn = Files::default()
+            .visit(Network::nearest(None), &taking.haste())
+            .await;
         let turn = turn.map_err(|error| anyhow::anyhow!(error))?;
         let (start, end) = (0, file.size);
         let reader = Reader::Visitor(visitor, public.open);
@@ -112,9 +117,92 @@ async fn a_download_by_a_public_link_ends_with_it() -> Result<()> {
         let ended = matches!(next, Err(DbError::Refused(_)));
         assert_eq!(ended, is_over, "{change}: {next:?}");
         drop(download);
+        // A piece that is not written yet has the place still, and has to be taken.
+        assert_eq!(taking.look_in().is_none(), ended, "{change}");
+        drop(next);
+        assert!(taking.look_in().is_none(), "{change}");
         test_db.close().await?;
     }
     Ok(())
+}
+
+/// Somebody asks for files from every network of a /48, and takes none.
+#[tokio::test(start_paused = true)]
+async fn one_household_leaves_places_for_the_files_of_others() {
+    let files = Files::default();
+    let taking = Taking::new(Duration::from_secs(60));
+    let haste = taking.haste();
+    let visit = async |ip: Ipv6Addr| {
+        let network = Network::nearest(Some(IpAddr::V6(ip)));
+        let turn = tokio::time::timeout(Duration::from_secs(1), files.visit(network, &haste));
+        turn.await.ok()?.ok()
+    };
+    let [_, of_48] = VISITS.around else {
+        panic!("{:?}", VISITS.around);
+    };
+    let mut held = Vec::new();
+    for number in 0..40 {
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, 1, number << 6, 0, 0, 0, 1);
+        held.extend(visit(ip).await);
+    }
+    assert_eq!(held.len(), *of_48);
+    for number in 2..7 {
+        let ip = Ipv6Addr::new(0x2001, 0xdb8, number, 0, 0, 0, 0, 1);
+        held.extend(visit(ip).await);
+    }
+    assert_eq!(held.len(), of_48 + 5);
+    assert!(taking.look_in().is_some(), "they may take their time");
+    held.clear();
+    assert!(taking.look_in().is_none());
+}
+
+/// A browser takes as many files at once as there are places for it, each on a connection that has a part of the line.
+#[tokio::test(start_paused = true)]
+async fn the_files_of_one_visitor_have_to_be_fast_enough_together() {
+    let files = Files::default();
+    let minute = Duration::from_secs(60);
+    let at = |last: u8| Network::nearest(Some(IpAddr::from([192, 0, 2, last])));
+    let mut takings = [minute; 3].map(Taking::new);
+    let mut turns = Vec::new();
+    for (taking, last) in takings.iter_mut().zip([1, 1, 2]) {
+        let turn = files.visit(at(last), &taking.haste()).await;
+        turns.push(turn.unwrap());
+        // The head of the answer.
+        assert!(taking.is_fast_enough(Duration::ZERO, 100));
+    }
+    let [fast, slow, stranger] = &mut takings;
+    assert!(fast.is_fast_enough(minute, 1 << 20));
+    assert!(slow.is_fast_enough(minute, 0), "each for itself");
+    assert!(!stranger.is_fast_enough(minute, 0), "all for everybody");
+    // When the fast one is done, the other one has the line.
+    turns.remove(0);
+    assert!(fast.is_fast_enough(minute, 0));
+    assert!(!slow.is_fast_enough(minute, 0));
+}
+
+/// `docs/limits.md` tells whoever runs a server what visitors get, and how fast they have to take it.
+#[test]
+fn what_visitors_get_is_as_it_is_written_down() {
+    let written = include_str!("../../../../docs/limits.md");
+    let written = written.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (all, each) = (VISITS.in_all.running, VISITS.for_each.running);
+    let [of_56, of_48] = VISITS.around else {
+        panic!("{:?}", VISITS.around);
+    };
+    let (wait, least) = (PATIENCE.as_secs(), zettel_db::files::LEAST_SPEED / 1024);
+    assert_eq!(Taking::WINDOW.as_secs(), 60, "it says a minute");
+    for sentence in [
+        format!(
+            "Visitors download {all} files at a time: {each} for one IPv4 address or /64, {of_56} for a /56 and {of_48} for a /48."
+        ),
+        format!("The next ones wait for up to {wait} seconds."),
+        format!(
+            "they have to take {least} KiB a second, which a line of {} kbit/s carries.",
+            least * 8
+        ),
+    ] {
+        assert!(written.contains(&sentence), "{sentence}");
+    }
 }
 
 /// The queries are for downloads that go on for a while, not for every piece.
