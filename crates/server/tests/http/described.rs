@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use anyhow::{Context as _, Result, bail, ensure};
 use axum::http::{Method, header};
 use serde_json::Value;
+use zettel_doc::media::MediaType;
 use zettel_ops::{
     Answer as Documented, Body, Catalog, Media, Operation, Place, SchemaRef, Shape, Written,
 };
@@ -106,9 +107,14 @@ pub(crate) fn names(query: &str) -> BTreeSet<&str> {
 /// Compares a successful answer.
 fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
     let (status, documented) = (answer.status.as_u16(), operation.status);
-    // A part of a file, and "what you have is still right".
-    if matches!(status, 206 | 304) && matches!(operation.answer, Documented::Bytes(_)) {
-        return Ok(());
+    // "What you have is still right", which has no bytes, and a part of a file.
+    if let Documented::Bytes(bytes) = &operation.answer
+        && matches!(status, 206 | 304)
+    {
+        return match status {
+            304 => Ok(()),
+            _ => of_the_kind(bytes.media, answer),
+        };
     }
     ensure!(
         status == documented,
@@ -121,18 +127,7 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
             "leads nowhere"
         ),
         Documented::Socket => {}
-        // A file says itself what it is. Of anything else the document says it, and the answer says the same.
-        Documented::Bytes(bytes) => match bytes.media {
-            Media::File => {}
-            Media::Zip => {
-                let said = answer.headers.get(header::CONTENT_TYPE);
-                let media = bytes.media.to_string();
-                ensure!(
-                    said.is_some_and(|said| said == media.as_str()),
-                    "it is {said:?}, and the document says {media}"
-                );
-            }
-        },
+        Documented::Bytes(bytes) => of_the_kind(bytes.media, answer)?,
         Documented::Events(event) => {
             let lines = std::str::from_utf8(&answer.body)?.lines();
             for data in lines.filter_map(|line| line.strip_prefix("data: ")) {
@@ -152,6 +147,45 @@ fn answer(operation: &Operation, answer: &Answer) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Bytes say of themselves the kind that the document names for them.
+fn of_the_kind(media: Media, answer: &Answer) -> Result<()> {
+    let said = answer.headers.get(header::CONTENT_TYPE);
+    let said = said.and_then(|said| said.to_str().ok());
+    ensure!(
+        said.is_some_and(|said| is_of(media, said)),
+        "it is {said:?}, and the document says {media}"
+    );
+    Ok(())
+}
+
+/// Whether a type is of the kind that the document names. An archive is one type and no other. For a file the
+/// document names any bytes, and the answer says what the file is: one of the types that a stored file has, so
+/// never a page, never JSON and never nothing.
+fn is_of(media: Media, said: &str) -> bool {
+    match media {
+        Media::Zip => said == media.to_string(),
+        Media::File => MediaType::from_mime(said).mime() == said,
+    }
+}
+
+#[test]
+fn bytes_are_held_to_the_kind_that_the_document_names() {
+    for (media, said, wanted) in [
+        (Media::Zip, "application/zip", true),
+        (Media::Zip, "application/octet-stream", false),
+        (Media::Zip, "application/json", false),
+        (Media::File, "application/octet-stream", true),
+        (Media::File, "image/png", true),
+        (Media::File, "application/zip", true),
+        (Media::File, "text/html", false),
+        (Media::File, "text/html; charset=utf-8", false),
+        (Media::File, "application/json", false),
+        (Media::File, "", false),
+    ] {
+        assert_eq!(is_of(media, said), wanted, "{media}: {said:?}");
+    }
 }
 
 fn shown(shape: &Shape, json: &Value) -> Result<()> {
