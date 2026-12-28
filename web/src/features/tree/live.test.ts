@@ -206,7 +206,11 @@ describe("the pages of a workspace, live", () => {
       stale: [keys.members(workspace), keys.groups(workspace)],
       kept: keys.spaces(workspace),
     },
-    { type: "workspace_changed", stale: [keys.session], kept: keys.members(workspace) },
+    {
+      type: "workspace_changed",
+      stale: [keys.session, keys.assistant(workspace), keys.assistantSettings(workspace)],
+      kept: keys.members(workspace),
+    },
   ])(
     "marks what $type is about as out of date, and nothing else",
     async ({ type, stale, kept }) => {

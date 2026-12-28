@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::http::Method;
 use serde_json::Value;
 use uuid::Uuid;
+use zettel_test_support::fixtures::AssistantWorld;
 
 use super::chance::Chance;
 use super::known::Known;
@@ -168,6 +169,7 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
     let mut stage = Stage::new().await?;
     let pages = super::furnish(&stage.db, &stage.world.a).await?;
     super::furnish(&stage.db, &stage.world.b).await?;
+    AssistantWorld::for_what_admins_made(&stage.db, &stage.world.a).await?;
     stage.add_programs(pages.team.id).await?;
     super::mark(&stage).await?;
     stage.open_rooms().await?;

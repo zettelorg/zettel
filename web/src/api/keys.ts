@@ -19,6 +19,7 @@ export const keys = {
   adminWorkspaces: ["admin", "workspaces"],
   adminAudit: ["admin", "audit"],
   adminSso: ["admin", "sso"],
+  adminAssistant: ["admin", "assistant"],
   signInMethods: ["sign-in-methods"],
   accountSignIn: ["account-sign-in"],
   pendingConnection: ["pending-connection"],
@@ -58,6 +59,9 @@ export const keys = {
   imports: (w: WorkspaceId) => ["w", w, "imports"] as const,
   import: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i] as const,
   importItems: (w: WorkspaceId, i: ImportId) => ["w", w, "imports", i, "items"] as const,
+  /** What the assistant is for the reader. The settings of its admins start with this. */
+  assistant: (w: WorkspaceId) => ["w", w, "assistant"] as const,
+  assistantSettings: (w: WorkspaceId) => ["w", w, "assistant", "settings"] as const,
   search: (w: WorkspaceId) => ["w", w, "search"] as const,
   searchState: (w: WorkspaceId) => ["w", w, "search-state"] as const,
   trash: (w: WorkspaceId) => ["w", w, "trash"] as const,

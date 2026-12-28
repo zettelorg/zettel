@@ -5644,9 +5644,26 @@ name = "zettel-ai"
 version = "0.0.0"
 dependencies = [
  "anthropic",
+ "http-body-util",
+ "reqwest",
+ "serde",
  "serde_json",
+ "thiserror",
  "tokio",
  "url",
+ "zettel-ai-mock",
+ "zettel-tls",
+]
+
+[[package]]
+name = "zettel-ai-mock"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures-util",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -5769,6 +5786,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "zettel-ai-mock",
  "zettel-api",
  "zettel-oidc-mock",
  "zettel-ops",
@@ -5924,12 +5942,14 @@ dependencies = [
  "bytes",
  "futures-util",
  "getrandom 0.4.4",
+ "hex",
  "hyper",
  "hyper-util",
  "ipnet",
  "percent-encoding",
  "proptest",
  "reqwest",
+ "ring",
  "rust-embed",
  "rustix",
  "serde",
@@ -5952,6 +5972,8 @@ dependencies = [
  "utoipa-axum",
  "utoipa-swagger-ui",
  "uuid",
+ "zettel-ai",
+ "zettel-ai-mock",
  "zettel-api",
  "zettel-collab",
  "zettel-db",

@@ -131,10 +131,13 @@ function handlers(
       outdated(keys.members(workspace));
       outdated(keys.groups(workspace));
     },
-    // The name and the address of a workspace come with the session.
+    // The name and the address of a workspace come with the session. Its assistant is told by this
+    // event and by no other: an admin of the workspace switched it, or an admin of the server took
+    // away what it used, or sends its text elsewhere, and then everybody is asked again.
     workspace_changed: () => {
       outdated(keys.session);
       outdated(keys.workspace(workspace), true);
+      outdated(keys.assistant(workspace));
     },
     favorites_changed: () => {
       outdated(keys.favorites(workspace));

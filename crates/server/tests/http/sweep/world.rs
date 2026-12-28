@@ -9,8 +9,8 @@ use zettel_api::{ApiTokenSecret, VersionId};
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, Bodies, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, PublicWorld,
-    TagWorld, paragraph,
+    self, Actor, AssistantWorld, Bodies, BodyWorld, Fixture, ImportWorld, Imports, PageWorld,
+    PublicWorld, TagWorld, paragraph,
 };
 
 use crate::support::Call;
@@ -35,6 +35,8 @@ pub(super) struct World {
     /// None of them runs, so another one can be started.
     pub(super) imports: ImportWorld,
     imports_of_b: ImportWorld,
+    pub(super) assistant: AssistantWorld,
+    assistant_of_b: AssistantWorld,
     /// Beside `pages`, and by a link for everybody.
     pub(super) public: Public,
     public_of_b: Public,
@@ -91,6 +93,8 @@ impl World {
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
             imports_of_b: imports(db, &people.b, &pages_of_b).await?,
+            assistant: AssistantWorld::create(db, &people.a).await?,
+            assistant_of_b: AssistantWorld::create(db, &people.b).await?,
             public: Public(PublicWorld::create(db, &people.a, &pages).await?),
             public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
             pages,
@@ -257,6 +261,8 @@ pub(super) fn swapped(world: &World) -> World {
         tags_of_b: world.tags,
         imports: world.imports_of_b,
         imports_of_b: world.imports,
+        assistant: world.assistant_of_b,
+        assistant_of_b: world.assistant,
         public: world.public_of_b.clone(),
         public_of_b: world.public.clone(),
     }

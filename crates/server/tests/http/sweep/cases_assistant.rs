@@ -1,0 +1,126 @@
+//! The assistant: connections of the server, the choice of a workspace, and agreements.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use zettel_test_support::fixtures::AssistantWorld;
+
+use super::world::{Caller, World};
+use super::{Case, in_workspace, no_body, no_params, no_query};
+
+fn connection(w: &World) -> Vec<(&'static str, String)> {
+    vec![("connection_id", w.assistant.connection.0.to_string())]
+}
+
+fn input(_: &World) -> Value {
+    json!({
+        "name": "At home",
+        "provider": "compatible",
+        "address": "http://127.0.0.1:9/v1",
+        "key": { "change": "none" },
+        "models": [AssistantWorld::MODEL, "made-up-small"],
+        "reach": { "to": "made_by_admins" },
+        "person_daily_tokens": 300_000,
+        "workspace_daily_tokens": 3_000_000,
+    })
+}
+
+pub(super) fn cases() -> Vec<Case> {
+    vec![
+        Case {
+            op: "GET /api/admin/assistant",
+            path: no_params,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "POST /api/admin/assistant/connections",
+            path: no_params,
+            query: no_query,
+            body: input,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::CREATED,
+        },
+        Case {
+            op: "PUT /api/admin/assistant/connections/{connection_id}",
+            path: connection,
+            query: no_query,
+            body: input,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "DELETE /api/admin/assistant/connections/{connection_id}",
+            path: connection,
+            query: no_query,
+            body: no_body,
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "POST /api/admin/assistant/connections/{connection_id}/check",
+            path: connection,
+            query: no_query,
+            body: |_| json!({ "model": null }),
+            caller: Caller::InstanceAdmin,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/assistant",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Member,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "PUT /api/workspaces/{workspace_id}/assistant/agreement",
+            path: in_workspace,
+            query: no_query,
+            body: |_| json!({ "origin": AssistantWorld::ORIGIN }),
+            caller: Caller::Member,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "DELETE /api/workspaces/{workspace_id}/assistant/agreement",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Owner,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "GET /api/workspaces/{workspace_id}/assistant/settings",
+            path: in_workspace,
+            query: no_query,
+            body: no_body,
+            caller: Caller::Admin,
+            success: StatusCode::OK,
+        },
+        Case {
+            op: "PUT /api/workspaces/{workspace_id}/assistant/settings",
+            path: in_workspace,
+            query: no_query,
+            body: |w| {
+                let connection = w.assistant.connection;
+                json!({ "choice": { "connection_id": connection, "model": AssistantWorld::MODEL } })
+            },
+            caller: Caller::Admin,
+            success: StatusCode::NO_CONTENT,
+        },
+        Case {
+            op: "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/assistant",
+            path: |w| {
+                vec![
+                    ("workspace_id", w.a.id.0.to_string()),
+                    ("space_id", w.pages.team.id.0.to_string()),
+                ]
+            },
+            query: no_query,
+            body: |_| json!({ "assistant": "open" }),
+            caller: Caller::Owner,
+            success: StatusCode::OK,
+        },
+    ]
+}
