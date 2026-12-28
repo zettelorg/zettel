@@ -10,7 +10,7 @@ use zettel_db::{
     ClientInfo, Committed, Db, DbError, NewAccount, NewSession, PasswordHash, Readers, SecretHash,
     SessionPrincipal, SessionSecret, SetupState, WorkspaceSignal,
 };
-use zettel_test_support::TestDb;
+use zettel_test_support::{Stored, TestDb};
 
 use super::still_waits;
 use crate::support::{handle, refused_as};
@@ -99,6 +99,24 @@ async fn a_new_setup_token_replaces_the_old_one_until_somebody_claims_the_server
         SetupState::Claimed
     );
     assert_eq!(test_db.texts(STORED, &[]).await?, [None]);
+    test_db.close().await
+}
+
+/// As for signing in: the account is read before the `COMMIT`, or the server would be claimed and say that it
+/// cannot answer.
+#[tokio::test]
+async fn claiming_is_answered_when_the_database_is_lost_with_the_commit() -> Result<()> {
+    let test_db = TestDb::new().await?;
+    let db = handle(&test_db);
+    db.replace_setup_token(&token(1)).await?;
+    let ana = Claim::by("ana")?;
+    test_db.lose_after(Stored::Session).await?;
+    let me = ana.send(&db, &token(1)).await?;
+    assert!(test_db.is_lost().await?, "nothing was stored");
+    assert_eq!(me.workspaces.len(), 1);
+
+    test_db.find_again().await?;
+    assert_eq!(db.me(&signed_in(&db, &ana).await?).await?, me);
     test_db.close().await
 }
 
