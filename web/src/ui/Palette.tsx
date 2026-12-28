@@ -220,7 +220,8 @@ export function Palette<Row>({
             onClick={toBox}
             className={cx(
               overlayPopup,
-              "h-full max-w-[40rem] rounded-none border-0 shell:h-auto shell:max-h-full shell:rounded-lg shell:border",
+              // Where it fills the window, its own surface reaches the edges of a phone's screen.
+              "h-full max-w-[40rem] rounded-none border-0 pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) shell:h-auto shell:max-h-full shell:rounded-lg shell:border shell:p-0",
             )}
           >
             <div className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-3.5">
