@@ -3,11 +3,18 @@ import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 
 import { messageAt } from "@/api/form-problem";
 import { unknownOutcome } from "@/api/outcome";
-import type { PageId, RestrictKeep } from "@/api/types";
+import type { PageId, PublicConsent, RestrictKeep } from "@/api/types";
 import { Confirm, problemIn } from "@/features/settings";
+import { asksToPublish, belowPage, PublicConfirm } from "@/features/tree";
 import { Button, FormError, Icon, Switch } from "@/ui";
 
-import { modeRefusals, useInherit, useParentName, useRestrict } from "./use-page-sharing";
+import {
+  modeRefusals,
+  useInherit,
+  useParentId,
+  useParentName,
+  useRestrict,
+} from "./use-page-sharing";
 
 /** Who keeps access when a page stops inheriting, and what that means for everybody else. */
 const keeping: Record<RestrictKeep, { label: string; means: string }> = {
@@ -106,20 +113,48 @@ interface StopProps {
   named: string;
   /** What the page is in, as it reads in a sentence: `the space “General”`. */
   parent: string;
+  /** The server wants a yes to something else first: that a public link will show the page. */
+  onAsked: () => void;
   onClose: () => void;
 }
 
 /** Before the page's own list is dropped: who gets access back, and who loses it. */
-function StopRestricting({ page, named, parent, onClose }: StopProps) {
+function StopRestricting({ page, named, parent, onAsked, onClose }: StopProps) {
   const inherit = useInherit(page);
+  const confirmed = async (consent: PublicConsent) => {
+    try {
+      await inherit.confirmed(consent);
+    } catch (error) {
+      if (!asksToPublish(error)) throw error;
+      onAsked();
+    }
+  };
   return (
     <Confirm
       tone="danger"
       title={`Stop restricting ${named}?`}
       description={`Everyone with access to ${parent} will be able to open this page again, with the level they have there. The list of this page is dropped: whoever is on it keeps access only if they can open ${parent}. That goes for you too.`}
       confirmLabel="Stop restricting"
-      change={inherit}
-      input={null}
+      change={{ confirmed, explain: inherit.explain }}
+      input="ask"
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * The second question, where the place of the page is public: once it is no longer restricted,
+ * anybody with that link reads it. Only a person can say yes to that.
+ */
+function PublishByInheriting({ page, named, onClose }: Omit<StopProps, "parent" | "onAsked">) {
+  const inherit = useInherit(page);
+  const below = useParentId(page, true);
+  return (
+    <PublicConfirm
+      action="inherit"
+      named={named}
+      place={belowPage(below)}
+      onConfirm={() => inherit.confirmed("accept")}
       onClose={onClose}
     />
   );
@@ -147,7 +182,8 @@ export function RestrictSection({
   choosing,
   onChoosing,
 }: RestrictSectionProps) {
-  const [stopping, setStopping] = useState(false);
+  // No question, the one before the list is dropped, or the one before the page becomes public.
+  const [stopping, setStopping] = useState<"no" | "ask" | "public">("no");
   // Asked for while the switch is on, so that the question has the name when it opens.
   const parent = useParentName(page, restricted);
   return (
@@ -165,18 +201,23 @@ export function RestrictSection({
           checked={restricted}
           onCheckedChange={(on) => {
             if (on) onChoosing(true);
-            else setStopping(true);
+            else setStopping("ask");
           }}
         />
       </div>
       {choosing && !restricted && <KeepChoice page={page} onDone={() => onChoosing(false)} />}
-      {stopping && (
+      {stopping === "ask" && (
         <StopRestricting
           page={page}
           named={named}
           parent={parent}
-          onClose={() => setStopping(false)}
+          onAsked={() => setStopping("public")}
+          // It closes itself only: the question that it brought stays.
+          onClose={() => setStopping((now) => (now === "ask" ? "no" : now))}
         />
+      )}
+      {stopping === "public" && (
+        <PublishByInheriting page={page} named={named} onClose={() => setStopping("no")} />
       )}
     </section>
   );

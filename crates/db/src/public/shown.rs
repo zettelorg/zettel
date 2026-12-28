@@ -85,18 +85,19 @@ pub(super) use shown_cte;
 /// `above AS (…), public AS (…)`: the public links that show the live page `$page` of the workspace `$1`, as
 /// `(page_id, distance, has_below)`, for the people of the workspace. For after a `WITH RECURSIVE`.
 ///
-/// It says nothing about who asks, and names pages that they may not open.
+/// It says nothing about who asks, and names pages that they may not open. `$page` may be a column of the statement
+/// around it, such as `p.id`: nothing in here is called `p`.
 macro_rules! shows_page_cte {
     ($page:literal) => {
         concat!(
             "above AS (
-               SELECT p.id, p.parent_id, 0 AS distance FROM pages p
-                WHERE p.workspace_id = $1 AND p.trashed_at IS NULL AND p.id = ",
+               SELECT up.id, up.parent_id, 0 AS distance FROM pages up
+                WHERE up.workspace_id = $1 AND up.trashed_at IS NULL AND up.id = ",
             $page,
             "
                UNION ALL
-               SELECT p.id, p.parent_id, above.distance + 1 FROM above
-                 JOIN pages p ON p.workspace_id = $1 AND p.id = above.parent_id
+               SELECT up.id, up.parent_id, above.distance + 1 FROM above
+                 JOIN pages up ON up.workspace_id = $1 AND up.id = above.parent_id
                 WHERE NOT EXISTS (SELECT 1 FROM access_lists l
                                    WHERE l.workspace_id = $1 AND l.page_id = above.id AND l.inherits_from IS NULL)
              ), public AS (

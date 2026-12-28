@@ -1,0 +1,253 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { call, claim, expectFits, newPerson, pathOf, read, signIn, whoAmI } from "./support/app.ts";
+import { expectAccessible } from "./support/axe.ts";
+import {
+  heading,
+  join,
+  joinHere,
+  makePage,
+  ownSpace,
+  pageAddress,
+  row,
+  teamSpace,
+  withoutReload,
+} from "./support/pages.ts";
+import { badge, P, path, publicPart, title, toggle, visitor, write } from "./public-links-page.ts";
+
+const ana = { name: "Ana", email: "ana@example.org", password: "correct horse battery" };
+const bob = { name: "Bob", email: "bob@example.org", password: "correct horse battery" };
+const gus = { name: "Gus", email: "gus@example.org", password: "correct horse battery" };
+const dan = { name: "Dan", email: "dan@example.org", password: "correct horse battery" };
+
+// Each test goes on where the last one ended, so after a failure the rest would say nothing.
+test.describe.configure({ mode: "serial" });
+
+/** What the tests learn on the way and need later. They run in order, on one server. */
+const known = { plan: "", budget: "", address: "" };
+
+type Reach = "page" | "page_and_below";
+
+/** Makes a link by the API, and answers with its address. */
+async function link(page: Page, page_id: string, shows: Reach): Promise<string> {
+  const made = await call(page, `POST ${P}/public-link`, {
+    path: await path(page, page_id),
+    body: { shows, ends_at: null },
+  });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  return pathOf(read(made.body, "address"));
+}
+
+async function shows(page: Page, page_id: string, reach: Reach): Promise<void> {
+  const changed = await call(page, `PUT ${P}/public-link`, {
+    path: await path(page, page_id),
+    body: { shows: reach, ends_at: null },
+  });
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+}
+
+/** Shares a page with one person by name. */
+async function share(admin: Page, page_id: string, other: Page, level: "view" | "edit") {
+  const shared = await call(admin, `PUT ${P}/access`, {
+    path: await path(admin, page_id),
+    body: {
+      grantee: { kind: "user", user_id: (await whoAmI(other)).id },
+      change: { change: "set", level },
+    },
+  });
+  expect(shared.status, JSON.stringify(shared.body)).toBe(204);
+}
+
+test("1. whoever has a page open sees that it becomes public and stops being public, without a reload", async ({
+  page,
+  browser,
+}) => {
+  await claim(page, ana, "Family");
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  known.plan = await makePage(page, "Plan", general);
+  known.budget = await makePage(page, "Budget", { in: "page", page_id: known.plan });
+
+  const bobs = await join(page, browser, bob, "member");
+  await bobs.goto(pageAddress(known.plan));
+  await expect(heading(bobs, "Plan")).toBeVisible();
+  await row(bobs, "Plan").focus();
+  await bobs.keyboard.press("ArrowRight");
+  await expect(row(bobs, "Budget")).toBeVisible();
+  await expect(badge(bobs)).toHaveCount(0);
+  const stillHere = await withoutReload(bobs);
+
+  // Ana makes the link in the share dialog.
+  await page.goto(pageAddress(known.plan));
+  await expect(heading(page, "Plan")).toBeVisible();
+  await expect(page).toHaveURL(/\/p\/plan-[0-9a-f]{32}$/);
+  const part = await publicPart(page, "Plan");
+  await toggle(part).click();
+  const once = page.getByRole("dialog", { name: "Copy the public link" });
+  await once.getByRole("button", { name: "I have copied it" }).click();
+  await expect(toggle(part)).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(badge(page)).toBeVisible();
+  await expect(row(page, "Plan")).toHaveAccessibleDescription("Public");
+
+  // Bob has it in the bar and in the tree, for the page and for the one below it.
+  await expect(badge(bobs)).toBeVisible();
+  await expect(row(bobs, "Plan")).toHaveAccessibleDescription("Public");
+  await expect(row(bobs, "Budget")).toHaveAccessibleDescription("Public");
+
+  // The link shows the page alone from now on: the one below it is public no more.
+  await shows(page, known.plan, "page");
+  await expect(row(bobs, "Budget")).toHaveAccessibleDescription("");
+  await expect(row(bobs, "Plan")).toHaveAccessibleDescription("Public");
+  await expect(badge(bobs)).toBeVisible();
+  await shows(page, known.plan, "page_and_below");
+  await expect(row(bobs, "Budget")).toHaveAccessibleDescription("Public");
+
+  // Ana ends it, and both marks go.
+  const again = await publicPart(page, "Plan");
+  await toggle(again).click();
+  await page
+    .getByRole("alertdialog", { name: "End the public link of “Plan”?" })
+    .getByRole("button", { name: "End link" })
+    .click();
+  await expect(toggle(again)).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(badge(page)).toHaveCount(0);
+  await expect(badge(bobs)).toHaveCount(0);
+  await expect(row(page, "Plan")).toHaveAccessibleDescription("");
+  for (const name of ["Plan", "Budget"]) {
+    await expect(row(bobs, name)).toHaveAccessibleDescription("");
+  }
+  await stillHere();
+  await bobs.context().close();
+});
+
+test("2. on a phone somebody without a Share button reads the word, and nothing is drawn over the name of the page", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const guests = await newPerson(browser, { viewport: { width: 390, height: 844 } });
+  await joinHere(page, guests, gus, "guest");
+  await share(page, known.plan, guests, "view");
+  await guests.goto(pageAddress(known.plan));
+  await expect(heading(guests, "Plan")).toBeVisible();
+  await expect(guests.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
+  await expect(badge(guests)).toHaveCount(0);
+
+  // A guest who can open the page is told like everybody else who can.
+  known.address = await link(page, known.plan, "page_and_below");
+  await expect(badge(guests)).toBeVisible();
+  const [name, mark] = await Promise.all([
+    guests
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .locator("[aria-current=page]")
+      .boundingBox(),
+    badge(guests).boundingBox(),
+  ]);
+  expect((name?.x ?? Infinity) + (name?.width ?? 0)).toBeLessThanOrEqual(mark?.x ?? 0);
+  expect((mark?.x ?? Infinity) + (mark?.width ?? 0)).toBeLessThanOrEqual(390);
+  await expectFits(guests);
+  await expectAccessible(guests);
+  await guests.context().close();
+});
+
+test("3. a visitor is told whose page it is and which links leave, and a member reads links as before", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  await write(
+    page,
+    known.plan,
+    "We go by train. The [timetable](https://example.org/trains) says when. [Sign in again](http://localhost:8080/sign-in) to go on.",
+  );
+  const visit = await visitor(browser);
+  await visit.page.goto(known.address);
+  await expect(title(visit.page, "Plan")).toBeVisible();
+
+  // Above everything that the stranger wrote.
+  const whose = visit.page.getByText(
+    "Somebody shared this page by a link. They wrote it, not this site.",
+  );
+  await expect(whose).toBeVisible();
+  const [said, name] = await Promise.all([
+    whose.boundingBox(),
+    title(visit.page, "Plan").boundingBox(),
+  ]);
+  expect((said?.y ?? Infinity) + (said?.height ?? 0)).toBeLessThanOrEqual(name?.y ?? 0);
+
+  const text = visit.page.getByRole("article");
+  const leaving = text.getByRole("link", { name: "timetable" });
+  await expect(leaving).toHaveText("timetable (leaves this site for example.org)");
+  await expect(leaving.locator("svg.rb-leaves")).toBeVisible();
+  await expect(leaving).toHaveAttribute("rel", "noopener noreferrer nofollow");
+  await expect(leaving).toHaveAttribute("target", "_blank");
+  // A link into the app of this server is its words: a page that says "sign in" leads nowhere here.
+  await expect(text).toContainText("Sign in again to go on.");
+  await expect(text.getByRole("link")).toHaveCount(1);
+  await expectFits(visit.page);
+  await expectAccessible(visit.page);
+  await visit.page.setViewportSize({ width: 390, height: 844 });
+  await expect(whose).toBeVisible();
+  await expectFits(visit.page);
+  await visit.page.context().close();
+
+  // The people of the workspace wrote it for each other: nothing is marked for them.
+  await page.goto(pageAddress(known.plan));
+  await expect(heading(page, "Plan")).toBeVisible();
+  await expect(page.getByRole("main").getByText("timetable", { exact: true })).toBeVisible();
+  await expect(page.locator(".rb-leaves")).toHaveCount(0);
+});
+
+test("4. the question before a restore names the page whose link shows the old place", async ({
+  page,
+}) => {
+  await signIn(page, ana);
+  const trashed = await call(page, `POST ${P}/trash`, { path: await path(page, known.budget) });
+  expect(trashed.status).toBe(204);
+  await page.goto("/w/family/trash");
+  await page.getByRole("button", { name: "Restore Budget" }).click();
+  const question = page.getByRole("alertdialog", { name: "Make “Budget” public?" });
+  await expect(question).toContainText(
+    "Anybody with the link of “Plan” will be able to read “Budget” and the pages below it, without an account.",
+  );
+  await question.getByRole("button", { name: "Restore and make public" }).click();
+  await expect(page.getByText("Restored “Budget”")).toBeVisible();
+});
+
+test("5. the list in the settings offers an admin no ending that the server would refuse", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, ana);
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const wishes = await makePage(page, "Wishes", general);
+  const restricted = await call(page, `POST ${P}/access/restrict`, {
+    path: await path(page, wishes),
+    body: { keep: "only_me" },
+  });
+  expect(restricted.status).toBe(204);
+  const dans = await join(page, browser, dan, "admin");
+  await share(page, wishes, dans, "edit");
+  await link(page, wishes, "page");
+  const recipes = await makePage(dans, "Recipes", { in: "space", space_id: await ownSpace(dans) });
+  await link(dans, recipes, "page");
+
+  await dans.goto("/w/family/settings/links");
+  await expect(heading(dans, "Public links")).toBeVisible();
+  const theirs = dans.getByRole("row", { name: /^Wishes/ });
+  await expect(theirs).toContainText("Somebody with full access to the page can end it.");
+  await expect(theirs.getByRole("button")).toHaveCount(0);
+  // A page of their own is theirs to end.
+  const own = dans.getByRole("row", { name: /^Recipes/ });
+  await expect(
+    own.getByRole("button", { name: "Actions for the link of “Recipes”" }),
+  ).toBeVisible();
+  await expect(own).not.toContainText("Somebody with full access");
+  await expectFits(dans);
+  await expectAccessible(dans);
+  // The server refuses what the list does not offer.
+  const refused = await call(dans, `DELETE ${P}/public-link`, { path: await path(dans, wishes) });
+  expect(refused.status).toBe(403);
+  await dans.context().close();
+});

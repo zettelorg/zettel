@@ -101,6 +101,24 @@ describe("what the screen makes of what it knows about a page", () => {
     ).toEqual({ status: "failed", error: down });
   });
 
+  it("says that a public link shows the page as the tree does, whatever an older answer has", () => {
+    // The tree is told of every link that comes or goes. An answer that was kept from before is not
+    // the newer word, and the bar must not say another thing than the row of the tree.
+    const linked: Page = { ...plan, node: { ...plan.node, is_public: true } };
+    const marked: PageNode = { ...inTree, is_public: true };
+    for (const [node, data] of [
+      [inTree, linked],
+      [marked, plan],
+      [marked, undefined],
+    ] as const) {
+      const view = pageView({ id: page_id, node, asked: { data, error: null } });
+      expect(view).toMatchObject({ status: "open", node });
+    }
+    // A page that the tree does not hold yet is drawn from its own answer, with its mark.
+    const view = pageView({ id: page_id, node: undefined, asked: { data: linked, error: null } });
+    expect(view).toMatchObject({ node: { is_public: true } });
+  });
+
   it("goes on showing what is known when the server could not be asked again", () => {
     const view = pageView({
       id: page_id,

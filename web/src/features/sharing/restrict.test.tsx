@@ -6,6 +6,7 @@ import type { PageSharing } from "@/api/types";
 import { apiFailure, type MockHandlers } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { testId } from "@/test/ids";
+import { aPublicLink } from "@/test/sharing";
 
 import { ShareButton } from "./ShareButton";
 import {
@@ -25,7 +26,7 @@ const roadmap = testId("PageId", 9);
 
 async function open() {
   const user = userEvent.setup();
-  renderInWorkspace(<ShareButton page={page_id} />);
+  renderInWorkspace(<ShareButton page={page_id} isPublic={false} />);
   await user.click(await screen.findByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
   const toggle = await within(dialog).findByRole("switch", { name: "Restrict this page" });
@@ -209,5 +210,79 @@ describe("ending a restriction", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(toggle).toBeChecked();
     expect(api.calls(`POST ${P}/access/inherit`)).toHaveLength(0);
+  });
+
+  describe("below a page with a public link", () => {
+    const inherits = `POST ${P}/access/inherit`;
+    /** The server of a page below "Roadmap", which has a public link: it wants a yes to that. */
+    const belowPublic = (more: MockHandlers = {}): MockHandlers => ({
+      ...underRoadmap,
+      [`GET ${P}/public-link`]: ({ path }) => ({
+        allowed: "yes",
+        link: path.page_id === roadmap ? aPublicLink() : null,
+        above: [],
+      }),
+      ...more,
+    });
+
+    it("asks before anybody with that link can read the page, and sends the yes", async () => {
+      const { api, change, user, confirm, toggle } = await stop(restricted, underRoadmap);
+      api.mock(
+        belowPublic({
+          [inherits]: ({ query }) => {
+            if (query["public"] !== "accept") return apiFailure("would_be_public");
+            change(inherited);
+            return null;
+          },
+        }),
+      );
+      await user.click(within(confirm).getByRole("button", { name: "Stop restricting" }));
+
+      const second = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
+      await waitFor(() =>
+        expect(second).toHaveTextContent(
+          "Anybody with the link of “Roadmap” will be able to read “Plan” and the pages below it, without an account. Pages below it that are restricted are not shown.",
+        ),
+      );
+      // The first yes brought a question, and no failure: the page is as it was.
+      expect(screen.queryByText(/still restricted/)).not.toBeInTheDocument();
+      expect(toggle).toBeChecked();
+      await user.click(
+        within(second).getByRole("button", { name: "Stop restricting and make public" }),
+      );
+      await waitFor(() => expect(toggle).not.toBeChecked());
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(api.calls(inherits).map(({ query }) => query["public"])).toEqual(["ask", "accept"]);
+    });
+
+    it("leaves the page restricted after Cancel at that question", async () => {
+      const { api, user, confirm, toggle } = await stop(restricted, underRoadmap);
+      api.mock(belowPublic({ [inherits]: () => apiFailure("would_be_public") }));
+      await user.click(within(confirm).getByRole("button", { name: "Stop restricting" }));
+      const second = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
+      await user.click(within(second).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      expect(toggle).toBeChecked();
+      expect(api.calls(inherits)).toHaveLength(1);
+    });
+
+    it("says what the server says when it refuses after the yes", async () => {
+      const { api, user, confirm, toggle } = await stop(restricted, underRoadmap);
+      let asked = 0;
+      api.mock(
+        belowPublic({
+          [inherits]: () => apiFailure(asked++ === 0 ? "would_be_public" : "last_full_access"),
+        }),
+      );
+      await user.click(within(confirm).getByRole("button", { name: "Stop restricting" }));
+      const second = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
+      await user.click(
+        within(second).getByRole("button", { name: "Stop restricting and make public" }),
+      );
+      expect(await within(second).findByRole("alert")).toHaveTextContent(
+        "The page is still restricted.",
+      );
+      expect(toggle).toBeChecked();
+    });
   });
 });

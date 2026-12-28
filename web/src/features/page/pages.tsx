@@ -10,7 +10,13 @@ import { Backlinks } from "@/features/backlinks";
 import { PageHistory } from "@/features/history";
 import { Recovery } from "@/features/recovery";
 import { Failures } from "@/features/settings";
-import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
+import {
+  atLeastLevel,
+  offersSharing,
+  pageQuery,
+  ShareButton,
+  type Asked,
+} from "@/features/sharing";
 import { PageTags } from "@/features/tags";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
@@ -22,7 +28,7 @@ import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
 import { PageMenu } from "./page-menu";
 import { Subpages } from "./subpages";
-import { Breadcrumbs } from "./topbar";
+import { Breadcrumbs, PublicBadge } from "./topbar";
 import { TrashedBanner } from "./trashed";
 import { usePageMenu } from "./use-page-menu";
 import { useVisit } from "./use-visit";
@@ -129,7 +135,12 @@ function makerOf(page: Page | undefined, me: UserId): Maker | null {
   return page.created_by?.user_id === me ? "me" : "another";
 }
 
-function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
+interface LivePageProps {
+  node: PageNode;
+  maker: Maker | null;
+}
+
+function LivePage({ node, maker }: LivePageProps) {
   const editable = atLeastLevel(node.level, "edit");
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
@@ -147,7 +158,9 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
         <SaveIndicator page={node.id} />
         <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
-        <ShareButton page={node.id} />
+        {/* The node that the row of the tree draws its mark from: the two cannot differ. */}
+        {node.is_public && <PublicBadge besideShare={offersSharing(workspace.role)} />}
+        <ShareButton page={node.id} isPublic={node.is_public} />
         <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
       {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}

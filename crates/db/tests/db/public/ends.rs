@@ -1,13 +1,17 @@
 //! Every way in which a public link ends. Each time it opens nothing from that moment on, does not come back when
 //! what ended it is undone, and there is a line in the log.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use anyhow::{Context as _, Result};
+use tokio::sync::broadcast::Receiver;
 use zettel_api::{
-    AccessChangeConsent, AccessLevel, GrantChange, Grantee, MovePage, PageOrder, ParentRef,
+    AccessChangeConsent, AccessLevel, GrantChange, Grantee, MovePage, PageId, PageOrder, ParentRef,
     PasswordSignIn, PublicLinksSwitch, RestorePage, RestrictKeep, SetGrant, UserChange,
     WorkspaceRole,
 };
-use zettel_db::{Db, Scope};
+use zettel_db::{Committed, Db, PageSet, Scope, WorkspaceSignal};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{PageWorld, Tree, World};
 
@@ -26,6 +30,29 @@ struct Stage {
     restricted: Hash,
     diary: Hash,
     other: Hash,
+    /// The page of `other`.
+    beds: PageId,
+}
+
+/// The pages that the commits since the last time named to their readers.
+fn named(signals: &mut Receiver<Arc<Committed>>) -> BTreeSet<PageId> {
+    let mut named = BTreeSet::new();
+    while let Ok(committed) = signals.try_recv() {
+        let Committed::Workspace { signals, .. } = committed.as_ref() else {
+            continue;
+        };
+        for signal in signals {
+            if let WorkspaceSignal::Pages(
+                PageSet::Appeared { page_ids, .. }
+                | PageSet::Disappeared { page_ids, .. }
+                | PageSet::Changed { page_ids, .. },
+            ) = signal
+            {
+                named.extend(page_ids);
+            }
+        }
+    }
+    named
 }
 
 impl Stage {
@@ -33,12 +60,12 @@ impl Stage {
         let (test_db, world, db) = world().await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
         let tree = Tree::new(&test_db, &world.a);
-        let other = tree.page(pages.empty.top(), "Beds").await?;
+        let beds = tree.page(pages.empty.top(), "Beds").await?;
         let owner = scope(&db, &world.a.owner, world.a.id).await?;
         let member = scope(&db, &world.a.member, world.a.id).await?;
         let (_, restricted) = publish(&db, &member, pages.restricted).await?;
         let (_, diary) = publish(&db, &member, pages.diary).await?;
-        let (_, other) = publish(&db, &owner, other).await?;
+        let (_, other) = publish(&db, &owner, beds).await?;
         Ok(Self {
             test_db,
             db,
@@ -49,6 +76,7 @@ impl Stage {
             restricted,
             diary,
             other,
+            beds,
         })
     }
 
@@ -210,6 +238,7 @@ async fn a_link_ends_for_good_and_the_log_says_why() -> Result<()> {
         let db = &stage.db;
         let before = visitor(db, &stage.restricted).await?.context("too early")?;
         let made = log(&stage.test_db).await?.len();
+        let mut signals = db.signals();
         stage.end(how).await.context(how)?;
 
         assert!(visitor(db, &stage.restricted).await?.is_none(), "{how}");
@@ -223,6 +252,14 @@ async fn a_link_ends_for_good_and_the_log_says_why() -> Result<()> {
         let diary = visitor(db, &stage.diary).await?;
         assert_eq!(diary.is_none(), also_the_diary, "{how}");
         assert!(visitor(db, &stage.other).await?.is_some(), "{how}");
+        // Whoever has one of the pages open is told to read it again, and nobody about the page of another link.
+        let told = named(&mut signals);
+        assert!(told.contains(&stage.pages.restricted), "{how}");
+        assert!(
+            !also_the_diary || told.contains(&stage.pages.diary),
+            "{how}"
+        );
+        assert!(!told.contains(&stage.beds), "{how}");
 
         let lines = log(&stage.test_db).await?.split_off(made);
         let expected = vec![line; 1 + usize::from(also_the_diary)];

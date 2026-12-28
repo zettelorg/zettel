@@ -11,9 +11,9 @@ use utoipa::ToSchema;
 use crate::body::decided;
 use crate::words::words;
 use crate::{
-    BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel, HtmlHeight,
-    Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId, SecretUrl,
-    StoredFile, Timestamp, TodoState,
+    AccessLevel, BlockColor, CellKind, CellSpan, CodeLanguage, DisplayName, FileId, HeadingLevel,
+    HtmlHeight, Icon, ImageWidth, Indent, LinkHref, PageId, PageTitle, Person, PublicLinkId,
+    SecretUrl, StoredFile, Timestamp, TodoState,
 };
 
 /// Which pages a public link shows. Of the pages below only those that are shared like the page, or with more
@@ -113,6 +113,8 @@ pub enum PublicLinkPage {
         page_id: PageId,
         title: PageTitle,
         icon: Option<Icon>,
+        /// What the caller may do with the page. Ending its link takes `full`, from an admin too.
+        level: AccessLevel,
     },
     /// One that the reader may not open. Neither its id nor its title is sent.
     HiddenPage,

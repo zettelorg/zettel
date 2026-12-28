@@ -1,10 +1,10 @@
-import { ChevronRight, FileText, Lock, Users, type LucideIcon } from "lucide-react";
+import { ChevronRight, FileText, Globe, Lock, Users, type LucideIcon } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
 import type { Icon as PageIcon } from "@/api/types";
 import { cx, Icon, IconButton, type TagColor } from "@/ui";
 
-import { UNTITLED } from "./names";
+import { PUBLIC, PUBLIC_MEANS, UNTITLED } from "./names";
 import type { GroupRow, Twist } from "./rows";
 
 /**
@@ -80,6 +80,25 @@ export function RowTitle({ title }: { title: string }) {
       )}
     >
       {title === "" ? UNTITLED : title}
+    </span>
+  );
+}
+
+/**
+ * The mark of a page that a public link shows, at the end of its row: a globe, and the word for
+ * it where it is read out. The row is named after the page alone, so it is described by that
+ * word: give the row `aria-describedby` with the same id.
+ */
+export function PublicMark({ id }: { id: string }) {
+  return (
+    <span
+      title={PUBLIC_MEANS}
+      className="grid size-4 shrink-0 place-items-center text-ink-faint in-aria-[current=page]:text-current"
+    >
+      <Icon icon={Globe} size="sm" />
+      <span id={id} className="sr-only">
+        {PUBLIC}
+      </span>
     </span>
   );
 }

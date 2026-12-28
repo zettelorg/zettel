@@ -7,7 +7,7 @@ import { apiFailure } from "@/test/api-mock";
 import { deferred } from "@/test/deferred";
 import { setClientHeight } from "@/test/dom";
 import { signedIn } from "@/test/people";
-import { general } from "@/test/sharing";
+import { aPublicLink, general } from "@/test/sharing";
 
 import { addressOf, open, P, plan, roadmap, serve, trashed, W } from "./testing";
 
@@ -71,6 +71,31 @@ describe("a page in the trash", () => {
     expect(screen.getByText("This page was restored from the trash.")).toBeInTheDocument();
     expect(served.api.calls(`POST ${P}/restore`)[0]?.body).toEqual({ to: "original" });
     expect(await screen.findByText("Restored “Plan”")).toBeInTheDocument();
+  });
+
+  it("asks before it is restored to where a public link shows it, and sends the yes", async () => {
+    const { user, served } = await openTrashed();
+    served.api.mock({
+      [`POST ${P}/restore`]: ({ query }) => {
+        if (query["public"] !== "accept") return apiFailure("would_be_public");
+        served.change(plan);
+        return plan;
+      },
+      [`GET ${P}/public-link`]: () => ({ allowed: "yes", link: aPublicLink(), above: [] }),
+    });
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    const question = await screen.findByRole("alertdialog", { name: "Make “Plan” public?" });
+    // It was below "Roadmap", which the page in the trash still says.
+    expect(question).toHaveTextContent("Anybody with the link of “Roadmap” will be able to read");
+    // Still in the trash, and nothing is said to have failed.
+    expect(screen.getByText("This page is in the trash")).toBeInTheDocument();
+    expect(screen.queryByText(/was not restored/)).not.toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Restore and make public" }));
+    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Plan");
+    expect(served.api.calls(`POST ${P}/restore`)[1]).toMatchObject({
+      query: { public: "accept" },
+      body: { to: "original" },
+    });
   });
 
   it("stays in the trash on the screen until the server has restored it, and says a refusal", async () => {

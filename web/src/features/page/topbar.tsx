@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, Globe } from "lucide-react";
 
 import type { PageNode } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
-import { pageRef, spacesQuery, useTree } from "@/features/tree";
+import { pageRef, PUBLIC, PUBLIC_MEANS, spacesQuery, useTree } from "@/features/tree";
 import { NARROW_QUERY, useMediaQuery } from "@/lib/useMediaQuery";
-import { IconButton, Menu, MenuItem } from "@/ui";
+import { Badge, cx, Icon, IconButton, Menu, MenuItem } from "@/ui";
 
 import { crumbsAbove, trail, type Crumb } from "./crumbs";
 import { shownName } from "./names";
@@ -125,5 +125,24 @@ export function Breadcrumbs({ node }: { node: PageNode }) {
         </li>
       </ol>
     </nav>
+  );
+}
+
+/**
+ * Says in the top bar that a public link shows this page: its own, or that of a page above it.
+ * Beside the Share button a narrow bar has no room for it: the button carries the globe there,
+ * its dialog says the rest, and this is for screen readers. Whoever has no such button gets the
+ * word at every width, since nothing else on the screen would say it to them.
+ */
+export function PublicBadge({ besideShare }: { besideShare: boolean }) {
+  return (
+    <Badge
+      tone="neutral"
+      title={PUBLIC_MEANS}
+      className={cx("shrink-0 gap-1", besideShare && "max-shell:sr-only")}
+    >
+      <Icon icon={Globe} size="xs" />
+      {PUBLIC}
+    </Badge>
   );
 }

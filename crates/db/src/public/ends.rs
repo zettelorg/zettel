@@ -12,18 +12,22 @@
 //!
 //! An account is disabled, and gets a new password, outside of any workspace. That ends its links by itself
 //! ([`end_links_of`]).
+//!
+//! Whichever way a link ends, the readers of the pages that it showed are told to read them again (`marks.rs`).
 
 use std::time::Duration;
 
 use sqlx::PgConnection;
 use uuid::Uuid;
-use zettel_api::{AccessLevel, PageId, UserId, WorkspaceId};
+use zettel_api::{AccessLevel, PageId, PublicReach, UserId, WorkspaceId};
 
+use super::marks::marks_changed;
 use super::shown::good_links_cte;
 use crate::access::as_person;
 use crate::audit::{LinkEnd, record_apart};
+use crate::codec::decode;
 use crate::once::Unnamed;
-use crate::write::WorkspaceTx;
+use crate::write::{WorkspaceTx, WriteTx};
 use crate::{Db, DbError, PageSet, Refusal, WorkspaceAudit, WorkspaceSignal};
 
 /// How long somebody who only reads waits until a dead link is taken away. It opens nothing meanwhile.
@@ -48,12 +52,25 @@ pub(crate) fn may_end_links(signals: &[WorkspaceSignal]) -> bool {
     })
 }
 
-/// The links of a workspace that are not good, with the page of each and why. Each keeper takes a question of their
-/// own, because the rule for access is about one person.
-async fn dead_links(
-    conn: &mut PgConnection,
-    workspace: WorkspaceId,
-) -> Result<Vec<(Uuid, Uuid, LinkEnd)>, DbError> {
+/// A link that is not good, with what it showed and why it is not.
+struct Dead {
+    link: Uuid,
+    shown: (PageId, PublicReach),
+    why: LinkEnd,
+}
+
+/// What became of links that were taken away.
+#[derive(Debug, Default)]
+pub(crate) struct Ended {
+    /// A line for the log of the workspace, for each.
+    pub(crate) log: Vec<WorkspaceAudit<'static>>,
+    /// What the readers of the pages that they showed are told. The caller announces it with its commit.
+    pub(crate) signals: Vec<WorkspaceSignal>,
+}
+
+/// The links of a workspace that are not good. Each keeper takes a question of their own, because the rule for
+/// access is about one person.
+async fn dead_links(conn: &mut PgConnection, workspace: WorkspaceId) -> Result<Vec<Dead>, DbError> {
     let keepers: Vec<Uuid> =
         sqlx::query_scalar("SELECT DISTINCT kept_by FROM public_links WHERE workspace_id = $1")
             .bind(workspace.0)
@@ -63,7 +80,7 @@ async fn dead_links(
     for keeper in keepers.into_iter().map(UserId) {
         let sql = concat!(
             good_links_cte!(),
-            " SELECT l.id, l.page_id, coalesce(l.ends_at <= now(), FALSE) AS is_over,
+            " SELECT l.id, l.page_id, l.shows, coalesce(l.ends_at <= now(), FALSE) AS is_over,
                      coalesce(p.trashed_at IS NOT NULL, TRUE) AS is_trashed,
                      coalesce(u.disabled_at IS NOT NULL, TRUE) AS is_disabled
                 FROM public_links l
@@ -71,82 +88,93 @@ async fn dead_links(
                 LEFT JOIN users u ON u.id = l.kept_by
                WHERE l.workspace_id = $1 AND l.kept_by = $2 AND NOT EXISTS (SELECT 1 FROM good WHERE good.id = l.id)"
         );
-        let found: Vec<(Uuid, Uuid, bool, bool, bool)> =
+        let found: Vec<(Uuid, Uuid, String, bool, bool, bool)> =
             as_person(sql, workspace, keeper, AccessLevel::Full)
                 .fetch_all(&mut *conn)
                 .await?;
-        dead.extend(
-            found
-                .into_iter()
-                .map(|(link, page, is_over, is_trashed, is_disabled)| {
-                    let why = match (is_over, is_trashed, is_disabled) {
-                        (true, _, _) => LinkEnd::Expired,
-                        (false, true, _) => LinkEnd::PageTrashed,
-                        (false, false, true) => LinkEnd::KeeperDisabled,
-                        (false, false, false) => LinkEnd::KeeperLostAccess,
-                    };
-                    (link, page, why)
-                }),
-        );
+        for (link, page, shows, is_over, is_trashed, is_disabled) in found {
+            let why = match (is_over, is_trashed, is_disabled) {
+                (true, _, _) => LinkEnd::Expired,
+                (false, true, _) => LinkEnd::PageTrashed,
+                (false, false, true) => LinkEnd::KeeperDisabled,
+                (false, false, false) => LinkEnd::KeeperLostAccess,
+            };
+            let shown = (PageId(page), decode(shows.as_str())?);
+            dead.push(Dead { link, shown, why });
+        }
     }
     Ok(dead)
 }
 
-/// Takes away the links of a workspace that are not good, and returns the line for the log of each. The caller holds the
-/// workspace's lock, so that nobody gives anything back meanwhile.
+/// Takes away the links of a workspace that are not good, and returns what the caller has to write down and to
+/// announce. The caller holds the workspace's lock, so that nobody gives anything back meanwhile.
 pub(crate) async fn end_dead_links(
     conn: &mut PgConnection,
     workspace: WorkspaceId,
-) -> Result<Vec<WorkspaceAudit<'static>>, DbError> {
+) -> Result<Ended, DbError> {
     let dead = dead_links(conn, workspace).await?;
     if dead.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Ended::default());
     }
-    let ids: Vec<Uuid> = dead.iter().map(|(link, ..)| *link).collect();
+    let ids: Vec<Uuid> = dead.iter().map(|dead| dead.link).collect();
     sqlx::query("DELETE FROM public_links WHERE workspace_id = $1 AND id = ANY($2)")
         .bind(workspace.0)
         .bind(ids)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
-    let ended = dead.into_iter().map(|(_, page, why)| {
-        let page = PageId(page);
+    let shown: Vec<_> = dead.iter().map(|dead| dead.shown).collect();
+    let log = dead.into_iter().map(|Dead { shown, why, .. }| {
+        let (page, _) = shown;
         WorkspaceAudit::PublicLinkEnded { page, why }
     });
-    Ok(ended.collect())
+    Ok(Ended {
+        log: log.collect(),
+        signals: marks_changed(conn, workspace, &shown).await?,
+    })
 }
 
-/// Writes down that somebody has ended the links of these pages.
+/// Writes down that somebody has ended the links of these pages, and tells the readers of what they showed.
 pub(super) async fn log_ends(
     tx: &mut WorkspaceTx,
-    pages: Vec<Uuid>,
+    ended: Vec<(Uuid, String)>,
     why: LinkEnd,
 ) -> Result<(), DbError> {
-    for page in pages.into_iter().map(PageId) {
+    let mut shown = Vec::with_capacity(ended.len());
+    for (page, shows) in ended {
+        let page = PageId(page);
+        shown.push((page, decode(shows.as_str())?));
         tx.audit(&WorkspaceAudit::PublicLinkEnded { page, why })
             .await?;
     }
-    Ok(())
+    tx.tell_marks(&shown).await
 }
 
 /// Ends the links that `user` keeps in any workspace. Like the end of their invites, this holds no lock of a workspace:
 /// it must not wait for one that is busy. Call it when the account is locked and its sessions are gone, so that nobody
 /// can make another link in its name.
+///
+/// Which pages a link showed is read without that lock too. It decides nothing: a page that is put below at this
+/// moment is announced by whoever puts it there.
 pub(crate) async fn end_links_of(
-    conn: &mut PgConnection,
+    tx: &mut WriteTx,
     user: UserId,
     why: LinkEnd,
     actor: Option<UserId>,
 ) -> Result<(), DbError> {
-    let ended: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "DELETE FROM public_links WHERE kept_by = $1 RETURNING workspace_id, page_id",
+    let ended: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+        "DELETE FROM public_links WHERE kept_by = $1 RETURNING workspace_id, page_id, shows",
     )
     .bind(user.0)
-    .fetch_all(&mut *conn)
+    .fetch_all(tx.conn())
     .await?;
-    for (workspace, page) in ended {
-        let page = PageId(page);
+    for (workspace, page, shows) in ended {
+        let (workspace, page) = (WorkspaceId(workspace), PageId(page));
         let entry = WorkspaceAudit::PublicLinkEnded { page, why };
-        record_apart(conn, WorkspaceId(workspace), &entry, actor).await?;
+        record_apart(tx.conn(), workspace, &entry, actor).await?;
+        let shown = [(page, decode(shows.as_str())?)];
+        for signal in marks_changed(tx.conn(), workspace, &shown).await? {
+            tx.signal_in(workspace, signal);
+        }
     }
     Ok(())
 }
@@ -166,12 +194,13 @@ impl Db {
             Err(DbError::Refused(Refusal::NO_WORKSPACE)) => return Ok(0),
             tx => tx?,
         };
-        let ended = end_dead_links(tx.conn(), workspace).await?;
-        for entry in &ended {
+        let Ended { log, signals } = end_dead_links(tx.conn(), workspace).await?;
+        for entry in &log {
             record_apart(tx.conn(), workspace, entry, None).await?;
         }
+        signals.into_iter().for_each(|signal| tx.signal(signal));
         tx.commit().await?;
-        Ok(ended.len().try_into().unwrap_or(u64::MAX))
+        Ok(log.len().try_into().unwrap_or(u64::MAX))
     }
 
     /// The same for somebody who only wants to read, and must not wait for long or fail because of it.
