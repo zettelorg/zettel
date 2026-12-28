@@ -3,7 +3,10 @@
 use sqlx::FromRow;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use zettel_api::{FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList};
+use zettel_api::{
+    FileId, LinkPreview, LinkPreviewContent, LinkPreviewId, LinkPreviewList, PreviewDescription,
+    PreviewSite, PreviewTitle,
+};
 
 use super::life::shown_preview;
 use crate::codec::decode;
@@ -26,17 +29,20 @@ pub(super) struct PreviewRow {
 }
 
 impl PreviewRow {
+    /// The texts of a stranger are cleaned again as they are read, by the rule of today. What was stored under an
+    /// older rule and has a character in it that the rule no longer takes is so shown without it, and cannot keep
+    /// anybody from the previews of its page. A site of which nothing is left shows nothing.
     pub(super) fn read(self) -> Result<LinkPreview, DbError> {
-        let shown = match self.fetched_at.zip(self.site) {
-            None => None,
-            Some((fetched_at, site)) => Some(LinkPreviewContent {
-                title: self.title.map(decode).transpose()?,
-                description: self.description.map(decode).transpose()?,
-                site: decode(site)?,
-                picture: self.picture_id.map(FileId),
-                fetched_at: fetched_at.into(),
-            }),
-        };
+        let found = self
+            .fetched_at
+            .zip(self.site.as_deref().and_then(PreviewSite::of));
+        let shown = found.map(|(fetched_at, site)| LinkPreviewContent {
+            title: self.title.as_deref().and_then(PreviewTitle::of),
+            description: self.description.as_deref().and_then(PreviewDescription::of),
+            site,
+            picture: self.picture_id.map(FileId),
+            fetched_at: fetched_at.into(),
+        });
         Ok(LinkPreview {
             id: LinkPreviewId(self.id),
             href: decode(self.href)?,

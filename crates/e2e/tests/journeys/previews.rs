@@ -10,7 +10,10 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
-use zettel_api::{LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle};
+use zettel_api::{
+    LinkPreview, LinkPreviewList, LinkPreviewState, PageId, PreviewTitle, WriteMarkdown,
+    WrittenMarkdown,
+};
 use zettel_e2e::{Member, Settings, Stage, rounds, until};
 use zettel_test_support::TestDb;
 
@@ -71,6 +74,16 @@ async fn answer(mut stream: TcpStream) -> Result<()> {
     Ok(stream.shutdown().await?)
 }
 
+/// Writes a link into the text of a page and asks for its preview, as somebody does who pastes one. A preview is
+/// there for as long as its link is, however long a slow machine takes.
+async fn paste(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
+    let markdown = format!("[a link]({href})");
+    let write = who.call("write_page", &[&page]);
+    let write = write.body(&WriteMarkdown::Append { markdown });
+    write.get::<WrittenMarkdown>().await?;
+    ask(who, page, href).await
+}
+
 async fn ask(who: &Member, page: PageId, href: &str) -> Result<LinkPreview> {
     let call = who.call("fetch_preview", &[&page]);
     Ok(call.body(&json!({ "href": href })).get().await?)
@@ -112,7 +125,7 @@ async fn a_link_to_a_machine_at_home_has_a_preview_once_an_admin_allows_it() -> 
     let (member, guest) = (&stage.world.a.member, &stage.world.a.guest);
     let (member, guest) = (stage.member(member)?, stage.member(guest)?);
     let page = stage.pages.extended;
-    let asked = ask(&member, page, &site.link("a-secret-page")).await?;
+    let asked = paste(&member, page, &site.link("a-secret-page")).await?;
     assert_eq!(asked.state, LinkPreviewState::Waiting);
     let done = until_done(&member, page).await?;
     assert_eq!(done, seen(&guest, page).await?);
@@ -179,7 +192,7 @@ async fn what_somebody_has_asked_for_comes_however_often_the_server_is_killed() 
             let links =
                 [round, round.saturating_sub(1)].map(|it| site.link(&format!("round-{it}")));
             for link in &links {
-                ask(&member, page, link).await?;
+                paste(&member, page, link).await?;
             }
             tokio::time::sleep(Duration::from_millis(u64::from(round % 7) * 9)).await;
             stage.server.kill().await?;

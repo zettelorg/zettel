@@ -159,6 +159,49 @@ async fn the_table_takes_texts_as_long_as_the_types_make_them() -> Result<()> {
     stage.close().await
 }
 
+/// A text that was stored when the rule for such texts took more than it does now is shown as the rule of today
+/// leaves it. It does not fail the list of its page.
+#[tokio::test]
+async fn a_stored_text_is_cleaned_again_when_it_is_read() -> Result<()> {
+    let stage = Stage::new().await?;
+    let page = stage.pages.root;
+    stage.fetched(page, LINK, "A title").await?;
+    stage
+        .fetched(page, "https://example.org/b", "Another")
+        .await?;
+    // A zero width space, a mark of direction, a tag character and a line break: what `of` takes out today.
+    let older = "UPDATE link_previews
+                    SET title = 'A' || chr(8203) || ' title' || chr(8238) || chr(917601) || chr(10) || 'of old',
+                        description = chr(8203) || chr(8238),
+                        site = 'example' || chr(8203) || '.org'
+                  WHERE href = $1";
+    assert_eq!(stage.test_db.run(older, &[LINK]).await?, 1);
+    let of_link = |seen: Vec<LinkPreview>| seen.into_iter().find(|it| it.href.as_str() == LINK);
+    let seen = stage.seen(&stage.member, page).await?;
+    assert_eq!(seen.len(), 2);
+    let shown = of_link(seen).and_then(|it| it.shown);
+    let shown = shown.context("nothing is shown")?;
+    assert_eq!(
+        (
+            shown.title.as_ref().map(PreviewTitle::as_str),
+            shown.description,
+            shown.site.as_str()
+        ),
+        (Some("A title of old"), None, "example.org")
+    );
+    // A site of which nothing shows: the preview is there, with nothing to show.
+    let empty = "UPDATE link_previews SET site = chr(8203) WHERE href = $1";
+    stage.test_db.run(empty, &[LINK]).await?;
+    let seen = stage.seen(&stage.member, page).await?;
+    assert_eq!(seen.len(), 2);
+    let preview = of_link(seen).context("it is not there")?;
+    assert_eq!(
+        (preview.state, preview.shown),
+        (LinkPreviewState::Ready, None)
+    );
+    stage.close().await
+}
+
 /// The picture that comes is dropped like any upload that breaks off.
 #[tokio::test]
 async fn a_picture_that_is_not_kept_leaves_nothing() -> Result<()> {

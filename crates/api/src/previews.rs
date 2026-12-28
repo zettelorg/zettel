@@ -108,8 +108,8 @@ pub struct LineError {
 }
 
 /// Declares a text of another site. It can only be made by [`line()`], so there is none that was not cleaned and
-/// cut: `of` cleans what a site has said, and reading one from JSON or from the database takes only what `of`
-/// would have left as it is.
+/// cut: `of` cleans what a site has said, and reading one from JSON takes only what `of` would have left as it is.
+/// What the database has is cleaned by `of` again when it is read, so a rule that gets stricter needs no migration.
 macro_rules! stranger_line {
     ($(#[$meta:meta])* $name:ident, $what:literal, max = $max:tt) => {
         $(#[$meta])*

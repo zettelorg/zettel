@@ -12,8 +12,9 @@ use sha2::{Digest as _, Sha256};
 use zettel_api::WebLink;
 
 /// How long a preview is there whose link the text of its page has not had yet. The text of an open page is stored
-/// within seconds of an edit.
-pub const UNLINKED_MINUTES: i64 = 10;
+/// and read within about ten seconds of an edit, so this is a dozen times what a pasted link needs. It is also how
+/// long everybody who reads the page can see the preview of a link that was pasted by mistake and taken out again.
+pub const UNLINKED_MINUTES: i64 = 2;
 
 /// What a link is known by in the tables: its address can be too long for an index. The address is compared as it
 /// is written, so a block and its preview have exactly the same one.
@@ -27,7 +28,7 @@ macro_rules! shown_preview {
         concat!(
             "(",
             $v,
-            ".asked_at > now() - interval '10 minutes' OR ",
+            ".asked_at > now() - interval '2 minutes' OR ",
             $v,
             ".href_sha256 = ANY (COALESCE((SELECT of_page.web_links FROM page_projection of_page WHERE of_page.workspace_id = ",
             $v,
