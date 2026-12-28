@@ -8,9 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 use zettel_api::{
-    Block, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle, Person,
-    Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId, Timestamp, UserId,
-    WorkspaceId, WorkspaceName,
+    Block, Comment, Editor, ExportFormat, FileId, FileName, Icon, OtherName, PageId, PageTitle,
+    Person, Placement, Position, SpaceId, SpaceKind, SpaceName, StoredFile, Tag, TagId,
+    ThreadAnchor, ThreadId, ThreadStatus, Timestamp, UserId, WorkspaceId, WorkspaceName,
 };
 
 /// What the format is called. A file that says anything else is not ours.
@@ -173,6 +173,20 @@ pub struct PageRecord {
     pub edited_by: Option<Editor>,
     pub files: Vec<FileRecord>,
     pub content: PageContent,
+    /// The threads of comments on the page, as far as the reader could read them: open and resolved ones
+    /// together, oldest first. It is the last field, because a page with many is written thread by thread.
+    pub threads: Vec<ThreadRecord>,
+}
+
+/// A thread of comments on a page: what the API says of it to this reader, with all of its comments. Where the
+/// words are that it is about is in the blocks of the page, by the id of the thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadRecord {
+    pub id: ThreadId,
+    pub anchor: ThreadAnchor,
+    pub status: ThreadStatus,
+    /// Oldest first. The first is the one that the thread began with.
+    pub comments: Vec<Comment>,
 }
 
 /// A file of a page whose bytes are in the archive: what the API says of it, and where it is. `name` is its

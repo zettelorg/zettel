@@ -89,7 +89,7 @@ pages, and other visitors are refused meanwhile. People who are signed in notice
 
 ## Exports
 
-An export is written while it is sent, one page and one piece of a file at a time, so its size is not a limit. What an export keeps
+An export is written while it is sent, one page, one thread of comments and one piece of a file at a time, so its size is not a limit. What an export keeps
 until its end is a line for each page: where the page is in the archive, and its two entries in the directory of the ZIP, which is
 written last. That is about 350 bytes a page with a title of 15 letters, and twice the title more for a longer one.
 

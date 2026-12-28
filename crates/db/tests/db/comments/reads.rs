@@ -2,15 +2,15 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    ApiErrorCode, CommentAuthor, EditedThrough, Inline, PageId, ThreadAnchor, ThreadId, ThreadList,
-    ThreadState, ThreadStatus, ThreadWithComments, TokenScope,
+    ApiErrorCode, CommentAuthor, EditedThrough, Inline, PageId, RestrictKeep, Thread, ThreadAnchor,
+    ThreadId, ThreadList, ThreadState, ThreadStatus, ThreadWithComments, TokenScope,
 };
-use zettel_db::Scope;
+use zettel_db::{Db, DbError, PageAccess, Scope};
 use zettel_test_support::fixtures::{CommentWorld, Comments, words};
 
 use super::{author, body, commented, page_to_view, program, said, shown, text_of};
 use crate::support::refused_as;
-use crate::tree::support::{Stage, refusal};
+use crate::tree::support::{Stage, VIEW, refusal};
 
 const OPEN: ThreadState = ThreadState::Open;
 
@@ -266,6 +266,113 @@ async fn the_statement_itself_gives_no_thread_to_somebody_who_cannot_read_its_pa
     }
     let whole = db.thread(&stage.member, at, None).await?;
     assert_eq!(whole.comments.len(), 1);
+    stage.close().await
+}
+
+/// All threads of a page in any state, part by part, as an export reads them.
+async fn in_any_state(db: &Db, page: &PageAccess) -> Result<Vec<Thread>> {
+    let (mut all, mut after) = (Vec::new(), None);
+    loop {
+        let part = db.threads_of(page, after).await?;
+        all.extend(part.threads);
+        match part.next {
+            Some(next) => after = Some(next),
+            None => return Ok(all),
+        }
+    }
+}
+
+/// What the list gives of a page in each state, part by part, put together by age.
+async fn in_each_state(db: &Db, reader: &Scope, page: PageId) -> Result<Vec<Thread>> {
+    let mut all = Vec::new();
+    for state in ThreadState::ALL {
+        let mut after = None;
+        loop {
+            let part = db.threads(reader, page, *state, after).await?;
+            all.extend(part.threads);
+            match part.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+    }
+    all.sort_by_key(|thread| thread.id);
+    Ok(all)
+}
+
+/// **Whoever goes through all threads of a page, as an export does, gets those of the list and no other.** It
+/// is one statement for both, so everybody is asked about every page here, and what they get in any state is
+/// what the list gives them in each. What a page was to somebody before it was closed to them lets them at
+/// nothing: the first part is empty, as for a page without threads, and whoever goes on is refused as by the
+/// list.
+#[tokio::test]
+async fn all_threads_of_a_page_are_those_of_its_list_and_none_once_it_is_closed() -> Result<()> {
+    let (stage, comments) = commented().await?;
+    let (db, a, pages) = (&stage.db, &stage.world.a, &stage.pages);
+    let fixture = Comments::new(&stage.test_db, a);
+    // More than one part, and every third one is resolved.
+    let mut on_child = Vec::new();
+    for number in 0..ThreadList::PART + 5 {
+        let line = words(&format!("Thread {number}"));
+        let (thread, _) = fixture.thread(pages.child, &a.member, &line).await?;
+        if number % 3 == 0 {
+            fixture.resolve(thread, &a.owner).await?;
+        }
+        on_child.push(thread);
+    }
+    let elsewhere = crate::support::scope(db, &stage.world.b.owner, stage.world.b.id).await?;
+    let confined = stage.program_for(pages.team.id).await?;
+    let reads = program(&stage, TokenScope::Read).await?;
+    let everybody = [
+        &stage.owner,
+        &stage.admin,
+        &stage.member,
+        &stage.guest,
+        &elsewhere,
+        &confined,
+        &reads,
+    ];
+    let everywhere = [
+        pages.root,
+        pages.child,
+        pages.extended,
+        pages.restricted,
+        pages.trashed,
+    ];
+    let mut read = 0;
+    for reader in everybody {
+        for page in everywhere {
+            let open = match db.page_access(reader, page, VIEW).await {
+                Ok(open) => open,
+                Err(DbError::Refused(_)) => continue,
+                Err(other) => return Err(other.into()),
+            };
+            let all = in_any_state(db, &open).await?;
+            assert_eq!(all, in_each_state(db, reader, page).await?);
+            read += all.len();
+        }
+    }
+    assert!(read > on_child.len(), "{read}");
+    let ids = |threads: Vec<Thread>| threads.iter().map(|thread| thread.id).collect::<Vec<_>>();
+    let before = db.page_access(&stage.member, pages.child, VIEW).await?;
+    assert_eq!(ids(in_any_state(db, &before).await?), on_child);
+    let extended = db.page_access(&stage.guest, pages.extended, VIEW).await?;
+    let both = [comments.open, comments.resolved];
+    assert_eq!(ids(in_any_state(db, &extended).await?), both);
+
+    let first = db.threads_of(&before, None).await?;
+    assert_eq!(first.next, Some(on_child[ThreadList::PART - 1]));
+    db.restrict_page(&stage.owner, pages.child, RestrictKeep::OnlyMe)
+        .await?;
+    let closed = db.threads_of(&before, None).await?;
+    assert_eq!((closed.threads.len(), closed.next), (0, None));
+    assert_eq!(closed.named.people, []);
+    let further = db.threads_of(&before, first.next).await;
+    assert_eq!(refused_as(further), Some(ApiErrorCode::NotFound));
+    // The owner reads it still, and after the last thread there is nothing, which is no refusal.
+    let theirs = db.page_access(&stage.owner, pages.child, VIEW).await?;
+    let end = db.threads_of(&theirs, on_child.last().copied()).await?;
+    assert_eq!((end.threads.len(), end.next), (0, None));
     stage.close().await
 }
 

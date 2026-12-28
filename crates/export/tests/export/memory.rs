@@ -1,6 +1,6 @@
 use zettel_api::{Block, BlockContent, ExportFormat, Inline};
 
-use crate::support::{Setting, Sheet, drive, file_id};
+use crate::support::{Setting, Sheet, drive, file_id, thread};
 
 /// A page with about 2,000 bytes of text.
 fn sheet(number: u128, above: Option<u128>) -> Sheet {
@@ -59,4 +59,23 @@ fn a_large_file_is_never_whole_in_memory() {
     let (most, made) = peak(ExportFormat::Markdown, &[page]);
     assert!(made > 8_000_000, "{made}");
     assert!(most < 1_000_000, "{most}");
+}
+
+/// The threads of a page go through one at a time: a page with ten times as many holds no more.
+#[test]
+fn a_page_with_many_threads_is_never_whole_in_memory() {
+    let words = "Is the cabin booked for all of us? ".repeat(30);
+    let with = |threads: u128| {
+        let mut page = sheet(1, None);
+        page.threads = (1..=threads).map(|number| thread(number, &words)).collect();
+        peak(ExportFormat::Markdown, &[page])
+    };
+    let (few, _) = with(200);
+    let (many, _) = with(2000);
+    // 1,800 threads more are about six million bytes of comments.
+    assert!(
+        many.saturating_sub(few) < 200_000,
+        "{few} for 200 and {many} for 2,000"
+    );
+    assert!(many < 1_000_000, "{many}");
 }
