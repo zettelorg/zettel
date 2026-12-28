@@ -7,6 +7,7 @@ import { setThemePreference } from "@/ui/theme";
 import { caretAt, closePagesAfterEach, typeText } from "../../testing";
 import { isSourceShown, mermaid, openShown } from "../testing";
 import { draw } from "./draw";
+import { inert } from "./inert";
 import { mistakeOf } from "./library";
 
 closePagesAfterEach();
@@ -92,6 +93,39 @@ click B href "javascript:alert(1)"`,
         expect(value).not.toMatch(/javascript:|evil/);
       }
     }
+  });
+
+  it("names no other site, shown or copied: no picture to fetch and no link to follow", async () => {
+    const drawn = await draw(
+      `flowchart LR
+A@{ img: "https://evil.example/a.png", label: "A" } --> B[there]
+click B href "https://evil.example/b" _blank`,
+      "light",
+    );
+    expect(drawn.svg).not.toMatch(/evil|target=/);
+    expect(drawn.svg).toMatch(/^<svg /);
+    expect(drawn.svg).toContain("<image");
+  });
+
+  it("keeps of the addresses in a picture only those that are in it", () => {
+    const made = inert(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<style>@import url(https://a.example/s.css);</style><style>.a{fill:red}</style>
+<a href="https://a.example/" target="_blank"><text>go</text></a><a xlink:href="//a.example"><text>go</text></a>
+<image href="http://a.example/p.png"/><image href="data:image/png;base64,AAAA"/><a href="data:image/png;base64,AAAA"/>
+<use href="#mark"/><path marker-end="url(#head)" style="fill:url('https://a.example/f')"/>
+<rect fill="url( https://a.example/g )"/><image src="https://a.example/q"/></svg>`,
+    );
+    expect(made).not.toMatch(/a\.example|target/);
+    const kept = new DOMParser().parseFromString(made, "image/svg+xml");
+    expect(kept.querySelectorAll("style")).toHaveLength(1);
+    expect(kept.querySelectorAll("a, image, text")).toHaveLength(8);
+    const addresses = [...kept.querySelectorAll("*")].flatMap((one) =>
+      [...one.attributes].filter(({ localName }) => localName === "href").map(({ value }) => value),
+    );
+    expect(addresses).toEqual(["data:image/png;base64,AAAA", "#mark"]);
+    expect(made).toContain('marker-end="url(#head)"');
+    expect(() => inert("<svg><a></svg>")).toThrow();
   });
 
   it.each([

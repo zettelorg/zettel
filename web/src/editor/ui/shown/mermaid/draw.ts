@@ -1,5 +1,6 @@
 import type { ResolvedTheme } from "@/ui";
 
+import { inert } from "./inert";
 import { load } from "./library";
 
 /** A diagram as a picture: a file that stands for itself, without anything it would load. */
@@ -59,13 +60,14 @@ export async function draw(source: string, theme: ResolvedTheme): Promise<Drawin
   const drawn = await mermaid.render("diagram", source, { config });
   const { width, height, diagramType } = drawn;
   // Alone, a picture that is as wide as what it stands in has no size.
-  const svg = drawn.svg.replace('width="100%"', `width="${width}" height="${height}"`);
+  const svg = inert(drawn.svg).replace('width="100%"', `width="${width}" height="${height}"`);
   return { svg, width, height, name: nameOf(source, diagramType) };
 }
 
 /**
  * The address of the picture. Only as an image is it ever shown: there nothing in it runs, loads or
- * leads anywhere, whatever the source has smuggled into it.
+ * leads anywhere, whatever the source has smuggled into it. What is copied is the same picture, which
+ * names no other site (`inert.ts`).
  */
 export const addressOf = ({ svg }: Drawing): string =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
