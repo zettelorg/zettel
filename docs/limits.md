@@ -19,3 +19,11 @@ It counts from the next upload on, and Zettel need not be started again. A file 
 lower the room for a workspace below what it has, nothing is deleted. Only new files are refused.
 
 The files are in the database, so it grows with them, and so does every backup.
+
+## Bringing notes in
+
+`max_import_bytes` in the same row is the largest export that can be uploaded for an import: 8 GiB at first, changed in the same way.
+
+An import takes its memory from what is free, so that people who type come first. That has two sides. In a very large collection on a server with
+1 GiB, a long note can come as a file instead of a page: the report says so before anything is made, and more memory helps. And while people read
+large pages all the time, an import that needs nearly all of that memory may not get on until they stop: smaller ones do.

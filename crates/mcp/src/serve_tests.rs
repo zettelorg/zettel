@@ -111,7 +111,7 @@ async fn both_eras_get_the_same_tools_and_answers() {
     for era in ERAS {
         let list = result(&app, request(era, "tools/list", json!({}))).await;
         let tools = list["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 7, "{era:?}");
+        assert_eq!(tools.len(), 9, "{era:?}");
         assert!(tools.iter().any(|tool| tool["name"] == "find_tools"));
         // The fields that only the new version has.
         let is_new = era == Era::New;
@@ -234,6 +234,30 @@ async fn it_says_what_it_is_and_what_the_token_may() {
     let mut request = request(Era::Old("2025-11-25"), "x", json!({}));
     *request.body_mut() = ready.to_string().into();
     assert_eq!(send(&app, request).await.0, 202);
+}
+
+/// A client that shows a picture beside the name of a server gets Zettel's icon, whichever way it asks.
+#[tokio::test]
+async fn it_brings_its_icon() {
+    let app = endpoint(plain(), caller(TokenScope::Read));
+    let about = result(&app, request(Era::New, "server/discover", json!({}))).await;
+    let hello = json!({ "protocolVersion": "2025-11-25", "capabilities": {},
+                        "clientInfo": { "name": "old", "version": "1" } });
+    let old = result(&app, request(Era::Old("2025-11-25"), "initialize", hello)).await;
+    for server in [
+        &about["_meta"]["io.modelcontextprotocol/serverInfo"],
+        &old["serverInfo"],
+    ] {
+        assert_eq!(server["title"], "Zettel");
+        let icons = server["icons"].as_array().unwrap();
+        assert_eq!(icons.len(), 1, "{server}");
+        assert_eq!(icons[0]["mimeType"], "image/png");
+        assert_eq!(icons[0]["sizes"], json!(["64x64"]));
+        let picture = icons[0]["src"].as_str().unwrap();
+        let picture = picture.strip_prefix("data:image/png;base64,").unwrap();
+        let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, picture);
+        assert_eq!(png.unwrap(), include_bytes!("icon-64x64.png"));
+    }
 }
 
 /// What is wrong with a call is for the model to read, and what is no call at all is not.

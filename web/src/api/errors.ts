@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ApiErrorCode } from "./types";
+import type { ApiErrorBody, ApiErrorCode, Made } from "./types";
 
 /**
  * Who shows an error.
@@ -38,6 +38,7 @@ export const errorBehaviour = {
   page_damaged: "page",
   body_changed: "inline",
   import_running: "inline",
+  not_your_import: "inline",
   link_invalid: "inline",
   payload_too_large: "toast",
   quota_exceeded: "toast",
@@ -130,29 +131,30 @@ const lostWords: Record<Lost, string> = {
   news: "This was done, but the answer got lost on the way to you. Look at what is there now before you do anything else.",
 };
 
-function lostIn(error: ApiError): Lost {
-  return error instanceof DoneBefore ? error.lost : "news";
-}
+/** What was made and cannot be shown again, so it is taken back. `null`: it can be looked at. */
+const lostSecrets: Record<Made["kind"], string | null> = {
+  token: "The token was made,",
+  invite: "The invite was made with a link,",
+  page: null,
+  copy: null,
+  space: null,
+  group: null,
+  workspace: null,
+  file: null,
+  files: null,
+  tag: null,
+  import: null,
+  // The words for a link say what to do.
+  public_link: null,
+};
 
 function doneWords(error: ApiError): string {
-  const lost = "but it got lost on the way to you, and it cannot be shown again.";
-  switch (error.body?.made?.kind) {
-    case "token":
-      return `The token was made, ${lost} Take it back and make another.`;
-    case "invite":
-      return `The invite was made with a link, ${lost} Take it back and make another.`;
-    case "page":
-    case "copy":
-    case "space":
-    case "group":
-    case "workspace":
-    case "file":
-    case "files":
-    case "tag":
-    case "public_link":
-    case undefined:
-      return lostWords[lostIn(error)];
+  const made = error.body?.made ?? null;
+  const secret = made === null ? null : lostSecrets[made.kind];
+  if (secret !== null) {
+    return `${secret} but it got lost on the way to you, and it cannot be shown again. Take it back and make another.`;
   }
+  return lostWords[error instanceof DoneBefore ? error.lost : "news"];
 }
 
 /** One sentence about `error` for the person at the screen. Never a status, a URL or a stack. */

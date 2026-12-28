@@ -2,6 +2,9 @@
 
 mod attempts;
 mod connection;
+mod disconnect;
+mod fills;
+mod follow;
 mod invites;
 mod links;
 mod logout;

@@ -32,6 +32,21 @@ fn quoted_words_match_as_typed_and_in_sequence() {
     assert_eq!(submitted("\"東京都 tower\""), "(東京 <1> 京都 <2> tower)");
 }
 
+/// It may be a contraction, or two words of which the second has just begun.
+#[test]
+fn an_unfinished_contraction_is_one_word_or_two() {
+    for input in ["\"an't", "\"an’t", "\"AN'T"] {
+        assert_eq!(typing(input), "(ant* | (an <1> t*))", "{input}");
+    }
+    // Next to other words it is what it was before the last key.
+    assert_eq!(typing("\"we can't"), "(we <1> can*)");
+    // Now it is one, and an exclusion means what is written.
+    assert_eq!(typing("\"an't'"), "(ant*)");
+    assert_eq!(typing("\"an't\""), "(ant)");
+    assert_eq!(submitted("\"an't"), "(ant)");
+    assert_eq!(typing("\"plan\" -an't"), "(plan) & !(ant)");
+}
+
 #[test]
 fn compounds_are_one_word_or_a_sequence() {
     assert_eq!(submitted("12.14"), "(12.14 | (12 <1> 14))");

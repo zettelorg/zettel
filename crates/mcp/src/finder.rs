@@ -1,22 +1,21 @@
-//! Three tools that reach all others, for clients that show a model every definition all the time: a few
-//! are enough then.
+//! Three tools that reach all others: a list shows only a few of them, or most of them in short. One finds them by
+//! what they do, tells everything about one by its name, and if nothing fits, says what there is.
 //!
 //! Two of them run tools, and not one, so that a person can allow reading for good without allowing the rest.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rmcp::model::{JsonObject, Tool as Definition};
+use rmcp::model::Tool as Definition;
 use serde_json::{Value, json};
 use zettel_api::TokenScope;
 use zettel_ops::Effect;
+use zettel_tools::{
+    Api, Caller, Failure, JsonObject, Reached, Reply, Tool, ToolProblem, Tools, capped,
+};
 
-use crate::Caller;
-use crate::api::Api;
-use crate::failure::{Failure, ToolProblem};
-use crate::reply::Reply;
-use crate::text::capped;
-use crate::tools::{Reached, Tool, Tools, hints};
+use crate::definition::hints;
+use crate::options::Shown;
 
 /// How many tools an answer has at most.
 const FOUND: usize = 8;
@@ -44,11 +43,24 @@ const ALL: [Finder; 3] = [
     Finder::Run(Runs::Changes),
 ];
 
-/// Those that a caller has a use for: a program that only reads runs nothing that changes something.
-pub(crate) fn definitions(caller: &Caller) -> impl Iterator<Item = Definition> + use<> {
+/// Those that a caller has a use for: a program that only reads runs nothing that changes something, and one that
+/// has every tool in its list calls each by its name.
+pub(crate) fn definitions(
+    tools: &Tools,
+    caller: &Caller,
+    shown: Shown,
+) -> impl Iterator<Item = Definition> {
     let only_reads = caller.scope == TokenScope::Read;
-    let is_of_use = move |finder: &Finder| !(only_reads && *finder == Finder::Run(Runs::Changes));
-    ALL.into_iter().filter(is_of_use).map(Finder::definition)
+    let is_of_use = move |finder: &Finder| match (finder, shown) {
+        (Finder::Find, _) => true,
+        (Finder::Run(_), Shown::All) => false,
+        (Finder::Run(Runs::OnlyReading), Shown::Core) => true,
+        (Finder::Run(Runs::Changes), Shown::Core) => !only_reads,
+    };
+    let areas = areas(tools, caller).into_keys().collect::<Vec<_>>();
+    let areas = areas.join(", ");
+    let finders = ALL.into_iter().filter(is_of_use);
+    finders.map(move |finder| finder.definition(&areas))
 }
 
 impl Finder {
@@ -64,29 +76,34 @@ impl Finder {
         }
     }
 
-    fn definition(self) -> Definition {
+    /// `areas`: what there are tools about.
+    fn definition(self, areas: &str) -> Definition {
         let (text, effect) = match self {
             Self::Find => (
-                "Finds more tools of Zettel by what they do: members, groups, the trash, who can see a \
-                 page, and more.\n\nThe answer has up to 8 of them, each with what it does, its arguments, \
-                 and how to call it.",
+                format!(
+                    "Finds tools of Zettel by what they do, also the trash and who can see a page, or tells \
+                     everything about one by its name.\n\nThere are tools about: {areas}. The answer has up to \
+                     8 of them, each with all it does, its arguments with their fields, and how to call it. If \
+                     none fits, it has the names of all."
+                ),
                 Effect::Read,
             ),
             Self::Run(Runs::OnlyReading) => (
-                "Runs a tool from `find_tools` that only reads. It refuses all others.",
+                "Runs a tool from `find_tools` that only reads. It refuses all others.".to_owned(),
                 Effect::Read,
             ),
             Self::Run(Runs::Changes) => (
                 "Runs a tool from `find_tools` that adds or changes something.\n\n`call_by_name`: what \
-                 shares, deletes for good or changes a name that others see runs only under its own name.",
+                 shares, deletes for good or changes a name that others see runs only under its own name."
+                    .to_owned(),
                 Effect::Change,
             ),
         };
-        let schema = match self {
+        let mut schema = match self {
             Self::Find => json!({
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "What you want to do, in a few English words" },
+                    "query": { "type": "string", "description": "What you want to do, in a few English words, or names of tools" },
                 },
                 "required": ["query"],
                 "additionalProperties": false,
@@ -101,6 +118,8 @@ impl Finder {
                 "additionalProperties": false,
             }),
         };
+        // In the order that all definitions have, whatever `serde_json` keeps.
+        schema.sort_all_objects();
         // It is an object, as is to be seen above.
         let schema = schema.as_object().cloned().unwrap_or_default();
         Definition::new(self.name(), text, Arc::new(schema)).with_annotations(hints(effect, false))
@@ -116,10 +135,8 @@ impl Finder {
             Self::Find => &["query"],
             Self::Run(_) => &["name", "arguments"],
         };
-        if let Some(name) = arguments
-            .keys()
-            .find(|name| !known.contains(&name.as_str()))
-        {
+        let unknown = arguments.keys().filter(|it| !known.contains(&it.as_str()));
+        if let Some(name) = unknown.min() {
             let name = capped(name);
             let message = format!("this tool has no argument `{name}`");
             return Err(Failure::bad_request(message, &name));
@@ -131,9 +148,7 @@ impl Finder {
                     let message = format!("`query` has at most {QUERY_CHARS} characters");
                     return Err(Failure::bad_request(message, "query"));
                 }
-                let mut found = Reply::default();
-                found.insert("tools", find(query, tools, api.caller));
-                Ok(found)
+                Ok(answer(query, tools, api.caller))
             }
             Self::Run(runs) => {
                 let Some(Value::Object(inner)) = arguments.remove("arguments") else {
@@ -162,7 +177,7 @@ fn text<'a>(arguments: &'a JsonObject, name: &str) -> Result<&'a str, Failure> {
 
 fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     let name = tool.name();
-    let message = match (tool.reached, tool.effect, runs) {
+    let message = match (tool.reached(), tool.effect(), runs) {
         (Reached::ByName, _, _) | (_, Effect::Share | Effect::Destroy, _) => format!(
             "`{name}` shares something, deletes it for good, or changes what everybody sees, so it runs only \
              under its own name, where a person sees what they approve. If you do not have it, this token may \
@@ -176,8 +191,43 @@ fn may_run(runs: Runs, tool: &Tool) -> Result<(), Failure> {
     Err(Failure::new(ToolProblem::CallByName, message))
 }
 
+/// What was found, or else what there is.
+fn answer(query: &str, tools: &Tools, caller: &Caller) -> Reply {
+    let found = named(query, tools).unwrap_or_else(|| find(query, tools));
+    let mut answer = Reply::default();
+    if found.is_empty() {
+        let note = "nothing fits these words. `names` has all tools that this token may use: ask again with some \
+                    of them, or with other words";
+        answer.insert("names", json!(areas(tools, caller)));
+        answer.insert("note", note);
+    }
+    let found = found.into_iter().take(FOUND);
+    let found: Vec<_> = found.map(|tool| described(tool, caller)).collect();
+    answer.insert("tools", found);
+    answer
+}
+
+/// The names of the tools that a caller may use, by what they are about.
+fn areas<'a>(tools: &'a Tools, caller: &Caller) -> BTreeMap<&'a str, Vec<&'a str>> {
+    let mut areas: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for tool in tools.all().iter().filter(|tool| tool.is_for(caller)) {
+        let area = tool.route().group.as_str();
+        areas.entry(area).or_default().push(tool.name());
+    }
+    areas
+}
+
+/// The tools of these names, if the query is nothing else.
+fn named<'a>(query: &str, tools: &'a Tools) -> Option<Vec<&'a Tool>> {
+    let names = query.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let names = names.filter(|name| !name.is_empty());
+    let found = names.map(|name| tools.find(name));
+    let found = found.collect::<Option<Vec<_>>>()?;
+    (!found.is_empty()).then_some(found)
+}
+
 /// The best matches first, and by name where they are equally good.
-fn find(query: &str, tools: &Tools, caller: &Caller) -> Vec<Value> {
+fn find<'a>(query: &str, tools: &'a Tools) -> Vec<&'a Tool> {
     let query = words(query);
     let texts: Vec<_> = tools.all().iter().map(Text::of).collect();
     let mut found: Vec<(usize, &Tool)> = tools
@@ -193,8 +243,7 @@ fn find(query: &str, tools: &Tools, caller: &Caller) -> Vec<Value> {
         .filter(|(score, _)| *score > 0)
         .collect();
     found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    let found = found.into_iter().take(FOUND);
-    found.map(|(_, tool)| described(tool, caller)).collect()
+    found.into_iter().map(|(_, tool)| tool).collect()
 }
 
 /// The words of a tool, by where they are.
@@ -208,8 +257,8 @@ impl Text {
     fn of(tool: &Tool) -> Self {
         Self {
             name: words(tool.name()),
-            summary: words(&tool.route.summary),
-            details: words(&tool.route.details),
+            summary: words(&tool.route().summary),
+            details: words(&tool.route().details),
         }
     }
 
@@ -245,20 +294,26 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
     let (call, schema) = if !tool.is_for(caller) {
         (out_of_reach(tool, caller), None)
     } else {
-        let schema = Some(Value::Object(tool.definition.input_schema.as_ref().clone()));
-        match (tool.reached, tool.effect) {
+        let schema = Some(Value::Object(tool.schema().as_ref().clone()));
+        match (tool.reached(), tool.effect()) {
             (Reached::ByName, _) | (_, Effect::Share | Effect::Destroy) => (
                 "only by its own name, which is in your list".to_owned(),
-                None,
+                schema,
             ),
-            (_, Effect::Read) => ("with `run_read_tool`".to_owned(), schema),
-            (_, Effect::Add | Effect::Change) => ("with `run_tool`".to_owned(), schema),
+            (_, Effect::Read) => (
+                "by its own name if it is in your list, or with `run_read_tool`".to_owned(),
+                schema,
+            ),
+            (_, Effect::Add | Effect::Change) => (
+                "by its own name if it is in your list, or with `run_tool`".to_owned(),
+                schema,
+            ),
         }
     };
     let mut described = json!({
         "name": tool.name(),
-        "description": tool.definition.description,
-        "effect": tool.effect.to_string(),
+        "description": tool.text(),
+        "effect": tool.effect().to_string(),
         "call": call,
     });
     if let Some(schema) = schema {
@@ -268,11 +323,11 @@ fn described(tool: &Tool, caller: &Caller) -> Value {
 }
 
 fn out_of_reach(tool: &Tool, caller: &Caller) -> String {
-    let why = if tool.needs > caller.scope {
+    let why = if tool.needs() > caller.scope {
         format!(
             "it takes a token with the scope `{}`, and one that its owner lets AI clients write with. This \
              one has the scope `{}` here",
-            tool.needs.as_str(),
+            tool.needs().as_str(),
             caller.scope.as_str()
         )
     } else {

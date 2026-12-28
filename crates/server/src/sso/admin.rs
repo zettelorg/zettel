@@ -70,6 +70,7 @@ fn settings(
         new_accounts: config.new_accounts,
         admin_group: config.admin_group.clone(),
         workspaces: config.workspaces.clone(),
+        groups: config.groups.clone(),
         session_days: config.session_days,
         check,
     })

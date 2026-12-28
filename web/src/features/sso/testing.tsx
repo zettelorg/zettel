@@ -109,6 +109,8 @@ export function linked(changes: Partial<Extract<LinkState, { state: "linked" }>>
     email: "ana@example.org",
     last_used_at: null,
     disconnect: "allowed",
+    gifts: [],
+    is_server_admin: false,
     ...changes,
   };
 }
@@ -125,6 +127,7 @@ export function settings(changes: Partial<SsoSettings> = {}): SsoSettings {
     new_accounts: "invited",
     admin_group: null,
     workspaces: [],
+    groups: [],
     session_days: 7,
     check: { state: "working" },
     ...changes,

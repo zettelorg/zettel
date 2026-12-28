@@ -61,12 +61,16 @@ pub enum Broken {
     NoAnswer,
     #[error("{0}: is a reference; document it on the route itself")]
     Reference(String),
+    #[error(
+        "a text/event-stream says with `item_schema` which type its events have, and has no `body`"
+    )]
+    Events,
     #[error("a 204 has no body")]
     BodyIn204,
     #[error("the body is optional; take one always, or never")]
     OptionalBody,
     #[error(
-        "{0}: needs one application/json or application/octet-stream body, or, for an answer, the status 204"
+        "{0}: needs one application/json or application/octet-stream body, or, for an answer, a text/event-stream or the status 204"
     )]
     Content(String),
     #[error("{0}: the schema has no name of its own; make it a type in crates/api")]

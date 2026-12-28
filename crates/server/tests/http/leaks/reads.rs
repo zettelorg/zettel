@@ -245,6 +245,8 @@ impl Reading<'_> {
                     let states = ImportItemFilter::ALL.iter();
                     queries.extend(states.map(|state| format!("?state={}", state.as_str())));
                 }
+                // The state says who may see an item, and this says no more.
+                (Place::Query, "warning") => queries.push("?warning=damaged_content".to_owned()),
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
                 }

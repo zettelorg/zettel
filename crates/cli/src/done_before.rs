@@ -32,6 +32,7 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
         Some(
             it @ (Made::File { .. }
             | Made::Tag { .. }
+            | Made::Import { .. }
             | Made::Page { .. }
             | Made::Copy { .. }
             | Made::Space { .. }
@@ -77,6 +78,7 @@ fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
         Answer::Json(_)
         | Answer::Nothing
         | Answer::Bytes(_)
+        | Answer::Events(_)
         | Answer::Socket
         | Answer::Redirect => "Do not repeat it",
     }

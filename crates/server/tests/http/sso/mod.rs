@@ -4,6 +4,7 @@ mod account;
 mod callback;
 mod connect;
 mod elsewhere;
+mod follow;
 mod join;
 mod logout;
 mod rig;

@@ -37,8 +37,24 @@ same() {
   [[ "$2" == "$3" ]] || fail "$1: '$2' and '$3' are not the same"
 }
 
-# known FILE...: fails if Kubernetes, or one of the extensions in use, does not know something in there.
+# known FILE...: fails if Kubernetes, or one of the extensions in use, does not know something in there. The
+# server of the schemas refuses somebody who asks often, for a while. What has arrived stays, so asking again
+# asks for less.
 known() {
+  local said pause
+  for pause in 5 10 20 40 0; do
+    if said=$(compare "$@" 2>&1); then
+      echo "$said"
+      return
+    fi
+    [[ "$said" == *"failed downloading schema"* ]] || break
+    sleep "$pause"
+  done
+  echo "$said" >&2
+  return 1
+}
+
+compare() {
   mkdir -p target/schemas
   kubeconform -strict -summary -cache target/schemas -kubernetes-version "$kubernetes" \
     -schema-location "${schemas}/{{ .NormalizedKubernetesVersion }}-standalone{{ .StrictSuffix }}/{{ .ResourceKind }}{{ .KindSuffix }}.json" \

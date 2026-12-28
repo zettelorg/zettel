@@ -6,20 +6,20 @@ use axum::http::{Method, Uri};
 use axum::response::{IntoResponse as _, Response};
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
-use utoipa_swagger_ui::SwaggerUi;
 use zettel_api::ApiErrorCode;
 
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
-    ApiError, AppState, Mcp, activity, audience, collab, content, events, files, http, identity,
-    imports, mcp, meta, pages, personal, public, search, sharing, spa, spaces, sso, tags, tenancy,
+    ApiError, AppState, Mcp, activity, audience, collab, content, docs, events, files, http,
+    identity, imports, mcp, meta, pages, personal, public, search, sharing, spa, spaces, sso, tags,
+    tenancy,
 };
 
 /// Builds the full application router.
 pub fn router(state: AppState) -> Router {
     let (api, document) = documented();
     let app = api
-        .merge(SwaggerUi::new("/api/docs").url("/api/openapi.json", document))
+        .merge(docs::routes(document))
         // For the routes added so far. axum adds the `Allow` header.
         .method_not_allowed_fallback(wrong_method)
         .fallback(no_route)

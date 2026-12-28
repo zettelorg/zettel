@@ -5,17 +5,18 @@
 
 mod read;
 
+use std::fmt;
+
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupId, GroupName, InviteId, InviteRole,
-    PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope,
-    UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
+    AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule,
+    InviteId, InviteRole, PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope, UserId,
+    WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 
-pub(crate) use read::{PAGE_ROWS, older_than, page, without_the_extra_row};
-
 use crate::DbError;
+pub(crate) use read::{PAGE_ROWS, older_than, page, without_the_extra_row};
 
 /// Something that happened in a workspace.
 #[derive(Debug, Clone, Copy)]
@@ -32,14 +33,30 @@ pub enum WorkspaceAudit<'a> {
     MemberJoinedByGroup {
         user: UserId,
         role: WorkspaceRole,
+        rule: &'a GroupRule,
     },
     MemberRoleChanged {
         user: UserId,
         from: WorkspaceRole,
         to: WorkspaceRole,
     },
+    MemberRoleChangedByGroup {
+        user: UserId,
+        from: WorkspaceRole,
+        to: WorkspaceRole,
+        rule: &'a GroupRule,
+    },
     MemberRemoved {
         user: UserId,
+    },
+    MemberRemovedByGroup {
+        user: UserId,
+        rule: &'a GroupRule,
+    },
+    /// They disconnected their account from the provider.
+    MemberDisconnected {
+        user: UserId,
+        rule: &'a GroupRule,
     },
     MemberLeft {
         user: UserId,
@@ -63,9 +80,21 @@ pub enum WorkspaceAudit<'a> {
         user: UserId,
         group: &'a GroupName,
     },
+    GroupMemberAddedByGroup {
+        user: UserId,
+        rule: &'a GroupFill,
+    },
     GroupMemberRemoved {
         user: UserId,
         group: &'a GroupName,
+    },
+    GroupMemberRemovedByGroup {
+        user: UserId,
+        rule: &'a GroupFill,
+    },
+    GroupMemberDisconnected {
+        user: UserId,
+        rule: &'a GroupFill,
     },
     InviteCreated {
         invite: InviteId,
@@ -284,14 +313,31 @@ impl WorkspaceAudit<'_> {
                 detailed(A::WorkspaceRenamed, workspace.0, to.as_str())
             }
             Self::MemberJoined { user, role } => detailed(A::MemberJoined, user.0, role.as_str()),
-            Self::MemberJoinedByGroup { user, role } => {
-                detailed(A::MemberJoinedByGroup, user.0, role.as_str())
+            Self::MemberJoinedByGroup { user, role, rule } => {
+                let what = by_rule(role.as_str(), rule);
+                detailed(A::MemberJoinedByGroup, user.0, &what)
             }
             Self::MemberRoleChanged { user, from, to } => {
                 let change = format!("{} → {}", from.as_str(), to.as_str());
                 detailed(A::MemberRoleChanged, user.0, &change)
             }
+            Self::MemberRoleChangedByGroup {
+                user,
+                from,
+                to,
+                rule,
+            } => {
+                let change = format!("{} → {}", from.as_str(), to.as_str());
+                let what = by_rule(&change, rule);
+                detailed(A::MemberRoleChangedByGroup, user.0, &what)
+            }
             Self::MemberRemoved { user } => line(A::MemberRemoved, user.0),
+            Self::MemberRemovedByGroup { user, rule } => {
+                detailed(A::MemberRemovedByGroup, user.0, &rule.to_string())
+            }
+            Self::MemberDisconnected { user, rule } => {
+                detailed(A::MemberDisconnected, user.0, &rule.to_string())
+            }
             Self::MemberLeft { user } => line(A::MemberLeft, user.0),
             Self::OwnerRecovered { user } => line(A::OwnerRecovered, user.0),
             Self::GroupCreated { group, name } => detailed(A::GroupCreated, group.0, name.as_str()),
@@ -302,6 +348,16 @@ impl WorkspaceAudit<'_> {
             }
             Self::GroupMemberRemoved { user, group } => {
                 detailed(A::GroupMemberRemoved, user.0, group.as_str())
+            }
+            // Such a rule has the name of the group in it.
+            Self::GroupMemberAddedByGroup { user, rule } => {
+                detailed(A::GroupMemberAddedByGroup, user.0, &rule.to_string())
+            }
+            Self::GroupMemberRemovedByGroup { user, rule } => {
+                detailed(A::GroupMemberRemovedByGroup, user.0, &rule.to_string())
+            }
+            Self::GroupMemberDisconnected { user, rule } => {
+                detailed(A::GroupMemberDisconnected, user.0, &rule.to_string())
             }
             Self::InviteCreated { invite, role } => {
                 detailed(A::InviteCreated, invite.0, role.as_str())
@@ -338,6 +394,11 @@ impl WorkspaceAudit<'_> {
             Self::PublicLinksTurnedOff => line(A::PublicLinksTurnedOff, workspace.0),
         }
     }
+}
+
+/// What a rule for a group of the provider did, and which one it was.
+fn by_rule(what: &str, rule: &impl fmt::Display) -> String {
+    format!("{what} ({rule})")
 }
 
 /// Such as `1 page` and `2 pages`.

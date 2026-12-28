@@ -277,7 +277,8 @@ test("the next visit starts from this browser's copy, also without the server", 
   await expect(row(page, "Apple pie")).toBeVisible();
   await openSwitcher(page);
   await page.keyboard.type("pie");
-  await expect(group(page, "Pages").getByRole("option")).toHaveText(/^Apple pie/);
+  // A list, which is waited for: after the first letter there are more pages than this one.
+  await expect(group(page, "Pages").getByRole("option")).toHaveText([/^Apple pie/]);
   await page.unroute("**/api/**");
 });
 

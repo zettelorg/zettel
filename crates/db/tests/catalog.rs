@@ -9,7 +9,7 @@ use zettel_db::Constraint;
 use zettel_test_support::TestDb;
 
 /// Tables whose rows belong to the server or to a person, not to a workspace.
-const GLOBAL: [&str; 15] = [
+const GLOBAL: [&str; 16] = [
     "_sqlx_migrations",
     "blob_stores",
     "done_changes",
@@ -22,6 +22,8 @@ const GLOBAL: [&str; 15] = [
     "server_writer",
     "sessions",
     "sso_attempts",
+    // As they are in the settings, also for workspaces that there are not.
+    "sso_group_rules",
     "sso_pending_links",
     "sso_sessions",
     "users",
@@ -42,6 +44,7 @@ const TENANT: [&str; 32] = [
     "import_items",
     "imports",
     "invites",
+    "membership_rules",
     "memberships",
     "page_doc",
     "page_doc_client",
@@ -233,7 +236,7 @@ async fn a_table_that_breaks_a_rule_is_found() -> Result<()> {
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
 /// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-const ONLY_A_BUG: [&str; 89] = [
+const ONLY_A_BUG: [&str; 90] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -272,6 +275,7 @@ const ONLY_A_BUG: [&str; 89] = [
     "invites.invites_page_fkey",
     "invites.invites_token_key",
     "invites.invites_workspace_id_fkey",
+    "membership_rules.membership_rules_member_fkey",
     "memberships.memberships_user_id_fkey",
     "memberships.memberships_workspace_id_fkey",
     "page_doc.page_doc_page_fkey",

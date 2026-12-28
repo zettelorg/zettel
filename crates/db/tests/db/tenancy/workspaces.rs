@@ -5,6 +5,7 @@ use zettel_api::{ApiErrorCode, NewWorkspace, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, Constraint, DbError, Readers, WorkspaceSignal};
 use zettel_test_support::fixtures::{BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld};
 
+use super::isolation::BY_A_RULE;
 use super::{announced, tenant_rows, until_waiting};
 use crate::support::{refused_as, scope, session, world};
 
@@ -118,6 +119,7 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
     let name = WorkspaceName::try_from("Family".to_owned())?;
     db.rename_workspace(&owner, &name).await?;
     db.rename_workspace(&elsewhere, &name).await?;
+    test_db.run(BY_A_RULE, &[]).await?;
     // Of the import that is over, in both.
     db.clean_up_dropped().await;
     let before = tenant_rows(&test_db, world.a.id).await?;

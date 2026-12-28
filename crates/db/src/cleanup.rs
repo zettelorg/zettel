@@ -72,8 +72,8 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
 );
 
 /// Everything that one statement deletes. With it go public links whose end has come, each with a line in the log
-/// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`) and the bytes of files that are gone
-/// (`files/dropped.rs`), and nothing else.
+/// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
+/// (`imports/over.rs`), and the bytes of files that are gone (`files/dropped.rs`), and nothing else.
 ///
 /// Lines of the two audit logs are left out on purpose, however old they are and whatever they are about:
 /// how long to keep a log is for the owner of the server to say. That of a workspace goes with the workspace: see
@@ -159,6 +159,8 @@ impl Db {
         report("public links whose end has come", links.map_err(Into::into));
         let dropped = self.drop_dead_uploads().await;
         report("uploads that broke off", dropped.map_err(Into::into));
+        let reports = self.drop_old_reports().await;
+        report("imports that nobody started", reports.map_err(Into::into));
         self.clean_up_dropped().await
     }
 

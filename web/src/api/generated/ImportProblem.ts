@@ -5,11 +5,20 @@
  *
  * - `not_a_zip`: the file is no ZIP, or a damaged one.
  * - `not_a_trilium_export`: the ZIP does not have the list of notes that Trilium puts into an export.
- * - `wrong_format`: the notes were exported as Markdown. It has to be HTML.
- * - `too_large`: it has more notes or files, or larger ones, than this server takes.
+ * - `wrong_format`: no text was exported as HTML, but some in another format, such as Markdown. It has to be HTML.
+ * - `unknown_packing`: its list of notes is packed in a way that this server cannot read. Trilium uses none of
+ *   these, but whoever unpacks an export and packs it again may: ZIP archives are to be packed with Deflate.
+ * - `too_large`: it has more notes or files, or larger ones, than this server takes: some 100,000 notes, and fewer
+ *   if it has little memory for what the export says of them.
  * - `unsafe`: it has names that lead out of it, or unpacks to far more than its size.
  * - `interrupted`: the upload broke off.
  * - `no_room`: the workspace has no room for the files.
+ * - `place_lost`: the page that everything goes under is gone or in the trash, or whoever started the import
+ *   may not write there any more.
  * - `internal`: the server is at fault.
+ *
+ * `no_room` and `place_lost` come only after the start, `internal` at any time, and the others before
+ * it, unless somebody changes the limits of the server meanwhile. What
+ * was made until then is in [`ImportLeft`].
  */
-export type ImportProblem = "not_a_zip" | "not_a_trilium_export" | "wrong_format" | "too_large" | "unsafe" | "interrupted" | "no_room" | "internal";
+export type ImportProblem = "not_a_zip" | "not_a_trilium_export" | "wrong_format" | "unknown_packing" | "too_large" | "unsafe" | "interrupted" | "no_room" | "place_lost" | "internal";

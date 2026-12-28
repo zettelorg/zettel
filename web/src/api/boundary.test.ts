@@ -88,6 +88,19 @@ describe("a place in the trash", () => {
   );
 });
 
+describe("a version of a page", () => {
+  it("is read as the server writes it: 24 bytes in hex", () => {
+    expect(parseText("PageVersion", "0a".repeat(24))).toBe("0a".repeat(24));
+  });
+
+  it.each(["", "0a".repeat(23), "0a".repeat(25), "0A".repeat(24), "zz".repeat(24)])(
+    "is not %j",
+    (raw) => {
+      expect(parseText("PageVersion", raw)).toBeNull();
+    },
+  );
+});
+
 // The same rule as `Position` in `crates/api`.
 describe("a position", () => {
   it.each(["a0", "Zz", "0".repeat(200)])("is read from %j", (raw) => {

@@ -32,7 +32,7 @@ pub(super) fn command() -> Command {
                 .long("tools")
                 .value_name("core|all")
                 .value_parser(PossibleValuesParser::new(["core", "all"]))
-                .help("Which tools are listed: the usual ones, or every route"),
+                .help("Which tools are listed: the usual ones, or every one under its own name"),
         )
 }
 

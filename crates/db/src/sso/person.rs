@@ -19,8 +19,10 @@ pub struct ProviderPerson<'a> {
     /// `None` also for one that no account can have. It is for a new account, and for people to
     /// recognize a connection by.
     pub email: Option<&'a EmailAddress>,
-    /// For a new account.
+    /// For a new account: something to call them, if only the beginning of their address.
     pub display_name: Option<&'a DisplayName>,
+    /// What the provider calls them. An account that has its name from there gets this one.
+    pub name: Option<&'a DisplayName>,
     /// Empty also when the provider says nothing about groups, or nothing that can be read: a claim
     /// that is missing never counts in somebody's favour.
     pub groups: &'a [String],
@@ -70,24 +72,55 @@ impl ProviderPerson<'_> {
         })
     }
 
-    /// Connects the person to `user`, whose row is locked or new. `false` if one of the two is
-    /// connected already.
+    /// Connects the person to `user`, whose row is locked or new and has the name `account_name` if it is from the
+    /// provider. `false` if one of the two is connected already.
     pub(super) async fn connect(
         &self,
         conn: &mut PgConnection,
         user: UserId,
+        account_name: Option<&DisplayName>,
     ) -> Result<bool, DbError> {
         let added = sqlx::query(
-            "INSERT INTO identities (issuer, subject, user_id, email) VALUES ($1, $2, $3, $4)
-             ON CONFLICT DO NOTHING",
+            "INSERT INTO identities (issuer, subject, user_id, email, name)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
         )
         .bind(self.issuer)
         .bind(self.subject)
         .bind(user.0)
         .bind(self.email.map(EmailAddress::as_str))
+        .bind(account_name.map(DisplayName::as_str))
         .execute(conn)
         .await?;
         Ok(added.rows_affected() == 1)
+    }
+
+    /// Gives `user`, whose row is locked, the name that the provider says now, unless they have one that is not
+    /// from there.
+    async fn rename(&self, conn: &mut PgConnection, user: UserId) -> Result<(), DbError> {
+        let Some(name) = self.name else {
+            return Ok(());
+        };
+        // Whoever has another name than the provider gave them has chosen it here.
+        let is_from_there: Option<i32> = sqlx::query_scalar(
+            "UPDATE identities i SET name = $4 FROM users u
+              WHERE i.issuer = $1 AND i.subject = $2 AND u.id = $3
+                AND u.display_name = coalesce(i.name, $4)
+             RETURNING 1",
+        )
+        .bind(self.issuer)
+        .bind(self.subject)
+        .bind(user.0)
+        .bind(name.as_str())
+        .fetch_optional(&mut *conn)
+        .await?;
+        if is_from_there.is_some() {
+            sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND display_name <> $2")
+                .bind(user.0)
+                .bind(name.as_str())
+                .execute(conn)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Writes down what the provider says now, and logs a change of what its group gives.
@@ -97,6 +130,7 @@ impl ProviderPerson<'_> {
         user: UserId,
         admin_group: Option<&str>,
     ) -> Result<(), DbError> {
+        self.rename(&mut *conn, user).await?;
         let is_in = |group: &&str| self.groups.iter().any(|name| name == group);
         let (was_admin, is_admin): (bool, bool) = sqlx::query_as(
             "UPDATE identities

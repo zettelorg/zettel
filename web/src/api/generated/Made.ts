@@ -2,9 +2,9 @@
 import type { ApiTokenId } from "./ApiTokenId";
 import type { FileId } from "./FileId";
 import type { GroupId } from "./GroupId";
+import type { ImportId } from "./ImportId";
 import type { InviteId } from "./InviteId";
 import type { PageId } from "./PageId";
-import type { PublicLinkId } from "./PublicLinkId";
 import type { SpaceId } from "./SpaceId";
 import type { TagId } from "./TagId";
 import type { WorkspaceId } from "./WorkspaceId";
@@ -12,4 +12,4 @@ import type { WorkspaceId } from "./WorkspaceId";
 /**
  * What a change made.
  */
-export type Made = { "kind": "page", page_id: PageId, } | { "kind": "copy", page_id: PageId, skipped_restricted: number, } | { "kind": "space", space_id: SpaceId, } | { "kind": "group", group_id: GroupId, } | { "kind": "workspace", workspace_id: WorkspaceId, } | { "kind": "file", file_id: FileId, } | { "kind": "files", page_id: PageId, copied: number, } | { "kind": "tag", tag_id: TagId, } | { "kind": "invite", invite_id: InviteId, } | { "kind": "token", token_id: ApiTokenId, } | { "kind": "public_link", public_link_id: PublicLinkId, };
+export type Made = { "kind": "page", page_id: PageId, } | { "kind": "copy", page_id: PageId, skipped_restricted: number, } | { "kind": "space", space_id: SpaceId, } | { "kind": "group", group_id: GroupId, } | { "kind": "workspace", workspace_id: WorkspaceId, } | { "kind": "file", file_id: FileId, } | { "kind": "files", page_id: PageId, copied: number, } | { "kind": "tag", tag_id: TagId, } | { "kind": "import", import_id: ImportId, } | { "kind": "invite", invite_id: InviteId, } | { "kind": "token", token_id: ApiTokenId, };

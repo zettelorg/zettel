@@ -160,8 +160,15 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/me/sign-in/{provider}": nothing,
   "DELETE /api/workspaces/{workspace_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": nothing,
-  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": async ({
+    ask,
+    input: { path },
+  }) => {
+    const now = await group(ask, path.workspace_id, path.group_id);
+    return now && { afterwards: now.filling.by === "provider" ? "may_come_back" : "stays_out" };
+  },
   "DELETE /api/workspaces/{workspace_id}/imports/{import_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/imports/{import_id}/record": nothing,
   "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/members/{user_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}": nothing,

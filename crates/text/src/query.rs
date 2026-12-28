@@ -3,6 +3,7 @@
 use super::clause::{Boundary, Clause, Clauses, Polarity, Spelling};
 use super::fold::{is_apostrophe, only_char};
 use super::lexeme::Lexeme;
+use super::runs::before_negation;
 use super::stem::stem;
 use super::token::{Joined, Token, TokenKind, groups};
 
@@ -58,8 +59,8 @@ pub struct SearchQuery {
 pub(super) struct Phrase {
     /// Never empty.
     pub(super) steps: Vec<Step>,
-    /// If the phrase is a compound, its spelling in one word, which is an alternative to the
-    /// steps.
+    /// If the phrase is a compound, or may be a contraction, its spelling in one word, which is an
+    /// alternative to the steps.
     pub(super) joined: Option<Step>,
     pub(super) spelling: Spelling,
 }
@@ -134,17 +135,20 @@ impl Draft {
             return Capacity::Used;
         }
         let is_unfinished = is_open && read.capacity == Capacity::Left && read.ends(text);
-        let mut phrase = Phrase::new(&read, clause.wanted_spelling());
+        let spelling = clause.wanted_spelling();
         match (clause.polarity, read.capacity) {
-            (Polarity::Required, _) => {
-                let role = if is_unfinished {
-                    phrase.extend_last_word(self.required.len())
-                } else {
-                    role(&read.tokens, clause.spelling)
-                };
-                self.required.push((phrase, role));
+            (Polarity::Required, _) if is_unfinished => {
+                let before = self.required.len();
+                self.required
+                    .push(Phrase::unfinished(&read, text, spelling, before));
             }
-            (Polarity::Excluded, Capacity::Left) => self.excluded.push(phrase),
+            (Polarity::Required, _) => {
+                let role = role(&read.tokens, clause.spelling);
+                self.required.push((Phrase::new(&read, spelling), role));
+            }
+            (Polarity::Excluded, Capacity::Left) => {
+                self.excluded.push(Phrase::new(&read, spelling));
+            }
             // A shortened exclusion would exclude more than was asked.
             (Polarity::Excluded, Capacity::Used) => {}
         }
@@ -272,6 +276,37 @@ impl Phrase {
             }),
             spelling,
         }
+    }
+
+    /// The phrase for `text`, of which `read` are the words and whose last word may go on. `before` is the number of
+    /// phrases before it.
+    ///
+    /// `can't` is one word, but `an't` may become `an'table`, which is two. So both are looked for. Next to other words
+    /// of one phrase there is no way to say that. There it is `an` as the beginning of a word, as it was before the
+    /// last key, which finds both.
+    fn unfinished(read: &Read, text: &str, spelling: Spelling, before: usize) -> (Self, Role) {
+        let is_alone = read.tokens.len() == 1;
+        let stem = before_negation(text);
+        let shorter = stem.filter(|_| !is_alone);
+        let shorter = shorter.and_then(|text| Read::new(text, read.tokens.len()));
+        let mut phrase = Self::new(shorter.as_ref().unwrap_or(read), spelling);
+        let role = phrase.extend_last_word(before);
+        if let Some(word) = stem.filter(|_| is_alone) {
+            phrase.or_two_words(word);
+        }
+        (phrase, role)
+    }
+
+    /// Lets this phrase, a single word, also be `word` and one after it that begins with `t`.
+    fn or_two_words(&mut self, word: &str) {
+        let tokens = groups(word).chain(groups("t"));
+        let tokens: Vec<Token> = tokens.flat_map(|group| group.tokens).collect();
+        let mut two = steps(&tokens, self.spelling);
+        if let Some(last) = two.last_mut() {
+            last.extend(self.spelling);
+        }
+        self.joined = self.steps.pop();
+        self.steps = two;
     }
 
     /// Lets the last word match longer words too, and says what the phrase is then. `before` is the

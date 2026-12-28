@@ -113,7 +113,7 @@ describe("favourites", () => {
     const { user, menu } = await openMenu(plan, served);
     await user.click(within(menu).getByRole("menuitem", { name: "Add to favourites" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      /“Plan” was not added to your favourites\./,
+      /We don't know if “Plan” was added to your favourites\./,
     );
     const again = await menuOf(user);
     expect(within(again).getByRole("menuitem", { name: "Add to favourites" })).toBeInTheDocument();

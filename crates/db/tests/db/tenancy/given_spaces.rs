@@ -13,7 +13,7 @@ use zettel_test_support::fixtures::{Actor, PageWorld, Tree, World};
 use super::invites::{invite, link};
 use super::{announced, log, people_changed};
 use crate::access::{person, sees, set, touches};
-use crate::support::{scope, session, world};
+use crate::support::{by_a_rule, scope, session, world};
 
 const PRIVATE: &str = "space Private full";
 
@@ -93,7 +93,6 @@ async fn a_new_workspace_has_a_space_for_everyone_and_one_for_its_owner() -> Res
 #[tokio::test]
 async fn everybody_who_joins_gets_a_private_space_but_guests() -> Result<()> {
     let (test_db, world, db) = world().await?;
-    let slug = WorkspaceSlug::try_from("a".to_owned())?;
     let newcomer = async |name: &str| Actor::create(test_db.pool(), name, InstanceRole::User).await;
     let mut signals = db.signals();
     for (n, (role, seen)) in [
@@ -105,8 +104,12 @@ async fn everybody_who_joins_gets_a_private_space_but_guests() -> Result<()> {
     .enumerate()
     {
         let by_group = newcomer(&format!("Cy{n}")).await?;
-        db.join_by_group(by_group.id, &[(slug.clone(), role)])
-            .await?;
+        by_a_rule(
+            (&test_db, &db),
+            by_group.id,
+            &format!("a:{}", role.as_str()),
+        )
+        .await?;
         let by_invite = newcomer(&format!("Di{n}")).await?;
         let_in(&db, &world, &by_invite, role, u8::try_from(n)? + 1).await?;
         for actor in [&by_group, &by_invite] {

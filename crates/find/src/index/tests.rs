@@ -44,6 +44,27 @@ fn titles_are_found_while_they_are_typed() {
     assert_eq!(found(&index, "zebra"), NONE);
 }
 
+/// `an't` may be a contraction, or the beginning of two words. The right title is the first one after every key.
+#[test]
+fn titles_with_an_apostrophe_are_found_while_they_are_typed() {
+    for title in [
+        "an'tqlwq",
+        "an’tqlwq",
+        "Can't stop",
+        "couldn't've",
+        "L'heure",
+        "O'Brien",
+    ] {
+        let index = index(&["Budget", title]);
+        for (end, c) in title.char_indices() {
+            let typed = &title[..end + c.len_utf8()];
+            assert_eq!(found(&index, typed).first(), Some(&1), "{typed}");
+        }
+    }
+    let index = index(&["Canada", "Can't stop"]);
+    assert_eq!(found(&index, "can't").first(), Some(&1));
+}
+
 #[test]
 fn titles_in_other_scripts_are_found() {
     let index = index(&[

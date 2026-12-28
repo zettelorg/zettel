@@ -6,13 +6,15 @@ use uuid::Uuid;
 use zettel_api::{ApiErrorCode, Member, MemberAccount, Person, UserId, WorkspaceId, WorkspaceRole};
 
 use super::commit_people;
+#[cfg(doc)]
+use super::finish_people;
 use super::invites::end_invites_of;
 use super::member_rules::{OtherOwners, Permit, Removed, removal, role_change};
 use super::tokens::{TokensOf, end_tokens};
 use crate::access::{drop_empty_private_space, give_private_space, held, stamp};
 use crate::codec::decode;
-use crate::public::end_links_on;
-use crate::write::retry;
+use crate::sso::keep_by_hand;
+use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Readers, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
 
 pub(crate) const NO_MEMBER: Refusal = Refusal::new(ApiErrorCode::NotFound, "no such member");
@@ -78,6 +80,21 @@ pub(crate) fn person(id: Option<Uuid>, name: Option<String>) -> Result<Option<Pe
     id.zip(name).map(person).transpose()
 }
 
+/// Whether the workspace has an owner who can sign in besides `$user`.
+macro_rules! has_other_owners {
+    ($workspace:literal, $user:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM memberships o JOIN users a ON a.id = o.user_id
+                      WHERE o.workspace_id = ",
+            $workspace,
+            " AND o.user_id <> ",
+            $user,
+            " AND o.role = 'owner' AND a.disabled_at IS NULL)"
+        )
+    };
+}
+pub(crate) use has_other_owners;
+
 /// The member `user`, as an admin sees them, and whether there is an owner besides them. Read under the
 /// workspace's lock.
 async fn target(
@@ -85,12 +102,12 @@ async fn target(
     workspace: WorkspaceId,
     user: UserId,
 ) -> Result<(Member, OtherOwners), DbError> {
-    let row: Option<TargetRow> = sqlx::query_as(members!(
-        ", EXISTS (
-             SELECT 1 FROM memberships o JOIN users a ON a.id = o.user_id
-              WHERE o.workspace_id = $1 AND o.user_id <> $2 AND o.role = 'owner'
-                AND a.disabled_at IS NULL) AS has_other_owners",
-        "AND m.user_id = $2"
+    let row: Option<TargetRow> = sqlx::query_as(concat!(
+        "SELECT t.*, ",
+        has_other_owners!("$1", "$2"),
+        " AS has_other_owners FROM (",
+        members!("", "AND m.user_id = $2"),
+        ") AS t"
     ))
     .bind(workspace.0)
     .bind(user.0)
@@ -103,6 +120,55 @@ async fn target(
         OtherOwners::None
     };
     Ok((row.member.seen_by(WorkspaceRole::Admin)?, others))
+}
+
+/// Turns the member `user` from `from` into `to`, with everything that goes with that: a guest who is one no
+/// more gets a private space, and someone who falls below admin loses the invites they made.
+///
+/// Whoever calls it has decided under the workspace's lock that it may be, writes the log and ends with
+/// [`commit_people`] or [`finish_people`], which close what is open.
+pub(crate) async fn give_role(
+    tx: &mut WorkspaceTx,
+    user: UserId,
+    from: WorkspaceRole,
+    to: WorkspaceRole,
+) -> Result<(), DbError> {
+    let workspace = tx.scope().workspace_id();
+    let before = held(tx).await?;
+    sqlx::query("UPDATE memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
+        .bind(workspace.0)
+        .bind(user.0)
+        .bind(to.as_str())
+        .execute(tx.conn())
+        .await?;
+    // A guest never has full access, so what only they had it to is nobody's now.
+    stamp(tx, before, Some(user)).await?;
+    if from == WorkspaceRole::Guest
+        && let Some(list) = give_private_space(tx, user).await?
+    {
+        tx.signal(WorkspaceSignal::SpacesChanged(list));
+    }
+    if to < WorkspaceRole::Admin {
+        end_invites_of(tx.conn(), workspace, user).await?;
+    }
+    Ok(())
+}
+
+/// Takes the member `user` out of the workspace, with everything that goes with the membership: see
+/// [`Db::remove_member`]. The same holds for whoever calls it as for [`give_role`].
+pub(crate) async fn take_out(tx: &mut WorkspaceTx, user: UserId) -> Result<(), DbError> {
+    let workspace = tx.scope().workspace_id();
+    end_tokens(tx, TokensOf::Member(user)).await?;
+    end_invites_of(tx.conn(), workspace, user).await?;
+    let before = held(tx).await?;
+    drop_empty_private_space(tx, user).await?;
+    // The foreign keys delete the places in groups and what was shared with them.
+    sqlx::query("DELETE FROM memberships WHERE workspace_id = $1 AND user_id = $2")
+        .bind(workspace.0)
+        .bind(user.0)
+        .execute(tx.conn())
+        .await?;
+    stamp(tx, before, Some(user)).await
 }
 
 impl Db {
@@ -171,25 +237,12 @@ impl Db {
         if from == to {
             return Ok(member);
         }
-        let before = held(&mut tx).await?;
         let person = tx.look_at_person(user).await?;
-        sqlx::query("UPDATE memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
-            .bind(workspace.0)
-            .bind(user.0)
-            .bind(to.as_str())
-            .execute(tx.conn())
-            .await?;
-        // A guest never has full access, so what only they had it to is nobody's now.
-        stamp(&mut tx, before, Some(user)).await?;
-        if from == WorkspaceRole::Guest
-            && let Some(list) = give_private_space(&mut tx, user).await?
-        {
-            tx.signal(WorkspaceSignal::SpacesChanged(list));
-            // An admin who had taken the space over is out of it now.
-            end_links_on(&mut tx, list).await?;
-        }
-        if to < WorkspaceRole::Admin {
-            end_invites_of(tx.conn(), workspace, user).await?;
+        give_role(&mut tx, user, from, to).await?;
+        // From now on it is by hand. But not if a rule let them in and they lower themselves: they would
+        // stay when they leave the group.
+        if user != scope.user_id() {
+            keep_by_hand(tx.conn(), workspace, user).await?;
         }
         tx.tell_role(person, user, to).await?;
         let entry = match permit {
@@ -225,17 +278,7 @@ impl Db {
         let workspace = scope.workspace_id();
         let (member, others) = target(tx.conn(), workspace, user).await?;
         removal(tx.scope().acting_role(), who, member.role, others)?;
-        end_tokens(&mut tx, TokensOf::Member(user)).await?;
-        end_invites_of(tx.conn(), workspace, user).await?;
-        let before = held(&mut tx).await?;
-        drop_empty_private_space(&mut tx, user).await?;
-        // The foreign keys delete the places in groups and what was shared with them.
-        sqlx::query("DELETE FROM memberships WHERE workspace_id = $1 AND user_id = $2")
-            .bind(workspace.0)
-            .bind(user.0)
-            .execute(tx.conn())
-            .await?;
-        stamp(&mut tx, before, Some(user)).await?;
+        take_out(&mut tx, user).await?;
         commit_people(tx, Some(Readers::People(vec![user])), &entry).await
     }
 }

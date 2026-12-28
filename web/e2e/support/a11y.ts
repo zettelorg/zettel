@@ -1,0 +1,249 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  request,
+  test,
+  type Page,
+} from "@playwright/test";
+
+import {
+  call,
+  claim,
+  expectFits,
+  newPerson,
+  ORIGIN,
+  pathOf,
+  read,
+  setupLink,
+  whoAmI,
+  workspaceId,
+} from "./app.ts";
+import { expectAccessible, expectAccessibleAtEverySize, sizes } from "./axe.ts";
+import { join as joinFamily, makePage, ownSpace, pageAddress, teamSpace } from "./pages.ts";
+import { ana, type Made, type Screen, screens } from "./screens.ts";
+
+const bob = { name: "Bob", email: "bob@example.org", password: "tr0ub4dor and three more" };
+const gus = { name: "Gus", email: "gus@example.org", password: "only here for the menu" };
+const dan = { name: "Dan", email: "dan@example.org", password: "gone before the evening" };
+const eve = { name: "Eve", email: "eve@example.org", password: "disabled for a while" };
+
+const W = "/api/workspaces/{workspace_id}";
+
+/**
+ * Looking at all screens takes minutes, so four spec files share them, and CI looks at four at once. Every
+ * screen is in one of the parts: `tooling/screens.test.ts` fails if a part has no file.
+ */
+export const parts = ["outside", "pages", "settings", "tokens"] as const;
+type Part = (typeof parts)[number];
+
+function partOf({ route }: Screen): Part {
+  if (!route.startsWith("/w/")) return "outside";
+  if (!route.startsWith("/w/$slug/settings/")) return "pages";
+  return route === "/w/$slug/settings/tokens" ? "tokens" : "settings";
+}
+
+type Who = NonNullable<Screen["who"]> | "ana";
+type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
+
+/** Who is signed in where, and what there is to look at. */
+interface World {
+  sessions: Record<Who, Session>;
+  made: Made;
+}
+
+/**
+ * Where the first test leaves the world for the others. A variable would be empty after a failure,
+ * because Playwright goes on in a new process.
+ */
+const world = join(tmpdir(), "a11y-world.json");
+
+/** What a browser is signed in with. What else it remembers belongs to its own visit. */
+async function sessionOf(page: Page): Promise<Session> {
+  return { ...(await page.context().storageState()), origins: [] };
+}
+
+/** One of everything that has a screen, so that none of them is looked at while it is empty. */
+async function fill(page: Page, path: { workspace_id: string }): Promise<Omit<Made, "reset">> {
+  const general = { in: "space", space_id: await teamSpace(page, "General") } as const;
+  const plan = await makePage(page, "Plan", general);
+  await makePage(page, "Budget", { in: "page", page_id: plan });
+  const old = await makePage(page, "Old plan", general);
+  // What was put in the trash before the page it is in can only go somewhere else.
+  const costs = await makePage(page, "Old costs", { in: "page", page_id: old });
+  for (const page_id of [costs, old]) {
+    const trashed = await call(page, `POST ${W}/pages/{page_id}/trash`, {
+      path: { ...path, page_id },
+    });
+    expect(trashed.status).toBe(204);
+  }
+  const mine = await makePage(page, "Presents", general);
+  const restricted = await call(page, `POST ${W}/pages/{page_id}/access/restrict`, {
+    path: { ...path, page_id: mine },
+    body: { keep: "only_me" },
+  });
+  expect(restricted.status).toBe(204);
+  const invite = await call(page, `POST ${W}/invites`, {
+    path,
+    body: { role: "member", label: "Dora", lifetime: "week" },
+  });
+  const group = await call(page, `POST ${W}/groups`, { path, body: { name: "Staff" } });
+  const { id: user_id } = await whoAmI(page);
+  const member = { ...path, group_id: read(group.body, "id"), user_id };
+  const added = await call(page, `PUT ${W}/groups/{group_id}/members/{user_id}`, { path: member });
+  expect(added.status).toBe(204);
+  const token = await call(page, `POST ${W}/tokens`, {
+    path,
+    body: {
+      name: "Backup",
+      scope: "read",
+      reach: { kind: "workspace", mcp: "refused" },
+      lifetime: "week",
+    },
+  });
+  expect(token.status).toBe(201);
+  // One tag on the page that everybody looks at, and one to choose.
+  const tag = await call(page, `POST ${W}/tags`, { path, body: { name: "Urgent" } });
+  const later = await call(page, `POST ${W}/tags`, { path, body: { name: "Later" } });
+  expect(later.status).toBe(201);
+  const tag_id = read(tag.body, "id");
+  const tagged = await call(page, `PUT ${W}/pages/{page_id}/tags/{tag_id}`, {
+    path: { ...path, page_id: plan, tag_id },
+  });
+  expect(tagged.status).toBe(204);
+  await importInto(page, path, general, plan);
+  return {
+    tag: `/w/family/tags/${tag_id}`,
+    invite: pathOf(read(invite.body, "link", "url")),
+    page: pageAddress(plan),
+    trashed: pageAddress(old),
+    restricted: pageAddress(mine),
+  };
+}
+
+/**
+ * What a program did with a token of Ana's, for the list of that: it made a page in General and
+ * moved it below another one.
+ */
+async function importInto(
+  page: Page,
+  path: { workspace_id: string },
+  space: { in: "space"; space_id: string },
+  below: string,
+): Promise<void> {
+  const token = await call(page, `POST ${W}/tokens`, {
+    path,
+    body: {
+      name: "Importer",
+      scope: "write",
+      reach: { kind: "space", space_id: space.space_id },
+      lifetime: "week",
+    },
+  });
+  expect(token.status).toBe(201);
+  const program = await request.newContext({
+    baseURL: ORIGIN,
+    extraHTTPHeaders: { authorization: `Bearer ${read(token.body, "secret")}` },
+  });
+  const pages = `/api/workspaces/${path.workspace_id}/pages`;
+  const order = { to: "last" };
+  const made = await program.post(pages, {
+    data: { parent: space, order, title: "Imported", icon: null },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const body: unknown = await made.json();
+  const moved = await program.post(`${pages}/${read(body, "node", "id")}/move`, {
+    data: { parent: { in: "page", page_id: below }, order, access_change: "ask" },
+  });
+  expect(moved.status(), await moved.text()).toBe(200);
+  await program.dispose();
+}
+
+/** The first test of each part: a server with everything on it that the others show. */
+async function makeWorld({ page, browser }: { page: Page; browser: Browser }): Promise<void> {
+  await page.goto(setupLink());
+  await expect(page.getByRole("heading", { level: 1, name: "Set up Zettel" })).toBeVisible();
+  await expectAccessibleAtEverySize(page);
+  await claim(page, ana, "Family");
+  const path = { workspace_id: await workspaceId(page, "family") };
+  const made = await fill(page, path);
+
+  // A member, a guest with one page, and somebody who left a page behind.
+  const bobs = await joinFamily(page, browser, bob, "member");
+  const guests = await joinFamily(page, browser, gus, "guest");
+  const shared = await call(page, `PUT ${W}/pages/{page_id}/access`, {
+    path: { ...path, page_id: idIn(made.page) },
+    body: {
+      grantee: { kind: "user", user_id: (await whoAmI(guests)).id },
+      change: { change: "set", level: "comment" },
+    },
+  });
+  expect(shared.status).toBe(204);
+  const dans = await joinFamily(page, browser, dan, "member");
+  await makePage(dans, "Diary", { in: "space", space_id: await ownSpace(dans) });
+  const { id: user_id } = await whoAmI(dans);
+  const left = await call(dans, `DELETE ${W}/members/{user_id}`, { path: { ...path, user_id } });
+  expect(left.status).toBe(204);
+  // Somebody whose account the screens disable and enable.
+  const eves = await joinFamily(page, browser, eve, "member");
+  const reset = await call(page, "POST /api/admin/users/{user_id}/reset-link", {
+    path: { user_id: (await whoAmI(bobs)).id },
+  });
+
+  const sessions: World["sessions"] = {
+    ana: await sessionOf(page),
+    guest: await sessionOf(guests),
+    "without a workspace": await sessionOf(dans),
+    nobody: { cookies: [], origins: [] },
+  };
+  // A failure of another test shows the browsers that are still open, and these are not its own.
+  for (const other of [bobs, guests, dans, eves]) await other.context().close();
+  const all: World = { sessions, made: { ...made, reset: pathOf(read(reset.body, "url")) } };
+  writeFileSync(world, JSON.stringify(all));
+}
+
+const isWorld = (value: unknown): value is World =>
+  typeof value === "object" && value !== null && "sessions" in value && "made" in value;
+
+function readWorld(): World {
+  const written: unknown = JSON.parse(readFileSync(world, "utf8"));
+  if (!isWorld(written)) throw new Error("the first test left no world");
+  return written;
+}
+
+/** The id in the address of a page. */
+const idIn = (address: string) =>
+  (address.split("/").at(-1) ?? "").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+
+async function look(browser: Browser, screen: Screen): Promise<void> {
+  const { route, who = "ana", address, open, part } = screen;
+  const { sessions, made } = readWorld();
+  for (const size of sizes) {
+    const page = await newPerson(browser, { storageState: sessions[who], viewport: size });
+    await page.goto(address?.(made) ?? route.replace("$slug", "family"));
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    if (open !== undefined) await expect(await open(page)).toBeVisible();
+    // Nothing is still on its way: a screen that waits shows less than there is.
+    await expect(page.getByRole("status", { name: /^Loading/ })).toHaveCount(0);
+    await expectFits(page);
+    await expectAccessible(page, part);
+    await page.context().close();
+  }
+}
+
+/** The tests of a spec file: whether everybody can use the screens of this part. */
+export function lookAtScreens(wanted: Part): void {
+  test("the setup screen, and everything that the others show", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    await makeWorld({ page, browser });
+  });
+  for (const screen of screens.filter((it) => partOf(it) === wanted)) {
+    const { route, name } = screen;
+    test(`${route}${name === undefined ? "" : `, ${name}`}`, ({ browser }) =>
+      look(browser, screen));
+  }
+}

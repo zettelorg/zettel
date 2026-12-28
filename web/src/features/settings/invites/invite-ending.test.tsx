@@ -94,7 +94,7 @@ describe("revoking", () => {
     await choose(user, "Old one", "Remove from the list");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The invite “Old one” was not removed. Something went wrong on the server. Try again.",
+      "We don't know if the invite “Old one” was removed. The server did not say. What is shown here was asked for again: check it before you do anything else.",
     );
     expect(await row("Old one")).toBeInTheDocument();
     expect(queryToast("Something went wrong on the server. Try again.")).not.toBeInTheDocument();
@@ -117,8 +117,10 @@ describe("revoking", () => {
     await choose(user, "Old one", "Remove from the list");
     await choose(user, "Older still", "Remove from the list");
 
-    expect(await screen.findByText(/^The invite “Older still” was not removed\./)).toBeVisible();
-    expect(screen.getByText(/^The invite “Old one” was not removed\./)).toBeVisible();
+    expect(
+      await screen.findByText(/^We don't know if the invite “Older still” was removed\./),
+    ).toBeVisible();
+    expect(screen.getByText(/^We don't know if the invite “Old one” was removed\./)).toBeVisible();
   });
 
   it("removes an expired one without asking: nothing is lost", async () => {

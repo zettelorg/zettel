@@ -1,6 +1,7 @@
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { AppIcon } from "./app-icon/AppIcon";
 import { PageHeading } from "./page-heading";
 
 /** A link in running text, on these pages and in their dialogs. */
@@ -52,12 +53,7 @@ export function AuthPage({ title, standIn = false, lead, children, footer }: Aut
     <main className="flex min-h-full flex-col items-center bg-sidebar px-4 pt-10 pb-12 shell:pt-[13vh]">
       <div className="w-full max-w-[25rem]">
         <p className="mb-5 flex items-center gap-2.5 px-1 text-lg font-semibold tracking-title">
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded-sm bg-accent text-base font-bold text-on-accent"
-          >
-            Z
-          </span>
+          <AppIcon />
           Zettel
         </p>
         <div

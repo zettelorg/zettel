@@ -2,7 +2,7 @@
 //! transaction that does it, and here are the words.
 //!
 //! What happens comes first, then people, then numbers, and what somebody else has written comes last. Two
-//! places are separated by an arrow, which no title keeps (`zettel_mcp::words`).
+//! places are separated by an arrow, which no title keeps (`zettel_tools::words`).
 
 mod people;
 
@@ -14,7 +14,7 @@ use zettel_db::approval::{
 };
 use zettel_db::body::Beginning;
 use zettel_doc::blocks::Extent;
-use zettel_mcp::{Approval, words};
+use zettel_tools::{Approval, words};
 
 use people::{and_then, change, count, count_change, is_about_one};
 

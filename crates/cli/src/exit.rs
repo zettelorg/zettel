@@ -59,7 +59,9 @@ impl Exit {
             | ApiErrorCode::InvalidCredentials
             | ApiErrorCode::Reauthenticate
             | ApiErrorCode::PasswordSignInOff => Self::SignedOut,
-            ApiErrorCode::Forbidden | ApiErrorCode::CrossOrigin => Self::Forbidden,
+            ApiErrorCode::Forbidden
+            | ApiErrorCode::CrossOrigin
+            | ApiErrorCode::NotYourImport => Self::Forbidden,
             ApiErrorCode::NotFound | ApiErrorCode::LinkInvalid => Self::NotThere,
             ApiErrorCode::UnknownRoute | ApiErrorCode::MethodNotAllowed => Self::TooOld,
             ApiErrorCode::Conflict

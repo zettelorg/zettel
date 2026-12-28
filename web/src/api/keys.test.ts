@@ -26,6 +26,10 @@ it("puts every key of a workspace below that workspace's own", () => {
   ];
   for (const key of below) expect(key.slice(0, 2)).toEqual(workspace(w));
 
+  // What a tag's pages are asked for under is below the key that reaches the pages of every tag.
+  expect(taggedPages(w, t).slice(0, 4)).toEqual(keys.tagged(w));
+  expect(pageTags(w, p).slice(0, 3)).toEqual(keys.tags(w));
+
   const admin = [adminUsers, adminAudit, adminSso];
   const signIn = [session, devices, signInMethods, accountSignIn, pendingConnection, invitePreview];
   const all = [...signIn, ...admin, workspace(w), ...below];

@@ -140,7 +140,8 @@ fn parameters_follow_the_path_and_an_optional_one_may_be_null() {
 }
 
 #[test]
-fn a_socket_and_a_redirect_are_left_out() {
+fn what_is_not_for_request_is_left_out() {
+    let events = json!({ "text/event-stream": { "itemSchema": reference("Page") } });
     let file = table(&[
         (
             "get /api/events",
@@ -149,6 +150,10 @@ fn a_socket_and_a_redirect_are_left_out() {
         (
             "get /api/callback",
             json!({ "responses": { "303": { "description": "" } } }),
+        ),
+        (
+            "post /api/turns",
+            json!({ "responses": { "200": { "description": "", "content": events } } }),
         ),
         (
             "get /api/page",

@@ -114,14 +114,20 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::MemberJoined
         | A::MemberJoinedByGroup
         | A::MemberRoleChanged
+        | A::MemberRoleChangedByGroup
         | A::MemberRemoved
+        | A::MemberRemovedByGroup
+        | A::MemberDisconnected
         | A::MemberLeft
         | A::OwnerRecovered
         | A::GroupCreated
         | A::GroupRenamed
         | A::GroupDeleted
         | A::GroupMemberAdded
+        | A::GroupMemberAddedByGroup
         | A::GroupMemberRemoved
+        | A::GroupMemberRemovedByGroup
+        | A::GroupMemberDisconnected
         | A::InviteCreated
         | A::InviteLinkRenewed
         | A::InviteRevoked

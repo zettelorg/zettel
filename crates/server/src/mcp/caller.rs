@@ -1,9 +1,9 @@
-//! Who is behind an MCP request, as far as `zettel-mcp` has to know.
+//! Who is behind an MCP request, as far as `zettel-tools` has to know.
 
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
 use zettel_db::{Credential, Reach, Refusal};
-use zettel_mcp::Caller;
+use zettel_tools::Caller;
 
 use crate::AppState;
 use crate::app_error::AppError;

@@ -6,6 +6,7 @@ import { AlertDialog, Badge, Button, FormError } from "@/ui";
 
 import { useSignInAddress } from "./address";
 import { FailureNotice } from "./failures";
+import { losses, ownerFirst } from "./gifts";
 import { lastUsed } from "./last-used";
 import { LoadFailure } from "./parts";
 import {
@@ -63,6 +64,7 @@ const onlyWayIn = {
 const canDisconnect = {
   allowed: true,
   only_way_in: false,
+  last_owner: false,
 } as const satisfies Record<Disconnect, boolean>;
 
 type Linked = Extract<ProviderLink["link"], { state: "linked" }>;
@@ -88,7 +90,13 @@ function LinkedRow({ provider: { provider, name }, link, password }: LinkedRowPr
       detail={
         <>
           <p>{[link.email, lastUsed(link.last_used_at, now)].filter(Boolean).join(" · ")}</p>
-          {stuck && <p id={reasonId}>{onlyWayIn[password]}</p>}
+          {stuck && (
+            <p id={reasonId}>
+              {link.disconnect === "last_owner"
+                ? ownerFirst(link.gifts, name)
+                : onlyWayIn[password]}
+            </p>
+          )}
         </>
       }
       action={
@@ -101,7 +109,7 @@ function LinkedRow({ provider: { provider, name }, link, password }: LinkedRowPr
             trigger={<Button aria-label={label}>Disconnect…</Button>}
             tone="danger"
             title={`Disconnect ${name}?`}
-            description={`You will no longer get into this account through ${name}${known}, and you are signed out everywhere else that you signed in through it. From then on you sign in with your password.`}
+            description={`You will no longer get into this account through ${name}${known}, and you are signed out everywhere else that you signed in through it. From then on you sign in with your password.${losses(link, name)}`}
             confirmLabel="Disconnect"
             onConfirm={() => disconnect.mutateAsync(provider)}
             failureMessage={(error) => disconnectFailure(error, name)}

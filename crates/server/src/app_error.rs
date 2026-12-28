@@ -236,7 +236,6 @@ mod tests {
     use zettel_db::Constraint;
 
     use super::*;
-    use crate::stub::not_built;
 
     fn sent(error: DbError) -> ApiError {
         AppError::from(error).into()
@@ -251,8 +250,10 @@ mod tests {
             response.extensions().get::<NotBuilt>().is_some()
         };
         let in_database = || DbError::Internal(NotBuilt.into());
-        assert!(is_marked(not_built()));
-        assert!(is_marked(not_built().within("account")));
+        assert!(is_marked(AppError::Internal(NotBuilt.into())));
+        assert!(is_marked(
+            AppError::Internal(NotBuilt.into()).within("account")
+        ));
         assert!(is_marked(in_database().into()));
         // As the database's own errors for saving and for the bytes of files hold it.
         let wrapped = zettel_db::body::SaveError::Failed(in_database());

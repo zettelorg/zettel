@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+#
+# Validate the PR title against Conventional Commits.
+#
+# The title is what lands as the squash-merge subject (and what a reader sees in the PR list), and
+# git-cliff (cliff.toml) builds CHANGELOG.md from conventional commit subjects — a title that does
+# not parse is dropped from the changelog. The check is the `pr:title` mise task, so it runs the same
+# way locally.
+#
+# Runs on `pull_request`, not `pull_request_target`: it needs no secrets. The title is
+# attacker-controlled text, so it reaches the script only through an env var, never by `${{ }}`
+# interpolation into the script body (template injection).
+name: PR Title
+
+on:
+  pull_request:
+    # `ready_for_review` is not a default activity type; without it a PR developed as a draft
+    # would reach "ready" with its title never checked. Naming any type replaces the defaults,
+    # so they are listed too.
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Conventional Commits
+    # A draft has not had to settle its title yet. `ready_for_review` brings the check back.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The check is plain bash: install no tools.
+      MISE_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: $/.github/actions/setup
+      - run: mise run pr:title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}

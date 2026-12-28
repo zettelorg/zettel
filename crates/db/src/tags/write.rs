@@ -159,6 +159,32 @@ pub async fn ensure_tags(tx: &mut WorkspaceTx, names: &[TagName]) -> Result<Vec<
     Ok(tags.into_iter().map(TagId).collect())
 }
 
+/// Puts tags on pages that were made in this transaction and have none. A tag that somebody has deleted
+/// meanwhile is left out. How many a page may have is for the caller to see to.
+pub(crate) async fn tag_new_pages(
+    tx: &mut WorkspaceTx,
+    tags: &[(PageId, TagId)],
+) -> Result<(), DbError> {
+    if tags.is_empty() {
+        return Ok(());
+    }
+    let (pages, tags): (Vec<Uuid>, Vec<Uuid>) =
+        tags.iter().map(|(page, tag)| (page.0, tag.0)).unzip();
+    // Search reads a new page in any case, so nobody has to tell it.
+    sqlx::query(
+        "INSERT INTO property_values (workspace_id, page_id, property_id, slot, option_id)
+         SELECT $1, new.page_id, o.property_id, o.id, o.id
+           FROM unnest($2::uuid[], $3::uuid[]) AS new (page_id, tag_id)
+           JOIN property_options o ON o.workspace_id = $1 AND o.id = new.tag_id",
+    )
+    .bind(tx.scope().workspace_id().0)
+    .bind(pages)
+    .bind(tags)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
 /// A tag as it is now, or `None` if it is not there.
 async fn stored(tx: &mut WorkspaceTx, tag: TagId) -> Result<Option<Tag>, DbError> {
     let row: Option<TagRow> = sqlx::query_as(

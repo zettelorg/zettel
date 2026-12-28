@@ -9,7 +9,9 @@ use zettel_api::{
     PageId, PageNode, PageOrder, ParentRef, SetGrant, TokenLifetime, TokenReach, TokenScope,
     TreePage, WorkspaceEvent, WorkspaceId,
 };
+use zettel_test_support::page_client::Address;
 use zettel_test_support::socket::{self, Client};
+use zettel_test_support::{Browser, PageClient};
 
 use crate::person::Segment;
 use crate::{Call, CallError, Person, typed};
@@ -52,8 +54,7 @@ impl Member {
     ///
     /// Fails if there is no answer.
     pub async fn open_socket(&self) -> Result<Result<Client, u16>> {
-        let server = self.person.server().strip_prefix("http://");
-        let server: SocketAddr = server.context("not http")?.parse()?;
+        let server = self.address()?;
         let (name, value) = self.person.credential().context("nobody is signed in")?;
         let headers = [
             (HeaderName::from_static(name), value.as_str()),
@@ -76,6 +77,29 @@ impl Member {
         let mut client = opened.map_err(refused)?;
         client.hears(WorkspaceEvent::Ready).await?;
         Ok(client)
+    }
+
+    /// Opens a page to write on it, under a client id of its own, and waits until that is possible.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is refused.
+    pub async fn open_page(&self, page: PageId, client: u32) -> Result<PageClient> {
+        let at = Address {
+            server: self.address()?,
+            workspace: self.workspace,
+            page,
+        };
+        let (name, value) = self.person.credential().context("nobody is signed in")?;
+        let credential = (HeaderName::from_static(name), value.as_str());
+        let mut open = PageClient::join_with(at, credential, Browser::new(client)?).await?;
+        open.until(|open| open.level().is_some()).await?;
+        Ok(open)
+    }
+
+    fn address(&self) -> Result<SocketAddr> {
+        let server = self.person.server().strip_prefix("http://");
+        Ok(server.context("not http")?.parse()?)
     }
 
     /// Makes a page at the end of `parent`.

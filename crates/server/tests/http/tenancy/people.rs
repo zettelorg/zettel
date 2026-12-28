@@ -3,7 +3,10 @@
 use anyhow::{Context as _, Result};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, AuditAction, AuditPage, Group, Member, TokenScope, WorkspaceRole};
+use zettel_api::{
+    AfterGroup, ApiErrorCode, AuditAction, AuditPage, Group, Member, RemovedFromGroup, TokenScope,
+    WorkspaceRole,
+};
 
 use super::{send, send_with_token, uri, world};
 
@@ -98,7 +101,12 @@ async fn groups_are_made_filled_and_deleted() -> Result<()> {
     for (method, members) in [(Method::PUT, vec![a.guest.id]), (Method::DELETE, vec![])] {
         for time in ["once", "twice"] {
             let done = send(&app, admin, method.clone(), &place, Value::Null).await?;
-            assert_eq!(done.status, StatusCode::NO_CONTENT, "{method} {time}");
+            if method == Method::DELETE {
+                let next = done.json::<RemovedFromGroup>()?.afterwards;
+                assert_eq!(next, AfterGroup::StaysOut, "{time}");
+            } else {
+                assert_eq!(done.status, StatusCode::NO_CONTENT, "{time}");
+            }
         }
         let list = send(&app, &a.member, Method::GET, &groups, Value::Null).await?;
         let list: Vec<Group> = list.json()?;

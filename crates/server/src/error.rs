@@ -139,7 +139,8 @@ pub(crate) fn status(code: ApiErrorCode) -> StatusCode {
         ApiErrorCode::Forbidden
         | ApiErrorCode::Reauthenticate
         | ApiErrorCode::PasswordSignInOff
-        | ApiErrorCode::CrossOrigin => StatusCode::FORBIDDEN,
+        | ApiErrorCode::CrossOrigin
+        | ApiErrorCode::NotYourImport => StatusCode::FORBIDDEN,
         ApiErrorCode::NotFound | ApiErrorCode::UnknownRoute => StatusCode::NOT_FOUND,
         ApiErrorCode::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
         ApiErrorCode::Conflict

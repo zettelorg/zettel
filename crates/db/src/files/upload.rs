@@ -3,10 +3,10 @@
 use zettel_api::{AccessLevel, FileId, FileName, Made, PageId, StoredFile};
 
 use super::check_page;
-use super::incoming::{Incoming, check_room};
+use super::incoming::{Incoming, Purpose, check_room, settle};
 use super::read::stored_file;
 use super::store::{BlobRef, Stored};
-use crate::write::retry;
+use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, PageAccess, Scope};
 
 /// A file that is on its way to a page: see [`Incoming`].
@@ -24,6 +24,50 @@ impl Upload {
     pub fn blob(&self) -> &BlobRef {
         self.incoming.blob()
     }
+}
+
+/// A file whose bytes are all stored.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NewFile<'a> {
+    pub(crate) page: PageId,
+    pub(crate) id: FileId,
+    pub(crate) name: &'a FileName,
+    pub(crate) incoming: &'a Incoming,
+    pub(crate) stored: &'a Stored,
+}
+
+/// Puts files on pages of the caller. Whether they fit there has been asked before.
+pub(crate) async fn put_on_pages(
+    tx: &mut WorkspaceTx,
+    files: &[NewFile<'_>],
+) -> Result<(), DbError> {
+    let arrived = files.iter().map(|file| (file.incoming, file.stored));
+    settle(tx, &arrived.collect::<Vec<_>>()).await?;
+    let scope = tx.scope().clone();
+    let sums = files.iter().map(|file| &file.stored.sha256.0[..]);
+    sqlx::query(
+        "INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)
+         SELECT $1, new.id, new.page_id, b.id, new.name, $2
+           FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::bytea[])
+                  AS new (id, page_id, name, sha256)
+          CROSS JOIN LATERAL (
+            SELECT it.id FROM blobs it
+             WHERE it.workspace_id = $1 AND it.sha256 = new.sha256 AND it.state = 'ready' OFFSET 0) b",
+    )
+    .bind(scope.workspace_id().0)
+    .bind(scope.user_id().0)
+    .bind(files.iter().map(|file| file.id.0).collect::<Vec<_>>())
+    .bind(files.iter().map(|file| file.page.0).collect::<Vec<_>>())
+    .bind(
+        files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(sums.collect::<Vec<_>>())
+    .execute(tx.conn())
+    .await?;
+    Ok(())
 }
 
 impl Db {
@@ -70,9 +114,10 @@ impl Db {
         let mut tx = self.write_in(&page.scope().beforehand()).await?;
         tx.live_page(page.page_id(), AccessLevel::Edit).await?;
         check_page(&mut tx, page.page_id(), 1).await?;
-        let incoming = self.take_room(&mut tx, announced).await?;
+        let room = self.take_room(&mut tx, Purpose::File, &[announced]).await?;
         tx.commit().await?;
-        Ok(incoming)
+        let incoming = room.into_iter().next();
+        incoming.ok_or_else(|| DbError::Internal(anyhow::anyhow!("no room was taken")))
     }
 
     /// Puts the file on its page once all of it is stored. Access and room are looked at again, because a
@@ -107,21 +152,15 @@ impl Db {
         tx.live_page(upload.page, AccessLevel::Edit).await?;
         check_page(&mut tx, upload.page, 1).await?;
         check_room(&mut tx).await?;
-        upload.incoming.settle(&mut tx, stored).await?;
         let id = FileId::generate();
-        sqlx::query(
-            "INSERT INTO files (workspace_id, id, page_id, blob_id, name, created_by)
-             SELECT $1, $2, $3, id, $4, $5 FROM blobs
-              WHERE workspace_id = $1 AND sha256 = $6 AND state = 'ready'",
-        )
-        .bind(upload.scope.workspace_id().0)
-        .bind(id.0)
-        .bind(upload.page.0)
-        .bind(upload.name.as_str())
-        .bind(upload.scope.user_id().0)
-        .bind(stored.sha256.0.as_slice())
-        .execute(tx.conn())
-        .await?;
+        let file = NewFile {
+            page: upload.page,
+            id,
+            name: &upload.name,
+            incoming: &upload.incoming,
+            stored,
+        };
+        put_on_pages(&mut tx, &[file]).await?;
         let file = stored_file(id, upload.name.clone(), stored.media, stored.size)?;
         tx.tell_subject(upload.page.0);
         tx.tell_made(Made::File { file_id: id });

@@ -19,17 +19,14 @@ use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use zettel_ops::Catalog;
+use zettel_tools::{Api, Caller, Failure, NotATool, Reply, Tool, ToolProblem, Tools, capped};
 
-use crate::api::Api;
-use crate::caller::Caller;
+use crate::definition::listed;
 use crate::envelope::{Envelope, fill};
-use crate::failure::{Failure, ToolProblem};
 use crate::finder::Finder;
+use crate::icon::icons;
 use crate::instructions::instructions;
 use crate::options::Options;
-use crate::reply::Reply;
-use crate::text::capped;
-use crate::tools::{NotATool, Tool, Tools};
 
 /// The largest request, in bytes. A request with the text of a page will need more.
 const BODY_LIMIT: usize = 1024 * 1024;
@@ -144,7 +141,9 @@ impl Zettel {
 
 impl ServerHandler for Zettel {
     fn get_info(&self) -> ServerConfig {
-        let about = Implementation::new("zettel", &*self.version).with_title("Zettel");
+        let about = Implementation::new("zettel", &*self.version)
+            .with_title("Zettel")
+            .with_icons(icons());
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(about)
     }
@@ -184,7 +183,7 @@ impl ServerHandler for Zettel {
         let Admitted {
             caller, options, ..
         } = Admitted::of(&context)?;
-        let listed = ListToolsResult::with_all_items(self.tools.listed(caller, options));
+        let listed = ListToolsResult::with_all_items(listed(&self.tools, caller, options));
         Ok(listed
             .with_ttl_ms(FRESH_FOR_MS)
             .with_cache_scope(CacheScope::Private))

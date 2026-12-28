@@ -20,6 +20,7 @@ import type {
   PageId,
   PageNode,
   PageServerMessage,
+  PageVersion,
   Position,
   PublicLinkId,
   PublicLinkSecret,
@@ -107,6 +108,7 @@ interface WireTexts {
   BlockId: BlockId;
   Day: Day;
   InviteToken: InviteToken;
+  PageVersion: PageVersion;
   Position: Position;
   PublicLinkSecret: PublicLinkSecret;
   ResetToken: ResetToken;
@@ -126,6 +128,8 @@ const shapes = {
   // The form alone: whether the month has that day is for whoever read it from somebody's typing.
   Day: /^\d{4}-\d{2}-\d{2}$/,
   InviteToken: token,
+  // A version of a page, as a test holds one: 24 bytes in hex.
+  PageVersion: /^[0-9a-f]{48}$/,
   Position: /^[0-9A-Za-z]{2,200}$/,
   PublicLinkSecret: token,
   ResetToken: token,
@@ -207,6 +211,7 @@ const idOfMade = {
   file: "file_id",
   files: "page_id",
   tag: "tag_id",
+  import: "import_id",
   invite: "invite_id",
   token: "token_id",
   public_link: "public_link_id",

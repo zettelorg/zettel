@@ -291,6 +291,42 @@ proptest! {
     }
 }
 
+/// After each key, also when the word so far reads like a contraction that it does not become: `an't` is one word, and
+/// `an'tqlwq` is two.
+#[test]
+fn a_word_with_an_apostrophe_is_found_after_every_key() {
+    for word in [
+        "an'tqlwq",
+        "an’tqlwq",
+        "can't",
+        "CAN’T",
+        "couldn't've",
+        "rock'n'roll",
+        "rock'n'table",
+        "l'heure",
+        "l’semaine",
+        "O'Brien",
+        "o'reilly",
+        "dogs'",
+        "dogs’",
+    ] {
+        let page = format!("the plan {word} for today");
+        for (end, c) in word.char_indices() {
+            let typed = &word[..end + c.len_utf8()];
+            for input in [
+                typed.to_owned(),
+                format!("\"{typed}"),
+                format!("\"plan {typed}"),
+            ] {
+                assert!(finds(&input, LastWord::InProgress, &page), "{input}");
+            }
+            let compound = format!("wi-{typed}");
+            let page = format!("wi-{word}");
+            assert!(finds(&compound, LastWord::InProgress, &page), "{compound}");
+        }
+    }
+}
+
 #[test]
 fn words_without_end_are_cut() {
     let marks = format!("a{}", "\u{1D165}".repeat(100_000));

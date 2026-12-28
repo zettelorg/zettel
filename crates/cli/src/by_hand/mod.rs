@@ -30,7 +30,8 @@ pub(crate) const INSTEAD: [(&str, Instead); 8] = [
 pub(crate) enum Instead {
     /// This command calls it and does the rest as well: it keeps the session, or forgets it.
     Command(&'static str),
-    /// It opens a WebSocket, or takes or gives the bytes of a file. No command does either yet.
+    /// It opens a WebSocket, answers with a stream of events, or takes or gives the bytes of a file. No command
+    /// does any of that yet.
     Nothing,
 }
 

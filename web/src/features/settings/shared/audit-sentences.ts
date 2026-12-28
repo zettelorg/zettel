@@ -50,6 +50,16 @@ function a(word: string): string {
 }
 
 /**
+ * What a rule for groups of the sign-in provider did, and the rule as it is written in the settings:
+ * "member (family=home:member)". Older entries say only what.
+ */
+function byRule(detail: string): { what: string; by: string } {
+  const start = detail.indexOf(" (");
+  if (start < 0) return { what: detail, by: "" };
+  return { what: detail.slice(0, start), by: `, by the rule ${detail.slice(start + 2, -1)}` };
+}
+
+/**
  * One sentence for everything that is logged. A new action in the API does not compile until it
  * has its sentence here.
  */
@@ -75,11 +85,21 @@ export const sentences = {
     `${subject} stopped being a server admin through the sign-in provider.`,
   workspace_renamed: ({ actor, detail }) => `${actor} renamed the workspace to ${detail}.`,
   member_joined: ({ subject, detail }) => `${subject} joined as ${a(detail)}.`,
-  member_joined_by_group: ({ subject, detail }) =>
-    `${subject} joined as ${a(detail)} through a group at the sign-in provider.`,
+  member_joined_by_group: ({ subject, detail }) => {
+    const { what, by } = byRule(detail);
+    return `${subject} joined as ${a(what)} through a group at the sign-in provider${by}.`;
+  },
   member_role_changed: ({ actor, subject, detail }) =>
     `${actor} changed the role of ${subject} from ${detail.replace(" → ", " to ")}.`,
+  member_role_changed_by_group: ({ subject, detail }) => {
+    const { what, by } = byRule(detail);
+    return `The role of ${subject} changed from ${what.replace(" → ", " to ")} with their groups at the sign-in provider${by}.`;
+  },
   member_removed: ({ actor, subject }) => `${actor} removed ${subject} from the workspace.`,
+  member_removed_by_group: ({ subject, detail }) =>
+    `${subject} was removed from the workspace, because the sign-in provider no longer lists them in the group of the rule ${detail}.`,
+  member_disconnected: ({ subject, detail }) =>
+    `${subject} disconnected their account from the sign-in provider, and left the workspace with it. The rule ${detail} had let them in.`,
   member_left: ({ subject }) => `${subject} left the workspace.`,
   owner_recovered: ({ actor, subject }) =>
     `${actor} made ${subject} an owner, because no owner could sign in.`,
@@ -88,8 +108,14 @@ export const sentences = {
   group_deleted: ({ actor, detail }) => `${actor} deleted the group ${detail}.`,
   group_member_added: ({ actor, subject, detail }) =>
     `${actor} added ${subject} to the group ${detail}.`,
+  group_member_added_by_group: ({ subject, detail }) =>
+    `${subject} is in a group here because of a group at the sign-in provider, by the rule ${detail}.`,
   group_member_removed: ({ actor, subject, detail }) =>
     `${actor} removed ${subject} from the group ${detail}.`,
+  group_member_removed_by_group: ({ subject, detail }) =>
+    `${subject} is no longer in a group here, because the sign-in provider no longer lists them in the group of the rule ${detail}.`,
+  group_member_disconnected: ({ subject, detail }) =>
+    `${subject} disconnected their account from the sign-in provider, and left a group here with it. The rule ${detail} had put them in.`,
   invite_created: ({ actor, detail }) => `${actor} made an invite for ${a(detail)}.`,
   invite_link_renewed: ({ actor }) => `${actor} made a new link for an invite.`,
   invite_revoked: ({ actor }) => `${actor} revoked an invite.`,

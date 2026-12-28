@@ -66,7 +66,11 @@ fn check(catalog: &Catalog, operation: &Operation, path: &[(&str, Segment)]) -> 
     let schemas = catalog.schemas();
     let made = match &operation.answer {
         Answer::Json(shape) => schemas.reachable(shape.schema()),
-        Answer::Nothing | Answer::Bytes(_) | Answer::Socket | Answer::Redirect => BTreeSet::new(),
+        Answer::Nothing
+        | Answer::Bytes(_)
+        | Answer::Events(_)
+        | Answer::Socket
+        | Answer::Redirect => BTreeSet::new(),
     };
     let all = reads(catalog, operation).find(|it| {
         let has_it = items(schemas, it).is_some_and(|item| made.contains(&item));

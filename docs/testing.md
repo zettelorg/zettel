@@ -95,7 +95,7 @@ ZETTEL_MEMORY_SECONDS=300 mise run test:memory
 Plain `cargo test` does not run setup scripts, so these tests fail there with a message that says so.
 
 **Another Postgres.** The docker daemon may be a remote one (`DOCKER_HOST`, with TLS), as long as the ports that it publishes can be reached on that host.
-That is how CI runs the tests. Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for somebody who may make databases there, such as
+Or set `ZETTEL_TEST_DATABASE_URL` to the address of any Postgres, for somebody who may make databases there, such as
 `postgres://postgres:postgres@postgres:5432/postgres`. No container is started then, and only the template is made anew. Two runs
 must not share one such server at the same time.
 

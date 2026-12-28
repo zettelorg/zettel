@@ -63,11 +63,11 @@ glob = "*.sh"
 run = "mise x -- shellcheck -x {staged_files}"
 
 [pre-commit.commands.actionlint]
-glob = ".gitea/workflows/*.{yml,yaml}"
-run = "mise x -- actionlint -config-file .gitea/actionlint.yaml {staged_files}"
+glob = ".github/workflows/*.{yml,yaml}"
+run = "mise x -- actionlint {staged_files}"
 
 [pre-commit.commands.zizmor]
-glob = ".gitea/workflows/*.{yml,yaml}"
+glob = [".github/workflows/*.{yml,yaml}", ".github/actions/**/action.yml"]
 run = "mise x -- zizmor --offline {staged_files}"
 
 # Optional but cheap: the ratchets build only xtask, never the workspace, so they catch a

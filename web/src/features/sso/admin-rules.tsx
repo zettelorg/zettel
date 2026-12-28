@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 import type {
+  GroupEffect,
+  GroupFill,
   GroupRule,
   InviteRole,
   NewAccounts,
@@ -62,8 +64,16 @@ const asRole = {
 /** `*` in the place of a group: everyone who signs in. */
 const everyone = "*";
 
+const effects = {
+  add: { everyone: "", group: "" },
+  follow: {
+    everyone: ", and has the role of this rule from then on",
+    group: ", for as long as they are in the group",
+  },
+} as const satisfies Record<GroupEffect, Record<"everyone" | "group", string>>;
+
 function JoinRule({
-  rule: { group, workspace, role },
+  rule: { group, workspace, role, effect },
   provider,
 }: {
   rule: GroupRule;
@@ -76,18 +86,23 @@ function JoinRule({
   );
   return group === everyone ? (
     <>
-      Everyone who signs in through {provider} joins {where}.
+      Everyone who signs in through {provider} joins {where}
+      {effects[effect].everyone}.
     </>
   ) : (
     <>
-      Members of the group <Name>{group}</Name> join {where}.
+      Members of the group <Name>{group}</Name> join {where}
+      {effects[effect].group}.
     </>
   );
 }
 
-/** The setting as it would be written: `family=smith-family:member, *=wiki:guest`. */
+/** The setting as it would be written: `family=smith-family:member:follow, *=wiki:guest`. */
 function workspacesSetting(rules: readonly GroupRule[]): string {
-  const written = rules.map(({ group, workspace, role }) => `${group}=${workspace}:${role}`);
+  const written = rules.map(
+    ({ group, workspace, role, effect }) =>
+      `${group}=${workspace}:${role}${effect === "follow" ? ":follow" : ""}`,
+  );
   return `ZETTEL_OIDC_WORKSPACES=${written.join(", ")}`;
 }
 
@@ -108,10 +123,61 @@ function WorkspaceRules({
           <JoinRule rule={rule} provider={provider} />
         </span>
       ))}
+      {rules.some(({ effect }) => effect === "follow") && (
+        <Aside>
+          The groups are looked at when somebody signs in through {provider}, not before. Whoever is
+          in the group no more loses what the rule gave them then, unless {provider} names no group
+          of theirs at all: that takes nothing away. What somebody in the workspace gave them stays.
+        </Aside>
+      )}
+      {rules.some(({ effect }) => effect === "add") && (
+        <Aside>
+          A rule without <code className="font-mono text-code">:follow</code> removes nobody. To
+          take somebody out of the workspace, take them out of both: somebody removed only from the
+          workspace joins again at their next sign-in. It changes no role either.
+        </Aside>
+      )}
+    </Rule>
+  );
+}
+
+function FillRule({
+  rule: { group, workspace, fills },
+  provider,
+}: {
+  rule: GroupFill;
+  provider: ProviderName;
+}) {
+  const where = (
+    <>
+      in the group <Name>{fills}</Name> of the workspace <Name>{workspace}</Name>
+    </>
+  );
+  return group === everyone ? (
+    <>
+      Every member who signs in through {provider} is {where}.
+    </>
+  ) : (
+    <>
+      Members of the group <Name>{group}</Name> are {where}, if they are in the workspace.
+    </>
+  );
+}
+
+function FillRules({ rules, provider }: { rules: readonly GroupFill[]; provider: ProviderName }) {
+  if (rules.length === 0) return null;
+  const written = rules.map(({ group, workspace, fills }) => `${group}=${workspace}:${fills}`);
+  return (
+    <Rule setting={`ZETTEL_OIDC_GROUPS=${written.join(", ")}`}>
+      {rules.map((rule) => (
+        <span key={`${rule.group} ${rule.workspace} ${rule.fills}`} className="block">
+          <FillRule rule={rule} provider={provider} />
+        </span>
+      ))}
       <Aside>
-        To take somebody out of a workspace, take them out of both. Leaving the group alone removes
-        nobody from a workspace, and somebody removed only from the workspace joins again at their
-        next sign-in.
+        Somebody has to make such a group first. From then on nobody can be put in by hand. The
+        groups at {provider} are looked at when somebody signs in, not before. Whoever was in the
+        group before the rule stays, until somebody takes them out in the workspace.
       </Aside>
     </Rule>
   );
@@ -148,6 +214,7 @@ export function Rules({ settings, password }: RulesProps) {
         </Rule>
       )}
       <WorkspaceRules rules={settings.workspaces} provider={name} />
+      <FillRules rules={settings.groups} provider={name} />
       <Rule setting={`ZETTEL_OIDC_SESSION_DAYS=${days}`}>
         A session that began at {name} ends after {inDays(days)}. Signing in again takes one click.
       </Rule>

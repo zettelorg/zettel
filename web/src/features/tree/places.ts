@@ -37,6 +37,26 @@ function placeOf(
   return { name: onlyMine ? "your private space" : space.name, onlyMine };
 }
 
+/** Whether a place is there for the reader, as far as the tree knows. */
+export type PlaceState = "there" | "gone" | "unknown";
+
+/**
+ * Whether a place that was chosen earlier is still one. `unknown` until the tree is read: then
+ * every page and space that the reader can open is in it, and one that is not has gone, to the
+ * trash or for good, or is no longer theirs to open. No place at all is `there`.
+ */
+export function usePlaceState(parent: ParentRef | null): PlaceState {
+  const state = useTree();
+  const spaces = useSpaces();
+  if (parent === null) return "there";
+  if (state.status !== "ready" || spaces === undefined) return "unknown";
+  const has =
+    parent.in === "page"
+      ? state.tree.byId.has(parent.page_id)
+      : spaces.some(({ id }) => id === parent.space_id);
+  return has ? "there" : "gone";
+}
+
 /** Names a space or a page for a sentence about moving something there. */
 export function usePlace(parent: ParentRef): Place {
   const state = useTree();
