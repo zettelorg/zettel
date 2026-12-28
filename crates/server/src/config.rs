@@ -137,8 +137,12 @@ impl Config {
     ///
     /// Fails if it is set and is no secret key.
     pub fn secret_key_from_env() -> anyhow::Result<Option<SecretKey>> {
-        let var = |name: &str| text(name, std::env::var_os(name));
-        secret_key(var("ZETTEL_SECRET_KEY")?, var("ZETTEL_SECRET_KEY_FILE")?)
+        let key = std::env::var_os("ZETTEL_SECRET_KEY");
+        let file = std::env::var_os("ZETTEL_SECRET_KEY_FILE");
+        secret_key(
+            text("ZETTEL_SECRET_KEY", key)?,
+            text("ZETTEL_SECRET_KEY_FILE", file)?,
+        )
     }
 
     /// `ZETTEL_BIND` alone, for whoever only asks the server.
