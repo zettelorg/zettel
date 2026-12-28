@@ -161,6 +161,8 @@ jobs:
         with:
           tools: aqua:nextest-rs/nextest/cargo-nextest
       - name: Get the tests
+        # A download that hangs would otherwise use up the whole time of the job.
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests
@@ -283,6 +285,8 @@ jobs:
         with:
           tools: aqua:mikefarah/yq
       - name: Get the image
+        # A download that hangs would otherwise use up the whole time of the job.
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
@@ -315,6 +319,8 @@ jobs:
         with:
           tools: aqua:docker/compose aqua:mikefarah/yq aqua:helm/helm aqua:google/go-containerregistry
       - name: Get the image
+        # A download that hangs would otherwise use up the whole time of the job.
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
@@ -378,6 +384,8 @@ jobs:
         with:
           tools: aqua:helm/helm aqua:mikefarah/yq aqua:google/go-containerregistry
       - name: Get the image
+        # A download that hangs would otherwise use up the whole time of the job.
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: image
