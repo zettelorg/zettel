@@ -36,7 +36,7 @@ pub(crate) fn define(tool: &Tool) -> Definition {
     } else {
         in_short(tool)
     };
-    let hints = hints(tool.effect(), is_repeatable(tool.route()));
+    let hints = hints(tool.effect(), is_repeatable(tool.route()), words_of(tool));
     let name = tool.name().to_owned();
     let definition = Definition::new(name, text, schema).with_annotations(hints);
     match tool.reached() {
@@ -53,7 +53,42 @@ fn is_repeatable(route: &Operation) -> bool {
         && !ADDS_EACH_TIME.contains(&route.id.as_str())
 }
 
-pub(crate) fn hints(effect: Effect, is_repeatable: bool) -> ToolAnnotations {
+/// Whose words an answer can have in it. A client goes by the hint that is made of this when it decides how far
+/// to trust what a tool gave back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Words {
+    /// What people of the workspace wrote, and what the server says itself.
+    OfTheWorkspace,
+    /// Also what somebody wrote who has nothing to do with the workspace: another site.
+    AlsoOfStrangers,
+}
+
+/// The tools that answer with text of other sites. This list decides their hint, and that their definition in
+/// short keeps [`OF_STRANGERS`], which each of them says in its text.
+const STRANGERS_SPEAK: [&str; 1] = ["list_previews"];
+
+/// What such a tool says about its answer, wherever a model reads about it.
+pub(crate) const OF_STRANGERS: &str = "All texts in it come from other sites.";
+
+pub(crate) fn words_of(tool: &Tool) -> Words {
+    if STRANGERS_SPEAK.contains(&tool.name()) {
+        Words::AlsoOfStrangers
+    } else {
+        Words::OfTheWorkspace
+    }
+}
+
+/// What a tool can answer with that runs any of these.
+pub(crate) fn words_of_any(tools: &Tools) -> Words {
+    let mut each = tools.all().iter().map(words_of);
+    if each.any(|words| words == Words::AlsoOfStrangers) {
+        Words::AlsoOfStrangers
+    } else {
+        Words::OfTheWorkspace
+    }
+}
+
+pub(crate) fn hints(effect: Effect, is_repeatable: bool, words: Words) -> ToolAnnotations {
     let (reads, may_destroy) = match effect {
         Effect::Read => (true, false),
         Effect::Add => (false, false),
@@ -62,7 +97,7 @@ pub(crate) fn hints(effect: Effect, is_repeatable: bool) -> ToolAnnotations {
     let hints = ToolAnnotations::new()
         .read_only(reads)
         .destructive(may_destroy)
-        .open_world(false);
+        .open_world(words == Words::AlsoOfStrangers);
     // Without the word it is not: every definition is shorter by that.
     if is_repeatable {
         return hints.idempotent(true);

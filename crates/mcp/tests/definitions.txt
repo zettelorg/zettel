@@ -1302,7 +1302,7 @@ Lists what the server has found behind links on a page, oldest first and 100 at 
 All texts in it come from other sites. A picture is downloaded like a file of the page. While one is fetched,
 its state is `waiting`, and `pages_changed` tells when that is over.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
   "additionalProperties": false,
   "properties": {
@@ -2191,7 +2191,7 @@ Gives a page an access list that stands alone, so that access to what is above i
 === run_read_tool
 Runs a tool from `find_tools` that only reads. It refuses all others.
 
-{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
   "additionalProperties": false,
   "properties": {
@@ -2216,7 +2216,7 @@ Runs a tool from `find_tools` that adds or changes something.
 
 `call_by_name`: what shares, deletes for good or changes a name that others see runs only under its own name.
 
-{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}
 {
   "additionalProperties": false,
   "properties": {
