@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use proptest::prelude::Rng;
-use zettel_api::{PageId, TagId};
+use zettel_api::{AiConnectionId, PageId, TagId};
+
+use super::assistant::{AiChange, Notes};
 
 /// The writer's own name for a page or a tag: a number that is never used again.
 type Key = u32;
@@ -37,6 +39,7 @@ struct WrittenTag {
 pub(super) enum Made {
     Page(PageId),
     Tag(TagId),
+    Connection(AiConnectionId),
 }
 
 /// Everything in the space of one writer, and the groups and tags they made.
@@ -49,6 +52,7 @@ pub(super) struct Book {
     groups: Vec<String>,
     /// The page of each, and its name.
     files: Vec<(Key, String)>,
+    assistant: Notes,
 }
 
 /// One change. Each is possible with the book that it was made for.
@@ -72,6 +76,7 @@ pub(super) enum Change {
     Duplicate(Key),
     MakeGroup,
     Tag(TagChange),
+    Assistant(AiChange),
     /// A file, on this page.
     Upload(Key),
     /// One more line at its end.
@@ -94,21 +99,28 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 36;
+    pub(super) const KINDS: u32 = 42;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
-    pub(super) const OF_ONE_COMMIT: u32 = 32;
-    /// From here to there they are about tags.
+    pub(super) const OF_ONE_COMMIT: u32 = 38;
+    /// From here they are about tags, and from there to that one about the assistant.
     const OF_TAGS: u32 = 23;
+    const OF_THE_ASSISTANT: u32 = 32;
 
     /// After those below this, nothing more is stored. From the text of a page something is made some time later.
-    pub(super) const OVER_WITH_THE_ANSWER: u32 = 34;
+    pub(super) const OVER_WITH_THE_ANSWER: u32 = 40;
 
-    pub(super) fn of(name: &str) -> Self {
+    /// `assistant` is what they have made of the assistant before they write anything.
+    pub(super) fn of(name: &str, assistant: Notes) -> Self {
         Self {
             name: name.to_owned(),
+            assistant,
             ..Self::default()
         }
+    }
+
+    pub(super) fn assistant(&self) -> &Notes {
+        &self.assistant
     }
 
     /// What everything in it is called, with a number after it.
@@ -143,7 +155,11 @@ impl Book {
 
     /// A change of this kind, if there is something to do it with.
     pub(super) fn think_of(&self, kind: u32, dice: &mut impl Rng) -> Option<Change> {
-        if (Self::OF_TAGS..Self::OF_ONE_COMMIT).contains(&kind) {
+        if (Self::OF_THE_ASSISTANT..Self::OF_ONE_COMMIT).contains(&kind) {
+            let change = self.assistant.think_of(kind - Self::OF_THE_ASSISTANT, dice);
+            return change.map(Change::Assistant);
+        }
+        if (Self::OF_TAGS..Self::OF_THE_ASSISTANT).contains(&kind) {
             return self
                 .think_of_tags(kind - Self::OF_TAGS, dice)
                 .map(Change::Tag);
@@ -186,7 +202,7 @@ impl Book {
             19 => Change::MakeGroup,
             20 | 21 => Change::Publish(one_of(&|key, it| is_live(key, it) && !it.is_public)?),
             22 => Change::TakeBack(one_of(&|key, it| is_live(key, it) && it.is_public)?),
-            32 | 33 => Change::Upload(one_of(&is_live)?),
+            38 | 39 => Change::Upload(one_of(&is_live)?),
             _ => Change::Text(one_of(&is_live)?),
         })
     }
@@ -273,7 +289,7 @@ impl Book {
                 let page = Written {
                     id: match made {
                         Some(Made::Page(id)) => Some(id),
-                        Some(Made::Tag(_)) | None => None,
+                        Some(Made::Tag(_) | Made::Connection(_)) | None => None,
                     },
                     above: below,
                     title,
@@ -314,6 +330,13 @@ impl Book {
             Change::Duplicate(page) => next.copy(page, self.pages[&page].above, " (copy)"),
             Change::MakeGroup => next.groups.push(title),
             Change::Tag(change) => next.change_tags(change, title, made),
+            Change::Assistant(change) => {
+                let made = match made {
+                    Some(Made::Connection(id)) => Some(id),
+                    Some(Made::Page(_) | Made::Tag(_)) | None => None,
+                };
+                next.assistant.change(change, self.next, title, made);
+            }
             Change::Upload(page) => next.files.push((page, title)),
             Change::Text(page) => next.page(page).text.push(title),
         }
@@ -328,7 +351,7 @@ impl Book {
             TagChange::Make => {
                 let id = match made {
                     Some(Made::Tag(id)) => Some(id),
-                    Some(Made::Page(_)) | None => None,
+                    Some(Made::Page(_) | Made::Connection(_)) | None => None,
                 };
                 self.tags.insert(key, WrittenTag { id, name });
             }
@@ -421,7 +444,7 @@ impl Book {
         let public = public.map(|page| format!("public {}", page.title));
         let pages = pages.chain(public);
         let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
-        let mut lines: Vec<String> = lines.collect();
+        let mut lines: Vec<String> = lines.chain(self.assistant.picture()).collect();
         lines.sort();
         lines
     }

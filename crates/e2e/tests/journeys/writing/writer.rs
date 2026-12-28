@@ -16,8 +16,9 @@ use zettel_e2e::{
     Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
 };
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
+use zettel_test_support::fixtures::{Actor, AssistantWorld, Fixture, TestSpace, Tree};
 
+use super::assistant::{self, Hands, MODELS, Notes};
 use super::book::{Book, Change, Made, PICTURE, TagChange, line_of};
 use super::by_assistant;
 
@@ -32,6 +33,10 @@ pub(crate) enum Fate {
 #[derive(Debug)]
 pub(crate) struct Writer {
     member: Member,
+    /// Their id, as the database writes it.
+    user: String,
+    /// The same person as the admin of the server, for whoever is that as well.
+    root: Option<Person>,
     /// Of a token for their AI assistant, which makes their changes then.
     secret: Option<String>,
     /// While it is connected. It may make only so many changes in a row, and then they go on by themselves.
@@ -43,7 +48,8 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    /// Five people in two workspaces, all of whom may do everything there. The owners have an AI assistant.
+    /// Five people in two workspaces, all of whom may do everything there. The owners have an AI assistant of their
+    /// own, and choose the model of the one that the workspace has. The admins are admins of the server as well.
     pub(crate) async fn several(stage: &Stage) -> Result<Vec<Self>> {
         Self::several_at(stage, &[stage.server.url()]).await
     }
@@ -59,9 +65,24 @@ impl Writer {
             (b, &b.owner),
             (b, &b.admin),
         ];
+        let mut connections = Vec::new();
+        for workspace in [a, b] {
+            let assistant = AssistantWorld::create(&stage.db, workspace).await?;
+            assistant.offer(&stage.db, MODELS[1]).await?;
+            connections.push((workspace.id, assistant.connection));
+        }
         let mut writers = Vec::new();
         for ((workspace, actor), server) in people.into_iter().zip(servers.iter().cycle()) {
-            writers.push(Self::new(&stage.db, server.clone(), workspace, actor).await?);
+            let used = connections.iter().find(|(id, _)| *id == workspace.id);
+            let (_, connection) = used.context("a workspace without an assistant")?;
+            let mut writer = Self::new(&stage.db, server.clone(), workspace, actor).await?;
+            if actor.id == workspace.owner.id {
+                writer.book = Book::of(writer.book.name(), Notes::of_the_owner(*connection));
+            } else if actor.id == workspace.admin.id {
+                writer.book = Book::of(writer.book.name(), Notes::of_an_admin_of_the_server());
+                writer.root = Some(Person::signed_in(server.clone(), &world.instance_admin)?);
+            }
+            writers.push(writer);
         }
         for owner in [0, 3] {
             writers[owner].get_token().await?;
@@ -81,10 +102,12 @@ impl Writer {
         tree.grant(space.list, user, AccessLevel::Full).await?;
         Ok(Self {
             member: Person::signed_in(server, actor)?.member_of(workspace.id),
+            user: actor.id.0.to_string(),
+            root: None,
             secret: None,
             assistant: None,
             space,
-            book: Book::of(&name),
+            book: Book::of(&name, Notes::default()),
             unanswered: None,
         })
     }
@@ -263,6 +286,15 @@ impl Writer {
                 group.body(&GroupInput { name }).get::<Group>().await?;
             }
             Change::Tag(change) => return self.send_tag(change).await,
+            Change::Assistant(change) => {
+                let hands = Hands {
+                    member: &self.member,
+                    root: self.root.as_ref(),
+                    space: self.space.id,
+                };
+                let made = assistant::send(self.book.assistant(), change, &hands, &title);
+                return Ok(made.await?.map(Made::Connection));
+            }
         }
         Ok(None)
     }
@@ -303,8 +335,14 @@ impl Writer {
     /// and the book goes on with what it was. `None` if there was no such change, or nothing shows it.
     pub(crate) async fn compare(&mut self, db: &TestDb) -> Result<Option<Fate>> {
         let space = self.space.id.0.to_string();
-        let stored = db.texts(PICTURE, &[&space, self.book.name()]).await?;
-        let mut stored: Vec<String> = stored.into_iter().flatten().collect();
+        let chooses = self.book.assistant().chooses().to_string();
+        let of_the_assistant = [&space, self.book.name(), &self.user, &chooses];
+        let (stored, of_the_assistant) = tokio::try_join!(
+            db.texts(PICTURE, &of_the_assistant[..2]),
+            db.texts(assistant::PICTURE, &of_the_assistant),
+        )?;
+        let stored = stored.into_iter().chain(of_the_assistant);
+        let mut stored: Vec<String> = stored.flatten().collect();
         stored.sort();
         let Some((change, with_it)) = self.unanswered.take() else {
             ensure!(
