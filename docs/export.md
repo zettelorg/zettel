@@ -217,6 +217,9 @@ comments:
 `by` is `{"kind":"person","person":…,"through":…}` with the program that wrote the comment for them, if one did, or `{"kind":"gone"}`
 for somebody who has left the workspace. `said` is `{"kind":"text","text":[…]}`, a line as a paragraph has one, or
 `{"kind":"unreadable"}` for a comment whose stored words are damaged. A comment that was deleted is not there. A mention or a link in
-a comment names a person or a page by its id; the manifest has the names of the people. A page can have thousands of threads, so
-its file is written thread by thread, and a reader that keeps little memory reads `threads` in the same way. Notifications are not
-exported.
+a comment names a person or a page by its id; the manifest has the names of the people.
+
+Open and resolved threads are together in `threads`, oldest first. Each thread is as it was when it was written into the archive,
+not as it was when the export began: one that was deleted while the export ran is not there, and one that was answered or resolved
+meanwhile has its answer and its state. A page can have thousands of threads, so its file is written thread by thread, and a
+reader that keeps little memory reads `threads` in the same way. Notifications are not exported.
