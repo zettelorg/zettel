@@ -70,18 +70,21 @@ mod tests {
         "https://192.168.1.5/token",
         "https://127.0.0.1/token",
     ];
-    const LOCAL: [&str; 4] = [
+    const LOCAL: [&str; 5] = [
         "http://127.0.0.1:9000/token",
         "http://127.9.9.9/token",
         "http://localhost/token",
         "http://[::1]:9000/token",
+        // The same machine as `127.0.0.1`, written as an address of IPv6: the system connects to that one.
+        "http://[::ffff:127.0.0.1]/token",
     ];
-    const NEVER: [&str; 14] = [
+    const NEVER: [&str; 15] = [
         "http://auth.example.test/token",
         "http://192.168.1.5/token",
         "http://169.254.169.254/latest/meta-data",
         "http://0.0.0.0/token",
-        "http://[::ffff:127.0.0.1]/token",
+        "http://[::ffff:192.168.1.5]/token",
+        "http://[::ffff:169.254.169.254]/token",
         "http://localhost.evil.test/token",
         "http://127.0.0.1.evil.test/token",
         "http://127.0.0.1@evil.test/token",
