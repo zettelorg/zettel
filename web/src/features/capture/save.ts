@@ -58,7 +58,7 @@ async function begin({ client, me, workspace, draft }: Saving): Promise<Begun> {
         icon: null,
       },
     });
-    return { workspace: workspace.id, page: made.node.id, title: made.node.title };
+    return { workspace: workspace.id, page: made.node.id, title: made.node.title, sent: [] };
   } catch (error) {
     // The space may be another one by now: the next try asks.
     void client.invalidateQueries({ queryKey: keys.spaces(workspace.id) });
@@ -72,22 +72,34 @@ const gone: ReadonlySet<ApiErrorCode> = new Set(["not_found", "page_trashed", "f
 /** The page of a note has a text that is not the note's: somebody has written in it meanwhile. */
 class OtherText extends Error {}
 
+/** As many of the texts that were sent are kept. With an older one the page is taken for another's. */
+const SENT_KEPT = 4;
+
+/** Whether what a page holds is the note's to put its text over: nothing, or a text of its own. */
+function isOwn(there: readonly Block[], { sent }: Begun): boolean {
+  return isBlank(there) || sent.some((text) => isTextOf(there, paragraphsOf(text)));
+}
+
 /**
  * Puts the text into the page of a note. A page that an earlier try made is read first: nobody
  * knows whether that try's text arrived, and the page may have been opened and written in since.
- * If the note is there, nothing is sent. If something else is, the page is left as it is.
+ * If the note is there as it is now, nothing is sent. If something is there that the note never
+ * sent, the page is left as it is.
  */
-async function putText(begun: Begun, blocks: Block[], earlier: boolean): Promise<void> {
+async function putText({ draft, keep }: Saving, begun: Begun, blocks: Block[]): Promise<void> {
   const path = { workspace_id: begun.workspace, page_id: begun.page };
   let expected: PageVersion | null = null;
-  if (earlier) {
+  if (draft.begun !== null) {
     const there = await request("GET /api/workspaces/{workspace_id}/pages/{page_id}/body", {
       path,
     });
     if (isTextOf(there.blocks, blocks)) return;
-    if (!isBlank(there.blocks)) throw new OtherText();
+    if (!isOwn(there.blocks, begun)) throw new OtherText();
     expected = there.version;
   }
+  // Kept before it is sent: it may arrive without anybody hearing of it.
+  const sent = [...begun.sent.filter((text) => text !== draft.text), draft.text];
+  keep({ ...begun, sent: sent.slice(-SENT_KEPT) });
   await request("PUT /api/workspaces/{workspace_id}/pages/{page_id}/body", {
     path,
     body: textOf(blocks, expected),
@@ -122,9 +134,10 @@ export async function saveNote(saving: Saving): Promise<Saved> {
   mustFit(blocks);
   const begun = draft.begun ?? (await begin(saving));
   keep(begun);
-  if (blocks.length > 0) {
+  // A page that was made just now is empty. One of an earlier try may have that try's text.
+  if (blocks.length > 0 || draft.begun !== null) {
     try {
-      await putText(begun, blocks, draft.begun !== null);
+      await putText(saving, begun, blocks);
     } catch (error) {
       const lost = lostPage(error, begun);
       if (lost === null) throw error;

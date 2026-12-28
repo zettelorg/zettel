@@ -78,6 +78,21 @@ describe("where a quick note goes, in several workspaces", () => {
     expect(switcher()).toHaveDisplayValue("Work");
   });
 
+  it("stays where it is while a note is written, whatever another window opens meanwhile", async () => {
+    const api = serve([family, work]);
+    const { user, note } = await open();
+    expect(switcher()).toHaveDisplayValue("Family");
+    // The app is opened in Work, in another window.
+    kept("last-workspace", work.slug);
+    await user.type(note, "Call the plumber");
+    expect(switcher()).toHaveDisplayValue("Family");
+    await user.click(saveButton());
+    await screen.findByRole("status");
+    expect(api.calls(PAGES)[0]?.path).toEqual({ workspace_id: family.id });
+    expect(switcher()).toHaveDisplayValue("Family");
+    expect(readStored("capture-workspace")).toBe(family.id);
+  });
+
   it("forgets a workspace that the person is in no longer", async () => {
     kept("capture-workspace", testId("WorkspaceId", 9));
     kept("last-workspace", "gone");

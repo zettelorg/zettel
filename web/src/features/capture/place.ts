@@ -62,7 +62,9 @@ export function usePlace(workspace: WorkspaceSummary, me: UserId): Place {
 export function useChosenWorkspace(
   workspaces: readonly [WorkspaceSummary, ...WorkspaceSummary[]],
 ): [WorkspaceSummary, (id: WorkspaceId) => void] {
-  const [chosen, setChosen] = useState<WorkspaceId | null>(null);
+  // Read once, as the screen opens: what another window keeps meanwhile moves no note that is
+  // being written here.
+  const [chosen, setChosen] = useState(() => (keptWorkspace(workspaces) ?? workspaces[0]).id);
   const workspace =
     workspaces.find(({ id }) => id === chosen) ?? keptWorkspace(workspaces) ?? workspaces[0];
   const choose = (id: WorkspaceId) => {

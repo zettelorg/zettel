@@ -18,10 +18,12 @@ export function useKeys(screen: RefObject<HTMLElement | null>, keys: Keys): void
     const { target } = event;
     const inScreen = target instanceof Node && screen.current?.contains(target) === true;
     if (!inScreen && target !== document.body) return;
+    // On a link the same keys are the browser's: they open it in a new tab.
+    const onLink = target instanceof Element && target.closest("a[href]") !== null;
     if (event.key === "Escape") {
       event.preventDefault();
       keys.leave();
-    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !onLink) {
       // Also keeps a field of one line from sending the form a second time.
       event.preventDefault();
       keys.send();

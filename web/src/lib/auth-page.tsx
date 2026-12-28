@@ -4,9 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { AppIcon } from "./app-icon/AppIcon";
 import { PageHeading } from "./page-heading";
 
-/** A link in running text, on these pages and in their dialogs. */
-export const textLink =
-  "rounded-xs font-medium text-accent-text underline underline-offset-[3px] hover:decoration-2";
+export { textLink } from "./text-link";
 
 export interface AuthPageProps {
   /** The one heading of the page, and the title of the window. */

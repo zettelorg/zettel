@@ -129,6 +129,9 @@ test("a note survives a reload and a request that fails, and is one page in the 
   await page.reload();
   await expect(note(page)).toHaveValue("A lamp for the hall");
   await expect(title(page)).toBeDisabled();
+  await expect(page.getByRole("alert")).toHaveText(
+    "The page was made, but its text may not be in it yet. Save again to put it there.",
+  );
   const sent = writes(page);
   await note(page).press("Control+Enter");
   await expect(saved(page)).toHaveText("Saved “Ideas”. Open it");

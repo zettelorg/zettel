@@ -11,6 +11,11 @@ export interface Begun {
   page: PageId;
   /** The title that the page was made with. */
   title: string;
+  /**
+   * Every text that was sent for the page while nobody heard whether it arrived. A page that
+   * holds one of them holds this note, as it was, and takes its text as it is now.
+   */
+  sent: string[];
 }
 
 /**
@@ -47,7 +52,9 @@ function begunOf(kept: unknown): Begun | null {
   const workspace = parseId("WorkspaceId", textAt(kept, "workspace"));
   const page = parseId("PageId", textAt(kept, "page"));
   if (workspace === null || page === null) return null;
-  return { workspace, page, title: textAt(kept, "title") };
+  const sent = at(kept, "sent");
+  const texts = Array.isArray(sent) ? sent.filter((text) => typeof text === "string") : [];
+  return { workspace, page, title: textAt(kept, "title"), sent: texts };
 }
 
 /** The draft as it was left, read as nothing more than what it is: text that anybody can have edited. */

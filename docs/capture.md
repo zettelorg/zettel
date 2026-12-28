@@ -1,7 +1,7 @@
 # Quick capture
 
 `/capture` on your server is a small screen for a thought that should not wait: a title, a text, and Save. What you save is a new page in **your
-private space**, which nobody else can open. Put the address on your home screen or in your bookmarks.
+private space**, which nobody else can open. Put the address in your bookmarks: the icon of the installed app opens Zettel itself.
 
 ## Write one
 
@@ -28,10 +28,12 @@ When the server does not take a note, the screen says so plainly and keeps it:
 
 - "Not saved." with the reason: nothing was made. Save again when the reason is gone.
 - "The page was made, but its text may not be in it yet.": the title is fixed now, and Save puts the text into that same page. No second page is
-  made. If the text is there after all, Save only says so. If you have written something else in that page meanwhile, it is left as it is, and
-  the next Save makes a new page.
+  made. If the text is there after all, Save only says so. You can change the text before you save again: the page gets it as it is then. If
+  you have written something else in that page itself meanwhile, it is left as it is, and the next Save makes a new page. The screen says the
+  same when you come back to it later.
 - "We don't know if this went through.": no answer came. Look in your private space before you save again, so that the note is not there twice.
 
 ## Limits
 
-A note is as large as a page may be: 20,000 paragraphs. A text over that is not sent, and the screen says how long it is.
+A note is as large as a page may be: 20,000 paragraphs, and 8 MiB as it is sent. A text over either is not sent, and the screen says so. With too
+many paragraphs it also says how many there are.

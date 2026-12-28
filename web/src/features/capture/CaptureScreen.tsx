@@ -6,15 +6,15 @@ import { pageRef } from "@/api/page-ref";
 import { PAGE_TITLE_MAX } from "@/api/single-line";
 import type { UserId, WorkspaceSummary } from "@/api/types";
 import { useMe } from "@/app/session";
-import { textLink } from "@/lib/auth-page";
 import { closeDesktopWindow } from "@/lib/desktop";
 import { useOnePress } from "@/lib/one-press";
 import { PageHeading } from "@/lib/page-heading";
 import { modKey } from "@/lib/platform";
+import { textLink } from "@/lib/text-link";
 import { Button, FormError, Kbd, TextArea, TextField } from "@/ui";
 
 import { isEmpty, type Draft } from "./draft";
-import { keepWorkspace, useChosenWorkspace, usePlace } from "./place";
+import { useChosenWorkspace, usePlace } from "./place";
 import { saveNote, whyNot, type Saved } from "./save";
 import { useDraft } from "./use-draft";
 import { useKeys } from "./use-keys";
@@ -30,7 +30,8 @@ export type Capture =
 function captureOf(save: UseMutationResult<Saved, Error, Draft>, begun: boolean): Capture {
   switch (save.status) {
     case "idle":
-      return { is: "writing" };
+      // A page that an earlier visit made waits for its text: the screen says so as it did then.
+      return begun ? { is: "refused", why: whyNot(null, true) } : { is: "writing" };
     case "pending":
       return { is: "saving" };
     case "success":
@@ -93,6 +94,8 @@ function Note({ me, workspaces, main, text }: NoteProps) {
   const { begun } = draft;
   const workspace = workspaces.find(({ id }) => id === begun?.workspace) ?? chosen;
   const place = usePlace(workspace, me);
+  // A page that was begun needs no place: the server says whether it still takes the text.
+  const blocked = begun === null && place.is === "none";
   const save = useMutation({
     mutationFn: async (note: Draft) => {
       const keep = (page: Draft["begun"]) => {
@@ -101,7 +104,7 @@ function Note({ me, workspaces, main, text }: NoteProps) {
       const saved = await saveNote({ client, me, workspace, draft: note, keep });
       // Here, and not where the screen hears of it: the screen may be gone by now.
       clear();
-      keepWorkspace(workspace.id);
+      choose(workspace.id);
       return saved;
     },
     // The form says every failure itself. A session that has ended is still the sign-in dialog's.
@@ -112,13 +115,13 @@ function Note({ me, workspaces, main, text }: NoteProps) {
   const once = useOnePress(saving);
 
   const send = () => {
-    if (isEmpty(draft) || place.is === "none") return;
+    if (isEmpty(draft) || blocked) return;
     once(() => {
       save.mutate(draft, {
         onSuccess: () => {
           // The desktop app may keep the window for the next note: it starts as a new one.
           if (closeDesktopWindow()) save.reset();
-          else text.current?.focus();
+          text.current?.focus();
         },
       });
     });
@@ -193,7 +196,7 @@ function Note({ me, workspaces, main, text }: NoteProps) {
           <Button variant="ghost" onClick={leave}>
             Close
           </Button>
-          <Button type="submit" variant="primary" loading={saving} disabled={place.is === "none"}>
+          <Button type="submit" variant="primary" loading={saving} disabled={blocked}>
             Save
           </Button>
         </div>

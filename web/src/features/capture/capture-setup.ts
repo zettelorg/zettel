@@ -1,6 +1,6 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { parseText } from "@/api/boundary";
 import type { Block, BlockId, Space, WorkspaceId, WorkspaceSummary } from "@/api/types";
@@ -103,6 +103,12 @@ export async function open() {
 }
 
 export const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+/** Waits until the screen says in these words why a note is not saved. */
+export const refused = (words: string) =>
+  waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+  });
 
 /** What the browser keeps of a note that is not saved, as it wrote it. */
 export const keptDraft = (): unknown => JSON.parse(readStored("capture-draft") ?? "null");

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -167,6 +167,24 @@ describe("the quick note", () => {
     expect(await saved()).toHaveTextContent("Saved “Shopping”.");
     expect(api.calls(PAGES)[0]?.body).toMatchObject({ title: "Shopping" });
     expect(api.calls(BODY)[0]?.body).toEqual(asText("Milk"));
+  });
+
+  it("leaves Ctrl and Enter on its link to the browser, which opens that in a new tab", async () => {
+    const api = serve();
+    const { user, note } = await open();
+    await user.type(note, "Call the plumber");
+    await user.click(saveButton());
+    const link = await screen.findByRole("link", { name: "Open it" });
+    await user.type(note, "The next one");
+    // `false` is the answer for a key that somebody has taken for themselves.
+    expect(fireEvent.keyDown(link, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(link, { key: "Enter", metaKey: true })).toBe(true);
+    expect(api.calls(PAGES)).toHaveLength(1);
+    expect(note).toHaveValue("The next one");
+
+    later();
+    expect(fireEvent.keyDown(note, { key: "Enter", ctrlKey: true })).toBe(false);
+    expect(await screen.findByText("Saved “The next one”.", { exact: false })).toBeInTheDocument();
   });
 
   it("makes a page of a title alone, and nothing of nothing", async () => {

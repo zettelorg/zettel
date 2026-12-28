@@ -8,7 +8,7 @@ import { deferred } from "@/test/deferred";
 import { aPageVersion } from "@/test/history";
 import { renderApp } from "@/test/render-app";
 
-import { BODY, family, keptDraft, open, PAGES, serve, SPACES } from "./capture-setup";
+import { BODY, family, keptDraft, open, PAGES, saveButton, serve, SPACES } from "./capture-setup";
 
 // The desktop app is around the page when this says so: only `lib/desktop.ts` knows how it is asked.
 vi.mock("@/lib/desktop", () => ({ closeDesktopWindow: vi.fn(() => false) }));
@@ -56,7 +56,7 @@ describe("leaving the quick note", () => {
     const close = inDesktopApp();
     const { user, note } = await open();
     await user.type(note, "Call the plumber");
-    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.click(saveButton());
     await waitFor(() => expect(api.calls(BODY)).toHaveLength(1));
     expect(close).not.toHaveBeenCalled();
 
@@ -65,6 +65,8 @@ describe("leaving the quick note", () => {
     // The window may be shown again for the next note, which begins empty and says nothing.
     expect(note).toHaveValue("");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // With the cursor where the next one is written, though it was on the button.
+    expect(note).toHaveFocus();
   });
 
   it("does not close the window for a note that was not saved", async () => {
