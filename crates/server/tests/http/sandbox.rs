@@ -108,7 +108,16 @@ async fn a_page_of_the_ui_can_frame_that_address_only() -> Result<()> {
         "/sandbox/probe",
         "/sandbox/still/more",
     ];
-    for uri in ["/", "/w/family"].into_iter().chain(others) {
+    // A page of a public link is a page of the UI like any other: a visitor's browser may frame what a
+    // member's may, and nothing else.
+    let secret = "ab".repeat(32);
+    let visited = [
+        format!("/shared/{secret}"),
+        format!("/shared/{secret}/0197a2bc-0000-7000-8000-000000000001"),
+    ];
+    let app_page = policy(&app.get("/").await?)?;
+    let uris = ["/", "/w/family"].into_iter().chain(others);
+    for uri in uris.chain(visited.iter().map(String::as_str)) {
         let page = policy(&app.get(uri).await?)?;
         assert_eq!(
             page["frame-src"], "http://localhost:8080/sandbox/still",
@@ -117,6 +126,7 @@ async fn a_page_of_the_ui_can_frame_that_address_only() -> Result<()> {
         assert_eq!(page["frame-ancestors"], "'none'", "{uri}");
         assert_eq!(page["script-src"], "'self' 'wasm-unsafe-eval'", "{uri}");
         assert_eq!(page.get("sandbox"), None, "{uri}");
+        assert_eq!(page, app_page, "{uri}");
     }
     Ok(())
 }

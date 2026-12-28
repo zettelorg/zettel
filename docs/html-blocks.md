@@ -16,6 +16,11 @@ A block cannot read or change the page around it, other pages or your account. I
 block only after you have pressed the button that lies over it, and Escape leads back to the text. A source cannot name a key of its own
 (`accesskey`) that would take the keyboard there.
 
+## On a public page
+
+Somebody who reads a page by a public link, without an account, sees the source of a block as code. Nothing of it is drawn for them. A diagram
+is its source there, too.
+
 ## Never type a password into one
 
 A block can look like anything inside its box, also like a page that asks for your password. Whoever may edit the page can change its source. The
