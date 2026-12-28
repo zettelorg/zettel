@@ -30,7 +30,10 @@ data="${shipped}/${newest%%_*}.sql"
 # Prints ZETTEL_TEST_DATABASE_URL=…, and the container is there until this script ends.
 url=$(cargo run --quiet --locked -p zettel-test-support --bin nextest-postgres)
 export "${url?}"
-rows=$(cargo run --quiet --locked -p zettel-e2e --bin shipped-data)
+# The programs that fill it: the server as it is now, a sign-in provider, and the one that has people use them.
+cargo build --quiet --locked -p zettel-server -p zettel-e2e --bins
+programs=$(realpath "${CARGO_TARGET_DIR:-target}")/debug
+rows=$(ZETTEL_E2E_PROGRAMS="$programs" "${programs}/shipped-data")
 {
   # Some migrations put a row in a table, which is in the dump as well.
   tables=$(sed -n 's/^ALTER TABLE \(.*\) DISABLE TRIGGER ALL;$/\1/p' <<<"$rows" | paste -sd ,)
