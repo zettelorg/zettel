@@ -43,7 +43,7 @@ pub fn page_with_note(doc: &PageDoc<'_>, note: &str) -> String {
 /// JSON, which YAML reads as the same value, so a title is never taken for a number, a date or a list.
 ///
 /// A program that does not know front matter reads these lines as Markdown, where a title could be HTML or a
-/// link. So no text in them has a character that begins either: see [`Plain`].
+/// link. So no text in them has a character that begins either, nor one that YAML does not take: see [`Plain`].
 fn front_matter(doc: &PageDoc<'_>) -> String {
     let record = doc.record;
     let mut out = String::from("---\n");
@@ -76,22 +76,46 @@ fn field(out: &mut String, name: &'static str, value: &impl Serialize) {
     }
 }
 
-/// JSON in which no text has `<`, `>` or `&`, with which HTML begins in Markdown, nor `[` or `]`, with which a
-/// link does. Each is written by its number, which JSON and YAML read as the character.
+/// JSON in which every text is one that YAML reads as the same text, and in which Markdown finds nothing: each
+/// character that [`by_number`] names is written by its number, `\u003c`, which JSON and YAML read as the
+/// character.
 struct Plain(CompactFormatter);
+
+/// The number by which a character of a text is written, if it is not written as it is:
+///
+/// - `<`, `>` and `&`, with which HTML begins in Markdown, and `[` and `]`, with which a link does.
+/// - What YAML 1.2 allows in no stream (`c-printable`, the first rule of its grammar): U+007F to U+009F but
+///   U+0085, and U+FFFE and U+FFFF. A reader that goes by it refuses the whole top of the page for one of them.
+///   JSON writes what is below U+0020 by its number itself.
+/// - What a reader of YAML takes for the end of a line and makes a space of: U+0085, U+2028 and U+2029. And
+///   U+FEFF, which may only begin a document, and the rest of what Unicode calls no character below U+10000.
+///
+/// A number has four digits in both, so only a character below U+10000 has one that both read. Each one above
+/// is allowed in YAML as it is.
+fn by_number(c: char) -> Option<u16> {
+    let is_named = matches!(
+        c,
+        '<' | '>' | '&' | '[' | ']'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{2028}' | '\u{2029}'
+            | '\u{fdd0}'..='\u{fdef}'
+            | '\u{feff}' | '\u{fffe}' | '\u{ffff}'
+    );
+    u16::try_from(u32::from(c)).ok().filter(|_| is_named)
+}
 
 impl Formatter for Plain {
     fn write_string_fragment<W>(&mut self, writer: &mut W, fragment: &str) -> io::Result<()>
     where
         W: ?Sized + io::Write,
     {
-        let is_live = |c: char| matches!(c, '<' | '>' | '&' | '[' | ']');
-        for piece in fragment.split_inclusive(is_live) {
-            match piece.chars().next_back().filter(|last| is_live(*last)) {
-                Some(live) => {
-                    let text = piece.strip_suffix(live).unwrap_or_default();
+        for piece in fragment.split_inclusive(|c| by_number(c).is_some()) {
+            let last = piece.chars().next_back();
+            match last.and_then(|last| Some((last, by_number(last)?))) {
+                Some((last, number)) => {
+                    let text = piece.strip_suffix(last).unwrap_or_default();
                     self.0.write_string_fragment(writer, text)?;
-                    write!(writer, "\\u{:04x}", u32::from(live))?;
+                    write!(writer, "\\u{number:04x}")?;
                 }
                 None => self.0.write_string_fragment(writer, piece)?,
             }

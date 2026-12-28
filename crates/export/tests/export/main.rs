@@ -6,6 +6,8 @@ mod archive;
 #[cfg(test)]
 mod every_kind;
 #[cfg(test)]
+mod front_matter;
+#[cfg(test)]
 mod hostile;
 #[cfg(test)]
 mod memory;

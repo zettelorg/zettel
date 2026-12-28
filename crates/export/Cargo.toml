@@ -25,6 +25,7 @@ zettel-text = { workspace = true }
 [dev-dependencies]
 allocation-counter = { workspace = true }
 proptest = { workspace = true }
+serde-saphyr = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true, features = ["macros"] }
 utoipa = { workspace = true }
