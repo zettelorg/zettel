@@ -5,6 +5,7 @@ import { SettingsFrame, type FrameItem } from "@/features/settings";
 /** The pages about the whole server. */
 const items: readonly FrameItem[] = [
   { label: "Users", link: { to: "/admin/users" } },
+  { label: "Workspaces", link: { to: "/admin/workspaces" } },
   { label: "Audit log", link: { to: "/admin/audit" } },
   { label: "Single sign-on", link: { to: "/admin/sso" } },
 ];

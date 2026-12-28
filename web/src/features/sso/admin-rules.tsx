@@ -52,7 +52,7 @@ const passwords = {
   everyone: (provider) =>
     `Everyone who has a password can sign in with it, as well as through ${provider}.`,
   admins: (provider) =>
-    `Only admins of this server can sign in with a password. Everyone else has to use ${provider}.`,
+    `Only admins of this server can sign in with a password. Everyone else has to use ${provider}. The sign-in page does not show the password form: admins open /login?password for it.`,
 } as const satisfies Record<PasswordSignIn, (provider: ProviderName) => string>;
 
 const asRole = {

@@ -258,16 +258,25 @@ pub(crate) async fn still_admin(
     conn: &mut PgConnection,
     admin: &InstanceAdmin,
 ) -> Result<(), DbError> {
-    let row: Option<SessionRow> = sqlx::query_as(session_where!("s.id = $2 FOR KEY SHARE OF s"))
-        .bind(NOTE_USE_AFTER)
-        .bind(admin.session_id.0)
-        .fetch_optional(conn)
-        .await?;
-    let session = row.map(SessionPrincipal::try_from).transpose()?;
-    match session.map(|session| session.instance_role) {
+    match role_now(conn, admin.session_id).await? {
         Some(InstanceRole::Admin) => Ok(()),
         Some(InstanceRole::User) | None => Err(Refusal::NOT_AN_ADMIN.into()),
     }
+}
+
+/// The role that this session has now, or `None` if it is over. Everything that is said about
+/// [`still_admin`] holds for this as well.
+pub(crate) async fn role_now(
+    conn: &mut PgConnection,
+    session: SessionId,
+) -> Result<Option<InstanceRole>, DbError> {
+    let row: Option<SessionRow> = sqlx::query_as(session_where!("s.id = $2 FOR KEY SHARE OF s"))
+        .bind(NOTE_USE_AFTER)
+        .bind(session.0)
+        .fetch_optional(conn)
+        .await?;
+    let session = row.map(SessionPrincipal::try_from).transpose()?;
+    Ok(session.map(|session| session.instance_role))
 }
 
 #[derive(Clone, sqlx::FromRow)]

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use zettel_api::{NewWorkspace, UpdateWorkspace, WorkspaceId, WorkspaceSlug, WorkspaceSummary};
 
 use crate::app_error::AppError;
-use crate::auth::{AnyMember, AsInstanceAdmin, Scoped, WorkspaceAdmin, WorkspaceOwnerSession};
+use crate::auth::{AnyMember, AsWorkspaceMaker, Scoped, WorkspaceAdmin, WorkspaceOwnerSession};
 use crate::error::Refusals;
 use crate::http::{Body, Query};
 use crate::{ApiError, AppState};
@@ -19,13 +19,17 @@ pub(crate) struct Confirm {
 
 /// Creates a workspace, whose owner is whoever creates it.
 ///
-/// `slug_taken`: another workspace has this address.
+/// Admins of the server create as many as they like. The server is set to let everybody else create some
+/// too whom its admins have let in as more than a guest, or nobody: `new_workspaces` of the account says so.
+/// `slug_taken`: another workspace has this address. `workspace_limit`: the caller has created as many
+/// as one person can have. `workspaces_by_admins`: only admins create workspaces here.
+/// `workspaces_not_let_in`: the admins have not let the caller in as more than a guest.
 #[utoipa::path(
     post,
     path = "/api/workspaces",
     tag = "workspaces",
     extensions(
-        ("x-audience" = json!("instance_admin")),
+        ("x-audience" = json!("workspace_maker")),
         ("x-token" = json!("none")),
         ("x-effect" = json!("add")),
     ),
@@ -38,10 +42,12 @@ pub(crate) struct Confirm {
 )]
 pub(crate) async fn create_workspace(
     State(state): State<AppState>,
-    AsInstanceAdmin(admin): AsInstanceAdmin,
+    AsWorkspaceMaker(person): AsWorkspaceMaker,
     Body(new): Body<NewWorkspace>,
 ) -> Result<(StatusCode, Json<WorkspaceSummary>), AppError> {
-    let created = state.db().create_workspace(&admin, &new).await?;
+    // Whatever comes of it: an address that is taken tells that there is such a workspace.
+    state.limits().new_workspace(person.user_id())?;
+    let created = state.db().create_workspace(&person, &new).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 

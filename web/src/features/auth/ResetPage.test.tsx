@@ -67,7 +67,11 @@ describe("choosing a new password", () => {
     ).toBeInTheDocument();
     // The form is gone, so focus goes to what replaced it, which is then read out.
     await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
-    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    // The address that has the password form also where only admins may use it.
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?password=true",
+    );
   });
 
   it("says that it is done when only the answer got lost, and not to ask for a new link", async () => {
