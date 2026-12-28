@@ -6,14 +6,14 @@ import {
   redirect,
 } from "@tanstack/react-router";
 
-import type { SessionState } from "@/api/types";
+import type { Me, SessionState } from "@/api/types";
 import { takeLinkFragment } from "@/lib/link-fragment";
 import { safeNext } from "@/lib/local-path";
 import { signedOutHere } from "@/lib/signed-out";
 
 import { askEarly } from "./ask-early";
 import { importSearch } from "./import-search";
-import { landing } from "./landing";
+import { landing, placeLeft } from "./landing";
 import { loginSearch, ssoSearch } from "./login-search";
 import { forgetCopies, restoreCache } from "./persist";
 import { queryClient } from "./query-client";
@@ -58,6 +58,12 @@ function requireMe(session: SessionState, href: string) {
   }
 }
 
+/** The redirect from `/`: to where the installed app was last, or to the workspace used last. */
+function toStart(me: Me) {
+  const place = placeLeft(me);
+  return place === null ? redirect(landing(me)) : redirect({ href: place.href });
+}
+
 const root = createRootRoute({
   beforeLoad: async ({ location }) => {
     // Before anything is asked or loaded, so that the secret of a link is gone from the address
@@ -75,7 +81,7 @@ const start = createRoute({
   getParentRoute: () => root,
   path: "/",
   beforeLoad: ({ context, location }) => {
-    throw redirect(landing(requireMe(context.session, location.href)));
+    throw toStart(requireMe(context.session, location.href));
   },
 });
 
