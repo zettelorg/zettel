@@ -4,15 +4,18 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::pin::pin;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
+use rustix::process::Signal;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
+
+use zettel_test_support::shell::PATIENCE;
 
 use crate::support::{Fake, Home, ID, error, token};
 
@@ -203,10 +206,7 @@ async fn begins_and_waits(go: Arc<Notify>) -> (String, JoinSet<()>) {
 async fn while_it_comes_in_it_is_a_new_file_that_only_its_owner_reads() {
     let go = Arc::new(Notify::new());
     let (address, _serving) = begins_and_waits(Arc::clone(&go)).await;
-    let home = Home::new()
-        .set("ZTL_SERVER", &address)
-        .set("ZTL_TOKEN", &token())
-        .set("ZTL_WORKSPACE", ID);
+    let home = waiting_at(&address);
     // What an older version called it, as a link to a file of somebody else.
     home.write("elsewhere", "theirs");
     symlink(home.path("elsewhere"), home.path("family.zip.part")).unwrap();
@@ -240,6 +240,60 @@ async fn while_it_comes_in_it_is_a_new_file_that_only_its_owner_reads() {
     assert!(home.path("family.zip.part").is_symlink());
     assert_eq!(files(&home), ["elsewhere", "family.zip", "family.zip.part"]);
     assert_eq!(home.mode("family.zip"), 0o600);
+}
+
+/// Somebody whose export is on its way from [`begins_and_waits`].
+fn waiting_at(address: &str) -> Home {
+    Home::new()
+        .set("ZTL_SERVER", address)
+        .set("ZTL_TOKEN", &token())
+        .set("ZTL_WORKSPACE", ID)
+}
+
+/// Waits until the archive is being written, and says what it is called meanwhile.
+#[track_caller]
+fn part_in(home: &Home) -> String {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        if let Some(part) = files(home).into_iter().find(|name| name.ends_with(".part")) {
+            return part;
+        }
+        assert!(Instant::now() < until, "nothing is being written");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Whoever ends the program while the archive comes in, with Ctrl-C or otherwise, finds nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_ends_it_finds_nothing_of_the_archive() {
+    for (signal, code) in [(Signal::TERM, 143), (Signal::INT, 130)] {
+        let (address, _serving) = begins_and_waits(Arc::new(Notify::new())).await;
+        let home = waiting_at(&address);
+        let line = format!("export {}", home.path("family.zip").display());
+        let mut terminal = home.at_terminal(&line);
+        part_in(&home);
+        terminal.gets(signal);
+        assert_eq!(terminal.ends(), code);
+        assert_eq!(files(&home), [""; 0]);
+    }
+}
+
+/// What got the name while the export came in keeps it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_is_taken_meanwhile_is_not_replaced() {
+    let go = Arc::new(Notify::new());
+    let (address, _serving) = begins_and_waits(Arc::clone(&go)).await;
+    let home = waiting_at(&address);
+    let line = format!("export {}", home.path("family.zip").display());
+    let mut terminal = home.at_terminal(&line);
+    part_in(&home);
+    home.write("family.zip", "theirs");
+    go.notify_one();
+    assert_eq!(terminal.ends(), 2);
+    let said = terminal.screen();
+    assert!(said.contains("--overwrite"), "{said}");
+    assert_eq!(home.read("family.zip"), "theirs");
+    assert_eq!(files(&home), ["family.zip"]);
 }
 
 /// A link where the export is to be is a file that is there: it stays without `--overwrite`, and with it the

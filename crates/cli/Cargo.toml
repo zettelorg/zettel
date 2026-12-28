@@ -20,8 +20,8 @@ base64 = { workspace = true }
 clap = { workspace = true, features = ["string"] }
 clap_complete = { workspace = true }
 reqwest = { workspace = true, features = ["rustls-no-provider"] }
-# `process`: whose files these are.
-rustix = { workspace = true, features = ["process"] }
+# `process`: whose files these are. `fs`: a file gets a name without replacing one.
+rustix = { workspace = true, features = ["fs", "process"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

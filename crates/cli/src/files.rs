@@ -4,12 +4,15 @@ use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::process::geteuid;
 use uuid::Uuid;
 
 use crate::lock::Lock;
 use crate::problem::Problem;
+use crate::stop;
 
 /// An environment variable. An empty one counts as unset.
 pub(crate) fn variable(name: &str) -> Result<Option<String>, Problem> {
@@ -122,6 +125,82 @@ pub(crate) fn create(path: &Path) -> io::Result<File> {
     options.write(true).create_new(true).mode(0o600).open(path)
 }
 
+/// The files that are being written and are not whole yet. Whoever ends the program removes them.
+static PARTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn parts() -> MutexGuard<'static, Vec<PathBuf>> {
+    PARTS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Removes every file that is not whole. For whoever ends the program: nothing is dropped then.
+pub(crate) fn remove_parts() {
+    for part in parts().drain(..) {
+        let _ = fs::remove_file(part);
+    }
+}
+
+/// A file that is being written and is not whole yet: a new one, under a name that nobody knew before, for its
+/// owner alone. It is gone again when this is dropped, and when the program is ended before that, with Ctrl-C
+/// as well. What stays is the name that it was given.
+#[derive(Debug)]
+pub(crate) struct Part {
+    path: PathBuf,
+}
+
+impl Part {
+    pub(crate) fn begin(folder: &Path, ending: &str) -> io::Result<(Self, File)> {
+        // Ctrl-C would end the program with nobody who removes the file.
+        stop::listen();
+        let path = new_in(folder, ending);
+        let file = {
+            // Whoever ends the program now waits here, and knows of the file then. Only a file that this made
+            // is ever on the list.
+            let mut parts = parts();
+            let file = create(&path)?;
+            parts.push(path.clone());
+            file
+        };
+        Ok((Self { path }, file))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Gives the file the name `to` if nothing has it, and fails if anything does, a link as well. That is one
+    /// step for the system, so nothing is replaced, whenever it came: looking first and renaming then would
+    /// be two. It is a second name for the file, of which the first goes, or where a file system knows no
+    /// such thing, as FAT, a renaming that replaces nothing.
+    pub(crate) fn named(self, to: &Path) -> io::Result<()> {
+        let Err(no_link) = fs::hard_link(&self.path, to) else {
+            return Ok(());
+        };
+        match rename_unless_there(&self.path, to) {
+            // What the first way said tells more, unless the second one found the name taken.
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(no_link),
+            named => named,
+        }
+    }
+
+    /// Puts the file in the place of whatever has the name `to`. A link there is replaced and not followed.
+    pub(crate) fn in_place_of(self, to: &Path) -> io::Result<()> {
+        fs::rename(&self.path, to)
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        // It may have another name by now. Whoever finds one later sees by its name what it is.
+        let _ = fs::remove_file(&self.path);
+        parts().retain(|part| *part != self.path);
+    }
+}
+
+/// Renames a file if nothing has the new name, in one step of the system.
+fn rename_unless_there(from: &Path, to: &Path) -> io::Result<()> {
+    Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+}
+
 fn write_new(path: &Path, text: &str) -> io::Result<()> {
     let mut file = create(path)?;
     file.write_all(text.as_bytes())?;
@@ -181,7 +260,91 @@ pub(crate) fn secret(from: &str) -> Result<String, Problem> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
+
+    /// A folder of this test alone, with a part in it that has some bytes.
+    fn part_in(folder: &str) -> (PathBuf, Part) {
+        stop::nobody_stops_a_test();
+        let folder = std::env::temp_dir().join(format!("ztl-{folder}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        make(&folder).unwrap();
+        let (part, mut file) = Part::begin(&folder, ".part").unwrap();
+        file.write_all(b"whole").unwrap();
+        (folder, part)
+    }
+
+    fn names_in(folder: &Path) -> Vec<String> {
+        let entries = fs::read_dir(folder).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// A way of giving a part its name.
+    type Naming = fn(Part, &Path) -> io::Result<()>;
+
+    /// Both ways of giving a name: nothing that has the name is replaced, whenever it came, and nothing of the
+    /// part stays.
+    #[test]
+    fn a_part_gets_only_a_name_that_nothing_has() {
+        let by_link: Naming = |part, to| part.named(to);
+        let by_renaming: Naming = |part, to| rename_unless_there(part.path(), to);
+        for (way, name) in [("link", by_link), ("rename", by_renaming)] {
+            let (folder, part) = part_in(&format!("free-{way}"));
+            let to = folder.join("family.zip");
+            name(part, &to).unwrap();
+            assert_eq!(fs::read(&to).unwrap(), b"whole", "{way}");
+            assert_eq!(names_in(&folder), ["family.zip"], "{way}");
+
+            // A file that came after the part was begun, and a link that leads nowhere.
+            let (folder, part) = part_in(&format!("taken-{way}"));
+            let to = folder.join("family.zip");
+            fs::write(&to, "theirs").unwrap();
+            let refused = name(part, &to).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{way}");
+            assert_eq!(fs::read(&to).unwrap(), b"theirs", "{way}");
+            assert_eq!(names_in(&folder), ["family.zip"], "{way}");
+
+            let (folder, part) = part_in(&format!("link-{way}"));
+            let to = folder.join("family.zip");
+            symlink(folder.join("nowhere"), &to).unwrap();
+            let refused = name(part, &to).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{way}");
+            assert!(to.is_symlink(), "{way}");
+            assert_eq!(names_in(&folder), ["family.zip"], "{way}");
+        }
+    }
+
+    #[test]
+    fn a_part_takes_the_place_of_what_is_there_only_when_it_is_told_to() {
+        let (folder, part) = part_in("replace");
+        fs::write(folder.join("elsewhere"), "theirs").unwrap();
+        let to = folder.join("family.zip");
+        symlink(folder.join("elsewhere"), &to).unwrap();
+        part.in_place_of(&to).unwrap();
+        assert!(!to.is_symlink());
+        assert_eq!(fs::read(&to).unwrap(), b"whole");
+        assert_eq!(fs::read(folder.join("elsewhere")).unwrap(), b"theirs");
+        assert_eq!(names_in(&folder), ["elsewhere", "family.zip"]);
+    }
+
+    /// Whoever ends the program knows of a part as long as it is there, and no longer.
+    #[test]
+    fn a_part_is_gone_when_it_is_dropped() {
+        let (folder, part) = part_in("dropped");
+        let listed = || {
+            parts()
+                .iter()
+                .filter(|part| part.starts_with(&folder))
+                .count()
+        };
+        assert_eq!((names_in(&folder).len(), listed()), (1, 1));
+        drop(part);
+        assert_eq!((names_in(&folder).len(), listed()), (0, 0));
+    }
 
     #[test]
     fn a_file_of_somebody_else_is_refused() {

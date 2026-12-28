@@ -3,8 +3,8 @@
 //! The archive is written as it comes in, beside the place where it will be, and is there under its name only
 //! when all of it has arrived.
 
-use std::fs::{self, File};
-use std::io::Write as _;
+use std::fs::File;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use clap::builder::PossibleValuesParser;
@@ -220,22 +220,26 @@ impl InPlaceOf {
     /// Fails if something is there that is to stay: a file, a folder, or a link, wherever that leads.
     fn check(self, to: &Path) -> Result<(), Problem> {
         if self == Self::Nothing && to.symlink_metadata().is_ok() {
-            return Err(Problem::usage(format!(
-                "there is a file {} already: say --{OVERWRITE} to put the export in its place",
-                to.display()
-            )));
+            return Err(is_there(to));
         }
         Ok(())
     }
 }
 
-/// The archive while it is written, beside the place where it will be. It is gone again unless it is kept.
+fn is_there(to: &Path) -> Problem {
+    Problem::usage(format!(
+        "there is a file {} already: say --{OVERWRITE} to put the export in its place",
+        to.display()
+    ))
+}
+
+/// The archive while it is written, beside the place where it will be. It is gone again unless it is kept:
+/// see [`files::Part`].
 struct Unfinished {
     file: File,
-    path: PathBuf,
+    part: files::Part,
     to: PathBuf,
     in_place_of: InPlaceOf,
-    is_kept: bool,
 }
 
 impl Unfinished {
@@ -244,15 +248,17 @@ impl Unfinished {
     /// the folder could put a file or a link of theirs in its way.
     fn begin(to: &Path, in_place_of: InPlaceOf) -> Result<Self, Problem> {
         let folder = to.parent().filter(|folder| !folder.as_os_str().is_empty());
-        let path = files::new_in(folder.unwrap_or(Path::new(".")), ".part");
-        let file = files::create(&path);
-        let file = file.map_err(Problem::here(format!("cannot write {}", path.display())))?;
+        let folder = folder.unwrap_or(Path::new("."));
+        let begun = files::Part::begin(folder, ".part");
+        let (part, file) = begun.map_err(Problem::here(format!(
+            "cannot write in {}",
+            folder.display()
+        )))?;
         Ok(Self {
             file,
-            path,
+            part,
             to: to.to_owned(),
             in_place_of,
-            is_kept: false,
         })
     }
 
@@ -260,28 +266,27 @@ impl Unfinished {
         let written = self.file.write_all(piece);
         written.map_err(Problem::here(format!(
             "cannot write {}",
-            self.path.display()
+            self.part.path().display()
         )))
     }
 
     /// Gives it its name, once it is on the disk. It takes the place of a link, and never goes where one leads.
-    fn keep(mut self) -> Result<(), Problem> {
-        let stored = self.file.sync_all();
-        // Something may have got the name while the export came in.
-        self.in_place_of.check(&self.to)?;
-        let stored = stored.and_then(|()| fs::rename(&self.path, &self.to));
-        stored.map_err(Problem::here(format!("cannot write {}", self.to.display())))?;
-        self.is_kept = true;
-        Ok(())
-    }
-}
-
-impl Drop for Unfinished {
-    fn drop(&mut self) {
-        if !self.is_kept {
-            // Whoever finds it later sees by its name what it is.
-            let _ = fs::remove_file(&self.path);
-        }
+    /// A name that something got while the export came in is not taken from it, unless that was asked for.
+    fn keep(self) -> Result<(), Problem> {
+        let Self {
+            file,
+            part,
+            to,
+            in_place_of,
+        } = self;
+        let stored = file.sync_all().and_then(|()| match in_place_of {
+            InPlaceOf::Nothing => part.named(&to),
+            InPlaceOf::WhatIsThere => part.in_place_of(&to),
+        });
+        stored.map_err(|error| match (in_place_of, error.kind()) {
+            (InPlaceOf::Nothing, io::ErrorKind::AlreadyExists) => is_there(&to),
+            _ => Problem::here(format!("cannot write {}", to.display()))(error),
+        })
     }
 }
 
