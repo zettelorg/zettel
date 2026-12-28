@@ -75,3 +75,26 @@ export async function putBlocks(page: Page, written: readonly Written[]): Promis
   expect(status).toBe(200);
   await expect(page.locator(".ProseMirror > .blk")).toHaveCount(written.length);
 }
+
+export const line = (page: Page, index: number) => page.locator(".blk-text").nth(index);
+
+/** A page with these blocks, whose first source somebody has let run. */
+export async function openRun(page: Page, written: readonly Written[]): Promise<void> {
+  await openPage(page);
+  await putBlocks(page, written);
+  await sayYes(page);
+  await expect(question(page)).toHaveCount(0);
+}
+
+/** Types in a line of the page as a person does, a moment for each letter. */
+export async function typeIn(page: Page, index: number, text: string): Promise<void> {
+  await line(page, index).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(text, { delay: 25 });
+}
+
+/** Writes down every key it gets, and what else happens to it. */
+export const LISTENS = `<input id="i"><input id="j"><p id="got"></p><script>
+  const got = document.getElementById("got"), i = document.getElementById("i"), j = document.getElementById("j");
+  addEventListener("keydown", (event) => { got.append(event.key + " "); }, true);
+</script>`;

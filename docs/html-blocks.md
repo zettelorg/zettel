@@ -13,8 +13,8 @@ out. "Stop its scripts" in the menu of the block takes it back.
 A yes is lost when the scripts do what they must not: when they keep the page busy, when they take the keyboard, and when the page stops or
 is closed by force while they run. The block asks again then, and says which of these it was.
 
-After your yes a script can go from place to place in its own block, and each of those is a step for the Back button. Back may then not lead out
-of the page until you have pressed it as often.
+After your yes a script can go from place to place in its own block, and each of those is a step for the Back button. A browser keeps only so many
+steps, and a script can fill them all. Back may then not lead out of the page any more, however often you press it.
 
 What a script could do with what it learns differs between browsers, and the question says it for yours:
 

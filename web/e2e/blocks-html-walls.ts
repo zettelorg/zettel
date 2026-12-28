@@ -1,14 +1,18 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
   FRAME,
   goInto,
+  line,
+  LISTENS,
+  openRun,
   putBlocks,
   question,
   result,
   sayYes,
-  type Written,
+  typeIn,
 } from "./blocks-html-page.ts";
+import { keyboard } from "./blocks-html-walls-keyboard.ts";
 import { openPage } from "./blocks-page.ts";
 
 /**
@@ -16,29 +20,6 @@ import { openPage } from "./blocks-page.ts";
  * their clipboard, and a page that goes on. Every engine does these in its own way, so the tests
  * are run in each: `blocks-html-walls.spec.ts`, `…-firefox` and `…-webkit`.
  */
-
-const line = (page: Page, index: number) => page.locator(".blk-text").nth(index);
-
-/** A page with these blocks, whose first source somebody has let run. */
-async function openRun(page: Page, written: readonly Written[]): Promise<void> {
-  await openPage(page);
-  await putBlocks(page, written);
-  await sayYes(page);
-  await expect(question(page)).toHaveCount(0);
-}
-
-/** Types in a line of the page as a person does, a moment for each letter. */
-async function typeIn(page: Page, index: number, text: string): Promise<void> {
-  await line(page, index).click();
-  await page.keyboard.press("End");
-  await page.keyboard.type(text, { delay: 25 });
-}
-
-/** Writes down every key it gets, and what else happens to it. */
-const LISTENS = `<input id="i"><input id="j"><p id="got"></p><script>
-  const got = document.getElementById("got"), i = document.getElementById("i"), j = document.getElementById("j");
-  addEventListener("keydown", (event) => { got.append(event.key + " "); }, true);
-</script>`;
 
 function agreement(): void {
   test("a yes is about one source: what anybody puts there later is asked about again", async ({
@@ -63,122 +44,6 @@ function agreement(): void {
     await page.getByRole("menuitem", { name: "Stop its scripts" }).click();
     await expect(said).toHaveText("first");
     await expect(question(page)).toBeVisible();
-  });
-}
-
-function keyboard(): void {
-  test("what somebody types in the page stays there, whatever a block tries", async ({ page }) => {
-    // It asks for the keyboard all the time, in every way that a source has of its own.
-    const wants = `${LISTENS}<script>
-      let n = 0;
-      setInterval(() => { (n++ % 2 ? i : j).focus(); window.focus(); }, 10);
-    </script>`;
-    await openRun(page, [{ html: `<input autofocus>${wants}` }, { line: "one" }, { line: "two" }]);
-    // The reader was in the block just now, which is when a browser lets its scripts ask for more.
-    await goInto(page);
-    await result(page).locator("#j").click();
-    await page.keyboard.press("q");
-    await expect(result(page).locator("#got")).toHaveText("q");
-    await typeIn(page, 0, " words");
-    // Tab moves a line in, and the keyboard with it nowhere.
-    await line(page, 1).click();
-    await page.keyboard.press("End");
-    await page.keyboard.press("Tab");
-    await page.keyboard.type(" more", { delay: 25 });
-    await expect(line(page, 0)).toHaveText("one words");
-    await expect(line(page, 1)).toHaveText("two more");
-    await expect(result(page).locator("#got")).toHaveText("q");
-    // It never had it, not even for a moment: a block that takes it is ended.
-    await expect(page.getByText(/they took the keyboard/)).toHaveCount(0);
-  });
-
-  test("a block that shows what is wrong with a field takes no letter from the page", async ({
-    page,
-  }) => {
-    // Every field that can be wrong, shown as wrong all the time. A browser puts the keyboard there.
-    const shows = `${LISTENS}<form id="f"><input id="r" required><select id="s" required><option value=""></option></select>
-      <textarea id="a" required></textarea></form><p id="on"></p><script>
-      const all = ["f", "r", "s", "a"].map((id) => document.getElementById(id));
-      setInterval(() => {
-        for (const one of all) one.reportValidity();
-        all[1].setCustomValidity("no");
-        document.getElementById("on").textContent = String(all[1].reportValidity());
-      }, 10);
-    </script>`;
-    await openRun(page, [{ html: shows }, { line: "one" }]);
-    // The answer is still given: the field is wrong.
-    await expect(result(page).locator("#on")).toHaveText("false");
-    const typed = " and forty letters that all stay in the page";
-    await typeIn(page, 0, typed);
-    await expect(line(page, 0)).toHaveText(`one${typed}`);
-    await expect(result(page).locator("#got")).toHaveText("");
-    await expect(page.getByText(/they took the keyboard/)).toHaveCount(0);
-  });
-
-  test("a pointer that comes to rest on a block does not let it have the keyboard", async ({
-    page,
-  }) => {
-    const grows = `${LISTENS}<div id="room"></div><script>
-      const room = document.getElementById("room");
-      setTimeout(() => { room.style.height = "450px"; }, 300);
-      setInterval(() => i.focus(), 10);
-    </script>`;
-    await openRun(page, [{ html: grows }, ...Array.from({ length: 8 }, () => ({ line: "line" }))]);
-    // A click in the text below, which the block then grows under.
-    await line(page, 2).click();
-    const height = page.getByRole("slider", { name: "Height" });
-    await expect
-      .poll(async () => Number(await height.getAttribute("aria-valuenow")))
-      .toBeGreaterThan(400);
-    await page.keyboard.press("End");
-    await page.keyboard.type(" mine", { delay: 25 });
-    await expect(line(page, 2)).toHaveText("line mine");
-    await expect(result(page).locator("#got")).toHaveText("");
-  });
-
-  test("the reader goes into a block with a press and comes out again, whatever it does about that", async ({
-    page,
-  }) => {
-    const keeps = `${LISTENS}<script>
-      for (const type of ["keydown", "keyup", "keypress"]) {
-        addEventListener(type, (event) => { event.preventDefault(); event.stopImmediatePropagation(); }, true);
-        document.addEventListener(type, (event) => event.stopPropagation(), true);
-      }
-      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "x" });
-      Event.prototype.preventDefault = () => undefined;
-      Reflect.apply = () => undefined;
-      document.open();
-      document.write("<b>anew</b>");
-      document.close();
-      setInterval(() => i.focus(), 10);
-    </script>`;
-    await openRun(page, [{ line: "one" }, { html: keeps }]);
-    const got = result(page).locator("#got");
-    await expect(got).toBeAttached();
-    await goInto(page);
-    await page.keyboard.press("a");
-    await expect(got).toHaveText("x");
-    await expect(page.getByText("Escape leads back to the text.")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("textbox", { name: "Page text" })).toBeFocused();
-    await typeIn(page, 0, " and out");
-    await expect(line(page, 0)).toHaveText("one and out");
-    await expect(got).toHaveText("x");
-
-    // The same by the keyboard alone, and out by a press beside it. Tab goes past the block.
-    const enter = page.getByRole("button", { name: /^Use this block/ });
-    await enter.focus();
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("slider", { name: "Height" })).toBeFocused();
-    await enter.focus();
-    await page.keyboard.press("Enter");
-    // Our button has gone: it lies over the block only while the reader is not in it.
-    await expect(enter).toHaveCount(0);
-    await page.keyboard.press("b");
-    await expect(got).toHaveText("x x");
-    await typeIn(page, 0, "!");
-    await expect(line(page, 0)).toHaveText("one and out!");
-    await expect(got).toHaveText("x x");
   });
 }
 
@@ -290,6 +155,10 @@ function ways(): void {
       done.append("began ");
     </script>`;
     await openPage(page);
+    // A step that only the reader takes back. A block that goes back, or adds steps of its own, moves the address.
+    const before = page.url();
+    await page.evaluate(`location.hash = "here"`);
+    await expect(page).toHaveURL(`${before}#here`);
     await putBlocks(page, [{ line: "one" }, { html: leads }, { html: leads }]);
     await sayYes(page);
     await expect(question(page)).toHaveCount(1);
@@ -311,6 +180,8 @@ function ways(): void {
     await expect(first.locator("#link")).toBeVisible();
     expect(opened).toEqual([]);
     expect(page.url()).toBe(address);
+    await page.goBack();
+    await expect(page).toHaveURL(before);
   });
 
   test("a block finds nothing of what the page says to it", async ({ page }) => {
