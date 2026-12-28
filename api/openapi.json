@@ -2257,10 +2257,13 @@
             "type": "object"
           },
           {
-            "description": "A link on a line of its own, shown as a card with what the server has fetched from its address: the title,\nthe description and a picture. The card is in the answer of `list_previews`, not here.",
+            "description": "A line that is one link to another site, shown as a card with what the server has fetched from its\naddress: the title, the description and a picture. The card is in the answer of `list_previews`, not here.\nThe text is the line as somebody wrote it, all of it under that one link: with anything else in it, the\nblock is a paragraph.",
             "properties": {
-              "href": {
-                "$ref": "#/components/schemas/WebLink"
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
               },
               "type": {
                 "enum": [
@@ -2270,16 +2273,19 @@
               }
             },
             "required": [
-              "href",
+              "text",
               "type"
             ],
             "type": "object"
           },
           {
-            "description": "A link on a line of its own to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link.",
+            "description": "A line that is one link to a video, a map or a recording, which a reader can have played in the page.\nNothing is loaded from the other site before the reader asks for it. A link that no player is known for is\nshown as a link. The text is as for a link preview.",
             "properties": {
-              "href": {
-                "$ref": "#/components/schemas/WebLink"
+              "text": {
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "type": "array"
               },
               "type": {
                 "enum": [
@@ -2289,7 +2295,7 @@
               }
             },
             "required": [
-              "href",
+              "text",
               "type"
             ],
             "type": "object"
@@ -7523,21 +7529,14 @@
             "type": "object"
           },
           {
-            "description": "A link to another site on a line of its own, as a card.",
+            "description": "A line that is one link to another site, as a card. Where the server has nothing to show on one, or\nshows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor\ngets no player.",
             "properties": {
               "href": {
                 "$ref": "#/components/schemas/WebLink"
               },
               "shown": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/PublicLinkPreview",
-                    "description": "What the server found behind the link when somebody who writes the page asked it to look. `null` if\nthat never worked: the card is the link alone. Nothing is fetched because a visitor reads the page."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/PublicLinkPreview",
+                "description": "What the server found behind the link when somebody who writes the page asked it to look. Nothing is\nfetched because a visitor reads the page."
               },
               "type": {
                 "enum": [
@@ -7548,25 +7547,7 @@
             },
             "required": [
               "href",
-              "type"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "A link to a video, a map or a recording on a line of its own. A visitor gets the link, and no player.",
-            "properties": {
-              "href": {
-                "$ref": "#/components/schemas/WebLink"
-              },
-              "type": {
-                "enum": [
-                  "embed"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "href",
+              "shown",
               "type"
             ],
             "type": "object"
@@ -9921,7 +9902,7 @@
         "type": "object"
       },
       "TextKind": {
-        "description": "The kinds of blocks that are a line of text in the document. The last two are a line that is one link, and\nare shown as something else than their text: see [`BlockContent::as_shown_link`].",
+        "description": "The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as\nsomething else than their text.",
         "enum": [
           "paragraph",
           "heading",

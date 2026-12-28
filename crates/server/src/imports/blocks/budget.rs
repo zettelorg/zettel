@@ -120,10 +120,6 @@ impl Weight {
             | BlockContent::File { name: text, .. } => self.bytes += text.len(),
             BlockContent::Table { rows } => self.add_rows(rows),
             BlockContent::Divider | BlockContent::PageLink { .. } => {}
-            // No import makes one. Its line is the address, under a link to the same.
-            BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
-                self.bytes += 2 * href.as_str().len();
-            }
             BlockContent::Paragraph { text }
             | BlockContent::Heading { text, .. }
             | BlockContent::Bulleted { text }
@@ -131,6 +127,8 @@ impl Weight {
             | BlockContent::Todo { text, .. }
             | BlockContent::Toggle { text }
             | BlockContent::Quote { text }
+            | BlockContent::LinkPreview { text }
+            | BlockContent::Embed { text }
             | BlockContent::Callout { text, .. } => self.add_line(text),
         }
     }

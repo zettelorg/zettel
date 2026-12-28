@@ -253,16 +253,14 @@ pub enum PublicContent {
         /// title and leads nowhere.
         page_id: Option<PageId>,
     },
-    /// A link to another site on a line of its own, as a card.
+    /// A line that is one link to another site, as a card. Where the server has nothing to show on one, or
+    /// shows no previews, such a block is a paragraph with its line, and so is one that shows a player: a visitor
+    /// gets no player.
     LinkPreview {
         href: WebLink,
-        /// What the server found behind the link when somebody who writes the page asked it to look. `null` if
-        /// that never worked: the card is the link alone. Nothing is fetched because a visitor reads the page.
-        shown: Option<PublicLinkPreview>,
-    },
-    /// A link to a video, a map or a recording on a line of its own. A visitor gets the link, and no player.
-    Embed {
-        href: WebLink,
+        /// What the server found behind the link when somebody who writes the page asked it to look. Nothing is
+        /// fetched because a visitor reads the page.
+        shown: PublicLinkPreview,
     },
     Table {
         rows: Vec<PublicTableRow>,

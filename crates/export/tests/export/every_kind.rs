@@ -83,12 +83,12 @@ fn answer(kind: &str) -> Option<(&'static str, &'static str)> {
             "\n[Other](Other.md)\n",
             "<p class=\"page\"><a href=\"Other.html\">Other</a></p>",
         ),
-        // The link in both, and nothing that the other site has: no picture of it and no frame. The word behind the
-        // address is how Zettel knows the block again; every other program reads a link.
+        // The link with its words in both, and nothing that the other site has: no picture of it and no frame. The
+        // word behind the address is how Zettel knows the block again; every other program reads a link.
         "link_preview" => (
-            "\n[https://example.org/trip](https://example.org/trip \"preview\")\n",
+            "\n[Our plan for June](https://example.org/trip \"preview\")\n",
             "<p class=\"link\"><a href=\"https://example.org/trip\" rel=\"noopener noreferrer\">\
-             https://example.org/trip</a></p>",
+             Our plan for June</a></p>",
         ),
         "embed" => (
             "\n[https://vimeo.com/76979871](https://vimeo.com/76979871 \"embed\")\n",

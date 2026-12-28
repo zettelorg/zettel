@@ -153,7 +153,7 @@ pub(super) fn spotify(link: &Url) -> Option<String> {
 }
 
 /// Links of every form, and some that only look like one.
-pub(super) const EXAMPLES: [&str; 59] = [
+pub(super) const EXAMPLES: [&str; 60] = [
     "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
     "http://youtube.com/watch?list=x&v=aqz-KE-bpKQ&t=90",
     "https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=1h2m3s",
@@ -168,6 +168,7 @@ pub(super) const EXAMPLES: [&str; 59] = [
     "https://www.youtube.com/watch",
     "https://www.youtube.com/watch?v=short",
     "https://www.youtube.com/watch?v=aqz-KE-bpK%2F",
+    "https://www.youtube.com/watch?v=aqz-KE-bpKQ%3Fautoplay%3D1%26list%3Dx",
     "https://www.youtube.com/watch?v=aqz-KE-bpK\"",
     "https://www.youtube.com/@somebody",
     "https://www.youtube.com.example.org/watch?v=aqz-KE-bpKQ",

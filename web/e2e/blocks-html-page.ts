@@ -37,11 +37,14 @@ export async function openHtml(page: Page, source: string, room?: string): Promi
   await writeHtml(page, source);
 }
 
-/** A line of text, an HTML block with that source, or a link that is shown as a preview or an embed. */
+/**
+ * A line of text, an HTML block with that source, or a link that is shown as a preview or an embed. Such a
+ * link says its address unless it has `words`.
+ */
 export type Written =
   | { line: string }
   | { html: string; height?: number }
-  | { shows: "link_preview" | "embed"; href: string };
+  | { shows: "link_preview" | "embed"; href: string; words?: string };
 
 function contentOf(one: Written) {
   if ("line" in one) {
@@ -50,7 +53,9 @@ function contentOf(one: Written) {
     return { type: "paragraph" as const, text };
   }
   if ("html" in one) return { type: "html" as const, height: one.height ?? null, text: one.html };
-  return { type: one.shows, href: one.href };
+  const link = { type: "link" as const, href: one.href };
+  const text = [{ type: "text" as const, text: one.words ?? one.href, marks: [link] }];
+  return { type: one.shows, text };
 }
 
 /** Puts blocks on the page that is open, as a program does. Each has the same id every time. */

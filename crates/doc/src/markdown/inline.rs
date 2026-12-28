@@ -4,13 +4,10 @@ use pulldown_cmark::{CowStr, Event, LinkType, Tag, TagEnd};
 use serde::Deserialize as _;
 use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
-use zettel_api::{
-    FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId, WebLink,
-};
+use zettel_api::{FileId, Icon, Inline, LinkHref, LinkTarget, Mark, MarkdownLoss, PageId, UserId};
 
-use super::shown::Shown;
-use super::{ICON, Losses, Names, SEPARATOR, USER};
-use crate::blocks::{Line, single_line};
+use super::{ICON, Losses, Names, SEPARATOR, USER, shown};
+use crate::blocks::{Line, ShownAs, single_line};
 
 /// The most bytes of addresses in the text of one page. A long address on every other word of a
 /// long text would take thousands of times the memory of its Markdown, and no document could hold
@@ -48,15 +45,15 @@ pub(super) struct OpenLink<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Title {
     None,
-    /// One of our words: the link is shown as this, if it is alone in a paragraph.
-    Shows(Shown),
+    /// One of our words: the link is shown as this, if its paragraph is nothing else.
+    Shows(ShownAs),
     /// What a link shows when the pointer is over it. No link of a page has that.
     Other,
 }
 
 impl Title {
     fn of(title: &str) -> Self {
-        match Shown::read(title) {
+        match shown::read(title) {
             Some(shown) => Self::Shows(shown),
             None if title.is_empty() => Self::None,
             None => Self::Other,
@@ -135,6 +132,8 @@ pub(super) struct ReadLine {
     pub(super) text: Vec<Inline>,
     /// The block that the line stands for if it has a paragraph of its own.
     pub(super) alone: Option<Alone>,
+    /// As what the word behind the address of its links says that the line is shown.
+    pub(super) shows: Option<ShownAs>,
 }
 
 /// A link or an image that is the whole line.
@@ -149,22 +148,6 @@ pub(super) enum Alone {
         name: String,
     },
     PageLink(PageId),
-    /// A link to another site that is shown as something else than its text.
-    Shown {
-        shown: Shown,
-        href: WebLink,
-    },
-}
-
-impl Alone {
-    /// What is lost of it where it cannot be a block of its own, and is a line of text.
-    pub(super) fn loss_as_text(&self) -> Option<MarkdownLoss> {
-        match self {
-            Self::Image { .. } => Some(MarkdownLoss::Image),
-            Self::Shown { .. } => Some(MarkdownLoss::LinkTitle),
-            Self::File { .. } | Self::PageLink(_) => None,
-        }
-    }
 }
 
 pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLine {
@@ -173,6 +156,7 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
         open: Open::default(),
         link: None,
         alone: None,
+        shows: None,
         state,
     };
     let underlines = underlines(&pieces);
@@ -189,8 +173,11 @@ pub(super) fn read_line(pieces: Vec<Piece<'_>>, state: &mut State<'_>) -> ReadLi
     if text.iter().all(|inline| *inline == Inline::LineBreak) {
         text.pop();
     }
-    let alone = reader.alone;
-    ReadLine { text, alone }
+    ReadLine {
+        text,
+        alone: reader.alone,
+        shows: reader.shows,
+    }
 }
 
 /// Takes the icon off the beginning of a callout's text.
@@ -290,7 +277,7 @@ struct Link {
     /// How many links and images are open inside.
     inside: usize,
     /// As what its title says that it is shown.
-    shows: Option<Shown>,
+    shows: Option<ShownAs>,
 }
 
 enum Target {
@@ -350,6 +337,8 @@ struct Reader<'s, 'n> {
     open: Open,
     link: Option<Link>,
     alone: Option<Alone>,
+    /// What the first link with such a title says.
+    shows: Option<ShownAs>,
     state: &'s mut State<'n>,
 }
 
@@ -455,9 +444,13 @@ impl Reader<'_, '_> {
         if link.is_first && is_last {
             self.alone = alone(&link, &text);
         }
-        // One of our words says something of a link that is alone, and that can be shown so.
-        if link.shows.is_some() && !matches!(self.alone, Some(Alone::Shown { .. })) {
-            self.state.lost.insert(MarkdownLoss::LinkTitle);
+        // One of our words says something of a link to another site. A second link says the same or nothing.
+        if let Some(shown) = link.shows {
+            let is_web = link.target.href().is_some_and(|href| href.web().is_some());
+            let is_kept = is_web && !link.is_image && *self.shows.get_or_insert(shown) == shown;
+            if !is_kept {
+                self.state.lost.insert(MarkdownLoss::LinkTitle);
+            }
         }
         if link.is_image && self.alone.is_none() {
             self.state.lost.insert(MarkdownLoss::Image);
@@ -535,13 +528,7 @@ fn alone(link: &Link, text: &[Inline]) -> Option<Alone> {
             LinkTarget::Page(id) if !link.is_image && !link.has_own_text => {
                 return Some(Alone::PageLink(id));
             }
-            LinkTarget::Web(_) => {
-                let shown = link.shows.filter(|_| !link.is_image);
-                return shown
-                    .zip(href.web())
-                    .map(|(shown, href)| Alone::Shown { shown, href });
-            }
-            LinkTarget::Page(_) => return None,
+            LinkTarget::Page(_) | LinkTarget::Web(_) => return None,
         },
         Target::Nowhere => None,
         Target::Person(_) | Target::Refused(_) => return None,

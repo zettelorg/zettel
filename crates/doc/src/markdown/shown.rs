@@ -1,50 +1,36 @@
 //! A link that a page shows as something else than its text: what its title says in Markdown.
 
-use zettel_api::{BlockContent, WebLink};
+use zettel_api::{BlockContent, Inline, MarkdownLoss};
 
-use super::escape::{Position, push_address, push_text};
+use super::Losses;
+use crate::blocks::{OneLink, ShownAs};
 
-/// As what a link that is alone in a paragraph is shown, by the word that is its title.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Shown {
-    Preview,
-    Embed,
+/// The title that says as what a link is shown. With any other title, or none, the link is text.
+pub(super) const fn word(shown: ShownAs) -> &'static str {
+    match shown {
+        ShownAs::Preview => "preview",
+        ShownAs::Embed => "embed",
+    }
 }
 
-impl Shown {
-    const ALL: [Self; 2] = [Self::Preview, Self::Embed];
+pub(super) fn read(title: &str) -> Option<ShownAs> {
+    let title = title.trim();
+    let mut all = ShownAs::ALL.into_iter();
+    all.find(|shown| title.eq_ignore_ascii_case(word(*shown)))
+}
 
-    /// The title that says so. With any other title, or none, the link is text.
-    const fn word(self) -> &'static str {
-        match self {
-            Self::Preview => "preview",
-            Self::Embed => "embed",
-        }
+/// What a paragraph is whose links have such a title: the block that shows its one link so, with the words
+/// of the link. Of a paragraph with more in it than one link, the title is lost.
+pub(super) fn paragraph(
+    text: Vec<Inline>,
+    shows: Option<ShownAs>,
+    lost: &mut Losses,
+) -> BlockContent {
+    let Some(shown) = shows else {
+        return BlockContent::Paragraph { text };
+    };
+    if OneLink::of(&text).is_none() {
+        lost.insert(MarkdownLoss::LinkTitle);
     }
-
-    pub(super) fn read(title: &str) -> Option<Self> {
-        let title = title.trim();
-        Self::ALL
-            .into_iter()
-            .find(|shown| title.eq_ignore_ascii_case(shown.word()))
-    }
-
-    pub(super) fn around(self, href: WebLink) -> BlockContent {
-        match self {
-            Self::Preview => BlockContent::LinkPreview { href },
-            Self::Embed => BlockContent::Embed { href },
-        }
-    }
-
-    /// The link as Markdown: its address as its text, and the word behind it.
-    pub(super) fn link(self, href: &WebLink) -> String {
-        let mut link = String::from("[");
-        push_text(&mut link, href.as_str(), Position::INSIDE);
-        link.push_str("](");
-        push_address(&mut link, href.as_str());
-        link.push_str(" \"");
-        link.push_str(self.word());
-        link.push_str("\")");
-        link
-    }
+    shown.around(text)
 }

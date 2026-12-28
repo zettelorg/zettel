@@ -71,12 +71,30 @@
   {
     "id": "o",
     "indent": 0,
-    "content": { "type": "link_preview", "href": "https://example.org/trip" }
+    "content": {
+      "type": "link_preview",
+      "text": [
+        {
+          "type": "text",
+          "text": "Our plan for June",
+          "marks": [{ "type": "link", "href": "https://example.org/trip" }]
+        }
+      ]
+    }
   },
   {
     "id": "p",
     "indent": 0,
-    "content": { "type": "embed", "href": "https://vimeo.com/76979871" }
+    "content": {
+      "type": "embed",
+      "text": [
+        {
+          "type": "text",
+          "text": "https://vimeo.com/76979871",
+          "marks": [{ "type": "link", "href": "https://vimeo.com/76979871" }]
+        }
+      ]
+    }
   },
   {
     "id": "m",

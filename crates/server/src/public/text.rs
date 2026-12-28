@@ -14,7 +14,7 @@ use zettel_api::{
     PublicMark, PublicPageRef, PublicTableCell, PublicTableRow, StoredFile, TableCell, TableRow,
     UserId, WebLink,
 };
-use zettel_doc::blocks::canonical_line;
+use zettel_doc::blocks::{OneLink, canonical_line};
 
 use crate::app_error::AppError;
 
@@ -27,7 +27,7 @@ pub(super) struct Known<'a> {
     /// Which one of the names each person has.
     people: BTreeMap<UserId, u32>,
     files: BTreeSet<FileId>,
-    /// What was found behind a link that the page shows as a preview.
+    /// What was found behind a link that the page shows as a preview. Nothing where the server shows no previews.
     previews: BTreeMap<WebLink, PublicLinkPreview>,
 }
 
@@ -133,6 +133,15 @@ impl<'a> Known<'a> {
         joined.map(|inline| self.inline(inline)).collect()
     }
 
+    /// What was found behind the one link of a line, and where the card leads. None for a link into this server,
+    /// which is text like the same link in any line.
+    fn card(&self, line: &[Inline]) -> Option<(WebLink, PublicLinkPreview)> {
+        let link = OneLink::of(line)?;
+        let href = link.href();
+        let shown = self.previews.get(href)?;
+        (!self.leads_inside(href.as_str())).then(|| (href.clone(), shown.clone()))
+    }
+
     fn row(&self, row: TableRow) -> PublicTableRow {
         let cells = row.cells.into_iter().map(|cell| {
             let TableCell {
@@ -204,20 +213,18 @@ impl<'a> Known<'a> {
             B::PageLink { page_id } => P::PageLink {
                 page_id: self.page(page_id),
             },
-            // One that leads into this server is its address as text, like the same link in a line.
-            B::LinkPreview { href } | B::Embed { href } if self.leads_inside(href.as_str()) => {
-                let text = PublicInline::Text {
-                    text: href.as_str().to_owned(),
-                    marks: Vec::new(),
-                };
-                P::Paragraph { text: vec![text] }
-            }
-            B::LinkPreview { href } => {
-                let shown = self.previews.get(&href).cloned();
-                P::LinkPreview { href, shown }
-            }
-            // The link alone: no player is drawn for somebody whom nobody knows.
-            B::Embed { href } => P::Embed { href },
+            // A card where there is something to show on it. Else the block is its line, with the words that
+            // somebody wrote, as it is for a member whose server shows no previews.
+            B::LinkPreview { text } => match self.card(&text) {
+                Some((href, shown)) => P::LinkPreview { href, shown },
+                None => P::Paragraph {
+                    text: self.line(text),
+                },
+            },
+            // The line alone: no player is drawn for somebody whom nobody knows.
+            B::Embed { text } => P::Paragraph {
+                text: self.line(text),
+            },
             B::Table { rows } => P::Table {
                 rows: rows.into_iter().map(|row| self.row(row)).collect(),
             },

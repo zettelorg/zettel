@@ -439,7 +439,9 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
         | BlockContent::Todo { text, .. }
         | BlockContent::Toggle { text }
         | BlockContent::Quote { text }
-        | BlockContent::Callout { text, .. } => vec![text],
+        | BlockContent::Callout { text, .. }
+        | BlockContent::LinkPreview { text }
+        | BlockContent::Embed { text } => vec![text],
         BlockContent::Table { rows } => {
             if what == 0 && !rows.is_empty() {
                 let row = rows[place.index(rows.len())].clone();
@@ -456,12 +458,6 @@ fn change(content: &mut BlockContent, what: u8, place: &prop::sample::Index, new
             let at = place.index(text.chars().count() + 1);
             let at = text.char_indices().nth(at).map_or(text.len(), |(at, _)| at);
             text.insert_str(at, new);
-            return;
-        }
-        // It leads elsewhere.
-        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
-            let other = format!("https://example.org/{what}/{}", place.index(100));
-            *href = zettel_api::WebLink::try_from(other).unwrap();
             return;
         }
         BlockContent::Divider

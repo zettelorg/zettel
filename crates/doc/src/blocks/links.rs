@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use zettel_api::{Block, BlockContent, FileId, Inline, LinkTarget, Mark, PageId, UserId, WebLink};
 
 use super::lines::lines;
+use super::one_link::{OneLink, ShownAs};
 
 /// The pages, files, people and other sites that a page names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,6 +37,9 @@ impl Links {
         for line in lines(content) {
             self.add_line(line);
         }
+        if let Some((ShownAs::Preview, link)) = OneLink::shown(content) {
+            self.previews.insert(link.href().clone());
+        }
         match content {
             BlockContent::Image { file_id, .. } | BlockContent::File { file_id, .. } => {
                 self.files.extend(file_id);
@@ -43,14 +47,9 @@ impl Links {
             BlockContent::PageLink { page_id } => {
                 self.pages.insert(*page_id);
             }
-            BlockContent::LinkPreview { href } => {
-                self.web.insert(href.clone());
-                self.previews.insert(href.clone());
-            }
-            BlockContent::Embed { href } => {
-                self.web.insert(href.clone());
-            }
-            BlockContent::Paragraph { .. }
+            BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
+            | BlockContent::Paragraph { .. }
             | BlockContent::Heading { .. }
             | BlockContent::Bulleted { .. }
             | BlockContent::Numbered { .. }

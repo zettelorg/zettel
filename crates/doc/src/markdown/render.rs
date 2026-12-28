@@ -7,11 +7,10 @@ use zettel_api::{
 
 use super::escape::{Position, longest_run, push_address, push_text};
 use super::names::Book;
-use super::shown::Shown;
-use super::spans::{Place, line, page_link};
+use super::spans::{Place, line, page_link, titled};
 use super::table::{MAX_FILLERS, table};
-use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, toggle};
-use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, canonical};
+use super::{HTML_BLOCK, ICON, Losses, Names, NamesFingerprint, Places, SEPARATOR, shown, toggle};
+use crate::blocks::{Line, ListNumber, ListNumbers, ListPlace, OneLink, canonical};
 
 /// The largest number that a list item can have in Markdown.
 const MAX_NUMBER: u32 = 999_999_999;
@@ -218,8 +217,15 @@ impl Writer<'_> {
                 self.add(&file_link(name, address.as_deref()));
             }
             BlockContent::PageLink { page_id } => self.add(&page_link(*page_id, self.book)),
-            BlockContent::LinkPreview { href } => self.add(&Shown::Preview.link(href)),
-            BlockContent::Embed { href } => self.add(&Shown::Embed.link(href)),
+            BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
+                match OneLink::shown(&block.content) {
+                    Some((shown, link)) => {
+                        let line = titled(&link, shown::word(shown), self.book, &mut self.lost);
+                        self.add(&line);
+                    }
+                    None => self.paragraph(text),
+                }
+            }
             BlockContent::Table { rows } => self.table(rows)?,
             BlockContent::Unsupported { text, .. } => self.unknown(text),
         }
@@ -425,8 +431,15 @@ impl Writer<'_> {
 
 /// Whether the children of a block are inside of it in Markdown too.
 pub(super) fn can_have_children(content: &BlockContent) -> bool {
+    // A line that shows its link as something else is a paragraph in Markdown.
+    let alone = [
+        TextKind::Paragraph,
+        TextKind::Heading,
+        TextKind::LinkPreview,
+        TextKind::Embed,
+    ];
     let kind = content.as_line().map(|(kind, _)| kind);
-    kind.is_some_and(|kind| !matches!(kind, TextKind::Paragraph | TextKind::Heading))
+    kind.is_some_and(|kind| !alone.contains(&kind))
 }
 
 /// Whether a paragraph would be read as a block for a file or a page.

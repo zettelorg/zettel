@@ -7,7 +7,6 @@ use proptest::sample::select;
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, CodeLanguage, HeadingLevel, HtmlHeight,
     Icon, ImageWidth, Indent, Inline, LinkHref, Mark, TableCell, TableRow, TextKind, TodoState,
-    WebLink,
 };
 
 use zettel_doc::blocks::write;
@@ -89,14 +88,37 @@ fn href() -> impl Strategy<Value = LinkHref> {
 }
 
 /// The address of a block that shows its link as something else, with what Markdown has to write around.
-fn web() -> impl Strategy<Value = WebLink> {
+fn web() -> impl Strategy<Value = LinkHref> {
     let fixed = [
         "https://example.org",
         "https://example.org/a_(b)?c=<d>&amp;e=*f*|`g`\\",
         "http://example.org/\"preview\"#[x](y)",
         "https://vimeo.com/76979871",
     ];
-    select(fixed.to_vec()).prop_map(|address| WebLink::try_from(address.to_owned()).unwrap())
+    select(fixed.to_vec()).prop_map(|address| LinkHref::parse(address).unwrap())
+}
+
+/// The words of a line, all under one link: what a block has that shows the link as something else. Without
+/// an address it is the line as it came, which is more than a link nearly always, and such a block is a
+/// paragraph then.
+fn under(line: Vec<Inline>, href: Option<LinkHref>) -> Vec<Inline> {
+    let Some(href) = href else {
+        return line;
+    };
+    let link = Mark::Link { href: href.clone() };
+    let words = line.into_iter().filter_map(|inline| match inline {
+        Inline::Text { text, mut marks } => {
+            marks.retain(|mark| !matches!(mark, Mark::Link { .. }));
+            marks.push(link.clone());
+            Some(Inline::Text { text, marks })
+        }
+        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => None,
+    });
+    let address = Inline::Text {
+        text: href.as_str().to_owned(),
+        marks: vec![link.clone()],
+    };
+    words.chain([address]).collect()
 }
 
 fn color() -> impl Strategy<Value = BlockColor> {
@@ -146,7 +168,14 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
         true => BlockColor::Blue,
         false => color,
     });
-    let details = (level, start, done, icon, color, web());
+    let details = (
+        level,
+        start,
+        done,
+        icon,
+        color,
+        option::weighted(0.8, web()),
+    );
     (select(TextKind::ALL), details, line(lossy)).prop_map(
         |(kind, (level, start, state, icon, color, href), text)| match kind {
             TextKind::Paragraph => BlockContent::Paragraph { text },
@@ -161,8 +190,12 @@ fn text_content(lossy: bool) -> impl Strategy<Value = BlockContent> {
                 color,
                 text,
             },
-            TextKind::LinkPreview => BlockContent::LinkPreview { href },
-            TextKind::Embed => BlockContent::Embed { href },
+            TextKind::LinkPreview => BlockContent::LinkPreview {
+                text: under(text, href),
+            },
+            TextKind::Embed => BlockContent::Embed {
+                text: under(text, href),
+            },
         },
     )
 }
@@ -379,10 +412,17 @@ pub(crate) fn plain_blocks() -> impl Strategy<Value = Vec<Block>> {
     })
 }
 
+/// In Markdown, that is. A line that shows its link as something else is a paragraph there.
 fn can_have_children(content: &BlockContent) -> bool {
+    let alone = [
+        TextKind::Paragraph,
+        TextKind::Heading,
+        TextKind::LinkPreview,
+        TextKind::Embed,
+    ];
     content
         .as_line()
-        .is_some_and(|(kind, _)| !matches!(kind, TextKind::Paragraph | TextKind::Heading))
+        .is_some_and(|(kind, _)| !alone.contains(&kind))
 }
 
 /// Blocks with the ids `b0`, `b1` and so on.
@@ -413,6 +453,14 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
             | BlockContent::Toggle { text }
             | BlockContent::Quote { text }
             | BlockContent::Callout { text, .. } => tidy_line(text),
+            // What shows a link as something else has a line that is the link. Any other is a paragraph.
+            BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
+                tidy_line(text);
+                if !is_one_link(text) {
+                    let text = std::mem::take(text);
+                    block.content = BlockContent::Paragraph { text };
+                }
+            }
             BlockContent::Table { rows } => {
                 let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
                 cells.for_each(|cell| tidy_line(&mut cell.text));
@@ -423,12 +471,37 @@ pub(crate) fn tidy(blocks: &[Block]) -> Vec<Block> {
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
-            | BlockContent::LinkPreview { .. }
-            | BlockContent::Embed { .. }
             | BlockContent::Unsupported { .. } => {}
         }
     }
     tidy
+}
+
+/// Whether all the words of a line are under one link to another site, with nothing but spaces beside it.
+fn is_one_link(line: &[Inline]) -> bool {
+    let mut addresses = Vec::new();
+    for inline in line {
+        let Inline::Text { text, marks } = inline else {
+            return false;
+        };
+        let links = marks.iter().filter_map(|mark| match mark {
+            Mark::Link { href } => Some(href),
+            Mark::Bold
+            | Mark::Italic
+            | Mark::Underline
+            | Mark::Strike
+            | Mark::Code
+            | Mark::Color { .. }
+            | Mark::Comment { .. } => None,
+        });
+        let before = addresses.len();
+        addresses.extend(links);
+        if addresses.len() == before && text.chars().any(|letter| letter != ' ') {
+            return false;
+        }
+    }
+    let is_same = addresses.windows(2).all(|pair| pair[0] == pair[1]);
+    is_same && addresses.first().is_some_and(|href| href.web().is_some())
 }
 
 fn tidy_line(line: &mut Vec<Inline>) {

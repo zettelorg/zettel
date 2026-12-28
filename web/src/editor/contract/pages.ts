@@ -105,8 +105,18 @@ const everyBlock: PageCase = {
         { cells: [{ kind: "data", columns: 2, rows: 1, text: [] }] },
       ],
     }),
-    block("r", 0, { type: "link_preview", href: trip }),
-    block("s", 1, { type: "embed", href: video }),
+    block("r", 0, {
+      type: "link_preview",
+      text: [
+        { type: "text", text: "The trip ", marks: [{ type: "link", href: trip }] },
+        { type: "text", text: "there", marks: [{ type: "bold" }, { type: "link", href: trip }] },
+        { type: "text", text: " ", marks: [] },
+      ],
+    }),
+    block("s", 1, {
+      type: "embed",
+      text: [{ type: "text", text: video, marks: [{ type: "link", href: video }] }],
+    }),
     block("t", 0, {
       type: "paragraph",
       text: [

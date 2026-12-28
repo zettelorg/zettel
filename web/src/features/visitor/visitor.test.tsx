@@ -224,9 +224,14 @@ describe("a page of a public link", () => {
     expect(container.querySelector("article")?.querySelector("img, svg, a")).toBeNull();
   });
 
-  it("shows a preview from what came with the page, an embed as its link, and asks for nothing more", async () => {
+  it("shows a preview from what came with the page, a link without one as its line, and asks for nothing more", async () => {
     const found = { title: "A trip", description: null, host: "www.example.org", picture: photo };
     const video = "https://vimeo.com/76979871";
+    const watch = {
+      type: "text" as const,
+      text: "Watch it",
+      marks: [{ type: "link" as const, href: video }],
+    };
     // A request that this does not answer fails the test: a visitor starts no fetch, of anything.
     mockApi({
       [`GET ${S}`]: () =>
@@ -237,7 +242,7 @@ describe("a page of a public link", () => {
               indent: 0,
               content: { type: "link_preview", href: "https://example.org/trip", shown: found },
             },
-            { indent: 0, content: { type: "embed", href: video } },
+            { indent: 0, content: { type: "paragraph", text: [watch] } },
           ],
         }),
     });
@@ -249,10 +254,7 @@ describe("a page of a public link", () => {
     expect(card.querySelector("img")?.getAttribute("src")).toBe(
       `/api/shared/${secret}/pages/${plan}/files/${photo}?disposition=inline`,
     );
-    expect(screen.getByRole("link", { name: /vimeo\.com\/76979871/ })).toHaveAttribute(
-      "href",
-      video,
-    );
+    expect(screen.getByRole("link", { name: /Watch it/ })).toHaveAttribute("href", video);
     expect(container.querySelector("iframe")).toBeNull();
   });
 

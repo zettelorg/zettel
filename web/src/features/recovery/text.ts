@@ -43,9 +43,12 @@ export type LineContent = Extract<BlockContent, { text: Inline[] }>;
 function lineOf(content: LineContent, number: number, names: Names): string {
   const text = lineText(content.text, names);
   switch (content.type) {
+    // A link that is shown as a preview or a player is the line that it is.
     case "paragraph":
     case "toggle":
     case "callout":
+    case "link_preview":
+    case "embed":
       return text;
     case "heading":
       return `${hashes[content.level]} ${text}`;
@@ -71,8 +74,6 @@ function contentText(content: BlockContent, number: number, names: Names): strin
   if (content.type === "file") return `[File: ${content.name}]`;
   if (content.type === "page_link") return pageName(content.page_id, names);
   if (content.type === "table") return tableText(content.rows, names);
-  // Shown as a preview or a player, it is the link that it is.
-  if (content.type === "link_preview" || content.type === "embed") return content.href;
   return lineOf(content, number, names);
 }
 

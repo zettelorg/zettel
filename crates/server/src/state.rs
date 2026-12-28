@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use zettel_db::public::StoredPreviews;
 use zettel_db::{Db, NewWorkspaceRules};
 use zettel_fetch::Fetcher;
 
@@ -81,6 +82,11 @@ impl AppState {
         let cpu = Cpu::default();
         let fetcher = config.link_previews.fetcher();
         let db = db.with_new_workspaces(new_workspaces(&config));
+        // Where previews are turned off nobody is shown a stored one.
+        let db = db.with_stored_previews(match fetcher {
+            Some(_) => StoredPreviews::Shown,
+            None => StoredPreviews::Hidden,
+        });
         Self {
             collab: Collab::closed(cpu.clone()),
             search: Search::in_memory(db.clone(), cpu.clone()),

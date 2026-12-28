@@ -1,7 +1,10 @@
 //! What somebody with a public link gets of previews and players: what was fetched for the people who write the
 //! page, and the link of a player. Nothing is fetched because a visitor reads.
 
-use zettel_api::{CreatedPublicLink, PublicContent, PublicLinkPreview, PublicPage, WebLink};
+use zettel_api::{
+    CreatedPublicLink, LinkHref, PublicContent, PublicInline, PublicLinkPreview, PublicMark,
+    PublicPage, WebLink,
+};
 
 use super::life::site;
 use super::*;
@@ -10,19 +13,32 @@ use crate::tenancy::{send, uri};
 const NEVER_FETCHED: &str = "http://example.org/never-fetched";
 const VIDEO: &str = "https://vimeo.com/76979871";
 
+const WORDS: &str = "A site about a";
+
 fn web(link: &str) -> WebLink {
     WebLink::try_from(link.to_owned()).unwrap()
+}
+
+/// A line that is these words, under a link.
+fn line(words: &str, link: &str) -> PublicContent {
+    let href = LinkHref::parse(link).unwrap();
+    PublicContent::Paragraph {
+        text: vec![PublicInline::Text {
+            text: words.to_owned(),
+            marks: vec![PublicMark::Link { href }],
+        }],
+    }
 }
 
 #[tokio::test]
 async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()> {
     let stage = Stage::with_text(site).await?;
     let page = stage.pages.extended;
-    let shown_as = |link: &str, what: &str| format!("[{link}]({link} \"{what}\")");
+    let shown_as = |words: &str, link: &str, what: &str| format!("[{words}]({link} \"{what}\")");
     let text = [
-        shown_as(LINK, "preview"),
-        shown_as(VIDEO, "embed"),
-        shown_as(NEVER_FETCHED, "preview"),
+        shown_as(WORDS, LINK, "preview"),
+        shown_as(VIDEO, VIDEO, "embed"),
+        shown_as(NEVER_FETCHED, NEVER_FETCHED, "preview"),
     ];
     let text = json!({ "mode": "append", "markdown": text.join("\n\n") });
     stage.write(page, text).await?;
@@ -62,14 +78,12 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
         [
             PublicContent::LinkPreview {
                 href: web(LINK),
-                shown: Some(card)
+                shown: card
             },
-            // Its link and nothing else: a visitor's page draws no player.
-            PublicContent::Embed { href: web(VIDEO) },
-            PublicContent::LinkPreview {
-                href: web(NEVER_FETCHED),
-                shown: None
-            },
+            // Its line and nothing else: a visitor's page draws no player.
+            line(VIDEO, VIDEO),
+            // Nothing was found behind it.
+            line(NEVER_FETCHED, NEVER_FETCHED),
         ]
     );
     // The picture is no file of the page, and comes from this server by the link.
@@ -86,6 +100,28 @@ async fn a_visitor_reads_what_was_fetched_and_has_nothing_fetched() -> Result<()
     let ask = ask.json(json!({ "href": NEVER_FETCHED }).to_string());
     assert_eq!(ask.send().await?.status, StatusCode::NOT_FOUND);
     assert_eq!(stage.internet.requests().len(), asked);
+
+    // On a server that shows no previews, a visitor is shown none either: the card is its line, with the words
+    // that somebody gave the link. The server that shows them still does, by the same database.
+    let off = Config {
+        link_previews: LinkPreviews::Off,
+        ..Config::for_tests()
+    };
+    let off = AppState::new(Db::from_pool(stage.db.pool().clone()), off);
+    let off = App::with_state(off);
+    let read = off.call(Method::GET, &format!("/api/shared/{secret}"));
+    let read: PublicPage = read.send().await?.json()?;
+    let contents: Vec<_> = read.blocks.into_iter().map(|block| block.content).collect();
+    let lines = [
+        line(WORDS, LINK),
+        line(VIDEO, VIDEO),
+        line(NEVER_FETCHED, NEVER_FETCHED),
+    ];
+    assert_eq!(contents, lines);
+    // Nor its picture, for somebody who has kept the address of it: a file that is not shown.
+    let kept = format!("/api/shared/{secret}{rest}");
+    let kept = off.call(Method::GET, &kept).send().await?;
+    assert_eq!(kept.status, StatusCode::NOT_FOUND);
 
     // The card becomes a line of text again, and its picture is no longer a visitor's.
     let line = format!("Read [this]({LINK}) first.");

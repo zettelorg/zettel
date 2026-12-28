@@ -61,14 +61,14 @@ impl ListNumbers {
             | BlockContent::Toggle { .. }
             | BlockContent::Quote { .. }
             | BlockContent::Callout { .. }
+            | BlockContent::LinkPreview { .. }
+            | BlockContent::Embed { .. }
             | BlockContent::Code { .. }
             | BlockContent::Html { .. }
             | BlockContent::Divider
             | BlockContent::Image { .. }
             | BlockContent::File { .. }
             | BlockContent::PageLink { .. }
-            | BlockContent::LinkPreview { .. }
-            | BlockContent::Embed { .. }
             | BlockContent::Table { .. }
             | BlockContent::Unsupported { .. } => None,
         };

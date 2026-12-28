@@ -49,11 +49,6 @@ fn of_block(block: &Block) -> usize {
             things += ATTRIBUTES;
             letters += text.len();
         }
-        // Its kind, and the line that is the link: written out, and in the mark over that.
-        BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
-            things += ATTRIBUTES + 1 + MARK;
-            letters += 2 * href.as_str().len();
-        }
         BlockContent::Paragraph { .. } | BlockContent::Divider => {}
         BlockContent::Heading { .. }
         | BlockContent::Bulleted { .. }
@@ -61,6 +56,8 @@ fn of_block(block: &Block) -> usize {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::PageLink { .. } => things += ATTRIBUTES,
     }

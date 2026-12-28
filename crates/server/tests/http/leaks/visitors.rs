@@ -53,11 +53,13 @@ const CARDS: [&str; 4] = [
          ON CONFLICT DO NOTHING",
     "UPDATE link_previews SET picture_id = id WHERE picture_id IS NULL AND fetched_at IS NOT NULL",
     "UPDATE page_projection SET blocks = blocks || jsonb_build_array(jsonb_build_object('id', NULL, 'indent', 0,
-            'content', jsonb_build_object('type', 'link_preview', 'href', 'https://example.org/one')))
+            'content', jsonb_build_object('type', 'link_preview', 'text', jsonb_build_array(jsonb_build_object(
+                'type', 'text', 'text', 'One of them', 'marks', jsonb_build_array(jsonb_build_object(
+                    'type', 'link', 'href', 'https://example.org/one')))))))
       WHERE page_id IN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) p
                          WHERE number % 2 = 0)
         AND NOT blocks @> jsonb_build_array(jsonb_build_object('content',
-            jsonb_build_object('type', 'link_preview', 'href', 'https://example.org/one')))",
+            jsonb_build_object('type', 'link_preview')))",
 ];
 const PREVIEWS: &str =
     "SELECT concat_ws(' ', page_id, id, href, coalesce(title, '')) FROM link_previews
@@ -447,9 +449,15 @@ fn is_in(file: &File, page: Uuid, text: &str) -> bool {
 /// Whether a preview belongs to the page, and the settled text shows its link as a card.
 fn is_card(preview: &Preview, page: Uuid, text: &str) -> bool {
     let blocks: Value = serde_json::from_str(text).unwrap_or_default();
+    // Such a block has a line that is its link, so the first piece of it says where it leads.
     let shows = |block: &Value| {
         let content = &block["content"];
-        content["type"] == "link_preview" && content["href"] == preview.href.as_str()
+        let link = &content["text"][0]["marks"];
+        let leads_there = |mark: &Value| mark["href"] == preview.href.as_str();
+        content["type"] == "link_preview"
+            && link
+                .as_array()
+                .is_some_and(|marks| marks.iter().any(leads_there))
     };
     preview.page == page
         && blocks

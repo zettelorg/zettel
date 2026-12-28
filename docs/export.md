@@ -132,16 +132,16 @@ A block that shows HTML is a fence of code with `html preview` behind it, longer
 reads it as code in the language `html`, and Zettel knows the block again by the second word. A diagram is a fence with `mermaid` behind
 it.
 
-A link that a page shows as a preview or as an embed is a paragraph with that link alone, whose text is its address and whose title is
-`preview` or `embed`: `[https://example.org/trip](https://example.org/trip "preview")`. Every program reads a link, and Zettel knows the
-block again by the title. What was fetched of the other site is not in the archive, and neither is its picture.
+A link that a page shows as a preview or as an embed is a paragraph with that link alone, with the words that the link has on the page,
+and its title is `preview` or `embed`: `[Our plan for June](https://example.org/trip "preview")`. Every program reads a link, and Zettel
+knows the block again by the title. What was fetched of the other site is not in the archive, and neither is its picture.
 
 ### HTML
 
 Each page is a document of its own with its styles in it, and `index.html` at the top has the tree. No file loads anything from
 the network or runs a script: every text and every attribute is escaped, and each document carries a policy that forbids scripts,
 frames and forms as well. A block that shows HTML is its source in `<pre><code>`, escaped like every text, and never markup of the
-file. A diagram is its source as code too: no drawing is made on the server. A preview of a link and an embed are that link, without a
+file. A diagram is its source as code too: no drawing is made on the server. A preview of a link and an embed are that link with its words, without a
 picture or a frame. A link to a page that is not in
 the archive is text. A link to a file downloads it, and a picture whose file a browser would run is such a link and no picture.
 

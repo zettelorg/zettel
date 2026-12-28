@@ -5,7 +5,7 @@ use std::slice;
 
 use zettel_api::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, Inline, Mark, TableCell,
-    TableRow, TextKind, ThreadId, TodoState, WebLink,
+    TableRow, TextKind, ThreadId, TodoState,
 };
 
 use super::comment::comment_mark;
@@ -150,9 +150,9 @@ pub(super) fn node_name(content: &BlockContent) -> &str {
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
-        | BlockContent::Callout { .. }
         | BlockContent::LinkPreview { .. }
-        | BlockContent::Embed { .. } => NodeKind::TextBlock,
+        | BlockContent::Embed { .. }
+        | BlockContent::Callout { .. } => NodeKind::TextBlock,
         BlockContent::Code { .. } | BlockContent::Html { .. } => NodeKind::CodeBlock,
         BlockContent::Divider => NodeKind::Divider,
         BlockContent::Image { .. } => NodeKind::Image,
@@ -184,8 +184,7 @@ impl Writer {
 /// The attributes that make up the content of a block: all but its id and indent.
 pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
     let attributes = Writer::default();
-    let line = content.as_line().map(|(kind, _)| kind);
-    let kind = line.or_else(|| content.as_shown_link().map(|(kind, _)| kind));
+    let kind = content.as_line().map(|(kind, _)| kind);
     let attributes = attributes.with(
         attribute::KIND,
         kind.filter(|kind| *kind != TextKind::Paragraph)
@@ -238,9 +237,9 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
         | BlockContent::Bulleted { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
-        | BlockContent::Divider
         | BlockContent::LinkPreview { .. }
         | BlockContent::Embed { .. }
+        | BlockContent::Divider
         | BlockContent::Table { .. }
         | BlockContent::Unsupported { .. } => attributes,
     };
@@ -251,9 +250,6 @@ pub(super) fn own_attributes(content: &BlockContent) -> Attributes {
 pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<Node>, ReadOnly> {
     if let Some((_, text)) = content.as_line() {
         return line(text, threads);
-    }
-    if let Some((_, href)) = content.as_shown_link() {
-        return line(&link_line(href), threads);
     }
     match content {
         BlockContent::Code { text, .. } | BlockContent::Html { text, .. } => {
@@ -268,25 +264,14 @@ pub(super) fn body(content: &BlockContent, threads: &Threads<'_>) -> Result<Vec<
         | BlockContent::Todo { .. }
         | BlockContent::Toggle { .. }
         | BlockContent::Quote { .. }
+        | BlockContent::LinkPreview { .. }
+        | BlockContent::Embed { .. }
         | BlockContent::Callout { .. }
         | BlockContent::Divider
         | BlockContent::Image { .. }
         | BlockContent::File { .. }
-        | BlockContent::PageLink { .. }
-        | BlockContent::LinkPreview { .. }
-        | BlockContent::Embed { .. } => Ok(Vec::new()),
+        | BlockContent::PageLink { .. } => Ok(Vec::new()),
     }
-}
-
-/// The line of a block that is one link: the address, written out, under a link to it.
-pub(super) fn link_line(href: &WebLink) -> [Inline; 1] {
-    let link = Mark::Link {
-        href: href.clone().into(),
-    };
-    [Inline::Text {
-        text: href.as_str().to_owned(),
-        marks: vec![link],
-    }]
 }
 
 pub(super) fn row(row: &TableRow, threads: &Threads<'_>) -> Result<Node, ReadOnly> {

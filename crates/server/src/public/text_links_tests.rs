@@ -2,14 +2,42 @@
 
 use serde_json::{Value, json};
 use zettel_api::{FileId, LinkPreviewId, LinkPreviewState, PreviewHost, PreviewTitle};
+use zettel_doc::blocks::ShownAs;
 
 use super::*;
 
 const OWN: &str = "https://notes.example.org";
 const TRIP: &str = "https://example.org/trip";
 
+const WORDS: &str = "Our plan for June";
+
 fn web(address: &str) -> WebLink {
     WebLink::try_from(address.to_owned()).unwrap()
+}
+
+/// The line of a link that says `words`, as a block shows it that shows the link as something else.
+fn shown(shown: ShownAs, words: &str, address: &str) -> BlockContent {
+    let link = Mark::Link {
+        href: LinkHref::parse(address).unwrap(),
+    };
+    let content = shown.around(vec![Inline::Text {
+        text: words.to_owned(),
+        marks: vec![link],
+    }]);
+    assert!(OneLink::shown(&content).is_some(), "{content:?}");
+    content
+}
+
+/// The same line as a visitor gets it where nothing is shown of its link: the words, and where they lead.
+fn line(words: &str, address: Option<&str>) -> Value {
+    let marks: Vec<Value> = address
+        .into_iter()
+        .map(|address| json!({ "type": "link", "href": address }))
+        .collect();
+    json!({
+        "type": "paragraph",
+        "text": [{ "type": "text", "text": words, "marks": marks }],
+    })
 }
 
 /// What the server has of a link: `found` is the title and the picture of what was behind it.
@@ -47,7 +75,7 @@ fn a_preview_is_what_was_found_and_never_when_or_by_which_row() {
     ];
     let id = previews[0].id;
     let known = Known::new(OWN, (&[], &[], &[]), previews).unwrap();
-    let card = for_a_visitor(&known, BlockContent::LinkPreview { href: web(TRIP) });
+    let card = for_a_visitor(&known, shown(ShownAs::Preview, WORDS, TRIP));
     let found = json!({
         "title": "A trip", "description": null, "host": "www.example.org", "picture": picture,
     });
@@ -56,24 +84,27 @@ fn a_preview_is_what_was_found_and_never_when_or_by_which_row() {
         json!({ "type": "link_preview", "href": TRIP, "shown": found })
     );
     assert!(!card.to_string().contains(&id.0.to_string()));
-    // Where nothing was found, or nobody has asked, there is the link.
+    // Where nothing was found, or nobody has asked, there is the line with its words.
     for href in [failed, "https://example.org/never-asked"] {
-        let content = BlockContent::LinkPreview { href: web(href) };
-        assert_eq!(
-            for_a_visitor(&known, content),
-            json!({ "type": "link_preview", "href": href, "shown": null })
-        );
+        let content = shown(ShownAs::Preview, WORDS, href);
+        assert_eq!(for_a_visitor(&known, content), line(WORDS, Some(href)));
     }
 }
 
+/// A server that shows no previews gives none to what makes the text, whatever is stored.
 #[test]
-fn a_player_is_its_link_whatever_was_found() {
+fn without_anything_to_show_a_preview_is_its_line() {
+    let known = Known::new(OWN, (&[], &[], &[]), Vec::new()).unwrap();
+    let content = shown(ShownAs::Preview, WORDS, TRIP);
+    assert_eq!(for_a_visitor(&known, content), line(WORDS, Some(TRIP)));
+}
+
+#[test]
+fn a_player_is_its_line_whatever_was_found() {
     let previews = vec![preview(TRIP, Some(("A trip", FileId::generate())))];
     let known = Known::new(OWN, (&[], &[], &[]), previews).unwrap();
-    assert_eq!(
-        for_a_visitor(&known, BlockContent::Embed { href: web(TRIP) }),
-        json!({ "type": "embed", "href": TRIP })
-    );
+    let content = shown(ShownAs::Embed, WORDS, TRIP);
+    assert_eq!(for_a_visitor(&known, content), line(WORDS, Some(TRIP)));
 }
 
 /// As a link in a line that leads there: it could say what a workspace is called.
@@ -82,20 +113,12 @@ fn an_address_inside_this_server_is_text_and_no_link() {
     let inside = format!("{OWN}/w/family/p/plans");
     let previews = vec![preview(&inside, Some(("Family", FileId::generate())))];
     let known = Known::new(OWN, (&[], &[], &[]), previews).unwrap();
-    let line = json!({
-        "type": "paragraph",
-        "text": [{ "type": "text", "text": inside, "marks": [] }],
-    });
-    for content in [
-        BlockContent::LinkPreview { href: web(&inside) },
-        BlockContent::Embed { href: web(&inside) },
-    ] {
-        assert_eq!(for_a_visitor(&known, content), line);
+    for as_what in ShownAs::ALL {
+        let content = shown(as_what, WORDS, &inside);
+        assert_eq!(for_a_visitor(&known, content), line(WORDS, None));
     }
     // A public link of this server is an address like any other.
     let shared = format!("{OWN}/shared/abc");
-    assert_eq!(
-        for_a_visitor(&known, BlockContent::Embed { href: web(&shared) }),
-        json!({ "type": "embed", "href": shared })
-    );
+    let content = shown(ShownAs::Embed, WORDS, &shared);
+    assert_eq!(for_a_visitor(&known, content), line(WORDS, Some(&shared)));
 }

@@ -7,7 +7,7 @@ import { hrefOf, leavingOf } from "./address";
 /** The pictures of what its links lead to, which came with the page: files of this server. */
 function previewPictures({ blocks }: PublicPage): FileId[] {
   return blocks.flatMap(({ content }) => {
-    const picture = content.type === "link_preview" ? content.shown?.picture : null;
+    const picture = content.type === "link_preview" ? content.shown.picture : null;
     return picture ? [picture] : [];
   });
 }

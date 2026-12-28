@@ -11,18 +11,30 @@ use crate::previews::PreviewRow;
 use crate::previews::life::link_key;
 use crate::{Db, DbError};
 
+/// Whether this server shows the previews of links that it has stored. Where previews are turned off it shows
+/// them to nobody, and a visitor is nobody else: neither what was found behind a link nor its picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StoredPreviews {
+    #[default]
+    Shown,
+    Hidden,
+}
+
 /// Whether the settled text `$t` (a row of `page_projection`) has a block that shows the link of `$v` (a row of
-/// `link_previews`) as a preview: SQL that is true or false. A link in a line, or one that is shown as a player,
-/// has no card and so no picture for a visitor. A text that shows a link has it, so such a preview is there by
-/// `shown_preview!` as well.
+/// `link_previews`) as a preview: SQL that is true or false. Such a block has a line that is that link and
+/// nothing else, so one piece of it under the link says it all. A link in a line, or one that is shown as a
+/// player, has no card and so no picture for a visitor. A text that shows a link has it, so such a preview is
+/// there by `shown_preview!` as well.
 macro_rules! shows_preview {
     ($t:literal, $v:literal) => {
         concat!(
             $t,
             ".blocks @> jsonb_build_array(jsonb_build_object('content', ",
-            "jsonb_build_object('type', 'link_preview', 'href', ",
+            "jsonb_build_object('type', 'link_preview', 'text', jsonb_build_array(",
+            "jsonb_build_object('marks', jsonb_build_array(",
+            "jsonb_build_object('type', 'link', 'href', ",
             $v,
-            ".href)))"
+            ".href)))))))"
         )
     };
 }
@@ -30,7 +42,8 @@ pub(super) use shows_preview;
 
 impl Db {
     /// What was found behind those of `links` that the settled text of the page shows as previews, for the ones
-    /// where something was found. The caller has read the links in that text.
+    /// where something was found. The caller has read the links in that text. Nothing on a server that shows no
+    /// stored preview.
     ///
     /// # Errors
     ///
@@ -41,7 +54,7 @@ impl Db {
         page: PageId,
         links: &BTreeSet<WebLink>,
     ) -> Result<Vec<LinkPreview>, DbError> {
-        if links.is_empty() {
+        if links.is_empty() || self.stored_previews == StoredPreviews::Hidden {
             return Ok(Vec::new());
         }
         let sql = concat!(

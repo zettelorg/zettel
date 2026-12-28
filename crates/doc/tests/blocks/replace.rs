@@ -114,7 +114,7 @@ fn a_new_kind_does_not_bring_old_attributes_back() {
     for kind in TextKind::ALL {
         let content = serde_json::json!({
             "type": kind.as_str(), "text": line, "level": "two", "state": "open", "start": null,
-            "icon": null, "color": BlockColor::Grey, "href": address,
+            "icon": null, "color": BlockColor::Grey,
         });
         let content: BlockContent = serde_json::from_value(content).unwrap();
         let mut page = page(vec![element.clone().into()]);

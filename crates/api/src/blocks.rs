@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
-use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId, WebLink};
+use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId};
 
 wire_text! {
     /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
@@ -204,16 +204,18 @@ pub enum BlockContent {
     PageLink {
         page_id: PageId,
     },
-    /// A link on a line of its own, shown as a card with what the server has fetched from its address: the title,
-    /// the description and a picture. The card is in the answer of `list_previews`, not here.
+    /// A line that is one link to another site, shown as a card with what the server has fetched from its
+    /// address: the title, the description and a picture. The card is in the answer of `list_previews`, not here.
+    /// The text is the line as somebody wrote it, all of it under that one link: with anything else in it, the
+    /// block is a paragraph.
     LinkPreview {
-        href: WebLink,
+        text: Vec<Inline>,
     },
-    /// A link on a line of its own to a video, a map or a recording, which a reader can have played in the page.
+    /// A line that is one link to a video, a map or a recording, which a reader can have played in the page.
     /// Nothing is loaded from the other site before the reader asks for it. A link that no player is known for is
-    /// shown as a link.
+    /// shown as a link. The text is as for a link preview.
     Embed {
-        href: WebLink,
+        text: Vec<Inline>,
     },
     Table {
         rows: Vec<TableRow>,
@@ -225,8 +227,8 @@ pub enum BlockContent {
     },
 }
 
-/// The kinds of blocks that are a line of text in the document. The last two are a line that is one link, and
-/// are shown as something else than their text: see [`BlockContent::as_shown_link`].
+/// The kinds of blocks that are a line of text. The last two are a line that is one link, and are shown as
+/// something else than their text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TextKind {
@@ -428,34 +430,9 @@ impl BlockContent {
             Self::Toggle { text } => Some((TextKind::Toggle, text)),
             Self::Quote { text } => Some((TextKind::Quote, text)),
             Self::Callout { text, .. } => Some((TextKind::Callout, text)),
+            Self::LinkPreview { text } => Some((TextKind::LinkPreview, text)),
+            Self::Embed { text } => Some((TextKind::Embed, text)),
             Self::Code { .. }
-            | Self::Html { .. }
-            | Self::Divider
-            | Self::Image { .. }
-            | Self::File { .. }
-            | Self::PageLink { .. }
-            | Self::LinkPreview { .. }
-            | Self::Embed { .. }
-            | Self::Table { .. }
-            | Self::Unsupported { .. } => None,
-        }
-    }
-
-    /// The kind and the address of a block that is one link, shown as something else than its text.
-    #[must_use]
-    pub fn as_shown_link(&self) -> Option<(TextKind, &WebLink)> {
-        match self {
-            Self::LinkPreview { href } => Some((TextKind::LinkPreview, href)),
-            Self::Embed { href } => Some((TextKind::Embed, href)),
-            Self::Paragraph { .. }
-            | Self::Heading { .. }
-            | Self::Bulleted { .. }
-            | Self::Numbered { .. }
-            | Self::Todo { .. }
-            | Self::Toggle { .. }
-            | Self::Quote { .. }
-            | Self::Callout { .. }
-            | Self::Code { .. }
             | Self::Html { .. }
             | Self::Divider
             | Self::Image { .. }

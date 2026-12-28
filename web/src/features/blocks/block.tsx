@@ -6,12 +6,15 @@ import { Icon } from "@/ui";
 
 import { InlineText } from "./inline";
 import { CodeLeaf, FileLeaf, ImageLeaf, PageLeaf, TableLeaf, UnknownLeaf } from "./leaves";
-import { LinkLeaf, PreviewLeaf } from "./link-leaves";
+import { PreviewLeaf, type Card } from "./link-leaves";
 import type { Look } from "./looks";
 import type { BlockSources, ReadBlock, ReadContent } from "./sources";
 
-/** A line with words of its own. One that shows a link has none: it is a leaf. */
-type TextContent = Extract<ReadContent, { type: Exclude<TextKind, "link_preview" | "embed"> }>;
+/**
+ * A line of text. One that the editor shows as a preview or a player is its line here, with its words and
+ * its link. Only a visitor is given a card instead of such a line, which is a leaf.
+ */
+type TextContent = Exclude<Extract<ReadContent, { type: TextKind }>, Card>;
 type LeafContent = Exclude<ReadContent, TextContent>;
 
 /** A length in CSS that is a number: how deep a block is. */
@@ -80,6 +83,8 @@ function mark(content: TextContent): ReactNode {
     case "bulleted":
     case "numbered":
     case "quote":
+    case "link_preview":
+    case "embed":
       return null;
   }
 }
@@ -142,9 +147,6 @@ function leaf(content: LeafContent, sources: BlockSources): ReactNode {
       return <PageLeaf content={content} sources={sources} />;
     case "link_preview":
       return <PreviewLeaf content={content} sources={sources} />;
-    // The link, and no frame: nothing of another site is loaded for somebody who only reads.
-    case "embed":
-      return <LinkLeaf href={content.href} sources={sources} />;
     case "table":
       return <TableLeaf content={content} sources={sources} />;
     case "unsupported":

@@ -189,11 +189,17 @@ fn example_pages() -> [(&'static str, Value); 2] {
         (0, json!({ "type": "page_link", "page_id": PAGE })),
         (
             0,
-            json!({ "type": "link_preview", "href": "https://example.org/trip" }),
+            json!({ "type": "link_preview", "text": [{
+                "type": "text", "text": "Our plan for June",
+                "marks": [{ "type": "link", "href": "https://example.org/trip" }],
+            }] }),
         ),
         (
             1,
-            json!({ "type": "embed", "href": "https://vimeo.com/76979871" }),
+            json!({ "type": "embed", "text": [{
+                "type": "text", "text": "https://vimeo.com/76979871",
+                "marks": [{ "type": "link", "href": "https://vimeo.com/76979871" }],
+            }] }),
         ),
         (
             0,

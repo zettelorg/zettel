@@ -8,11 +8,12 @@ use serde::de::IntoDeserializer as _;
 use serde::de::value::{Error as ValueError, StrDeserializer};
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, HeadingLevel, HtmlHeight, Indent, Inline,
-    LinkHref, Mark, TableCell, TableRow, TextKind, ThreadId, TodoState, WebLink,
+    LinkHref, Mark, TableCell, TableRow, TextKind, ThreadId, TodoState,
 };
 
 use super::comment::comment_mark;
 use super::line::{Line, canonical_marks, clean, single_line};
+use super::one_link::ShownAs;
 use super::outline::Outline;
 use crate::engine::{AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Tree};
 use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
@@ -170,52 +171,15 @@ fn text_block(element: &Element, attributes: Reader<'_>) -> BlockContent {
             text,
         },
         // A line that is more than its link is a line.
-        TextKind::LinkPreview => match only_link(&text) {
-            Some(href) => BlockContent::LinkPreview { href },
-            None => BlockContent::Paragraph { text },
-        },
-        TextKind::Embed => match only_link(&text) {
-            Some(href) => BlockContent::Embed { href },
-            None => BlockContent::Paragraph { text },
-        },
+        TextKind::LinkPreview => ShownAs::Preview.around(text),
+        TextKind::Embed => ShownAs::Embed.around(text),
     }
 }
 
-/// The address of a line that is one link to another site and nothing else: there is text, and every letter of
-/// it is under that link, but for spaces beside it, which a person leaves there while typing. What the text says
-/// and how it looks is not shown by a block that shows the link as something else, and neither is a comment on it.
-fn only_link(line: &[Inline]) -> Option<WebLink> {
-    let mut links = line.iter().filter_map(|inline| match inline {
-        Inline::Text { text, marks } => match link_under(marks) {
-            None if text.chars().all(|letter| letter == ' ') => None,
-            link => Some(link),
-        },
-        Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => Some(None),
-    });
-    let first = links.next()??;
-    links.all(|link| link == Some(first)).then(|| first.web())?
-}
-
-/// The address that a block is one link to, whether it shows that link as something else or as its line.
-pub(super) fn one_link(content: &BlockContent) -> Option<WebLink> {
-    match (content.as_shown_link(), content.as_line()) {
-        (Some((_, href)), _) => Some(href.clone()),
-        (None, Some((_, line))) => only_link(line),
-        (None, None) => None,
-    }
-}
-
-fn link_under(marks: &[Mark]) -> Option<&LinkHref> {
-    marks.iter().find_map(|mark| match mark {
-        Mark::Link { href } => Some(href),
-        Mark::Bold
-        | Mark::Italic
-        | Mark::Underline
-        | Mark::Strike
-        | Mark::Code
-        | Mark::Color { .. }
-        | Mark::Comment { .. } => None,
-    })
+/// The kind of line that the document says a block is, which is not always what it reads as: one that shows a
+/// link is a paragraph while there is more in its line.
+pub(super) fn stored_kind(attributes: &Attributes) -> Option<TextKind> {
+    Reader(attributes).word(attribute::KIND)
 }
 
 /// A row of a table. Text that is not in a cell gets one.

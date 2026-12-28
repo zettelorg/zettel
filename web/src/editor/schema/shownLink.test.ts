@@ -11,11 +11,18 @@ closeClientsAfterEach();
 const field = (value: unknown, name: string): unknown =>
   new Map<string, unknown>(Object.entries(value ?? {})).get(name);
 
-/** What the server shows of a block, in the editor's words. */
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/**
+ * What the server shows of a block, in the editor's words. Such a block has its line, and the first
+ * piece of that is under its one link.
+ */
 function serverShows(block: unknown): ShownLink | null {
   const content = field(block, "content");
   const show = LINK_SHOWS.find((known) => known === field(content, "type"));
-  const href = field(content, "href");
+  const [first] = list(field(content, "text"));
+  const link = list(field(first, "marks")).find((mark) => field(mark, "type") === "link");
+  const href = field(link, "href");
   return show !== undefined && typeof href === "string" ? { show, href } : null;
 }
 
@@ -37,4 +44,29 @@ it("some of those lines are shown as their link, and one of such a kind is not",
     content.map(({ attrs }) => field(attrs, "kind")),
   );
   expect(kinds.filter((kind) => kind === "link_preview")).toHaveLength(2);
+});
+
+it("a line with two links is no link to show, and one link in two pieces is", () => {
+  const [trip, other] = ["https://example.org/trip", "https://example.org/other"];
+  const piece = (text: string, href: string) => ({
+    type: "text",
+    text,
+    marks: [{ type: "link", attrs: { href } }],
+  });
+  const line = (id: string, ...content: object[]) => ({
+    type: "textBlock",
+    attrs: { id, kind: "link_preview" },
+    content,
+  });
+  const page = storedPage([
+    line("a", piece("The trip ", trip), piece("there", trip)),
+    line("b", piece("The trip ", trip), piece("and another", other)),
+    line("c", piece("One", other), { type: "text", text: " " }, piece("two", trip)),
+  ]);
+  const { doc } = openClient(page).editor.state;
+  expect(doc.children.map((block) => shownLink(block))).toEqual([
+    { show: "link_preview", href: trip },
+    null,
+    null,
+  ]);
 });

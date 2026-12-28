@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use zettel_api::{Block, BlockContent, Inline, Mark};
+use zettel_db::public::StoredPreviews;
 use zettel_test_support::fixtures::Bodies;
 
 use super::*;
@@ -14,8 +15,13 @@ const IN_A_LINE: &str = "https://example.org/in-a-line";
 const PLAYER: &str = "https://example.org/player";
 const WAITING: &str = "https://example.org/waiting";
 
-fn shown_as(content: BlockContent) -> Block {
-    Block::new(content)
+/// The line of a link that says `words`.
+fn line(words: &str, address: &str) -> Vec<Inline> {
+    let href = LinkHref::parse(address).unwrap();
+    vec![Inline::Text {
+        text: words.to_owned(),
+        marks: vec![Mark::Link { href }],
+    }]
 }
 
 #[tokio::test]
@@ -26,20 +32,25 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
     let in_a_line = stage.fetched(page, IN_A_LINE, "In a line").await?;
     let player = stage.fetched(page, PLAYER, "A player").await?;
     stage.ask(&stage.member, page, WAITING).await?;
-    let word = Inline::Text {
-        text: "there".to_owned(),
-        marks: vec![Mark::Link {
-            href: LinkHref::parse(IN_A_LINE).unwrap(),
-        }],
-    };
+    // The card has words of its own, in two pieces: it is found by its link, whatever its line says.
+    let mut card_line = line("A card ", CARD);
+    card_line.extend(line("of ours", CARD));
+    if let Some(Inline::Text { marks, .. }) = card_line.last_mut() {
+        marks.insert(0, Mark::Bold);
+    }
     let text = [
-        shown_as(BlockContent::LinkPreview { href: href(CARD) }),
-        shown_as(BlockContent::LinkPreview {
-            href: href(WAITING),
-        }),
-        shown_as(BlockContent::Paragraph { text: vec![word] }),
-        shown_as(BlockContent::Embed { href: href(PLAYER) }),
-    ];
+        BlockContent::LinkPreview { text: card_line },
+        BlockContent::LinkPreview {
+            text: line(WAITING, WAITING),
+        },
+        BlockContent::Paragraph {
+            text: line("there", IN_A_LINE),
+        },
+        BlockContent::Embed {
+            text: line(PLAYER, PLAYER),
+        },
+    ]
+    .map(Block::new);
     let bodies = Bodies::new(&stage.test_db, &stage.world.a).await?;
     bodies.write(page, &text).await?;
     let (_, secret) = publish(&stage.db, &stage.owner, page).await?;
@@ -71,6 +82,16 @@ async fn a_visitor_gets_what_the_text_shows_as_a_preview_and_no_other() -> Resul
     }
     let refused = stage.db.visited_file(&visitor, stage.pages.root, picture);
     assert!(is_no_page(refused.await));
+
+    // A server that shows no stored preview gives a visitor neither what was found nor its picture.
+    let hidden = stage
+        .db
+        .clone()
+        .with_stored_previews(StoredPreviews::Hidden);
+    assert_eq!(hidden.visited_previews(&visitor, page, &links).await?, []);
+    assert!(is_no_page(
+        hidden.visited_file(&visitor, page, picture).await
+    ));
 
     // The card becomes a line again: the people of the workspace still have its preview, a visitor has not.
     let line = "UPDATE page_projection SET blocks = '[]'::jsonb WHERE page_id = $1::uuid";

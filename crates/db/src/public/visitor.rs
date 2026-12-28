@@ -11,7 +11,7 @@ use zettel_api::{
     PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
-use super::previews::shows_preview;
+use super::previews::{StoredPreviews, shows_preview};
 use super::shown::{shown_cte, visited_cte};
 use crate::access::as_person;
 use crate::body::read_blocks;
@@ -376,7 +376,8 @@ impl Db {
 
     /// A file that the settled text of a page has in it, if the link shows the page: as a picture or a file of
     /// its own, or behind a link in a line. One that was taken out of the text is still a file of the page, and is
-    /// not given out. The picture of a preview is one too, while the text shows its link as a preview.
+    /// not given out. The picture of a preview is one too, while the text shows its link as a preview and this
+    /// server shows stored previews.
     ///
     /// # Errors
     ///
@@ -400,7 +401,7 @@ impl Db {
                                     WHERE lower(href #>> '{}') = 'zettel:file/' || $8::text))
                 UNION ALL
                 (SELECT v.picture_id, 'preview', v.picture_id, 'picture' FROM link_previews v
-                  WHERE v.workspace_id = $1 AND v.page_id = shown.id AND v.picture_id = $8 AND ",
+                  WHERE $9 AND v.workspace_id = $1 AND v.page_id = shown.id AND v.picture_id = $8 AND ",
             shows_preview!("t", "v"),
             " LIMIT 1)
               ) f
@@ -410,6 +411,7 @@ impl Db {
         let row = as_visitor::<ServedRow>(sql, visitor)
             .bind(page.0)
             .bind(file.0)
+            .bind(self.stored_previews == StoredPreviews::Shown)
             .fetch_optional(&self.pool)
             .await?;
         row.ok_or(Refusal::NO_FILE)?

@@ -164,41 +164,15 @@ fn ids_are_branded_and_no_type_is_any_or_bigint() {
 #[test]
 fn a_line_of_text_tells_its_kind() {
     let blocks: Vec<Block> = serde_json::from_str(GOLDEN).unwrap();
-    let kind_of = |block: &Block| {
-        let line = block.content.as_line().map(|(kind, _)| kind);
-        let link = block.content.as_shown_link().map(|(kind, _)| kind);
-        // Never both: a block that shows its link as something else has no line to read.
-        assert!(line.is_none() || link.is_none());
-        line.or(link)
-    };
-    let kinds = blocks.iter().filter_map(kind_of);
-    let kinds: BTreeSet<_> = kinds.map(TextKind::as_str).collect();
+    let lines = blocks.iter().filter_map(|block| block.content.as_line());
+    let kinds: BTreeSet<_> = lines.map(|(kind, _)| kind.as_str()).collect();
     let all: BTreeSet<_> = TextKind::ALL.iter().map(|kind| kind.as_str()).collect();
     assert_eq!(kinds, all);
     for block in &blocks {
         let json = serde_json::to_value(&block.content).unwrap();
-        if let Some(kind) = kind_of(block) {
+        if let Some((kind, _)) = block.content.as_line() {
             assert_eq!(json["type"], kind.as_str());
         }
-    }
-}
-
-#[test]
-fn a_block_that_shows_a_link_takes_only_an_address_of_the_web() {
-    for kind in ["link_preview", "embed"] {
-        let block = |href: &str| json!({ "type": kind, "href": href });
-        assert!(is_read::<BlockContent>(block("https://example.org/trip")));
-        for bad in [
-            "",
-            "example.org",
-            "mailto:ana@example.org",
-            "zettel:page/0190b2f0-7c3a-7e4b-9a51-0242ac120002",
-            "javascript:alert(1)",
-            "https://example.org/a b",
-        ] {
-            assert!(!is_read::<BlockContent>(block(bad)), "{kind} {bad:?}");
-        }
-        assert!(!is_read::<BlockContent>(json!({ "type": kind })));
     }
 }
 

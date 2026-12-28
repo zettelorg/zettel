@@ -22,5 +22,6 @@ mod visitor;
 pub(crate) use consent::Publicity;
 pub(crate) use ends::{end_dead_links, end_links_of, may_end_links};
 pub(crate) use opened::Opened;
+pub use previews::StoredPreviews;
 pub(crate) use shown::shows_page_cte;
 pub use visitor::{Visited, Visitor};

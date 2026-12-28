@@ -40,7 +40,7 @@ file_id: FileId | null, name: string, } | { "type": "page_link",
  */
 page_id: PageId | null, } | { "type": "link_preview", href: WebLink, 
 /**
- * What the server found behind the link when somebody who writes the page asked it to look. `null` if
- * that never worked: the card is the link alone. Nothing is fetched because a visitor reads the page.
+ * What the server found behind the link when somebody who writes the page asked it to look. Nothing is
+ * fetched because a visitor reads the page.
  */
-shown: PublicLinkPreview | null, } | { "type": "embed", href: WebLink, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };
+shown: PublicLinkPreview, } | { "type": "table", rows: Array<PublicTableRow>, } | { "type": "unsupported", text: string, };

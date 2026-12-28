@@ -3,8 +3,8 @@
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zettel_api::{
-    Block, BlockContent, CellKind, CodeLanguage, HeadingLevel, Icon, Inline, LinkHref, TableRow,
-    TextKind, TodoState,
+    Block, BlockContent, CellKind, CodeLanguage, HeadingLevel, Icon, Inline, TableRow, TextKind,
+    TodoState,
 };
 use zettel_doc::blocks::{ListNumber, ListNumbers};
 
@@ -232,10 +232,11 @@ impl Writer<'_, '_> {
                 self.link("page", self.doc.page(*page_id), title);
                 self.below(below);
             }
-            // The link, and nothing that the other site has: no picture of it, and no frame.
-            BlockContent::LinkPreview { href } | BlockContent::Embed { href } => {
-                let href = LinkHref::from(href.clone());
-                self.link("link", Target::Web(&href), href.as_str());
+            // Its line as somebody wrote it, and nothing that the other site has: no picture of it, and no frame.
+            BlockContent::LinkPreview { text } | BlockContent::Embed { text } => {
+                self.out.open("p", &[("class", "link")]);
+                line(self.out, self.doc, text);
+                self.out.close("p");
                 self.below(below);
             }
             BlockContent::Table { rows } => {

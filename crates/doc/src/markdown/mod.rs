@@ -25,7 +25,7 @@
 //! | toggle                           | `<details><summary>…</summary>`, children, `</details>`       |
 //! | image, file, link to a page      | `![…](zettel:file/…)`, `[…](zettel:file/…)`, `[…](zettel:page/…)`, each alone in a paragraph |
 //! | HTML block                       | a fence with `html preview` behind it                         |
-//! | link preview, embed              | `[…](https://… "preview")`, `[…](https://… "embed")`, each alone in a paragraph |
+//! | link preview, embed              | a paragraph that is one link, with `"preview"` or `"embed"` behind its address: `[…](https://… "preview")` |
 //! | mention                          | `[@Name](zettel:user/…)`                                      |
 //! | underlined text                  | `<u>…</u>`                                                    |
 //! | line break                       | `\` at the end of a line, or `<br>` where there is one line only |
