@@ -451,3 +451,7 @@ mod tests;
 #[cfg(test)]
 #[path = "rescued/passed_tests.rs"]
 mod passed_tests;
+
+#[cfg(test)]
+#[path = "rescued/typed_tests.rs"]
+mod typed_tests;
