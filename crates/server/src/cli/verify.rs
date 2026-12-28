@@ -1,4 +1,4 @@
-//! `zettel verify`: says whether every page opens and every file is whole.
+//! `zettel verify`: says whether every page opens, every file is whole and every key of a provider opens.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{WorkspaceId, WorkspaceSlug};
 use zettel_db::{Db, is_unreadable};
-use zettel_server::Config;
 use zettel_server::verify::{News, Verified, verify};
+use zettel_server::{Config, SecretKey};
 
 use super::words;
 
@@ -45,8 +45,9 @@ pub(crate) async fn run(arguments: &[String]) -> ExitCode {
 async fn look(arguments: &[String]) -> Result<Verified> {
     let slug = read(arguments)?;
     let url = Config::database_url_from_env()?;
+    let secret_key = Config::secret_key_from_env()?;
     let db = zettel_db::connect_to_inspect(url.expose()).await?;
-    let looked = look_through(&db, slug).await;
+    let looked = look_through(&db, slug, secret_key.as_ref()).await;
     db.close().await;
     looked
 }
@@ -59,13 +60,17 @@ fn read(arguments: &[String]) -> Result<Option<WorkspaceSlug>> {
     }
 }
 
-async fn look_through(db: &Db, slug: Option<WorkspaceSlug>) -> Result<Verified> {
+async fn look_through(
+    db: &Db,
+    slug: Option<WorkspaceSlug>,
+    secret_key: Option<&SecretKey>,
+) -> Result<Verified> {
     let workspace = match slug {
         None => None,
         Some(slug) => Some(find(db, &slug).await?),
     };
     let mut teller = Teller::new();
-    let found = verify(db, workspace, |news| teller.tell(&news)).await?;
+    let found = verify(db, workspace, secret_key, |news| teller.tell(&news)).await?;
     teller.outcome?;
     write!(std::io::stdout(), "{}", words::summary(&found))?;
     Ok(found)
@@ -103,7 +108,10 @@ impl Teller {
                     let _ = writeln!(std::io::stderr(), "{line}");
                 }
             }
-            News::DamagedTable { .. } | News::DamagedPage { .. } | News::DamagedFile { .. } => {
+            News::DamagedTable { .. }
+            | News::DamagedPage { .. }
+            | News::DamagedFile { .. }
+            | News::DamagedKey { .. } => {
                 self.named += 1;
                 if self.named <= NAMED {
                     self.write(&line);

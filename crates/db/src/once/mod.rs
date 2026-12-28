@@ -232,7 +232,7 @@ impl Claim {
         self,
         conn: &mut PgConnection,
         made: Made,
-        workspace: WorkspaceId,
+        workspace: Option<WorkspaceId>,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE done_changes SET made_kind = $3, made_id = $4, made_in = $5, made_count = $6
@@ -242,7 +242,7 @@ impl Claim {
         .bind(self.key.as_slice())
         .bind(made.kind())
         .bind(made.id())
-        .bind(workspace.0)
+        .bind(workspace.map(|workspace| workspace.0))
         .bind(i32::try_from(made.count()).unwrap_or(i32::MAX))
         .execute(conn)
         .await

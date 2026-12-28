@@ -43,8 +43,10 @@ fn a_connection_is_opened_in_the_places_of_the_list() {
         "db/src/body/writer.rs",
         // The provider of single sign-on, which the admin names.
         "oidc/src/http.rs",
-        // The provider of language models, which the admin names.
+        // The provider of language models, which an admin of the server names. `network.rs` looks that name up and
+        // judges its addresses by rules of its own (`ai/src/address.rs`), not by those of `zettel-reach`.
         "ai/src/claude.rs",
+        "ai/src/network.rs",
         // It listens, and connects to nobody.
         "server/src/serve.rs",
         // `zettel health` asks this server itself.

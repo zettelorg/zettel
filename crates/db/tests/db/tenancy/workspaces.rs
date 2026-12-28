@@ -3,7 +3,9 @@
 use anyhow::{Context as _, Result};
 use zettel_api::{ApiErrorCode, WorkspaceName, WorkspaceSlug};
 use zettel_db::{Committed, WorkspaceSignal};
-use zettel_test_support::fixtures::{BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld};
+use zettel_test_support::fixtures::{
+    AssistantWorld, BodyWorld, ImportWorld, PageWorld, PublicWorld, TagWorld,
+};
 
 use super::isolation::BY_A_RULE;
 use super::{announced, tenant_rows};
@@ -66,6 +68,7 @@ async fn deleting_a_workspace_takes_every_row_of_it_and_no_other() -> Result<()>
         BodyWorld::create(&test_db, workspace, &pages).await?;
         TagWorld::create(&test_db, workspace, &pages).await?;
         ImportWorld::create(&test_db, workspace, &pages).await?;
+        AssistantWorld::create(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, &pages).await?;
     }
     // A line in both logs, so that no table is empty.

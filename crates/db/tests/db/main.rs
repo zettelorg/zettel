@@ -3,6 +3,7 @@
 
 mod access;
 mod approver;
+mod assistant;
 mod body;
 mod cleanup;
 mod connect;

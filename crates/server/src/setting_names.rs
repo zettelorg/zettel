@@ -9,7 +9,7 @@ use zettel_find::{Errors, FirstLetter, Speller, WordEnd};
 const OURS: &str = "ZETTEL_";
 
 /// Every setting that begins so. `config_reference_tests.rs` compares it with what is read.
-pub(crate) const SETTINGS: [&str; 25] = [
+pub(crate) const SETTINGS: [&str; 27] = [
     "ZETTEL_BIND",
     "ZETTEL_CACHE_DIR",
     "ZETTEL_EMBEDS",
@@ -34,6 +34,8 @@ pub(crate) const SETTINGS: [&str; 25] = [
     "ZETTEL_PASSWORD_SIGN_IN",
     "ZETTEL_PUBLIC_LINKS",
     "ZETTEL_PUBLIC_URL",
+    "ZETTEL_SECRET_KEY",
+    "ZETTEL_SECRET_KEY_FILE",
     "ZETTEL_TRUSTED_PROXIES",
 ];
 

@@ -63,6 +63,11 @@ const STATE: &str = "SELECT json_build_object(
   'programs_did', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id,
       'user', user_id, 'token', token_id, 'subject', subject_id) ORDER BY id), '[]') FROM token_activity),
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
+  'workspaces', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM workspaces WHERE deleted_at IS NULL),
+  'connections', (SELECT coalesce(json_agg(json_build_array(workspace_id, connection_id)
+      ORDER BY connection_id, workspace_id), '[]') FROM (TABLE ai_connection_workspaces UNION ALL
+      SELECT w.id, c.id FROM workspaces w, ai_connections c
+       WHERE c.reach = 'made_by_admins' AND w.made_by_admin) offered (workspace_id, connection_id)),
   'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -216,6 +221,10 @@ pub(super) struct Truth {
     programs_did: Vec<Asked>,
     server_log: Vec<Uuid>,
     pub(super) accounts: Vec<Uuid>,
+    /// Those that are not deleted.
+    workspaces: Vec<Uuid>,
+    /// To providers of language models, each with the workspace that may choose it.
+    connections: Vec<(Uuid, Uuid)>,
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
@@ -443,6 +452,9 @@ impl Truth {
         if caller.runs_the_server {
             known.ids.extend(&self.accounts);
             known.ids.extend(&self.server_log);
+            // They say which of them may use a connection.
+            known.ids.extend(&self.workspaces);
+            known.ids.extend(self.connections.iter().map(|it| it.1));
         }
         let workspaces: BTreeSet<_> = self.members.iter().map(|it| it.workspace).collect();
         // That they are there, and nothing that is in them. They are also told for whom the server fetches previews.
@@ -567,6 +579,8 @@ impl Truth {
                 known.ids.extend(line.subject);
             }
         }
+        let offered = self.connections.iter().filter(|it| it.0 == workspace);
+        known.ids.extend(offered.map(|it| it.1));
         let invites = self.invites.iter();
         let invites = invites.filter(|it| it.workspace == workspace && it.page.is_none());
         known.ids.extend(invites.map(|invite| invite.id));

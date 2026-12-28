@@ -1,11 +1,22 @@
+admin add-assistant-connection --address <ADDRESS> --key.change <keep|none|set> [--key.key-file <FILE>] --models <MODELS>... --name <NAME> --person-daily-tokens <PERSON_DAILY_TOKENS> --provider <claude|compatible> --reach.to <made_by_admins|chosen> [--reach.workspace-ids <ID>...] --workspace-daily-tokens <WORKSPACE_DAILY_TOKENS>
+admin assistant-overview
 admin change-account <USER> --change <disable|enable|make_admin|remove_admin>
+admin change-assistant-connection <CONNECTION> --address <ADDRESS> --key.change <keep|none|set> [--key.key-file <FILE>] --models <MODELS>... --name <NAME> --person-daily-tokens <PERSON_DAILY_TOKENS> --provider <claude|compatible> --reach.to <made_by_admins|chosen> [--reach.workspace-ids <ID>...] --workspace-daily-tokens <WORKSPACE_DAILY_TOKENS>
 admin create-reset-link <USER>
 admin delete-any-workspace --confirm <CONFIRM>
+admin delete-assistant-connection <CONNECTION>
 admin list-accounts
 admin list-all-workspaces
 admin list-instance-audit [--before <ID>]
 admin preview-use
 admin sso-overview
+admin start-assistant-check <CONNECTION> (--model <MODEL> | --no-model)
+assistant confirm --origin <ORIGIN>
+assistant drop-agreement
+assistant get
+assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CONNECTION>] [--choice.model <MODEL>]
+assistant set-space <SPACE> --assistant <open|closed>
+assistant settings
 audit list [--before <ID>]
 favorites list
 favorites remove <PAGE>

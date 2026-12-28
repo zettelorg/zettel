@@ -801,6 +801,52 @@ ZETTEL_EMBEDS=no
 Error: ZETTEL_EMBEDS="no" must be on or off, or true or false
 ```
 
+## The assistant
+
+Server admins connect a provider of language models in the browser, under **Server admin**, then **Assistant**. [assistant.md](assistant.md) says how, and
+what leaves your server then. Here is only what the server needs to keep the key of such a provider.
+
+### `ZETTEL_SECRET_KEY`
+
+What the server seals the keys of providers with before it stores them. It is not in the database, so a copy of the database, such as a backup, gives nobody
+these keys.
+
+- **Default:** none. The server keeps no keys then. A provider that asks for none, such as a model on your own machine, works without it.
+- **Values:** 64 hexadecimal digits, which `openssl rand -hex 32` makes
+- **Example:** `ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7`
+- **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
+
+With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
+[`zettel verify`](#zettel-verify) reads this variable too, and names each connection whose key does not open with it.
+
+```console
+ZETTEL_SECRET_KEY=hunter2
+Error: ZETTEL_SECRET_KEY must be 64 hexadecimal digits. Make one with `openssl rand -hex 32`
+```
+
+### `ZETTEL_SECRET_KEY_FILE`
+
+A file that has the secret key in it, for whoever does not want it in a variable.
+
+- **Default:** none
+- **Values:** the path of a file with the 64 digits. A line break at its end does not count.
+- **Example:** `ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key`
+- **Depends on:** `ZETTEL_SECRET_KEY` must not be there. The user of the server has to be able to read the file, which in the container is 65532.
+
+```console
+ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key
+Error: ZETTEL_SECRET_KEY_FILE does not name a file that can be read
+
+Caused by:
+    No such file or directory (os error 2)
+```
+
+```console
+ZETTEL_SECRET_KEY=7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7
+ZETTEL_SECRET_KEY_FILE=/run/secrets/zettel-key
+Error: set ZETTEL_SECRET_KEY or ZETTEL_SECRET_KEY_FILE, not both
+```
+
 ## Pages for everybody
 
 ### `ZETTEL_PUBLIC_LINKS`
@@ -929,9 +975,15 @@ Error: RUST_LOG="inof": "inof" is neither error, warn, info, debug, trace or off
 
 The log has colors only at a terminal.
 
-The server adds `rmcp=off`, `html5ever=off` and `markup5ever=off` itself, unless you name one of them: the first writes several lines for each request of an AI
-assistant, and the other two a line for each word of the notes that somebody imports. The log goes to standard output, so `docker compose logs zettel` and
-`kubectl logs deployment/zettel` show it.
+The server adds `rmcp=off`, `html5ever=off`, `markup5ever=off` and `anthropic=off` itself, unless you name one of them, so `RUST_LOG=trace` does not open them. The
+first writes several lines for each request of an AI assistant, and the next two a line for each word of the notes that somebody imports.
+
+The last one speaks to providers of language models. To see what it does, name it: `RUST_LOG=info,anthropic=debug` has a line for each request with its address
+and its headers, and one for the status of each answer. The key is not in them. `RUST_LOG=info,anthropic=trace` also has every byte that goes to a provider and that comes
+back: the questions, the text of pages that the assistant reads, and the key of the connection if the provider repeats it in a refusal. Use it for a short time, and
+do not pass such a log on.
+
+The log goes to standard output, so `docker compose logs zettel` and `kubectl logs deployment/zettel` show it.
 
 ### Is it well?
 
@@ -987,15 +1039,16 @@ These are no variables. Server admins change them, and they count at once.
 **Server admin**, in the menu of your account, has the pages. For `ztl` sign in with `ztl login --password`: an API token cannot do any of this. Both use the API, which is described at `/api/docs` on your
 own server.
 
-| What                           | In the browser                                                                                            | At first                                     |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| Who is a server admin          | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
-| Whether an account can be used | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
-| A new password for somebody    | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
-| Another workspace              | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
-| All workspaces                 | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
-| What happened                  | **Audit log**                                                                                             | it is kept from the first day                |
-| Whether single sign-on works   | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
+| What                            | In the browser                                                                                            | At first                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Who is a server admin           | **Users**, then _Make server admin…_ or _Remove server admin…_                                            | whoever opened the setup link                |
+| Whether an account can be used  | **Users**, then _Disable account…_ or _Enable account…_                                                   | it can                                       |
+| A new password for somebody     | **Users**, then _Make a reset link…_. It is good for 24 hours                                             | nobody has one                               |
+| Another workspace               | the menu with the workspaces, then _New workspace…_                                                       | the one that was made with the first account |
+| All workspaces                  | **Workspaces**: who made each, its members and how much room its files take. _Delete workspace…_ ends one |                                              |
+| What happened                   | **Audit log**                                                                                             | it is kept from the first day                |
+| Which language models there are | **Assistant**. [assistant.md](assistant.md) goes through it                                               | none                                         |
+| Whether single sign-on works    | **Single sign-on**. It shows the settings, and only the variables can change them                         | off                                          |
 
 The same with `ztl`:
 
@@ -1034,7 +1087,7 @@ kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 
 ## The commands of the program
 
 The server's own program, `zettel`, starts the server when it is called without anything. With one of these words it does something else, and ends. The
-simplest way is to run it where the server is, because it needs some of the same variables: `verify` and `migrate` only `DATABASE_URL`, `health` only `ZETTEL_BIND`, and the other
+simplest way is to run it where the server is, because it needs some of the same variables: `migrate` only `DATABASE_URL`, `verify` that and the secret key of the server if it has one, `health` only `ZETTEL_BIND`, and the other
 two all of them.
 
 ```sh
@@ -1083,7 +1136,9 @@ If it says `nobody is connected under`, the old address is not written as it was
 
 ### `zettel verify`
 
-Opens every page and reads every file, and says what is damaged. It changes nothing, and people can go on working. [backup.md](backup.md#is-everything-whole) says what to do with what it says.
+Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
+every connection to a provider of language models, and prints nothing of a key. It changes nothing, and people can go on working.
+[backup.md](backup.md#is-everything-whole) says what to do with what it says.
 
 ```sh
 docker compose run --rm zettel verify

@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
+use crate::words::words;
 use crate::{AccessLevel, Icon, Position, SpaceId, SpaceName, UserId};
 
 /// Who a space is for.
@@ -32,6 +33,28 @@ pub struct Space {
     pub position: Position,
     /// What the reader may do with the pages that have no access list of their own.
     pub level: AccessLevel,
+    pub assistant: SpaceAssistant,
+}
+
+/// Whether the assistant may read the pages of a space, where a workspace has one. It never reads for
+/// somebody what they cannot open themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceAssistant {
+    /// A new team space is.
+    Open,
+    /// A private space is, until its owner opens it.
+    Closed,
+}
+
+words! {
+    SpaceAssistant { Open = "open", Closed = "closed" }
+}
+
+/// Opens or closes a space to the assistant, for everybody who can open it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct SpaceAssistantInput {
+    pub assistant: SpaceAssistant,
 }
 
 /// A new team space. Whoever makes it has full access.
@@ -104,6 +127,7 @@ impl<'de> Deserialize<'de> for SpaceEdit {
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     Space::export_all(config)?;
     NewSpace::export_all(config)?;
+    SpaceAssistantInput::export_all(config)?;
     SpaceEdit::export_all(config)
 }
 

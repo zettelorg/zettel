@@ -9,7 +9,7 @@
 //! A new route needs a case in the file of its area. While its handler is a stub, the case is also in
 //! that file's `NOT_BUILT`; take it out when the handler is written.
 
-mod areas;
+mod cases_assistant;
 mod cases_bodies;
 mod cases_files;
 mod cases_identity;
@@ -29,6 +29,7 @@ mod effects;
 mod given;
 mod heard;
 mod levels;
+mod listed;
 mod makers;
 mod once;
 mod promise;
@@ -46,6 +47,7 @@ use zettel_test_support::TestDb;
 use self::given::{
     after_the_start, before_the_end, id_of, in_workspace, no_body, no_params, no_query,
 };
+use self::listed::is_built;
 use self::promise::{Promise, promises};
 use self::world::{Caller, Credential, World, swapped, tenant_rows};
 use crate::described;
@@ -464,17 +466,6 @@ impl Sweep<'_> {
     }
 }
 
-/// The routes whose handler is a stub. The sweep fails on one that answers, so the lists can only get
-/// shorter.
-fn not_built() -> impl Iterator<Item = &'static str> {
-    let areas = [cases_files::NOT_BUILT, cases_imports::NOT_BUILT];
-    areas.into_iter().flatten().copied()
-}
-
-fn is_built(op: &str) -> bool {
-    not_built().all(|stub| stub != op)
-}
-
 /// Runs every case of one area and reports all that fail.
 async fn sweep(cases: Vec<Case>) -> Result<()> {
     let promises = promises()?;
@@ -498,4 +489,79 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
     }
     ensure!(problems.is_empty(), "\n{}", problems.join("\n"));
     Ok(())
+}
+
+#[tokio::test]
+async fn sweep_identity() -> Result<()> {
+    sweep(cases_identity::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_tenancy() -> Result<()> {
+    sweep(cases_tenancy::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_sso() -> Result<()> {
+    sweep(cases_sso::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_spaces() -> Result<()> {
+    sweep(cases_spaces::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_pages() -> Result<()> {
+    sweep(cases_pages::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_previews() -> Result<()> {
+    sweep(cases_previews::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_bodies() -> Result<()> {
+    sweep(cases_bodies::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_versions() -> Result<()> {
+    sweep(cases_versions::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_files() -> Result<()> {
+    sweep(cases_files::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_tags() -> Result<()> {
+    sweep(cases_tags::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_assistant() -> Result<()> {
+    sweep(cases_assistant::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_imports() -> Result<()> {
+    sweep(cases_imports::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_search() -> Result<()> {
+    sweep(cases_search::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_public() -> Result<()> {
+    sweep(cases_public::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_live() -> Result<()> {
+    sweep(cases_live::cases()).await
 }

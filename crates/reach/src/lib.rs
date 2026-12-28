@@ -1,5 +1,6 @@
 //! Whose an address is, and whether this server may connect to it. The only place that decides either, for everything
-//! on this server that connects to an address which somebody else has chosen.
+//! on this server that connects to an address which a member or another site has chosen. The address of a provider of
+//! language models, which an admin of the server enters, is judged by `crates/ai/src/address.rs`.
 //!
 //! - [`Place`] says whose an address is. Whoever has rules of its own about that, such as the client of the sign-in
 //!   provider, asks it.

@@ -8,6 +8,7 @@
 
 pub mod access;
 pub mod approval;
+pub mod assistant;
 mod audit;
 pub mod body;
 mod cleanup;
