@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeStored } from "@/lib/storage";
 import { testId } from "@/test/ids";
 
-import { answerFor } from "./agreed";
+import { madeId } from "../../../schema/ids";
+import { hashOf, keep, lose, newYes, saysAbout, type Source, sourceOf, type Yes } from "./agreed";
 import { askBrowser, forgetBrowser, holding } from "./holding";
 import { librariesFor, usesJquery } from "./libraries";
-import { begins, ends, forgive, isNoted, mayStart, PATIENCE } from "./running";
+import { begins, isNoted, PATIENCE, settle } from "./running";
 import { follow, MOST_BY_ITSELF } from "./useHeight";
 
 describe("jQuery", () => {
@@ -30,7 +31,7 @@ describe("jQuery", () => {
   });
 });
 
-/** The line between the tabs of a browser, on which one other tab answers if it is alive. */
+/** The line between the pages of a browser, on which the pages that are alive answer. */
 class Tabs {
   static alive: string[] = [];
   onmessage: ((event: { data: unknown }) => void) | null = null;
@@ -39,70 +40,126 @@ class Tabs {
   }
 }
 
-describe("a block that stopped a page", () => {
-  const answered = (block: string): boolean[] => {
-    const said: boolean[] = [];
-    mayStart(block, (may) => said.push(may));
-    return said;
+const page = testId("PageId", 1);
+const SCRIPT = "<script>1</script>";
+
+/** A source in a block of that page. */
+function sourceIn(block: string, html = SCRIPT, on = page): Source {
+  const source = sourceOf({ page: on, id: madeId(block) }, html);
+  if (!source) throw new Error("The block has a name");
+  return source;
+}
+
+describe("scripts that were running when their page stopped", () => {
+  /** Whether it is known at once what became of the scripts of a source. */
+  const isSettled = (source: Source): boolean => {
+    let isDone = false;
+    settle(source, () => (isDone = true));
+    return isDone;
   };
+  /** Another page has noted that it runs the scripts of a source, and is gone or alive. */
+  const noted = (tab: string, source: Source, by: Yes) =>
+    writeStored(`html-running:${tab}`, JSON.stringify({ ...source, tab, yes: by.yes }));
+  const notes = () => Object.keys(localStorage).filter((name) => name.includes("html-running"));
+
   beforeEach(() => {
     vi.useFakeTimers();
     Tabs.alive = [];
     vi.stubGlobal("BroadcastChannel", Tabs);
   });
-  afterEach(() => {
-    ends("p/a");
-  });
 
-  it("is noted before it runs, for as long as it runs", () => {
-    expect(answered("p/a")).toEqual([true]);
-    begins("p/a");
-    expect(isNoted("p/a")).toBe(true);
+  it("are noted before they start, for as long as they run, also while nobody looks at the page", () => {
+    const a = sourceIn("a");
+    expect(isSettled(a)).toBe(true);
+    const ends = begins(a, newYes());
+    expect(isNoted(a)).toBe(true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
     vi.advanceTimersByTime(60_000);
-    expect(isNoted("p/a")).toBe(true);
-    ends("p/a");
-    expect(isNoted("p/a")).toBe(false);
+    expect(isNoted(a)).toBe(true);
+    ends();
+    expect(isNoted(a)).toBe(false);
+    expect(notes()).toEqual([]);
   });
 
-  it("does not start by itself in whatever tab, until somebody wants it to", () => {
-    writeStored("html-running:gone:p/a", "runs");
-    const said = answered("p/a");
-    expect(said).toEqual([]);
+  it("lose their yes, and the note goes with it", () => {
+    const [a, yes] = [sourceIn("a"), newYes()];
+    keep(a, yes);
+    noted("gone", a, yes);
+    expect(isSettled(a)).toBe(false);
+    expect(saysAbout(a)).toEqual(yes);
     vi.advanceTimersByTime(PATIENCE);
-    expect(said).toEqual([false]);
-    expect(answered("p/b")).toEqual([true]);
-    expect(answered("q/a")).toEqual([true]);
-    forgive("p/a");
-    expect(answered("p/a")).toEqual([true]);
+    expect(saysAbout(a)).toBe("endless");
+    expect(notes()).toEqual([]);
+    // Somebody says yes again, knowing that: nothing takes that away.
+    const again = newYes();
+    keep(a, again);
+    expect(isSettled(a)).toBe(true);
+    expect(saysAbout(a)).toEqual(again);
   });
 
-  it("starts when every tab that has a note of it is alive", () => {
-    writeStored("html-running:one:p/a", "runs");
+  it("do not take away a yes that was given since", () => {
+    const [a, old, since] = [sourceIn("a"), newYes(), newYes()];
+    keep(a, since);
+    noted("gone", a, old);
+    expect(isSettled(a)).toBe(false);
+    vi.advanceTimersByTime(PATIENCE);
+    expect(saysAbout(a)).toEqual(since);
+    expect(notes()).toEqual([]);
+  });
+
+  it("keep their yes when every page that has a note of them is alive", () => {
+    const [a, yes] = [sourceIn("a"), newYes()];
+    keep(a, yes);
+    noted("one", a, yes);
     Tabs.alive = ["one"];
-    expect(answered("p/a")).toEqual([true]);
-    writeStored("html-running:gone:p/a", "runs");
-    const said = answered("p/a");
+    expect(isSettled(a)).toBe(true);
+    expect(saysAbout(a)).toEqual(yes);
+    expect(notes()).toHaveLength(1);
+    noted("gone", a, yes);
+    expect(isSettled(a)).toBe(false);
     vi.advanceTimersByTime(PATIENCE);
-    expect(said).toEqual([false]);
+    expect(saysAbout(a)).toBe("endless");
+    expect(notes()).toEqual(["zettel:html-running:one"]);
   });
 
-  it("leaves no note when the page is left, or is hidden and lives on", () => {
-    const seen = (state: DocumentVisibilityState) => {
-      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
-      document.dispatchEvent(new Event("visibilitychange"));
-    };
-    begins("p/a");
-    window.dispatchEvent(new Event("pagehide"));
-    expect(isNoted("p/a")).toBe(false);
-    window.dispatchEvent(new Event("pageshow"));
-    expect(isNoted("p/a")).toBe(true);
-    // A block can stop the page in just that moment.
-    seen("hidden");
-    expect(isNoted("p/a")).toBe(true);
+  it("are those of one block of one page: nothing is waited for elsewhere", () => {
+    const [a, yes] = [sourceIn("a"), newYes()];
+    keep(a, yes);
+    noted("gone", a, yes);
+    expect(isSettled(sourceIn("b"))).toBe(true);
+    expect(isSettled(sourceIn("a", SCRIPT, testId("PageId", 2)))).toBe(true);
+    expect(saysAbout(a)).toEqual(yes);
+    // Another source of the same block: its note goes, and the yes of that other source with it.
+    expect(isSettled(sourceIn("a", "<script>2</script>"))).toBe(false);
     vi.advanceTimersByTime(PATIENCE);
-    expect(isNoted("p/a")).toBe(false);
-    seen("visible");
-    expect(isNoted("p/a")).toBe(true);
+    expect(saysAbout(a)).toBe("endless");
+  });
+
+  it("leave nothing behind that nobody can read", () => {
+    writeStored("html-running:gone:p/a", "runs");
+    writeStored(
+      "html-running:x",
+      JSON.stringify({ ...sourceIn("a"), block: "a b", tab: "x", yes: "y" }),
+    );
+    writeStored("html-running:y", "{");
+    expect(isSettled(sourceIn("a"))).toBe(true);
+    expect(notes()).toEqual([]);
+  });
+
+  it("leave no note when the page is left or put to sleep, which only a page that lives can do", () => {
+    const a = sourceIn("a");
+    const ends = begins(a, newYes());
+    for (const [leaves, comes] of [
+      ["pagehide", "pageshow"],
+      ["freeze", "resume"],
+    ] as const) {
+      window.dispatchEvent(new Event(leaves));
+      expect(isNoted(a)).toBe(false);
+      window.dispatchEvent(new Event(comes));
+      expect(isNoted(a)).toBe(true);
+    }
+    ends();
   });
 });
 
@@ -135,27 +192,97 @@ describe("whether the browser holds a script in", () => {
 });
 
 describe("a yes", () => {
-  const block = { page: testId("PageId", 1), id: "a" };
-  const html = "<script>1</script>";
+  const block = { page, id: madeId("a") };
+  const html = SCRIPT;
+  const kept = () => localStorage.getItem("zettel:html-scripts");
 
   it("is about exactly one source of one block of one page", () => {
-    answerFor(block, html).keep(true);
-    expect(answerFor(block, html).isYes()).toBe(true);
-    expect(answerFor(block, `${html} `).isYes()).toBe(false);
-    expect(answerFor({ ...block, id: "b" }, html).isYes()).toBe(false);
-    expect(answerFor({ ...block, page: testId("PageId", 2) }, html).isYes()).toBe(false);
-    answerFor(block, html).keep(false);
-    expect(answerFor(block, html).isYes()).toBe(false);
+    const yes = newYes();
+    keep(sourceOf(block, html), yes);
+    expect(saysAbout(sourceOf(block, html))).toEqual(yes);
+    expect(saysAbout(sourceOf(block, `${html} `))).toBeNull();
+    expect(saysAbout(sourceOf({ ...block, id: madeId("b") }, html))).toBeNull();
+    expect(saysAbout(sourceOf({ ...block, page: testId("PageId", 2) }, html))).toBeNull();
+    keep(sourceOf(block, html), null);
+    expect(saysAbout(sourceOf(block, html))).toBeNull();
+    expect(kept()).toBeNull();
+  });
+
+  it("is about every unit of the source: half a character is not the same as another half", () => {
+    const [high, other] = [String.fromCharCode(0xd800), String.fromCharCode(0xd801)];
+    const hashes = [`a${high}`, `a${other}`, `a${String.fromCharCode(0xfffd)}`, "a"].map(hashOf);
+    expect(new Set(hashes).size).toBe(4);
+    expect(hashOf("abc")).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashOf("abc")).toBe(hashOf("abc"));
   });
 
   it("is not kept for a block without a name", () => {
     for (const nameless of [
-      { page: null, id: "a" },
-      { ...block, id: "" },
+      { page: null, id: madeId("a") },
+      { page, id: null },
     ]) {
-      answerFor(nameless, html).keep(true);
-      expect(answerFor(nameless, html).isYes()).toBe(false);
+      expect(sourceOf(nameless, html)).toBeNull();
     }
+    keep(null, newYes());
+    expect(saysAbout(null)).toBeNull();
+    expect(kept()).toBeNull();
+  });
+
+  // Each part is a field of its own, and is read by its own rule: nothing that somebody writes into one
+  // of them, an id above all, is ever taken for another.
+  it("is found by comparing every part, and nothing that is kept is taken apart", () => {
+    const [other, evil] = [testId("PageId", 2), hashOf("<script>evil()</script>")];
+    const yes = { yes: "y" };
+    // What an id with spaces once made of a yes for a harmless block.
+    writeStored("html-scripts", `${page}/a ${other}/victim/${evil} z/${hashOf(html)}`);
+    expect(saysAbout({ page: other, block: madeId("victim"), hash: evil })).toBeNull();
+    const wrong = [
+      { page, block: `a ${other}/victim/${evil} z`, hash: hashOf(html), says: yes },
+      { page: "another", block: "victim", hash: evil, says: yes },
+      { page: other, block: "victim", hash: evil.slice(1), says: yes },
+      { page: other, block: "victim", hash: evil, says: "yes" },
+      { page: other, block: "victim", hash: evil, says: { yes: 1 } },
+      { page: other, block: ["victim"], hash: evil, says: yes },
+      [other, "victim", evil, yes],
+      "yes",
+      null,
+    ];
+    writeStored("html-scripts", JSON.stringify(wrong));
+    expect(saysAbout({ page: other, block: madeId("victim"), hash: evil })).toBeNull();
+    expect(saysAbout(sourceOf(block, html))).toBeNull();
+    writeStored(
+      "html-scripts",
+      JSON.stringify({ page: other, block: "victim", hash: evil, says: yes }),
+    );
+    expect(saysAbout({ page: other, block: madeId("victim"), hash: evil })).toBeNull();
+    writeStored(
+      "html-scripts",
+      JSON.stringify([{ page: other, block: "victim", hash: evil, says: yes }]),
+    );
+    expect(saysAbout({ page: other, block: madeId("victim"), hash: evil })).toEqual(yes);
+  });
+
+  it("is gone when its scripts are stopped, and the next one is not", () => {
+    const [source, yes, later] = [sourceIn("a"), newYes(), newYes()];
+    keep(source, yes);
+    lose(source, later, "flooded");
+    expect(saysAbout(source)).toEqual(yes);
+    lose(source, yes, "flooded");
+    expect(saysAbout(source)).toBe("flooded");
+    keep(source, later);
+    lose(source, yes, "greedy");
+    expect(saysAbout(source)).toEqual(later);
+  });
+
+  it("is forgotten when there are too many, the oldest first", () => {
+    const first = sourceIn("first");
+    keep(first, newYes());
+    for (let n = 0; n < 499; n++) keep(sourceIn(`b${n}`), newYes());
+    expect(saysAbout(first)).not.toBeNull();
+    keep(sourceIn("last"), newYes());
+    expect(saysAbout(first)).toBeNull();
+    expect(saysAbout(sourceIn("b0"))).not.toBeNull();
+    expect(saysAbout(sourceIn("last"))).not.toBeNull();
   });
 });
 

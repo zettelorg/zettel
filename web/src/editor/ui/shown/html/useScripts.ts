@@ -1,48 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { answerFor, type BlockName, nameOf } from "./agreed";
-import { forgive, mayStart } from "./running";
+import {
+  type BlockName,
+  type Halt,
+  keep,
+  lose,
+  newYes,
+  type Says,
+  saysAbout,
+  sourceOf,
+  type Yes,
+} from "./agreed";
+import { settle } from "./running";
 
-/** Why a source that may run does not. */
-export type Halt = "endless" | "flooded" | "greedy";
+const yesOf = (says: Says | null): Yes | null => (typeof says === "object" ? says : null);
 
 /**
- * Whether the scripts of a source run: once this person has said yes to exactly this source, and
- * unless it has stopped the page before. `null` as long as that is not known.
+ * Whether the scripts of a source run: once this person has said yes to exactly this source, and for
+ * as long as that yes is there. It is gone when the scripts are stopped, and when they were running
+ * while a page stopped or died.
  */
 export function useScripts({ page, id }: BlockName, html: string) {
-  const block = useMemo(() => ({ page, id }), [page, id]);
-  const answer = useMemo(() => answerFor(block, html), [block, html]);
-  // What this person has said about which source since the block is on the screen.
-  const [said, setSaid] = useState<{ html: string; isYes: boolean } | null>(null);
-  const [started, setStarted] = useState<string | null>(null);
-  const [halted, setHalted] = useState<{ html: string; why: Halt } | null>(null);
-  const isYes = useMemo(
-    () => (said?.html === html ? said.isYes : answer.isYes()),
-    [said, html, answer],
+  const source = useMemo(() => sourceOf({ page, id }, html), [page, id, html]);
+  // What is said about which source. Before anything starts by itself, what became of its scripts
+  // in pages that are gone is looked for, which can take the yes away. A block without a name has
+  // only what was said since it is on the screen, and so has a browser that keeps nothing.
+  const [known, setKnown] = useState<{ html: string; says: Says | null } | null>(null);
+  const isKnown = known?.html === html;
+  useEffect(
+    () => (isKnown ? undefined : settle(source, () => setKnown({ html, says: saysAbout(source) }))),
+    [isKnown, source, html],
   );
-  const halt = halted?.html === html ? halted.why : null;
-  const isOpen = isYes && halt === null && started !== html;
-  useEffect(() => {
-    if (!isOpen) return;
-    return mayStart(nameOf(block), (may) => {
-      if (may) setStarted(html);
-      else setHalted({ html, why: "endless" });
-    });
-  }, [isOpen, block, html]);
-  const decide = (yes: boolean) => {
-    answer.keep(yes);
-    setSaid({ html, isYes: yes });
-    setHalted(null);
-    setStarted(yes ? html : null);
-    if (yes) forgive(nameOf(block));
+  const says = isKnown ? known.says : null;
+  const yes = yesOf(says);
+  const decide = (to: Says | null) => {
+    keep(source, to);
+    setKnown({ html, says: to });
   };
   return {
-    runs: isOpen ? null : isYes && halt === null,
-    halt,
+    source,
+    /** The yes by which the scripts run, `null` without one. `undefined` until that is known. */
+    by: isKnown ? yes : undefined,
+    halt: typeof says === "string" ? says : null,
     /** Lets exactly this source run, whatever it did before. */
-    allow: () => decide(true),
-    forbid: isYes ? () => decide(false) : null,
-    end: (source: string, why: Halt) => setHalted({ html: source, why }),
+    allow: () => decide(newYes()),
+    forbid: yes === null ? null : () => decide(null),
+    /** The scripts of a source were stopped, and the yes that they ran by is gone. */
+    end: (ended: string, by: Yes, why: Halt) => {
+      const about = sourceOf({ page, id }, ended);
+      if (about) lose(about, by, why);
+      if (ended === html && yes?.yes === by.yes) setKnown({ html, says: why });
+    },
   };
 }

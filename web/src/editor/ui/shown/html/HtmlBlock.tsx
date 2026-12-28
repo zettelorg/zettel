@@ -9,7 +9,7 @@ import { useCanEdit } from "../../useCanEdit";
 import type { ShownProps } from "../Shown";
 import { backToText, showAsCode, ShownHead } from "../ShownHead";
 import { useSettled } from "../useSettled";
-import { Note, Question, WHY } from "./Asks";
+import { Note, Question } from "./Asks";
 import { askBrowser } from "./holding";
 import { useFrame } from "./useFrame";
 import { useHeight } from "./useHeight";
@@ -42,14 +42,7 @@ function Says({ halt, isLost, waits, isEmpty, allow, again }: Shown) {
       </Note>
     );
   }
-  if (halt !== null) {
-    return (
-      <Note action="Run them again" onAction={allow}>
-        {WHY[halt]}
-      </Note>
-    );
-  }
-  return waits ? <Question allow={allow} /> : null;
+  return halt !== null || waits ? <Question halt={halt} allow={allow} /> : null;
 }
 
 /** The entries of the menu. A reader can stop what runs, whoever wrote it. */
@@ -93,7 +86,7 @@ export function HtmlBlock(part: ShownProps) {
   const room = useRef<HTMLDivElement>(null);
   const html = useSettled(node.textContent, QUIET);
   const onLeave = () => backToText(part);
-  const shown = useFrame(room, { page, id: idOf(node) ?? "", html, onLeave });
+  const shown = useFrame(room, { page, id: idOf(node), html, onLeave });
   const { isIn, isEmpty, enter } = shown;
   const { height, isDragged, reset, handle } = useHeight(part, room, shown.height);
   const mayEdit = useCanEdit(editor);

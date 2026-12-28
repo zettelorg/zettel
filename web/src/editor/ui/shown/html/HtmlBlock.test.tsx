@@ -27,7 +27,8 @@ import {
   strays,
   stubLines,
 } from "../testing";
-import { answerFor } from "./agreed";
+import { madeId } from "../../../schema/ids";
+import { keep, newYes, saysAbout, sourceOf } from "./agreed";
 import { CANNOT, COULD, HAS_SCRIPTS, WHY } from "./Asks";
 import { LOST, QUIET, WAY_IN } from "./HtmlBlock";
 import { forgetBrowser } from "./holding";
@@ -50,6 +51,9 @@ const addressIs = (address: string) =>
   waitFor(() => expect(lastFrame().getAttribute("src")).toBe(address));
 const heightOf = () => screen.getByRole("slider", { name: "Height" }).getAttribute("aria-valuenow");
 const run = () => screen.queryByRole("button", { name: "Run its scripts" });
+/** The question after scripts were stopped, which begins with why. */
+const asked = (why: string) => `${why} ${COULD.yes} ${CANNOT}`;
+const yesOf = (says: ReturnType<typeof saysAbout>) => (typeof says === "object" ? says?.yes : null);
 const choose = async (item: string) => {
   await userEvent.click(screen.getByRole("button", { name: "HTML actions" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: item }));
@@ -97,7 +101,7 @@ describe("an HTML block", () => {
     expect(frames()).toHaveLength(2);
     expect(ready(lastFrame()).source).toMatchObject({ html: "abc" });
     expect(first?.isConnected).toBe(true);
-    says(lastFrame(), { is: "drawn" });
+    says(lastFrame(), { is: "drawn", hasScript: false });
     expect(frames()).toHaveLength(1);
     expect(first?.isConnected).toBe(false);
   });
@@ -208,7 +212,7 @@ describe("the scripts of a block", () => {
   });
 
   it("are not started by a yes on another page, where a block can have the same id", async () => {
-    answerFor({ page: testId("PageId", 77), id: "html" }, SCRIPT).keep(true);
+    keep(sourceOf({ page: testId("PageId", 77), id: madeId("html") }, SCRIPT), newYes());
     openShown(html(SCRIPT), onPage);
     await framed();
     expect(lastFrame().getAttribute("src")).toBe("/sandbox/still");
@@ -219,22 +223,40 @@ describe("the scripts of a block", () => {
     const running = lastFrame();
     // A number of its own: heavy messages stop the page long before there are many of them.
     for (let n = 0; n < 30; n++) strays(running, n);
-    expect(await screen.findByText(WHY.flooded)).toBeVisible();
+    expect(await screen.findByText(asked(WHY.flooded))).toBeVisible();
     await addressIs("/sandbox/still");
     comes(lastFrame(), 100, true);
-    expect(run()).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Run them again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run its scripts" }));
     await addressIs("/sandbox/html");
   });
 
-  it("do not start by themselves after they have stopped a page, in this tab or another", async () => {
+  it("have lost their yes when they were ended, and whoever opens the page again is asked, and told why", async () => {
+    const page = await agreed();
+    says(lastFrame(), { is: "height", height: 1, more: "than the empty page says" });
+    expect(await screen.findByText(asked(WHY.flooded))).toBeVisible();
+    act(() => page.editor.destroy());
+    openShown(html(SCRIPT), onPage);
+    expect(await screen.findByText(asked(WHY.flooded))).toBeVisible();
+    await addressIs("/sandbox/still");
+    expect(run()).toBeInTheDocument();
+  });
+
+  it("have lost their yes when they were running while a page stopped, in this tab or another", async () => {
     const page = await agreed();
     act(() => page.editor.destroy());
-    writeStored(`html-running:gone:${store.page}/html`, "runs");
-    openShown(html(SCRIPT), onPage);
-    expect(await screen.findByText(WHY.endless)).toBeVisible();
+    const source = sourceOf({ page: store.page, id: madeId("html") }, SCRIPT);
+    const yes = saysAbout(source);
+    // As a page leaves it that never came to an end.
+    writeStored("html-running:gone", JSON.stringify({ ...source, tab: "gone", yes: yesOf(yes) }));
+    const again = openShown(html(SCRIPT), onPage);
+    expect(await screen.findByText(asked(WHY.endless), {}, { timeout: 3000 })).toBeVisible();
     await addressIs("/sandbox/still");
-    await userEvent.click(screen.getByRole("button", { name: "Run them again" }));
+    expect(saysAbout(source)).toBe("endless");
+    await userEvent.click(screen.getByRole("button", { name: "Run its scripts" }));
+    await addressIs("/sandbox/html");
+    // Opened once more, they run: the yes is a new one, and the note is gone.
+    act(() => again.editor.destroy());
+    openShown(html(SCRIPT), onPage);
     await addressIs("/sandbox/html");
   });
 });

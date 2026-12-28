@@ -10,6 +10,12 @@ Until you say yes, a block shows its HTML and nothing in it runs or connects to 
 anybody changes it, also you, the block goes back to that and asks again. It is kept in this browser, for this block on this page, until you sign
 out. "Stop its scripts" in the menu of the block takes it back.
 
+A yes is lost when the scripts do what they must not: when they keep the page busy, when they take the keyboard, and when the page stops or
+is closed by force while they run. The block asks again then, and says which of these it was.
+
+After your yes a script can go from place to place in its own block, and each of those is a step for the Back button. Back may then not lead out
+of the page until you have pressed it as often.
+
 What a script could do with what it learns differs between browsers, and the question says it for yours:
 
 |                                            | A script can connect to nothing | A script can make a connection                                              |
@@ -36,15 +42,19 @@ header `Connection-Allowlist` forbid both. Zettel does not go by the name of you
 
 - **Look like anything inside its box,** also like a page that asks for your password. The box always has the word "HTML" over it, which
   stays in sight, and is never as high as the window. Never type a password into one.
-- Add steps to what the Back button goes through, after your yes: a script can go from place to place in its own block.
+- Add steps to what the Back button goes through, after your yes.
 - Make the page slow after your yes, or stop it. A script that keeps sending things to the page is ended by itself, and the block says so.
   "Stop its scripts" ends any other.
 
 ## When a block has stopped the page
 
-A script without an end can stop the whole page, in every browser that was tried. Close the tab, or let the browser end it, and open the page again: the
-scripts of that block do not start by themselves then, in whatever tab, and the block says why. Repair its source, or leave it as it is.
-You are also told that after a browser or a machine has gone down while a block was running, since Zettel cannot know why. "Run them again" starts them.
+A script without an end can stop the whole page, and nothing that Zettel does ends it then. Firefox 162 and WebKit 27.2 run a block on the same
+thread as the page around it, so the page stands still for as long as the script goes on. Chromium 161 on a desktop gave a block a process of its
+own when it was tried, and the page stayed usable. Do not count on that: the browser decides it, and Zettel does not ask.
+
+Close the tab, or let the browser end it, and open the page again: the scripts of that block do not start by themselves then, in whatever tab. Your
+yes is gone, and the block says why when it asks again. Repair its source, or leave it as it is. You are also asked again after a browser or a machine
+has gone down while a block was running, since Zettel cannot know why.
 
 ## Behind a proxy
 

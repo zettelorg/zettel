@@ -1,9 +1,9 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import { type BlockName, nameOf } from "./agreed";
+import type { BlockName } from "./agreed";
 import type { FrameNews } from "./frame";
-import { Frames } from "./frames";
-import { type Halt, useScripts } from "./useScripts";
+import { Frames, type Showing } from "./frames";
+import { useScripts } from "./useScripts";
 
 /** What stands in the frame: the source, and whether it has scripts that do not run. */
 interface Drawn {
@@ -19,8 +19,7 @@ interface Shown extends BlockName {
 
 /** Shows the source of a block in `room`, and again when it changes or somebody asks for it. */
 export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave, ...block }: Shown) {
-  const { page, id } = block;
-  const { runs, halt, end, ...answer } = useScripts(block, html);
+  const { source, by, halt, end, ...answer } = useScripts(block, html);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [isLost, setLost] = useState(false);
   const [isIn, setIn] = useState(false);
@@ -29,10 +28,10 @@ export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave, .
   const frames = useRef<Frames | null>(null);
   const isEmpty = html.trim() === "";
 
-  const heed = (news: FrameNews, source: string) => {
+  const heed = (news: FrameNews, showing: Showing) => {
     switch (news.is) {
       case "drawn":
-        setDrawn({ html: source, waits: news.waits });
+        setDrawn({ html: showing.html, waits: news.waits });
         setLost(false);
         return;
       case "height":
@@ -42,7 +41,7 @@ export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave, .
         setLost(true);
         return;
       case "ended":
-        end(source, news.why);
+        if (showing.by) end(showing.html, showing.by, news.why);
         return;
       case "left":
         setIn(false);
@@ -54,22 +53,24 @@ export function useFrame(room: RefObject<HTMLElement | null>, { html, onLeave, .
     hear.current = heed;
   });
   useEffect(() => {
-    const own = new Frames(nameOf({ page, id }), (news, source) => hear.current(news, source));
+    const own = new Frames((news, showing) => hear.current(news, showing));
     frames.current = own;
     return () => own.clear();
-  }, [page, id]);
+  }, []);
   useEffect(() => {
     if (isEmpty) frames.current?.clear();
-    else if (room.current && runs !== null) void frames.current?.show(room.current, html, runs);
-  }, [room, page, id, html, runs, run, isEmpty]);
+    else if (room.current && by !== undefined) {
+      void frames.current?.show(room.current, { html, source, by });
+    }
+  }, [room, html, source, by, run, isEmpty]);
 
   const isStanding = drawn?.html === html;
   return {
     ...answer,
-    halt: halt satisfies Halt | null,
-    runs: runs === true,
-    /** Exactly the source that somebody sees has scripts, and nobody has decided about them. */
-    waits: isStanding && drawn.waits && halt === null,
+    halt,
+    runs: by != null,
+    /** Exactly the source that somebody sees has scripts, and no yes lets them run. */
+    waits: isStanding && drawn.waits,
     isLost,
     isIn,
     enter: () => {

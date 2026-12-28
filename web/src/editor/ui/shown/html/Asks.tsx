@@ -2,7 +2,7 @@ import { Button } from "@/ui";
 
 import { useStore } from "../../store";
 import { type Holding, holding } from "./holding";
-import type { Halt } from "./useScripts";
+import type { Halt } from "./agreed";
 
 export const HAS_SCRIPTS = "This block has scripts, and they are not running.";
 
@@ -15,15 +15,28 @@ export const COULD: Record<Exclude<Holding, "unknown">, string> = {
 export const CANNOT =
   "They cannot reach your notes, your account or what you have copied. They can make this page slow, or stop it.";
 
-/** Asks before the scripts of a source run. */
-export function Question({ allow }: { allow: () => void }) {
+/** Why the scripts of a source do not run any more, though this person had said yes to them. */
+export const WHY: Record<Halt, string> = {
+  endless: "The page stopped while the scripts of this block were running, so they do not run now.",
+  flooded: "The scripts of this block were stopped: they kept the page busy.",
+  greedy: "The scripts of this block were stopped: they took the keyboard.",
+};
+
+interface QuestionProps {
+  /** What became of the scripts when they last ran by a yes, which is gone with that. */
+  halt: Halt | null;
+  allow: () => void;
+}
+
+/** Asks before the scripts of a source run, and again after they were stopped. */
+export function Question({ halt, allow }: QuestionProps) {
   const isHeld = useStore(holding);
   // In a moment the browser has answered, and what is said is true for it.
   if (isHeld === "unknown") return null;
   return (
     <div className="blk-shown-note">
       <p role="status" className="grow basis-64">
-        {HAS_SCRIPTS} {COULD[isHeld]} {CANNOT}
+        {halt === null ? HAS_SCRIPTS : WHY[halt]} {COULD[isHeld]} {CANNOT}
       </p>
       <Button size="sm" variant="outline" onClick={allow}>
         Run its scripts
@@ -31,13 +44,6 @@ export function Question({ allow }: { allow: () => void }) {
     </div>
   );
 }
-
-export const WHY: Record<Halt, string> = {
-  endless:
-    "The page stopped while the scripts of this block were running, so they were not started again.",
-  flooded: "The scripts of this block were stopped: they kept the page busy.",
-  greedy: "The scripts of this block were stopped: they took the keyboard.",
-};
 
 interface NoteProps {
   children: string;
