@@ -71,7 +71,7 @@ pub(crate) const SSO_QUESTIONS: Expired = expired!(
     "expires_at <= now()"
 );
 
-/// Everything that one statement deletes. With it go public links whose end has come, each with a line in the log
+/// Everything that one statement deletes. With it go public links that have ended, each with a line in the log
 /// (`public/ends.rs`), uploads that broke off (`files/incoming.rs`), imports that nobody started
 /// (`imports/over.rs`), and the bytes of files that are gone (`files/dropped.rs`), and nothing else.
 ///
@@ -155,8 +155,8 @@ impl Db {
         for expired in &ALL {
             report(expired.what, expired.delete_all(self).await);
         }
-        let links = self.end_expired_links().await;
-        report("public links whose end has come", links.map_err(Into::into));
+        let links = self.end_all_dead_links().await;
+        report("public links that have ended", links.map_err(Into::into));
         let dropped = self.drop_dead_uploads().await;
         report("uploads that broke off", dropped.map_err(Into::into));
         let reports = self.drop_old_reports().await;

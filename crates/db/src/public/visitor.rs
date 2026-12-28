@@ -8,7 +8,7 @@ use sqlx::{FromRow, Postgres};
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, Block, DisplayName, FileId, PageId, PublicLinkId, PublicLinkSecret,
-    PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
+    PublicLinksSwitch, PublicPageList, PublicPageRef, PublicReach, StoredFile, UserId, WorkspaceId,
 };
 
 use super::shown::{shown_cte, visited_cte};
@@ -164,6 +164,9 @@ impl Db {
     /// [`Refusal::LINK_INVALID`] for everything else: a secret that never was one, a link that has ended in
     /// whatever way, and one whose keeper could not make it any more. Otherwise fails if a query fails.
     pub async fn visitor(&self, secret: &SecretHash<PublicLinkSecret>) -> Result<Visitor, DbError> {
+        if self.public_links == PublicLinksSwitch::Off {
+            return Err(Refusal::LINK_INVALID.into());
+        }
         let row: Option<LinkRow> = sqlx::query_as(
             "SELECT workspace_id, id, kept_by, secret_sha256 FROM public_links WHERE secret_sha256 = $1",
         )
@@ -180,7 +183,11 @@ impl Db {
         };
         let sql = concat!(visited_cte!(), " SELECT page_id, has_below FROM link");
         let shown: Option<(Uuid, bool)> = with_link(sql, &link).fetch_optional(&self.pool).await?;
-        let (page, has_below) = shown.ok_or(Refusal::LINK_INVALID)?;
+        let Some((page, has_below)) = shown else {
+            // It has ended, and nobody has noticed yet.
+            self.end_dead_links_of(link.workspace).await;
+            return Err(Refusal::LINK_INVALID.into());
+        };
         Ok(Visitor {
             link,
             page: PageId(page),

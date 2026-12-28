@@ -1,6 +1,6 @@
 //! Whether a workspace has public links at all.
 
-use zettel_api::{ApiErrorCode, PublicLinksSwitch, WorkspaceId, WorkspaceRole};
+use zettel_api::{ApiErrorCode, PublicLinksAllowed, PublicLinksSwitch, WorkspaceId, WorkspaceRole};
 
 use super::ends::log_ends;
 use crate::audit::LinkEnd;
@@ -15,21 +15,13 @@ impl Refusal {
 
 const SWITCH: &str = "SELECT public_links FROM workspaces WHERE id = $1";
 
-fn read(is_on: bool) -> PublicLinksSwitch {
-    if is_on {
-        PublicLinksSwitch::On
-    } else {
-        PublicLinksSwitch::Off
-    }
-}
-
 /// Refuses as [`Refusal::PUBLIC_LINKS_OFF`]. The lock on the workspace keeps the switch as it is.
 pub(super) async fn require_on(tx: &mut WorkspaceTx) -> Result<(), DbError> {
     let is_on: bool = sqlx::query_scalar(SWITCH)
         .bind(tx.scope().workspace_id().0)
         .fetch_one(tx.conn())
         .await?;
-    if is_on {
+    if is_on && tx.scope().public_links() == PublicLinksSwitch::On {
         Ok(())
     } else {
         Err(Refusal::PUBLIC_LINKS_OFF.into())
@@ -37,15 +29,20 @@ pub(super) async fn require_on(tx: &mut WorkspaceTx) -> Result<(), DbError> {
 }
 
 impl Db {
-    pub(super) async fn public_links_switch(
+    pub(super) async fn public_links_allowed(
         &self,
         workspace: WorkspaceId,
-    ) -> Result<PublicLinksSwitch, DbError> {
+    ) -> Result<PublicLinksAllowed, DbError> {
         let is_on: Option<bool> = sqlx::query_scalar(SWITCH)
             .bind(workspace.0)
             .fetch_optional(&self.pool)
             .await?;
-        Ok(read(is_on.ok_or(Refusal::NO_WORKSPACE)?))
+        let is_on = is_on.ok_or(Refusal::NO_WORKSPACE)?;
+        Ok(match (self.public_links, is_on) {
+            (PublicLinksSwitch::Off, _) => PublicLinksAllowed::OffOnServer,
+            (PublicLinksSwitch::On, true) => PublicLinksAllowed::Yes,
+            (PublicLinksSwitch::On, false) => PublicLinksAllowed::OffInWorkspace,
+        })
     }
 
     /// Turns public links on or off for the whole workspace. Off ends every one that there is, and turning them on

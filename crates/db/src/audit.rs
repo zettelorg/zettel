@@ -11,8 +11,8 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     AccessListId, ApiTokenId, AuditAction, AuditEntryId, GroupFill, GroupId, GroupName, GroupRule,
-    InviteId, InviteRole, PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName, TakeoverReason, TokenScope, UserId,
-    WorkspaceId, WorkspaceName, WorkspaceRole,
+    InviteId, InviteRole, PageId, PublicLinkSettings, SpaceId, SpaceName, TagId, TagName,
+    TakeoverReason, TokenScope, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
 };
 
 use crate::DbError;
@@ -179,6 +179,8 @@ pub enum LinkEnd {
     /// Whoever kept it has no full access to the page any more, or is not in the workspace.
     KeeperLostAccess,
     KeeperDisabled,
+    /// Whoever kept it chose a new password with a reset link.
+    PasswordReset,
     /// An admin turned all links off.
     TurnedOff,
 }
@@ -192,6 +194,7 @@ impl LinkEnd {
             Self::PageTrashed => "page_trashed",
             Self::KeeperLostAccess => "keeper_lost_access",
             Self::KeeperDisabled => "keeper_disabled",
+            Self::PasswordReset => "password_reset",
             Self::TurnedOff => "turned_off",
         }
     }

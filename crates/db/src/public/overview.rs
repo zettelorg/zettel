@@ -5,8 +5,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, PageId, PagePublicLink, PublicAbove, PublicLink, PublicLinkId, PublicLinkPage,
-    PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch, WorkspacePublicLink,
-    WorkspacePublicLinks, WorkspaceRole,
+    PublicLinkSettings, WorkspacePublicLink, WorkspacePublicLinks, WorkspaceRole,
 };
 
 use super::shown::shows_page_cte;
@@ -118,14 +117,6 @@ impl TryFrom<ListedRow> for WorkspacePublicLink {
     }
 }
 
-/// As far as the workspace decides. The server may have them turned off for all.
-fn allowed(switch: PublicLinksSwitch) -> PublicLinksAllowed {
-    match switch {
-        PublicLinksSwitch::On => PublicLinksAllowed::Yes,
-        PublicLinksSwitch::Off => PublicLinksAllowed::OffInWorkspace,
-    }
-}
-
 impl Db {
     /// How a page can be read without an account: by its own link, and by those of pages above it.
     ///
@@ -137,6 +128,7 @@ impl Db {
             return Err(Refusal::LEVEL_TOO_LOW.into());
         }
         let workspace = page.scope().workspace_id();
+        self.end_dead_links_of(workspace).await;
         let own = sqlx::query_as::<_, LinkRow>(concat!(
             "SELECT ",
             link_columns!(),
@@ -156,13 +148,13 @@ impl Db {
                WHERE public.distance > 0 ORDER BY public.distance"
         );
         let above = as_reader::<AboveRow>(sql, page.scope()).bind(page.page_id().0);
-        let (switch, own, above) = tokio::try_join!(
-            self.public_links_switch(workspace),
+        let (allowed, own, above) = tokio::try_join!(
+            self.public_links_allowed(workspace),
             async { Ok(own.fetch_optional(&self.pool).await?) },
             async { Ok(above.fetch_all(&self.pool).await?) },
         )?;
         Ok(PagePublicLink {
-            allowed: allowed(switch),
+            allowed,
             link: own.map(PublicLink::try_from).transpose()?,
             above: read_all(above)?,
         })
@@ -180,6 +172,7 @@ impl Db {
         before: Option<PublicLinkId>,
     ) -> Result<WorkspacePublicLinks, DbError> {
         scope.require(WorkspaceRole::Admin)?;
+        self.end_dead_links_of(scope.workspace_id()).await;
         let sql = concat!(
             readable_cte!(),
             "SELECT ",
@@ -195,14 +188,14 @@ impl Db {
         let rows = as_reader::<ListedRow>(sql, scope)
             .bind(before.map_or(Uuid::max(), |link| link.0))
             .bind(part::limit(PART));
-        let (switch, rows) =
-            tokio::try_join!(self.public_links_switch(scope.workspace_id()), async {
+        let (allowed, rows) =
+            tokio::try_join!(self.public_links_allowed(scope.workspace_id()), async {
                 Ok(rows.fetch_all(&self.pool).await?)
             },)?;
         let links: Vec<WorkspacePublicLink> = read_all(rows)?;
         let (links, next) = part::cut(links, PART, |listed| listed.link.id);
         Ok(WorkspacePublicLinks {
-            allowed: allowed(switch),
+            allowed,
             links,
             next,
         })

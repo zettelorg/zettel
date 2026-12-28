@@ -233,6 +233,16 @@ impl Call {
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
     }
 
+    /// Sends the request, and leaves the answer where it is.
+    pub(crate) async fn unread(self) -> Result<axum::response::Response> {
+        let mut request = Request::builder().method(self.method).uri(self.uri);
+        for (name, value) in self.headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(self.body))?;
+        Ok(self.router.oneshot(request).await?)
+    }
+
     /// Sends the request. The answer has to be one that the document knows, and if it is a success, the
     /// request as well.
     pub(crate) async fn send(self) -> Result<Answer> {

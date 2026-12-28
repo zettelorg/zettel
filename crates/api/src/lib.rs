@@ -143,10 +143,10 @@ pub use page::{
 };
 pub use personal::{Favorite, RecentPage, SetFavorite};
 pub use public::{
-    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicContent, PublicInline,
-    PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed, PublicLinksSwitch,
-    PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach, PublicTableCell,
-    PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
+    CreatedPublicLink, PagePublicLink, PublicAbove, PublicBlock, PublicConsent, PublicContent,
+    PublicInline, PublicLink, PublicLinkPage, PublicLinkSettings, PublicLinksAllowed,
+    PublicLinksSwitch, PublicMark, PublicPage, PublicPageList, PublicPageRef, PublicReach,
+    PublicTableCell, PublicTableRow, SetPublicLinks, WorkspacePublicLink, WorkspacePublicLinks,
 };
 pub use search::{
     DateRange, Edge, Emphasis, IndexProgress, IndexState, PathStep, ReadAs, SearchCertainty,

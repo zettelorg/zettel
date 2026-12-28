@@ -8,6 +8,7 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
+use percent_encoding::percent_decode_str;
 use tracing::Span;
 use uuid::Uuid;
 use zettel_api::ApiErrorCode;
@@ -56,9 +57,31 @@ pub(crate) fn span(request: &Request) -> Span {
     tracing::info_span!("request", %id, method = %request.method(), path = path.as_str())
 }
 
-/// The path with `…` for everything that is as long as a secret and looks like one, wherever it is, and whatever
-/// was typed around it. No id is that long.
-fn without_secrets(path: &str) -> String {
+/// The path with `…` where a secret is, or part of one, so that it can be logged, or repeated in an answer.
+///
+/// Whatever comes after `/shared/` is the secret of a public link, also if somebody has lost the end of it or written
+/// a letter in another way. Elsewhere it is everything that is as long as a secret and looks like one, whatever was
+/// typed around it. No id is that long.
+pub(crate) fn without_secrets(path: &str) -> String {
+    let mut is_secret = false;
+    let segments = path.split('/').map(|segment| {
+        let was_before = std::mem::take(&mut is_secret);
+        if segment.is_empty() {
+            is_secret = was_before;
+            return String::new();
+        }
+        if was_before {
+            return "…".to_owned();
+        }
+        is_secret = percent_decode_str(segment)
+            .decode_utf8_lossy()
+            .eq_ignore_ascii_case("shared");
+        without_digits(segment)
+    });
+    segments.collect::<Vec<_>>().join("/")
+}
+
+fn without_digits(path: &str) -> String {
     const DIGITS: usize = 64;
     let mut clean = String::with_capacity(path.len());
     let mut rest = path;
@@ -222,7 +245,18 @@ mod tests {
                 "/w/family/p/0190b2f0-7c3a-7e4b-9a51-0242ac120002".to_owned(),
             ),
             (&format!("/shared/{secret}"), "/shared/…".to_owned()),
-            (&format!("/%73hared/{secret}."), "/%73hared/….".to_owned()),
+            (&format!("/%73hared/{secret}."), "/%73hared/…".to_owned()),
+            // The end was lost in a mail, or one letter is written in another way.
+            (
+                &format!("/shared/{}", &secret[..62]),
+                "/shared/…".to_owned(),
+            ),
+            (
+                &format!("/api/shared//%30{}/pages", &secret[1..]),
+                "/api/shared//…/pages".to_owned(),
+            ),
+            (&format!("/w/{secret}."), "/w/….".to_owned()),
+            ("/shared", "/shared".to_owned()),
             (
                 &format!("/api/shared/{}0/pages/ab", secret.to_uppercase()),
                 "/api/shared/…/pages/ab".to_owned(),

@@ -1,6 +1,5 @@
 //! What a visitor can ask for: pages, what is below them, and the files in them. Nothing here changes anything.
 
-use axum::Json;
 use axum::extract::State;
 use axum::response::Response;
 use serde::Deserialize;
@@ -29,12 +28,12 @@ pub(crate) struct PublicFilePath {
     file_id: FileId,
 }
 
-/// The page with its text, as the link shows it.
+/// The page with its text, as the link shows it. What it took to make it is kept until the answer is.
 async fn page(
     state: &AppState,
     Visiting { visitor, visit }: &Visiting,
     page: PageId,
-) -> Result<PublicPage, AppError> {
+) -> Result<Response, AppError> {
     let db = state.db();
     let Visited { page: itself, path } = db.visited_page(visitor, page).await?;
     let (blocks, _claim) = match db.visited_blocks(visitor, page).await? {
@@ -55,7 +54,7 @@ async fn page(
         state.config().public_url.origin(),
         (&linked, &people, &files),
     )?;
-    Ok(PublicPage {
+    let answer = PublicPage {
         page: itself,
         path,
         shows: visitor.shows(),
@@ -63,7 +62,8 @@ async fn page(
         linked,
         people: people.into_iter().map(|(_, name)| name).collect(),
         files,
-    })
+    };
+    state.unread().answer(visit.network, &answer)
 }
 
 /// Opens a public link: the page that it was made for.
@@ -87,10 +87,10 @@ async fn page(
 pub(crate) async fn open_public_link(
     State(state): State<AppState>,
     visiting: Visiting,
-) -> Result<Json<PublicPage>, AppError> {
+) -> Result<Response, AppError> {
     let opened = page(&state, &visiting, visiting.visitor.page_id()).await?;
     state.db().note_opened(&visiting.visitor);
-    Ok(Json(opened))
+    Ok(opened)
 }
 
 /// Gets a page that a public link shows.
@@ -116,8 +116,8 @@ pub(crate) async fn get_public_page(
     State(state): State<AppState>,
     visiting: Visiting,
     PathParams(PublicPath { page_id }): PathParams<PublicPath>,
-) -> Result<Json<PublicPage>, AppError> {
-    Ok(Json(page(&state, &visiting, page_id).await?))
+) -> Result<Response, AppError> {
+    page(&state, &visiting, page_id).await
 }
 
 /// Lists the pages directly below one that a public link shows, in their order, 200 at a time.
@@ -143,15 +143,12 @@ pub(crate) async fn get_public_page(
 )]
 pub(crate) async fn list_public_pages(
     State(state): State<AppState>,
-    Visiting {
-        visitor,
-        visit: _visit,
-    }: Visiting,
+    Visiting { visitor, visit }: Visiting,
     PathParams(PublicPath { page_id }): PathParams<PublicPath>,
     Query(After { after }): Query<After>,
-) -> Result<Json<PublicPageList>, AppError> {
+) -> Result<Response, AppError> {
     let below = state.db().visited_below(&visitor, page_id, after);
-    Ok(Json(below.await?))
+    state.unread().answer(visit.network, &below.await?)
 }
 
 /// Downloads a file that is in the text of a page that a public link shows, or a part of it.

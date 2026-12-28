@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context as _, Result, ensure};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
 use zettel_api::{
     AccessLevel, ApiErrorCode, Block, BlockContent, Grantee, Inline, LinkHref, Mark, PageId,
     ParentRef, PublicPage, PublicPageList, PublicReach,
@@ -13,6 +14,7 @@ use zettel_test_support::fixtures::{Bodies, PublicLinks, Tree, World};
 
 use super::{page, visit};
 use crate::support::App;
+use crate::tenancy::{send, uri};
 
 /// How the page with the link is shared itself. What is below it is shared like it in each case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,25 +228,33 @@ async fn a_link_shows_what_is_shared_like_its_page_and_nothing_else() -> Result<
 
 /// A page that gets a list of its own, or goes to the trash, is gone for visitors with the next request.
 #[tokio::test]
-async fn a_page_that_is_restricted_later_is_not_there_any_more() -> Result<()> {
-    let stage = Stage::new(Itself::Inherited).await?;
-    let secret = stage.publish(PublicReach::PageAndBelow).await?;
-    let (first, inner) = (stage.pages["Like it"], stage.pages["For more"]);
-    let tree = Tree::new(&stage.db, &stage.world.a);
-    for inside in [first, inner] {
-        let read = visit(&stage.app, &secret, &page(inside)).await?;
-        assert_eq!(read.status, StatusCode::OK);
+async fn a_page_that_is_restricted_or_trashed_later_is_not_there_any_more() -> Result<()> {
+    for (way, body) in [
+        ("/access/restrict", json!({ "keep": "current_people" })),
+        ("/trash", Value::Null),
+    ] {
+        let stage = Stage::new(Itself::Inherited).await?;
+        let secret = stage.publish(PublicReach::PageAndBelow).await?;
+        let (first, inner) = (stage.pages["Like it"], stage.pages["For more"]);
+        for inside in [first, inner] {
+            let read = visit(&stage.app, &secret, &page(inside)).await?;
+            assert_eq!(read.status, StatusCode::OK);
+        }
+        // Not only the page itself: its list was above the one of the page inside of it.
+        let a = &stage.world.a;
+        let at = uri(a, &format!("{}{way}", page(first)));
+        let done = send(&stage.app, &a.owner, Method::POST, &at, body).await?;
+        assert!(done.status.is_success(), "{way}: {done:?}");
+        for inside in [first, inner] {
+            let read = visit(&stage.app, &secret, &page(inside)).await?;
+            assert_eq!(read.refused_as()?, (404, ApiErrorCode::NotFound), "{way}");
+        }
+        let list = format!("{}/below", page(stage.pages["Shared"]));
+        let list: PublicPageList = visit(&stage.app, &secret, &list).await?.json()?;
+        assert!(list.pages.is_empty(), "{way}: {list:?}");
+        stage.db.close().await?;
     }
-    // Not only the page itself: its list was above the one of the page inside of it.
-    tree.trash(first).await?;
-    for inside in [first, inner] {
-        let read = visit(&stage.app, &secret, &page(inside)).await?;
-        assert_eq!(read.refused_as()?, (404, ApiErrorCode::NotFound));
-    }
-    let list = format!("{}/below", page(stage.pages["Shared"]));
-    let list: PublicPageList = visit(&stage.app, &secret, &list).await?.json()?;
-    assert!(list.pages.is_empty(), "{list:?}");
-    stage.db.close().await
+    Ok(())
 }
 
 /// More than one part of a list.

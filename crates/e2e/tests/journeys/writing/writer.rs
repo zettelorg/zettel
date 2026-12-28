@@ -12,7 +12,9 @@ use zettel_api::{
     ParentRef, PublicLinkSettings, PublicReach, RestorePage, RestrictKeep, RestrictPage,
     StoredFile, SubpageCopy, Tag, TagEdit, TokenScope, WriteMarkdown, WrittenMarkdown,
 };
-use zettel_e2e::{Assistant, CallError, Member, Person, Speaks, Stage, refused, typed, until};
+use zettel_e2e::{
+    Assistant, Call, CallError, Member, Person, Speaks, Stage, refused, typed, until,
+};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, Fixture, TestSpace, Tree};
 
@@ -215,14 +217,15 @@ impl Writer {
                     order: PageOrder::First,
                     access_change: AccessChangeConsent::Accept,
                 };
-                call("move_page", page).body(&to).get::<Page>().await?;
+                let to = call("move_page", page).body(&to);
+                agreed(to).get::<Page>().await?;
             }
             Change::Restrict(page) => {
                 let keep = RestrictKeep::OnlyMe;
                 let restrict = call("restrict_page", page).body(&RestrictPage { keep });
                 restrict.done().await?;
             }
-            Change::Inherit(page) => call("inherit_page_access", page).done().await?,
+            Change::Inherit(page) => agreed(call("inherit_page_access", page)).done().await?,
             Change::Publish(page) => {
                 let settings = PublicLinkSettings {
                     shows: PublicReach::PageAndBelow,
@@ -235,7 +238,7 @@ impl Writer {
             Change::Trash(page) => call("trash_page", page).done().await?,
             Change::Restore(page) => {
                 let restore = call("restore_page", page).body(&RestorePage::Original);
-                restore.get::<Page>().await?;
+                agreed(restore).get::<Page>().await?;
             }
             Change::Delete(page) => call("delete_page", page).done().await?,
             Change::Duplicate(page) => {
@@ -386,6 +389,11 @@ pub(crate) async fn everybody_writes(
     })
     .await?;
     Ok(writers)
+}
+
+/// By a person who agrees that anybody may read the page then.
+fn agreed(change: Call<'_>) -> Call<'_> {
+    change.query("public", "accept")
 }
 
 fn difference(stored: &[String], book: &Book) -> String {

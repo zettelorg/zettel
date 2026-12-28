@@ -468,6 +468,7 @@
           "last_full_access",
           "inherited_access_is_wider",
           "access_would_change",
+          "would_be_public",
           "page_trashed",
           "title_changed",
           "parent_trashed",
@@ -521,7 +522,8 @@
           "title_changed": 409,
           "unauthenticated": 401,
           "unavailable": 503,
-          "unknown_route": 404
+          "unknown_route": 404,
+          "would_be_public": 409
         }
       },
       "ApiToken": {
@@ -4364,6 +4366,10 @@
               }
             ]
           },
+          "is_public": {
+            "description": "Whether a public link shows it now, its own or that of a page above: then anybody who has the address reads it,\nwithout an account.",
+            "type": "boolean"
+          },
           "node": {
             "$ref": "#/components/schemas/PageNode"
           },
@@ -4374,7 +4380,8 @@
         "required": [
           "node",
           "state",
-          "created_at"
+          "created_at",
+          "is_public"
         ],
         "type": "object"
       },
@@ -5257,6 +5264,14 @@
           "content"
         ],
         "type": "object"
+      },
+      "PublicConsent": {
+        "description": "What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,\nand nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.",
+        "enum": [
+          "ask",
+          "accept"
+        ],
+        "type": "string"
       },
       "PublicContent": {
         "oneOf": [
@@ -12182,7 +12197,7 @@
     },
     "/api/workspaces/{workspace_id}/imports/{import_id}/start": {
       "post": {
-        "description": "It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything\nis put under one new page there. Notes that the caller has imported before are not imported again, unless\ntheir page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.\n`bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.\n`quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.",
+        "description": "It takes `edit` on the page or the space it goes in, and only whoever has uploaded it can do it: for an admin who sees it, it is `not_your_import`. Everything\nis put under one new page there. Notes that the caller has imported before are not imported again, unless\ntheir page is gone. `conflict`: the import is not ready, or the workspace would have more than 5,000 tags.\n`bad_request`: a label is not in the report. `import_running`: another one is running in the workspace.\n`quota_exceeded`: the workspace has no room for the files. `page_trashed`: the parent is in the trash.\n`would_be_public`: a public link would show everything that is imported there.",
         "operationId": "start_import",
         "parameters": [
           {
@@ -12199,6 +12214,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ImportId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -13481,7 +13505,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit": {
       "post": {
-        "description": "`page_trashed`: the page is in the trash.",
+        "description": "`page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.",
         "operationId": "inherit_page_access",
         "parameters": [
           {
@@ -13498,6 +13522,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -15156,7 +15189,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/move": {
       "post": {
-        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
+        "description": "It takes `edit` on the page and on where it goes. A move that changes who can see the page\ntakes `full` on it as well, and consent: without that it answers `access_would_change` and moves\nnothing. If a public link shows the page there, and did not before, that takes `full` and consent as well, and is\n`would_be_public` without: a person has to agree to it. `conflict`: the page would be below itself. `page_trashed`: the page or its new\nparent is in the trash.",
         "operationId": "move_page",
         "parameters": [
           {
@@ -15173,6 +15206,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {
@@ -15722,7 +15764,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/restore": {
       "post": {
-        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
+        "description": "`original`: back to where it was. `parent_trashed`: that is not possible, choose a place.\n`into`: to the end of another page or space, by the rules of a move, `access_would_change`\nincluded. `would_be_public`: a public link would show it there. `page_trashed`: that page is in the trash. `conflict`: the page is not in the trash.",
         "operationId": "restore_page",
         "parameters": [
           {
@@ -15739,6 +15781,15 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program",
+            "in": "query",
+            "name": "public",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PublicConsent"
             }
           },
           {

@@ -5,7 +5,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use zettel_api::{PublicLinkId, SetPublicLinks, WorkspaceId, WorkspacePublicLinks};
 
-use super::allowed;
 use crate::AppState;
 use crate::app_error::AppError;
 use crate::auth::{Scoped, WorkspaceAdminSession};
@@ -34,11 +33,7 @@ pub(crate) async fn list_public_links(
     Scoped(scope, _): Scoped<WorkspaceAdminSession>,
     Query(Before { before }): Query<Before<PublicLinkId>>,
 ) -> Result<Json<WorkspacePublicLinks>, AppError> {
-    let found = state.db().public_links(&scope, before).await?;
-    Ok(Json(WorkspacePublicLinks {
-        allowed: allowed(&state, found.allowed),
-        ..found
-    }))
+    Ok(Json(state.db().public_links(&scope, before).await?))
 }
 
 /// Sets whether the workspace has public links at all.

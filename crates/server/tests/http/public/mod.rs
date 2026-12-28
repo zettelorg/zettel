@@ -1,5 +1,6 @@
 //! Pages for people without an account, as they and the people who share them see it.
 
+mod consent;
 mod dialog;
 mod files;
 mod limits;

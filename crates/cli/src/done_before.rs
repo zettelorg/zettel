@@ -53,8 +53,8 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
     }
 }
 
-const ANOTHER_LINK: &str = "Nobody has seen the address of the link: `ztl sharing renew-public-link PAGE` makes \
-                            a new one, which takes its place";
+const ANOTHER_LINK: &str = "Nobody has seen the address of the link. In the browser, where the page is shared, a new \
+                            address takes its place";
 
 /// What it made has no id, or is gone, or the server could not say.
 fn unnamed(route: Option<(&Schemas, &Operation)>) -> &'static str {
@@ -114,12 +114,12 @@ mod tests {
                 Some(Made::PublicLink {
                     public_link_id: PublicLinkId::generate(),
                 }),
-                "`ztl sharing renew-public-link PAGE`".to_owned(),
+                "In the browser, where the page is shared, a new address".to_owned(),
             ),
             (
                 "renew_public_link",
                 None,
-                "`ztl sharing renew-public-link PAGE`".to_owned(),
+                "In the browser, where the page is shared, a new address".to_owned(),
             ),
             (
                 "duplicate_page",

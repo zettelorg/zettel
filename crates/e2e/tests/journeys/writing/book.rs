@@ -227,6 +227,23 @@ impl Book {
         })
     }
 
+    /// Whether a public link may show what is put there: a page there or above has one.
+    pub(super) fn is_public_at(&self, place: Option<Key>) -> bool {
+        let mut at = place;
+        while let Some(page) = at.map(|key| &self.pages[&key]) {
+            if page.is_public {
+                return true;
+            }
+            at = page.above;
+        }
+        false
+    }
+
+    /// Whether a public link may show the page if it were not restricted, or not in the trash.
+    pub(super) fn is_below_public(&self, page: Key) -> bool {
+        self.is_public_at(self.pages[&page].above)
+    }
+
     /// The page and all that is below it, whatever has happened to it.
     fn below(&self, page: Key) -> BTreeSet<Key> {
         let mut all = BTreeSet::from([page]);

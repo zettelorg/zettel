@@ -103,6 +103,7 @@ fn whoever_says_that_there_is_nobody_is_listed() -> Result<()> {
         "imports/job.rs: Machine",
         "imports/links.rs: Machine",
         "imports/over.rs: Machine",
+        "public/ends.rs: Machine",
         "sso/attempts.rs: SigningIn",
         "sso/invites.rs: SigningIn",
         "sso/issuer.rs: Machine",
@@ -179,8 +180,6 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "personal.rs: record_visit_once",
         // The same for a public link, and how often. Nobody asks for it.
         "public/opened.rs: add_opened",
-        // The server itself, when the end of a link has come. The second one finds none.
-        "public/ends.rs: end_expired_links",
         // No change: it asks whether Postgres is there.
         "lib.rs: ping",
         // Takes a row away. The second one finds none.

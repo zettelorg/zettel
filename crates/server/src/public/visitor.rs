@@ -9,7 +9,6 @@ use zettel_db::{Refusal, SecretHash};
 
 use crate::AppState;
 use crate::app_error::AppError;
-use crate::config::PublicLinks;
 use crate::http::{Client, Visit};
 
 /// A visitor with a link that is good now, and their turn, which is over when this is dropped. The secret is the
@@ -35,11 +34,7 @@ impl FromRequestParts<AppState> for Visiting {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let Ok(client) = Client::from_request_parts(parts, state).await;
         let visit = state.limits().visit(client.ip).await?;
-        let secret = match state.config().public_links {
-            PublicLinks::On => secret(parts, state).await,
-            PublicLinks::Off => None,
-        };
-        let secret = secret.ok_or(Refusal::LINK_INVALID)?;
+        let secret = secret(parts, state).await.ok_or(Refusal::LINK_INVALID)?;
         let visitor = state.db().visitor(&SecretHash::of(&secret)).await?;
         Ok(Self { visitor, visit })
     }

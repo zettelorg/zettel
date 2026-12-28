@@ -5926,6 +5926,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "percent-encoding",
  "proptest",
  "reqwest",
  "rust-embed",

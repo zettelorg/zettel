@@ -2,7 +2,7 @@
 
 use zettel_api::AccessLevel;
 use zettel_db::approval::{Change, Readers, Shift};
-use zettel_mcp::words;
+use zettel_tools::words;
 
 pub(super) fn count(readers: Readers) -> String {
     words::readers(readers.people, readers.guests, readers.is_public)

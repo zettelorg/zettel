@@ -6,6 +6,7 @@ use zettel_api::{
     PublicLinkSettings,
 };
 
+use super::ends::end_dead_links;
 use super::overview::{LinkRow, link_columns, link_people};
 use super::switch::require_on;
 use crate::audit::LinkEnd;
@@ -19,7 +20,17 @@ const HAS_ONE: Refusal = Refusal::new(
 
 const HAS_NONE: Refusal = Refusal::new(ApiErrorCode::NotFound, "this page has no public link");
 
-/// The link of a page that has not ended.
+/// The link of a page that has not ended. Whoever changes a link would otherwise bring back one that nobody answers for
+/// any more. Such a one has gone before, in a transaction of its own, because what is refused here is undone. This is
+/// for one that has ended since.
+async fn good_link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink>, DbError> {
+    let workspace = tx.scope().workspace_id();
+    for ended in end_dead_links(tx.conn(), workspace).await? {
+        tx.audit(&ended).await?;
+    }
+    link_of(tx, page).await
+}
+
 async fn link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink>, DbError> {
     let row: Option<LinkRow> = sqlx::query_as(concat!(
         "SELECT ",
@@ -35,24 +46,17 @@ async fn link_of(tx: &mut WorkspaceTx, page: PageId) -> Result<Option<PublicLink
     row.map(PublicLink::try_from).transpose()
 }
 
-/// Takes away the link of a page, if it has one, and logs why it ended.
+/// Takes away the link of a page, if it has one.
 async fn end(tx: &mut WorkspaceTx, page: PageId) -> Result<(), DbError> {
-    let ended: Option<(bool,)> = sqlx::query_as(
-        "DELETE FROM public_links WHERE workspace_id = $1 AND page_id = $2
-         RETURNING coalesce(ends_at <= now(), FALSE)",
-    )
-    .bind(tx.scope().workspace_id().0)
-    .bind(page.0)
-    .fetch_optional(tx.conn())
-    .await?;
-    let Some((is_over,)) = ended else {
+    let ended = sqlx::query("DELETE FROM public_links WHERE workspace_id = $1 AND page_id = $2")
+        .bind(tx.scope().workspace_id().0)
+        .bind(page.0)
+        .execute(tx.conn())
+        .await?;
+    if ended.rows_affected() == 0 {
         return Ok(());
-    };
-    let why = if is_over {
-        LinkEnd::Expired
-    } else {
-        LinkEnd::Withdrawn
-    };
+    }
+    let why = LinkEnd::Withdrawn;
     tx.audit(&WorkspaceAudit::PublicLinkEnded { page, why })
         .await
 }
@@ -96,6 +100,7 @@ impl Db {
         settings: PublicLinkSettings,
         secret: &SecretHash<PublicLinkSecret>,
     ) -> Result<PublicLink, DbError> {
+        self.end_dead_links_of(scope.workspace_id()).await;
         retry(|| self.create_public_link_once(scope, page, settings, secret)).await
     }
 
@@ -109,11 +114,9 @@ impl Db {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, AccessLevel::Full).await?;
         require_on(&mut tx).await?;
-        if link_of(&mut tx, page).await?.is_some() {
+        if good_link_of(&mut tx, page).await?.is_some() {
             return Err(HAS_ONE.into());
         }
-        // One whose end has come may still be there.
-        end(&mut tx, page).await?;
         let id = PublicLinkId::generate();
         sqlx::query(
             "INSERT INTO public_links (workspace_id, id, page_id, secret_sha256, shows, ends_at, made_by, kept_by)
@@ -149,6 +152,7 @@ impl Db {
         page: PageId,
         settings: PublicLinkSettings,
     ) -> Result<PublicLink, DbError> {
+        self.end_dead_links_of(scope.workspace_id()).await;
         retry(|| self.change_public_link_once(scope, page, settings)).await
     }
 
@@ -160,7 +164,7 @@ impl Db {
     ) -> Result<PublicLink, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, AccessLevel::Full).await?;
-        let link = link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
+        let link = good_link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
         let changed = if (link.settings, link.kept_by.user_id) == (settings, scope.user_id()) {
             link
         } else {
@@ -185,6 +189,7 @@ impl Db {
         page: PageId,
         secret: &SecretHash<PublicLinkSecret>,
     ) -> Result<PublicLink, DbError> {
+        self.end_dead_links_of(scope.workspace_id()).await;
         retry(|| self.renew_public_link_once(scope, page, secret)).await
     }
 
@@ -196,7 +201,7 @@ impl Db {
     ) -> Result<PublicLink, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.live_page(page, AccessLevel::Full).await?;
-        let link = link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
+        let link = good_link_of(&mut tx, page).await?.ok_or(HAS_NONE)?;
         let renewed = take_over(&mut tx, page, link.settings, Some(secret)).await?;
         tx.audit(&WorkspaceAudit::PublicLinkRenewed { page })
             .await?;

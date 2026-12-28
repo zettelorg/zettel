@@ -15,7 +15,7 @@ use super::{LivePage, PageInTrash, part};
 use crate::access::{as_reader, readable_cte, readable_level};
 use crate::approval::hides_some_below;
 use crate::codec::decode;
-use crate::public::end_links_in_trash;
+use crate::public::Publicity;
 use crate::tenancy::{person, read_all};
 use crate::write::{WorkspaceTx, retry};
 use crate::{Db, DbError, Refusal, Scope};
@@ -95,8 +95,7 @@ impl TryFrom<TrashRow> for TrashedPage {
 
 impl LivePage {
     /// Puts the page in the trash, with every live page below it, also those that the caller cannot see.
-    /// Pages below that are in the trash already stay what they are: somebody put them there before. The public
-    /// links of all of them end, and do not come back with the pages.
+    /// Pages below that are in the trash already stay what they are: somebody put them there before.
     pub(crate) async fn trash(self, tx: &mut WorkspaceTx) -> Result<(), DbError> {
         self.belongs_to(tx)?;
         let scope = tx.scope().clone();
@@ -117,7 +116,7 @@ impl LivePage {
         .fetch_all(tx.conn())
         .await?;
         announce_gone(tx, with_lists(trashed));
-        end_links_in_trash(tx).await
+        Ok(())
     }
 }
 
@@ -232,7 +231,8 @@ impl Db {
     /// # Errors
     ///
     /// As for `WorkspaceTx::page_in_trash`, where the caller needs `edit`. `parent_trashed` if the page
-    /// cannot go back to where it was. With another place, as for [`Db::move_page`]. Otherwise fails if a
+    /// cannot go back to where it was, and [`Refusal::WOULD_BE_PUBLIC`] if a public link shows it there and the caller
+    /// has not agreed. With another place, as for [`Db::move_page`]. Otherwise fails if a
     /// query fails.
     pub async fn restore_page(
         &self,
@@ -258,6 +258,9 @@ impl Db {
                     return Err(Refusal::PARENT_TRASHED.into());
                 }
                 trashed.restore(&mut tx).await?;
+                // A link was made while it was in the trash, or ended there. Whoever may take it out may say this.
+                let before = Publicity::NotPublic;
+                tx.agree_to_publish(page, before, AccessLevel::Full).await?;
             }
             RestorePage::Into {
                 parent,
@@ -269,7 +272,7 @@ impl Db {
                     order: PageOrder::Last,
                     access_change,
                 };
-                relocate(&mut tx, live, &to).await?;
+                relocate(&mut tx, live, &to, Publicity::NotPublic).await?;
             }
         }
         tx.tell_restore(page, before).await?;

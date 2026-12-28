@@ -242,8 +242,10 @@ one transaction that commits: a second one would be told that it is done.
 **For a visitor with a public link** there are only the routes under `/api/shared/{secret}`. Their handlers take
 `Visiting`, never a `Scope`, and what they ask the database begins with `visited_cte!` (`crates/db/src/public/shown.rs`), which
 says what the link shows. What a visitor gets has types of its own (`crates/api/src/public.rs`): a new kind of block is
-decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. Whatever
-can take full access to a page away from somebody calls one of the `end_links_…`.
+decided about in `crates/server/src/public/text.rs`. A new route for them is taught to `tests/http/leaks/visitors.rs`. A link
+ends for good as soon as nobody with full access answers for it: a transaction that announces less access looks for such links when it commits
+(`crates/db/src/public/ends.rs`), so nobody has to think of it, but the announcement has to be there. Whatever puts a page that was there before
+in a place calls `agree_to_publish`: only a person can say that anybody may read it from then on.
 
 ## UI
 

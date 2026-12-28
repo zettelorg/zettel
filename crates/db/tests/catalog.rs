@@ -31,7 +31,7 @@ const GLOBAL: [&str; 16] = [
 ];
 
 /// Tables whose rows belong to one workspace.
-const TENANT: [&str; 32] = [
+const TENANT: [&str; 33] = [
     "access_grants",
     "access_lists",
     "api_tokens",

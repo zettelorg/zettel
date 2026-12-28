@@ -5,7 +5,7 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{AuditAction, AuditEntry, AuditEntryId, AuditPage, AuditVia, WorkspaceRole};
 
-use super::{VIA_MCP, VIA_REST, VIA_SESSION};
+use super::{LinkEnd, VIA_MCP, VIA_REST, VIA_SESSION};
 use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::person;
@@ -76,6 +76,9 @@ enum Secret {
     List,
     /// A page. The detail says nothing about it.
     Page,
+    /// The same for a link that has ended. Whoever ended it knew the page only if they meant to: most links end
+    /// because of something else that somebody did, such as removing a member.
+    EndedLink,
     /// An invite to a page. Which one is told to nobody here: whoever has full access to the page finds
     /// its invites there.
     PageInvite,
@@ -92,10 +95,8 @@ fn secret_of(action: AuditAction) -> Secret {
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
         }
-        A::PublicLinkCreated
-        | A::PublicLinkChanged
-        | A::PublicLinkRenewed
-        | A::PublicLinkEnded => Secret::Page,
+        A::PublicLinkCreated | A::PublicLinkChanged | A::PublicLinkRenewed => Secret::Page,
+        A::PublicLinkEnded => Secret::EndedLink,
         A::InstanceClaimed
         | A::WorkspaceCreated
         | A::WorkspaceDeleted
@@ -145,12 +146,19 @@ impl WorkspaceRow {
     /// The line as the reader may see it.
     fn for_reader(self) -> Result<EntryRow, DbError> {
         let may_know = self.is_open || self.is_own;
+        let is_meant = self.entry.detail.as_deref() == Some(LinkEnd::Withdrawn.as_str());
+        let is_open = self.is_open;
         let entry = self.entry;
         Ok(match secret_of(decode(entry.action.as_str())?) {
             Secret::Space if !may_know => EntryRow {
                 subject_id: None,
                 subject_name: None,
                 detail: None,
+                ..entry
+            },
+            Secret::EndedLink if !is_open && !(may_know && is_meant) => EntryRow {
+                subject_id: None,
+                subject_name: None,
                 ..entry
             },
             Secret::List | Secret::Page if !may_know => EntryRow {
@@ -163,7 +171,9 @@ impl WorkspaceRow {
                 detail: None,
                 ..entry
             },
-            Secret::Nothing | Secret::Space | Secret::List | Secret::Page => entry,
+            Secret::Nothing | Secret::Space | Secret::List | Secret::Page | Secret::EndedLink => {
+                entry
+            }
         })
     }
 }

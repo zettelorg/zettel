@@ -8,7 +8,7 @@ use anyhow::{Context as _, bail, ensure};
 use ipnet::IpNet;
 use tracing_subscriber::EnvFilter;
 use url::Url;
-use zettel_api::PasswordSignIn;
+use zettel_api::{PasswordSignIn, PublicLinksSwitch};
 
 use crate::memory::Memory;
 use crate::redacted::Redacted;
@@ -69,6 +69,15 @@ pub enum PublicLinks {
     On,
     /// Nobody makes one, and those that there are open nothing. They are kept, for when this is on again.
     Off,
+}
+
+impl From<PublicLinks> for PublicLinksSwitch {
+    fn from(links: PublicLinks) -> Self {
+        match links {
+            PublicLinks::On => Self::On,
+            PublicLinks::Off => Self::Off,
+        }
+    }
 }
 
 impl PublicLinks {

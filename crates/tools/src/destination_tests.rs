@@ -25,7 +25,7 @@ async fn read(scope: TokenScope, pages: usize, top: Value, audience: Value) -> (
         });
         let page = json!({
             "node": node, "state": { "state": "live" }, "created_by": null,
-            "created_at": "2026-12-25T15:00:00.000000Z",
+            "created_at": "2026-12-25T15:00:00.000000Z", "is_public": false,
         });
         fake = fake.answers(at(id(n)), 200, page);
     }

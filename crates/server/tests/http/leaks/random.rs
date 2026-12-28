@@ -44,6 +44,40 @@ fn nobody_gained(
     Ok(())
 }
 
+/// What a person says who agrees that anybody may read a page.
+const AGREED: &str = "?public=accept";
+
+/// What may put a page where a public link shows it.
+fn may_publish(step: &Step) -> bool {
+    matches!(
+        step.what,
+        "move" | "inherit" | "restore" | "restore elsewhere"
+    )
+}
+
+/// Fails if visitors can read a page that was there before, and nobody has said so.
+fn nothing_became_public(
+    before: &Truth,
+    after: &Truth,
+    (caller, step): (&Caller, &Step),
+) -> Result<()> {
+    if matches!(step.what, "publish" | "change a link") {
+        return Ok(());
+    }
+    for page in &before.pages {
+        let Some(now) = after.page(page.id) else {
+            continue;
+        };
+        let has_agreed = step.uri.ends_with(AGREED) && caller.token().is_none();
+        ensure!(
+            !after.is_shown(now) || before.is_shown(page) || (has_agreed && may_publish(step)),
+            "{} is public now",
+            page.title
+        );
+    }
+    Ok(())
+}
+
 /// The same request about ids that nothing has, wherever it names something that `caller` cannot open.
 fn about_nothing(step: &Step, truth: &Truth, workspace: Uuid, caller: &Caller) -> Option<Step> {
     let mut twin = step.clone();
@@ -100,6 +134,7 @@ async fn take(
     ensure!(twin.is_none(), "it was done with something hidden");
     names_only(&before.known(caller).and(after.known(caller)), &answer)?;
     nobody_gained(stage, before, &after, caller, step.gain)?;
+    nothing_became_public(before, &after, (caller, step))?;
     if matches!(step.what, "invite" | "invite a guest") {
         let made: Value = answer.json()?;
         let url = made["link"]["url"].as_str().context("no link")?;
@@ -135,9 +170,12 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
             Some(_) | None => steps.on_people(&truth, &stage.callers),
         };
         // Nothing to do it with, such as a page in the trash.
-        let Some((caller, step)) = next else {
+        let Some((caller, mut step)) = next else {
             continue;
         };
+        if may_publish(&step) && !steps.chance.one_in(3) {
+            step.uri += AGREED;
+        }
         let taken = take(&stage, &mut steps, &truth, (caller, &step), changes).await;
         truth = taken.with_context(|| {
             let Step { uri, body, .. } = &step;

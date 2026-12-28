@@ -7,8 +7,8 @@ use sqlx::FromRow;
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
-    AccessLevel, AccessListId, Grantee, GroupId, GroupName, PageId, PageTitle, SpaceId, SpaceName,
-    TagId, TagName, UserId,
+    AccessLevel, AccessListId, Grantee, GroupId, GroupName, PageId, PageTitle, PublicLinksSwitch,
+    SpaceId, SpaceName, TagId, TagName, UserId,
 };
 
 use super::deed::{Hidden, Label, Mark, Opens, People, Place, Reader, Readers, Tagged, Who};
@@ -57,6 +57,9 @@ pub(super) async fn people_on_any(tx: &mut WorkspaceTx, lists: &[Uuid]) -> Resul
 
 /// Whether a public link shows a page.
 pub(super) async fn is_public(tx: &mut WorkspaceTx, page: PageId) -> Result<bool, DbError> {
+    if tx.scope().public_links() == PublicLinksSwitch::Off {
+        return Ok(false);
+    }
     let shown = sqlx::query_scalar(concat!(
         "WITH RECURSIVE ",
         shows_page_cte!("$2"),

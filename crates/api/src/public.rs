@@ -27,6 +27,18 @@ pub enum PublicReach {
 
 words! { PublicReach { Page = "page", PageAndBelow = "page_and_below" } }
 
+/// What the caller says to a page that anybody could read afterwards, because of the public link of a page above it. `ask`,
+/// and nothing at all, refuses that with `would_be_public`. `accept` agrees, for a person: a program cannot.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, ToSchema, TS,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicConsent {
+    #[default]
+    Ask,
+    Accept,
+}
+
 /// What somebody decides about a public link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct PublicLinkSettings {
@@ -307,7 +319,8 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     WorkspacePublicLinks::export_all(config)?;
     SetPublicLinks::export_all(config)?;
     PublicPage::export_all(config)?;
-    PublicPageList::export_all(config)
+    PublicPageList::export_all(config)?;
+    PublicConsent::export_all(config)
 }
 
 #[cfg(test)]

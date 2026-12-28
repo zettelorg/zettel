@@ -522,10 +522,14 @@ impl Truth {
             if line.actor == Some(caller.user) || was_known {
                 known.marks.extend(marks(detail));
             }
+            // They meant a link that they have taken back, and not one that ended because of something else.
+            let is_consequence =
+                line.action == AuditAction::PublicLinkEnded && detail != "withdrawn";
+            let is_own = line.actor == Some(caller.user) && !is_consequence;
             // Neither a page nor a space, so somebody who was there, or a thing without a title.
             let is_plain = marks(detail).is_empty()
                 && (line.subject).is_some_and(|id| !self.hides(workspace, caller, id));
-            if is_plain || line.actor == Some(caller.user) || was_known {
+            if is_plain || is_own || was_known {
                 known.ids.extend(line.subject);
             }
         }

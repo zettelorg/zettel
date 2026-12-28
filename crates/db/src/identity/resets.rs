@@ -5,8 +5,9 @@ use uuid::Uuid;
 use zettel_api::{ApiTokenId, EmailAddress, ResetAccount, ResetToken, UserId};
 
 use super::admin::has_admin_grant;
-use crate::audit::record_apart;
+use crate::audit::{LinkEnd, record_apart};
 use crate::once::{By, Unnamed};
+use crate::public::end_links_of;
 use crate::sso::accounts::forget_identities;
 use crate::tenancy::end_all_invites_of;
 use crate::write::retry;
@@ -118,6 +119,8 @@ impl Db {
         for (workspace, ended) in end_all_invites_of(tx.conn(), user).await? {
             record_apart(tx.conn(), workspace, &ended, Some(user)).await?;
         }
+        // For the same reason: whoever held the account may have made one, to read on.
+        end_links_of(tx.conn(), user, LinkEnd::PasswordReset, Some(user)).await?;
         InstanceAudit::PasswordReset { user }
             .record(tx.conn(), Actor::Account(user))
             .await?;

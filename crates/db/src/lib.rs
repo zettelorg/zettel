@@ -64,6 +64,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::task::TaskTracker;
+use zettel_api::PublicLinksSwitch;
 
 use crate::body::Told;
 use crate::last_used::LastUsed;
@@ -98,6 +99,8 @@ pub struct Db {
     last_used: LastUsed,
     /// How often public links were opened, until it is stored.
     opened: Opened,
+    /// Whether they open anything on this server, whatever the workspaces say.
+    public_links: PublicLinksSwitch,
     told: Told,
     /// Running commits, and what is written after an answer. They finish even if the request that
     /// started them does not.
@@ -125,8 +128,18 @@ impl Db {
             queue: Queue::default(),
             last_used: LastUsed::default(),
             opened: Opened::default(),
+            public_links: PublicLinksSwitch::On,
             told: Told::default(),
             commits: TaskTracker::new(),
+        }
+    }
+
+    /// The same handle for a server on which public links are turned on or off. Off, they are kept and open nothing.
+    #[must_use]
+    pub fn with_public_links(self, public_links: PublicLinksSwitch) -> Self {
+        Self {
+            public_links,
+            ..self
         }
     }
 

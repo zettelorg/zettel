@@ -672,6 +672,10 @@ Whether a page can be shared with people who have no account, by a link that onl
 
 The admins of a workspace can turn them off for that workspace as well, which ends its links for good.
 
+A link ends for good when whoever keeps it has no full access to the page any more: when they leave the workspace, when somebody disables their account, or when a rule of
+`ZETTEL_OIDC_WORKSPACES` with `:follow` takes them out. That happens when they next sign in, and not before: disable the account of somebody who is gone. After a
+backup is put back, links that were withdrawn since are there again: see [backup.md](backup.md#public-links).
+
 The address of a link is all that somebody needs to read the page. Zettel leaves it out of its own log. The log of a proxy in front may have it: keep that
 log to yourself, or have the proxy leave out what comes after `/shared/` and `/api/shared/`. If a proxy asks everybody to sign in before
 they get to Zettel, it has to let `/shared/`, `/api/shared/` and `/assets/` through.

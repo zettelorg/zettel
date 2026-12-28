@@ -9,12 +9,10 @@ use zettel_api::{
     AccessLevel, CreatedPublicLink, PageId, PagePublicLink, PublicLink, PublicLinkSecret,
     PublicLinkSettings, SecretUrl, WorkspaceId,
 };
-use zettel_db::{Refusal, SecretHash};
+use zettel_db::SecretHash;
 
-use super::allowed;
 use crate::app_error::AppError;
 use crate::auth::{FullMemberSession, Scoped, random_bytes};
-use crate::config::PublicLinks;
 use crate::error::Refusals;
 use crate::http::{Body, PathParams};
 use crate::pages::PagePath;
@@ -37,13 +35,6 @@ fn with_address(
     CreatedPublicLink {
         link,
         address: SecretUrl::new(state.config().public_url.link(&path)),
-    }
-}
-
-fn require_on(state: &AppState) -> Result<(), AppError> {
-    match state.config().public_links {
-        PublicLinks::On => Ok(()),
-        PublicLinks::Off => Err(Refusal::PUBLIC_LINKS_OFF.into()),
     }
 }
 
@@ -87,11 +78,7 @@ pub(crate) async fn get_public_link(
 ) -> Result<Json<PagePublicLink>, AppError> {
     let db = state.db();
     let page = db.page_access(&scope, page_id, AccessLevel::Full).await?;
-    let found = db.page_public_link(&page).await?;
-    Ok(Json(PagePublicLink {
-        allowed: allowed(&state, found.allowed),
-        ..found
-    }))
+    Ok(Json(db.page_public_link(&page).await?))
 }
 
 /// Makes a public link: an address by which anybody can read a page.
@@ -130,7 +117,6 @@ pub(crate) async fn create_public_link(
     require_future(settings)?;
     let db = state.db();
     db.page_access(&scope, page_id, AccessLevel::Full).await?;
-    require_on(&state)?;
     let (secret, hash) = new_secret()?;
     let link = db.create_public_link(&scope, page_id, settings, &hash);
     let made = with_address(&state, link.await?, &secret);

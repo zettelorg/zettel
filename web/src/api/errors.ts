@@ -32,6 +32,7 @@ export const errorBehaviour = {
   last_full_access: "inline",
   inherited_access_is_wider: "inline",
   access_would_change: "inline",
+  would_be_public: "toast",
   page_trashed: "toast",
   title_changed: "inline",
   parent_trashed: "inline",

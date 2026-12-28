@@ -103,6 +103,12 @@ impl Truth {
         })
     }
 
+    /// Whether anybody can read it.
+    pub(super) fn is_shown(&self, page: &Page) -> bool {
+        let mut links = self.public_links.iter();
+        links.any(|link| self.is_good(link) && self.shows(link, page))
+    }
+
     /// Fails if there is a link that opens nothing any more: it could come back.
     pub(super) fn every_link_has_somebody_to_answer_for_it(&self) -> Result<()> {
         let dead: Vec<_> = (self.public_links.iter())

@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use crate::newtypes::wire_id;
 use crate::{
-    ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, PublicLinkId, SpaceId, TagId, WorkspaceId,
+    ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId, PublicLinkId, SpaceId, TagId,
+    WorkspaceId,
 };
 
 /// The header with the [`ChangeKey`] of a request.

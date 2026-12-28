@@ -1,10 +1,12 @@
 //! Who answers for a public link, and what the people of the workspace see of it.
 
+use std::collections::BTreeSet;
+
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessChangeConsent, AccessLevel, ApiErrorCode, GrantChange, Grantee, MovePage, NewPage,
-    PageEdit, PageOrder, ParentRef, PublicAbove, PublicLinkPage, PublicLinkSettings, PublicReach,
-    RestrictKeep, SetGrant, TokenScope,
+    PageEdit, PageOrder, ParentRef, PublicAbove, PublicLinkPage, PublicLinkSettings,
+    PublicLinksSwitch, PublicReach, RestrictKeep, SetGrant, TokenScope,
 };
 use zettel_db::approval::Deed;
 use zettel_db::{Db, Scope};
@@ -14,7 +16,8 @@ use super::{FOR_EVER, is_no_page, log, publish, secret, title, visitor};
 use crate::approver::Always;
 use crate::support::{eventually, refused_as, scope, token_scope, world};
 
-fn full(to: &Scope) -> SetGrant {
+/// Lets somebody do everything.
+pub(super) fn full(to: &Scope) -> SetGrant {
     SetGrant {
         grantee: Grantee::User {
             user_id: to.user_id(),
@@ -228,15 +231,33 @@ async fn an_admin_sees_every_link_and_names_no_page_that_they_cannot_open() -> R
     let rest = db.public_links(&admin, Some(all.links[0].link.id)).await?;
     assert_eq!((rest.links.len(), rest.next), (1, None));
 
-    // The log names the page to whoever can open it, and to whoever did it.
-    let lines = db.audit(&admin, None).await?.entries;
-    let about = lines
-        .iter()
-        .filter(|line| line.action.as_str() == "public_link_created");
-    let about: Vec<_> = about
-        .map(|line| (line.subject.is_some(), line.subject_name.as_deref()))
-        .collect();
-    assert_eq!(about, [(true, Some("Minutes")), (false, None)]);
+    // The log names the page to whoever can open it, and to whoever meant it: not to somebody who has ended a link by
+    // something else.
+    let subjects = async |who: &Scope| {
+        let lines = db.audit(who, None).await?.entries.into_iter();
+        let about = lines.filter(|line| line.action.as_str().starts_with("public_link_"));
+        let about = about.map(|line| {
+            let name = line.subject_name;
+            format!(
+                "{} {} {name:?}",
+                line.action.as_str(),
+                line.subject.is_some()
+            )
+        });
+        anyhow::Ok(about.collect::<Vec<_>>())
+    };
+    let minutes = "public_link_created true Some(\"Minutes\")";
+    let hidden = "public_link_created false None";
+    assert_eq!(subjects(&admin).await?, [minutes, hidden]);
+    db.set_public_links(&admin, PublicLinksSwitch::Off).await?;
+    let mut lines = subjects(&admin).await?;
+    let ended = lines.drain(..2).collect::<BTreeSet<_>>();
+    let expected = [
+        "public_link_ended false None",
+        "public_link_ended true Some(\"Minutes\")",
+    ];
+    assert_eq!(ended, expected.map(str::to_owned).into());
+    assert_eq!(lines, [minutes, hidden]);
     test_db.close().await
 }
 
@@ -283,8 +304,12 @@ async fn whoever_approves_a_change_is_told_of_the_link() -> Result<()> {
         db.edit_page(&program, pages.child, &edit).await.is_err(),
         db.edit_page(&program, beside, &edit).await.is_err(),
     ];
+    // Nobody is asked whether a program may make a page public. It may not.
     let there = into(ParentRef::Page { page_id });
-    refused.push(db.move_page(&program, beside, &there).await.is_err());
+    let moved = db.move_page(&program, beside, &there).await;
+    assert_eq!(refused_as(moved), Some(ApiErrorCode::WouldBePublic));
+    let away = into(pages.empty.top());
+    refused.push(db.move_page(&program, pages.child, &away).await.is_err());
     let keep = RestrictKeep::CurrentPeople;
     refused.push(db.restrict_page(&program, pages.child, keep).await.is_err());
     refused.push(db.trash_page(&program, pages.child).await.is_err());
@@ -299,6 +324,6 @@ async fn whoever_approves_a_change_is_told_of_the_link() -> Result<()> {
         }
     }
     let (public, not) = ((true, true), (false, false));
-    assert_eq!(told, [public, not, (false, true), (true, false), public]);
+    assert_eq!(told, [public, not, (true, false), (true, false), public]);
     test_db.close().await
 }

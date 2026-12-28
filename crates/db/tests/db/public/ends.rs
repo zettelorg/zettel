@@ -137,6 +137,11 @@ impl Stage {
                              WHERE page_id = $1::uuid";
                 self.test_db.run(past, &[&page.0.to_string()]).await?;
                 assert!(visitor(db, &self.restricted).await?.is_none(), "{how}");
+            }
+            "its date, and nobody asks" => {
+                let past = "UPDATE public_links SET ends_at = now() - interval '1 second'
+                             WHERE page_id = $1::uuid";
+                self.test_db.run(past, &[&page.0.to_string()]).await?;
                 db.clean_up().await;
             }
             other => anyhow::bail!("{other}?"),
@@ -195,6 +200,11 @@ async fn a_link_ends_for_good_and_the_log_says_why() -> Result<()> {
             true,
         ),
         ("its date", "- public_link_ended expired", false),
+        (
+            "its date, and nobody asks",
+            "- public_link_ended expired",
+            false,
+        ),
     ] {
         let stage = Stage::new().await?;
         let db = &stage.db;

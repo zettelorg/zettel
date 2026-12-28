@@ -9,7 +9,7 @@ use zettel_api::{
 };
 
 use super::resets::{forget_links_made_by, forget_own_link};
-use crate::audit::{PAGE_ROWS, older_than, page};
+use crate::audit::{LinkEnd, PAGE_ROWS, older_than, page};
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::public::end_links_of;
@@ -255,7 +255,7 @@ async fn disable(
     forget_own_link(tx.conn(), user).await?;
     forget_links_made_by(tx.conn(), user).await?;
     forget_attempts(tx.conn(), user).await?;
-    end_links_of(tx.conn(), user).await?;
+    end_links_of(tx.conn(), user, LinkEnd::KeeperDisabled, None).await?;
     tx.signal(AccountSignal::UserDisabled(user));
     record(tx, admin, InstanceAudit::UserDisabled { user }).await
 }

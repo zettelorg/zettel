@@ -20,7 +20,6 @@ pub(crate) use members::{NO_MEMBER, give_role, has_other_owners, person, take_ou
 pub(crate) use tokens::{TokensOf, end_tokens};
 
 use crate::access::prune_page_invites;
-use crate::public::end_links_of_people;
 use crate::write::WorkspaceTx;
 use crate::{DbError, Readers, WorkspaceAudit, WorkspaceSignal};
 
@@ -32,8 +31,8 @@ where
     rows.into_iter().map(T::try_from).collect()
 }
 
-/// The last step of every change to members, roles and groups: ends the invites to pages and the public links that
-/// rested on what somebody has lost, logs it, announces it, and commits. `readers` are those who may be able to open
+/// The last step of every change to members, roles and groups: ends the invites to pages that rested on
+/// what somebody has lost, logs it, announces it, and commits. `readers` are those who may be able to open
 /// other pages now; `None` for a change that is not about access.
 async fn commit_people(
     mut tx: WorkspaceTx,
@@ -53,7 +52,6 @@ pub(crate) async fn finish_people(
     prune_page_invites(tx).await?;
     tx.signal(WorkspaceSignal::MembersChanged);
     if let Some(readers) = readers {
-        end_links_of_people(tx, &readers).await?;
         tx.access_changed(readers);
     }
     Ok(())

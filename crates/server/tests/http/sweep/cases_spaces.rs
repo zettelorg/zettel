@@ -149,7 +149,7 @@ pub(super) fn cases() -> Vec<Case> {
                     ("page_id", w.pages.extended.0.to_string()),
                 ]
             },
-            query: no_query,
+            query: |_| "?public=accept".to_owned(),
             body: no_body,
             caller: Caller::Owner,
             success: StatusCode::NO_CONTENT,

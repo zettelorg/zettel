@@ -1,7 +1,7 @@
 //! How many people can read something.
 
 use uuid::Uuid;
-use zettel_api::{Audience, PageId, SpaceId};
+use zettel_api::{Audience, PageId, PublicLinksSwitch, SpaceId};
 
 use super::{as_reader, chain_cte, readable_cte};
 use crate::codec::decode;
@@ -100,7 +100,11 @@ impl Db {
                 ", shown AS (SELECT EXISTS (SELECT 1 FROM public) AS is_public)"
             )
         );
-        audience(self.counted(sql, scope, page.0).await?, Refusal::NO_PAGE)
+        let found = audience(self.counted(sql, scope, page.0).await?, Refusal::NO_PAGE)?;
+        Ok(Audience {
+            is_public: found.is_public && scope.public_links() == PublicLinksSwitch::On,
+            ..found
+        })
     }
 
     /// How many people can read the pages of a space that have no access list of their own.

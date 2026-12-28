@@ -68,7 +68,7 @@ async fn no_route(request: Request) -> Response {
     let uri = request.uri();
     let path = uri.path();
     if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
-        let message = format!("no such API route: {path}");
+        let message = format!("no such API route: {}", http::without_secrets(path));
         return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
     }
     spa::serve(uri)
@@ -77,6 +77,9 @@ async fn no_route(request: Request) -> Response {
 pub(crate) async fn wrong_method(method: Method, uri: Uri) -> ApiError {
     ApiError::new(
         ApiErrorCode::MethodNotAllowed,
-        format!("{method} is not possible on {}", uri.path()),
+        format!(
+            "{method} is not possible on {}",
+            http::without_secrets(uri.path())
+        ),
     )
 }

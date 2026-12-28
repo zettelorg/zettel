@@ -183,6 +183,7 @@ export type { CreatedPublicLink } from "./generated/CreatedPublicLink";
 export type { PagePublicLink } from "./generated/PagePublicLink";
 export type { PublicAbove } from "./generated/PublicAbove";
 export type { PublicBlock } from "./generated/PublicBlock";
+export type { PublicConsent } from "./generated/PublicConsent";
 export type { PublicContent } from "./generated/PublicContent";
 export type { PublicInline } from "./generated/PublicInline";
 export type { PublicLink } from "./generated/PublicLink";
