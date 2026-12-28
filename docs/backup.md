@@ -121,7 +121,7 @@ Whoever signed in after the backup has to sign in again. Whoever made an account
 
 **A link that somebody has withdrawn since the backup works again**, for everybody who has its address, and so does one that ended because of something else. The log
 that said so is gone as well. If there may be one, start Zettel with public links turned off: `ZETTEL_PUBLIC_LINKS=off` in `.env`, before `restore.sh`. Then no link
-opens anything. Go through the list of public links in the settings of each workspace, and withdraw those that should not be there. To be sure
+opens anything. Go through the list of public links in the settings of each workspace (**Public links**), and end those that should not be there. To be sure
 without looking, turn public links off for the workspace and on again: that ends all of its links for good. Take the line out of `.env` when you are done, and run `docker compose up --detach --wait`.
 
 ### The way back
