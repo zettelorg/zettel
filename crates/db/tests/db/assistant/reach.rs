@@ -71,8 +71,13 @@ async fn a_connection_for_all_is_for_what_an_admin_of_the_server_made_and_for_no
 
     // Chosen by name, it has the connection, and the others have it no more.
     wish.reach = only(own);
-    db.change_ai_connection(&root, id, wish.with(NewKey::Keep))
+    let changed = db
+        .change_ai_connection(&root, id, wish.with(NewKey::Keep))
         .await?;
+    // The answer of a change is what is stored, and needs no look after it.
+    let read = db.ai_connection(&root, id).await?;
+    assert_eq!(format!("{changed:?}"), format!("{read:?}"));
+    assert_eq!(changed.reach, only(own));
     assert_eq!(db.offered_ai_connections(&in_own).await?.len(), 1);
     db.choose_assistant(&in_own, Some(&large)).await?;
     assert!(is_on(&db, &in_own).await? && !is_on(&db, &in_later).await?);
