@@ -6,25 +6,28 @@ A line that is one link to another site can be shown as more than a link:
 - as an **embed**: the video, the map or the player of that site, in a frame.
 
 Put the caret in the link and choose **Show as preview** or **Show as embed** in the bar below it, or make the block with `/link preview` or
-`/embed` and paste the link into it. **Show as link** in the menu of the block makes it a line of text again. The block stores the link and
-nothing else.
+`/embed` and paste the link into it. **Show as link** in the menu of the block makes it a line of text again. The block is the line that
+it was: the words that you gave the link, how they look and the comments on them stay, whatever it is shown as, and come back with **Show
+as link**. Nothing else is stored.
 
 With the keyboard: Escape chooses the block with the caret and the arrows the one above or below, Ctrl and Enter (Cmd on a Mac) leads into
-the block that is chosen, to the card or to the button that shows the player. From there the Tab key goes through the block, into the frame
-of the other site and out of it again, and Escape leads back to the text.
+the block that is chosen, to the card, to the button that shows the player, or to the room of a player that is shown. From there the Tab
+key goes through the block, into the frame of the other site and out of it again, and Escape leads back to the text.
 
 ## A preview
 
-The card has the title, the description, a picture and the name of the server that answered. Zettel has fetched them, once, when somebody
-who may edit the page asked for it. **Whoever reads the page loads nothing from the other site**, the picture included: it is a file of this
+The card has the title, the description and a picture. Below them it names the site that the link leads to, and beside it the server that
+answered if the link was sent on to another one: whoever holds the first address decides where it leads tomorrow. Zettel has fetched all
+of it, once, when somebody who may edit the page asked for it. **Whoever reads the page loads nothing from the other site**, the picture included: it is a file of this
 server. The card is the link, and opens it in a tab of its own.
 
-- Opening a page fetches nothing. Only a press does: **Show as preview**, **Fetch preview**, **Try again** or **Fetch again**.
+- Opening a page fetches nothing. Only a press does: **Show as preview**, **Show as embed** (for the picture of the block, where the server
+  knows nothing of the link yet), **Fetch preview**, **Try again** or **Fetch again**.
 - While the server is fetching, and when it could not, the block says so in words and stays a link that works.
 - Where previews are turned off (`ZETTEL_LINK_PREVIEWS=off`) the block is its link and says that they are off. The menu of blocks does not
   offer one then.
-- What the other site says is drawn as text. It is not searched for: search finds the address of the link, which is yours, and not the
-  title of somebody else's page.
+- What the other site says is drawn as text. It is not searched for: search finds the words that you gave the link, which are yours, and
+  not the title of somebody else's page.
 
 ## An embed
 
@@ -52,6 +55,20 @@ A press is yours, for this block, until you leave the page. It is not in the doc
 button until they press it themselves, and so do you the next time. **Stop showing** in the menu of the block takes the frame away again.
 There is no "always show this site".
 
+### The keyboard stays yours
+
+What you type into the text goes to the text. A player has the keyboard only after you went into it: with a press in it, or with the Tab
+key. Zettel never hands it over, also not when you press the button that shows the player.
+
+A script in a frame can take the keyboard by itself, and no rule of a frame forbids that: in Firefox at any time, in Chromium and WebKit
+once you have pressed anything in the frame. So Zettel looks each time a frame gets the keyboard. If you were elsewhere on the page, the
+player is closed at once, the keyboard goes back to where it was, and the block says why. You can show the player again.
+
+Zettel cannot see a press inside the frame of another site, and the mouse resting over a player says nothing, because it rests there while
+you type. So after you were elsewhere on the page, **the first press on a player is Zettel's and says that you mean the player; the next
+one is the player's**. With a mouse, by touch and with a screen reader it is the same. It costs nothing right after the press that showed
+the player, and nothing with the Tab key.
+
 ## What holds a frame
 
 - **Its address.** The server has one table of the five sites. It reads an id or a place out of the link, letter by letter, and puts it
@@ -59,14 +76,22 @@ There is no "always show this site".
   does not know is a link.
 - **The policy of the page.** The pages of Zettel name to the browser, for each site, the one address that its players begin with
   (`Content-Security-Policy`, `frame-src`). No other page can be in a frame, also not another page of these sites.
-- **The sandbox.** The frame runs the scripts of its site as that site, and opens links in tabs of their own. It cannot take your tab
-  elsewhere, send a form, open a dialog of the browser or start a download.
+- **The sandbox.** The frame runs the scripts of its site as that site, and opens links in tabs of their own. It cannot take your tab to
+  an address of its choice, send a form, open a dialog of the browser or start a download. It can send your tab **one step back in its
+  history**, to the page that you were on before, in Firefox and in WebKit (Safari), with no press: Chromium refuses that. A page cannot
+  tell such a step from your own Back button in every browser, so Zettel does not hold it. The Forward button leads back, and the player
+  has to be asked for again there.
 - **The tab that it opens.** A tab that a frame opens is a page of the other site like any other. Every answer of Zettel tells the browser
   that such a tab is to know nothing of the tab that it came from (`Cross-Origin-Opener-Policy: same-origin`). Without that, Firefox lets
-  the new tab send yours to another address. Browsers heed this over `https` and on `localhost` only: on a server that is reached without
-  encryption under another name, Firefox does not, and a tab that a player opens there can replace the page of Zettel in your tab with a
-  page of its own choice. It still reads nothing of Zettel.
-- **What it is allowed.** No frame gets the camera, the microphone, your place or the clipboard. A video may fill the screen. Vimeo and
+  the new tab send yours to another address. The header is on every answer, and it has a price: a link to this server that somebody
+  presses inside a frame of another site which is sandboxed without `allow-popups-to-escape-sandbox` opens an empty tab.
+- **A server without https.** Browsers heed that header over `https` and on `localhost` only. Where Zettel is reached without encryption
+  under another name, nothing would keep a tab that a player opens from your tab. So there **a player opens no tab at all**: its own "Watch
+  on …" does nothing, and the block has a link of ours to the address beside the player, which opens it in a tab that knows nothing of
+  yours.
+- **What it is allowed.** No frame gets the camera, the microphone or your place, and none reads the clipboard. A player that you have
+  pressed can **write** to the clipboard, in every browser: what you paste after using a player may be its text. A video may fill the
+  screen. Vimeo and
   Spotify may play what is protected against copying: Vimeo plays nothing without that, and Spotify plays whole songs that way for a
   listener who is signed in there.
 
@@ -75,21 +100,29 @@ There is no "always show this site".
 Tried with a page of our own, a site that the policy allows one path of, and another site, in the three engines that the browser tests use
 (Chromium 161, Firefox 162, WebKit 27.2). `scripts/dev/frame-lab/lab.cjs` is that trial, and its first lines say how it is run.
 
-| The frame                                                              | Chromium | Firefox  | WebKit   |
-| ---------------------------------------------------------------------- | -------- | -------- | -------- |
-| begins at the allowed path, or below it                                | loads    | loads    | loads    |
-| begins at another path of the allowed site                             | refused  | refused  | refused  |
-| begins at another site                                                 | refused  | refused  | refused  |
-| goes to another path of its site by a script, a link or a refresh      | refused  | refused  | refused  |
-| goes to another site by a script or a link                             | refused  | refused  | refused  |
-| is sent on by its site to another site (a redirect)                    | refused  | refused  | refused  |
-| is sent on by its site to **another path of the same site**            | loads    | loads    | loads    |
-| goes on from there to a third path by a script                         | refused  | refused  | refused  |
-| sends the whole tab elsewhere                                          | refused  | refused  | refused  |
-| sends a form                                                           | not sent | not sent | not sent |
-| opens a link in a new tab                                              | opens    | opens    | opens    |
-| opens a tab by a script, and that tab sends the page's tab elsewhere   | refused  | **goes** | refused  |
-| the same, where the page has `Cross-Origin-Opener-Policy: same-origin` | refused  | refused  | refused  |
+| The frame                                                               | Chromium  | Firefox   | WebKit    |
+| ----------------------------------------------------------------------- | --------- | --------- | --------- |
+| begins at the allowed path, or below it                                 | loads     | loads     | loads     |
+| begins at another path of the allowed site                              | refused   | refused   | refused   |
+| begins at another site                                                  | refused   | refused   | refused   |
+| goes to another path of its site by a script, a link or a refresh       | refused   | refused   | refused   |
+| goes to another site by a script or a link                              | refused   | refused   | refused   |
+| is sent on by its site to another site (a redirect)                     | refused   | refused   | refused   |
+| is sent on by its site to **another path of the same site**             | loads     | loads     | loads     |
+| goes on from there to a third path by a script                          | refused   | refused   | refused   |
+| sends the whole tab to an address of its choice                         | refused   | refused   | refused   |
+| sends the whole tab one step back in its history, with no press         | refused   | **goes**  | **goes**  |
+| takes the keyboard before anybody pressed in it                         | refused   | **takes** | refused   |
+| takes the keyboard after one press in it, while the reader is elsewhere | **takes** | **takes** | **takes** |
+| writes the clipboard after one press in it                              | writes    | writes    | writes    |
+| reads the clipboard                                                     | refused   | asks you  | refused   |
+| sends a form                                                            | not sent  | not sent  | not sent  |
+| opens a link in a new tab                                               | opens     | opens     | opens     |
+| opens a tab by a script, and that tab sends the page's tab elsewhere    | refused   | **goes**  | refused   |
+| the same, where the page has `Cross-Origin-Opener-Policy: same-origin`  | refused   | refused   | refused   |
+
+The rows about the keyboard, the history and the clipboard were tried with players of the same kind in pages of their own. The browser
+tests hold the first three of them in each engine (`web/e2e/embeds-keys.ts`), so a browser that changes its mind is noticed.
 
 So the policy holds the path where a frame begins and wherever the frame goes by itself. It does not hold the path when the site's own
 server sends the frame on: a browser then looks at the site alone, in every engine. That is how browsers are meant to do it, so that a
@@ -97,7 +130,7 @@ page cannot find out where another site sends its visitors.
 
 What keeps another page of these sites out of a frame in that one case is the site itself: its other pages (the start page, the page to
 sign in) tell browsers that they must not stand in a frame of anybody else, and browsers obey. Zettel cannot hold that for them. The frame
-still cannot take your tab anywhere, send a form, or read anything of the page around it.
+still cannot take your tab to an address of its choice, send a form, or read anything of the page around it.
 
 The last two rows are why every answer of the server has that header. A frame may open tabs that are free of its sandbox, because a link in
 a player ("watch it there") leads to a page that would not work inside one. Chromium and WebKit let such a tab move only a tab that opened
@@ -125,15 +158,20 @@ video that fills the screen, or Spotify for a listener who is signed in there.
 ## For whoever runs the server
 
 - `ZETTEL_EMBEDS=off`: no page shows a frame of another site, the policy names none, and such a block is its link and says so.
-- `ZETTEL_LINK_PREVIEWS=off`: nobody can have a link fetched. Previews that are there stay.
+- `ZETTEL_LINK_PREVIEWS=off`: nobody can have a link fetched, and nobody is shown a preview that is stored: such a block is its link, in
+  the editor and on a public page alike, and a visitor is not given its picture either. What is stored stays, and is shown again when
+  previews are turned on.
 - [configuration.md](configuration.md#what-comes-from-other-sites) has both, and what the server reaches when it fetches.
 - A proxy must not take away or replace `Content-Security-Policy` on the pages of Zettel: it is what names the five addresses.
 
 ## Elsewhere
 
 - **On a public page**, somebody without an account sees a preview as the card, with what was fetched for the people who write the page.
-  Nothing is fetched because a visitor reads. An embed is its link there, and no frame.
-- **In an older version** of a page both are their link.
-- **In an export**, both are a link: `[https://example.org/trip](https://example.org/trip "preview")` in Markdown, with `"embed"` for an
-  embed, and Zettel knows the block again by that word. No picture of the other site and no frame is in an export.
-- **Programs** that write pages (the API, an AI client) write both with the link alone.
+  Nothing is fetched because a visitor reads. A link of which nothing was fetched is its line there, with your words, and so is an embed:
+  no frame.
+- **In an older version** of a page both are their line, with the words of the link. A version that is brought back has them again.
+- **In an export**, both are a link with its words: `[Our plan for June](https://example.org/trip "preview")` in Markdown, with `"embed"`
+  for an embed, and Zettel knows the block again by that word, whatever case it is written in. Markdown from elsewhere with such a title is
+  read the same way. No picture of the other site and no frame is in an export.
+- **Programs** that write pages (the API, an AI client) read and write both as a line of text whose one link is the address. A line that
+  is more or less than one link to the web is a paragraph.

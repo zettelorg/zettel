@@ -708,7 +708,7 @@ picture. Whoever reads the page gets those from Zettel, and never meets the othe
 Whether this server fetches what links lead to.
 
 - **Default:** `on`, for addresses that begin with `https://`
-- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and those that there are can still be seen. With `with-http` pages without encryption are fetched too, and whoever is on
+- **Values:** `on`, `off` or `with-http`. `true` and `false` mean the first two. With `off` nobody can ask for a preview, and nobody is shown one that is stored, a visitor of a public link included: they are kept, and shown again with `on`. With `with-http` pages without encryption are fetched too, and whoever is on
   the way can change what comes.
 - **Example:** `ZETTEL_LINK_PREVIEWS=off`
 - **Depends on:** nothing. The server needs a way out to the internet. It uses no proxy, whatever `HTTPS_PROXY` says.
