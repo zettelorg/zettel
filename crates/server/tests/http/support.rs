@@ -3,10 +3,12 @@
 //! Helpers return `anyhow::Result`: clippy's test allowances cover `#[test]` bodies, not what they
 //! call.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderName, Method, Request, StatusCode, header};
 use axum::{Extension, Router};
 use serde::de::DeserializeOwned;
@@ -133,6 +135,21 @@ impl App {
         }
     }
 
+    /// One behind a proxy, which says in `X-Forwarded-For` where a request comes from.
+    pub(crate) fn behind_a_proxy(db: &TestDb) -> Self {
+        let proxy = IpAddr::from([10, 0, 0, 1]);
+        let config = Config {
+            trusted_proxies: vec![proxy.into()],
+            ..Config::for_tests()
+        };
+        let app = Self::with_config(db, config);
+        let peer = ConnectInfo(SocketAddr::new(proxy, 443));
+        Self {
+            router: app.router.layer(Extension(peer)),
+            ..app
+        }
+    }
+
     /// One whose database never answers.
     pub(crate) fn without_database() -> Result<Self> {
         let db = Db::from_pool(unreachable_pool()?);
@@ -214,6 +231,16 @@ impl Call {
     pub(crate) fn form(mut self, body: impl Into<Vec<u8>>) -> Self {
         self.body = body.into();
         self.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    }
+
+    /// Sends the request, and leaves the answer where it is.
+    pub(crate) async fn unread(self) -> Result<axum::response::Response> {
+        let mut request = Request::builder().method(self.method).uri(self.uri);
+        for (name, value) in self.headers {
+            request = request.header(name, value);
+        }
+        let request = request.body(Body::from(self.body))?;
+        Ok(self.router.oneshot(request).await?)
     }
 
     /// Sends the request. The answer has to be one that the document knows, and if it is a success, the

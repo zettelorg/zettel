@@ -3,12 +3,14 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use zettel_api::{AccessLevel, PageId, PageSharing, RestrictPage, SetGrant, WorkspaceId};
+use zettel_api::{
+    AccessLevel, PageId, PageSharing, PublicConsent, RestrictPage, SetGrant, WorkspaceId,
+};
 
 use crate::app_error::AppError;
 use crate::auth::{FullMember, FullMemberWithFull, Scoped};
 use crate::error::Refusals;
-use crate::http::{Body, PathParams};
+use crate::http::{Body, PathParams, Publishing, Query};
 use crate::pages::PagePath;
 use crate::{ApiError, AppState};
 
@@ -118,7 +120,7 @@ pub(crate) async fn restrict_page(
 
 /// Removes a page's own access list, so that whoever can open what is above it can open the page.
 ///
-/// `page_trashed`: the page is in the trash.
+/// `page_trashed`: the page is in the trash. `would_be_public`: a public link would show the page then.
 #[utoipa::path(
     post,
     path = "/api/workspaces/{workspace_id}/pages/{page_id}/access/inherit",
@@ -132,6 +134,7 @@ pub(crate) async fn restrict_page(
     params(
         ("workspace_id" = WorkspaceId, Path),
         ("page_id" = PageId, Path),
+        ("public" = Option<PublicConsent>, Query, description = "`accept` if anybody may read it afterwards, because a public link of a page above shows it. Without that it is refused then. It is ignored from a program"),
     ),
     responses(
         (status = 204, description = "The access is changed"),
@@ -143,7 +146,9 @@ pub(crate) async fn inherit_page_access(
     State(state): State<AppState>,
     Scoped(scope, _): Scoped<FullMemberWithFull>,
     PathParams(PagePath { page_id }): PathParams<PagePath>,
+    Query(Publishing { public }): Query<Publishing>,
 ) -> Result<StatusCode, AppError> {
+    let scope = scope.publishing(public);
     state.db().inherit_page_access(&scope, page_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

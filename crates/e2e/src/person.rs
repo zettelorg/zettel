@@ -215,6 +215,13 @@ ids!(
     zettel_api::UserId
 );
 
+/// What a visitor has.
+impl Segment for zettel_api::PublicLinkSecret {
+    fn segment(&self) -> String {
+        self.expose().to_owned()
+    }
+}
+
 /// What goes along with a request.
 #[derive(Debug)]
 enum Body {

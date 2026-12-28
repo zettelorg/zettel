@@ -13,7 +13,11 @@ use crate::approver::Always;
 use crate::tree::support::{EDIT, Stage, refusal};
 
 const fn people(people: u32, guests: u32) -> Readers {
-    Readers { people, guests }
+    Readers {
+        people,
+        guests,
+        is_public: false,
+    }
 }
 
 fn titles(place: &Place) -> Vec<&str> {

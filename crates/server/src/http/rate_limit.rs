@@ -16,6 +16,7 @@ use super::Client;
 use super::buckets::{Buckets, Rate};
 use super::callers::Callers;
 use super::connections::Connections;
+use super::visits::Visits;
 use crate::AppState;
 use crate::app_error::AppError;
 
@@ -62,6 +63,12 @@ const LINK_ROUTES: [(Method, &str); 5] = [
     (Method::POST, "/api/auth/sso/{provider}/start"),
 ];
 
+/// For visitors with public links at one address. A page is a few requests and its pictures.
+const PER_VISITORS: Rate = Rate {
+    size: 600,
+    refill: Duration::from_millis(50),
+};
+
 /// The networks that an address counts for: the length of the prefix in bits, and how many times the
 /// size of the limit applies.
 ///
@@ -81,6 +88,15 @@ pub(crate) struct Network {
 }
 
 impl Network {
+    /// The narrowest network around `ip`: whoever is one person, as far as can be known.
+    pub(crate) fn nearest(ip: Option<IpAddr>) -> Self {
+        let nearest = Self::around(ip).next().map(|(_, network)| network);
+        nearest.unwrap_or(Self {
+            ip: None,
+            prefix: PREFIXES[0].0,
+        })
+    }
+
     /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
     /// the limit applies. IPv4 has only the first.
     pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
@@ -117,6 +133,7 @@ pub struct Limits {
     changes_by_ai: Buckets<ApiTokenId>,
     rehearsals_by_ai: Buckets<ApiTokenId>,
     sharing: Buckets<UserId>,
+    pub(super) visits: Visits,
     pub(super) callers: Callers,
     connections: Connections,
 }
@@ -132,6 +149,7 @@ impl Default for Limits {
             changes_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             rehearsals_by_ai: Buckets::new(PER_TOKEN_CHANGES),
             sharing: Buckets::new(PER_SHARER),
+            visits: Visits::new(PER_VISITORS),
             callers: Callers::default(),
             connections: Connections::default(),
         }
@@ -248,12 +266,12 @@ impl<K: Clone + Eq + Hash> Attempt<'_, K> {
 /// One limit for each of the [`PREFIXES`] of an address, together with something else, such as an
 /// account.
 #[derive(Debug)]
-struct PerNetwork<K> {
+pub(super) struct PerNetwork<K> {
     buckets: [Buckets<(Network, K)>; PREFIXES.len()],
 }
 
 impl<K: Clone + Eq + Hash> PerNetwork<K> {
-    fn new(rate: Rate) -> Self {
+    pub(super) fn new(rate: Rate) -> Self {
         Self {
             buckets: PREFIXES.map(|(_, times)| {
                 Buckets::new(Rate {
@@ -266,7 +284,7 @@ impl<K: Clone + Eq + Hash> PerNetwork<K> {
 
     /// Counts an attempt for every network that `ip` is in, the narrowest first, or for none of them if
     /// one has no attempt left. So somebody who goes on trying uses up nothing of their neighbours.
-    fn attempt(
+    pub(super) fn attempt(
         &self,
         ip: Option<IpAddr>,
         key: &K,

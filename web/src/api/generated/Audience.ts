@@ -17,4 +17,9 @@ readers: number,
 /**
  * How many of `readers` are guests.
  */
-guests: number, };
+guests: number, 
+/**
+ * Whether a public link shows it: then anybody who has the address reads it as well, without an account.
+ * Never for a space.
+ */
+is_public: boolean, };

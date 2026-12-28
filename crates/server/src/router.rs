@@ -11,7 +11,7 @@ use zettel_api::ApiErrorCode;
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, audience, collab, content, docs, events, files, http,
-    identity, imports, mcp, meta, pages, personal, search, sharing, spa, spaces, sso, tags,
+    identity, imports, mcp, meta, pages, personal, public, search, sharing, spa, spaces, sso, tags,
     tenancy,
 };
 
@@ -43,6 +43,7 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(spaces::routes())
         .merge(pages::routes())
         .merge(sharing::routes())
+        .merge(public::routes())
         .merge(collab::routes())
         .merge(content::routes())
         .merge(files::routes())
@@ -67,7 +68,7 @@ async fn no_route(request: Request) -> Response {
     let uri = request.uri();
     let path = uri.path();
     if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
-        let message = format!("no such API route: {path}");
+        let message = format!("no such API route: {}", http::without_secrets(path));
         return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
     }
     spa::serve(uri)
@@ -76,6 +77,9 @@ async fn no_route(request: Request) -> Response {
 pub(crate) async fn wrong_method(method: Method, uri: Uri) -> ApiError {
     ApiError::new(
         ApiErrorCode::MethodNotAllowed,
-        format!("{method} is not possible on {}", uri.path()),
+        format!(
+            "{method} is not possible on {}",
+            http::without_secrets(uri.path())
+        ),
     )
 }
