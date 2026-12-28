@@ -100,6 +100,9 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     let mut stage = Stage::new().await?;
     let pages = furnish(&stage.db, &stage.world.a).await?;
     let elsewhere = furnish(&stage.db, &stage.world.b).await?;
+    // The first workspace is one that somebody made for themselves: nothing offers it this connection. Its admins
+    // are in no other workspace, so they know of it from nowhere else.
+    AssistantWorld::for_what_admins_made(&stage.db, &stage.world.a).await?;
     ImportWorld::create(&stage.db, &stage.world.a, &pages).await?;
     ImportWorld::create(&stage.db, &stage.world.b, &elsewhere).await?;
     stage.add_programs(pages.closed.id).await?;

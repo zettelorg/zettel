@@ -65,7 +65,9 @@ const STATE: &str = "SELECT json_build_object(
   'server_log', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM instance_audit_log),
   'workspaces', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM workspaces WHERE deleted_at IS NULL),
   'connections', (SELECT coalesce(json_agg(json_build_array(workspace_id, connection_id)
-      ORDER BY connection_id), '[]') FROM ai_connection_workspaces),
+      ORDER BY connection_id, workspace_id), '[]') FROM (TABLE ai_connection_workspaces UNION ALL
+      SELECT w.id, c.id FROM workspaces w, ai_connections c
+       WHERE c.reach = 'made_by_admins' AND w.made_by_admin) offered (workspace_id, connection_id)),
   'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
