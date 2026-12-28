@@ -2,6 +2,7 @@
 import type { AiConnectionId } from "./AiConnectionId";
 import type { AiConversationId } from "./AiConversationId";
 import type { ApiTokenId } from "./ApiTokenId";
+import type { CommentId } from "./CommentId";
 import type { FileId } from "./FileId";
 import type { GroupId } from "./GroupId";
 import type { ImportId } from "./ImportId";
@@ -10,9 +11,10 @@ import type { PageId } from "./PageId";
 import type { PublicLinkId } from "./PublicLinkId";
 import type { SpaceId } from "./SpaceId";
 import type { TagId } from "./TagId";
+import type { ThreadId } from "./ThreadId";
 import type { WorkspaceId } from "./WorkspaceId";
 
 /**
  * What a change made.
  */
-export type Made = { "kind": "page", page_id: PageId, } | { "kind": "copy", page_id: PageId, skipped_restricted: number, } | { "kind": "space", space_id: SpaceId, } | { "kind": "group", group_id: GroupId, } | { "kind": "workspace", workspace_id: WorkspaceId, } | { "kind": "file", file_id: FileId, } | { "kind": "files", page_id: PageId, copied: number, } | { "kind": "tag", tag_id: TagId, } | { "kind": "import", import_id: ImportId, } | { "kind": "invite", invite_id: InviteId, } | { "kind": "token", token_id: ApiTokenId, } | { "kind": "ai_connection", connection_id: AiConnectionId, } | { "kind": "ai_conversation", conversation_id: AiConversationId, } | { "kind": "public_link", public_link_id: PublicLinkId, };
+export type Made = { "kind": "page", page_id: PageId, } | { "kind": "copy", page_id: PageId, skipped_restricted: number, } | { "kind": "space", space_id: SpaceId, } | { "kind": "group", group_id: GroupId, } | { "kind": "workspace", workspace_id: WorkspaceId, } | { "kind": "file", file_id: FileId, } | { "kind": "files", page_id: PageId, copied: number, } | { "kind": "tag", tag_id: TagId, } | { "kind": "import", import_id: ImportId, } | { "kind": "invite", invite_id: InviteId, } | { "kind": "token", token_id: ApiTokenId, } | { "kind": "ai_connection", connection_id: AiConnectionId, } | { "kind": "ai_conversation", conversation_id: AiConversationId, } | { "kind": "public_link", public_link_id: PublicLinkId, } | { "kind": "thread", thread_id: ThreadId, } | { "kind": "comment", comment_id: CommentId, };

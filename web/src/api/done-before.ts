@@ -1,23 +1,19 @@
 import { ApiError, DoneBefore, type Lost } from "./errors";
+import {
+  type Ask,
+  comment,
+  connection,
+  conversation,
+  group,
+  linkPreview,
+  page,
+  space,
+  tag,
+  thread,
+  workspace,
+} from "./find-again";
 import type { RequestInput, RouteKey } from "./request";
-import type {
-  ApiRoutes,
-  AiConnectionId,
-  AiConversationId,
-  FileId,
-  FileList,
-  GroupId,
-  LinkPreview,
-  LinkPreviewId,
-  LinkPreviewList,
-  LoginRequest,
-  Made,
-  PageId,
-  SpaceId,
-  StoredFile,
-  TagId,
-  WorkspaceId,
-} from "./types";
+import type { ApiRoutes, LoginRequest, Made, PageId, WorkspaceId } from "./types";
 
 /**
  * What to answer for a change that the server has made already. A browser sends a request again by
@@ -25,12 +21,6 @@ import type {
  * says `already_done`, so the change is there, and only its answer is lost. Whatever that said is
  * asked for here, and the screen that made the change never learns of it.
  */
-
-/** Asks the server, as `request` does. */
-export type Ask = <Route extends RouteKey>(
-  route: Route,
-  input: RequestInput<Route>,
-) => Promise<ApiRoutes[Route]["response"]>;
 
 type Change = Exclude<RouteKey, `GET ${string}`>;
 
@@ -72,91 +62,9 @@ const idOf = {
     made?.kind === "ai_connection" ? made.connection_id : undefined,
   conversation: (made: Made | null) =>
     made?.kind === "ai_conversation" ? made.conversation_id : undefined,
+  thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
+  comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
 };
-
-async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
-  if (workspace_id === undefined) return undefined;
-  return ask("GET /api/workspaces/{workspace_id}", { path: { workspace_id } });
-}
-
-async function connection(ask: Ask, connection_id: AiConnectionId | undefined) {
-  const { connections } = await ask("GET /api/admin/assistant", {});
-  return connections.find(({ id }) => id === connection_id);
-}
-
-/** A conversation with the assistant, in the list of the caller's own. */
-async function conversation(
-  ask: Ask,
-  workspace_id: WorkspaceId,
-  conversation_id: AiConversationId | undefined,
-) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/assistant/conversations", {
-    path: { workspace_id },
-  });
-  return all.find(({ id }) => id === conversation_id);
-}
-
-async function page(ask: Ask, workspace_id: WorkspaceId, page_id: PageId | undefined) {
-  if (page_id === undefined) return undefined;
-  const path = { workspace_id, page_id };
-  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}", { path });
-}
-
-async function space(ask: Ask, workspace_id: WorkspaceId, space_id: SpaceId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/spaces", { path: { workspace_id } });
-  return all.find(({ id }) => id === space_id);
-}
-
-async function group(ask: Ask, workspace_id: WorkspaceId, group_id: GroupId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/groups", { path: { workspace_id } });
-  return all.find(({ id }) => id === group_id);
-}
-
-async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefined) {
-  const all = await ask("GET /api/workspaces/{workspace_id}/tags", {
-    path: { workspace_id },
-    query: { name: null },
-  });
-  return all.find(({ id }) => id === tag_id);
-}
-
-/** A file on a page, in the list of all that are there: there is no other place that tells of it. */
-export async function fileOnPage(
-  ask: Ask,
-  path: { workspace_id: WorkspaceId; page_id: PageId },
-  file_id: FileId,
-): Promise<StoredFile | undefined> {
-  let after: FileId | null = null;
-  do {
-    const part: FileList = await ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/files", {
-      path,
-      query: { after },
-    });
-    const found = part.files.find(({ id }) => id === file_id);
-    if (found !== undefined) return found;
-    after = part.next;
-  } while (after !== null);
-  return undefined;
-}
-
-/** What a page shows of a link, in the list of all that it has. */
-async function linkPreview(
-  ask: Ask,
-  path: { workspace_id: WorkspaceId; page_id: PageId },
-  href: string,
-): Promise<LinkPreview | undefined> {
-  let after: LinkPreviewId | null = null;
-  do {
-    const part: LinkPreviewList = await ask(
-      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
-      { path, query: { after } },
-    );
-    const found = part.previews.find((preview) => preview.href === href);
-    if (found !== undefined) return found;
-    after = part.next;
-  } while (after !== null);
-  return undefined;
-}
 
 /** The page that a request names in its address. */
 const samePage = ({
@@ -225,6 +133,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
+    nothing,
   "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": nothing,
@@ -306,6 +217,13 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
+    (await thread(ask, input.path, idOf.thread(made)))?.thread,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": ({
+    ask,
+    input,
+    made,
+  }) => comment(ask, input.path, idOf.comment(made)),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
@@ -335,6 +253,14 @@ const answers: { [Route in Change]: Again<Route> } = {
     return now.link ?? undefined;
   },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
+    ask,
+    input: { path },
+  }) => comment(ask, path, path.comment_id),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": async ({
+    ask,
+    input: { path },
+  }) => (await thread(ask, path, path.thread_id))?.thread,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,

@@ -3,8 +3,8 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, FileName, ID_ALPHABET, Indent, LinkHref, OtherName, PageEdit, SearchRequest,
-    SearchText, TagName,
+    BlockId, CommentBody, CommentQuote, FileName, ID_ALPHABET, Indent, LinkHref, OtherName,
+    PageEdit, SearchRequest, SearchText, TagName,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -47,6 +47,19 @@ pub struct WireLimits {
     /// How many comments may be about the same letter. Of more than that, which only a document written by hand
     /// has, a reader gets the first by their ids.
     pub comment_overlap: usize,
+    /// Characters of text in one comment.
+    pub comment_chars: usize,
+    /// Bytes of one comment as it is stored and sent, which is as JSON: its text, marks, addresses of links,
+    /// mentions and line breaks together.
+    pub comment_bytes: usize,
+    /// Different people that one comment mentions.
+    pub comment_people: usize,
+    /// Comments in one thread.
+    pub thread_comments: usize,
+    /// Threads on one page, open and resolved together.
+    pub page_threads: usize,
+    /// Characters of the words that a thread is about, as it quotes them.
+    pub quote_chars: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -73,6 +86,12 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     comment_range_units: 5_000,
     comment_range_texts: 100,
     comment_overlap: 20,
+    comment_chars: CommentBody::MAX_CHARS,
+    comment_bytes: CommentBody::MAX_BYTES,
+    comment_people: CommentBody::MAX_PEOPLE,
+    thread_comments: 100,
+    page_threads: 2_000,
+    quote_chars: CommentQuote::MAX_CHARS,
 };
 
 #[cfg(test)]
@@ -101,6 +120,12 @@ mod tests {
             "comment_range_units": 5_000,
             "comment_range_texts": 100,
             "comment_overlap": 20,
+            "comment_chars": 2_000,
+            "comment_bytes": 16_384,
+            "comment_people": 20,
+            "thread_comments": 100,
+            "page_threads": 2_000,
+            "quote_chars": 200,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

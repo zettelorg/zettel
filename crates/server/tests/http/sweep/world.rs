@@ -5,18 +5,19 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
-use zettel_api::{AiConversationId, ApiTokenSecret, VersionId};
+use zettel_api::{AiConversationId, ApiTokenSecret, CommentId, ThreadId, VersionId};
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, AssistantWorld, Bodies, BodyWorld, Fixture, ImportWorld, Imports, PageWorld,
-    PublicWorld, TagWorld, paragraph,
+    self, Actor, AssistantWorld, Bodies, BodyWorld, CommentWorld, Comments, Fixture, ImportWorld,
+    Imports, PageWorld, PublicWorld, TagWorld, paragraph, words,
 };
 
 use crate::support::Call;
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
-/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags` and `imports`.
+/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags`, `imports`, `comments` and
+/// `talk`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
     people: fixtures::World,
@@ -43,6 +44,40 @@ pub(super) struct World {
     /// Beside `pages`, and by a link for everybody.
     pub(super) public: Public,
     public_of_b: Public,
+    /// On `pages`.
+    pub(super) comments: CommentWorld,
+    comments_of_b: CommentWorld,
+    pub(super) talk: Talk,
+    talk_of_b: Talk,
+}
+
+/// A thread on `child`, where a program for the space may write: whoever owns both workspaces began it, and the
+/// member answered.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Talk {
+    pub(super) thread: ThreadId,
+    /// By the owner of both workspaces, whom the tokens of the sweep belong to.
+    pub(super) first: CommentId,
+}
+
+impl Talk {
+    async fn create(
+        db: &TestDb,
+        workspace: &Fixture,
+        pages: &PageWorld,
+        both: &Actor,
+    ) -> Result<Self> {
+        let comments = Comments::new(db, workspace);
+        let child = pages.child;
+        let (thread, first) = comments
+            .thread(child, both, &words("Is the budget final?"))
+            .await?;
+        let member = &workspace.member;
+        comments
+            .answer((child, thread), member, &words("Not before Friday."))
+            .await?;
+        Ok(Self { thread, first })
+    }
 }
 
 /// Pages with a public link.
@@ -106,6 +141,10 @@ impl World {
             assistant_of_b,
             public: Public(PublicWorld::create(db, &people.a, &pages).await?),
             public_of_b: Public(PublicWorld::create(db, &people.b, &pages_of_b).await?),
+            comments: CommentWorld::create(db, &people.a, &pages).await?,
+            comments_of_b: CommentWorld::create(db, &people.b, &pages_of_b).await?,
+            talk: Talk::create(db, &people.a, &pages, &people.both).await?,
+            talk_of_b: Talk::create(db, &people.b, &pages_of_b, &people.both).await?,
             pages,
             pages_of_b,
             people,
@@ -156,6 +195,9 @@ pub(super) enum Caller {
     Admin,
     Member,
     Guest,
+    /// An owner of both workspaces, who has full access to everything, and whose tokens the sweep tries. For what
+    /// only its author may do.
+    Both,
 }
 
 impl Caller {
@@ -167,6 +209,7 @@ impl Caller {
             Self::Admin => Some(&world.a.admin),
             Self::Member => Some(&world.a.member),
             Self::Guest => Some(&world.a.guest),
+            Self::Both => Some(&world.both),
         }
     }
 }
@@ -276,6 +319,10 @@ pub(super) fn swapped(world: &World) -> World {
         conversation_of_b: world.conversation,
         public: world.public_of_b.clone(),
         public_of_b: world.public.clone(),
+        comments: world.comments_of_b,
+        comments_of_b: world.comments,
+        talk: world.talk_of_b,
+        talk_of_b: world.talk,
     }
 }
 

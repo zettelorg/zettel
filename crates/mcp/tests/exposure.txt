@@ -121,6 +121,14 @@ open_page_socket                 Read     read     no: Socket         in a space
 list_tags_on_page                Read     read     listed             in a space
 tag_page                         Write    change   listed             in a space
 untag_page                       Write    change   listed             in a space
+list_threads                     Read     read     listed             in a space
+create_thread                    Write    add      listed             in a space
+get_thread                       Read     read     listed             in a space
+delete_thread                    Full     destroy  by name            -
+add_comment                      Write    add      listed             in a space
+change_comment                   Write    change   listed             in a space
+delete_comment                   Full     destroy  by name            -
+set_thread_state                 Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
 list_versions                    Write    read     listed             in a space
 get_version                      Write    read     listed             in a space

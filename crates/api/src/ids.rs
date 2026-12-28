@@ -105,6 +105,11 @@ wire_id! {
     ThreadId
 }
 
+wire_id! {
+    /// One comment of a thread. Later ones have greater ids.
+    CommentId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -127,6 +132,7 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AiTurnId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
+    CommentId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     VersionId::export_all(config)
 }

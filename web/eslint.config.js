@@ -11,6 +11,8 @@ const BOUNDARY = "src/api/boundary.ts";
 const CLIENT = "src/api/client.ts";
 /** The one module that may import the generated files, to re-export them. */
 const BARREL = "src/api/types.ts";
+/** The parts that it is made of where one file would be too long. Only the barrel imports one. */
+const BARREL_PARTS = "src/api/types-*.ts";
 
 const USE_API_CLIENT = `Talk to the server through ${CLIENT} only.`;
 const networkApis = ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"];
@@ -69,6 +71,11 @@ const generatedImports = {
   message: `Import API types from ${BARREL}, not from generated/ directly.`,
 };
 /** @type {ImportBan} */
+const barrelParts = {
+  regex: "(?:^|/)types-[a-z]+(?:\\.\\w+)?$",
+  message: `Import API types from ${BARREL}, not from one of its parts.`,
+};
+/** @type {ImportBan} */
 const responseBodyImports = {
   regex: "(?:^|/)boundary(?:\\.\\w+)?$",
   importNames: ["responseBody"],
@@ -110,6 +117,7 @@ const editorInternals = {
 const everywhere = [
   httpClientImports,
   generatedImports,
+  barrelParts,
   responseBodyImports,
   networkImports,
   detours,
@@ -327,6 +335,13 @@ export default defineConfig(
   },
   {
     files: [BARREL],
+    rules: restrict(
+      [...everywhereBut(networkImports, generatedImports, barrelParts), aboveApi],
+      claims,
+    ),
+  },
+  {
+    files: [BARREL_PARTS],
     rules: restrict([...everywhereBut(networkImports, generatedImports), aboveApi], claims),
   },
   {

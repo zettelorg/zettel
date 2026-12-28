@@ -59,6 +59,7 @@ mod audit;
 mod blocks;
 mod body;
 mod collab;
+mod comments;
 mod conversation;
 mod editor;
 mod error;
@@ -70,6 +71,7 @@ mod ids;
 mod import;
 mod invite;
 mod limits;
+pub mod line;
 mod lists;
 mod member;
 mod newtypes;
@@ -126,6 +128,11 @@ pub use body::{
     WriteBody, WriteMarkdown, WrittenBody, WrittenMarkdown,
 };
 pub use collab::{BodyPoint, EditRefusal, PageServerMessage, PresentPerson, StorageState};
+pub use comments::{
+    Comment, CommentAuthor, CommentBody, CommentBodyError, CommentInput, CommentNames,
+    CommentQuote, CommentSaid, LinkedPage, NamedInComments, NewThread, SetThreadState, Thread,
+    ThreadAnchor, ThreadList, ThreadState, ThreadStatus, ThreadTarget, ThreadWithComments,
+};
 pub use conversation::{
     AiBlock, AiContent, AiConversation, AiConversationEdit, AiConversationTitle,
     AiConversationTurns, AiInline, AiLookup, AiMark, AiPage, AiQuestion, AiSource, AiTableCell,
@@ -138,7 +145,7 @@ pub use export::ExportFormat;
 pub use files::{CopiedFile, CopyFiles, FileDisposition, FileKind, FileList, FileName, StoredFile};
 pub use href::{HrefCase, LinkHref, LinkTarget, WebLink, href_cases};
 pub use ids::{
-    AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId,
+    AccessListId, AiConnectionId, AiConversationId, AiTurnId, ApiTokenId, AuditEntryId, CommentId,
     ConnectionId, FileId, GroupId, ImportId, InviteId, LinkPreviewId, PageId, PublicLinkId,
     SessionId, SpaceId, TagId, ThreadId, TokenActivityId, UserId, VersionId, WorkspaceId,
 };
@@ -307,6 +314,7 @@ pub fn export_typescript(dir: &Path) -> Result<(), ts_rs::ExportError> {
     export::export(&config)?;
     files::export(&config)?;
     tags::export(&config)?;
+    comments::export(&config)?;
     import::export(&config)?;
     search::export(&config)?;
     ai::export(&config)?;

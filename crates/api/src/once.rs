@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use crate::newtypes::wire_id;
 use crate::{
-    AiConnectionId, AiConversationId, ApiTokenId, FileId, GroupId, ImportId, InviteId, PageId,
-    PublicLinkId, SpaceId, TagId, WorkspaceId,
+    AiConnectionId, AiConversationId, ApiTokenId, CommentId, FileId, GroupId, ImportId, InviteId,
+    PageId, PublicLinkId, SpaceId, TagId, ThreadId, WorkspaceId,
 };
 
 /// The header with the [`ChangeKey`] of a request.
@@ -91,6 +91,10 @@ made! {
     AiConversation { conversation_id: AiConversationId } = "ai_conversation",
     /// Its address was in the answer, and nobody can see it again.
     PublicLink { public_link_id: PublicLinkId } = "public_link",
+    /// Of comments, with its first one.
+    Thread { thread_id: ThreadId } = "thread",
+    /// In a thread that was there.
+    Comment { comment_id: CommentId } = "comment",
 }
 
 impl Made {
@@ -113,7 +117,9 @@ impl Made {
             | Self::Token { .. }
             | Self::AiConnection { .. }
             | Self::AiConversation { .. }
-            | Self::PublicLink { .. } => 0,
+            | Self::PublicLink { .. }
+            | Self::Thread { .. }
+            | Self::Comment { .. } => 0,
         }
     }
 }

@@ -33,6 +33,15 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     Ok(both)
 }
 
+/// Everybody who wrote a comment is mentioned in the text of its page and told of the comment, everywhere.
+/// Nothing writes these tables yet.
+pub(super) const TOLD: [&str; 2] = [
+    "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
+     SELECT workspace_id, page_id, id::text, author_id FROM comments",
+    "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
+     SELECT workspace_id, id, author_id, 'reply', page_id, thread_id, id, author_id FROM comments",
+];
+
 /// A group of the provider let everybody in, everywhere.
 pub(super) const BY_A_RULE: &str =
     "INSERT INTO membership_rules (workspace_id, user_id, provider_group, role, follows)
@@ -60,6 +69,9 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     let elsewhere = furnish(&test_db, &world.b).await?;
     for (workspace, pages) in [(&world.a, &pages), (&world.b, &elsewhere)] {
         PublicWorld::create(&test_db, workspace, pages).await?;
+    }
+    for told in TOLD {
+        test_db.run(told, &[]).await?;
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;

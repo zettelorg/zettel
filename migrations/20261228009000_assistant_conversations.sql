@@ -110,5 +110,5 @@ ALTER TABLE done_changes
     DROP CONSTRAINT done_changes_made_kind_check,
     ADD CONSTRAINT done_changes_made_kind_check CHECK (made_kind IN (
         'page', 'copy', 'space', 'group', 'workspace', 'file', 'files', 'tag', 'import', 'invite', 'token',
-        'public_link', 'ai_connection', 'ai_conversation'
+        'public_link', 'ai_connection', 'thread', 'comment', 'ai_conversation'
     ));

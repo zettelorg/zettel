@@ -23,6 +23,14 @@ assistant set-settings (--choice.… | --no-choice) [--choice.connection-id <CON
 assistant set-space <SPACE> --assistant <open|closed>
 assistant settings
 audit list [--before <ID>]
+comments add <PAGE> <THREAD> --text <JSON>...
+comments change <PAGE> <THREAD> <COMMENT> --text <JSON>...
+comments create-thread <PAGE> --target.on <page> --text <JSON>...
+comments delete <PAGE> <THREAD> <COMMENT>
+comments delete-thread <PAGE> <THREAD>
+comments list-threads <PAGE> [--state <open|resolved>] [--after <ID>]
+comments set-thread-state <PAGE> <THREAD> --state <open|resolved>
+comments thread <PAGE> <THREAD> [--after <ID>]
 favorites list
 favorites remove <PAGE>
 favorites set <PAGE> --order.to <first|last|before|after> [--order.page-id <PAGE>]

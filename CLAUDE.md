@@ -262,7 +262,7 @@ one transaction that commits: a second one would be told that it is done.
    which `sweep/for_assistant.rs` compares with every route). One of them has `x-in-space` and the token scope `read`, changes
    no row of any table, whatever it finds, and tells the name and the account of nobody: `named!` and `account!` in
    `crates/db/src/access/level.rs` for what the database gives, `Scope::names_people` for the rest.
-7. `mise run gen`, and add a new type to `web/src/api/types.ts`. A change also needs its line in
+7. `mise run gen`, and add a new type to `web/src/api/types.ts`, or to the part of it for its area (`types-assistant.ts`). A change also needs its line in
    `web/src/api/done-before.ts`, which says where its answer is once more. That shows how things are now: if a screen takes
    it for what it has sent, compare the two there, as for the title of a page.
 8. `ztl` has the command now. The test `the_commands_are_the_ones_that_were_reviewed` writes the new list
@@ -344,7 +344,7 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
   and is reachable from `zettel_api::export_typescript`. `crates/server/tests/wire_types.rs` fails
   if the OpenAPI schemas and the ts-rs exports differ in either direction; a type no route mentions
   goes in `components(schemas(..))` in `crates/server/src/openapi.rs`. The UI imports wire types only from
-  `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere; `types.test.ts` fails if
+  `web/src/api/types.ts` (eslint forbids importing `generated/` elsewhere, and a part of it, `types-<area>.ts`, anywhere but there; `types.test.ts` fails if
   a generated type is missing from it) and never declares API JSON shapes itself. Branch on
   generated unions exhaustively (`Record<HealthStatus, …>`, `satisfies Record<ApiErrorCode, …>`) so
   a new Rust variant breaks `tsc`. Configure ts-rs with attributes and `Config`, never by editing

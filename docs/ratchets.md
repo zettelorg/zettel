@@ -281,7 +281,7 @@ Only what fails a gate is listed. The gate is in brackets.
 - `web/src/` is in layers, `lib` ← `ui`, `api` ← `features` ← `app`, and a feature imports another only
   through its `index.ts` (`lint:ui`).
 - Every error code has a behaviour in the UI, and no other code has one (`check:types`).
-- API types come only from the generated files, through `src/api/types.ts` (`lint:ui`, `test:ui`).
+- API types come only from the generated files, through `src/api/types.ts`, which alone imports its parts (`lint:ui`, `test:ui`).
 - A response is trusted to have its type only in `client.ts`; nothing else may import `responseBody`
   (`lint:ui`).
 - `web/src/` loads scripts only from `web/src/`, the rest of `web/` only from `web/`, and `web/src/`

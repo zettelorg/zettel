@@ -39,7 +39,9 @@ pub(crate) fn next(made: Option<Made>, route: Option<(&Schemas, &Operation)>) ->
             | Made::Group { .. }
             | Made::Workspace { .. }
             | Made::AiConnection { .. }
-            | Made::AiConversation { .. }),
+            | Made::AiConversation { .. }
+            | Made::Thread { .. }
+            | Made::Comment { .. }),
         ) => format!(
             "Do not repeat it: it is about the {} {}",
             it.kind(),
@@ -92,7 +94,9 @@ fn is_about_a_page(operation: &Operation) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use zettel_api::{ApiTokenId, FileId, InviteId, PageId, PublicLinkId, TagId};
+    use zettel_api::{
+        ApiTokenId, CommentId, FileId, InviteId, PageId, PublicLinkId, TagId, ThreadId,
+    };
 
     use super::*;
     use crate::{document, tree};
@@ -103,6 +107,7 @@ mod tests {
         let (invite_id, token_id) = (InviteId::generate(), ApiTokenId::generate());
         let (page_id, file_id, tag_id) =
             (PageId::generate(), FileId::generate(), TagId::generate());
+        let (thread_id, comment_id) = (ThreadId::generate(), CommentId::generate());
         let invite = Some(Made::Invite { invite_id });
         for (id, made, want) in [
             (
@@ -145,6 +150,16 @@ mod tests {
                 "create_tag",
                 Some(Made::Tag { tag_id }),
                 format!("about the tag {}", tag_id.0),
+            ),
+            (
+                "create_thread",
+                Some(Made::Thread { thread_id }),
+                format!("about the thread {}", thread_id.0),
+            ),
+            (
+                "add_comment",
+                Some(Made::Comment { comment_id }),
+                format!("about the comment {}", comment_id.0),
             ),
             ("tag_page", None, "Do not repeat it".to_owned()),
             ("create_group", None, "Do not repeat it".to_owned()),
