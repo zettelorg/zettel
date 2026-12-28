@@ -1,0 +1,193 @@
+//! `ztl export`: the archive is a file when all of it has arrived, and is nothing before.
+
+use std::fs;
+
+use axum::body::Body;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse as _, Response};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
+use tokio::task::JoinSet;
+
+use crate::support::{Fake, Home, ID, error, token};
+
+/// The smallest archive: nothing but the end of its directory.
+const EMPTY: &[u8; 22] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
+fn zip(body: impl Into<Body>) -> Response {
+    let kind = [(header::CONTENT_TYPE, "application/zip")];
+    (StatusCode::OK, kind, body.into()).into_response()
+}
+
+/// What is in the folder of the export, besides what `ztl` keeps for itself.
+fn files(home: &Home) -> Vec<String> {
+    let entries = fs::read_dir(home.path("")).unwrap();
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names
+        .filter(|name| name != "config" && name != "run")
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[tokio::test]
+async fn an_export_is_one_request_and_one_file() {
+    let server = Fake::start(|_, _| zip(EMPTY.to_vec())).await;
+    let home = Home::with_token(&server);
+    let to = home.path("family.zip");
+    let ran = home.run(&format!("export {}", to.display())).await;
+    assert_eq!(
+        ran.printed(),
+        format!("file: {}\nbytes: 22\n", to.display())
+    );
+    assert_eq!(fs::read(&to).unwrap(), EMPTY);
+    // It has what its owner can open, and nobody else on this machine reads that.
+    assert_eq!(home.mode("family.zip"), 0o600);
+    assert_eq!(files(&home), ["family.zip"]);
+    let other = ID.replace("0192", "0193");
+    for (flags, rest) in [
+        ("--format html", "/export?format=html".to_owned()),
+        ("--format markdown", "/export?format=markdown".to_owned()),
+        (
+            &format!("--space {other}"),
+            format!("/spaces/{other}/export"),
+        ),
+        (
+            &format!("--page {other} --format html"),
+            format!("/pages/{other}/export?format=html"),
+        ),
+    ] {
+        let line = format!("export --overwrite {flags} -o json {}", to.display());
+        let printed = home.run(&line).await.printed().to_owned();
+        assert_eq!(
+            printed,
+            format!("{{\"file\":{:?},\"bytes\":22}}\n", to.display().to_string())
+        );
+        let asked = server.lines().pop().unwrap();
+        assert_eq!(asked, format!("GET /api/workspaces/{ID}{rest}"));
+    }
+    assert_eq!(server.changes().len(), 0);
+}
+
+/// An answer that is no archive, the code that `ztl` ends with, and words that it says.
+type Refused = (fn() -> Response, i32, &'static str);
+
+#[tokio::test]
+async fn what_does_not_arrive_whole_is_not_kept() {
+    let page = || {
+        let kind = [(header::CONTENT_TYPE, "text/html")];
+        (StatusCode::OK, kind, "<html>Sign in</html>").into_response()
+    };
+    let answers: [Refused; 4] = [
+        (
+            || error(404, "not_found", "there is no such page", None),
+            5,
+            "there is no such page",
+        ),
+        (
+            || {
+                error(
+                    409,
+                    "conflict",
+                    "not enough memory to export so many pages",
+                    None,
+                )
+            },
+            6,
+            "so many",
+        ),
+        // A proxy that answers for the server.
+        (page, 1, "text/html"),
+        // It ends where an archive does not.
+        (|| zip(EMPTY[..21].to_vec()), 1, "not a whole archive"),
+    ];
+    for (answer, code, words) in answers {
+        let server = Fake::start(move |_, _| answer()).await;
+        let home = Home::with_token(&server);
+        let ran = home
+            .run(&format!("export {}", home.path("family.zip").display()))
+            .await;
+        let said = ran.failed(code);
+        assert!(said.contains(words), "{said}");
+        assert_eq!(files(&home), [""; 0], "{said}");
+    }
+}
+
+/// A server that begins an archive and hangs up, as ours does when its reader has left the workspace meanwhile.
+async fn begins_and_hangs_up() -> (String, JoinSet<()>) {
+    const BEGUN: &[u8] =
+        b"HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ntransfer-encoding: chunked\r\n\r\n\
+        4\r\nPK\x03\x04\r\n";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let mut serving = JoinSet::new();
+    serving.spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await;
+            let _ = socket.write_all(BEGUN).await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    (address, serving)
+}
+
+#[tokio::test]
+async fn an_export_that_ends_early_is_not_kept() {
+    let (address, _serving) = begins_and_hangs_up().await;
+    let home = Home::new()
+        .set("ZTL_SERVER", &address)
+        .set("ZTL_TOKEN", &token())
+        .set("ZTL_WORKSPACE", ID);
+    let ran = home
+        .run(&format!("export {}", home.path("family.zip").display()))
+        .await;
+    let said = ran.failed(8);
+    assert!(
+        said.contains("did not arrive whole, and nothing of it was kept"),
+        "{said}"
+    );
+    assert_eq!(files(&home), [""; 0]);
+}
+
+#[tokio::test]
+async fn a_file_that_is_there_stays_until_another_one_is_whole() {
+    let server = Fake::start(|_, before| match before {
+        0 => zip(EMPTY[..21].to_vec()),
+        _ => zip(EMPTY.to_vec()),
+    })
+    .await;
+    let home = Home::with_token(&server);
+    home.write("family.zip", "from last week");
+    let line = format!("export {}", home.path("family.zip").display());
+    let said = home.run(&line).await.failed(2).to_owned();
+    assert!(said.contains("--overwrite"), "{said}");
+    assert_eq!(server.lines().len(), 0, "nothing was asked for");
+    // A new one that fails does not cost the old one.
+    let line = format!("{line} --overwrite");
+    home.run(&line).await.failed(1);
+    assert_eq!(home.read("family.zip"), "from last week");
+    assert_eq!(files(&home), ["family.zip"]);
+    home.run(&line).await.printed();
+    assert_eq!(fs::read(home.path("family.zip")).unwrap(), EMPTY);
+}
+
+#[tokio::test]
+async fn it_says_what_it_cannot_export() {
+    let server = Fake::start(|_, _| zip(EMPTY.to_vec())).await;
+    let home = Home::with_token(&server);
+    let to = home.path("family.zip");
+    let to = to.display();
+    for (flags, words) in [
+        ("--page plan", "--page takes an id"),
+        ("--space ../..", "--space takes an id"),
+        (&format!("--page {ID} --space {ID}"), "cannot be used with"),
+        ("--format pdf", "markdown, html"),
+    ] {
+        let ran = home.run(&format!("export {flags} {to}")).await;
+        let said = ran.failed(2);
+        assert!(said.contains(words), "{said}");
+    }
+    assert_eq!(server.lines().len(), 0);
+    assert_eq!(files(&home), [""; 0]);
+}

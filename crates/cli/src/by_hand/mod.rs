@@ -2,6 +2,7 @@
 
 mod about;
 mod completions;
+mod export;
 mod login;
 mod mcp;
 mod raw;
@@ -15,11 +16,14 @@ use crate::output::Form;
 use crate::problem::Problem;
 
 /// Routes without a command of their own, and why. A redirect is for browsers only, so it is not here.
-pub(crate) const INSTEAD: [(&str, Instead); 18] = [
+pub(crate) const INSTEAD: [(&str, Instead); 21] = [
     ("change_public_link", Instead::Browser),
     ("create_public_link", Instead::Browser),
     ("download_file", Instead::Nothing),
+    ("download_page_export", Instead::Command("export")),
     ("download_public_file", Instead::Browser),
+    ("download_space_export", Instead::Command("export")),
+    ("download_workspace_export", Instead::Command("export")),
     ("end_current_session", Instead::Command("logout")),
     ("get_public_link", Instead::Browser),
     ("get_public_page", Instead::Browser),
@@ -38,7 +42,7 @@ pub(crate) const INSTEAD: [(&str, Instead); 18] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Instead {
-    /// This command calls it and does the rest as well: it keeps the session, or forgets it.
+    /// This command calls it and does the rest as well: it keeps the session or forgets it, or writes a file.
     Command(&'static str),
     /// It opens a WebSocket, answers with a stream of events, or takes or gives the bytes of a file. No command
     /// does any of that yet.
@@ -48,8 +52,9 @@ pub(crate) enum Instead {
     Browser,
 }
 
-pub(crate) fn commands() -> [Command; 6] {
+pub(crate) fn commands() -> [Command; 7] {
     [
+        export::command(),
         login::login_command(),
         login::logout_command(),
         whoami::command(),
@@ -66,6 +71,7 @@ pub(crate) async fn run(
     form: Form,
 ) -> Result<(), Problem> {
     match name {
+        "export" => export::run(catalog, matches, form).await,
         "login" => login::login(catalog, matches, form).await,
         "logout" => login::logout(catalog, matches).await,
         "whoami" => whoami::run(catalog, matches, form).await,
