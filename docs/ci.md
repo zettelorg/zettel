@@ -22,16 +22,16 @@ A new push to a pull request ends the run of the one before it. Each push to `ma
 | `web-test` | `test:ui`, shared by three jobs                                                                  | 3:10 to 3:45   | 2:45 to 3:00 |
 | `build`    | compiles the Rust tests once                                                                     | 10:10          | 2:10         |
 | `test`     | after `build`: `test:rust`, shared by six jobs, each with a Postgres container                   | 3:30 to 7:00   | the same     |
-| `image`    | builds the container image and tries it                                                          | 7:10           | 6:00         |
-| `browser`  | after `image`: `test:e2e`, shared by six jobs                                                    | 2:10 to 4:30   | the same     |
+| `image`    | builds the container image and tries it                                                          | 7:00 to 10:00  | 6:00         |
+| `browser`  | after `image`: `test:e2e`, shared by six jobs                                                    | 2:10 to 5:30   | the same     |
 | `operate`  | after `image`: restores a backup with it, and publishes image and chart to a registry of its own | 2:20           | the same     |
 | `ci`       | fails unless every job above succeeded: the one required status check                            | 0:05           | the same     |
-| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry         |                |              |
-| `layers`   | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it  | 10:00          | LAYERS       |
-|            | **Until `ci` is there**                                                                          | **17:00**      | **10:45**    |
+| `publish`  | after `ci`, for `main` and releases: puts the image and the Helm chart into the registry         | —              | —            |
+| `layers`   | after `ci`, for `main` only: writes the layers of the image into the cache. Nobody waits for it  | 10:00          | 6:30         |
+|            | **Until `ci` is there**                                                                          | **17:00**      | **11:00**    |
 
-The times are minutes and seconds from December 2026. "With caches" is a commit that changes one file of the server. The image for `main` is
-always built without them ([Trust](#trust)).
+The times are minutes and seconds from December 2026, and GitHub's machines are not all equally fast. "With them" is a commit that changes one
+file of the server. The image for `main` is always built without them ([Trust](#trust)).
 
 Every gate is one step that runs one mise task, so CI and `mise run ci` cannot differ. The other
 steps only prepare the job. The tasks that do are `ci:*`, listed as `SETUP_TASKS` in
