@@ -10,6 +10,7 @@ use zettel_api::{
 };
 use zettel_doc::blocks::Extent;
 
+use super::deed_properties::PropertyDeed;
 use crate::body::Beginning;
 
 /// People who can read something.
@@ -140,7 +141,7 @@ pub enum Hidden {
     FromTheProgram,
 }
 
-/// The pages that have a tag.
+/// The pages that have a tag, an option, or a value of a property.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tagged {
     /// How many of them the caller can see, in the trash or not.
@@ -370,6 +371,8 @@ pub enum Deed {
         what: CommentDeed,
         readers: Readers,
     },
+    /// Something about a property, the values of pages, or a database.
+    Properties(PropertyDeed),
 }
 
 /// What is done to the comments of a page.

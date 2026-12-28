@@ -2,7 +2,7 @@
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-pub(super) const UNTIL_REMOVED: [&str; 29] = [
+pub(super) const UNTIL_REMOVED: [&str; 32] = [
     "ai_connection_workspaces",
     "ai_workspaces",
     "access_grants",
@@ -11,6 +11,10 @@ pub(super) const UNTIL_REMOVED: [&str; 29] = [
     // Only by the id of a file that somebody was let at.
     "blob_chunks",
     "blobs",
+    // A database and what it shows are read with the page that it is, by whoever can open that one.
+    "database_columns",
+    "database_views",
+    "databases",
     // Only by the statements of `comments/read.rs`, which go by what somebody can read.
     "comment_threads",
     "comments",

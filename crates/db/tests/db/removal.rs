@@ -18,7 +18,8 @@ use zettel_db::body::start;
 use zettel_db::{Channel, SecretHash};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree,
+    AssistantWorld, BodyWorld, CommentWorld, DatabaseWorld, Fixture, ImportWorld, PageWorld,
+    TagWorld, Tree,
 };
 
 use self::kept::UNTIL_REMOVED;
@@ -31,6 +32,7 @@ async fn furnish(test_db: &TestDb, workspace: &Fixture) -> Result<PageWorld> {
     BodyWorld::create(test_db, workspace, &pages).await?;
     TagWorld::create(test_db, workspace, &pages).await?;
     CommentWorld::create(test_db, workspace, &pages).await?;
+    DatabaseWorld::create(test_db, workspace, &pages).await?;
     ImportWorld::create(test_db, workspace, &pages).await?;
     AssistantWorld::create(test_db, workspace).await?;
     Ok(pages)

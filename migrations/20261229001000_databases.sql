@@ -1,0 +1,113 @@
+-- Properties of every kind, and databases: a page whose subpages are its rows.
+--
+-- Until now there was one property in a workspace, its tags. Now a property has a type and a home (the workspace or
+-- one database), and a value of it is a row of `property_values` with the one column of its type filled.
+-- Nothing changes about `pages`.
+
+-- A page with a row here is a database, and the pages directly in it are its rows. That is all there is to a row:
+-- nothing is stored about it a second time.
+CREATE TABLE databases (
+    workspace_id UUID NOT NULL,
+    page_id UUID NOT NULL,
+    PRIMARY KEY (workspace_id, page_id),
+    CONSTRAINT databases_page_fkey FOREIGN KEY (workspace_id, page_id) REFERENCES pages ON DELETE CASCADE
+);
+
+-- How texts are compared: without case and accents. Everything it calls is built into Postgres. It is for what a
+-- filter of a database compares and sorts, which happens here. Search and the names of tags are folded by another
+-- rule, in the server (`zettel_text`), which is for finding words. Nothing that one of them folded is compared with
+-- something that the other folded.
+CREATE FUNCTION folded(words TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    RETURN regexp_replace(normalize(casefold(words COLLATE pg_unicode_fast), NFKD), '[\u0300-\u036f]', '', 'g');
+-- How texts are ordered: by their first 100 characters, folded. It cuts before it folds: folding 2,000 characters to
+-- keep 100 of them took 51 µs a text, and this takes 4.
+CREATE FUNCTION sort_key(words TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    RETURN left(folded(left(words, 100)), 100);
+
+ALTER TABLE properties
+    DROP CONSTRAINT properties_type_check,
+    ADD CONSTRAINT properties_type_check CHECK (type IN
+        ('text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'person', 'relation', 'url')),
+    -- NULL: of the workspace. No foreign key: when the database is deleted for good, a page that was moved out of it keeps
+    -- its values, and the property is known through those pages alone.
+    ADD COLUMN database_id UUID,
+    ADD COLUMN points_at UUID, -- of a relation: the database whose rows are offered first. A hint, no rule
+    ADD COLUMN deleted_at TIMESTAMPTZ, -- can be brought back for 30 days, then it goes in steps
+    ADD CONSTRAINT properties_id_type_key UNIQUE (workspace_id, id, type), -- target of the key below
+    ADD CONSTRAINT properties_points_check CHECK (points_at IS NULL OR type = 'relation'),
+    ADD CONSTRAINT properties_tags_check
+        CHECK (role IS NULL OR (type = 'multi_select' AND database_id IS NULL AND deleted_at IS NULL)),
+    ADD CONSTRAINT properties_points_fkey FOREIGN KEY (workspace_id, points_at) REFERENCES databases ON DELETE SET NULL (points_at);
+DROP INDEX properties_name_key;
+CREATE UNIQUE INDEX properties_name_key ON properties (database_id, lower(name), workspace_id) NULLS NOT DISTINCT WHERE deleted_at IS NULL;
+CREATE INDEX properties_points ON properties (points_at) WHERE points_at IS NOT NULL;
+CREATE INDEX properties_deleted ON properties (deleted_at) WHERE deleted_at IS NOT NULL;
+
+ALTER TABLE property_values
+    ADD COLUMN type TEXT NOT NULL DEFAULT 'multi_select', -- of the property, which the key below holds it to
+    ADD COLUMN text_value TEXT CONSTRAINT property_values_text_check CHECK (char_length(text_value) BETWEEN 1 AND 2048),
+    -- The same text as "contains" compares it. Postgres makes it, so the two cannot differ.
+    ADD COLUMN folded_value TEXT GENERATED ALWAYS AS (folded(text_value)) STORED,
+    ADD COLUMN number_value DOUBLE PRECISION
+        CONSTRAINT property_values_number_check CHECK (number_value NOT IN ('NaN', 'Infinity', '-Infinity')),
+    ADD COLUMN first_day DATE,
+    ADD COLUMN last_day DATE CONSTRAINT property_values_days_check CHECK (last_day IS NULL OR (first_day IS NOT NULL AND last_day > first_day)),
+    ADD COLUMN person_id UUID REFERENCES users ON DELETE CASCADE,
+    ADD COLUMN target_page_id UUID,
+    DROP CONSTRAINT property_values_option_check,
+    -- An empty value has no row. A checkbox has one if it is ticked. `slot` as before: what is in it for a type that holds
+    -- several, the nil UUID for one that holds one.
+    ADD CONSTRAINT property_values_one_check CHECK (
+        num_nonnulls(option_id, text_value, number_value, first_day, person_id, target_page_id) = (type <> 'checkbox')::int),
+    ADD CONSTRAINT property_values_shape_check CHECK (CASE type
+        WHEN 'multi_select' THEN option_id IS NOT NULL AND slot = option_id
+        WHEN 'person' THEN person_id IS NOT NULL AND slot = person_id
+        WHEN 'relation' THEN target_page_id IS NOT NULL AND slot = target_page_id
+        ELSE slot = '00000000-0000-0000-0000-000000000000' AND CASE type
+            WHEN 'select' THEN option_id IS NOT NULL
+            WHEN 'text' THEN text_value IS NOT NULL
+            WHEN 'url' THEN text_value IS NOT NULL
+            WHEN 'number' THEN number_value IS NOT NULL
+            WHEN 'date' THEN first_day IS NOT NULL
+            WHEN 'checkbox' THEN TRUE
+            ELSE FALSE END END),
+    ADD CONSTRAINT property_values_type_fkey FOREIGN KEY (workspace_id, property_id, type)
+        REFERENCES properties (workspace_id, id, type) ON DELETE CASCADE,
+    ADD CONSTRAINT property_values_target_fkey FOREIGN KEY (workspace_id, target_page_id) REFERENCES pages ON DELETE CASCADE;
+
+DROP INDEX property_values_option;
+CREATE INDEX property_values_option ON property_values (option_id, page_id) WHERE option_id IS NOT NULL;
+CREATE INDEX property_values_property ON property_values (property_id, page_id);
+CREATE INDEX property_values_text ON property_values (property_id, sort_key(text_value) COLLATE "C", page_id) WHERE text_value IS NOT NULL;
+CREATE INDEX property_values_number ON property_values (property_id, number_value, page_id) WHERE number_value IS NOT NULL;
+CREATE INDEX property_values_day ON property_values (property_id, first_day, page_id) WHERE first_day IS NOT NULL;
+CREATE INDEX property_values_last_day ON property_values (property_id, last_day, page_id) WHERE last_day IS NOT NULL;
+CREATE INDEX property_values_person ON property_values (person_id, property_id, page_id) WHERE person_id IS NOT NULL;
+CREATE INDEX property_values_target ON property_values (target_page_id, property_id, page_id) WHERE target_page_id IS NOT NULL;
+
+CREATE TABLE database_columns (
+    workspace_id UUID NOT NULL, database_id UUID NOT NULL, property_id UUID NOT NULL,
+    position TEXT COLLATE "C" NOT NULL CONSTRAINT database_columns_position_check CHECK (char_length(position) BETWEEN 2 AND 200),
+    PRIMARY KEY (workspace_id, database_id, property_id),
+    CONSTRAINT database_columns_database_fkey FOREIGN KEY (workspace_id, database_id) REFERENCES databases ON DELETE CASCADE,
+    CONSTRAINT database_columns_property_fkey FOREIGN KEY (workspace_id, property_id) REFERENCES properties ON DELETE CASCADE
+);
+CREATE INDEX database_columns_property ON database_columns (property_id);
+
+CREATE TABLE database_views (
+    workspace_id UUID NOT NULL, id UUID NOT NULL, database_id UUID NOT NULL,
+    name TEXT NOT NULL CONSTRAINT database_views_name_check CHECK (name = btrim(name) AND char_length(name) BETWEEN 1 AND 100),
+    position TEXT COLLATE "C" NOT NULL CONSTRAINT database_views_position_check CHECK (char_length(position) BETWEEN 2 AND 200),
+    setup JSONB NOT NULL, -- `ViewSetup`. How something is shown is no value: nobody filters or sorts by it
+    version UUID NOT NULL, -- another one after each change, so that nobody saves over what they have not seen
+    PRIMARY KEY (workspace_id, id),
+    CONSTRAINT database_views_database_fkey FOREIGN KEY (workspace_id, database_id) REFERENCES databases ON DELETE CASCADE
+);
+CREATE INDEX database_views_database ON database_views (database_id);
+
+ALTER TABLE done_changes
+    DROP CONSTRAINT done_changes_made_kind_check,
+    ADD CONSTRAINT done_changes_made_kind_check CHECK (made_kind IN (
+        'page', 'copy', 'space', 'group', 'workspace', 'file', 'files', 'tag', 'import', 'invite', 'token',
+        'public_link', 'ai_connection', 'thread', 'comment', 'property', 'option', 'view'
+    )); -- the list of main, and three more. A database and a row are a 'page'.

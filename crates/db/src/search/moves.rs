@@ -104,6 +104,8 @@ impl InWorkspace {
             | WorkspaceSignal::BodyProjected(_)
             | WorkspaceSignal::FavoritesChanged(_)
             | WorkspaceSignal::TagsChanged(_)
+            | WorkspaceSignal::Values { .. }
+            | WorkspaceSignal::PropertiesChanged { .. }
             | WorkspaceSignal::TokenEnded(_) => return,
         };
         self.count += page_ids.len();

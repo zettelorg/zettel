@@ -48,6 +48,8 @@ pub(crate) fn may_end_links(signals: &[WorkspaceSignal]) -> bool {
         | WorkspaceSignal::BodyProjected(_)
         | WorkspaceSignal::FavoritesChanged(_)
         | WorkspaceSignal::TagsChanged(_)
+        | WorkspaceSignal::Values { .. }
+        | WorkspaceSignal::PropertiesChanged { .. }
         | WorkspaceSignal::TokenEnded(_) => false,
     })
 }

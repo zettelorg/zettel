@@ -3,8 +3,9 @@
 use serde::Serialize;
 
 use crate::{
-    BlockId, CommentBody, CommentQuote, FileName, ID_ALPHABET, Indent, LinkHref, OtherName,
-    PageEdit, SearchRequest, SearchText, TagName,
+    BlockId, CellText, CommentBody, CommentQuote, Database, FileName, ID_ALPHABET, Indent,
+    LinkHref, OtherName, PageEdit, PropertyName, RowFilter, RowsChange, SearchRequest, SearchText,
+    TagName, ValueEdit, ViewSetup,
 };
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
@@ -60,6 +61,23 @@ pub struct WireLimits {
     pub page_threads: usize,
     /// Characters of the words that a thread is about, as it quotes them.
     pub quote_chars: usize,
+    /// Of the name of a property, an option or a view.
+    pub property_name_chars: usize,
+    /// Properties of a workspace, not counting the columns of its databases.
+    pub workspace_properties: usize,
+    /// Options of a select. Tags, which are the options of one property, have their own number.
+    pub property_options: usize,
+    pub database_columns: usize,
+    pub database_views: usize,
+    /// Characters of a text in a cell.
+    pub cell_chars: usize,
+    /// Options, tags, people or pages in one cell.
+    pub cell_things: usize,
+    /// Tests in the filter of a view, those in groups counted.
+    pub filter_tests: usize,
+    pub view_sorts: usize,
+    /// Values that are changed at once.
+    pub row_changes: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -92,6 +110,16 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     thread_comments: 100,
     page_threads: 2_000,
     quote_chars: CommentQuote::MAX_CHARS,
+    property_name_chars: PropertyName::MAX_CHARS,
+    workspace_properties: 500,
+    property_options: 500,
+    database_columns: Database::MAX_COLUMNS,
+    database_views: Database::MAX_VIEWS,
+    cell_chars: CellText::MAX_CHARS,
+    cell_things: ValueEdit::MAX_IN_A_CELL,
+    filter_tests: RowFilter::MAX_TESTS,
+    view_sorts: ViewSetup::MAX_SORTS,
+    row_changes: RowsChange::MAX_CHANGES,
 };
 
 #[cfg(test)]
@@ -126,6 +154,16 @@ mod tests {
             "thread_comments": 100,
             "page_threads": 2_000,
             "quote_chars": 200,
+            "property_name_chars": 100,
+            "workspace_properties": 500,
+            "property_options": 500,
+            "database_columns": 100,
+            "database_views": 50,
+            "cell_chars": 2_000,
+            "cell_things": 100,
+            "filter_tests": 50,
+            "view_sorts": 3,
+            "row_changes": 100,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

@@ -10,8 +10,8 @@ use zettel_api::{
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, PublicWorld,
-    TagWorld, World,
+    AssistantWorld, BodyWorld, CommentWorld, DatabaseWorld, Fixture, ImportWorld, PageWorld,
+    PublicWorld, TagWorld, World,
 };
 
 use super::invites::{invite, link, made};
@@ -77,6 +77,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         AssistantWorld::create(&test_db, workspace).await?;
         PublicWorld::create(&test_db, workspace, pages).await?;
         CommentWorld::create(&test_db, workspace, pages).await?;
+        DatabaseWorld::create(&test_db, workspace, pages).await?;
     }
     for told in TOLD {
         test_db.run(told, &[]).await?;
