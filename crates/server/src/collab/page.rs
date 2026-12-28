@@ -63,6 +63,12 @@ impl OpenPage {
         self.seat.rooms().budgets.store(self.author, bytes, now())
     }
 
+    /// Gives back what [`spend`](Self::spend) counted, because it is certain that nothing was stored.
+    pub(crate) fn give_back(&self, bytes: usize) {
+        let budgets = &self.seat.rooms().budgets;
+        budgets.store_nothing(self.author, bytes);
+    }
+
     /// Changes the page. The answer is the version with that change, once it is stored: its last entry is the
     /// change itself, whoever has written something right after it. The plan says by itself how much memory it
     /// takes while it waits.

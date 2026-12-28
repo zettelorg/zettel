@@ -133,6 +133,7 @@ export const sentences = {
   private_space_returned: ({ actor, subject }) =>
     `${actor} gave ${subject} their private space back. Nobody else can open it any more.`,
   tag_deleted: ({ actor, detail }) => `${actor} deleted the tag ${detail}.`,
+  page_version_restored: ({ actor, page }) => `${actor} put an older version of ${page} back.`,
   access_taken_over: ({ actor, detail }) =>
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
   public_link_created: ({ actor, page }) =>

@@ -105,6 +105,12 @@ list_tags_on_page                Read     read     listed             in a space
 tag_page                         Write    change   listed             in a space
 untag_page                       Write    change   listed             in a space
 trash_page                       Write    change   core               in a space
+list_versions                    Write    read     listed             in a space
+get_version                      Write    read     listed             in a space
+get_version_changes              Write    read     listed             in a space
+read_version                     Write    read     listed             in a space
+rename_version                   Write    change   listed             in a space
+restore_version                  Write    change   listed             in a space
 record_page_visit                Refused  change   no: RefusesTokens  -
 list_public_links                Refused  read     no: RefusesTokens  -
 set_public_links                 Refused  share    no: RefusesTokens  -

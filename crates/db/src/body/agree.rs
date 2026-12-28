@@ -17,6 +17,8 @@ pub enum TextChange {
     Append,
     /// This much of it is changed.
     Rewrite(Extent),
+    /// It becomes what it was then again, which changes this much.
+    Restore(Timestamp, Extent),
     /// It cannot be read any more, and begins again.
     BeginAgain(Beginning),
 }

@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, ensure};
+use zettel_api::VersionCause;
 use zettel_collab::{Batch, LogSeq, SaveResult, StartOverReason};
 use zettel_db::body::{
     BodyRef, NewBody, NewRevision, NewSnapshot, PageContent, Projection, ReadBody, Restart,
-    RevisionCause, SaveError,
+    SaveError,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -162,7 +163,7 @@ async fn project(server: &Server, body: BodyRef, pause: Duration) -> Result<&'st
     let (at, content) = (end(&read), content(&read)?);
     let revision = NewRevision {
         at,
-        cause: RevisionCause::Auto,
+        cause: VersionCause::Auto,
         content: content.clone(),
     };
     db.capture_revision(writer, &body, &revision).await?;

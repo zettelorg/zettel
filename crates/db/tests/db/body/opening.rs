@@ -1,11 +1,10 @@
 //! Reading a body whole, and finding out that it is not.
 
 use anyhow::{Context as _, Result};
-use zettel_api::PageId;
+use zettel_api::{PageId, VersionCause};
 use zettel_collab::{LogSeq, SettledSoFar};
 use zettel_db::body::{
-    Beginning, Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Projection,
-    Recovery, RevisionCause,
+    Beginning, Damage, NewBody, NewRevision, NewSnapshot, Opened, PageContent, Projection, Recovery,
 };
 use zettel_doc::blocks::seed;
 use zettel_doc::engine::{ClientId, DocEngine as _};
@@ -266,7 +265,7 @@ async fn entries_that_are_missing_at_the_end_are_noticed() -> Result<()> {
     let read = server.read(page).await?;
     let revision = NewRevision {
         at: end(&read),
-        cause: RevisionCause::Auto,
+        cause: VersionCause::Auto,
         content: PageContent::new(vec![paragraph("The first line")]),
     };
     server

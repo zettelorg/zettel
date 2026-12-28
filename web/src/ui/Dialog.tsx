@@ -7,13 +7,17 @@ import { IconButton } from "./IconButton";
 import { rootOpenProps, type DialogOpening } from "./open";
 import { overlayFooter, overlayPopup, overlayTitle, overlayViewport, scrim } from "./recipes";
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "sm" | "md" | "lg" | "xl";
 
 const widths: Record<DialogSize, string> = {
   sm: "max-w-[25rem]",
   md: "max-w-[32.5rem]",
   lg: "max-w-[38.75rem]",
+  // As tall as the window allows, for two panes side by side. A whole sheet on a narrow screen.
+  xl: "h-full max-w-[70rem] shell:h-[min(46rem,100%)]",
 };
+
+const bareBody = "flex min-h-0 flex-1 flex-col text-sm";
 
 export type DialogProps = DialogOpening & {
   /** The heading, and the dialog's accessible name. */
@@ -24,6 +28,11 @@ export type DialogProps = DialogOpening & {
   /** Actions, in a bar at the bottom. Wrap the one that dismisses in `DialogClose`. */
   footer?: ReactNode;
   size?: DialogSize;
+  /**
+   * For a dialog with panes of its own: the content fills it, without the head and the padding
+   * around it. The title is still the dialog's name, and is not drawn.
+   */
+  bare?: boolean;
   /** What gets focus on opening. The default is the first focusable element of the content. */
   initialFocus?: RefObject<HTMLElement | null>;
   className?: string;
@@ -46,6 +55,7 @@ export function Dialog({
   defaultOpen,
   onOpenChange,
   size = "md",
+  bare = false,
   initialFocus,
   className,
   ref,
@@ -63,7 +73,7 @@ export function Dialog({
             initialFocus={initialFocus}
             className={cx(overlayPopup, widths[size], className)}
           >
-            <header className="pt-4 pr-13 pb-3 pl-4.5">
+            <header className={bare ? "sr-only" : "pt-4 pr-13 pb-3 pl-4.5"}>
               <BaseDialog.Title className={overlayTitle}>{title}</BaseDialog.Title>
               {description != null && (
                 <BaseDialog.Description className="mt-1 text-sm text-ink-muted">
@@ -72,7 +82,11 @@ export function Dialog({
               )}
             </header>
             {children != null && (
-              <div className="min-h-0 overflow-y-auto px-4.5 pt-0.5 pb-4 text-sm">{children}</div>
+              <div
+                className={bare ? bareBody : "min-h-0 overflow-y-auto px-4.5 pt-0.5 pb-4 text-sm"}
+              >
+                {children}
+              </div>
             )}
             {footer != null && <footer className={overlayFooter}>{footer}</footer>}
             {/* Last in the DOM, so focus starts on the content and not on the way out. */}

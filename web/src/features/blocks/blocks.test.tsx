@@ -1,0 +1,261 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { parseText } from "@/api/boundary";
+import type { Block, BlockContent, Inline, Mark, ThreadId } from "@/api/types";
+import { aBlock, words } from "@/test/history";
+import { testId } from "@/test/ids";
+
+import { addressOf } from "./address";
+import { Blocks } from "./blocks";
+import { DRAWN_AT_ONCE } from "./drawn";
+import { looksOf } from "./looks";
+import { noSources, type BlockSources } from "./sources";
+
+const of = (content: BlockContent, indent = 0): Block => ({ id: null, indent, content });
+
+const budget = testId("PageId", 11);
+const secret = testId("PageId", 12);
+const photo = testId("FileId", 1);
+const ben = testId("UserId", 2);
+
+/** A reader who may open "Budget", knows Ben, and can have the files of the page. */
+const sources: BlockSources = {
+  page: (id) =>
+    id === budget ? { title: "Budget", icon: "💰", href: "/w/family/p/budget" } : null,
+  person: (id) => (id === ben ? "Ben" : null),
+  file: (id, disposition) => `/files/${id}?disposition=${disposition}`,
+};
+
+function aThread(): ThreadId {
+  const thread = parseText("ThreadId", "a1");
+  if (thread === null) throw new Error("a1 is no thread");
+  return thread;
+}
+
+const marked = (text: string, ...marks: Mark[]): Inline => ({ type: "text", text, marks });
+
+function show(blocks: Block[], given: BlockSources = sources) {
+  return render(<Blocks blocks={blocks} sources={given} />);
+}
+
+describe("the blocks of a page, to read", () => {
+  it("draws every kind of text block, with what stands in front of it", () => {
+    const { container } = show([
+      of({ type: "heading", level: "two", text: words("Plan") }),
+      of({ type: "paragraph", text: words("A line") }),
+      of({ type: "bulleted", text: words("A point") }),
+      of({ type: "numbered", start: 4, text: words("Fourth") }),
+      of({ type: "numbered", start: null, text: words("Fifth") }),
+      of({ type: "todo", state: "done", text: words("Buy milk") }),
+      of({ type: "todo", state: "open", text: words("Buy bread") }),
+      of({ type: "toggle", text: words("More") }),
+      of({ type: "quote", text: words("So it goes") }),
+      of({ type: "callout", icon: "🔥", color: "amber", text: words("Careful") }),
+    ]);
+    // One level below the title of the page, which is the first heading of whatever shows them.
+    expect(screen.getByRole("heading", { level: 3, name: "Plan" })).toBeInTheDocument();
+    const numbers = [...container.querySelectorAll("[data-number]")];
+    expect(numbers.map((item) => item.getAttribute("data-number"))).toEqual(["4", "5"]);
+    expect(screen.getByRole("img", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not done" })).toBeInTheDocument();
+    expect(container.querySelector('[data-kind="callout"]')).toHaveAttribute("data-color", "amber");
+    expect(container.querySelector('[data-kind="callout"]')).toHaveTextContent("🔥Careful");
+    // Nothing of it can be typed into or ticked.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("draws the marks of a text, and a line break", () => {
+    const { container } = show([
+      of({
+        type: "paragraph",
+        text: [
+          marked("bold", { type: "bold" }, { type: "italic" }),
+          { type: "line_break" },
+          marked("struck", { type: "strike" }, { type: "underline" }),
+          marked("code", { type: "code" }),
+          marked("red", { type: "color", text: "rose", background: "amber" }),
+          marked("noted", { type: "comment", thread_id: aThread() }),
+        ],
+      }),
+    ]);
+    expect(container.querySelector("strong em, em strong")).toHaveTextContent("bold");
+    expect(container.querySelector("br")).toBeInTheDocument();
+    expect(container.querySelector("s")).toHaveTextContent("struck");
+    expect(container.querySelector("code")).toHaveTextContent("code");
+    const coloured = container.querySelector("[data-text]");
+    expect(coloured).toHaveAttribute("data-text", "rose");
+    expect(coloured).toHaveAttribute("data-background", "amber");
+    expect(screen.getByText("noted")).toBeInTheDocument();
+  });
+
+  it("names a linked page only for a reader who may open it, and a person only if they are known", () => {
+    show([
+      of({
+        type: "paragraph",
+        text: [
+          { type: "page_link", page_id: budget },
+          { type: "page_link", page_id: secret },
+          { type: "mention", id: null, user_id: ben },
+          { type: "mention", id: null, user_id: testId("UserId", 9) },
+        ],
+      }),
+      of({ type: "page_link", page_id: budget }),
+      of({ type: "page_link", page_id: secret }),
+    ]);
+    const links = screen.getAllByRole("link", { name: /Budget/ });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/w/family/p/budget");
+    // A page that the reader may not open has no title here and leads nowhere.
+    expect(screen.getAllByText("Page")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getByText("Ben")).toBeInTheDocument();
+    expect(screen.getByText("somebody")).toBeInTheDocument();
+  });
+
+  it("draws code, a divider, a picture, a file, a table and a block it does not know", () => {
+    const { container } = show([
+      of({ type: "code", language: "rust", text: "fn main() {}" }),
+      of({ type: "divider" }),
+      of({ type: "image", file_id: photo, alt: "The garden", width: 50 }),
+      of({ type: "image", file_id: null, alt: "", width: null }),
+      of({ type: "file", file_id: photo, name: "plan.pdf" }),
+      of({ type: "file", file_id: null, name: "lost.pdf" }),
+      of({
+        type: "table",
+        rows: [
+          { cells: [{ kind: "header", columns: 2, rows: 1, text: words("Costs") }] },
+          {
+            cells: [
+              { kind: "data", columns: 1, rows: 1, text: words("Rent") },
+              { kind: "data", columns: 1, rows: 1, text: words("900") },
+            ],
+          },
+        ],
+      }),
+      of({ type: "unsupported", name: "kanban", text: "To do, doing, done" }),
+    ]);
+    expect(container.querySelector("pre code")).toHaveTextContent("fn main() {}");
+    expect(screen.getByText("rust")).toBeInTheDocument();
+    expect(screen.getByRole("separator")).toBeInTheDocument();
+    const picture = screen.getByRole("img", { name: "The garden" });
+    expect(picture).toHaveAttribute("src", `/files/${photo}?disposition=inline`);
+    expect(picture.closest("figure")).toHaveStyle({ inlineSize: "50%" });
+    expect(screen.getByText("This picture is not here")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "plan.pdf" })).toHaveAttribute(
+      "href",
+      `/files/${photo}?disposition=attachment`,
+    );
+    expect(screen.getByText("This file is not here")).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "Costs" })).toHaveAttribute(
+      "colspan",
+      "2",
+    );
+    expect(
+      within(table)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["Rent", "900"]);
+    expect(screen.getByText(/cannot show \(kanban\)/)).toBeInTheDocument();
+    expect(screen.getByText(/To do, doing, done/)).toBeInTheDocument();
+  });
+
+  it("says in its place that a picture could not be loaded", async () => {
+    show([of({ type: "image", file_id: photo, alt: "The garden", width: null })]);
+    screen.getByRole("img", { name: "The garden" }).dispatchEvent(new Event("error"));
+    expect(await screen.findByText("This picture is not here")).toBeInTheDocument();
+  });
+
+  it("draws a long page a part at a time", async () => {
+    const user = userEvent.setup();
+    const long = Array.from({ length: 2 * DRAWN_AT_ONCE + 50 }, (_, at) => aBlock(`line ${at}`));
+    const { container } = show(long, noSources);
+    expect(container.querySelectorAll(".rb-blk")).toHaveLength(DRAWN_AT_ONCE);
+    expect(screen.getByText("250 are not shown yet.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show 200 more blocks" }));
+    expect(container.querySelectorAll(".rb-blk")).toHaveLength(2 * DRAWN_AT_ONCE);
+    await user.click(screen.getByRole("button", { name: "Show 50 more blocks" }));
+    expect(container.querySelectorAll(".rb-blk")).toHaveLength(long.length);
+    expect(screen.queryByRole("button", { name: /more block/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("what a block is drawn with because of the blocks around it", () => {
+  it("numbers the items of each level, and begins anew after anything else", () => {
+    const item = (indent = 0, start: number | null = null) =>
+      of({ type: "numbered", start, text: [] }, indent);
+    const looks = looksOf([
+      item(),
+      item(),
+      item(1),
+      item(1),
+      item(),
+      aBlock("x"),
+      item(),
+      item(0, 7),
+    ]);
+    expect(looks.map(({ number }) => number)).toEqual([1, 2, 1, 2, 3, null, 1, 7]);
+  });
+
+  it("tells the blocks in a callout and in a quote which part of the box they draw", () => {
+    const callout = of({ type: "callout", icon: null, color: "blue", text: [] });
+    const looks = looksOf([callout, aBlock("in", 1), aBlock("in", 1), aBlock("out"), callout]);
+    expect(looks.map(({ frame }) => frame?.kind ?? null)).toEqual([
+      null,
+      "callout",
+      "callout",
+      null,
+      null,
+    ]);
+    expect(looks[1]?.frame).toEqual({ kind: "callout", color: "blue", indent: 0 });
+    expect(looks.map(({ opensFrame }) => opensFrame)).toEqual([true, false, false, false, false]);
+    expect(looks.map(({ endsFrame }) => endsFrame)).toEqual([false, false, true, false, false]);
+  });
+});
+
+describe("where a link in a text leads", () => {
+  it.each([
+    ["https://example.org/a", { href: "https://example.org/a", isOutside: true }],
+    ["mailto:ana@example.org", { href: "mailto:ana@example.org", isOutside: false }],
+    [`zettel:page/${budget}`, { href: "/w/family/p/budget", isOutside: false }],
+    [`zettel:file/${photo}`, { href: `/files/${photo}?disposition=inline`, isOutside: false }],
+  ])("%s is drawn as a link", (href, address) => {
+    expect(addressOf(href, sources)).toEqual(address);
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    " javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "/api/auth/logout",
+    "//example.org",
+    "https://example.org/a b",
+    // What the server would not store either: the rule is the one that the editor has.
+    "https://example.org/\u202egnp.exe",
+    `https://example.org/${"a".repeat(2048)}`,
+    "ZETTEL:PAGE/01900000-0000-7000-8000-000000000001",
+    "zettel:user/01900000-0000-7000-8000-000000000001",
+    `zettel:page/${secret}`,
+    "",
+  ])("%s is never put into a link", (href) => {
+    expect(addressOf(href, sources)).toBeNull();
+  });
+
+  it("draws a link that leads nowhere for this reader as its words", () => {
+    const linked = (href: string): Inline => marked("here", { type: "link", href });
+    show([
+      of({
+        type: "paragraph",
+        text: [linked("javascript:alert(1)"), linked("https://example.org")],
+      }),
+    ]);
+    const links = screen.getAllByRole("link", { name: "here" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://example.org");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(screen.getAllByText("here")).toHaveLength(2);
+  });
+});

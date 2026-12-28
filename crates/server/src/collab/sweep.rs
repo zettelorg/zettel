@@ -1,5 +1,5 @@
 //! Work that a server which stopped has left undone, or a room that had to go in a hurry, and the log that nobody
-//! needs any more.
+//! needs any more, and versions of pages that are too many for their age.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +17,7 @@ const EVERY: Duration = Duration::from_hours(1);
 const AT_ONCE: u32 = 500;
 /// How long pages wait that went in a hurry.
 const SOON: Duration = Duration::from_secs(10);
-/// Between two parts of the log that are deleted.
+/// Between two parts of the log, or of the versions, that are looked at.
 const PAUSE: Duration = Duration::from_secs(1);
 
 /// Begins at once, and goes on until `stop`. Everything here can be given up at any point, and is found
@@ -37,6 +37,9 @@ pub(super) async fn run(rooms: Arc<Rooms>, stop: CancellationToken) {
             }
             if let Err(error) = clean_up(&rooms).await {
                 tracing::warn!(error = ?anyhow::Error::from(error), "the log is cleaned up later");
+            }
+            if let Err(error) = thin(&rooms).await {
+                tracing::warn!(error = ?anyhow::Error::from(error), "versions of pages are thinned out later");
             }
         }
     };
@@ -81,6 +84,13 @@ async fn settle_one(rooms: &Arc<Rooms>, page: Behind) {
 
 async fn clean_up(rooms: &Rooms) -> Result<(), DbError> {
     while rooms.store.clean_log().await? > 0 {
+        tokio::time::sleep(PAUSE).await;
+    }
+    Ok(())
+}
+
+async fn thin(rooms: &Rooms) -> Result<(), DbError> {
+    while rooms.store.thin_versions().await? > 0 {
         tokio::time::sleep(PAUSE).await;
     }
     Ok(())

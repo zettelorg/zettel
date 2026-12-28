@@ -22,6 +22,7 @@ mod cases_spaces;
 mod cases_sso;
 mod cases_tags;
 mod cases_tenancy;
+mod cases_versions;
 mod confined;
 mod effects;
 mod given;
@@ -512,6 +513,7 @@ fn every_operation_has_a_case() -> Result<()> {
         cases_previews::cases(),
         cases_live::cases(),
         cases_bodies::cases(),
+        cases_versions::cases(),
         cases_files::cases(),
         cases_tags::cases(),
         cases_imports::cases(),
@@ -567,6 +569,11 @@ async fn sweep_previews() -> Result<()> {
 #[tokio::test]
 async fn sweep_bodies() -> Result<()> {
     sweep(cases_bodies::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_versions() -> Result<()> {
+    sweep(cases_versions::cases()).await
 }
 
 #[tokio::test]

@@ -6,7 +6,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
 use zettel_api::{
-    Block, BlockContent, BodyPoint, FileId, Inline, PageId, ParentRef, UserId, WorkspaceId,
+    Block, BlockContent, BodyPoint, FileId, Inline, PageId, ParentRef, UserId, VersionId,
+    WorkspaceId,
 };
 use zettel_doc::blocks::{SearchText, read, seed, write};
 use zettel_doc::engine::{ClientId, DocEngine as _, Edit, Node, NodePath, OctoEngine, Stored};
@@ -124,6 +125,30 @@ impl<'a> Bodies<'a> {
         .execute(self.pool)
         .await?;
         Ok(self.point(1))
+    }
+
+    /// Keeps `blocks` as a version of a page from some minutes ago, before all that [`Bodies::write`] has kept.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such page.
+    pub async fn older_version(&self, page: PageId, blocks: &[Block]) -> anyhow::Result<VersionId> {
+        let kept = sqlx::query_scalar(
+            "INSERT INTO page_revision (workspace_id, id, page_id, generation, seq, writer, schema_version, cause,
+                                        title, blocks, contributors, created_at)
+             SELECT workspace_id, uuidv7(), id, 1, 0, $3, $4, 'auto', title, $5::jsonb, ARRAY[$6::uuid],
+                    now() - interval '5 minutes'
+               FROM pages WHERE workspace_id = $1 AND id = $2 RETURNING id",
+        )
+        .bind(self.workspace.0)
+        .bind(page.0)
+        .bind(self.epoch)
+        .bind(i32::try_from(DOC_SCHEMA_VERSION)?)
+        .bind(serde_json::to_string(blocks)?)
+        .bind(self.author.0)
+        .fetch_one(self.pool)
+        .await?;
+        Ok(VersionId(kept))
     }
 
     /// Types `lines` into an empty page, a paragraph and an entry for each, and nothing has been made from

@@ -47,6 +47,7 @@ export function placeholder(tree: Tree, parent: ParentRef, title: PageTitle): Pa
     // Nothing can be done with it before the server has made it.
     level: "view",
     updated_at: timestamp(new Date()),
+    edited_by: null,
   };
 }
 

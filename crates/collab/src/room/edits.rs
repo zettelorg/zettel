@@ -32,9 +32,11 @@ impl<E: DocEngine> Room<E> {
             Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author, receipt),
             Ok(updates) => {
                 let origin = Origin { writer, peer: None };
+                let through = receipt.as_ref().and_then(|receipt| receipt.through);
                 let row = |update| NewRow {
                     update,
                     author: Some(author),
+                    through,
                     origin,
                 };
                 let along = Along {

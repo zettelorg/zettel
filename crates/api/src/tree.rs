@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::{AccessLevel, Icon, OtherName, PageId, PageTitle, Position, SpaceId, Timestamp};
+use crate::{
+    AccessLevel, Editor, Icon, OtherName, PageId, PageTitle, Position, SpaceId, Timestamp,
+};
 
 /// What a page is put in: the top of a space, or another page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -55,6 +57,8 @@ pub struct PageNode {
     pub level: AccessLevel,
     /// When the title or the text was last edited. Moving or sharing the page does not change it.
     pub updated_at: Timestamp,
+    /// Who did that. `null` if nobody knows, or that account is gone.
+    pub edited_by: Option<Editor>,
 }
 
 /// Up to 5,000 pages of the tree, by id, without those in the trash.
@@ -76,6 +80,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::UserId;
 
     #[test]
     fn a_page_below_a_hidden_one_has_no_position() {
@@ -89,6 +94,10 @@ mod tests {
             "icon": null,
             "level": "view",
             "updated_at": "2026-12-25T15:00:00.000000Z",
+            "edited_by": {
+                "person": { "user_id": UserId::generate(), "display_name": "Ana" },
+                "through": { "kind": "mcp", "token": null },
+            },
         });
         let read: PageNode = serde_json::from_value(node.clone()).unwrap();
         assert_eq!(

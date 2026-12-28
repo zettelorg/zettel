@@ -176,6 +176,15 @@ pub enum Named {
     NewTag,
 }
 
+/// What becomes of the name of a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionNaming {
+    /// It gets a name, or another one.
+    Given,
+    /// It loses the one it has, and can be deleted because of its age then.
+    TakenAway,
+}
+
 /// Somebody who goes into a group, or out of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InGroup {
@@ -219,6 +228,21 @@ pub enum Deed {
         page: Place,
         extent: Extent,
         readers: Readers,
+    },
+    /// The text of a page becomes what it was then again.
+    RestoreText {
+        page: Place,
+        from: Timestamp,
+        extent: Extent,
+        readers: Readers,
+    },
+    /// The version of a page that was kept then gets a name. Without one it can be deleted later.
+    NameVersion {
+        page: Place,
+        at: Timestamp,
+        name: VersionNaming,
+        /// Those who may edit the page.
+        seen_by: Readers,
     },
     /// A page whose text cannot be read any more begins again.
     Recover {

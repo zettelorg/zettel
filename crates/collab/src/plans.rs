@@ -26,7 +26,8 @@ impl Plan {
     #[must_use]
     pub fn append(blocks: Vec<Block>, tell: impl FnOnce(Planned) + Send + 'static) -> Self {
         Self::new(held(&blocks), move |tree, _| {
-            check_blocks(tree, tree.children.len() + blocks.len())?;
+            let have = tree.children.len();
+            check_blocks(have, have + blocks.len())?;
             told(at_the_end(tree, blocks), tell)
         })
     }
@@ -43,16 +44,21 @@ impl Plan {
             if now != Some(read) {
                 return Err(EditRefused::Changed);
             }
-            check_blocks(tree, wanted.len())?;
+            check_blocks(tree.children.len(), wanted.len())?;
             told(replace(tree, &wanted), tell)
         })
     }
 }
 
-/// A page that has too many, from before there was a limit, can still be changed and made smaller.
-fn check_blocks(tree: &Tree, wanted: usize) -> Result<(), EditRefused> {
+/// Whether a page that has `have` blocks may have `wanted` of them. One that has too many, from before there was a
+/// limit, can still be changed and made smaller.
+///
+/// # Errors
+///
+/// [`EditRefused::TooManyBlocks`].
+pub fn check_blocks(have: usize, wanted: usize) -> Result<(), EditRefused> {
     let max = WIRE_LIMITS.page_blocks;
-    if wanted > max && wanted > tree.children.len() {
+    if wanted > max && wanted > have {
         return Err(EditRefused::TooManyBlocks { max });
     }
     Ok(())
