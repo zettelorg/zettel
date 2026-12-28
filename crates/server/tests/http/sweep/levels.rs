@@ -10,7 +10,9 @@ use std::io::{Cursor, Read as _};
 use anyhow::{Context as _, Result, ensure};
 use axum::http::StatusCode;
 use serde_json::Value;
-use zettel_api::{AccessLevel, ApiErrorCode, PageId, SearchResponse, TreePage};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, NotificationList, PageId, SearchResponse, TreePage, Unread,
+};
 use zettel_export::Manifest;
 use zettel_test_support::fixtures::Actor;
 
@@ -69,12 +71,20 @@ async fn compare(sweep: &Sweep<'_>, needed: AccessLevel) -> Result<()> {
 }
 
 /// Whether the body of an answer is a list without anything in it: `[]`, a part of the tree, a search that
-/// found nothing, or an export without a page.
+/// found nothing, an inbox with nothing in it or with nothing unread, or an export without a page.
 pub(super) fn is_empty_list(body: &[u8]) -> bool {
     match serde_json::from_slice(body) {
         Ok(Value::Array(list)) => list.is_empty(),
         Ok(found) if found["hits"].is_array() => serde_json::from_value::<SearchResponse>(found)
             .is_ok_and(|it| it.hits.is_empty() && it.read_as.is_empty() && it.next.is_none()),
+        Ok(found) if found["notifications"].is_array() => {
+            serde_json::from_value::<NotificationList>(found)
+                .is_ok_and(|it| it.notifications.is_empty() && it.next.is_none())
+        }
+        // A count of nothing: a number of what is hidden would tell that it is there.
+        Ok(found) if found["count"].is_string() => {
+            serde_json::from_value::<Unread>(found).is_ok_and(Unread::is_nothing)
+        }
         Ok(part) => serde_json::from_value::<TreePage>(part)
             .is_ok_and(|part| part.pages.is_empty() && part.next.is_none()),
         Err(_) => is_empty_export(body),
@@ -144,6 +154,7 @@ fn what_depends_on_access_says_so() -> Result<()> {
         super::cases_exports::cases(),
         super::cases_tags::cases(),
         super::cases_comments::cases(),
+        super::cases_inbox::cases(),
         super::cases_imports::cases(),
         super::cases_search::cases(),
         super::cases_previews::cases(),
@@ -167,6 +178,8 @@ fn what_depends_on_access_says_so() -> Result<()> {
         "POST /api/workspaces/{workspace_id}/tags",
         "PATCH /api/workspaces/{workspace_id}/tags/{tag_id}",
         "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}",
+        // Of each workspace of the caller by itself, as far as they can open its pages there: `leaks` compares.
+        "GET /api/me/unread",
         // An import belongs to whoever made it, and admins see all.
         "GET /api/workspaces/{workspace_id}/imports",
         "POST /api/workspaces/{workspace_id}/imports",
@@ -202,6 +215,13 @@ fn an_empty_list_is_recognised() {
             r#"{"hits":[],"read_as":[{"typed":"x","words":["y"]}],"index":{"index":"ready"},"next":null}"#,
             false,
         ),
+        (
+            r#"{"notifications":[],"next":null,"named":{"people":[],"pages":[]}}"#,
+            true,
+        ),
+        (r#"{"count":"exactly","unread":0}"#, true),
+        (r#"{"count":"exactly","unread":1}"#, false),
+        (r#"{"count":"more_than","unread":99}"#, false),
         (r#"{"id":"x"}"#, false),
         ("", false),
     ] {

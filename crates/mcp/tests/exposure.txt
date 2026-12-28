@@ -31,6 +31,7 @@ end_other_sessions               Refused  change   no: RefusesTokens  -
 end_session                      Refused  change   no: RefusesTokens  -
 get_sign_in_settings             Refused  read     no: RefusesTokens  -
 disconnect_provider              Refused  share    no: RefusesTokens  -
+list_unread_workspaces           Refused  read     no: RefusesTokens  -
 get_readiness                    NotAsked read     no: NeedsNoToken   -
 get_session                      NotAsked read     no: NeedsNoToken   -
 claim_instance                   NotAsked add      no: NeedsNoToken   -
@@ -72,6 +73,10 @@ renew_invite_link                Refused  share    no: RefusesTokens  -
 list_members                     Read     read     listed             -
 change_member_role               Admin    share    by name            -
 remove_member                    Refused  share    no: RefusesTokens  -
+list_notifications               Read     read     listed             in a space
+get_notification_count           Read     read     listed             in a space
+set_notifications_read           Write    change   listed             in a space
+set_notification_state           Write    change   listed             in a space
 list_orphans                     Refused  read     no: RefusesTokens  -
 take_over_orphan                 Refused  share    no: RefusesTokens  -
 list_pages                       Read     read     listed             in a space

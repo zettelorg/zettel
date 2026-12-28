@@ -3,15 +3,16 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, GroupName, InviteRole, InviteViewer, NewApiToken,
-    RestrictKeep, SpaceAssistant, SpaceEdit, SpaceOrder, TakeoverReason, TokenLifetime, TokenName,
-    TokenScope, WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, CommentBody, GroupName, Inline, InviteRole,
+    InviteViewer, NewApiToken, NewThread, NotificationState, RestrictKeep, SpaceAssistant,
+    SpaceEdit, SpaceOrder, TakeoverReason, ThreadTarget, TokenLifetime, TokenName, TokenScope,
+    WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 use zettel_db::{Db, Invitee, Scope};
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
     AssistantWorld, BodyWorld, CommentWorld, Fixture, ImportWorld, PageWorld, PublicWorld,
-    TagWorld, World,
+    TagWorld, World, words,
 };
 
 use super::invites::{invite, link, made};
@@ -36,14 +37,47 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     Ok(both)
 }
 
-/// Everybody who wrote a comment is mentioned in the text of its page and told of the comment, everywhere.
-/// Nothing writes these tables yet.
-pub(super) const TOLD: [&str; 2] = [
-    "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
-     SELECT workspace_id, page_id, id::text, author_id FROM comments",
-    "INSERT INTO notifications (workspace_id, id, user_id, kind, page_id, thread_id, comment_id, actor_id)
-     SELECT workspace_id, id, author_id, 'reply', page_id, thread_id, id, author_id FROM comments",
-];
+/// Everybody who wrote a comment is mentioned in the text of its page, everywhere. Nothing writes that table yet.
+const MENTIONED: &str = "INSERT INTO page_mentions (workspace_id, page_id, mention_id, user_id)
+     SELECT workspace_id, page_id, id::text, author_id FROM comments";
+
+/// A new thread that mentions the owner and the member of each workspace, and whoever is in both.
+fn to_everybody(world: &World) -> Result<NewThread> {
+    let (a, b) = (&world.a, &world.b);
+    let everybody = [
+        a.owner.id,
+        a.member.id,
+        b.owner.id,
+        b.member.id,
+        world.both.id,
+    ];
+    let mut text = words("Everybody: ");
+    let mentions = everybody.iter();
+    text.extend(mentions.map(|&user_id| Inline::Mention { id: None, user_id }));
+    Ok(NewThread {
+        target: ThreadTarget::Page,
+        text: CommentBody::try_from(text)?,
+    })
+}
+
+/// In each workspace its admin begins a thread on `root` and mentions people of both. Whoever made the page and
+/// whoever is mentioned and is there is told, and nobody of the other one.
+pub(super) async fn tell_everywhere(
+    (test_db, db): (&TestDb, &Db),
+    world: &World,
+    pages: [&PageWorld; 2],
+) -> Result<()> {
+    test_db.run(MENTIONED, &[]).await?;
+    let new = to_everybody(world)?;
+    for (workspace, pages) in [&world.a, &world.b].into_iter().zip(pages) {
+        let admin = scope(db, &workspace.admin, workspace.id).await?;
+        db.create_thread(&admin, pages.root, &new).await?;
+    }
+    let told = "SELECT count(*)::text FROM notifications GROUP BY workspace_id";
+    let told = test_db.texts(told, &[]).await?;
+    assert_eq!(told, [Some("3".to_owned()), Some("3".to_owned())]);
+    Ok(())
+}
 
 /// A group of the provider let everybody in, everywhere.
 pub(super) const BY_A_RULE: &str =
@@ -78,9 +112,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
         PublicWorld::create(&test_db, workspace, pages).await?;
         CommentWorld::create(&test_db, workspace, pages).await?;
     }
-    for told in TOLD {
-        test_db.run(told, &[]).await?;
-    }
+    tell_everywhere((&test_db, &db), &world, [&pages, &elsewhere]).await?;
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
     test_db.run(BY_A_RULE, &[]).await?;
@@ -104,6 +136,29 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     b.after("revoking").await?;
     db.revoke_api_token(&both, tokens[0].id).await?;
     b.after("revoking the token of this workspace").await?;
+
+    // What is said in one workspace tells nobody in the other, whoever it mentions, and what somebody was told
+    // there is not in their inbox here: not to read, and not to mark.
+    let theirs = db.notifications(&elsewhere, None, None).await?;
+    let theirs = theirs.notifications.first().context("nothing there")?.id;
+    let mine = db.notifications(&both, None, None).await?;
+    let [mine] = &mine.notifications[..] else {
+        anyhow::bail!("{mine:?}");
+    };
+    assert_eq!(mine.page.page_id, pages.root);
+    let read = NotificationState::Read;
+    let foreign = db.set_notification_state(&both, theirs, read).await;
+    assert_eq!(code(foreign), Some(ApiErrorCode::NotFound));
+    let foreign = db.set_notifications_read(&both, theirs).await;
+    assert_eq!(code(foreign), Some(ApiErrorCode::NotFound));
+    db.set_notification_state(&both, mine.id, read).await?;
+    let new = to_everybody(&world)?;
+    let more = db.create_thread(&owner, pages.root, &new).await?;
+    let newest = db.notifications(&both, None, None).await?;
+    let newest = newest.notifications.first().context("nothing here")?.id;
+    db.set_notifications_read(&both, newest).await?;
+    db.delete_thread(&owner, (pages.root, more.id)).await?;
+    b.after("comments and what is told of them").await?;
 
     let family = GroupName::try_from("Family".to_owned())?;
     db.rename_group(&both, world.a.group, &family).await?;

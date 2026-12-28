@@ -9,6 +9,7 @@ mod archives;
 mod assistants;
 mod chance;
 mod complete;
+mod inbox;
 mod known;
 mod may;
 mod people;
@@ -77,6 +78,7 @@ async fn mark(stage: &Stage) -> Result<()> {
         db.run(sql, &[]).await?;
     }
     said::mark(db).await?;
+    inbox::mark(db).await?;
     // What the server writes when a space is made. Nobody is named as the one who did it.
     db.run(
         "INSERT INTO audit_log (workspace_id, id, action, subject_id, detail, via)

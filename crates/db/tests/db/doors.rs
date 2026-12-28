@@ -178,6 +178,8 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
         "imports/pages.rs: count_new_pages",
         "imports/record.rs: clear_import_record",
         "imports/upload.rs: end_interrupted_uploads",
+        // The server thins what people were told long ago. Nobody asks for it, and the second time finds less.
+        "inbox/thin.rs: thin_by",
         // When something was used, and a visit: the time of it, once a minute at most.
         "last_used.rs: write_note",
         "personal.rs: record_visit_once",

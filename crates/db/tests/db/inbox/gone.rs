@@ -1,11 +1,12 @@
 //! A notification goes with what it is about, and `zettel verify` finds one that points at nothing.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use zettel_api::WorkspaceSlug;
 use zettel_db::Walk;
 use zettel_db::comments::{CommentDamage, DamagedComment, InspectedComments};
 
 use super::{hear, ids, mentioning, stored, thread_for, told_of};
+use crate::support::session;
 use crate::tree::support::{Stage, announced};
 
 /// Everything that is stored of notifications, in parts of two.
@@ -83,7 +84,11 @@ async fn a_page_a_person_and_a_workspace_take_theirs() -> Result<()> {
     assert_eq!(looked(&stage).await?.damaged, vec![]);
 
     let slug = WorkspaceSlug::try_from(a.slug.clone())?;
+    let person = session(db, &a.owner).await?.context("not signed in")?;
+    assert_eq!(db.unread_everywhere(&person).await?.len(), 1);
     db.delete_workspace(&stage.owner, &slug).await?;
+    // It is gone for everybody at once, before its rows are.
+    assert_eq!(db.unread_everywhere(&person).await?, []);
     db.remove_deleted().await?;
     assert_eq!(stored(&stage).await?, 0);
     stage.close().await

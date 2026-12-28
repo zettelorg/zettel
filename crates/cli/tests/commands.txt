@@ -55,10 +55,15 @@ me disconnect-provider <PROVIDER>
 me end-other-sessions
 me end-session <SESSION>
 me list-sessions
+me list-unread-workspaces
 me sign-in-settings
 members change-role <USER> --role <guest|member|admin|owner>
 members list
 members remove <USER>
+notifications count
+notifications list [--before <ID>] [--state <unread|read>]
+notifications set-read --through <ID>
+notifications set-state <NOTIFICATION> --state <unread|read>
 pages audience <PAGE>
 pages blocks <PAGE>
 pages change <PAGE> --edit <set_title|set_icon|clear_icon|set_other_names> [--expected <EXPECTED>...] [--icon <ICON>] [--names <NAMES>...] [--title <TITLE>]

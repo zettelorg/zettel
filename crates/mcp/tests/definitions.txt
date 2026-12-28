@@ -1579,7 +1579,7 @@ recovered first.
 === find_tools
 Finds tools of Zettel by what they do, also the trash and who can see a page, or tells everything about one by its name.
 
-There are tools about: audit, comments, favorites, files, groups, invites, members, pages, previews, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
+There are tools about: audit, comments, favorites, files, groups, invites, members, notifications, pages, previews, search, sharing, spaces, tags, tokens, versions, workspaces. The answer has up to 8 of them, each with all it does, its arguments with their fields, and how to call it. If none fits, it has the names of all.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
 {
@@ -1593,6 +1593,19 @@ There are tools about: audit, comments, favorites, files, groups, invites, membe
   "required": [
     "query"
   ],
+  "type": "object"
+}
+
+=== get_notification_count
+Gets how many notifications the caller has not read in the workspace.
+
+It counts what the list would show, and never past 99: then `count` is `more_than`.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {},
+  "required": [],
   "type": "object"
 }
 
@@ -1992,6 +2005,41 @@ The people in the workspace, by name.
     "continue": {
       "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
       "maxLength": 40,
+      "type": "string"
+    }
+  },
+  "required": [],
+  "type": "object"
+}
+
+=== list_notifications
+Lists what the caller was told in the workspace, newest first and 50 at a time.
+
+Somebody is told when a comment mentions them, when somebody answers in a thread that they wrote in, and
+when somebody starts a thread on a page that they made. Each notification has its page as it is called now
+and its comment as it is now. Only what is about a page that the caller can open now is listed, and nothing
+about a page in the trash. `named` is as for a thread.
+
+{"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "before": {
+      "description": "The `next` of the part before this one; left out for the newest",
+      "format": "uuid",
+      "type": "string"
+    },
+    "continue": {
+      "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+      "maxLength": 40,
+      "type": "string"
+    },
+    "state": {
+      "description": "Only those in this state; all if left out",
+      "enum": [
+        "unread",
+        "read"
+      ],
       "type": "string"
     }
   },
@@ -3296,6 +3344,67 @@ same search with the `next` of the answer as its `after`. `bad_request`: there a
   },
   "required": [
     "text"
+  ],
+  "type": "object"
+}
+
+=== set_notification_state
+Sets whether the caller has read one of their notifications, and answers how many are unread then.
+
+One that is not in the list of the caller is `not_found`: somebody else's, and one about a page that they
+cannot open now.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "notification_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "Whether its person has seen a notification.",
+      "enum": [
+        "unread",
+        "read"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "notification_id",
+    "destination",
+    "state"
+  ],
+  "type": "object"
+}
+
+=== set_notifications_read
+Sets a notification of the caller and every older one as read, and answers how many are unread then.
+
+`through` is the newest one that the caller has seen. What came after it stays unread. `not_found`: it is
+not in the list of the caller.
+
+{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false}
+{
+  "additionalProperties": false,
+  "properties": {
+    "destination": {
+      "description": "The server's line about this, word for word. `?` asks for it.",
+      "type": "string"
+    },
+    "through": {
+      "description": "Something that one person was told in a workspace. Later ones have greater ids.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "through"
   ],
   "type": "object"
 }
