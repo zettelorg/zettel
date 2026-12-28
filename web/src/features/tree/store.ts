@@ -8,7 +8,7 @@ import { Held } from "./held";
 import { applyPending, type PendingOp } from "./pending";
 import { SpacesKept } from "./spaces-kept";
 import { Tickets, type Ticket } from "./sync";
-import { isRowIn, Wanted } from "./wanted";
+import { Wanted } from "./wanted";
 import {
   loading,
   type Retry,
@@ -160,11 +160,9 @@ export class TreeStore {
   /** The spaces changed, and nothing else: asks for them. */
   spacesChanged(): void {
     if (this.#halted) return;
-    this.#spaces.read().then(
-      (spaces) => {
-        if (spaces === null) return;
-        this.#spaces.show(spaces);
-        this.#changed();
+    this.#spaces.readAgain().then(
+      (isShown) => {
+        if (isShown) this.#changed();
       },
       (error: unknown) => {
         this.#recover(error);
@@ -179,18 +177,23 @@ export class TreeStore {
   }
 
   /**
-   * A screen shows this page, so the tree holds it until the result is called, also when it is a
-   * row of a database, which no reading of the tree brings. It is asked for if it is not there.
+   * A screen shows this page, so the tree holds it and the pages above it until the result is
+   * called, also a row of a database, which no reading of the tree brings. They are asked for.
    */
   want(id: PageId): () => void {
-    const first = this.#wanted.add(id);
-    if (first && this.#loaded && !this.#base.byId.has(id)) this.#refresh([id], null, "show");
+    this.#ask(this.#wanted.add(id, this.#base));
     return () => {
-      if (!this.#wanted.drop(id) || !isRowIn(this.#base, id)) return;
-      this.#base = patchTree(this.#base, [], [id]);
+      const rows = this.#wanted.drop(id, this.#base);
+      if (rows.length === 0) return;
+      this.#base = patchTree(this.#base, [], rows);
       this.#hooks.saved();
       this.#changed();
     };
+  }
+
+  /** Asks for pages that a screen needs and that no reading of the tree brings. */
+  #ask(ids: readonly PageId[] = this.#wanted.missing(this.#base)): void {
+    if (this.#loaded && ids.length > 0) this.#refresh(ids, null, "show");
   }
 
   /** These pages are gone for the reader, at once and without a question. */
@@ -296,10 +299,10 @@ export class TreeStore {
     const here = fresh.flatMap((id) => found.get(id) ?? []);
     const shown =
       unknown === "show" ? here : this.#held.sift(here, (id) => this.#base.byId.has(id));
-    this.#patch(
-      shown,
-      fresh.filter((id) => !found.has(id)),
-    );
+    const gone = fresh.filter((id) => !found.has(id));
+    this.#patch(shown, gone);
+    // A page that came may be below a row, which is asked for in its turn.
+    this.#ask();
   }
 
   async #load(alongside: Promise<unknown> | null): Promise<void> {
@@ -378,7 +381,7 @@ export class TreeStore {
     if (come.length > 0) this.#hooks.appeared(come);
     this.#hooks.saved();
     if (loading.again !== null) this.reload(allOf(loading.again));
-    else if (rows.length > 0) this.#refresh(rows, null, "show");
+    else this.#ask(rows);
   }
 
   /**

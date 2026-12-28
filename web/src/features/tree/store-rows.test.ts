@@ -101,6 +101,61 @@ describe("the rows of a database", () => {
     expect(hooks.gone).not.toHaveBeenCalled();
   });
 
+  it("a row that is not there is asked for once", async () => {
+    const { store, pages } = await loadedWith(database);
+    store.want(page(5));
+    await pages[0]?.answer([]);
+    expect(store.view().tree.byId.has(page(5))).toBe(false);
+    expect(pages).toHaveLength(1);
+  });
+
+  it("the one above an open page is held with it, so that the page says where it is", async () => {
+    // The tree brings a page below a row, and not the row.
+    const below = aChild(7, 5);
+    const { store, pages, hooks } = await loadedWith(database, below);
+    expect(store.view().tree.ancestors(page(7))).toEqual([]);
+
+    const unwant = store.want(page(7));
+    expect(pages[0]?.question).toEqual([page(5)]);
+    await pages[0]?.answer([row(5)]);
+    expect(store.view().tree.ancestors(page(7))).toEqual([database, row(5)]);
+    expect(pages).toHaveLength(1);
+
+    // An event about the row keeps it, and a reading of the tree asks for it again.
+    store.changed([page(5)]);
+    await pages[1]?.answer([row(5, "Renamed")]);
+    expect(store.view().tree.byId.get(page(5))?.title).toBe("Renamed");
+
+    unwant();
+    const { tree } = store.view();
+    expect(tree.byId.has(page(5))).toBe(false);
+    expect(tree.byId.has(page(7))).toBe(true);
+    expect(hooks.gone).not.toHaveBeenCalled();
+  });
+
+  it("a row is held as long as one screen shows it or a page below it", async () => {
+    const { store, pages } = await loadedWith(database, aChild(7, 5));
+    const page7 = store.want(page(7));
+    const row5 = store.want(page(5));
+    await pages[0]?.answer([row(5)]);
+    row5();
+    expect(store.view().tree.byId.has(page(5))).toBe(true);
+    page7();
+    expect(store.view().tree.byId.has(page(5))).toBe(false);
+  });
+
+  it("a row that is open brings the row above its database", async () => {
+    // Database 8 is a page below row 5 of database 1, and row 9 is in it.
+    const inner = aChild(8, 5, { kind: "database" });
+    const { store, pages } = await loadedWith(database, inner);
+    store.want(page(9));
+    await pages[0]?.answer([aChild(9, 8)]);
+    expect(pages[1]?.question).toEqual([page(5)]);
+    await pages[1]?.answer([row(5)]);
+    const above = store.view().tree.ancestors(page(9));
+    expect(above.map(({ id }) => id)).toEqual([page(1), page(5), page(8)]);
+  });
+
   it("a page that is no row stays in the tree when its screen closes", async () => {
     const { store, pages } = await loadedWith(database, aNode(2));
     const unwant = store.want(page(2));

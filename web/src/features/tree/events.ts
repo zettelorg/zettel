@@ -48,6 +48,8 @@ export function forgetPages(client: QueryClient, workspace: WorkspaceId, ids: re
     client.removeQueries({ queryKey: keys.pageInvites(workspace, id) });
     client.removeQueries({ queryKey: keys.pageTags(workspace, id) });
     client.removeQueries({ queryKey: keys.pageProperties(workspace, id) });
+    // If it was a database: its columns, its views and its rows.
+    client.removeQueries({ queryKey: keys.database(workspace, id) });
   }
   const without = <Entry extends { page_id: PageId }>(list: Entry[] | undefined) =>
     list?.filter(({ page_id }) => !gone.has(page_id));
@@ -67,6 +69,9 @@ function handlers(
 ): EventHandlers {
   const outdated = (queryKey: readonly unknown[], exact = false) =>
     void client.invalidateQueries({ queryKey, exact });
+  // A page that changed, came or went may be a row, with another title or in another database
+  // than before. The tree does not hold the rows, so every database that is shown asks for its own.
+  const rowsOutdated = () => outdated(keys.databases(workspace));
   // What is kept next to the tree is asked for whether or not a screen shows it: the switcher
   // reads it without asking. Whoever shows one of them shows a failure too.
   const askFavorites = () => void client.query(favoritesQuery(workspace)).catch(unseen);
@@ -107,14 +112,17 @@ function handlers(
         outdated(keys.pageTags(workspace, id));
       }
       outdated(keys.tagged(workspace));
+      rowsOutdated();
     },
     pages_removed: ({ page_ids }) => {
       store.removed(page_ids);
       forgetPages(client, workspace, page_ids);
       outdated(keys.tagged(workspace));
+      rowsOutdated();
     },
     tree_changed: () => {
       store.changedMuch();
+      rowsOutdated();
     },
     // What the reader may open has changed, and maybe their role with it. The tree, the spaces
     // and the session are asked for at the same time and put on screen in one step: a space and
@@ -152,7 +160,7 @@ function handlers(
     // place of its database with that, so the rows of the databases are asked for again as well.
     values_changed: ({ page_ids }) => {
       for (const id of page_ids) outdated(keys.pageProperties(workspace, id));
-      outdated(keys.databases(workspace));
+      rowsOutdated();
     },
     // A property, an option, a column or a view is another one, or more values changed than an
     // event names: everything about properties is asked for again.
