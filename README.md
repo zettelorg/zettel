@@ -78,7 +78,7 @@ in [docs/install.md](docs/install.md) first.
 - [docs/configuration.md](docs/configuration.md): every setting, and the commands for whoever runs a server.
 - [docs/authentik.md](docs/authentik.md): sign in with authentik, step by step, and what that does not do for you.
 - [docs/backup.md](docs/backup.md): make a backup every night, test it, and put it back.
-- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, and what a large import needs.
+- [docs/limits.md](docs/limits.md): the largest file, the room for files, how many workspaces one person makes, what a large import needs, and how much people with a public link can take.
 - [docs/html-blocks.md](docs/html-blocks.md): blocks that show HTML, and what holds their scripts in, in which browser.
 - [docs/ztl.md](docs/ztl.md): `ztl`, the command line, for people and for scripts.
 - [docs/mcp.md](docs/mcp.md): let an AI assistant work with your notes, and what to look at when it asks.

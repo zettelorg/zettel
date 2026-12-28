@@ -15,14 +15,22 @@ use crate::app_error::AppError;
 /// After how long somebody who was refused should come back. By then the queue has moved on.
 pub(crate) const COME_BACK: Duration = Duration::from_secs(1);
 
-/// One semaphore for each key that somebody uses. Clones share them, and a key that nobody uses is
-/// forgotten.
-#[derive(Debug, Clone)]
-pub(crate) struct Lanes<K> {
-    lanes: Arc<Mutex<HashMap<K, Weak<Semaphore>>>>,
+/// One of something for each key that somebody uses: a semaphore, if nothing else is said. Clones share them, and
+/// a key that nobody uses is forgotten.
+#[derive(Debug)]
+pub(crate) struct Lanes<K, T = Semaphore> {
+    lanes: Arc<Mutex<HashMap<K, Weak<T>>>>,
 }
 
-impl<K> Default for Lanes<K> {
+impl<K, T> Clone for Lanes<K, T> {
+    fn clone(&self) -> Self {
+        Self {
+            lanes: Arc::clone(&self.lanes),
+        }
+    }
+}
+
+impl<K, T> Default for Lanes<K, T> {
     fn default() -> Self {
         Self {
             lanes: Arc::default(),
@@ -30,16 +38,15 @@ impl<K> Default for Lanes<K> {
     }
 }
 
-impl<K: Eq + Hash> Lanes<K> {
-    /// The semaphore of `key`, with `size` places. It lives as long as somebody holds it or a permit of
-    /// it.
-    pub(crate) fn lane(&self, key: K, size: usize) -> Arc<Semaphore> {
+impl<K: Eq + Hash, T> Lanes<K, T> {
+    /// What `key` has, which `make` makes if nobody has it. It lives as long as somebody holds it.
+    pub(crate) fn of(&self, key: K, make: impl FnOnce() -> T) -> Arc<T> {
         let mut lanes = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(lane) = lanes.get(&key).and_then(Weak::upgrade) {
             return lane;
         }
         lanes.retain(|_, lane| lane.strong_count() > 0);
-        let lane = Arc::new(Semaphore::new(size));
+        let lane = Arc::new(make());
         lanes.insert(key, Arc::downgrade(&lane));
         lane
     }
@@ -48,6 +55,14 @@ impl<K: Eq + Hash> Lanes<K> {
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.lanes.lock().unwrap().len()
+    }
+}
+
+impl<K: Eq + Hash> Lanes<K> {
+    /// The semaphore of `key`, with `size` places. It lives as long as somebody holds it or a permit of
+    /// it.
+    pub(crate) fn lane(&self, key: K, size: usize) -> Arc<Semaphore> {
+        self.of(key, || Semaphore::new(size))
     }
 }
 

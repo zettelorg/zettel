@@ -1,4 +1,5 @@
-//! How fast the body of a request has to come, where one that is slow keeps something from others.
+//! How fast the body of a request has to come, where one that is slow keeps something from others. How fast an answer
+//! has to be taken is the same rule, [`Pace`]: see `haste.rs`.
 
 use std::time::Duration;
 
@@ -26,6 +27,10 @@ impl From<Stopped> for AppError {
     }
 }
 
+/// How often it is looked at how much has come or gone, for whatever is large: a file that comes in, and an answer
+/// that a visitor takes. A train may go through a tunnel meanwhile.
+pub(crate) const WINDOW: Duration = Duration::from_secs(60);
+
 /// How long somebody may take.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Patience {
@@ -35,21 +40,58 @@ pub(crate) struct Patience {
     pub(crate) window: Duration,
 }
 
-/// Takes in a body whose bytes have to come at [`LEAST_SPEED`]: that is half a line of 256 kbit/s. Only the time
-/// counts for which the server waits for them, and not what it takes itself to do something with them.
+/// Bytes that have to come or go at [`LEAST_SPEED`]: that is half a line of 256 kbit/s. Only the time counts for which
+/// the server waits for them, and not what it takes itself to do something with them. This is the rule in both
+/// directions: for the body of a request ([`Speed`]) and for an answer that a visitor takes (`haste.rs`).
 #[derive(Debug)]
-pub(crate) struct Speed {
-    patience: Patience,
+pub(crate) struct Pace {
+    window: Duration,
     waited: Duration,
     came: usize,
+}
+
+impl Pace {
+    pub(crate) fn new(window: Duration) -> Self {
+        Self {
+            window,
+            waited: Duration::ZERO,
+            came: 0,
+        }
+    }
+
+    /// How long it can still be waited for until it is looked at how much has come.
+    pub(super) fn look_in(&self) -> Duration {
+        self.window.saturating_sub(self.waited)
+    }
+
+    /// Notes that the server has waited so long, and that so many bytes came then.
+    pub(super) fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), Stopped> {
+        self.waited += waited;
+        self.came += bytes;
+        if self.waited < self.window {
+            return Ok(());
+        }
+        let least = self.window.as_millis() * u128::from(LEAST_SPEED) / 1000;
+        if (self.came as u128) < least {
+            return Err(Stopped::TooSlow);
+        }
+        (self.waited, self.came) = (Duration::ZERO, 0);
+        Ok(())
+    }
+}
+
+/// Takes in a body whose bytes have to come at the [`Pace`], and of which something has to come now and then.
+#[derive(Debug)]
+pub(crate) struct Speed {
+    silence: Duration,
+    pace: Pace,
 }
 
 impl Speed {
     pub(crate) fn new(patience: Patience) -> Self {
         Self {
-            patience,
-            waited: Duration::ZERO,
-            came: 0,
+            silence: patience.silence,
+            pace: Pace::new(patience.window),
         }
     }
 
@@ -59,26 +101,12 @@ impl Speed {
         body: &mut BodyDataStream,
     ) -> Result<Option<Bytes>, Stopped> {
         let asked = Instant::now();
-        let received = timeout(self.patience.silence, body.next()).await;
+        let received = timeout(self.silence, body.next()).await;
         let received = received.map_err(|_elapsed| Stopped::TooSlow)?;
         let Some(bytes) = received.transpose().map_err(Stopped::Broken)? else {
             return Ok(None);
         };
-        self.note(asked.elapsed(), bytes.len())?;
+        self.pace.note(asked.elapsed(), bytes.len())?;
         Ok(Some(bytes))
-    }
-
-    fn note(&mut self, waited: Duration, bytes: usize) -> Result<(), Stopped> {
-        self.waited += waited;
-        self.came += bytes;
-        if self.waited < self.patience.window {
-            return Ok(());
-        }
-        let least = self.patience.window.as_secs() * u64::from(LEAST_SPEED);
-        if (self.came as u64) < least {
-            return Err(Stopped::TooSlow);
-        }
-        (self.waited, self.came) = (Duration::ZERO, 0);
-        Ok(())
     }
 }
