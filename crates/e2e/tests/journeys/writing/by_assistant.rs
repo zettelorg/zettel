@@ -9,7 +9,7 @@ use zettel_e2e::{Assistant, CallError, Told};
 use super::book::{Book, Change, Made, TagChange, line_of};
 
 /// The tool for a change, and what it is called with. `top` is the space of the writer. `None` for a file, whose
-/// bytes a tool cannot send.
+/// bytes a tool cannot send, and for a version, which has to be looked for first.
 pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'static str, Value)> {
     let place = |below: Option<u32>| match below {
         Some(page) => ParentRef::Page {
@@ -66,7 +66,7 @@ pub(super) fn call(book: &Book, top: ParentRef, change: Change) -> Option<(&'sta
                 json!({ "page_id": book.id(page), "body": text }),
             )
         }
-        Change::Upload(_) => return None,
+        Change::Upload(_) | Change::NameVersion(_) => return None,
     })
 }
 

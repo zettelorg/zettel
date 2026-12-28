@@ -148,11 +148,13 @@ impl<E: DocEngine> Room<E> {
         let by_engine = |update, writer| NewRow {
             update,
             author: None,
+            through: None,
             origin: Origin { writer, peer: None },
         };
         let original = NewRow {
             update: taken.update,
             author: Some(taken.account),
+            through: None,
             origin: Origin {
                 writer: taken.client,
                 peer: Some(taken.peer),
@@ -261,6 +263,7 @@ impl<E: DocEngine> Room<E> {
         let row = |update| NewRow {
             update,
             author: None,
+            through: None,
             origin,
         };
         let along = Along {

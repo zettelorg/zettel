@@ -4,15 +4,17 @@
 //! What happens comes first, then people, then numbers, and what somebody else has written comes last. Two
 //! places are separated by an arrow, which no title keeps (`zettel_mcp::words`).
 
+mod text;
+
 use zettel_api::{AccessLevel, GroupName, SharingMode, SpaceName, TagName, WorkspaceRole};
 use zettel_db::Scope;
 use zettel_db::approval::{
     Approver, Change, Deed, Hidden, InGroup, Label, Mark, Named, Opens, Place, Readers, Returned,
     Shift, Tagged, Thing, Who,
 };
-use zettel_db::body::Beginning;
-use zettel_doc::blocks::Extent;
 use zettel_mcp::{Approval, words};
+
+use text::{recovered, restored, rewritten, version_named};
 
 /// Asks for every change whether its line is the one that was approved.
 #[derive(Debug)]
@@ -50,6 +52,28 @@ fn line(deed: &Deed) -> String {
             "{}. Read by {}. Page: {}",
             rewritten(*extent),
             count(*readers),
+            place(page)
+        ),
+        Deed::RestoreText {
+            page,
+            from,
+            extent,
+            readers,
+        } => format!(
+            "{}. Read by {}. Page: {}",
+            restored(*from, *extent),
+            count(*readers),
+            place(page)
+        ),
+        Deed::NameVersion {
+            page,
+            at,
+            is_named,
+            seen_by,
+        } => format!(
+            "{}. The name is seen by {}. Page: {}",
+            version_named(*at, *is_named),
+            count(*seen_by),
             place(page)
         ),
         Deed::Recover {
@@ -223,91 +247,6 @@ fn line(deed: &Deed) -> String {
         Deed::UntagPage { tag, from, readers } => {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
-    }
-}
-
-/// `Change the text of a page of 120 blocks: 1 changed, 10 removed, and 312 characters are gone`
-fn rewritten(extent: Extent) -> String {
-    let Extent {
-        blocks,
-        changed,
-        moved,
-        gone,
-        new,
-        letters_gone,
-        comments_gone,
-        led_elsewhere,
-        links_new,
-        others_named,
-        files_exchanged,
-        things_gone,
-        formatted,
-    } = extent;
-    let page = match blocks {
-        1 => "a page of 1 block".to_owned(),
-        blocks => format!("a page of {blocks} blocks"),
-    };
-    let parts = [
-        (changed, "changed"),
-        (gone, "removed"),
-        (moved, "moved"),
-        (new, "added"),
-    ];
-    let parts: Vec<_> = parts
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
-    if parts.is_empty() {
-        return format!("Change nothing in the text of {page}");
-    }
-    // What the numbers before say little about. Whoever reads none of these knows that there is only more text.
-    let more = [
-        (letters_gone, "character is gone", "characters are gone"),
-        (comments_gone, "comment is gone", "comments are gone"),
-        (
-            things_gone,
-            "mention, link or file is gone",
-            "mentions, links or files are gone",
-        ),
-        (
-            led_elsewhere,
-            "block has a link that leads elsewhere",
-            "blocks have links that lead elsewhere",
-        ),
-        (links_new, "link is added", "links are added"),
-        (
-            others_named,
-            "block names another person",
-            "blocks name other people",
-        ),
-        (
-            files_exchanged,
-            "block has another picture or file",
-            "blocks have other pictures or files",
-        ),
-        (
-            formatted,
-            "block is formatted differently",
-            "blocks are formatted differently",
-        ),
-    ];
-    let more = more.into_iter().map(|(count, one, many)| match count {
-        0 => String::new(),
-        1 => format!(", and 1 {one}"),
-        count => format!(", and {count} {many}"),
-    });
-    let more: String = more.collect();
-    format!("Change the text of {page}: {}{more}", parts.join(", "))
-}
-
-fn recovered(with: Beginning) -> String {
-    match with {
-        Beginning::Empty => "Begin a damaged page again without any text".to_owned(),
-        Beginning::AsItWas(at) => format!(
-            "Begin a damaged page again with its text of {}",
-            words::to_the_second(at)
-        ),
     }
 }
 

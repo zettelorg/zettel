@@ -2,6 +2,7 @@ import {
   Copy,
   CornerUpRight,
   Ellipsis,
+  History,
   Link2,
   Star,
   StarOff,
@@ -11,10 +12,12 @@ import {
 import { useState } from "react";
 
 import type { PageNode } from "@/api/types";
+import { lastEditedBy, preparePageHistory } from "@/features/history";
 import { OtherNames } from "@/features/search";
 import { PagePicker } from "@/features/tree";
-import { Dialog, IconButton, Menu, MenuItem, MenuSeparator, MenuSub } from "@/ui";
+import { Dialog, IconButton, Menu, MenuItem, MenuNote, MenuSeparator, MenuSub } from "@/ui";
 
+import { editedMoment } from "./edited";
 import { called } from "./names";
 import type { PageMenuState } from "./use-page-menu";
 
@@ -99,17 +102,47 @@ function OtherNamesDialog({ node, onClose }: { node: PageNode; onClose: () => vo
 }
 
 /**
- * What can be done with the page on the screen, behind one button in the top bar. A reader who
- * may not change the page still gets its link and their favourites.
+ * At the foot of the menu, for everybody who can read the page: who last edited it, through what
+ * if a program did it, and when. It is no item: there is nothing to choose.
  */
-export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }) {
+function LastEdited({ node }: { node: PageNode }) {
+  return (
+    <>
+      <MenuSeparator />
+      <MenuNote>
+        <span className="block wrap-anywhere">{lastEditedBy(node.edited_by)}</span>
+        <span className="block">{editedMoment(node)}</span>
+      </MenuNote>
+    </>
+  );
+}
+
+export interface PageMenuProps {
+  node: PageNode;
+  menu: PageMenuState;
+  /** Opens the history of the page. Only somebody who may edit it is offered that. */
+  onHistory: () => void;
+}
+
+/**
+ * What can be done with the page on the screen, behind one button in the top bar. A reader who
+ * may not change the page still gets its link and their favourites, and who last edited it.
+ */
+export function PageMenu({ node, menu, onHistory }: PageMenuProps) {
   const [moving, setMoving] = useState(false);
   const [naming, setNaming] = useState(false);
   // A reader has nothing to do there unless the page has such names to read.
   const hasNames = menu.mayEdit || node.other_names.length > 0;
   return (
     <>
-      <Menu align="end" trigger={<IconButton icon={Ellipsis} label="Page actions" />}>
+      <Menu
+        align="end"
+        trigger={<IconButton icon={Ellipsis} label="Page actions" />}
+        onOpenChange={(open) => {
+          // Its code is fetched while the menu is read, so the dialog is there when it is chosen.
+          if (open && menu.mayEdit) preparePageHistory();
+        }}
+      >
         <FavoriteItem favorite={menu.favorite} />
         <MenuItem icon={Link2} onClick={menu.copyLink}>
           Copy link
@@ -125,12 +158,16 @@ export function PageMenu({ node, menu }: { node: PageNode; menu: PageMenuState }
             <MenuItem icon={CornerUpRight} onClick={() => setMoving(true)}>
               Move to…
             </MenuItem>
+            <MenuItem icon={History} onClick={onHistory}>
+              Version history
+            </MenuItem>
             <MenuSeparator />
             <MenuItem icon={Trash2} tone="danger" onClick={menu.trash}>
               Move to trash
             </MenuItem>
           </>
         )}
+        <LastEdited node={node} />
       </Menu>
       {moving && <MoveTo node={node} move={menu.move} onClose={() => setMoving(false)} />}
       {naming && <OtherNamesDialog node={node} onClose={() => setNaming(false)} />}

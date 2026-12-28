@@ -78,6 +78,7 @@ fn a_transaction_begins_in_one_place() -> Result<()> {
         "body/sessions.rs: require_sessions",
         "body/snapshot.rs: store_snapshot_now",
         "body/start_over.rs: keep_damaged",
+        "body/thinning.rs: thin_versions",
         "body/writer.rs: announce",
         // Removes what somebody has deleted before, in a transaction of `Db::write_in`.
         "removal.rs: step",

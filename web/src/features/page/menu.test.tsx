@@ -36,6 +36,7 @@ describe("the menu of a page", () => {
       "Duplicate",
       "Other names…",
       "Move to…",
+      "Version history",
       "Move to trash",
     ]);
   });
@@ -57,6 +58,7 @@ describe("the menu of a page", () => {
       "Copy link",
       "Other names…",
       "Move to…",
+      "Version history",
       "Move to trash",
     ]);
   });

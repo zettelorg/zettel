@@ -103,7 +103,7 @@ pub(crate) async fn write_page_blocks(
         WriteBody::Replace { blocks, expected } => {
             let expected =
                 expected.map_or(Expected::Any, |read| Expected::Version(read.on(page_id)));
-            page.replace(expected, &WholePage(blocks)).await?.0
+            page.replace(expected, &WholePage(blocks)).await?.at
         }
     };
     drop(turn);

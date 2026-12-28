@@ -102,6 +102,12 @@ tokens list
 tokens list-activity [--before <ID>]
 tokens list-reads
 tokens revoke <TOKEN>
+versions changes <PAGE> <VERSION> [--with <before|now>]
+versions get <PAGE> <VERSION>
+versions list <PAGE> [--before <BEFORE>]
+versions read <PAGE> <VERSION>
+versions rename <PAGE> <VERSION> (--name <NAME> | --no-name)
+versions restore <PAGE> <VERSION>
 workspaces create --name <NAME> --slug <SLUG>
 workspaces delete --confirm <CONFIRM>
 workspaces get

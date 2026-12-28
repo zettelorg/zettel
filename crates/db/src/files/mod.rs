@@ -7,6 +7,10 @@
 //! **Nobody learns that a workspace has the same bytes already.** They are stored once, but whoever sends
 //! them again waits as long, needs as much room and gets the same answer as for bytes that nobody has.
 //!
+//! **A file stays as long as its page.** Nobody deletes one because the page does not show it any more: an older version
+//! may, and it can be restored. Whoever wants to delete such files has to look for them in what is on the page now, in its
+//! log and its damaged documents, and in `page_revision.blocks` of every version that is kept.
+//!
 //! **Bytes are deleted later than what they belong to**, however that goes: see `dropped.rs`.
 
 mod attach;

@@ -205,6 +205,15 @@ impl Reading<'_> {
                 .zip(others)
                 .flat_map(|(file, other)| [named(file.page, file), named(other.id, file)])
                 .collect()
+        } else if path.contains("{version_id}") {
+            // One of each page: another one of it says the same to everybody.
+            let versions: BTreeMap<_, _> = truth.versions.iter().map(|it| (it.page, it)).collect();
+            let named = |at, version| vec![page(at), ("{version_id}", version)];
+            // Some also by the address of another page.
+            let others = truth.pages.iter().zip(versions.values().rev()).take(3);
+            let others = others.map(|(other, it)| named(other.id, it.id));
+            let own = versions.values().map(|it| named(it.page, it.id));
+            own.chain(others).collect()
         } else if path.contains("{tag_id}") {
             truth
                 .tags
@@ -247,6 +256,8 @@ impl Reading<'_> {
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
                 }
+                // With the version before it, or with the page. The one before it is read by itself as well.
+                (Place::Query, "with") => queries.push("?with=now".to_owned()),
                 // Of a tag. Nobody finds one by its name that they do not know of.
                 (Place::Query, "name") => {
                     let names = self
@@ -550,6 +561,10 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/pages/{page_id}/files",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
+        "/pages/{page_id}/versions",
+        "/pages/{page_id}/versions/{version_id}",
+        "/pages/{page_id}/versions/{version_id}/changes",
+        "/pages/{page_id}/versions/{version_id}/markdown",
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",

@@ -34,8 +34,11 @@ const STATE: &str = "SELECT json_build_object(
       'space', space_id, 'parent', parent_id, 'title', title, 'other_names', other_names,
       'trash_root', trash_root_id)
       ORDER BY id), '[]') FROM pages),
+  'edited_with', (SELECT coalesce(json_object_agg(id, edited_token), '{}') FROM pages WHERE edited_token IS NOT NULL),
   'files', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id, 'name', name)
       ORDER BY id), '[]') FROM files),
+  'versions', (SELECT coalesce(json_agg(json_build_object('id', id, 'page', page_id) ORDER BY id), '[]')
+      FROM page_revision),
   'tags', (SELECT coalesce(json_agg(json_build_object('workspace', workspace_id, 'id', id, 'name', name,
       'pages', (SELECT coalesce(json_agg(page_id ORDER BY page_id), '[]') FROM property_values v
                  WHERE v.workspace_id = o.workspace_id AND v.option_id = o.id)) ORDER BY id), '[]')
@@ -110,6 +113,13 @@ pub(super) struct File {
     name: String,
 }
 
+/// An older version of a page.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct Version {
+    pub(super) id: Uuid,
+    pub(super) page: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Tag {
     pub(super) workspace: Uuid,
@@ -182,7 +192,10 @@ pub(super) struct Truth {
     pub(super) lists: Vec<List>,
     grants: Vec<Grant>,
     pub(super) pages: Vec<Page>,
+    /// What the token is called that has edited a page.
+    edited_with: BTreeMap<Uuid, String>,
     pub(super) files: Vec<File>,
+    pub(super) versions: Vec<Version>,
     pub(super) tags: Vec<Tag>,
     pub(super) imports: Vec<Import>,
     pub(super) invites: Vec<Invite>,
@@ -198,6 +211,9 @@ pub(super) struct Truth {
     /// What stands on each page, or has stood there.
     #[serde(skip)]
     texts: BTreeMap<Uuid, Known>,
+    /// What only its older versions have, for whoever may edit it.
+    #[serde(skip)]
+    older: BTreeMap<Uuid, Known>,
 }
 
 /// Everything that an answer to somebody may name.
@@ -223,7 +239,8 @@ impl Truth {
         let mut truth: Self = serde_json::from_str(&row)?;
         let members = truth.members.iter();
         truth.ever = members.map(|it| (it.workspace, it.user)).collect();
-        truth.texts = texts::read(db).await?;
+        truth.texts = texts::read(db, texts::NOW).await?;
+        truth.older = texts::read(db, texts::BEFORE).await?;
         Ok(truth)
     }
 
@@ -234,14 +251,23 @@ impl Truth {
         Ok(truth)
     }
 
-    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something.
+    /// Whether nothing else is stored than in `other`, but for the note that a program asked for something, and what
+    /// the server keeps by itself some time after a text was changed.
     pub(super) fn is_unchanged_in(&self, other: &Self) -> bool {
         let programs_did = self.programs_did.clone();
         *self
             == Self {
                 programs_did,
+                versions: self.versions.clone(),
+                older: self.older.clone(),
+                edited_with: self.edited_with.clone(),
                 ..other.clone()
             }
+    }
+
+    /// Whether a version of a page was kept, or has gone, since then.
+    pub(super) fn has_other_versions(&self, then: &Self) -> bool {
+        self.versions != then.versions
     }
 
     pub(super) fn role(&self, workspace: Uuid, user: Uuid) -> Option<&str> {
@@ -443,6 +469,17 @@ impl Truth {
                     known.marks.extend(marks(&file.name));
                 }
             }
+            if level >= EDIT {
+                let token = self.edited_with.get(&page.id);
+                known
+                    .marks
+                    .extend(token.map(|it| marks(it)).unwrap_or_default());
+            }
+            if level >= EDIT && page.trash_root.is_none() {
+                let versions = self.versions.iter().filter(|it| it.page == page.id);
+                known.ids.extend(versions.map(|version| version.id));
+                known = known.and(self.older.get(&page.id).cloned().unwrap_or_default());
+            }
             if level == FULL {
                 let mut invites: Vec<_> = self.invites.iter().collect();
                 invites.retain(|invite| invite.page == Some(page.id));
@@ -534,7 +571,7 @@ impl Truth {
 pub(super) fn marks(text: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for word in [
-        "SECRET-", "TEXT-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
+        "SECRET-", "TEXT-", "TOKEN-", "OLD-", "ROOM-", "FILE-", "TAG-", "ZIP-", "NOTE-",
     ] {
         for (at, _) in text.match_indices(word) {
             let end = text[at..].find('.').map_or(text.len(), |end| at + end + 1);

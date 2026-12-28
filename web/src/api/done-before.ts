@@ -234,6 +234,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
   "POST /api/workspaces/{workspace_id}/search/rebuild": ({ ask, input: { path } }) =>
     ask("GET /api/workspaces/{workspace_id}/search/state", { path }),
@@ -250,6 +251,7 @@ const answers: { [Route in Change]: Again<Route> } = {
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/favorite": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/markdown": never,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/spaces/{space_id}/access": nothing,
 };

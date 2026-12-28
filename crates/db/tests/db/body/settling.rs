@@ -4,12 +4,11 @@ use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
 use uuid::Uuid;
-use zettel_api::PageId;
+use zettel_api::{PageId, VersionCause};
 use zettel_collab::{Generation, LogEntry, LogSeq, WriterEpoch};
 use zettel_db::DbError;
 use zettel_db::body::{
     Damage, DamagedBody, Needs, NewRevision, NewSnapshot, PageContent, Projection, ReadBody,
-    RevisionCause,
 };
 use zettel_doc::engine::{ClientId, DocEngine as _};
 use zettel_test_support::fixtures::paragraph;
@@ -286,8 +285,12 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
             .await
     };
     let first = end(&server.read(page).await?);
-    capture(first, RevisionCause::Auto, "one").await?;
-    capture(first, RevisionCause::BeforeRestore, "again").await?;
+    let kept = capture(first, VersionCause::Auto, "one").await?;
+    assert!(kept.is_some());
+    // What was there already is now also the way back from something.
+    for cause in [VersionCause::BeforeRestore, VersionCause::Auto] {
+        assert_eq!(capture(first, cause, "again").await?, kept);
+    }
 
     // Two people, and the server itself.
     server.write(page, &["Three", "Four", "Five"]).await?;
@@ -308,7 +311,7 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
         .run("UPDATE page_revision SET id = 'ffffffff-ffff-7fff-bfff-ffffffffffff' WHERE page_id = $1", page)
         .await?;
     let last = end(&server.read(page).await?);
-    capture(last, RevisionCause::BeforeReplace, "two").await?;
+    capture(last, VersionCause::BeforeReplace, "two").await?;
     let kept: Vec<(i64, String, String, String, Vec<Uuid>)> = sqlx::query_as(
         "SELECT seq, cause, title, blocks::text, contributors FROM page_revision
           WHERE page_id = $1 ORDER BY seq",
@@ -321,7 +324,7 @@ async fn a_revision_is_kept_once_for_an_entry_with_who_wrote_it() -> Result<()> 
     };
     assert_eq!(
         (one.0, one.1.as_str(), one.2.as_str()),
-        (2, "auto", "Budget")
+        (2, "before_restore", "Budget")
     );
     assert_eq!(one.4, [server.member().0]);
     assert_eq!(
@@ -482,7 +485,7 @@ async fn a_server_that_was_replaced_settles_nothing() -> Result<()> {
     let (db, writer) = (server.db(), server.writer());
     let revision = NewRevision {
         at: end(&read),
-        cause: RevisionCause::Auto,
+        cause: VersionCause::Auto,
         content: PageContent::new(Vec::new()),
     };
     let projection = Projection {

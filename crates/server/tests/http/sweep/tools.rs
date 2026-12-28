@@ -25,7 +25,7 @@ use crate::support::App;
 /// take longer with every new route.
 type Area = fn() -> Vec<Case>;
 
-const AREAS: [Area; 11] = [
+const AREAS: [Area; 12] = [
     super::cases_tenancy::cases,
     super::cases_spaces::cases,
     super::cases_pages::cases,
@@ -37,6 +37,7 @@ const AREAS: [Area; 11] = [
     super::cases_tags::cases,
     super::cases_imports::cases,
     super::cases_search::cases,
+    super::cases_versions::cases,
 ];
 
 fn is_tool(operation: &Operation) -> bool {
@@ -491,4 +492,5 @@ each_area! {
     tools_of_tags_are_refused_as_their_routes_are = 8,
     tools_of_imports_are_refused_as_their_routes_are = 9,
     tools_of_search_are_refused_as_their_routes_are = 10,
+    tools_of_versions_are_refused_as_their_routes_are = 11,
 }

@@ -390,13 +390,14 @@ async fn without_consent_it_reads_everything_and_carries_nothing() -> Result<()>
 #[tokio::test]
 async fn inside_a_space_it_finds_nothing() -> Result<()> {
     let scene = Scene::new().await?;
-    let assistant = scene.assistant(Kind::OneSpace).await?;
     let mut read = 0;
-    for tool in assistant.tools().await? {
+    for tool in scene.assistant(Kind::OneSpace).await?.tools().await? {
         if tool["annotations"]["readOnlyHint"] != true {
             continue;
         }
         let name = tool["name"].as_str().unwrap_or_default();
+        // Each with a token of its own: one may only ask so often.
+        let assistant = scene.assistant(Kind::OneSpace).await?;
         for arguments in scene.attempts(&tool["inputSchema"]) {
             let told = format!("{:?}", assistant.call(name, arguments).await?);
             assert!(!told.contains(MARKER), "{name}: {told}");

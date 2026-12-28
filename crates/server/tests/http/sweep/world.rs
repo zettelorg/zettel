@@ -5,16 +5,17 @@ use std::ops::Deref;
 
 use anyhow::{Result, ensure};
 use axum::http::header;
+use zettel_api::VersionId;
 use zettel_ops::Audience;
 use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{
-    self, Actor, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, TagWorld,
+    self, Actor, Bodies, BodyWorld, Fixture, ImportWorld, Imports, PageWorld, TagWorld, paragraph,
 };
 
 use crate::support::Call;
 
 /// The people and workspaces of [`fixtures::World`], which it can be used as, and pages with content in
-/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `tags` and `imports`.
+/// both. A case finds the ids it needs in `a`, `pages`, `bodies`, `version`, `tags` and `imports`.
 #[derive(Debug, Clone)]
 pub(super) struct World {
     people: fixtures::World,
@@ -24,6 +25,9 @@ pub(super) struct World {
     /// What is on `pages`.
     pub(super) bodies: BodyWorld,
     bodies_of_b: BodyWorld,
+    /// An older version of `child`.
+    pub(super) version: VersionId,
+    version_of_b: VersionId,
     /// On `pages`.
     pub(super) tags: TagWorld,
     tags_of_b: TagWorld,
@@ -50,6 +54,8 @@ impl World {
         let world = Self {
             bodies: BodyWorld::create(db, &people.a, &pages).await?,
             bodies_of_b: BodyWorld::create(db, &people.b, &pages_of_b).await?,
+            version: older_version(db, &people.a, &pages).await?,
+            version_of_b: older_version(db, &people.b, &pages_of_b).await?,
             tags: TagWorld::create(db, &people.a, &pages).await?,
             tags_of_b: TagWorld::create(db, &people.b, &pages_of_b).await?,
             imports: imports(db, &people.a, &pages).await?,
@@ -188,6 +194,12 @@ impl Credential {
     }
 }
 
+async fn older_version(db: &TestDb, workspace: &Fixture, pages: &PageWorld) -> Result<VersionId> {
+    let bodies = Bodies::new(db, workspace).await?;
+    let draft = [paragraph("A draft")];
+    bodies.older_version(pages.child, &draft).await
+}
+
 /// The same world with A and B exchanged, to ask a case for ids in B.
 pub(super) fn swapped(world: &World) -> World {
     let (a, b) = (world.b.clone(), world.a.clone());
@@ -201,6 +213,8 @@ pub(super) fn swapped(world: &World) -> World {
         pages_of_b: world.pages.clone(),
         bodies: world.bodies_of_b.clone(),
         bodies_of_b: world.bodies.clone(),
+        version: world.version_of_b,
+        version_of_b: world.version,
         tags: world.tags_of_b,
         tags_of_b: world.tags,
         imports: world.imports_of_b,

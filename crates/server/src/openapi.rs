@@ -38,6 +38,7 @@ use crate::router::documented;
             // In the query, where the types of a route are not found by themselves.
             zettel_api::FileDisposition,
             zettel_api::ImportItemFilter,
+            zettel_api::CompareWith,
             // The values of `kind` on a text in a document.
             zettel_api::TextKind,
         ),

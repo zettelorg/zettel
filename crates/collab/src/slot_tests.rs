@@ -39,6 +39,7 @@ fn group(seqs: std::ops::RangeInclusive<u32>, bytes: usize) -> Group {
         seq: LogSeq::new(seq),
         update: OriginalUpdate::new(Bytes::from(vec![0; bytes])),
         author: None,
+        through: None,
         origin,
     });
     Group {

@@ -21,6 +21,8 @@ struct Written {
     tags: BTreeSet<Key>,
     /// The lines on it.
     text: Vec<String>,
+    /// What its oldest version is called.
+    version: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +74,8 @@ pub(super) enum Change {
     Upload(Key),
     /// One more line at its end.
     Text(Key),
+    /// A name for its oldest version.
+    NameVersion(Key),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -90,7 +94,7 @@ pub(super) fn line_of(title: &str) -> String {
 
 impl Book {
     /// How many values [`Book::think_of`] knows. Some mean the same, which is then done more often.
-    pub(super) const KINDS: u32 = 33;
+    pub(super) const KINDS: u32 = 34;
     /// Those below this are stored with one `COMMIT`. An upload takes room with one of its own first, and the
     /// text of a page is stored by its room, which does so again until it knows how that went.
     pub(super) const OF_ONE_COMMIT: u32 = 29;
@@ -177,6 +181,8 @@ impl Book {
             18 => Change::Duplicate(one_of(&is_live)?),
             19 => Change::MakeGroup,
             29 | 30 => Change::Upload(one_of(&is_live)?),
+            // The server keeps the first version soon after the first text.
+            33 => Change::NameVersion(one_of(&|key, it| is_live(key, it) && !it.text.is_empty())?),
             _ => Change::Text(one_of(&is_live)?),
         })
     }
@@ -254,6 +260,7 @@ impl Book {
                     trashed_with: None,
                     tags: BTreeSet::new(),
                     text: Vec::new(),
+                    version: None,
                 };
                 next.pages.insert(self.next, page);
             }
@@ -283,6 +290,7 @@ impl Book {
             Change::Tag(change) => next.change_tags(change, title, made),
             Change::Upload(page) => next.files.push((page, title)),
             Change::Text(page) => next.page(page).text.push(title),
+            Change::NameVersion(page) => next.page(page).version = Some(title),
         }
         next
     }
@@ -321,7 +329,7 @@ impl Book {
         self.pages.get_mut(&page).unwrap()
     }
 
-    /// With its text. Without what is in the trash, or below another page with an access list of its own, and
+    /// With its text and without its versions. Without what is in the trash, or below another page with an access list of its own, and
     /// without tags and the files that the text does not show.
     fn copy(&mut self, page: Key, above: Option<Key>, suffix: &str) {
         let copy = Written {
@@ -329,6 +337,7 @@ impl Book {
             above,
             title: format!("{}{suffix}", self.pages[&page].title),
             tags: BTreeSet::new(),
+            version: None,
             ..self.pages[&page].clone()
         };
         let key = self.next;
@@ -383,7 +392,12 @@ impl Book {
             let lines = page.text.iter();
             lines.map(|line| format!("text {line} on {}", page.title))
         });
-        let lines = pages.chain(groups).chain(tags).chain(files).chain(text);
+        let versions = self.pages.values().filter_map(|page| {
+            let name = page.version.as_ref()?;
+            Some(format!("version {name} of {}", page.title))
+        });
+        let lines = pages.chain(groups).chain(tags).chain(files);
+        let lines = lines.chain(text).chain(versions);
         let mut lines: Vec<String> = lines.collect();
         lines.sort();
         lines
@@ -418,6 +432,9 @@ pub(super) const PICTURE: &str = "
             WHERE u.page_id = d.page_id AND u.generation = d.generation AND u.seq > d.snapshot_seq) kept
       CROSS JOIN LATERAL regexp_matches(kept.bytes, '(' || $2 || '-[0-9]+) is a line', 'g') line
      WHERE p.space_id = $1::uuid
+    UNION ALL
+    SELECT 'version ' || r.name || ' of ' || p.title FROM page_revision r JOIN pages p ON p.id = r.page_id
+     WHERE p.space_id = $1::uuid AND r.name IS NOT NULL
     UNION ALL
     SELECT 'group ' || name FROM groups WHERE starts_with(name, $2 || '-')
     UNION ALL

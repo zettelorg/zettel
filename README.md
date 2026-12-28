@@ -30,12 +30,11 @@ workspaces on one server know nothing of each other.
 
 ![The same page with dark colors](docs/images/page-dark.png)
 
-And also: sign-in with Authentik or another OIDC provider, groups and guests, a REST API with a
-[command line](docs/ztl.md) for all of it, and an [MCP server](docs/mcp.md), so that AI assistants can work with your
-notes, with your rights.
+And also: the history of every page, with who wrote what and the way back to an older version, sign-in with Authentik
+or another OIDC provider, groups and guests, a REST API with a [command line](docs/ztl.md) for all of it, and an
+[MCP server](docs/mcp.md), so that AI assistants can work with your notes, with your rights.
 
-**It is young.** The import from Trilium is nearly there. Page
-history, databases, comments and public links are planned, and
+**It is young.** The import from Trilium is nearly there. Databases, comments and public links are planned, and
 [the issues](https://git.example.org/perf3ct/zettel/issues) say how far each of them is. Until there is a first release, keep a copy of what matters.
 
 ## Run it

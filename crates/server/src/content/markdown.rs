@@ -5,8 +5,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, MarkdownBody, MarkdownVersion, PageId, PageVersion, TextExchange,
-    WorkspaceId, WriteMarkdown, WrittenMarkdown,
+    AccessLevel, ApiErrorCode, Block, MarkdownBody, MarkdownVersion, PageId, PageVersion,
+    TextExchange, WorkspaceId, WriteMarkdown, WrittenMarkdown,
 };
 use zettel_db::Scope;
 use zettel_doc::markdown::{
@@ -19,7 +19,7 @@ use super::memory::{Claim, check_new, claim, whose};
 use super::names::NameBook;
 use super::refused::{BODY_CHANGED, TOO_LARGE};
 use super::stored::{self, Content};
-use super::writing::{Change, Expected, Wanted, Writing};
+use super::writing::{Change, Expected, Replaced, Wanted, Writing};
 use crate::app_error::AppError;
 use crate::auth::{AnyMember, PageScoped};
 use crate::error::Refusals;
@@ -59,7 +59,26 @@ pub(crate) async fn read_page(
 ) -> Result<Json<MarkdownBody>, AppError> {
     let page = state.db().page_access(&scope, page_id, AccessLevel::View);
     let (Content { at, blocks }, claim) = stored::read(&state, &page.await?).await?;
-    let mut book = NameBook::new(state.db(), &scope);
+    let Rendered {
+        markdown,
+        lost,
+        names,
+    } = rendered(&state, &scope, blocks, claim).await?;
+    Ok(Json(MarkdownBody {
+        version: MarkdownVersion::new(PageVersion::of(page_id, at), names.to_bytes()),
+        markdown,
+        loses: lost.into_iter().collect(),
+    }))
+}
+
+/// Blocks as Markdown, with the names that the caller may know today.
+pub(super) async fn rendered(
+    state: &AppState,
+    scope: &Scope,
+    blocks: Vec<Block>,
+    claim: Claim,
+) -> Result<Rendered, AppError> {
+    let mut book = NameBook::new(state.db(), scope);
     book.learn(&blocks).await?;
     let names = book.names().clone();
     let rendered = state.cpu().run(Lane::Interactive, move || {
@@ -67,16 +86,7 @@ pub(crate) async fn read_page(
         drop((blocks, claim));
         rendered
     });
-    let Rendered {
-        markdown,
-        lost,
-        names,
-    } = rendered.await?.map_err(no_markdown)?;
-    Ok(Json(MarkdownBody {
-        version: MarkdownVersion::new(PageVersion::of(page_id, at), names.to_bytes()),
-        markdown,
-        loses: lost.into_iter().collect(),
-    }))
+    rendered.await?.map_err(no_markdown)
 }
 
 /// Writes Markdown at the end of a page, in place of all that is there, or in place of single pieces.
@@ -218,7 +228,8 @@ async fn rewrite_page(
         text: Arc::new(text),
         read,
     };
-    let (at, Note { names, lost }) = page.replace(expected, &change).await?;
+    let Replaced { at, note, .. } = page.replace(expected, &change).await?;
+    let Note { names, lost } = note;
     let version = page.version(at);
     Ok(Json(WrittenMarkdown {
         version: match names {

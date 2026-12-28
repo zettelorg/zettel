@@ -12,8 +12,8 @@ export type AuditEntry = { id: AuditEntryId, at: Timestamp,
 actor: Person | null, via: AuditVia, action: AuditAction, 
 /**
  * The id of what was changed: an account, a group, a space and so on, which is why it has no
- * id type of its own. `null` for an invite to a page, and for a space that the reader can neither
- * open nor has changed themselves in this entry.
+ * id type of its own. `null` for an invite to a page, and for a space or a page that the reader can
+ * neither open nor has changed themselves in this entry.
  */
 subject: string | null, 
 /**

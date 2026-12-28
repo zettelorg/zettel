@@ -37,7 +37,7 @@ pub enum PageOutcome {
 }
 
 impl Db {
-    /// Makes these pages with what is on them, and writes down that they are made, in one transaction. A
+    /// Makes these pages with what is on them, each with `import` in `edited_via` (see `editor.rs`), and writes down that they are made, in one transaction. A
     /// note that is no longer pending is left out, so doing it again does nothing. `false`: the import was
     /// cancelled, and nothing is made any more.
     ///

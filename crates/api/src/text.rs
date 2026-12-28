@@ -149,8 +149,7 @@ wire_text! {
 }
 
 wire_text! {
-    /// The title of a page: a single line. White space around it is removed. Empty means that the
-    /// page has no title yet.
+    /// The title of a page: a single line. Empty: it has no title yet.
     #[derive(Debug)]
     PageTitle {
         what: "page title",

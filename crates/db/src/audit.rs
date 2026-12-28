@@ -3,6 +3,8 @@
 //! An entry is an enum, not free text, so nobody can write a page's title into a log that admins
 //! read. The names in it are the ones admins gave.
 
+mod apart;
+
 use anyhow::anyhow;
 use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
@@ -17,8 +19,9 @@ use crate::access::{as_reader, readable_cte};
 use crate::codec::decode;
 use crate::tenancy::person;
 use crate::{Db, DbError, Scope};
+pub(crate) use apart::{record_edit, record_invite_ended_by_reset};
 
-/// Something that happened in a workspace.
+/// Something that happened in a workspace. What happens to the text of a page is written down by `record_edit`.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkspaceAudit<'a> {
     WorkspaceRenamed {
@@ -331,32 +334,6 @@ impl InstanceAudit<'_> {
     }
 }
 
-/// Writes to a workspace's log that an invite ended with the password of `user`, who made it. The only
-/// line there that does not come from `WorkspaceTx::audit`: a reset holds no lock of a workspace, for
-/// the reason that is given at `end_all_invites_of`.
-pub(crate) async fn record_invite_ended_by_reset(
-    conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    ended: &WorkspaceAudit<'_>,
-    user: UserId,
-) -> Result<(), DbError> {
-    let line = ended.line(workspace);
-    sqlx::query(
-        "INSERT INTO audit_log (workspace_id, id, actor_id, action, subject_id, detail, via)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(workspace.0)
-    .bind(AuditEntryId::generate().0)
-    .bind(user.0)
-    .bind(line.action.as_str())
-    .bind(line.subject)
-    .bind(line.detail)
-    .bind(VIA_SESSION)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
 /// The words of `audit_log.via`.
 pub(crate) const VIA_SESSION: &str = "session";
 pub(crate) const VIA_REST: &str = "rest";
@@ -411,7 +388,7 @@ impl TryFrom<EntryRow> for AuditEntry {
 struct WorkspaceRow {
     #[sqlx(flatten)]
     entry: EntryRow,
-    /// Whether the subject is a space or an access list that they can read now.
+    /// Whether the subject is a space, a page or an access list that they can read now.
     is_open: bool,
     /// Whether they did it themselves, and so knew what it was about.
     is_own: bool,
@@ -421,8 +398,8 @@ struct WorkspaceRow {
 enum Secret {
     /// It says all there is.
     Nothing,
-    /// A space, which has its name in the detail.
-    Space,
+    /// A space, which has its name in the detail, or a page.
+    Place,
     /// An access list. The detail is a reason, written to be read.
     List,
     /// An invite to a page. Which one is told to nobody here: whoever has full access to the page finds
@@ -434,9 +411,11 @@ enum Secret {
 fn secret_of(action: AuditAction) -> Secret {
     use AuditAction as A;
     match action {
-        A::SpaceCreated | A::SpaceRenamed | A::SpaceDeleted | A::SpaceAccessChanged => {
-            Secret::Space
-        }
+        A::SpaceCreated
+        | A::SpaceRenamed
+        | A::SpaceDeleted
+        | A::SpaceAccessChanged
+        | A::PageVersionRestored => Secret::Place,
         A::AccessTakenOver => Secret::List,
         A::PageInviteCreated | A::PageInviteLinkRenewed | A::PageInviteRevoked => {
             Secret::PageInvite
@@ -484,7 +463,7 @@ impl WorkspaceRow {
         let may_know = self.is_open || self.is_own;
         let entry = self.entry;
         Ok(match secret_of(decode(entry.action.as_str())?) {
-            Secret::Space if !may_know => EntryRow {
+            Secret::Place if !may_know => EntryRow {
                 subject_id: None,
                 subject_name: None,
                 detail: None,
@@ -499,7 +478,7 @@ impl WorkspaceRow {
                 detail: None,
                 ..entry
             },
-            Secret::Nothing | Secret::Space | Secret::List => entry,
+            Secret::Nothing | Secret::Place | Secret::List => entry,
         })
     }
 }
@@ -562,12 +541,14 @@ impl Db {
              SELECT l.id, l.at, l.actor_id, u.display_name AS actor_name, l.action, l.subject_id,
                     coalesce(s.display_name, g.name, open.name) AS subject_name, l.detail,
                     l.via, l.token_name,
-                    open.subject_id IS NOT NULL AS is_open,
+                    open.subject_id IS NOT NULL
+                    OR (p.access_list_id IN (SELECT id FROM readable)) IS TRUE AS is_open,
                     l.actor_id IS NOT DISTINCT FROM $2 AS is_own
                FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
                LEFT JOIN users s ON s.id = l.subject_id
                LEFT JOIN groups g ON g.workspace_id = l.workspace_id AND g.id = l.subject_id
                LEFT JOIN open ON open.subject_id = l.subject_id
+               LEFT JOIN pages p ON p.workspace_id = l.workspace_id AND p.id = l.subject_id
               WHERE l.workspace_id = $1 AND l.id < $5 ORDER BY l.id DESC LIMIT $6"
         );
         let rows: Vec<WorkspaceRow> = as_reader(sql, scope)

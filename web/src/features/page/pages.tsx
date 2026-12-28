@@ -6,12 +6,14 @@ import type { Page, PageId, PageNode, PageState, UserId } from "@/api/types";
 import { useMe, useWorkspace } from "@/app/session";
 import { TopbarSlot } from "@/app/topbar-slot";
 import { PageBody, type Maker } from "@/editor";
+import { PageHistory } from "@/features/history";
 import { Failures } from "@/features/settings";
 import { atLeastLevel, pageQuery, ShareButton, type Asked } from "@/features/sharing";
 import { pageIdOf, pageRef, useTree } from "@/features/tree";
 import { Skeleton, VisuallyHidden } from "@/ui";
 
 import { usePageDirectory } from "./directory";
+import { Edited } from "./edited";
 import { PageHeader } from "./header";
 import { PagePresence, SaveIndicator } from "./live";
 import { Missing } from "./missing";
@@ -129,15 +131,20 @@ function LivePage({ node, maker }: { node: PageNode; maker: Maker | null }) {
   const menu = usePageMenu(node);
   const workspace = useWorkspace();
   const pages = usePageDirectory(node.id);
+  // The older versions are for whoever may edit the page. Nobody else is shown a way to them.
+  const [history, setHistory] = useState(false);
+  const openHistory = () => setHistory(true);
   return (
     <>
       <TopbarSlot>
         <Breadcrumbs node={node} />
         <SaveIndicator page={node.id} />
+        <Edited node={node} onHistory={editable ? openHistory : null} />
         <PagePresence page={node.id} />
         <ShareButton page={node.id} />
-        <PageMenu node={node} menu={menu} />
+        <PageMenu node={node} menu={menu} onHistory={openHistory} />
       </TopbarSlot>
+      {history && editable && <PageHistory node={node} onClose={() => setHistory(false)} />}
       <article className={column}>
         <Failures of={menu.favorite.failures} />
         <PageHeader node={node} editable={editable} />

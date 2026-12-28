@@ -1,12 +1,11 @@
 //! A new document for a page, in the place of exactly the one that it was made from.
 
 use anyhow::{Context as _, Result};
-use zettel_api::{ApiErrorCode, Block, PageId};
+use zettel_api::{ApiErrorCode, Block, PageId, VersionCause};
 use zettel_collab::{Generation, LogSeq, Position, SaveResult, StartOverReason};
 use zettel_db::approval::Deed;
 use zettel_db::body::{
     Beginning, NewBody, NewRevision, Opened, PageContent, Projection, Recovery, Restart,
-    RevisionCause,
 };
 use zettel_db::{Committed, WorkspaceSignal};
 use zettel_doc::blocks::seed;
@@ -278,7 +277,7 @@ async fn what_could_still_be_read_stays_as_a_version() -> Result<()> {
     let good = db.last_good(&body).await?.context("nothing is left")?;
     let kept = NewRevision {
         at: Position::from(good.version.on(page)),
-        cause: RevisionCause::BeforeRestart,
+        cause: VersionCause::BeforeRestart,
         content: PageContent::new(good.blocks),
     };
     let id = page.0.to_string();

@@ -218,6 +218,21 @@ pub enum Deed {
         extent: Extent,
         readers: Readers,
     },
+    /// The text of a page becomes what it was then again.
+    RestoreText {
+        page: Place,
+        from: Timestamp,
+        extent: Extent,
+        readers: Readers,
+    },
+    /// The version of a page that was kept then gets a name. Without one it can be deleted later.
+    NameVersion {
+        page: Place,
+        at: Timestamp,
+        is_named: bool,
+        /// Those who may edit the page.
+        seen_by: Readers,
+    },
     /// A page whose text cannot be read any more begins again.
     Recover {
         page: Place,

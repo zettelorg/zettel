@@ -84,6 +84,7 @@ export const sentences = {
   private_space_returned: ({ actor, subject }) =>
     `${actor} gave ${subject} their private space back. Nobody else can open it any more.`,
   tag_deleted: ({ actor, detail }) => `${actor} deleted the tag ${detail}.`,
+  page_version_restored: ({ actor }) => `${actor} put an older version of a page back.`,
   access_taken_over: ({ actor, detail }) =>
     `${actor} took over pages that nobody could manage any more. Reason given: ${detail}`,
 } satisfies Record<AuditAction, (told: Told) => string>;

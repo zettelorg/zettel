@@ -2,8 +2,6 @@
 
 /**
  * Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this
- * server, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some
- * run code (`javascript:`) or open a program. Neither is white space, a control character or a
- * text direction override.
+ * server, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted.
  */
 export type LinkHref = string;

@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, UserId, WorkspaceId,
+    AccessLevel, ApiErrorCode, ApiTokenId, SessionId, TokenScope, TokenVia, UserId, WorkspaceId,
     WorkspaceRole,
 };
+use zettel_collab::Through;
 
 use crate::approval::{Approver, Deed};
-use crate::audit::{VIA_MCP, VIA_REST, VIA_SESSION};
+use crate::audit::VIA_SESSION;
 use crate::codec::decode;
 use crate::tenancy::ActivityLine;
 use crate::{Channel, Credential, Db, DbError, NamedChange, Principal, Reach, Refusal};
@@ -126,16 +127,27 @@ impl Scope {
         }
     }
 
+    /// The program that edits something for this person, if it is one.
+    #[must_use]
+    pub(crate) fn through(&self) -> Option<Through> {
+        match self.entered_with {
+            EnteredWith::Session(_) | EnteredWith::Joining => None,
+            EnteredWith::Token { id, channel, .. } => Some(Through {
+                via: match channel {
+                    Channel::Rest => TokenVia::Rest,
+                    Channel::Mcp => TokenVia::Mcp,
+                },
+                token: id,
+            }),
+        }
+    }
+
     /// What the log says about how the caller came in, in the words of `audit_log.via`, and with which
     /// token.
     pub(crate) fn via(&self) -> (&'static str, Option<ApiTokenId>) {
-        match self.entered_with {
-            EnteredWith::Session(_) | EnteredWith::Joining => (VIA_SESSION, None),
-            EnteredWith::Token { id, channel, .. } => match channel {
-                Channel::Rest => (VIA_REST, Some(id)),
-                Channel::Mcp => (VIA_MCP, Some(id)),
-            },
-        }
+        let through = self.through();
+        let via = through.map_or(VIA_SESSION, |it| it.via.as_str());
+        (via, through.map(|it| it.token))
     }
 
     /// The line about what this caller is doing, if it is a program that is changing something.

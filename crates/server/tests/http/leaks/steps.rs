@@ -222,6 +222,33 @@ impl Steps {
         Some((caller, step))
     }
 
+    /// An older version of a page is named, or put back.
+    pub(super) fn on_versions<'a>(
+        &mut self,
+        truth: &Truth,
+        callers: &'a [Caller],
+    ) -> Option<(&'a Caller, Step)> {
+        let version = self.chance.of(&truth.versions)?;
+        let page = truth.page(version.page)?;
+        let caller = self.caller(callers, |it| truth.on_page(it, page) >= EDIT);
+        let at = format!("/pages/{}/versions/{}", page.id, version.id);
+        let step = if self.chance.one_in(2) {
+            let name = json!({ "name": self.name("OLD") });
+            let rest = at + "/name";
+            self.step("name a version", Method::PUT, &rest, name, Gain::Nobody)
+        } else {
+            let (rest, nothing) = (at + "/restore", Value::Null);
+            self.step(
+                "restore a version",
+                Method::POST,
+                &rest,
+                nothing,
+                Gain::Nobody,
+            )
+        };
+        Some((caller, step))
+    }
+
     fn place(&mut self, truth: &Truth) -> Option<Value> {
         if self.chance.one_in(3) {
             let space_id = self.space(truth)?.id;

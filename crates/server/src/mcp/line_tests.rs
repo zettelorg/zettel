@@ -2,6 +2,9 @@ use std::collections::BTreeMap;
 
 use zettel_api::{DisplayName, EmailAddress, PageTitle, Timestamp};
 
+use zettel_db::body::Beginning;
+use zettel_doc::blocks::Extent;
+
 use super::*;
 
 const VIEW: Option<AccessLevel> = Some(AccessLevel::View);
@@ -399,5 +402,47 @@ fn a_page_that_begins_again_says_with_what() {
         };
         let expected = format!("{says}. Read by 1 person. Page: Family / Soup");
         assert_eq!(line(&deed), expected);
+    }
+}
+
+#[test]
+fn a_restore_says_from_when_the_text_is_and_what_becomes_of_the_page() {
+    let since: Timestamp = serde_json::from_str("\"2026-12-25T15:04:05Z\"").unwrap();
+    let extent = Extent {
+        blocks: 12,
+        gone: 2,
+        letters_gone: 30,
+        ..Extent::default()
+    };
+    let restore = Deed::RestoreText {
+        page: at("Family", &["Recipes"]),
+        from: since,
+        extent,
+        readers: people(4, 1),
+    };
+    assert_eq!(
+        line(&restore),
+        "Put the text of 2026-12-25 15:04:05 back. Change the text of a page of 12 blocks: 2 removed, \
+         and 30 characters are gone. Read by 4 people, 1 of them a guest. Page: Family / Recipes"
+    );
+    for (is_named, says) in [
+        (
+            true,
+            "Name the version of a page of 2026-12-25 15:04:05. The name is seen by 2 people. \
+             Page: Family / Recipes",
+        ),
+        (
+            false,
+            "Take the name off the version of a page of 2026-12-25 15:04:05, which can be deleted then. \
+             The name is seen by 2 people. Page: Family / Recipes",
+        ),
+    ] {
+        let name = Deed::NameVersion {
+            page: at("Family", &["Recipes"]),
+            at: since,
+            is_named,
+            seen_by: people(2, 0),
+        };
+        assert_eq!(line(&name), says);
     }
 }

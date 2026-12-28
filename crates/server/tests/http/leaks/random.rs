@@ -108,6 +108,23 @@ async fn take(
     Ok(after)
 }
 
+/// Reads everything as everybody. It is done again if the server has kept a version meanwhile, which it does some time
+/// after a text was changed.
+async fn read_all(
+    stage: &Stage,
+    workspace: Uuid,
+    truth: &mut Truth,
+    tally: &mut Tally,
+) -> Result<()> {
+    loop {
+        *truth = truth.next(&stage.db).await?;
+        let read = everything(stage, workspace, truth, tally).await;
+        if read.is_ok() || !truth.next(&stage.db).await?.has_other_versions(truth) {
+            return read;
+        }
+    }
+}
+
 /// One world, in which `count` things happen.
 pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Result<Tally> {
     let mut stage = Stage::new().await?;
@@ -122,6 +139,12 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
         links: vec![stage.world.a.invite_token.clone(), pages.page_invite_token],
         named: 1000,
     };
+    let mut older = Steps {
+        chance: Chance::new(seed),
+        links: Vec::new(),
+        named: 5000,
+        ..steps
+    };
     let mut truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();
     for number in 0..count {
@@ -133,21 +156,24 @@ pub(super) async fn world(seed: u64, count: u32, changes: &mut Changes) -> Resul
             Some(4) => steps.on_texts(&truth, &stage.callers),
             Some(_) | None => steps.on_people(&truth, &stage.callers),
         };
-        // Nothing to do it with, such as a page in the trash.
-        let Some((caller, step)) = next else {
-            continue;
-        };
-        let taken = take(&stage, &mut steps, &truth, (caller, &step), changes).await;
-        truth = taken.with_context(|| {
-            let Step { uri, body, .. } = &step;
-            let who = &caller.name;
-            format!(
-                "world {seed}, step {number}: {who} did `{}`: {uri} {body}",
-                step.what
-            )
-        })?;
+        // Beside the others, which are the same ones as without them.
+        let on_versions = (number % 8 == 7)
+            .then(|| older.on_versions(&truth, &stage.callers))
+            .flatten();
+        // There may be nothing to do it with, such as a page in the trash.
+        for (caller, step) in next.into_iter().chain(on_versions) {
+            let taken = take(&stage, &mut steps, &truth, (caller, &step), changes).await;
+            truth = taken.with_context(|| {
+                let Step { uri, body, .. } = &step;
+                let who = &caller.name;
+                format!(
+                    "world {seed}, step {number}: {who} did `{}`: {uri} {body}",
+                    step.what
+                )
+            })?;
+        }
         if number % 40 == 39 || number + 1 == count {
-            let read = everything(&stage, steps.workspace, &truth, &mut tally).await;
+            let read = read_all(&stage, steps.workspace, &mut truth, &mut tally).await;
             read.with_context(|| format!("world {seed}, after step {number}"))?;
         }
     }

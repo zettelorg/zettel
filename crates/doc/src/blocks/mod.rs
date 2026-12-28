@@ -10,6 +10,9 @@
 //! | the pages, files and people a page names   | [`links()`]                           |
 //! | the content of a copy of a page            | [`copy_of()`]                         |
 //! | how much a change is about, for a person   | [`Extent`]                            |
+//! | what is different in two versions          | [`compare()`]                         |
+//! | an older version, for the page to have it  | [`bring_back()`]                      |
+//! | how long the text is, for a person         | [`count_letters()`]                   |
 //! | how much memory blocks take                | [`held()`]                            |
 //! | how much a page takes that has them        | [`weigh()`], [`weigh_json()`]         |
 //!
@@ -47,8 +50,10 @@
 //! - An id is used once. The second block with it gets a new one.
 
 mod align;
+mod bring_back;
 mod change_line;
 mod change_table;
+mod compare;
 mod copy;
 mod difference;
 mod extent;
@@ -74,8 +79,10 @@ pub(crate) use numbers::{ListNumber, ListNumbers, ListPlace};
 pub(crate) use outline::canonical;
 pub(crate) use sequence::{Pair, best_pairs, between, common_sequence};
 
+pub use bring_back::bring_back;
+pub use compare::compare;
 pub use copy::{Copies, copy_of};
-pub use extent::Extent;
+pub use extent::{Extent, count_letters};
 pub use links::{Links, links};
 pub use read::read;
 pub use replace::replace;

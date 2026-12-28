@@ -34,12 +34,12 @@ Two tokens in one assistant, one that reads everything and one that writes in a 
 
 **What it may do**
 
-| Scope   | The assistant                                                                      |
-| ------- | ---------------------------------------------------------------------------------- |
-| `read`  | reads                                                                              |
-| `write` | also makes and changes pages, moves them and puts them in the trash                |
-| `full`  | also shares, and deletes for good. For a single task, and with a short life        |
-| `admin` | also manages people, groups and spaces. Hardly ever what you want for an assistant |
+| Scope   | The assistant                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `read`  | reads                                                                                                              |
+| `write` | also makes and changes pages, reads their older versions and puts one back, moves pages and puts them in the trash |
+| `full`  | also shares, and deletes for good. For a single task, and with a short life                                        |
+| `admin` | also manages people, groups and spaces. Hardly ever what you want for an assistant                                 |
 
 ## 2. Connect it
 

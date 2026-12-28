@@ -19,9 +19,9 @@
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
-use zettel_api::{Block, BodyPoint, PageId, PageVersion};
+use zettel_api::{Block, BodyPoint, PageId, PageVersion, VersionCause, VersionId};
 use zettel_collab::{EditRefused, Plan, Planned, Receipt};
-use zettel_db::body::{NewRevision, PageContent, RevisionCause, TextChange};
+use zettel_db::body::{NewRevision, PageContent, TextChange};
 use zettel_db::{PageAccess, Scope};
 use zettel_doc::blocks::{Extent, held, weigh};
 
@@ -56,6 +56,14 @@ pub(super) trait Change: Sync {
     /// What there is to say about it afterwards.
     type Note: Send;
 
+    /// Why the version before it is kept.
+    const KEPT: VersionCause = VersionCause::BeforeReplace;
+
+    /// What it is for whoever has to approve it.
+    fn told(&self, extent: Extent) -> TextChange {
+        TextChange::Rewrite(extent)
+    }
+
     /// The memory that this and what is made of it take, beside the page as it is.
     fn takes(&self) -> usize;
 
@@ -66,6 +74,15 @@ pub(super) trait Change: Sync {
         current: &Arc<Content>,
         claim: &Claim,
     ) -> impl Future<Output = Result<(Wanted, Self::Note), AppError>> + Send;
+}
+
+/// A page that was made something else.
+#[derive(Debug)]
+pub(super) struct Replaced<Note> {
+    pub(super) at: BodyPoint,
+    /// The version with what was there. `None`: that was the same.
+    pub(super) kept: Option<VersionId>,
+    pub(super) note: Note,
 }
 
 /// A page that is open for a change, for somebody who may make it.
@@ -84,9 +101,18 @@ impl<'a> Writing<'a> {
         scope: &Scope,
         page: PageId,
     ) -> Result<Self, AppError> {
+        Self::begin_with(state, scope, page, scope.receipt()).await
+    }
+
+    /// The same for a change that has more to be written down with it.
+    pub(super) async fn begin_with(
+        state: &'a AppState,
+        scope: &Scope,
+        page: PageId,
+        mut receipt: Receipt,
+    ) -> Result<Self, AppError> {
         let page = state.db().text_to_change(scope, page).await?;
         let store = state.collab().store().ok_or_else(cannot_write)?;
-        let mut receipt = scope.receipt();
         if let Some(name) = receipt.name {
             receipt.turn = Some(Box::new(turn_of(state, name).await?));
         }
@@ -135,7 +161,7 @@ impl<'a> Writing<'a> {
         &self,
         expected: Expected,
         change: &C,
-    ) -> Result<(BodyPoint, C::Note), AppError> {
+    ) -> Result<Replaced<C::Note>, AppError> {
         for _ in 0..TRIES {
             let read = stored::read_to_change(self.state, &self.page, change.takes());
             let (current, claim) = read.await?;
@@ -144,8 +170,8 @@ impl<'a> Writing<'a> {
                 return Err(BODY_CHANGED.into());
             }
             let (wanted, note) = change.make(&current, &claim).await?;
-            match (self.put(current, wanted, claim).await?, expected) {
-                (Some(at), _) => return Ok((at, note)),
+            match (self.put(change, current, wanted, claim).await?, expected) {
+                (Some((at, kept)), _) => return Ok(Replaced { at, kept, note }),
                 (None, Expected::Version(_)) => return Err(BODY_CHANGED.into()),
                 (None, Expected::Any) => {}
             }
@@ -155,12 +181,13 @@ impl<'a> Writing<'a> {
     }
 
     /// `None`: the page is not `current` any more, and nothing was changed.
-    async fn put(
+    async fn put<C: Change>(
         &self,
+        change: &C,
         current: Arc<Content>,
         wanted: Wanted,
         claim: Claim,
-    ) -> Result<Option<BodyPoint>, AppError> {
+    ) -> Result<Option<(BodyPoint, Option<VersionId>)>, AppError> {
         let have = Arc::clone(&current);
         let held_there = claim.clone();
         let most = most_of_page(self.state);
@@ -171,17 +198,18 @@ impl<'a> Writing<'a> {
             Ok::<_, AppError>((extent, wanted))
         });
         let (extent, Wanted { blocks, new_bytes }) = measured.await??;
-        self.agree(TextChange::Rewrite(extent)).await?;
+        self.agree(change.told(extent)).await?;
         let at = current.at;
         let is_changed = current.blocks != blocks;
-        let kept = if is_changed { held(&current.blocks) } else { 0 };
-        self.spend(new_bytes + kept)?;
-        if is_changed {
-            self.keep(current).await?;
-        }
+        let to_keep = if is_changed { held(&current.blocks) } else { 0 };
+        self.spend(new_bytes + to_keep)?;
+        let kept = match is_changed {
+            true => self.keep(current, C::KEPT).await?,
+            false => None,
+        };
         let edited = self.edit(|tell| Plan::replace(at, blocks, tell)).await;
         drop(claim);
-        edited
+        Ok(edited?.map(|at| (at, kept)))
     }
 
     /// Everything that is stored counts, the version that is kept as well.
@@ -196,14 +224,18 @@ impl<'a> Writing<'a> {
         Ok(self.state.db().agree_to_text(&self.page, change).await?)
     }
 
-    /// There is a way back from everything that a program has replaced.
-    async fn keep(&self, current: Arc<Content>) -> Result<(), AppError> {
+    /// There is a way back from everything that was replaced.
+    async fn keep(
+        &self,
+        current: Arc<Content>,
+        cause: VersionCause,
+    ) -> Result<Option<VersionId>, AppError> {
         let made = self
             .state
             .cpu()
             .run(Lane::Interactive, move || NewRevision {
                 at: current.at.into(),
-                cause: RevisionCause::BeforeReplace,
+                cause,
                 content: PageContent::new(current.blocks.clone()),
             });
         let body = self.page.body();

@@ -6,6 +6,7 @@
 mod assistants;
 mod breaking;
 mod greedy;
+mod history;
 #[cfg(test)]
 mod measure;
 mod programs;

@@ -73,6 +73,7 @@ describe("what the audit log says", () => {
       "Ana gave Cy their private space back. Nobody else can open it any more.",
     ],
     ["tag_deleted", "Recipes", "Ana deleted the tag Recipes."],
+    ["page_version_restored", null, "Ana put an older version of a page back."],
     ["page_invite_created", null, "Ana invited a guest to a page."],
     ["page_invite_link_renewed", null, "Ana made a new link for an invite to a page."],
     ["page_invite_revoked", null, "Ana revoked an invite to a page."],
@@ -88,7 +89,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(41);
+    expect(Object.keys(sentences)).toHaveLength(42);
   });
 
   it.each<[AuditAction, string]>([

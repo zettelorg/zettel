@@ -648,6 +648,7 @@
           "space_access_changed",
           "private_space_returned",
           "tag_deleted",
+          "page_version_restored",
           "access_taken_over"
         ],
         "type": "string"
@@ -682,7 +683,7 @@
             "$ref": "#/components/schemas/AuditEntryId"
           },
           "subject": {
-            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space that the reader can neither\nopen nor has changed themselves in this entry.",
+            "description": "The id of what was changed: an account, a group, a space and so on, which is why it has no\nid type of its own. `null` for an invite to a page, and for a space or a page that the reader can\nneither open nor has changed themselves in this entry.",
             "type": [
               "string",
               "null"
@@ -823,6 +824,108 @@
           "content"
         ],
         "type": "object"
+      },
+      "BlockChange": {
+        "description": "One block of the older or the newer of two texts.",
+        "oneOf": [
+          {
+            "properties": {
+              "block": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "change": {
+                "enum": [
+                  "same"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "block",
+              "change"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "block": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "change": {
+                "enum": [
+                  "added"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "block",
+              "change"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Only the older text has it.",
+            "properties": {
+              "block": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "change": {
+                "enum": [
+                  "removed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "block",
+              "change"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It can also be at another place.",
+            "properties": {
+              "after": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "before": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "change": {
+                "enum": [
+                  "changed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "after",
+              "change"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "It is as before, and at another place. It is listed only there.",
+            "properties": {
+              "block": {
+                "$ref": "#/components/schemas/Block"
+              },
+              "change": {
+                "enum": [
+                  "moved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "block",
+              "change"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "BlockColor": {
         "description": "The colours of callouts, text and tags.",
@@ -1213,7 +1316,7 @@
         ]
       },
       "BlockId": {
-        "description": "The identity of a block, or of a mention, within its page. The editor makes ids too, so they\nare not UUIDs.",
+        "description": "The id of a block, or of a mention, within its page.",
         "format": "block-id",
         "maxLength": 200,
         "minLength": 1,
@@ -1286,6 +1389,14 @@
         "format": "code-language",
         "maxLength": 40,
         "minLength": 1,
+        "type": "string"
+      },
+      "CompareWith": {
+        "description": "What a version is compared with.",
+        "enum": [
+          "before",
+          "now"
+        ],
         "type": "string"
       },
       "ConfirmConnection": {
@@ -1580,6 +1691,101 @@
           "paused"
         ],
         "type": "string"
+      },
+      "EditedThrough": {
+        "description": "What has edited a page for somebody.",
+        "oneOf": [
+          {
+            "description": "A script, or the command line.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rest"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TokenName",
+                    "description": "What its owner called the API token then. `null` for a reader who may not edit the page, and if the token\nwas gone already when the edit was stored."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "An AI client.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mcp"
+                ],
+                "type": "string"
+              },
+              "token": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TokenName",
+                    "description": "As for `rest`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The page was made by an import, and nobody has edited it since.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "import"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Editor": {
+        "description": "Somebody who has edited a page.",
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "through": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditedThrough",
+                "description": "`null` for somebody at a browser, and for what was edited before this was written down."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "person"
+        ],
+        "type": "object"
       },
       "EmailAddress": {
         "description": "An email address, in lower case: ASCII, one `@` with text on both sides, no spaces.",
@@ -2989,6 +3195,64 @@
         "minimum": 0,
         "type": "integer"
       },
+      "KeptVersion": {
+        "description": "A version of a page that is kept, without what was on it.",
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was kept."
+          },
+          "cause": {
+            "$ref": "#/components/schemas/VersionCause"
+          },
+          "change": {
+            "$ref": "#/components/schemas/VersionChange",
+            "description": "What was done to the version before this one."
+          },
+          "contributors": {
+            "description": "Who has written something since the version before this one, also somebody who has left the workspace. Whoever\nhas typed and let a program write is there twice.",
+            "items": {
+              "$ref": "#/components/schemas/Editor"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/VersionId"
+          },
+          "letters_more": {
+            "description": "How many letters the text has more than in the version before this one, or less if it is below 0. `null` if\nnobody has counted them. 0 can also mean that words took the place of others that are as long.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionName",
+                "description": "One with a name stays for as long as the page does. Of those without one the last of every ten minutes stays for\na day, of every hour for a week, of every day for 90 days, and then of every month. For the first day one from\nbefore a restore or a replacement stays beside the automatic ones that follow it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "$ref": "#/components/schemas/PageTitle",
+            "description": "What the page was called then. Restoring a version does not bring it back."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "cause",
+          "title",
+          "change",
+          "contributors"
+        ],
+        "type": "object"
+      },
       "KnownTitles": {
         "description": "At most 20 titles.",
         "items": {
@@ -3021,7 +3285,7 @@
         "type": "object"
       },
       "LinkHref": {
-        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted, since some\nrun code (`javascript:`) or open a program. Neither is white space, a control character or a\ntext direction override.",
+        "description": "Where a link leads: `http://…`, `https://…`, `mailto:…`, `tel:…`, or a page or a file of this\nserver, `zettel:page/<id>` and `zettel:file/<id>`. No other address is accepted.",
         "format": "link-address",
         "maxLength": 2048,
         "minLength": 1,
@@ -3493,7 +3757,7 @@
         "type": "string"
       },
       "MarkdownVersion": {
-        "description": "Which Markdown of a page somebody has read: the version of the page, and which titles of pages\nand names of people stood in it. Those belong to the text too: written back after such a title has\nchanged, the old one would be taken for words of the author.",
+        "description": "Which Markdown of a page somebody has read: the version of the page, and the names in it.",
         "maxLength": 64,
         "minLength": 64,
         "pattern": "^[0-9a-f]{64}$",
@@ -4041,6 +4305,17 @@
       "PageNode": {
         "description": "A page as the tree shows it.",
         "properties": {
+          "edited_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Editor",
+                "description": "Who did that. `null` if nobody knows, or that account is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon": {
             "oneOf": [
               {
@@ -4336,7 +4611,7 @@
         ]
       },
       "PageTitle": {
-        "description": "The title of a page: a single line. White space around it is removed. Empty means that the\npage has no title yet.",
+        "description": "The title of a page: a single line. Empty: it has no title yet.",
         "format": "single-line",
         "maxLength": 500,
         "minLength": 0,
@@ -4344,7 +4619,7 @@
         "type": "string"
       },
       "PageVersion": {
-        "description": "Which content of which page somebody has read. The page is a part of it: two pages that were written\nequally often have the same [`BodyPoint`], and what was read of one must not replace what is on the\nother.",
+        "description": "Which content of which page somebody has read.",
         "maxLength": 48,
         "minLength": 48,
         "pattern": "^[0-9a-f]{48}$",
@@ -4742,6 +5017,25 @@
         ],
         "type": "object"
       },
+      "RenameVersion": {
+        "properties": {
+          "name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionName",
+                "description": "`null` takes it away."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ResetAccount": {
         "description": "Whether an account can be signed in to once its password has been reset.",
         "enum": [
@@ -4823,6 +5117,37 @@
           "not_allowed"
         ],
         "type": "string"
+      },
+      "RestoredVersion": {
+        "properties": {
+          "kept": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VersionId",
+                "description": "What was on the page before that: restore it to undo this. `null` if the page had this text already."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lost": {
+            "description": "What could not be brought back: `comment`, or `unknown_block`, whose text is a paragraph now.",
+            "items": {
+              "$ref": "#/components/schemas/MarkdownLoss"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/PageVersion",
+            "description": "The version of the page that has the restored text."
+          }
+        },
+        "required": [
+          "version",
+          "lost"
+        ],
+        "type": "object"
       },
       "RestrictKeep": {
         "description": "Who keeps access when a page gets a list that stands alone: `only_me`, or `current_people`, who are\neveryone who can open it now, with the level they have.",
@@ -6670,6 +6995,125 @@
       "UserId": {
         "description": "An account.",
         "format": "uuid",
+        "type": "string"
+      },
+      "VersionBody": {
+        "description": "A version with what was on the page.",
+        "properties": {
+          "blocks": {
+            "description": "From top to bottom, as in a [`PageBody`](crate::PageBody). Its files are still files of the page.",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            },
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/KeptVersion"
+          }
+        },
+        "required": [
+          "version",
+          "blocks"
+        ],
+        "type": "object"
+      },
+      "VersionCause": {
+        "description": "Why a version is kept.",
+        "enum": [
+          "auto",
+          "before_restore",
+          "before_replace",
+          "before_restart"
+        ],
+        "type": "string"
+      },
+      "VersionChange": {
+        "description": "What the edits after a version began with. People may have typed after that.",
+        "enum": [
+          "edited",
+          "restored",
+          "replaced",
+          "restarted"
+        ],
+        "type": "string"
+      },
+      "VersionChanges": {
+        "description": "What is different between two texts of a page.",
+        "properties": {
+          "blocks": {
+            "description": "All blocks of the newer text from top to bottom, and between them those that only the older one has, where\nthey were.",
+            "items": {
+              "$ref": "#/components/schemas/BlockChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "type": "object"
+      },
+      "VersionId": {
+        "description": "An older version of a page.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "VersionList": {
+        "description": "Up to 50 versions of a page, newest first.",
+        "properties": {
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageVersion",
+                "description": "Where the next part starts; `null` on the last one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/KeptVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions"
+        ],
+        "type": "object"
+      },
+      "VersionMarkdown": {
+        "description": "A version as Markdown.",
+        "properties": {
+          "loses": {
+            "description": "What this version has and Markdown cannot say.",
+            "items": {
+              "$ref": "#/components/schemas/MarkdownLoss"
+            },
+            "type": "array"
+          },
+          "markdown": {
+            "description": "Pages and people are called what they are called today.",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/KeptVersion"
+          }
+        },
+        "required": [
+          "version",
+          "markdown",
+          "loses"
+        ],
+        "type": "object"
+      },
+      "VersionName": {
+        "description": "What a version of a page is called: a single line.",
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "WarningCount": {
@@ -11896,7 +12340,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/body/recover": {
       "post": {
-        "description": "Whatever it begins with, the bytes that could not be read stay stored, and so does the text that could. There is\nno way to look at either here yet. `conflict`: the page is not damaged, or another version is offered by now.\n`page_trashed`: the page is in the trash.",
+        "description": "Whatever it begins with, the text that can still be read is kept as a version of the page. The bytes that\ncannot are kept too, and there is no way to look at them here yet. `conflict`: the page is not damaged, or another version is offered by now.\n`page_trashed`: the page is in the trash.",
         "operationId": "recover_page",
         "parameters": [
           {
@@ -13728,6 +14172,514 @@
         "x-in-space": true,
         "x-level": "edit",
         "x-mcp": "core",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions": {
+      "get": {
+        "description": "One is kept about every ten minutes while people write. With age they get fewer; those with a name stay.",
+        "operationId": "list_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "The `next` of the part before this one; left out for the first part",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PageVersion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionList"
+                }
+              }
+            },
+            "description": "One part of the versions"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Lists up to 50 older versions of a page, newest first.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}": {
+      "get": {
+        "operationId": "get_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionBody"
+                }
+              }
+            },
+            "description": "The version"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gets an older version of a page as blocks.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/changes": {
+      "get": {
+        "operationId": "get_version_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VersionId"
+            }
+          },
+          {
+            "description": "`before` if left out",
+            "in": "query",
+            "name": "with",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CompareWith"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionChanges"
+                }
+              }
+            },
+            "description": "All blocks, with what has become of each"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Compares an older version of a page with the one before it, or with the page now.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/markdown": {
+      "get": {
+        "description": "It has the names of today. `conflict`: it is too large for Markdown.",
+        "operationId": "read_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VersionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionMarkdown"
+                }
+              }
+            },
+            "description": "The version"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Reads an older version of a page as Markdown.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": {
+      "put": {
+        "description": "Without one it can be deleted because of its age.",
+        "operationId": "rename_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VersionId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "It is called that now"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Gives an older version of a page a name, or takes it away.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
+        "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": {
+      "post": {
+        "description": "What is there now is kept as a version first: restore `kept` to undo this. The title stays. `page_busy`: nothing was\nchanged, and the same can be sent again.",
+        "operationId": "restore_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VersionId"
+            }
+          },
+          {
+            "description": "Makes sure that the change is made once. Send a new random UUID with each change, and the same one when you send the same request again. If it was done before, nothing is changed and the answer is `already_done`, with the id of what was made in `made`. A key is kept for a day, for your account. With another path, query or body it is `bad_request`; of a file only the size is compared. Signing in and out and whatever only reads take no notice of it.",
+            "in": "header",
+            "name": "Change-Key",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeKey"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredVersion"
+                }
+              }
+            },
+            "description": "The version of the page that has the text, and what was lost"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "413": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Puts the text of a page back as an older version has it.",
+        "tags": [
+          "versions"
+        ],
+        "x-audience": "member",
+        "x-effect": "change",
+        "x-in-space": true,
+        "x-level": "edit",
         "x-token": "write"
       }
     },

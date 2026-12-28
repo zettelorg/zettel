@@ -63,6 +63,9 @@ pub enum AuditAction {
     PrivateSpaceReturned,
     /// Off every page that had it. The other changes of tags are not logged.
     TagDeleted,
+    /// Somebody put the text of a page back as an older version has it. The page is named only to an admin who can
+    /// open it, and to whoever did it.
+    PageVersionRestored,
     /// An admin took over content that nobody had full access to.
     AccessTakenOver,
 }
@@ -109,6 +112,7 @@ words! {
         SpaceAccessChanged = "space_access_changed",
         PrivateSpaceReturned = "private_space_returned",
         TagDeleted = "tag_deleted",
+        PageVersionRestored = "page_version_restored",
         AccessTakenOver = "access_taken_over",
     }
 }
@@ -134,8 +138,8 @@ pub struct AuditEntry {
     pub via: AuditVia,
     pub action: AuditAction,
     /// The id of what was changed: an account, a group, a space and so on, which is why it has no
-    /// id type of its own. `null` for an invite to a page, and for a space that the reader can neither
-    /// open nor has changed themselves in this entry.
+    /// id type of its own. `null` for an invite to a page, and for a space or a page that the reader can
+    /// neither open nor has changed themselves in this entry.
     pub subject: Option<String>,
     /// What `subject` is called now, if it is an account, also one that has left the workspace, a group,
     /// or a space that the reader can open. `null` for everything else, and once it is deleted.

@@ -37,7 +37,7 @@ pub(crate) fn argument() -> Value {
     json!({
         "type": "string",
         "maxLength": 40,
-        "description": "For the rest of an answer that was cut: what its `more` says, with all other arguments as before",
+        "description": "The `more` of an answer that was cut; all else as before",
     })
 }
 

@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result};
 use uuid::Uuid;
 use zettel_api::PageId;
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{Bodies, Fixture};
+use zettel_test_support::fixtures::{Bodies, Fixture, paragraph};
 
 use super::reads::ids_in;
 use super::truth::{Known, marks};
@@ -26,6 +26,9 @@ pub(super) async fn mark(db: &TestDb, workspace: &Fixture, last: usize) -> Resul
         number += 1;
         let (page, next) = pair.split_once(' ').context("no next page")?;
         let (page, next) = (PageId(page.parse()?), PageId(next.parse()?));
+        // Somebody has deleted it since, before others were given the page.
+        let deleted = paragraph(&format!("OLD-{number}."));
+        bodies.older_version(page, &[deleted]).await?;
         bodies.mark(page, &format!("TEXT-{number}."), next).await?;
     }
     Ok(number)
@@ -33,16 +36,19 @@ pub(super) async fn mark(db: &TestDb, workspace: &Fixture, last: usize) -> Resul
 
 /// Everything that is stored of the text of a page, with the page before it. A document keeps words and ids as
 /// they are, between other bytes, and what was deleted from it for a while.
-const TEXTS: &str = "
+pub(super) const NOW: &str = "
     SELECT page_id || ' ' || encode(snapshot, 'escape') FROM page_doc
     UNION ALL SELECT page_id || ' ' || encode(data, 'escape') FROM page_doc_update
     UNION ALL SELECT page_id || ' ' || encode(text, 'escape') FROM page_doc_unseen
-    UNION ALL SELECT page_id || ' ' || blocks::text FROM page_projection
-    UNION ALL SELECT page_id || ' ' || blocks::text FROM page_revision";
+    UNION ALL SELECT page_id || ' ' || blocks::text FROM page_projection";
 
-pub(super) async fn read(db: &TestDb) -> Result<BTreeMap<Uuid, Known>> {
+/// The same of its older versions, with what the page was called and what somebody calls them.
+pub(super) const BEFORE: &str = "
+    SELECT page_id || ' ' || concat_ws(' ', title, name, contributor_tokens, blocks) FROM page_revision";
+
+pub(super) async fn read(db: &TestDb, sql: &'static str) -> Result<BTreeMap<Uuid, Known>> {
     let mut texts: BTreeMap<Uuid, Known> = BTreeMap::new();
-    for row in db.texts(TEXTS, &[]).await?.into_iter().flatten() {
+    for row in db.texts(sql, &[]).await?.into_iter().flatten() {
         let (page, text) = row.split_once(' ').context("no page")?;
         let known = texts.entry(page.parse()?).or_default();
         known.marks.extend(marks(text));
