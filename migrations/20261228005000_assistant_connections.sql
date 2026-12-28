@@ -8,12 +8,15 @@ CREATE TABLE ai_connections (
     address TEXT NOT NULL,
     origin TEXT NOT NULL, -- scheme, name and port of the address: what people agree to, and what the key is for
     key_sealed BYTEA, -- nonce, ciphertext and tag. Only the server can open it, with ZETTEL_SECRET_KEY. NULL: no key
-    for_all BOOLEAN NOT NULL, -- every workspace may choose it, also one that comes later
+    -- Which workspaces may choose it. 'made_by_admins': each that an admin of the server made
+    -- (workspaces.made_by_admin), also one that comes later, and no other. 'chosen': those in ai_connection_workspaces
+    reach TEXT NOT NULL,
     person_daily_tokens BIGINT NOT NULL,
     workspace_daily_tokens BIGINT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ai_connections_name_check CHECK (name = btrim(name) AND char_length(name) BETWEEN 1 AND 100),
     CONSTRAINT ai_connections_provider_check CHECK (provider IN ('claude', 'compatible')),
+    CONSTRAINT ai_connections_reach_check CHECK (reach IN ('made_by_admins', 'chosen')),
     CONSTRAINT ai_connections_address_check CHECK (char_length(address) BETWEEN 1 AND 500),
     CONSTRAINT ai_connections_origin_check CHECK (starts_with(address, origin) AND origin ~ '^https?://[^/@?#]+$'),
     CONSTRAINT ai_connections_key_check CHECK (octet_length(key_sealed) BETWEEN 29 AND 4000),
@@ -33,7 +36,8 @@ CREATE TABLE ai_models (
     CONSTRAINT ai_models_context_check CHECK (context_tokens BETWEEN 1 AND 4294967295)
 );
 
--- For a connection that is not for all of them.
+-- The workspaces of a connection whose reach is 'chosen'. A workspace that somebody made who was no admin of the
+-- server has a connection only by a row here.
 CREATE TABLE ai_connection_workspaces (
     workspace_id UUID NOT NULL REFERENCES workspaces ON DELETE CASCADE,
     connection_id UUID NOT NULL REFERENCES ai_connections ON DELETE CASCADE,
@@ -41,7 +45,8 @@ CREATE TABLE ai_connection_workspaces (
 );
 CREATE INDEX ai_connection_workspaces_connection ON ai_connection_workspaces (connection_id);
 
--- A workspace that has the assistant. It goes when the model does.
+-- A workspace that has the assistant. It goes when the model does, and when the workspace may not choose the
+-- connection any more.
 CREATE TABLE ai_workspaces (
     workspace_id UUID PRIMARY KEY REFERENCES workspaces ON DELETE CASCADE,
     connection_id UUID NOT NULL,

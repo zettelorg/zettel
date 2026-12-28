@@ -105,9 +105,9 @@ pub use admin::{
 pub use ai::{
     AiAddress, AiAgreement, AiAgreementInput, AiCheck, AiCheckInput, AiChoice, AiConnection,
     AiConnectionInput, AiConnectionName, AiDestination, AiFailure, AiKey, AiKeyChange, AiKeyState,
-    AiLongText, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
-    AiOverview, AiPlace, AiProvider, AiReach, AiSecretKey, AiSettings, AiSettingsInput, AiStanding,
-    AiTools, AiTrouble, AiWorkspace,
+    AiLongText, AiMaker, AiModel, AiModelCheck, AiModelList, AiModelName, AiModelResult, AiOffer,
+    AiOverview, AiPlace, AiProvider, AiReach, AiSaid, AiSecretKey, AiSettings, AiSettingsInput,
+    AiStanding, AiTools, AiTrouble, AiWorkspace,
 };
 pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};

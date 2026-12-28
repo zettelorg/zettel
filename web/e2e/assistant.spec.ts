@@ -72,7 +72,16 @@ test("a provider is connected, switched on for a workspace, and agreed to", asyn
   await page.getByRole("option", { name: "Another one that speaks like OpenAI" }).click();
   await form.getByRole("textbox", { name: "Address" }).fill(address());
   await form.getByRole("textbox", { name: "Name" }).fill("At home");
-  await form.getByLabel("Key", { exact: true }).fill(KEY);
+  // No password field, so the browser does not offer to keep the key.
+  const key = form.getByLabel("Key", { exact: true });
+  await expect(key).toHaveAttribute("type", "text");
+  await expect(key).toHaveCSS("-webkit-text-security", "disc");
+  await key.fill(KEY);
+  // A new connection is for no workspace until one is chosen.
+  await expect(form.getByRole("combobox", { name: "Which workspaces may use it" })).toContainText(
+    "Only those that I choose",
+  );
+  await form.getByRole("checkbox", { name: "Family" }).check();
   await form.getByRole("button", { name: "Add and check" }).click();
 
   // The list of models comes by itself, and one of them is tried.

@@ -69,8 +69,13 @@ describe("the server's page about the assistant", () => {
     );
     expect(await region("Paid")).toHaveTextContent("Stored, ends in 6789");
     const broken = await region("At home");
-    expect(within(broken).getByRole("note", { name: "Enter the key again" })).toBeInTheDocument();
+    const note = within(broken).getByRole("note", { name: "Enter the key again" });
+    expect(note).toHaveTextContent(
+      "after a backup was put back on a server with another secret key",
+    );
+    expect(note).toHaveTextContent("Nothing else is lost");
     expect(broken).toHaveTextContent("Work");
+    expect(await region("Paid")).toHaveTextContent("Every workspace that a server admin made");
   });
 });
 
@@ -102,7 +107,10 @@ describe("a new connection", () => {
     const form = await screen.findByRole("dialog", { name: "New connection" });
     expect(within(form).getByLabelText("Address")).toHaveValue("https://api.anthropic.com");
     const key = within(form).getByLabelText("Key");
-    expect(key).toHaveAttribute("type", "password");
+    // Hidden as it is typed, and no field that a browser offers to keep.
+    expect(key).toHaveAttribute("data-masked");
+    expect(key).toHaveAttribute("type", "text");
+    expect(key).toHaveAttribute("autocomplete", "off");
     await user.type(key, "sk-made-up-0123456789");
     await user.click(within(form).getByRole("button", { name: "Add and check" }));
 
@@ -114,7 +122,8 @@ describe("a new connection", () => {
         address: "https://api.anthropic.com",
         key: { change: "set", key: "sk-made-up-0123456789" },
         models: [],
-        reach: { to: "all" },
+        // For nobody, until somebody says for whom.
+        reach: { to: "chosen", workspace_ids: [] },
         person_daily_tokens: 300_000,
         workspace_daily_tokens: 3_000_000,
       },
@@ -122,6 +131,35 @@ describe("a new connection", () => {
     expect(await screen.findByText(/Asking the provider/)).toBeInTheDocument();
     // The key is in no field and nowhere on the page any more.
     expect(document.body.innerHTML).not.toContain("sk-made-up");
+  });
+
+  it("is for chosen workspaces at first, and says what all of them means", async () => {
+    const added = aConnection({ name: "Claude", models: [] });
+    const { inputs, handler } = saved(added);
+    const { user } = open(anOverview({ connections: [] }), { [ADD]: handler, [CHECK]: () => null });
+    await user.click(await screen.findByRole("button", { name: "New connection" }));
+    const form = await screen.findByRole("dialog", { name: "New connection" });
+    const reach = within(form).getByRole("combobox", { name: "Which workspaces may use it" });
+    expect(reach).toHaveTextContent("Only those that I choose");
+    const list = within(form).getByRole("group", { name: "Workspaces" });
+    expect(within(list).getByRole("checkbox", { name: "Family" })).not.toBeChecked();
+    // Somebody made this one for themselves.
+    const theirs = within(list).getByRole("checkbox", { name: "Work" });
+    expect(theirs).toHaveAccessibleDescription("Not made by a server admin");
+    expect(within(list).getByRole("checkbox", { name: "Family" })).toHaveAccessibleDescription("");
+    await user.click(theirs);
+
+    await user.click(reach);
+    await user.click(
+      await screen.findByRole("option", { name: "All that a server admin made, also new ones" }),
+    );
+    expect(within(form).queryByRole("group", { name: "Workspaces" })).not.toBeInTheDocument();
+    expect(reach).toHaveAccessibleDescription(
+      /somebody else made for themselves is never among them.*only when you choose it by name/,
+    );
+    await user.click(within(form).getByRole("button", { name: "Add and check" }));
+    await waitFor(() => expect(inputs).toHaveLength(1));
+    expect(inputs[0]?.reach).toEqual({ to: "made_by_admins" });
   });
 
   it("asks for no key where the server could not keep it", async () => {

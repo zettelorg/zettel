@@ -102,7 +102,7 @@ fn input(provider: &MockModels, key: Value) -> Value {
         "address": provider.address(),
         "key": key,
         "models": [],
-        "reach": { "to": "all" },
+        "reach": { "to": "made_by_admins" },
         "person_daily_tokens": 300_000,
         "workspace_daily_tokens": 3_000_000,
     })

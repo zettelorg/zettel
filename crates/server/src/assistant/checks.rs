@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use time::OffsetDateTime;
@@ -14,7 +15,7 @@ use zettel_ai::check::{Checked, LongText, UsesTools, check, context_of};
 use zettel_ai::{Broken, Endpoint, FoundModel, Trouble};
 use zettel_api::{
     AiAddress, AiCheck, AiConnectionId, AiFailure, AiLongText, AiModel, AiModelCheck, AiModelList,
-    AiModelName, AiModelResult, AiTools, AiTrouble,
+    AiModelName, AiModelResult, AiSaid, AiTools, AiTrouble,
 };
 use zettel_db::InstanceAdmin;
 
@@ -25,8 +26,9 @@ const AT_A_TIME: usize = 4;
 
 #[derive(Debug)]
 enum Slot {
-    /// The check ends with it.
+    /// The check of this number, which ends with `_end`.
     Running {
+        number: u64,
         _end: DropGuard,
     },
     Done(Box<AiCheck>),
@@ -36,6 +38,8 @@ enum Slot {
 pub(super) struct Checks {
     slots: Mutex<HashMap<AiConnectionId, Slot>>,
     turns: Semaphore,
+    /// The number of the next check.
+    numbers: AtomicU64,
 }
 
 impl Default for Checks {
@@ -43,6 +47,7 @@ impl Default for Checks {
         Self {
             slots: Mutex::default(),
             turns: Semaphore::new(AT_A_TIME),
+            numbers: AtomicU64::new(0),
         }
     }
 }
@@ -73,8 +78,8 @@ impl Checks {
         self.slots().remove(&id);
     }
 
-    /// `None` if one is running already.
-    fn begin(&self, id: AiConnectionId) -> Option<CancellationToken> {
+    /// `None` if one is running already. Otherwise the number of the new one, and what ends it.
+    fn begin(&self, id: AiConnectionId) -> Option<(u64, CancellationToken)> {
         let mut slots = self.slots();
         let slot = slots.entry(id);
         if let Entry::Occupied(slot) = &slot
@@ -84,8 +89,9 @@ impl Checks {
         }
         let token = CancellationToken::new();
         let _end = token.clone().drop_guard();
-        slot.insert_entry(Slot::Running { _end });
-        Some(token)
+        let number = self.numbers.fetch_add(1, Ordering::Relaxed);
+        slot.insert_entry(Slot::Running { number, _end });
+        Some((number, token))
     }
 
     /// Keeps what came of a check, unless it was ended. A new one may be running by then.
@@ -99,14 +105,41 @@ impl Checks {
     }
 }
 
+/// The place of a check that is running. However the check ends, also by a panic: if nothing came of it, the place
+/// is free for the next one. Without this the connection would be "being checked" until the server starts anew.
+struct Place<'a> {
+    checks: &'a Checks,
+    id: AiConnectionId,
+    number: u64,
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut slots = self.checks.slots();
+        // Another check may be running by now, which is not this one's to end.
+        let is_ours = matches!(
+            slots.get(&self.id),
+            Some(Slot::Running { number, .. }) if *number == self.number
+        );
+        if is_ours {
+            slots.remove(&self.id);
+        }
+    }
+}
+
 /// Begins to check a connection. If somebody has done so already, there is nothing to do.
 pub(super) fn start(state: &AppState, admin: InstanceAdmin, wanted: Wanted) {
-    let Some(token) = state.assistant().checks.begin(wanted.id) else {
+    let Some((number, token)) = state.assistant().checks.begin(wanted.id) else {
         return;
     };
     let state = state.clone();
     // What waits for the last sockets when the server stops waits for this as well.
     state.sockets().clone().spawn(async move {
+        let _place = Place {
+            checks: &state.assistant().checks,
+            id: wanted.id,
+            number,
+        };
         let work = run(&state, &admin, &wanted, &token);
         tokio::select! {
             () = token.cancelled() => {}
@@ -251,6 +284,58 @@ fn failure(broken: Broken) -> AiFailure {
             Trouble::BadAnswer => AiTrouble::BadAnswer,
             Trouble::Refused => AiTrouble::Refused,
         },
-        said: broken.said,
+        // Nobody knows what a provider writes: what cannot be seen in it is written out.
+        said: broken.said.as_deref().and_then(AiSaid::nearest),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use super::*;
+
+    #[test]
+    fn a_check_that_ends_by_a_panic_leaves_its_place_to_the_next() {
+        let checks = Checks::default();
+        let id = AiConnectionId::generate();
+        let (number, _token) = checks.begin(id).unwrap();
+        assert!(checks.begin(id).is_none());
+        assert_eq!(checks.of(id), AiCheck::Running);
+        let broken = catch_unwind(AssertUnwindSafe(|| {
+            let _place = Place {
+                checks: &checks,
+                id,
+                number,
+            };
+            panic!("a check that breaks");
+        }));
+        assert!(broken.is_err());
+        assert_eq!(checks.of(id), AiCheck::Never);
+
+        // The place of a newer check is not the older one's to give away, and what came of one stays.
+        let (old, _token) = checks.begin(id).unwrap();
+        checks.forget(id);
+        let (new, token) = checks.begin(id).unwrap();
+        let place = |number| Place {
+            checks: &checks,
+            id,
+            number,
+        };
+        drop(place(old));
+        assert_eq!(checks.of(id), AiCheck::Running);
+        checks.end(id, &token, AiCheck::Never);
+        drop(place(new));
+        assert!(matches!(checks.slots().get(&id), Some(Slot::Done(_))));
+    }
+
+    #[test]
+    fn the_words_of_a_provider_are_shown_with_what_cannot_be_seen_in_them() {
+        let broken = Broken {
+            trouble: Trouble::Refused,
+            said: Some("no \u{202e}yek".to_owned()),
+        };
+        let said = failure(broken).said.unwrap();
+        assert_eq!(said.as_str(), "no ‹U+202E›yek");
     }
 }

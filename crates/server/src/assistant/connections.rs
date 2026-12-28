@@ -9,7 +9,7 @@ use zettel_api::{
     AiAddress, AiCheckInput, AiConnection, AiConnectionId, AiConnectionInput, AiDestination,
     AiKeyChange, AiKeyState, AiOverview, AiPlace, AiProvider, AiSecretKey,
 };
-use zettel_db::assistant::{NewKey, StoredConnection, WantedConnection};
+use zettel_db::assistant::{NewKey, SealedKey, StoredConnection, WantedConnection};
 
 use super::Assistant;
 use super::checks::{self, Wanted};
@@ -61,7 +61,7 @@ pub(crate) async fn get_assistant_overview(
 
 /// Adds a connection to a provider.
 ///
-/// Nothing is sent there. /// Only an admin of the server can enter an address, because it may be in the network of the server.
+/// Nothing is sent there. Only an admin of the server can enter an address, because it may be in the network of the server.
 ///
 /// `bad_request`: the address is none that a provider can have, or has no https outside the network of the server
 /// (`field` is `address`). There is a key, and the server has no `ZETTEL_SECRET_KEY` to keep it with (`field` is
@@ -97,8 +97,9 @@ pub(crate) async fn add_assistant_connection(
 
 /// Changes a connection.
 ///
-/// What came of the last check is forgotten. A workspace whose model is not there any more has no assistant until its admins choose again. If the beginning of
-/// the address changes, everybody is asked again before anything of theirs goes there.
+/// What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant
+/// until its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has
+/// a line about it in its log.
 ///
 /// `bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or
 /// another kind of provider.
@@ -137,7 +138,7 @@ pub(crate) async fn change_assistant_connection(
 
 /// Deletes a connection with its key.
 ///
-/// Workspaces that use it have no assistant any more.
+/// Workspaces that use it have no assistant any more, and a line about it in their logs.
 #[utoipa::path(
     delete,
     path = "/api/admin/assistant/connections/{connection_id}",
@@ -230,7 +231,7 @@ struct Ready {
 enum SealedChange {
     Keep,
     None,
-    Sealed(Vec<u8>),
+    Sealed(SealedKey),
 }
 
 impl Ready {
@@ -335,13 +336,8 @@ fn key_of(assistant: &Assistant, stored: &StoredConnection) -> Key {
     let Some(sealed) = &stored.key else {
         return Key::None;
     };
-    let purpose = Purpose {
-        connection: stored.id,
-        provider: stored.provider,
-        origin: stored.origin.as_str(),
-    };
     let vault = assistant.vault.as_ref();
-    match vault.and_then(|vault| vault.open(sealed, purpose)) {
+    match vault.and_then(|vault| vault.open(sealed, stored.into())) {
         Some(key) => Key::Open(key),
         None => Key::Closed,
     }

@@ -6,9 +6,6 @@ use std::fmt;
 #[derive(Clone, PartialEq, Eq)]
 pub struct ProviderKey(String);
 
-/// So short a key could be a word of the text around it. No provider has one.
-const LEAST: usize = 8;
-
 impl ProviderKey {
     #[must_use]
     pub fn new(key: String) -> Self {
@@ -28,9 +25,10 @@ impl ProviderKey {
         (last >= 12).then(|| characters.iter().skip(last).collect())
     }
 
-    /// A provider may repeat what it was sent in the words of a refusal.
+    /// A provider may repeat what it was sent in the words of a refusal. A key of any length is taken out: one of a
+    /// few characters, as models at home take it, also where it is a part of a word.
     pub(crate) fn keep_out_of(&self, text: &str) -> String {
-        if self.0.len() < LEAST {
+        if self.0.is_empty() {
             return text.to_owned();
         }
         text.replace(&self.0, "(the key)")
@@ -57,5 +55,11 @@ mod tests {
         for short in ["", "abc", "ollama", "0123456789"] {
             assert_eq!(ProviderKey::new(short.to_owned()).last_four(), None);
         }
+        for short in ["x", "abc", "ollama"] {
+            let said = ProviderKey::new(short.to_owned()).keep_out_of(&format!("no {short}."));
+            assert_eq!(said, "no (the key).", "{short}");
+        }
+        let none = ProviderKey::new(String::new());
+        assert_eq!(none.keep_out_of("no key"), "no key");
     }
 }

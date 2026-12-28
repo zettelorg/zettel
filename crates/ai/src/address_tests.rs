@@ -88,6 +88,8 @@ fn nobody_reaches_where_clouds_give_out_credentials() {
         "http://[2002:a9fe:a9fe::1]/",
         "http://[fe80::1]/",
         "http://[fd00:ec2::254]/",
+        "http://[fd20:ce::254]/",
+        "https://[fd20:ce:0:0:0:0:0:254]:8443/v1",
         "http://100.100.100.200/",
         "http://0.0.0.0:8080/",
         "http://0/",

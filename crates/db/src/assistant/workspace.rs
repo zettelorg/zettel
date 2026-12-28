@@ -9,6 +9,7 @@ use zettel_api::{
 };
 
 use super::connections::models_of;
+use super::reach::is_offered;
 use crate::codec::decode;
 use crate::write::retry;
 use crate::{Db, DbError, Refusal, Scope, WorkspaceAudit, WorkspaceSignal};
@@ -23,21 +24,13 @@ const ELSEWHERE_BY_NOW: Refusal = Refusal::new(
     "the assistant is off, or its text goes to another address by now",
 );
 
-/// Whether the workspace `$1` may use the connection `c`.
-macro_rules! is_offered {
-    () => {
-        "(c.for_all OR EXISTS (SELECT 1 FROM ai_connection_workspaces o
-                                WHERE o.workspace_id = $1 AND o.connection_id = c.id))"
-    };
-}
-
-/// What the workspace `$1` uses, if it may still use it. This is asked each time: a connection that was taken
-/// away from a workspace is gone at once.
+/// What the workspace `$1` uses, if it may use it. Whoever takes a connection away from a workspace takes its
+/// choice away as well (`told.rs`), and this still asks each time: nothing goes anywhere by a row alone.
 const IN_USE: &str = concat!(
     "SELECT w.connection_id, w.model, c.origin
        FROM ai_workspaces w JOIN ai_connections c ON c.id = w.connection_id
       WHERE w.workspace_id = $1 AND ",
-    is_offered!()
+    is_offered!("$1")
 );
 
 /// A connection that a workspace may choose.
@@ -93,11 +86,17 @@ async fn offered_origin(
     workspace: WorkspaceId,
     choice: &AiChoice,
 ) -> Result<Option<String>, DbError> {
+    // An admin of the server who changes the connection has it locked. The question below sees only what was
+    // stored before it began, so wait for them first, with a statement of its own.
+    sqlx::query("SELECT 1 FROM ai_connections WHERE id = $1 FOR KEY SHARE")
+        .bind(choice.connection_id.0)
+        .execute(&mut *conn)
+        .await?;
     // Nobody can take the model away before this is committed.
     let sql = concat!(
         "SELECT c.origin FROM ai_connections c JOIN ai_models m ON m.connection_id = c.id
           WHERE c.id = $2 AND m.model = $3 AND ",
-        is_offered!(),
+        is_offered!("$1"),
         " FOR KEY SHARE OF c, m"
     );
     Ok(sqlx::query_scalar(sql)
@@ -154,7 +153,7 @@ impl Db {
         let sql = concat!(
             "SELECT c.id, c.name, c.origin, c.person_daily_tokens, c.workspace_daily_tokens
                FROM ai_connections c WHERE ",
-            is_offered!(),
+            is_offered!("$1"),
             " ORDER BY lower(c.name), c.id"
         );
         let rows: Vec<OfferRow> = sqlx::query_as(sql)
@@ -217,7 +216,6 @@ impl Db {
                     .await?;
             }
             None => {
-                // Also one that the workspace may not use any more, or it would be back when it may.
                 sqlx::query("DELETE FROM ai_workspaces WHERE workspace_id = $1")
                     .bind(workspace.0)
                     .execute(tx.conn())
@@ -235,13 +233,16 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// `conflict` if it goes elsewhere by now, or nowhere. Otherwise fails if a query fails.
+    /// `forbidden` for a guest, `conflict` if it goes elsewhere by now, or nowhere. Otherwise fails if a query
+    /// fails.
     pub async fn agree_to_ai(&self, scope: &Scope, origin: &AiAddress) -> Result<(), DbError> {
         retry(|| self.agree_to_ai_once(scope, origin)).await
     }
 
     async fn agree_to_ai_once(&self, scope: &Scope, origin: &AiAddress) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
+        // Somebody who is made a guest at this moment has waited for that, and has nothing to agree to any more.
+        tx.require(WorkspaceRole::Member)?;
         let now = in_use(tx.conn(), scope.workspace_id()).await?;
         if now.is_none_or(|now| now.origin != *origin) {
             return Err(ELSEWHERE_BY_NOW.into());
@@ -262,13 +263,14 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// Fails if a query fails.
+    /// `forbidden` for a guest, who has agreed to nothing. Otherwise fails if a query fails.
     pub async fn withdraw_from_ai(&self, scope: &Scope) -> Result<(), DbError> {
         retry(|| self.withdraw_from_ai_once(scope)).await
     }
 
     async fn withdraw_from_ai_once(&self, scope: &Scope) -> Result<(), DbError> {
         let mut tx = self.write_in(scope).await?;
+        tx.require(WorkspaceRole::Member)?;
         sqlx::query("DELETE FROM ai_agreements WHERE workspace_id = $1 AND user_id = $2")
             .bind(scope.workspace_id().0)
             .bind(scope.user_id().0)

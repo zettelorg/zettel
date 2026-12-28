@@ -762,10 +762,14 @@
       "AiFailure": {
         "properties": {
           "said": {
-            "description": "In the words of the provider, up to 300 characters.",
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AiSaid",
+                "description": "In the words of the provider."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "why": {
@@ -897,6 +901,14 @@
           "kept",
           "forgotten",
           "not_tried"
+        ],
+        "type": "string"
+      },
+      "AiMaker": {
+        "description": "Who made a workspace, as far as it matters for a connection.",
+        "enum": [
+          "server_admin",
+          "somebody_else"
         ],
         "type": "string"
       },
@@ -1122,11 +1134,11 @@
         "description": "Which workspaces may choose a connection.",
         "oneOf": [
           {
-            "description": "All, also those that come later.",
+            "description": "Every workspace that an admin of the server made, also one that comes later. A workspace that somebody\nelse made is none of them, whatever its maker becomes afterwards: it is chosen by name or has no connection.",
             "properties": {
               "to": {
                 "enum": [
-                  "all"
+                  "made_by_admins"
                 ],
                 "type": "string"
               }
@@ -1137,6 +1149,7 @@
             "type": "object"
           },
           {
+            "description": "These, whoever made them.",
             "properties": {
               "to": {
                 "enum": [
@@ -1158,6 +1171,13 @@
             "type": "object"
           }
         ]
+      },
+      "AiSaid": {
+        "description": "What a provider says about a refusal, for a screen: a single line. Nobody knows what a provider writes, so\nonly [`AiSaid::nearest`] makes one.",
+        "maxLength": 300,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*[^\\s\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF0-\\uFFF8\\u{1BCA0}-\\u{1BCA3}\\u{1D173}-\\u{1D17A}\\u{E0000}-\\u{E0FFF}][^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
       },
       "AiSecretKey": {
         "description": "Whether the server can keep keys.",
@@ -1287,13 +1307,17 @@
           "id": {
             "$ref": "#/components/schemas/WorkspaceId"
           },
+          "maker": {
+            "$ref": "#/components/schemas/AiMaker"
+          },
           "name": {
             "$ref": "#/components/schemas/WorkspaceName"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "maker"
         ],
         "type": "object"
       },
@@ -1568,6 +1592,8 @@
           "tag_deleted",
           "assistant_switched_on",
           "assistant_switched_off",
+          "assistant_taken_away",
+          "assistant_moved",
           "space_opened_to_assistant",
           "space_closed_to_assistant",
           "access_taken_over",
@@ -9878,7 +9904,7 @@
     },
     "/api/admin/assistant/connections": {
       "post": {
-        "description": "Nothing is sent there. /// Only an admin of the server can enter an address, because it may be in the network of the server.\n\n`bad_request`: the address is none that a provider can have, or has no https outside the network of the server\n(`field` is `address`). There is a key, and the server has no `ZETTEL_SECRET_KEY` to keep it with (`field` is\n`key`). `conflict`: a new connection has no key to keep.",
+        "description": "Nothing is sent there. Only an admin of the server can enter an address, because it may be in the network of the server.\n\n`bad_request`: the address is none that a provider can have, or has no https outside the network of the server\n(`field` is `address`). There is a key, and the server has no `ZETTEL_SECRET_KEY` to keep it with (`field` is\n`key`). `conflict`: a new connection has no key to keep.",
         "operationId": "add_assistant_connection",
         "parameters": [
           {
@@ -9954,7 +9980,7 @@
     },
     "/api/admin/assistant/connections/{connection_id}": {
       "delete": {
-        "description": "Workspaces that use it have no assistant any more.",
+        "description": "Workspaces that use it have no assistant any more, and a line about it in their logs.",
         "operationId": "delete_assistant_connection",
         "parameters": [
           {
@@ -10016,7 +10042,7 @@
         "x-token": "none"
       },
       "put": {
-        "description": "What came of the last check is forgotten. A workspace whose model is not there any more has no assistant until its admins choose again. If the beginning of\nthe address changes, everybody is asked again before anything of theirs goes there.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
+        "description": "What came of the last check is forgotten. A workspace whose model is not there any more, or that may not choose the connection any more, has no assistant\nuntil its admins choose again. If the beginning of the address changes, everybody is asked again before anything of theirs goes there. Each such workspace has\na line about it in its log.\n\n`bad_request`: as for a new one. `conflict`: the key cannot be kept, because it was entered for another address or\nanother kind of provider.",
         "operationId": "change_assistant_connection",
         "parameters": [
           {

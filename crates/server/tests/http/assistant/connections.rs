@@ -5,8 +5,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use zettel_ai_mock::{FORGETFUL, KEY, MODEL, Misbehaviour, MockModels};
 use zettel_api::{
-    AiCheck, AiKeyState, AiLongText, AiModelList, AiModelResult, AiPlace, AiReach, AiSecretKey,
-    AiTools, AiTrouble, ApiErrorCode,
+    AiCheck, AiKeyState, AiLongText, AiModelList, AiModelResult, AiPlace, AiReach, AiSaid,
+    AiSecretKey, AiTools, AiTrouble, ApiErrorCode,
 };
 
 use super::{CONNECTIONS, Rig, input, server, set, with};
@@ -34,7 +34,10 @@ async fn a_key_goes_in_once_and_never_comes_out() -> Result<()> {
         anyhow::bail!("{list:?}");
     };
     assert_eq!(failure.why, AiTrouble::KeyRefused);
-    assert_eq!(failure.said.as_deref(), Some("not with the key (the key)"));
+    assert_eq!(
+        failure.said.as_ref().map(AiSaid::as_str),
+        Some("not with the key (the key)")
+    );
     let failed = AiModelResult::Failed { failure };
     assert_eq!(model.map(|model| model.result), Some(failed));
 

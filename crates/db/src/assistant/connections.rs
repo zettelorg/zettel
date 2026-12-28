@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
-    AiAddress, AiConnectionId, AiConnectionName, AiModel, AiModelName, AiProvider, AiReach,
-    AiWorkspace, ApiErrorCode, Made, WorkspaceId,
+    AiAddress, AiConnectionId, AiConnectionName, AiMaker, AiModel, AiModelName, AiProvider,
+    AiReach, AiWorkspace, ApiErrorCode, Made, WorkspaceId,
 };
 
+use super::reach;
+use super::sealed::SealedKey;
+use super::told::{lock, tell_workspaces, uses_of};
 use crate::codec::decode;
 use crate::principal::still_admin;
 use crate::write::{WriteTx, retry};
@@ -25,11 +28,6 @@ impl Refusal {
     );
 }
 
-const NO_WORKSPACE_TO_CHOOSE: Refusal = Refusal::new(
-    ApiErrorCode::BadRequest,
-    "one of the workspaces does not exist",
-);
-
 /// A connection as it is stored.
 #[derive(Debug, Clone)]
 pub struct StoredConnection {
@@ -39,8 +37,7 @@ pub struct StoredConnection {
     pub address: AiAddress,
     /// The beginning of the address.
     pub origin: AiAddress,
-    /// The key, sealed.
-    pub key: Option<Vec<u8>>,
+    pub key: Option<SealedKey>,
     pub models: Vec<AiModel>,
     pub reach: AiReach,
     pub person_daily_tokens: u32,
@@ -53,7 +50,7 @@ pub enum NewKey<'a> {
     /// The one that is there, if it is for the same provider at the same origin.
     Keep,
     None,
-    Sealed(&'a [u8]),
+    Sealed(&'a SealedKey),
 }
 
 /// A connection as it shall be.
@@ -79,7 +76,7 @@ struct Row {
     address: String,
     origin: String,
     key_sealed: Option<Vec<u8>>,
-    for_all: bool,
+    reach: String,
     person_daily_tokens: i64,
     workspace_daily_tokens: i64,
 }
@@ -116,15 +113,9 @@ impl Row {
             provider: decode(self.provider.as_str())?,
             address: decode(self.address)?,
             origin: decode(self.origin)?,
-            key: self.key_sealed,
+            key: self.key_sealed.map(SealedKey::new),
             models,
-            reach: if self.for_all {
-                AiReach::All
-            } else {
-                AiReach::Chosen {
-                    workspace_ids: chosen,
-                }
-            },
+            reach: reach::read(&self.reach, chosen)?,
             person_daily_tokens: decode(self.person_daily_tokens)?,
             workspace_daily_tokens: decode(self.workspace_daily_tokens)?,
         })
@@ -160,7 +151,8 @@ async fn begin(tx: &mut WriteTx, admin: &InstanceAdmin) -> Result<(), DbError> {
 }
 
 /// Makes the models and the workspaces of a connection those that are wanted. What was found out about a model
-/// stays, if `is_same` says that it is still the same provider that has it.
+/// stays, if `is_same` says that it is still the same provider that has it. A workspace that had chosen a model
+/// that goes is without the assistant: `tell_workspaces` says so afterwards.
 async fn store_lists(
     conn: &mut PgConnection,
     id: AiConnectionId,
@@ -168,7 +160,6 @@ async fn store_lists(
     is_same: bool,
 ) -> Result<(), DbError> {
     let names: Vec<&str> = wanted.models.iter().map(AiModelName::as_str).collect();
-    // A workspace that had chosen one of them is without the assistant now.
     sqlx::query("DELETE FROM ai_models WHERE connection_id = $1 AND model <> ALL($2)")
         .bind(id.0)
         .bind(&names)
@@ -187,29 +178,7 @@ async fn store_lists(
     .bind(&names)
     .execute(&mut *conn)
     .await?;
-    let mut chosen: Vec<Uuid> = match wanted.reach {
-        AiReach::All => Vec::new(),
-        AiReach::Chosen { workspace_ids } => workspace_ids.iter().map(|it| it.0).collect(),
-    };
-    chosen.sort_unstable();
-    chosen.dedup();
-    sqlx::query("DELETE FROM ai_connection_workspaces WHERE connection_id = $1")
-        .bind(id.0)
-        .execute(&mut *conn)
-        .await?;
-    let stored = sqlx::query(
-        "INSERT INTO ai_connection_workspaces (workspace_id, connection_id)
-         SELECT id, $1 FROM workspaces WHERE id = ANY($2) AND deleted_at IS NULL",
-    )
-    .bind(id.0)
-    .bind(&chosen)
-    .execute(&mut *conn)
-    .await?;
-    if usize::try_from(stored.rows_affected()) == Ok(chosen.len()) {
-        Ok(())
-    } else {
-        Err(NO_WORKSPACE_TO_CHOOSE.into())
-    }
+    reach::store_chosen(conn, id, wanted.reach).await
 }
 
 async fn record(
@@ -233,7 +202,7 @@ impl Db {
     ) -> Result<Vec<StoredConnection>, DbError> {
         let mut conn = self.pool.acquire().await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, name, provider, address, origin, key_sealed, for_all, person_daily_tokens,
+            "SELECT id, name, provider, address, origin, key_sealed, reach, person_daily_tokens,
                     workspace_daily_tokens
                FROM ai_connections ORDER BY lower(name), id",
         )
@@ -285,15 +254,21 @@ impl Db {
     ///
     /// Fails if the query fails.
     pub async fn workspaces_for_ai(&self, _: &InstanceAdmin) -> Result<Vec<AiWorkspace>, DbError> {
-        let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, name FROM workspaces WHERE deleted_at IS NULL ORDER BY lower(name), id",
+        let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT id, name, made_by_admin FROM workspaces
+              WHERE deleted_at IS NULL ORDER BY lower(name), id",
         )
         .fetch_all(&self.pool)
         .await?;
-        let workspaces = rows.into_iter().map(|(id, name)| {
+        let workspaces = rows.into_iter().map(|(id, name, by_admin)| {
             Ok(AiWorkspace {
                 id: WorkspaceId(id),
                 name: decode(name)?,
+                maker: if by_admin {
+                    AiMaker::ServerAdmin
+                } else {
+                    AiMaker::SomebodyElse
+                },
             })
         });
         workspaces.collect()
@@ -323,12 +298,12 @@ impl Db {
         let key = match wanted.key {
             NewKey::Keep => return Err(Refusal::KEY_IS_FOR_ANOTHER_ADDRESS.into()),
             NewKey::None => None,
-            NewKey::Sealed(key) => Some(key),
+            NewKey::Sealed(key) => Some(key.as_bytes()),
         };
         let mut tx = self.write(admin).await?;
         begin(&mut tx, admin).await?;
         sqlx::query(
-            "INSERT INTO ai_connections (id, name, provider, address, origin, key_sealed, for_all,
+            "INSERT INTO ai_connections (id, name, provider, address, origin, key_sealed, reach,
                                          person_daily_tokens, workspace_daily_tokens)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
@@ -338,7 +313,7 @@ impl Db {
         .bind(wanted.address.as_str())
         .bind(wanted.origin.as_str())
         .bind(key)
-        .bind(*wanted.reach == AiReach::All)
+        .bind(reach::stored(wanted.reach))
         .bind(i64::from(wanted.person_daily_tokens))
         .bind(i64::from(wanted.workspace_daily_tokens))
         .execute(tx.conn())
@@ -375,27 +350,30 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write(admin).await?;
         begin(&mut tx, admin).await?;
-        let before: Option<(bool, bool)> = sqlx::query_as(
+        if !lock(tx.conn(), id).await? {
+            return Err(Refusal::NO_AI_CONNECTION.into());
+        }
+        let used = uses_of(tx.conn(), id).await?;
+        let (is_same, had_key): (bool, bool) = sqlx::query_as(
             "SELECT provider = $2 AND origin = $3, key_sealed IS NOT NULL FROM ai_connections WHERE id = $1",
         )
         .bind(id.0)
         .bind(wanted.provider.as_str())
         .bind(wanted.origin.as_str())
-        .fetch_optional(tx.conn())
+        .fetch_one(tx.conn())
         .await?;
-        let (is_same, had_key) = before.ok_or(Refusal::NO_AI_CONNECTION)?;
         let (is_kept, key) = match wanted.key {
             NewKey::Keep if had_key && !is_same => {
                 return Err(Refusal::KEY_IS_FOR_ANOTHER_ADDRESS.into());
             }
             NewKey::Keep => (true, None),
             NewKey::None => (false, None),
-            NewKey::Sealed(key) => (false, Some(key)),
+            NewKey::Sealed(key) => (false, Some(key.as_bytes())),
         };
         sqlx::query(
             "UPDATE ai_connections
                 SET name = $2, provider = $3, address = $4, origin = $5,
-                    key_sealed = CASE WHEN $6 THEN key_sealed ELSE $7 END, for_all = $8,
+                    key_sealed = CASE WHEN $6 THEN key_sealed ELSE $7 END, reach = $8,
                     person_daily_tokens = $9, workspace_daily_tokens = $10
               WHERE id = $1",
         )
@@ -406,12 +384,13 @@ impl Db {
         .bind(wanted.origin.as_str())
         .bind(is_kept)
         .bind(key)
-        .bind(*wanted.reach == AiReach::All)
+        .bind(reach::stored(wanted.reach))
         .bind(i64::from(wanted.person_daily_tokens))
         .bind(i64::from(wanted.workspace_daily_tokens))
         .execute(tx.conn())
         .await?;
         store_lists(tx.conn(), id, &wanted, is_same).await?;
+        tell_workspaces(&mut tx, id, used).await?;
         let (name, origin) = (wanted.name, wanted.origin);
         let entry = InstanceAudit::AiConnectionChanged { id, name, origin };
         record(&mut tx, admin, entry).await?;
@@ -422,7 +401,7 @@ impl Db {
         tx.commit().await
     }
 
-    /// Deletes a connection with its key. Workspaces that used it are without the assistant.
+    /// Deletes a connection with its key. Workspaces that used it are without the assistant, and are told.
     ///
     /// # Errors
     ///
@@ -443,14 +422,19 @@ impl Db {
     ) -> Result<(), DbError> {
         let mut tx = self.write(admin).await?;
         begin(&mut tx, admin).await?;
+        if !lock(tx.conn(), id).await? {
+            return Err(Refusal::NO_AI_CONNECTION.into());
+        }
+        let used = uses_of(tx.conn(), id).await?;
         let deleted = "DELETE FROM ai_connections WHERE id = $1 RETURNING name";
-        let name: Option<String> = sqlx::query_scalar(deleted)
+        let name: String = sqlx::query_scalar(deleted)
             .bind(id.0)
-            .fetch_optional(tx.conn())
+            .fetch_one(tx.conn())
             .await?;
-        let name = decode(name.ok_or(Refusal::NO_AI_CONNECTION)?)?;
+        let name = decode(name)?;
         let entry = InstanceAudit::AiConnectionDeleted { id, name: &name };
         record(&mut tx, admin, entry).await?;
+        tell_workspaces(&mut tx, id, used).await?;
         tx.commit().await
     }
 

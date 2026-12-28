@@ -81,6 +81,14 @@ impl WriteTx {
         self.signals.push(signal);
     }
 
+    /// Announces `signal` in a workspace as well, after the commit and after the signals of accounts. For an admin
+    /// of the server who changes what several workspaces use, and holds the lock of none of them: nobody may decide
+    /// by what this transaction reads of a workspace.
+    pub(crate) fn signal_in(&mut self, id: WorkspaceId, signal: WorkspaceSignal) {
+        let signals = vec![signal];
+        self.open.also.push(Committed::Workspace { id, signals });
+    }
+
     /// Says what is new on the server, for whoever asks for the same change a second time.
     pub(crate) fn tell_made(&mut self, made: Made) {
         self.open.made = Some((made, None));

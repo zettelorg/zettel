@@ -93,6 +93,10 @@ export const sentences = {
   assistant_switched_on: ({ actor, detail }) =>
     `${actor} switched the assistant on. It uses ${detail}.`,
   assistant_switched_off: ({ actor }) => `${actor} switched the assistant off.`,
+  assistant_taken_away: ({ detail }) =>
+    `A server admin took away what the assistant used: ${detail}. It is off until an admin of this workspace chooses again.`,
+  assistant_moved: ({ detail }) =>
+    `A server admin gave the assistant's connection another address. It uses ${detail} now, and everybody is asked again before their text goes there.`,
   space_opened_to_assistant: ({ actor, isHidden }) =>
     `${actor} opened ${isHidden ? hiddenSpace : "a space"} to the assistant.`,
   space_closed_to_assistant: ({ actor, isHidden }) =>

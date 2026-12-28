@@ -18,7 +18,7 @@ fn input(_: &World) -> Value {
         "address": "http://127.0.0.1:9/v1",
         "key": { "change": "none" },
         "models": [AssistantWorld::MODEL, "made-up-small"],
-        "reach": { "to": "all" },
+        "reach": { "to": "made_by_admins" },
         "person_daily_tokens": 300_000,
         "workspace_daily_tokens": 3_000_000,
     })

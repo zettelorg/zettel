@@ -1,7 +1,7 @@
 //! A provider of language models, from the secret key of the server to a member who agrees, and what is left of it
 //! when the server starts without that key.
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_ai_mock::{KEY, MODEL, MockModels};
 use zettel_api::{
@@ -12,6 +12,8 @@ use zettel_e2e::{CallError, Person, Settings, Stage, refused, until};
 use zettel_test_support::TestDb;
 
 const SECRET: &str = "7c1f0e5b9d3a48266fb2c4d801e97a5310f8be6d24c79a03e5d1b84f6a90c2e7";
+/// Of another server, onto which somebody restores a backup of this one.
+const OTHER_SECRET: &str = "e41b7a90c6d25f38a1047c9be2d653f0897ab4c1d60e3f52b7a8c94d1e06f273";
 
 async fn overview(root: &Person) -> Result<AiOverview, CallError> {
     root.call("get_assistant_overview", &[]).get().await
@@ -30,7 +32,7 @@ fn paid(provider: &MockModels, key: Value) -> Value {
         "address": provider.origin(),
         "key": key,
         "models": [MODEL],
-        "reach": { "to": "all" },
+        "reach": { "to": "made_by_admins" },
         "person_daily_tokens": 300_000,
         "workspace_daily_tokens": 3_000_000,
     })
@@ -127,5 +129,49 @@ async fn a_provider_is_connected_and_nothing_goes_there_unasked() -> Result<()> 
         anyhow::bail!("it is off");
     };
     assert_ne!(agreement, AiAgreement::Missing);
+
+    // A backup that is put back onto a server with another secret key: the same on the page, and `verify` says so.
+    let elsewhere = settings.clone().set("ZETTEL_SECRET_KEY", OTHER_SECRET);
+    stage.server.terminate()?;
+    stage.server.ends().await?;
+    stage.server = elsewhere.clone().start().await?;
+    assert_eq!(
+        connection(&root(&stage)?).await?.key,
+        AiKeyState::Unreadable
+    );
+    let does_not_open = format!(
+        "Connection {} to a provider of language models: its key does not open.\n",
+        id.0
+    );
+    let not_looked_at = "Keys of connections to providers: 1. They are not looked at, because \
+                         ZETTEL_SECRET_KEY is not set here.";
+    for (with, code, says) in [
+        (
+            &sealed,
+            0,
+            "Keys of connections to providers: 1. All of them open.\n",
+        ),
+        (&elsewhere, 1, does_not_open.as_str()),
+        (
+            &elsewhere,
+            1,
+            "Keys of connections to providers: 1. Do not open: 1.\n",
+        ),
+        (
+            &elsewhere,
+            1,
+            "enter the key again under Server admin, Assistant",
+        ),
+        (&settings, 0, not_looked_at),
+    ] {
+        let ran = with.run(&["verify"]).await?;
+        ensure!(
+            ran.code == code && ran.out.contains(says),
+            "{says}: {ran:?}"
+        );
+        let all = format!("{}{}", ran.out, ran.err);
+        let told = [&KEY[..12], SECRET, OTHER_SECRET, "Paid"];
+        ensure!(!told.iter().any(|it| all.contains(it)), "{ran:?}");
+    }
     stage.end().await
 }

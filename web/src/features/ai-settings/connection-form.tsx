@@ -4,13 +4,14 @@ import { messageAt } from "@/api/form-problem";
 import type {
   AiConnection,
   AiKeyChange,
+  AiMaker,
   AiReach,
   AiSecretKey,
   AiWorkspace,
   WorkspaceId,
 } from "@/api/types";
 import { FormDialog, problemIn } from "@/features/settings";
-import { Callout, Checkbox, PasswordField, Select, TextField } from "@/ui";
+import { Callout, Checkbox, SecretField, Select, TextField } from "@/ui";
 
 import { presetOf, presetOrder, presets, type PresetName } from "./presets";
 import { inputOf, useSaveConnection } from "./use-connections";
@@ -26,10 +27,11 @@ export interface ConnectionFormProps {
 
 type Limits = "reach" | "person_daily_tokens" | "workspace_daily_tokens";
 
+/** A new connection is for nobody until its admin says for whom. */
 const startValues: Pick<AiConnection, Limits> = {
   person_daily_tokens: 300_000,
   workspace_daily_tokens: 3_000_000,
-  reach: { to: "all" },
+  reach: { to: "chosen", workspace_ids: [] },
 };
 
 /** A whole number of tokens, or `null` for anything else. Spaces and commas in it are fine. */
@@ -71,6 +73,19 @@ interface ReachFieldProps {
   onChange: (reach: AiReach) => void;
 }
 
+/** What each choice means, under the field. */
+const reachHints: Record<AiReach["to"], string> = {
+  chosen: "Their admins then decide whether to switch the assistant on.",
+  made_by_admins:
+    "A workspace that somebody else made for themselves is never among them: it gets this connection only when you choose it by name. The admins of each workspace decide whether to switch the assistant on.",
+};
+
+/** Said of a workspace in the list, so that nobody gives away what they pay for without seeing it. */
+const makerNotes: Record<AiMaker, string | undefined> = {
+  server_admin: undefined,
+  somebody_else: "Not made by a server admin",
+};
+
 function ReachField({ reach, workspaces, onChange }: ReachFieldProps) {
   const chosen = reach.to === "chosen" ? reach.workspace_ids : [];
   const toggle = (id: WorkspaceId, is: boolean) =>
@@ -83,19 +98,20 @@ function ReachField({ reach, workspaces, onChange }: ReachFieldProps) {
       <Select
         label="Which workspaces may use it"
         value={reach.to}
-        onValueChange={(to) => onChange(to === "all" ? { to } : { to, workspace_ids: [] })}
+        onValueChange={(to) => onChange(to === "chosen" ? { to, workspace_ids: [] } : { to })}
         options={[
-          { value: "all", label: "All, also new ones" },
           { value: "chosen", label: "Only those that I choose" },
+          { value: "made_by_admins", label: "All that a server admin made, also new ones" },
         ]}
-        description="Their admins then decide whether to switch the assistant on."
+        description={reachHints[reach.to]}
       />
       {reach.to === "chosen" && (
         <div role="group" aria-label="Workspaces" className="grid gap-1.5">
-          {workspaces.map(({ id, name }) => (
+          {workspaces.map(({ id, name, maker }) => (
             <Checkbox
               key={id}
               label={<span className="wrap-anywhere">{name}</span>}
+              description={makerNotes[maker]}
               checked={chosen.includes(id)}
               onCheckedChange={(is) => toggle(id, is)}
             />
@@ -204,9 +220,8 @@ export function ConnectionForm(props: ConnectionFormProps) {
           own mostly asks for none.
         </Callout>
       ) : (
-        <PasswordField
+        <SecretField
           label="Key"
-          autoComplete="new-password"
           value={form.key}
           onValueChange={(key) => change({ key })}
           maxLength={500}

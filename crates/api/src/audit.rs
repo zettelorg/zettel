@@ -80,6 +80,10 @@ pub enum AuditAction {
     /// With the model and where it is.
     AssistantSwitchedOn,
     AssistantSwitchedOff,
+    /// An admin of the server took the model or the connection away from the workspace. With what it used.
+    AssistantTakenAway,
+    /// An admin of the server gave the connection another address. With the model and where it is now.
+    AssistantMoved,
     /// Only of team spaces. What somebody does with their private one is their own business.
     SpaceOpenedToAssistant,
     SpaceClosedToAssistant,
@@ -152,6 +156,8 @@ words! {
         TagDeleted = "tag_deleted",
         AssistantSwitchedOn = "assistant_switched_on",
         AssistantSwitchedOff = "assistant_switched_off",
+        AssistantTakenAway = "assistant_taken_away",
+        AssistantMoved = "assistant_moved",
         SpaceOpenedToAssistant = "space_opened_to_assistant",
         SpaceClosedToAssistant = "space_closed_to_assistant",
         AccessTakenOver = "access_taken_over",

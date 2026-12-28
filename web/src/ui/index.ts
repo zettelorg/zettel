@@ -63,6 +63,7 @@ export type { ChoiceChromeProps, ChoiceState } from "./choice";
 export type { ControlledOpen, DialogOpening, OpenState, UncontrolledOpen } from "./open";
 export { sidebarRow, type PopupAlign, type PopupSide } from "./recipes";
 export type { StatusTone } from "./tones";
+export { SecretField, type SecretFieldProps } from "./SecretField";
 export { Select, type SelectOption, type SelectProps, type SelectVariant } from "./Select";
 export { Skeleton, type SkeletonProps, type SkeletonShape } from "./Skeleton";
 export { Spinner, type SpinnerProps, type SpinnerSize } from "./Spinner";

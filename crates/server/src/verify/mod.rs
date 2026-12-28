@@ -1,4 +1,5 @@
-//! Looks at everything that is stored, and proves that each page opens and that each file is what was sent.
+//! Looks at everything that is stored, and proves that each page opens, that each file is what was sent, and that
+//! each key of a provider opens.
 //!
 //! It is what `zettel verify` does. It works beside a running server and on a restored backup, writes nothing,
 //! and has a few pages and one piece of a file in memory at a time, however many there are.
@@ -9,15 +10,18 @@
 //! block. Whatever other tables still know of what was in those blocks is named.
 
 mod files;
+mod keys;
 mod pages;
 mod tables;
 
 use std::collections::HashSet;
 
-use zettel_api::{PageId, WorkspaceId};
+use zettel_api::{AiConnectionId, PageId, WorkspaceId};
 use zettel_db::body::Damage;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
+
+use crate::assistant::SecretKey;
 
 /// How many rows are asked for at once.
 const PART: u32 = 500;
@@ -50,6 +54,34 @@ pub enum News {
         places: Vec<FilePlace>,
         damage: BlobDamage,
     },
+    /// The key of this connection to a provider does not open with the secret key of the server.
+    DamagedKey {
+        connection: AiConnectionId,
+    },
+}
+
+/// What became of the keys of connections to providers. They belong to no workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Keys {
+    /// None is stored.
+    #[default]
+    None,
+    /// There is no secret key here, so nobody can say whether they open. A server without it opens none.
+    NotLookedAt { stored: u64 },
+    Looked {
+        stored: u64,
+        /// Sealed with another secret key, or not what was stored.
+        damaged: u64,
+    },
+}
+
+impl Keys {
+    fn damaged(self) -> u64 {
+        match self {
+            Self::None | Self::NotLookedAt { .. } => 0,
+            Self::Looked { damaged, .. } => damaged,
+        }
+    }
 }
 
 /// Whether Postgres could read all that it was asked for.
@@ -75,13 +107,14 @@ pub struct Verified {
     pub file_bytes: u64,
     pub damaged_files: u64,
     pub uploads: u64,
+    pub keys: Keys,
 }
 
 impl Verified {
     #[must_use]
     pub fn is_whole(&self) -> bool {
-        self.disk == Disk::Sound
-            && self.damaged_tables + self.damaged_pages + self.damaged_files == 0
+        let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
+        self.disk == Disk::Sound && damaged + self.keys.damaged() == 0
     }
 }
 
@@ -99,7 +132,7 @@ pub enum VerifyError {
 }
 
 /// Looks at every table, and at every page and every file of all workspaces, or of one. Says through `tell` what
-/// it finds.
+/// it finds. With the secret key of the server it also tries every key of a provider that is stored.
 ///
 /// # Errors
 ///
@@ -107,6 +140,7 @@ pub enum VerifyError {
 pub async fn verify(
     db: &Db,
     workspace: Option<WorkspaceId>,
+    secret_key: Option<&SecretKey>,
     tell: impl FnMut(News),
 ) -> Result<Verified, VerifyError> {
     let has_accounts = db.has_accounts().await;
@@ -128,6 +162,7 @@ pub async fn verify(
     look.found.uploads = look.totals.uploads;
     look.at_pages().await?;
     look.at_files().await?;
+    look.at_keys(secret_key).await?;
     Ok(look.found)
 }
 

@@ -59,6 +59,16 @@ describe("what the audit log says", () => {
       "Ana switched the assistant on. It uses large (https://api.example.org).",
     ],
     ["assistant_switched_off", null, "Ana switched the assistant off."],
+    [
+      "assistant_taken_away",
+      "large (https://api.example.org)",
+      "A server admin took away what the assistant used: large (https://api.example.org). It is off until an admin of this workspace chooses again.",
+    ],
+    [
+      "assistant_moved",
+      "large (http://192.168.1.20:11434)",
+      "A server admin gave the assistant's connection another address. It uses large (http://192.168.1.20:11434) now, and everybody is asked again before their text goes there.",
+    ],
     ["space_opened_to_assistant", null, "Ana opened a space to the assistant."],
     ["space_closed_to_assistant", null, "Ana closed a space to the assistant."],
     ["workspace_renamed", "The Smiths", "Ana renamed the workspace to The Smiths."],
@@ -143,7 +153,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(61);
+    expect(Object.keys(sentences)).toHaveLength(63);
   });
 
   it.each<[AuditAction, string | null, string | null, string]>([

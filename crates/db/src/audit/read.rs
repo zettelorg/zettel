@@ -144,6 +144,8 @@ fn secret_of(action: AuditAction) -> Secret {
         | A::AiConnectionDeleted
         | A::AssistantSwitchedOn
         | A::AssistantSwitchedOff
+        | A::AssistantTakenAway
+        | A::AssistantMoved
         | A::PublicLinksTurnedOn
         | A::PublicLinksTurnedOff
         // An admin knows of all tags.

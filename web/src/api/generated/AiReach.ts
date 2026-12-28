@@ -4,4 +4,4 @@ import type { WorkspaceId } from "./WorkspaceId";
 /**
  * Which workspaces may choose a connection.
  */
-export type AiReach = { "to": "all" } | { "to": "chosen", workspace_ids: Array<WorkspaceId>, };
+export type AiReach = { "to": "made_by_admins" } | { "to": "chosen", workspace_ids: Array<WorkspaceId>, };

@@ -152,6 +152,16 @@ pub enum WorkspaceAudit<'a> {
         origin: &'a AiAddress,
     },
     AssistantSwitchedOff,
+    /// By an admin of the server, with what the workspace used.
+    AssistantTakenAway {
+        model: &'a AiModelName,
+        origin: &'a AiAddress,
+    },
+    /// By an admin of the server, with where the text goes now.
+    AssistantMoved {
+        model: &'a AiModelName,
+        origin: &'a AiAddress,
+    },
     SpaceOpenedToAssistant {
         space: SpaceId,
     },
@@ -412,9 +422,18 @@ impl WorkspaceAudit<'_> {
             Self::SpaceAccessChanged { space } => plain(A::SpaceAccessChanged, space.0),
             Self::PrivateSpaceReturned { owner } => plain(A::PrivateSpaceReturned, owner.0),
             Self::TagDeleted { tag, name } => detailed(A::TagDeleted, tag.0, name.as_str()),
-            Self::AssistantSwitchedOn { model, origin } => {
-                let what = format!("{} ({})", model.as_str(), origin.as_str());
-                detailed(A::AssistantSwitchedOn, workspace.0, &what)
+            Self::AssistantSwitchedOn { model, origin } => detailed(
+                A::AssistantSwitchedOn,
+                workspace.0,
+                &at(model.as_str(), origin),
+            ),
+            Self::AssistantTakenAway { model, origin } => detailed(
+                A::AssistantTakenAway,
+                workspace.0,
+                &at(model.as_str(), origin),
+            ),
+            Self::AssistantMoved { model, origin } => {
+                detailed(A::AssistantMoved, workspace.0, &at(model.as_str(), origin))
             }
             Self::AssistantSwitchedOff => plain(A::AssistantSwitchedOff, workspace.0),
             Self::SpaceOpenedToAssistant { space } => plain(A::SpaceOpenedToAssistant, space.0),
@@ -443,9 +462,9 @@ fn by_rule(what: &str, rule: &impl fmt::Display) -> String {
     format!("{what} ({rule})")
 }
 
-/// A connection, and where it goes.
-fn at(name: &AiConnectionName, origin: &AiAddress) -> String {
-    format!("{} ({})", name.as_str(), origin.as_str())
+/// A connection or a model, and where it is.
+fn at(name: &str, origin: &AiAddress) -> String {
+    format!("{name} ({})", origin.as_str())
 }
 
 /// Such as `1 page` and `2 pages`.
@@ -505,10 +524,10 @@ impl InstanceAudit<'_> {
             Self::SsoAdminGranted { user } => plain(A::SsoAdminGranted, user.0),
             Self::SsoAdminRevoked { user } => plain(A::SsoAdminRevoked, user.0),
             Self::AiConnectionAdded { id, name, origin } => {
-                detailed(A::AiConnectionAdded, id.0, &at(name, origin))
+                detailed(A::AiConnectionAdded, id.0, &at(name.as_str(), origin))
             }
             Self::AiConnectionChanged { id, name, origin } => {
-                detailed(A::AiConnectionChanged, id.0, &at(name, origin))
+                detailed(A::AiConnectionChanged, id.0, &at(name.as_str(), origin))
             }
             Self::AiConnectionKeyChanged { id, name } => {
                 detailed(A::AiConnectionKeyChanged, id.0, name.as_str())

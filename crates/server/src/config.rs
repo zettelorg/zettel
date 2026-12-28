@@ -131,6 +131,16 @@ impl Config {
         database_url(text("DATABASE_URL", std::env::var_os("DATABASE_URL"))?)
     }
 
+    /// `ZETTEL_SECRET_KEY` alone, or the file that has it, for whoever looks at what is sealed with it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is set and is no secret key.
+    pub fn secret_key_from_env() -> anyhow::Result<Option<SecretKey>> {
+        let var = |name: &str| text(name, std::env::var_os(name));
+        secret_key(var("ZETTEL_SECRET_KEY")?, var("ZETTEL_SECRET_KEY_FILE")?)
+    }
+
     /// `ZETTEL_BIND` alone, for whoever only asks the server.
     ///
     /// # Errors

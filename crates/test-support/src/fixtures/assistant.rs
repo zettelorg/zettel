@@ -27,9 +27,9 @@ impl AssistantWorld {
         let (id, in_workspace) = (connection.0.to_string(), workspace.id.0.to_string());
         db.run(
             "WITH connection AS (
-               INSERT INTO ai_connections (id, name, provider, address, origin, for_all,
+               INSERT INTO ai_connections (id, name, provider, address, origin, reach,
                                            person_daily_tokens, workspace_daily_tokens)
-               VALUES ($1::uuid, 'At home', 'compatible', $2 || '/v1', $2, FALSE, 300000, 3000000)
+               VALUES ($1::uuid, 'At home', 'compatible', $2 || '/v1', $2, 'chosen', 300000, 3000000)
              ) INSERT INTO ai_models (connection_id, model, tools) VALUES ($1::uuid, $3, 'yes')",
             &[&id, Self::ORIGIN, Self::MODEL],
         )
@@ -46,6 +46,19 @@ impl AssistantWorld {
         let made = Self { connection };
         made.agree(db, workspace, &workspace.owner).await?;
         Ok(made)
+    }
+
+    /// One more model of the connection, which the workspace may choose instead.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the statement does.
+    pub async fn offer(&self, db: &TestDb, model: &str) -> anyhow::Result<()> {
+        let sql =
+            "INSERT INTO ai_models (connection_id, model, tools) VALUES ($1::uuid, $2, 'yes')";
+        db.run(sql, &[&self.connection.0.to_string(), model])
+            .await?;
+        Ok(())
     }
 
     /// `member` agrees that their text goes there.

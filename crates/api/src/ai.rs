@@ -7,7 +7,7 @@ use ts_rs::TS;
 use utoipa::ToSchema;
 
 use crate::body::decided;
-use crate::newtypes::{redacted_debug, wire_name};
+use crate::newtypes::{is_forbidden, is_invisible, redacted_debug, wire_name};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{AiConnectionId, Timestamp, WorkspaceId, WorkspaceName};
@@ -19,6 +19,32 @@ wire_name! {
 wire_name! {
     /// A model, as its provider calls it.
     AiModelName, "model", max = 200
+}
+wire_name! {
+    /// What a provider says about a refusal, for a screen: a single line. Nobody knows what a provider writes, so
+    /// only [`AiSaid::nearest`] makes one.
+    AiSaid, "words of a provider", max = 300
+}
+
+impl AiSaid {
+    /// The words of a provider on one line and cut, with every character written out as `‹U+202E›` that shows
+    /// nothing or that turns the text beside it around. `None` if nothing is left to read.
+    #[must_use]
+    pub fn nearest(raw: &str) -> Option<Self> {
+        let mut shown = String::new();
+        for c in raw.chars() {
+            if c.is_whitespace() || c.is_control() {
+                shown.push(' ');
+            } else if is_forbidden(c) || is_invisible(c) {
+                shown.push_str(&format!("‹U+{:04X}›", u32::from(c)));
+            } else {
+                shown.push(c);
+            }
+        }
+        let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cut: String = line.chars().take(Self::MAX_CHARS).collect();
+        Self::try_from(cut.trim_end().to_owned()).ok()
+    }
 }
 
 wire_text! {
@@ -114,11 +140,11 @@ pub struct AiModel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "to", rename_all = "snake_case")]
 pub enum AiReach {
-    /// All, also those that come later.
-    All,
-    Chosen {
-        workspace_ids: Vec<WorkspaceId>,
-    },
+    /// Every workspace that an admin of the server made, also one that comes later. A workspace that somebody
+    /// else made is none of them, whatever its maker becomes afterwards: it is chosen by name or has no connection.
+    MadeByAdmins,
+    /// These, whoever made them.
+    Chosen { workspace_ids: Vec<WorkspaceId> },
 }
 
 /// The key of a connection, as much of it as anybody gets to see.
@@ -238,8 +264,8 @@ pub enum AiLongText {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiFailure {
     pub why: AiTrouble,
-    /// In the words of the provider, up to 300 characters.
-    pub said: Option<String>,
+    /// In the words of the provider.
+    pub said: Option<AiSaid>,
 }
 
 /// Why a provider did not do what it was asked for.
@@ -280,11 +306,22 @@ pub enum AiSecretKey {
     Missing,
 }
 
+/// Who made a workspace, as far as it matters for a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AiMaker {
+    /// Somebody who was an admin of the server at that moment.
+    ServerAdmin,
+    /// Somebody who made it for themselves. It gets a connection only by name.
+    SomebodyElse,
+}
+
 /// A workspace that a connection can be for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiWorkspace {
     pub id: WorkspaceId,
     pub name: WorkspaceName,
+    pub maker: AiMaker,
 }
 
 /// What an admin of the server sets up.
@@ -394,6 +431,22 @@ mod tests {
                 "key must be 1 to 500 ASCII characters without spaces"
             );
         }
+    }
+
+    #[test]
+    fn the_words_of_a_provider_hide_nothing_and_turn_nothing_around() {
+        let said = AiSaid::nearest("no\u{202e}yek\u{202c} such\u{200b}key\r\n\u{1b}[31m here ");
+        assert_eq!(
+            said.as_ref().map(AiSaid::as_str),
+            Some("no‹U+202E›yek‹U+202C› such‹U+200B›key [31m here")
+        );
+        let long = AiSaid::nearest(&"\u{e0041}".repeat(900)).unwrap();
+        assert_eq!(long.as_str().chars().count(), AiSaid::MAX_CHARS);
+        for nothing in ["", " \n\t", "\u{7}"] {
+            assert_eq!(AiSaid::nearest(nothing), None, "{nothing:?}");
+        }
+        // Nothing else is one: what comes from elsewhere is checked like a name.
+        assert!(serde_json::from_value::<AiSaid>(json!("a\u{202e}b")).is_err());
     }
 
     #[test]

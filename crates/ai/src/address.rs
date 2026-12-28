@@ -159,6 +159,13 @@ fn two(high: u16, low: u16) -> Ipv4Addr {
     Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low))
 }
 
+/// Where Amazon (`fd00:ec2::254`) and Google (`fd20:ce::254`) give out the credentials of a machine over IPv6. Both
+/// look like addresses of somebody's own network.
+const CREDENTIALS_V6: [[u16; 8]; 2] = [
+    [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254],
+    [0xfd20, 0xce, 0, 0, 0, 0, 0, 0x254],
+];
+
 /// Where clouds give out the credentials of a machine to whoever asks from it, and what is no address of anybody.
 /// Refused to the server's admin as well: an answer from there would only ever be a secret or an accident.
 pub(crate) fn is_never_a_provider(ip: IpAddr) -> bool {
@@ -174,7 +181,7 @@ pub(crate) fn is_never_a_provider(ip: IpAddr) -> bool {
             ip.is_unicast_link_local()
                 || ip.is_unspecified()
                 || ip.is_multicast()
-                || ip.segments() == [0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254]
+                || CREDENTIALS_V6.contains(&ip.segments())
         }
     }
 }

@@ -714,6 +714,7 @@ these keys.
 - **Depends on:** nothing. Make one of your own, and keep a copy outside of the backup of the database.
 
 With another one, or without it, the server starts, and everything else works. Each connection with a key then says that its key has to be entered again.
+[`zettel verify`](#zettel-verify) reads this variable too, and names each connection whose key does not open with it.
 
 ```console
 ZETTEL_SECRET_KEY=hunter2
@@ -870,9 +871,15 @@ Error: RUST_LOG="inof": "inof" is neither error, warn, info, debug, trace or off
 
 The log has colors only at a terminal.
 
-The server adds `rmcp=off`, `html5ever=off` and `markup5ever=off` itself, unless you name one of them: the first writes several lines for each request of an AI
-assistant, and the other two a line for each word of the notes that somebody imports. The log goes to standard output, so `docker compose logs zettel` and
-`kubectl logs deployment/zettel` show it.
+The server adds `rmcp=off`, `html5ever=off`, `markup5ever=off` and `anthropic=off` itself, unless you name one of them, so `RUST_LOG=trace` does not open them. The
+first writes several lines for each request of an AI assistant, and the next two a line for each word of the notes that somebody imports.
+
+The last one speaks to providers of language models. To see what it does, name it: `RUST_LOG=info,anthropic=debug` has a line for each request with its address
+and its headers, and one for the status of each answer. The key is not in them. `RUST_LOG=info,anthropic=trace` also has every byte that goes to a provider and that comes
+back: the questions, the text of pages that the assistant reads, and the key of the connection if the provider repeats it in a refusal. Use it for a short time, and
+do not pass such a log on.
+
+The log goes to standard output, so `docker compose logs zettel` and `kubectl logs deployment/zettel` show it.
 
 ### Is it well?
 
@@ -976,7 +983,7 @@ kubectl exec zettel-db-1 --container postgres -- psql --dbname zettel --command 
 ## The commands of the program
 
 The server's own program, `zettel`, starts the server when it is called without anything. With one of these words it does something else, and ends. The
-simplest way is to run it where the server is, because it needs some of the same variables: `verify` and `migrate` only `DATABASE_URL`, `health` only `ZETTEL_BIND`, and the other
+simplest way is to run it where the server is, because it needs some of the same variables: `migrate` only `DATABASE_URL`, `verify` that and the secret key of the server if it has one, `health` only `ZETTEL_BIND`, and the other
 two all of them.
 
 ```sh
@@ -1025,7 +1032,9 @@ If it says `nobody is connected under`, the old address is not written as it was
 
 ### `zettel verify`
 
-Opens every page and reads every file, and says what is damaged. It changes nothing, and people can go on working. [backup.md](backup.md#is-everything-whole) says what to do with what it says.
+Opens every page and reads every file, and says what is damaged. With the [`ZETTEL_SECRET_KEY`](#zettel_secret_key) of the server it also tries to open the key of
+every connection to a provider of language models, and prints nothing of a key. It changes nothing, and people can go on working.
+[backup.md](backup.md#is-everything-whole) says what to do with what it says.
 
 ```sh
 docker compose run --rm zettel verify

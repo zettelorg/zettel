@@ -1,6 +1,8 @@
 //! Which spaces the assistant may read.
 
-use zettel_api::{AccessLevel, ApiErrorCode, Space, SpaceAssistant, SpaceId, SpaceKind, UserId};
+use zettel_api::{
+    AccessLevel, ApiErrorCode, Space, SpaceAssistant, SpaceId, SpaceKind, UserId, WorkspaceRole,
+};
 
 use crate::access::space_of;
 use crate::write::{WorkspaceTx, retry};
@@ -51,8 +53,8 @@ impl Db {
     ///
     /// # Errors
     ///
-    /// [`Refusal::NO_SPACE`] or [`Refusal::LEVEL_TOO_LOW`] below full access, `conflict` for the private space
-    /// of somebody else. Otherwise fails if a query fails.
+    /// `forbidden` for a guest, [`Refusal::NO_SPACE`] or [`Refusal::LEVEL_TOO_LOW`] below full access, `conflict`
+    /// for the private space of somebody else. Otherwise fails if a query fails.
     pub async fn set_space_assistant(
         &self,
         scope: &Scope,
@@ -69,6 +71,9 @@ impl Db {
         assistant: SpaceAssistant,
     ) -> Result<Space, DbError> {
         let mut tx = self.write_in(scope).await?;
+        // Somebody who is made a guest at this moment has waited for that. Their private space was closed then,
+        // and an admin may take it over: it is not theirs to open again.
+        tx.require(WorkspaceRole::Member)?;
         let locked = tx.space(space, AccessLevel::Full).await?;
         let is_team = match locked.kind() {
             SpaceKind::Team => true,

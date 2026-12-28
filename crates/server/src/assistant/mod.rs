@@ -14,6 +14,8 @@ mod workspace;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use zettel_db::assistant::KeyOfConnection;
+
 pub use vault::SecretKey;
 
 use self::checks::Checks;
@@ -35,6 +37,12 @@ impl Assistant {
             checks: Checks::default(),
         }
     }
+}
+
+/// Whether `secret_key` opens a key as it is stored: what `zettel verify` asks of each one.
+pub(crate) fn opens(secret_key: &SecretKey, stored: &KeyOfConnection) -> bool {
+    let vault = Vault::new(secret_key);
+    vault.open(&stored.key, stored.into()).is_some()
 }
 
 pub(crate) fn routes() -> OpenApiRouter<AppState> {

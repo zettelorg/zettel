@@ -30,7 +30,7 @@ function keyWords(key: AiKeyState): string {
 }
 
 function reachWords(reach: AiReach, workspaces: readonly AiWorkspace[]): string {
-  if (reach.to === "all") return "All workspaces";
+  if (reach.to === "made_by_admins") return "Every workspace that a server admin made";
   const names = workspaces.filter(({ id }) => reach.workspace_ids.includes(id));
   return names.length === 0 ? "No workspace" : names.map(({ name }) => name).join(", ");
 }
@@ -96,8 +96,11 @@ export function Connection({ connection, secretKey, workspaces }: ConnectionProp
         </dl>
         {key.state === "unreadable" && (
           <Callout tone="danger" title="Enter the key again">
-            This server cannot read the stored key: ZETTEL_SECRET_KEY is another one than when the
-            key was entered, or is not set.
+            This server cannot open the stored key: ZETTEL_SECRET_KEY is another one than when the
+            key was entered, or is not set. That is so after a backup was put back on a server with
+            another secret key. Set the one from before and start the server again, or enter the key
+            again with “Change…”. Nothing else is lost, and until then nothing goes to this
+            provider.
           </Callout>
         )}
         <CheckResult check={connection.check} />

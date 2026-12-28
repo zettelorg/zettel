@@ -1,12 +1,16 @@
 //! Which provider a workspace uses, who has agreed, and which spaces are open.
 
+mod reach;
+mod stale;
+mod told;
+
 use anyhow::{Context as _, Result};
 use zettel_api::{
     AccessLevel, AiAddress, AiChoice, AiConnectionId, AiConnectionName, AiModel, AiModelName,
     AiProvider, AiReach, AiTools, ApiErrorCode, Grantee, SpaceAssistant, SpaceId, WorkspaceId,
     WorkspaceRole,
 };
-use zettel_db::assistant::{NewKey, WantedConnection};
+use zettel_db::assistant::{NewKey, SealedKey, WantedConnection};
 use zettel_db::{Db, InstanceAdmin, Refusal, Scope};
 use zettel_test_support::fixtures::{Actor, AssistantWorld, PageWorld, Tree, World};
 use zettel_test_support::{MIGRATOR, TestDb};
@@ -94,8 +98,8 @@ async fn a_connection_keeps_its_key_only_where_it_was_entered_for() -> Result<()
     let (test_db, world, db) = world().await?;
     let root = admin_of_the_server(&db, &world.instance_admin).await?;
     let id = AiConnectionId::generate();
-    let mut wish = Wish::at(CLOUD, AiReach::All)?;
-    let sealed = [7; 60];
+    let mut wish = Wish::at(CLOUD, AiReach::MadeByAdmins)?;
+    let sealed = SealedKey::new(vec![7; 60]);
 
     let nothing_to_keep = db.add_ai_connection(&root, id, wish.with(NewKey::Keep));
     assert_eq!(
@@ -127,13 +131,13 @@ async fn a_connection_keeps_its_key_only_where_it_was_entered_for() -> Result<()
     db.change_ai_connection(&root, id, wish.with(NewKey::Keep))
         .await?;
     let stored = db.ai_connection(&root, id).await?;
-    assert_eq!(stored.key.as_deref(), Some(&sealed[..]));
+    assert_eq!(stored.key.as_ref(), Some(&sealed));
     let names: Vec<_> = stored.models.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["large", "small"]);
     assert_eq!(stored.models[0], large);
 
     // Somebody else's server, or the same one spoken to in another way.
-    let mut moved = Wish::at("https://api.example.org.example.net", AiReach::All)?;
+    let mut moved = Wish::at("https://api.example.org.example.net", AiReach::MadeByAdmins)?;
     let refused = db.change_ai_connection(&root, id, moved.with(NewKey::Keep));
     assert_eq!(refusal(refused.await)?, Refusal::KEY_IS_FOR_ANOTHER_ADDRESS);
     let claude = WantedConnection {
@@ -174,7 +178,7 @@ async fn somebody_who_is_no_admin_any_more_connects_nothing() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let root = admin_of_the_server(&db, &world.instance_admin).await?;
     let id = AiConnectionId::generate();
-    let wish = Wish::at(CLOUD, AiReach::All)?;
+    let wish = Wish::at(CLOUD, AiReach::MadeByAdmins)?;
     db.add_ai_connection(&root, id, wish.with(NewKey::None))
         .await?;
     let nowhere = Wish::at(CLOUD, only(WorkspaceId::generate()))?;
@@ -243,16 +247,19 @@ async fn a_workspace_uses_what_it_was_offered_for_as_long_as_it_is() -> Result<(
     let used = db.assistant(&member).await?.context("off")?;
     assert_eq!((used.choice, used.origin), (large.clone(), address(CLOUD)?));
 
-    // Taken away, and given back.
+    // Taken away, and given back: its admins choose again.
     wish.reach = only(world.b.id);
     db.change_ai_connection(&root, id, wish.with(NewKey::Keep))
         .await?;
     assert!(!is_on(&db, &member).await?);
-    wish.reach = AiReach::All;
+    wish.reach = AiReach::MadeByAdmins;
     db.change_ai_connection(&root, id, wish.with(NewKey::Keep))
         .await?;
+    assert!(!is_on(&db, &member).await?);
+    assert_eq!(db.offered_ai_connections(&ada).await?.len(), 1);
+    db.choose_assistant(&ada, Some(&large)).await?;
     assert!(is_on(&db, &member).await?);
-    // Without its model there is nothing left to come back.
+    // The same without its model.
     let large_model = wish.models.remove(0);
     db.change_ai_connection(&root, id, wish.with(NewKey::Keep))
         .await?;
@@ -266,9 +273,10 @@ async fn a_workspace_uses_what_it_was_offered_for_as_long_as_it_is() -> Result<(
     db.choose_assistant(&ada, None).await?;
     assert!(!is_on(&db, &member).await?);
     let on = "assistant_switched_on large (https://api.example.org)";
+    let away = "assistant_taken_away large (https://api.example.org)";
     assert_eq!(
         log(&test_db, "workspace").await?,
-        [on, on, "assistant_switched_off"]
+        [on, away, on, away, on, "assistant_switched_off"]
     );
     db.choose_assistant(&ada, Some(&large)).await?;
     db.delete_ai_connection(&root, id).await?;
@@ -281,7 +289,7 @@ async fn everybody_agrees_for_themselves_and_for_one_address() -> Result<()> {
     let (test_db, world, db) = world().await?;
     let root = admin_of_the_server(&db, &world.instance_admin).await?;
     let id = AiConnectionId::generate();
-    let wish = Wish::at(CLOUD, AiReach::All)?;
+    let wish = Wish::at(CLOUD, AiReach::MadeByAdmins)?;
     db.add_ai_connection(&root, id, wish.with(NewKey::None))
         .await?;
     let (cloud, home) = (address(CLOUD)?, address(HOME)?);
@@ -307,7 +315,7 @@ async fn everybody_agrees_for_themselves_and_for_one_address() -> Result<()> {
     assert!(!agreed(&member, &cloud).await?, "somebody else");
 
     // The server's admin sends everything elsewhere. What people were shown does not hold for that.
-    let moved = Wish::at(HOME, AiReach::All)?;
+    let moved = Wish::at(HOME, AiReach::MadeByAdmins)?;
     db.change_ai_connection(&root, id, moved.with(NewKey::None))
         .await?;
     assert!(!agreed(&in_a, &home).await?);

@@ -18,7 +18,7 @@ export function aConnection(changes: Partial<AiConnection> = {}): AiConnection {
     destination: cloud,
     key: { state: "set", last_four: "6789" },
     models: [aModel("large", { tools: "yes", context_tokens: 200_000 })],
-    reach: { to: "all" },
+    reach: { to: "made_by_admins" },
     person_daily_tokens: 300_000,
     workspace_daily_tokens: 3_000_000,
     check: { state: "never" },
@@ -26,8 +26,12 @@ export function aConnection(changes: Partial<AiConnection> = {}): AiConnection {
   };
 }
 
-export const family = { id: testId("WorkspaceId", 1), name: "Family" };
-export const work = { id: testId("WorkspaceId", 2), name: "Work" };
+export const family = {
+  id: testId("WorkspaceId", 1),
+  name: "Family",
+  maker: "server_admin",
+} as const;
+export const work = { id: testId("WorkspaceId", 2), name: "Work", maker: "somebody_else" } as const;
 
 export function anOverview(changes: Partial<AiOverview> = {}): AiOverview {
   return {

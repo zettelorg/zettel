@@ -11,6 +11,7 @@ use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundK
 use ring::hkdf::{HKDF_SHA256, Prk, Salt};
 use zettel_ai::ProviderKey;
 use zettel_api::{AiConnectionId, AiKey, AiProvider};
+use zettel_db::assistant::{KeyOfConnection, SealedKey, StoredConnection};
 
 use crate::Redacted;
 use crate::auth::random_bytes;
@@ -40,6 +41,26 @@ pub(super) struct Purpose<'a> {
     pub(super) connection: AiConnectionId,
     pub(super) provider: AiProvider,
     pub(super) origin: &'a str,
+}
+
+impl<'a> From<&'a StoredConnection> for Purpose<'a> {
+    fn from(stored: &'a StoredConnection) -> Self {
+        Self {
+            connection: stored.id,
+            provider: stored.provider,
+            origin: stored.origin.as_str(),
+        }
+    }
+}
+
+impl<'a> From<&'a KeyOfConnection> for Purpose<'a> {
+    fn from(stored: &'a KeyOfConnection) -> Self {
+        Self {
+            connection: stored.connection,
+            provider: stored.provider,
+            origin: stored.origin.as_str(),
+        }
+    }
 }
 
 impl Purpose<'_> {
@@ -74,8 +95,8 @@ impl Vault {
         Some(LessSafeKey::new(UnboundKey::from(key)))
     }
 
-    /// `nonce || ciphertext || tag`.
-    pub(super) fn seal(&self, key: &AiKey, purpose: Purpose<'_>) -> anyhow::Result<Vec<u8>> {
+    /// `nonce || ciphertext || tag`. The only place where a key that somebody typed is read.
+    pub(super) fn seal(&self, key: &AiKey, purpose: Purpose<'_>) -> anyhow::Result<SealedKey> {
         let random = random_bytes().context("no random bytes")?;
         let nonce: [u8; NONCE_LEN] = std::array::from_fn(|at| random[at]);
         let mut text = key.expose().as_bytes().to_vec();
@@ -86,12 +107,13 @@ impl Vault {
             .key()
             .and_then(|key| key.seal_in_place_append_tag(once, aad, &mut text).ok());
         sealed.context("a key could not be sealed")?;
-        Ok([&nonce[..], &text].concat())
+        Ok(SealedKey::new([&nonce[..], &text].concat()))
     }
 
-    /// `None` if it was sealed with another secret key, or for something else.
-    pub(super) fn open(&self, sealed: &[u8], purpose: Purpose<'_>) -> Option<ProviderKey> {
-        let (nonce, text) = sealed.split_at_checked(NONCE_LEN)?;
+    /// `None` if it was sealed with another secret key, or for something else. The only way from what is stored to
+    /// a key that a provider takes.
+    pub(super) fn open(&self, sealed: &SealedKey, purpose: Purpose<'_>) -> Option<ProviderKey> {
+        let (nonce, text) = sealed.as_bytes().split_at_checked(NONCE_LEN)?;
         let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
         let mut text = text.to_vec();
         let aad = Aad::from(purpose.bytes());
@@ -122,7 +144,9 @@ mod tests {
             origin: ORIGIN,
         };
         let sealed = ours.seal(&key, purpose).unwrap();
-        assert!(!sealed.windows(4).any(|part| part == b"made"));
+        let bytes = sealed.as_bytes();
+        assert!(!bytes.windows(4).any(|part| part == b"made"));
+        assert_eq!(format!("{sealed:?}"), "SealedKey(..)");
         let opened = ours.open(&sealed, purpose).unwrap();
         assert_eq!(opened, ProviderKey::new(key.expose().to_owned()));
         assert_ne!(sealed, ours.seal(&key, purpose).unwrap());
@@ -144,11 +168,13 @@ mod tests {
             assert_eq!(ours.open(&sealed, other), None, "{other:?}");
         }
         assert_eq!(vault("ac").open(&sealed, purpose), None);
-        for at in 0..sealed.len() {
-            let mut changed = sealed.clone();
+        for at in 0..bytes.len() {
+            let mut changed = bytes.to_vec();
             changed[at] ^= 1;
+            let changed = SealedKey::new(changed);
             assert_eq!(ours.open(&changed, purpose), None, "byte {at}");
-            assert_eq!(ours.open(&sealed[..at], purpose), None, "{at} bytes");
+            let short = SealedKey::new(bytes[..at].to_vec());
+            assert_eq!(ours.open(&short, purpose), None, "{at} bytes");
         }
     }
 

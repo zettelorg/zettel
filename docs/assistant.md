@@ -43,6 +43,10 @@ cannot reach themselves. For the same reason the admins of a workspace see where
 
 An address without `https` is taken for your own network only. Anywhere else people on the way could read the key and the text.
 
+**Which workspaces may use it:** at first only those that you choose by name. _All that a server admin made_ means every workspace that a server admin made, also
+the ones that they make later. A workspace that somebody else made gets a connection only when you choose it by name, and stays what it is if its maker becomes a
+server admin afterwards. The list marks those workspaces. So nobody uses a key that you pay for by making a workspace of their own.
+
 In the container `localhost` is the container itself. For a program on the machine around it use `host.docker.internal`, which on Linux needs
 `extra_hosts: ["host.docker.internal:host-gateway"]` at the service in `compose.yaml`. Ollama also has to listen for others: set `OLLAMA_HOST=0.0.0.0` for it, and
 keep its port away from the internet, because it asks nobody for a password.
@@ -62,6 +66,9 @@ An admin of the workspace opens **Settings**, then **Assistant**. Before the swi
 The assistant never reads for somebody what they cannot open themselves. After the switch each member is asked once, and sees where the text goes. Whoever has not
 agreed sends nothing. If the server admin moves the connection to another address, everybody is asked again.
 
+If the server admin takes the model or the connection away, or does not let the workspace use it any more, the workspace has no assistant until its admins choose
+again. The log of the workspace has a line for each of these, and for a move to another address.
+
 ## What a provider gets
 
 - The key of the connection, which it was made for.
@@ -72,5 +79,11 @@ What a provider keeps and for how long is between you and them. For a model on y
 
 ## Where the key is
 
-In the database, sealed with `ZETTEL_SECRET_KEY`, which is not in there. The server shows the last four characters of a key and nothing more, and no log has it.
+In the database, sealed with `ZETTEL_SECRET_KEY`, which is not in there. The server shows the last four characters of a key and nothing more. No log has it, also not with
+`RUST_LOG=trace`: only whoever asks for the lines of that one library by name, `anthropic=trace`, gets all that a provider says, and a provider may repeat the key
+([`RUST_LOG`](configuration.md#rust_log)).
 It belongs to the address that it was entered for: with another one it has to be entered again, so that nobody can have it sent to themselves.
+
+**After a backup is put back onto a server with another `ZETTEL_SECRET_KEY`**, or with none, the keys in it do not open. The connection says so on its page, and
+_Check_ does nothing until the key is entered again. [`zettel verify`](backup.md#is-everything-whole) names each such connection. Nothing else is lost: the
+workspaces keep their choice, and nobody is asked again.
