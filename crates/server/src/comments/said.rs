@@ -1,0 +1,127 @@
+//! What is said in a thread.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use zettel_api::{Comment, CommentId, CommentInput, PageId, ThreadId, WorkspaceId};
+
+use super::{CommentPath, ThreadPath};
+use crate::app_error::AppError;
+use crate::auth::{AnyMember, AnyMemberWithFull, PageScoped, Scoped};
+use crate::error::Refusals;
+use crate::http::{Body, PathParams};
+use crate::{ApiError, AppState};
+
+/// Adds a comment to a thread of a page.
+///
+/// It takes the level `comment` on the page. `page_trashed`: the page is in the trash. `conflict`: the thread
+/// is resolved and has to be opened again first, or it has 100 comments, which is the most.
+#[utoipa::path(
+    post,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments",
+    tag = "comments",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("add")),
+        ("x-level" = json!("comment")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("thread_id" = ThreadId, Path),
+    ),
+    request_body = CommentInput,
+    responses(
+        (status = 201, description = "The new comment", body = Comment),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn add_comment(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(ThreadPath { page_id, thread_id }): PathParams<ThreadPath>,
+    Body(CommentInput { text }): Body<CommentInput>,
+) -> Result<(StatusCode, Json<Comment>), AppError> {
+    let at = (page_id, thread_id);
+    let comment = state.db().add_comment(&scope, at, &text).await?;
+    Ok((StatusCode::CREATED, Json(comment)))
+}
+
+/// Changes what a comment says, for whoever wrote it.
+///
+/// The same words again change nothing. `forbidden`: somebody else wrote it, whatever the caller may do with
+/// the page. `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    put,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
+    tag = "comments",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("write")),
+        ("x-effect" = json!("change")),
+        ("x-level" = json!("comment")),
+        ("x-in-space" = json!(true)),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("thread_id" = ThreadId, Path),
+        ("comment_id" = CommentId, Path),
+    ),
+    request_body = CommentInput,
+    responses(
+        (status = 200, description = "The comment as it is now", body = Comment),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn change_comment(
+    State(state): State<AppState>,
+    PageScoped(scope, _): PageScoped<AnyMember>,
+    PathParams(path): PathParams<CommentPath>,
+    Body(CommentInput { text }): Body<CommentInput>,
+) -> Result<Json<Comment>, AppError> {
+    let at = (path.page_id, path.thread_id, path.comment_id);
+    Ok(Json(state.db().change_comment(&scope, at, &text).await?))
+}
+
+/// Deletes a comment: one's own, or anybody's with full access to the page.
+///
+/// A thread goes with its last comment. Deleting what somebody else wrote is written to the log of the
+/// workspace. A program needs a token with the scope `full`, also for a comment of its owner: what is deleted is
+/// gone for good. `forbidden`: somebody else wrote it, and the caller has no full access to the page.
+/// `page_trashed`: the page is in the trash.
+#[utoipa::path(
+    delete,
+    path = "/api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}",
+    tag = "comments",
+    extensions(
+        ("x-audience" = json!("member")),
+        ("x-token" = json!("full")),
+        ("x-effect" = json!("destroy")),
+        ("x-level" = json!("comment")),
+    ),
+    params(
+        ("workspace_id" = WorkspaceId, Path),
+        ("page_id" = PageId, Path),
+        ("thread_id" = ThreadId, Path),
+        ("comment_id" = CommentId, Path),
+    ),
+    responses(
+        (status = 204, description = "The comment is gone"),
+        Refusals,
+        (status = 409, response = ApiError),
+    )
+)]
+pub(crate) async fn delete_comment(
+    State(state): State<AppState>,
+    Scoped(scope, _): Scoped<AnyMemberWithFull>,
+    PathParams(path): PathParams<CommentPath>,
+) -> Result<StatusCode, AppError> {
+    let at = (path.page_id, path.thread_id, path.comment_id);
+    state.db().delete_comment(&scope, at).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

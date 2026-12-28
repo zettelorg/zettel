@@ -18,8 +18,8 @@ const EVERY: Duration = Duration::from_secs(10);
 /// How long storing them may take.
 const LIMIT: Duration = Duration::from_secs(5);
 
-/// The operations that answer with the text of a page, or a file.
-const PAGES: [&str; 7] = [
+/// The operations that answer with the text of a page, a file, or what people say about a page.
+const PAGES: [&str; 10] = [
     "read_page",
     "get_page_blocks",
     "get_page_recovery",
@@ -27,6 +27,10 @@ const PAGES: [&str; 7] = [
     "get_version",
     "get_version_changes",
     "download_file",
+    "list_threads",
+    "get_thread",
+    // What stands behind the links of a page.
+    "list_previews",
 ];
 
 /// And with parts of many.

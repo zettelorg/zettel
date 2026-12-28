@@ -48,6 +48,10 @@ const column =
  *
  * Not while the person is on their way to another screen: replacing the address then would be a
  * navigation of its own, back to this page, and theirs would be dropped. It waits and looks again.
+ *
+ * Nobody is leaving, so nothing that holds a person back is asked (`ignoreBlocker`): a dialog
+ * with a link that is shown once would take the new address for somebody going away, ask whether
+ * to give the link up, and keep the address from ever following.
  */
 function useAddressOf(node: PageNode, address: string): void {
   const router = useRouter();
@@ -66,6 +70,7 @@ function useAddressOf(node: PageNode, address: string): void {
         to: "/w/$slug/p/$pageRef",
         params: { slug, pageRef: wanted },
         replace: true,
+        ignoreBlocker: true,
       });
     };
     timer = setTimeout(follow, ADDRESS_FOLLOWS_AFTER_MS);

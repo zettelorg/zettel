@@ -3,6 +3,7 @@
 
 mod assistant;
 mod bodies;
+mod comments;
 mod imports;
 mod many;
 mod pages;
@@ -14,6 +15,7 @@ mod world;
 
 pub use assistant::AssistantWorld;
 pub use bodies::{Bodies, BodyWorld, every_block, paragraph};
+pub use comments::{CommentWorld, Comments, words};
 pub use imports::{ImportWorld, Imports};
 pub use pages::{PageWorld, TestSpace, Tree};
 pub use people::{Actor, PASSWORD};

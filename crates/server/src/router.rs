@@ -1,19 +1,18 @@
 //! The whole application as one router.
 
 use axum::Router;
-use axum::extract::{Request, State};
-use axum::http::{Method, Uri, header};
+use axum::extract::Request;
+use axum::http::{Method, Uri};
 use axum::response::{IntoResponse as _, Response};
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use zettel_api::ApiErrorCode;
 
-use crate::app_error::AppError;
 use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
-    ApiError, AppState, Mcp, activity, assistant, audience, collab, content, docs, events, exports,
-    files, http, identity, imports, mcp, meta, pages, personal, public, sandbox, search, sharing,
-    spa, spaces, sso, tags, tenancy,
+    ApiError, AppState, Mcp, activity, assistant, audience, collab, comments, content, docs,
+    events, exports, files, http, identity, imports, mcp, meta, pages, personal, previews, public,
+    sandbox, search, sharing, spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.
@@ -53,9 +52,11 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
         .merge(files::routes())
         .merge(exports::routes())
         .merge(tags::routes())
+        .merge(comments::routes())
         .merge(imports::routes())
         .merge(search::routes())
         .merge(personal::routes())
+        .merge(previews::routes())
         .merge(events::routes())
         .merge(audience::routes())
         .merge(activity::routes())
@@ -69,19 +70,14 @@ pub(crate) fn documented() -> (Router<AppState>, OpenApi) {
 /// embedded). An unknown API path is a typed `unknown_route`, so a typo in a
 /// client's URL is not answered with HTML. So is what programs look up about a
 /// server under `/.well-known/`, where a page would look like an answer.
-async fn no_route(State(state): State<AppState>, request: Request) -> Result<Response, AppError> {
+async fn no_route(request: Request) -> Response {
     let uri = request.uri();
     let path = uri.path();
     if http::is_api(path) || path == "/.well-known" || path.starts_with("/.well-known/") {
         let message = format!("no such API route: {}", http::without_secrets(path));
-        return Ok(ApiError::new(ApiErrorCode::UnknownRoute, message).into_response());
+        return ApiError::new(ApiErrorCode::UnknownRoute, message).into_response();
     }
-    let mut page = spa::serve(uri);
-    let frames = sandbox::frame_policy(&state.config().public_url);
-    let policy = http::ui_policy(&frames).map_err(|error| AppError::Internal(error.into()))?;
-    let headers = page.headers_mut();
-    headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-    Ok(page)
+    spa::serve(uri)
 }
 
 pub(crate) async fn wrong_method(method: Method, uri: Uri) -> ApiError {

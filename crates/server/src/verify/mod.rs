@@ -1,5 +1,5 @@
-//! Looks at everything that is stored, and proves that each page opens, that each file is what was sent, and that
-//! each key of a provider opens.
+//! Looks at everything that is stored, and proves that each page opens, that each file is what was sent, that each
+//! comment can be read, and that each key of a provider opens.
 //!
 //! It is what `zettel verify` does. It works beside a running server and on a restored backup, writes nothing,
 //! and has a few pages and one piece of a file in memory at a time, however many there are.
@@ -9,6 +9,7 @@
 //! One that has such blocks is then not read by its keys, which would end at the first of them, but block by
 //! block. Whatever other tables still know of what was in those blocks is named.
 
+mod comments;
 mod files;
 mod keys;
 mod pages;
@@ -18,6 +19,7 @@ use std::collections::HashSet;
 
 use zettel_api::{AiConnectionId, PageId, WorkspaceId};
 use zettel_db::body::Damage;
+use zettel_db::comments::DamagedComment;
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_db::{Db, DbError, Totals, Walk, is_unreadable};
 
@@ -58,6 +60,8 @@ pub enum News {
     DamagedKey {
         connection: AiConnectionId,
     },
+    /// A thread of a page has no comment, or what is stored of it or of a comment cannot be read.
+    DamagedComment(DamagedComment),
 }
 
 /// What became of the keys of connections to providers. They belong to no workspace.
@@ -107,6 +111,9 @@ pub struct Verified {
     pub file_bytes: u64,
     pub damaged_files: u64,
     pub uploads: u64,
+    pub comments: u64,
+    /// Threads and comments.
+    pub damaged_comments: u64,
     pub keys: Keys,
 }
 
@@ -114,6 +121,7 @@ impl Verified {
     #[must_use]
     pub fn is_whole(&self) -> bool {
         let damaged = self.damaged_tables + self.damaged_pages + self.damaged_files;
+        let damaged = damaged + self.damaged_comments;
         self.disk == Disk::Sound && damaged + self.keys.damaged() == 0
     }
 }
@@ -162,6 +170,7 @@ pub async fn verify(
     look.found.uploads = look.totals.uploads;
     look.at_pages().await?;
     look.at_files().await?;
+    look.at_comments().await?;
     look.at_keys(secret_key).await?;
     Ok(look.found)
 }

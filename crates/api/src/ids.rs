@@ -61,6 +61,11 @@ wire_id! {
 }
 
 wire_id! {
+    /// The preview of a link on a page.
+    LinkPreviewId
+}
+
+wire_id! {
     /// A tag.
     TagId
 }
@@ -90,6 +95,11 @@ wire_id! {
     ThreadId
 }
 
+wire_id! {
+    /// One comment of a thread. Later ones have greater ids.
+    CommentId
+}
+
 /// Every id, whether or not a DTO holds one: some appear only in paths.
 pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     UserId::export_all(config)?;
@@ -104,11 +114,13 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     AccessListId::export_all(config)?;
     ConnectionId::export_all(config)?;
     FileId::export_all(config)?;
+    LinkPreviewId::export_all(config)?;
     TagId::export_all(config)?;
     ImportId::export_all(config)?;
     AiConnectionId::export_all(config)?;
     PublicLinkId::export_all(config)?;
     ThreadId::export_all(config)?;
+    CommentId::export_all(config)?;
     TokenActivityId::export_all(config)?;
     VersionId::export_all(config)
 }

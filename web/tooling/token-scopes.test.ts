@@ -28,11 +28,14 @@ function byScope(): Map<string, string[]> {
  */
 const writtenFrom = {
   write: [
+    "add_comment",
+    "change_comment",
     "change_page",
     "change_tag",
     "copy_files",
     "create_page",
     "create_tag",
+    "create_thread",
     "duplicate_page",
     "get_version",
     "get_version_changes",
@@ -42,6 +45,7 @@ const writtenFrom = {
     "rename_version",
     "restore_page",
     "restore_version",
+    "set_thread_state",
     "tag_page",
     "trash_page",
     "untag_page",
@@ -51,8 +55,10 @@ const writtenFrom = {
   ],
   full: [
     "change_space",
+    "delete_comment",
     "delete_page",
     "delete_space",
+    "delete_thread",
     "inherit_page_access",
     "restrict_page",
     "set_page_access",

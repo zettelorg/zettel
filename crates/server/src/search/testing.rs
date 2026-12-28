@@ -110,7 +110,7 @@ impl Stage {
                RETURNING workspace_id, id
              ) INSERT INTO page_projection (workspace_id, page_id, generation, seq, writer,
                                             projector_version, blocks, search_text)
-               SELECT workspace_id, id, 1, 1, w.epoch, 2, '[]', $4 FROM made, server_writer w",
+               SELECT workspace_id, id, 1, 1, w.epoch, 3, '[]', $4 FROM made, server_writer w",
             &values,
         );
         ensure!(made.await?.to_string() == count, "not all were made");

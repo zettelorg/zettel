@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { Page, PagePublicLink } from "@/api/types";
@@ -13,6 +13,60 @@ const shown = (page: Page, is_public: boolean): Page => ({
 });
 
 const link = aPublicLink();
+
+const ADDRESS = `https://notes.example.org/shared/${"cd".repeat(32)}`;
+
+/**
+ * The server of "Plan" for somebody with full access to it: it makes and ends the public link of
+ * the page, and tells the workspace of it after the answer, as it tells everybody who can open
+ * the page, the maker too.
+ */
+function linking() {
+  let now: PagePublicLink = { allowed: "yes", link: null, above: [] };
+  const served = serve({
+    more: {
+      [`GET ${P}/access`]: () => ({
+        mode: "inherited",
+        mine: { level: "full", source: { from: "here" } },
+        entries: [],
+      }),
+      [`GET ${P}/guest-invites`]: () => [],
+      [`GET ${W}/members`]: () => [],
+      [`GET ${W}/groups`]: () => [],
+      [`GET ${P}/public-link`]: () => now,
+    },
+  });
+  const told = () =>
+    setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.node.id] }), 0);
+  served.api.mock({
+    [`POST ${P}/public-link`]: () => {
+      now = { ...now, link };
+      served.change(shown(served.now(plan), true));
+      told();
+      return { link, address: ADDRESS };
+    },
+    [`DELETE ${P}/public-link`]: () => {
+      now = { ...now, link: null };
+      served.change(shown(served.now(plan), false));
+      told();
+      return null;
+    },
+  });
+  return served;
+}
+
+/** Opens "Plan" and its share dialog, switches the public link on, and answers with both dialogs. */
+async function makeLink(served: ReturnType<typeof linking>) {
+  const app = await open(addressOf(plan.node), served);
+  await titleField();
+  await app.user.click(screen.getByRole("button", { name: "Share" }));
+  const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
+  await app.user.click(
+    await within(dialog).findByRole("switch", { name: "Share with a public link" }),
+  );
+  const address = await screen.findByRole("dialog", { name: "Copy the public link" });
+  return { ...app, dialog, address };
+}
 
 /** The bar above the page. The heading of the page is a `header` too, and comes after it. */
 const topbar = () => {
@@ -78,45 +132,8 @@ describe("the mark of a public page in its top bar", () => {
   });
 
   it("appears when a link is made in the share dialog, in the top bar and in the tree, and goes when it ends", async () => {
-    let now: PagePublicLink = { allowed: "yes", link: null, above: [] };
-    const served = serve({
-      more: {
-        [`GET ${P}/access`]: () => ({
-          mode: "inherited",
-          mine: { level: "full", source: { from: "here" } },
-          entries: [],
-        }),
-        [`GET ${P}/guest-invites`]: () => [],
-        [`GET ${W}/members`]: () => [],
-        [`GET ${W}/groups`]: () => [],
-        [`GET ${P}/public-link`]: () => now,
-      },
-    });
-    served.api.mock({
-      [`POST ${P}/public-link`]: () => {
-        now = { ...now, link };
-        served.change(shown(plan, true));
-        told();
-        return { link, address: `https://notes.example.org/shared/${"cd".repeat(32)}` };
-      },
-      [`DELETE ${P}/public-link`]: () => {
-        now = { ...now, link: null };
-        served.change(shown(plan, false));
-        told();
-        return null;
-      },
-    });
-    // After the answer, as the server tells everybody who can open the page, the maker too.
-    const told = () =>
-      setTimeout(() => served.say({ type: "pages_changed", page_ids: [plan.node.id] }), 0);
-    const { user } = await open(addressOf(plan.node), served);
-    await titleField();
-    await user.click(screen.getByRole("button", { name: "Share" }));
-    const dialog = await screen.findByRole("dialog", { name: "Share “Plan”" });
-    await user.click(
-      await within(dialog).findByRole("switch", { name: "Share with a public link" }),
-    );
-    const address = await screen.findByRole("dialog", { name: "Copy the public link" });
+    const served = linking();
+    const { user, dialog, address } = await makeLink(served);
     await user.click(within(address).getByRole("button", { name: "I have copied it" }));
 
     await waitFor(() => expect(inTree()).toHaveAccessibleDescription("Public"));
@@ -124,15 +141,54 @@ describe("the mark of a public page in its top bar", () => {
     // The screen that made the link read nothing again by itself: the tree is not loaded anew.
     expect(served.api.calls(`GET ${W}/tree`)).toHaveLength(1);
 
-    // The switch is out of reach while the dialog with the address above it is still closing.
-    await user.click(
-      await within(dialog).findByRole("switch", { name: "Share with a public link" }),
-    );
+    await user.click(within(dialog).getByRole("switch", { name: "Share with a public link" }));
     const question = await screen.findByRole("alertdialog", {
       name: "End the public link of “Plan”?",
     });
     await user.click(within(question).getByRole("button", { name: "End link" }));
     await waitFor(() => expect(mark()).not.toBeInTheDocument());
     await waitFor(() => expect(inTree()).not.toHaveAccessibleDescription());
+  });
+});
+
+describe("the dialog with the address of a new public link", () => {
+  const asking = (address: HTMLElement) => within(address).queryByRole("alert");
+
+  it("is left as it is when the address of the page follows a new title behind it", async () => {
+    const served = linking();
+    const { user, router, address } = await makeLink(served);
+    // Somebody gives the page another title while the address of the link is shown. A moment
+    // later the address of the page follows it, which the app does by itself.
+    const now = served.now(plan);
+    served.change({ ...now, node: { ...now.node, title: "Plan B" } });
+    served.say({ type: "pages_changed", page_ids: [plan.node.id] });
+    await waitFor(
+      () => {
+        // Nobody left and nobody asked to close it: it does not ask whether to give the link up.
+        expect(asking(address)).not.toBeInTheDocument();
+        expect(router.state.location.pathname).toBe(addressOf(plan.node, "plan-b"));
+      },
+      { timeout: 3000 },
+    );
+    expect(asking(address)).not.toBeInTheDocument();
+    expect(within(address).getByLabelText("Public link")).toHaveValue(ADDRESS);
+    await user.click(within(address).getByRole("button", { name: "I have copied it" }));
+    await waitFor(() => expect(address).not.toBeInTheDocument());
+  });
+
+  it("asks when the person is on their way to another screen, and keeps them here", async () => {
+    const served = linking();
+    served.api.mock({ [`GET ${W}/trash`]: () => ({ pages: [], next: null }) });
+    const { router, address } = await makeLink(served);
+    const here = router.state.location.pathname;
+    // It never arrives, so there is nothing to wait for.
+    act(() => void router.navigate({ to: "/w/$slug/trash", params: { slug: "family" } }));
+    await waitFor(() =>
+      expect(asking(address)).toHaveTextContent(
+        "Close without the address? It cannot be shown again.",
+      ),
+    );
+    expect(router.state.location.pathname).toBe(here);
+    expect(within(address).getByLabelText("Public link")).toHaveValue(ADDRESS);
   });
 });

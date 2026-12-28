@@ -3,15 +3,22 @@ import type { RequestInput, RouteKey } from "./request";
 import type {
   ApiRoutes,
   AiConnectionId,
+  Comment,
+  CommentId,
   FileId,
   FileList,
   GroupId,
+  LinkPreview,
+  LinkPreviewId,
+  LinkPreviewList,
   LoginRequest,
   Made,
   PageId,
   SpaceId,
   StoredFile,
   TagId,
+  ThreadId,
+  ThreadWithComments,
   WorkspaceId,
 } from "./types";
 
@@ -66,6 +73,8 @@ const idOf = {
   group: (made: Made | null) => (made?.kind === "group" ? made.group_id : undefined),
   connection: (made: Made | null) =>
     made?.kind === "ai_connection" ? made.connection_id : undefined,
+  thread: (made: Made | null) => (made?.kind === "thread" ? made.thread_id : undefined),
+  comment: (made: Made | null) => (made?.kind === "comment" ? made.comment_id : undefined),
 };
 
 async function workspace(ask: Ask, workspace_id: WorkspaceId | undefined) {
@@ -102,6 +111,38 @@ async function tag(ask: Ask, workspace_id: WorkspaceId, tag_id: TagId | undefine
   return all.find(({ id }) => id === tag_id);
 }
 
+/** A thread of comments with the part of them that follows `after`, or nothing where no thread is named. */
+async function thread(
+  ask: Ask,
+  page: { workspace_id: WorkspaceId; page_id: PageId },
+  thread_id: ThreadId | undefined,
+  after: CommentId | null = null,
+): Promise<ThreadWithComments | undefined> {
+  if (thread_id === undefined) return undefined;
+  const path = { ...page, thread_id };
+  return ask("GET /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}", {
+    path,
+    query: { after },
+  });
+}
+
+/** One comment of a thread, as it reads now, in whichever part of the thread it is. */
+async function comment(
+  ask: Ask,
+  { thread_id, ...page }: { workspace_id: WorkspaceId; page_id: PageId; thread_id: ThreadId },
+  comment_id: CommentId | undefined,
+): Promise<Comment | undefined> {
+  if (comment_id === undefined) return undefined;
+  let after: CommentId | null = null;
+  do {
+    const part: ThreadWithComments | undefined = await thread(ask, page, thread_id, after);
+    const found = part?.comments.find(({ id }) => id === comment_id);
+    if (found !== undefined) return found;
+    after = part?.next ?? null;
+  } while (after !== null);
+  return undefined;
+}
+
 /** A file on a page, in the list of all that are there: there is no other place that tells of it. */
 export async function fileOnPage(
   ask: Ask,
@@ -115,6 +156,25 @@ export async function fileOnPage(
       query: { after },
     });
     const found = part.files.find(({ id }) => id === file_id);
+    if (found !== undefined) return found;
+    after = part.next;
+  } while (after !== null);
+  return undefined;
+}
+
+/** What a page shows of a link, in the list of all that it has. */
+async function linkPreview(
+  ask: Ask,
+  path: { workspace_id: WorkspaceId; page_id: PageId },
+  href: string,
+): Promise<LinkPreview | undefined> {
+  let after: LinkPreviewId | null = null;
+  do {
+    const part: LinkPreviewList = await ask(
+      "GET /api/workspaces/{workspace_id}/pages/{page_id}/link-previews",
+      { path, query: { after } },
+    );
+    const found = part.previews.find((preview) => preview.href === href);
     if (found !== undefined) return found;
     after = part.next;
   } while (after !== null);
@@ -187,6 +247,9 @@ const answers: { [Route in Change]: Again<Route> } = {
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/public-link": nothing,
   "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}": nothing,
+  "DELETE /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}":
+    nothing,
   "DELETE /api/workspaces/{workspace_id}/spaces/{space_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tags/{tag_id}": nothing,
   "DELETE /api/workspaces/{workspace_id}/tokens/{token_id}": nothing,
@@ -253,11 +316,22 @@ const answers: { [Route in Change]: Again<Route> } = {
     ask("POST /api/workspaces/{workspace_id}/pages/{page_id}/files/copy", input),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites": secret,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/guest-invites/{invite_id}/link": link,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/link-previews": ({
+    ask,
+    input: { path, body },
+  }) => linkPreview(ask, path, body.href),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/move": samePage,
   // Its page has one, and a new address takes the place of the one that got lost.
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/public-link/address": link,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/restore": samePage,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads": async ({ ask, input, made }) =>
+    (await thread(ask, input.path, idOf.thread(made)))?.thread,
+  "POST /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments": ({
+    ask,
+    input,
+    made,
+  }) => comment(ask, input.path, idOf.comment(made)),
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/trash": nothing,
   "POST /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/restore": asked,
   "POST /api/workspaces/{workspace_id}/search": never,
@@ -287,6 +361,14 @@ const answers: { [Route in Change]: Again<Route> } = {
     return now.link ?? undefined;
   },
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/tags/{tag_id}": nothing,
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/comments/{comment_id}": ({
+    ask,
+    input: { path },
+  }) => comment(ask, path, path.comment_id),
+  "PUT /api/workspaces/{workspace_id}/pages/{page_id}/threads/{thread_id}/state": async ({
+    ask,
+    input: { path },
+  }) => (await thread(ask, path, path.thread_id))?.thread,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/versions/{version_id}/name": nothing,
   "PUT /api/workspaces/{workspace_id}/pages/{page_id}/visit": never,
   "PUT /api/workspaces/{workspace_id}/public-links": nothing,

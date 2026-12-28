@@ -7,6 +7,7 @@ use zettel_doc::media::MediaType;
 
 use super::store::{BlobRef, BlobStore};
 use crate::codec::decode;
+use crate::previews::life::shown_preview;
 use crate::tree::part;
 use crate::{Db, DbError, PageAccess, Refusal};
 
@@ -120,7 +121,7 @@ impl Db {
         })
     }
 
-    /// One file of a page.
+    /// One file of a page, or the picture of one of its previews that are there.
     ///
     /// # Errors
     ///
@@ -131,13 +132,18 @@ impl Db {
         file: FileId,
     ) -> Result<FileOnPage, DbError> {
         let workspace = page.scope().workspace_id();
-        let row: Option<ServedRow> = sqlx::query_as(
+        let row: Option<ServedRow> = sqlx::query_as(concat!(
             "SELECT f.id, f.name, f.blob_id, b.media_type, b.size_bytes, s.kind
-               FROM files f
-               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = 'ready'
-               JOIN blob_stores s ON s.id = b.store_id
-              WHERE f.workspace_id = $1 AND f.page_id = $2 AND f.id = $3",
-        )
+               FROM (SELECT id, name, blob_id, 'ready' AS state FROM files
+                      WHERE workspace_id = $1 AND page_id = $2 AND id = $3
+                     UNION ALL
+                     (SELECT v.picture_id, 'preview', v.picture_id, 'picture' FROM link_previews v
+                       WHERE v.workspace_id = $1 AND v.page_id = $2 AND v.picture_id = $3 AND ",
+            shown_preview!("v"),
+            " LIMIT 1)) f
+               JOIN blobs b ON b.workspace_id = $1 AND b.id = f.blob_id AND b.state = f.state
+               JOIN blob_stores s ON s.id = b.store_id"
+        ))
         .bind(workspace.0)
         .bind(page.page_id().0)
         .bind(file.0)

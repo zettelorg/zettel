@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use zettel_db::body::Damage;
+use zettel_db::comments::{CommentDamage, DamagedComment};
 use zettel_db::files::{BlobDamage, FilePlace};
 use zettel_server::verify::{Disk, Keys, News, Verified};
 
@@ -48,6 +49,23 @@ pub(super) fn line(news: &News) -> String {
                 connection.0
             )
         }
+        News::DamagedComment(damaged) => comment(damaged),
+    }
+}
+
+fn comment(damaged: &DamagedComment) -> String {
+    let (page, thread) = (damaged.page.0, damaged.thread.0);
+    let wrong = match damaged.damage {
+        CommentDamage::Empty => "it has no comment",
+        CommentDamage::Word => "a newer version of Zettel wrote it, and this one cannot read it",
+        CommentDamage::Body => "what it says cannot be read",
+    };
+    match damaged.comment {
+        None => format!("Comment thread {thread} on page {page}: {wrong}."),
+        Some(comment) => format!(
+            "Comment {} in thread {thread} on page {page}: {wrong}.",
+            comment.0
+        ),
     }
 }
 
@@ -87,6 +105,14 @@ pub(super) fn summary(found: &Verified) -> String {
     let files = judged(found.damaged_files, "All of them are whole.", "Damaged");
     let (count, bytes) = (grouped(found.files), size(found.file_bytes));
     let _ = writeln!(text, "Files: {count}, {bytes}. {files}");
+    if found.comments + found.damaged_comments > 0 {
+        let comments = judged(
+            found.damaged_comments,
+            "All of them can be read.",
+            "Threads and comments that cannot be read",
+        );
+        let _ = writeln!(text, "Comments: {}. {comments}", grouped(found.comments));
+    }
     if found.waiting_pages > 0 {
         let _ = writeln!(
             text,
@@ -178,6 +204,8 @@ mod tests {
         file_bytes: 0,
         damaged_files: 0,
         uploads: 0,
+        comments: 0,
+        damaged_comments: 0,
         keys: Keys::None,
     };
 
@@ -204,6 +232,53 @@ mod tests {
             "Tables: 40. All of them can be read.\nPages: 1,234,567. Cannot be opened: 2.\nFiles: 86, 2.5 GiB. Damaged: 1.\n\
              Pages that a running server still has work to do for: 1,000. Nothing of them is missing.\n\
              Uploads that have not ended: 3. They are not looked at.\n"
+        );
+    }
+
+    #[test]
+    fn comments_are_counted_where_there_are_some_and_named_where_they_are_damaged() {
+        let with = |comments, damaged_comments| Verified {
+            comments,
+            damaged_comments,
+            ..FOUND
+        };
+        let whole = with(1200, 0);
+        assert!(whole.is_whole());
+        let said = summary(&whole);
+        assert!(
+            said.ends_with("\nComments: 1,200. All of them can be read.\n"),
+            "{said}"
+        );
+        let damaged = with(1200, 2);
+        assert!(!damaged.is_whole());
+        let said = summary(&damaged);
+        let counted = "\nComments: 1,200. Threads and comments that cannot be read: 2.\n";
+        assert!(said.ends_with(counted), "{said}");
+        let (page, thread) = (Uuid::nil(), Uuid::max());
+        let found = |comment: Option<Uuid>, damage| {
+            line(&News::DamagedComment(DamagedComment {
+                page: zettel_api::PageId(page),
+                thread: zettel_api::ThreadId(thread),
+                comment: comment.map(zettel_api::CommentId),
+                damage,
+            }))
+        };
+        let place = "thread ffffffff-ffff-ffff-ffff-ffffffffffff on page 00000000-0000-0000-0000-000000000000";
+        assert_eq!(
+            found(None, CommentDamage::Empty),
+            format!("Comment {place}: it has no comment.")
+        );
+        assert_eq!(
+            found(None, CommentDamage::Word),
+            format!(
+                "Comment {place}: a newer version of Zettel wrote it, and this one cannot read it."
+            )
+        );
+        assert_eq!(
+            found(Some(page), CommentDamage::Body),
+            format!(
+                "Comment 00000000-0000-0000-0000-000000000000 in {place}: what it says cannot be read."
+            )
         );
     }
 

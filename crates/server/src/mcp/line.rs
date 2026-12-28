@@ -4,6 +4,7 @@
 //! What happens comes first, then people, then numbers, and what somebody else has written comes last. Two
 //! places are separated by an arrow, which no title keeps (`zettel_tools::words`).
 
+mod comments;
 mod people;
 mod text;
 
@@ -250,6 +251,7 @@ fn line(deed: &Deed) -> String {
         Deed::UntagPage { tag, from, readers } => {
             tag_on_page("Take a tag off a page", tag, from, *readers)
         }
+        Deed::Comments { on, what, readers } => comments::comments(*what, *readers, &place(on)),
     }
 }
 

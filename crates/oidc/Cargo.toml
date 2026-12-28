@@ -19,6 +19,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
 tracing = { workspace = true }
 url = { workspace = true }
+zettel-reach = { workspace = true }
 zettel-tls = { workspace = true }
 
 [dev-dependencies]

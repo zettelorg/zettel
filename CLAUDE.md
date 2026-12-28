@@ -18,7 +18,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/find-wasm` wraps it, and `mise run build:find` writes `web/src/lib/title-index/wasm/`, which
   is generated and **not** committed. Every task that compiles `web/` runs it by itself.
 - `crates/doc` (`zettel-doc`): page content: `engine/` (the Yjs document), `schema/`, `blocks/` (a document as
-  blocks and back), `markdown/`, `media` (what a file is, by its bytes). A change to `schema::describe()` is a
+  blocks and back), `markdown/`, `media` (what a file is, by its bytes), `embeds` (which links are
+  shown in a frame, and the one list of their sites). A change to `schema::describe()` is a
   new `DOC_SCHEMA_VERSION`.
 - `crates/index` (`zettel-index`): the search index of a workspace, and finding pages in it as one person may see it.
   `crates/search-eval` measures whether it finds the right page: tests only.
@@ -33,12 +34,21 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `crates/export/tests/export/every_kind.rs` fails without one.
 - `crates/oidc` (`zettel-oidc`): the OpenID Connect client. `crates/oidc-mock` is the provider that
   tests sign in at, never a dependency of an app crate but for tests.
+- `crates/reach` (`zettel-reach`): whose an address is (`Place`), and the one door to an address which somebody else
+  has chosen: `Rules::admit` looks at every address that a name has, and only it makes a `Reachable`. Whatever
+  connects to such an address takes a `Reachable` and nothing else. An address of IPv4 that is written as one of IPv6
+  is judged as the one it is (`unwrapped`). The list of an admin (`Allowed`) is read once, and one wrong entry is no
+  list.
+- `crates/fetch` (`zettel-fetch`): fetches a page or a picture from such an address, for the preview of a link. Its
+  `Network` connects to a `Reachable` only, also after a redirect, and every step that comes to nothing takes the
+  same time, however many addresses a name has (`Fetcher::step`). `crates/fetch-mock` is an internet for its tests, without sockets. A new file that opens
+  a connection gets its line in `crates/server/src/ways_out_tests.rs`.
 - `crates/tls` (`zettel-tls`): `use_ring()`, which every program calls before it makes its first HTTP client.
 - `crates/db` (`zettel-db`): all SQL, the migrator, the `Db` handle, `DbError`, who may do what in a
   workspace (`Scope`), and what is announced after a commit (`Committed`). It is the only app crate
   that uses `sqlx`. Folders: `identity/` (accounts, sessions), `tenancy/` (workspaces, members), `access/` (who
   reads what), `tree/` (pages), `body/` (what is on a page: whoever writes there shows a `Writer`), `files/`,
-  `tags/`, `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
+  `tags/`, `previews/` (of links: one is there as long as its link is in the text of its page, which `shown_preview!` says), `imports/` and `public/` (links by which anybody reads a page). Whoever changes something about a page that is not in its row, such as a tag, calls
   `search::touch_search`.
 - `crates/ops` (`zettel-ops`): the OpenAPI document as typed operations (`Catalog`), and every rule about
   their names, effects and tools. `gen` makes `ApiRoutes.ts` from it. It depends on no other app crate.
@@ -65,7 +75,8 @@ call a change done while any of them is red. Run a single gate with `mise run <t
   `zettel-export` writes, one page at a time and only what the caller can open, and has a share of the memory for what an export keeps
   until its end (`exports/room.rs`). `imports/` also has the
   worker: one step for one import at a time, by turns, which goes on after a restart and asks for its memory
-  (`imports/memory.rs`). What becomes of one note of each kind is in
+  (`imports/memory.rs`). `previews/` has a worker as well, for the previews of links. What a page may have in a frame is in
+  `http/frames.rs`. What becomes of one note of each kind is in
   `crates/server/tests/http/imports/everything.txt`, which `ZETTEL_ACCEPT=1` writes anew. `cpu.rs` runs what takes
   the processor longer than a moment.
   `sandbox/` has the empty page in which a block shows HTML that somebody wrote. Its headers are what keeps such a
@@ -287,6 +298,9 @@ themselves, and anything else that changes what a link shows calls `tell_marks` 
 - **Copies:** whatever makes a second piece of content in the editor, such as "Duplicate", a paste or a drop, makes it
   with `asCopy` (`web/src/editor/schema/copy.ts`): a copy has no comment on it, and each of its mentions is a new one.
   Dragged text is the same text only while it is still what is selected, and the clipboard gets no mark of a comment.
+- **Leaving:** a dialog with something that is shown once (`SecretDialog`) holds back whoever leaves its screen, and asks
+  (`useBlocker`). An address that the app rewrites by itself for the screen that stays, as when it follows the title of a
+  page, is nobody leaving: it navigates with `ignoreBlocker: true`.
 - **Per person:** `useMe` and `useWorkspace` from `@/app/session`. Keep small values with
   `writeStored` and register a store in memory with `onErase`: both are emptied on sign-out.
 - **Tests:** `mockApi({ "GET /api/session": () => signedIn() })` and `renderApp("/w/family")`; a request

@@ -11,12 +11,14 @@
 
 mod cases_assistant;
 mod cases_bodies;
+mod cases_comments;
 mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
 mod cases_live;
 mod cases_pages;
+mod cases_previews;
 mod cases_public;
 mod cases_search;
 mod cases_spaces;
@@ -474,17 +476,17 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
     for case in &cases {
         let promise = promises.get(case.op).with_context(|| case.op.to_owned())?;
         let sweep = Sweep::new(case, promise).await?;
-        let swept = sweep.run().await;
+        let swept = Box::pin(sweep.run()).await;
         sweep.db.close().await?;
         let mut found = vec![swept];
         if is_built(case.op) {
-            found.push(levels::check(case, promise).await);
-            found.push(once::check(case, promise).await);
+            found.push(Box::pin(levels::check(case, promise)).await);
+            found.push(Box::pin(once::check(case, promise)).await);
         }
         if promise.in_space() {
-            found.push(confined::check(case, promise).await);
+            found.push(Box::pin(confined::check(case, promise)).await);
         }
-        found.push(for_assistant::check(case, promise).await);
+        found.push(Box::pin(for_assistant::check(case, promise)).await);
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }
@@ -519,6 +521,11 @@ async fn sweep_pages() -> Result<()> {
 }
 
 #[tokio::test]
+async fn sweep_previews() -> Result<()> {
+    sweep(cases_previews::cases()).await
+}
+
+#[tokio::test]
 async fn sweep_bodies() -> Result<()> {
     sweep(cases_bodies::cases()).await
 }
@@ -541,6 +548,11 @@ async fn sweep_exports() -> Result<()> {
 #[tokio::test]
 async fn sweep_tags() -> Result<()> {
     sweep(cases_tags::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_comments() -> Result<()> {
+    sweep(cases_comments::cases()).await
 }
 
 #[tokio::test]

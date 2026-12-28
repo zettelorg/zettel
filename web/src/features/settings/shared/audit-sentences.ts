@@ -163,6 +163,9 @@ export const sentences = {
   public_links_turned_on: ({ actor }) => `${actor} turned public links on.`,
   public_links_turned_off: ({ actor }) =>
     `${actor} turned public links off, which ended all there were.`,
+  comment_removed: ({ actor, page }) =>
+    `${actor} deleted a comment that somebody else wrote on ${page}.`,
+  thread_removed: ({ actor, page }) => `${actor} deleted a thread of comments on ${page}.`,
 } satisfies Record<AuditAction, (told: Told) => string>;
 
 /**
