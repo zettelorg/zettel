@@ -121,7 +121,7 @@ call a change done while any of them is red. Run a single gate with `mise run <t
 | `gen:icons`                                                             | every file of the icon, from its one drawing   |
 | `build`, `build:ui`, `build:image`                                      | release binary / web/dist / container image    |
 | `build:find`                                                            | title search as WebAssembly, for `web/`        |
-| `changelog`, `pr:title`                                                 | git-cliff -> CHANGELOG.md / PR title check     |
+| `pr:title`                                                              | PR title check                                 |
 | `ci`, `ci:parity`                                                       | the full gate / CI-list parity                 |
 | the other `ci:*` tasks                                                  | set-up steps of the CI jobs (docs/ci.md)       |
 
@@ -182,7 +182,10 @@ mise, run `mise x -- lefthook install` once.
   are more or fewer numbers in `matrix.part`.
 - `publish:*` tasks run in the job after `ci`, for `main` and for releases alone. What is published is built without the cache, and is
   the image that was tested. `mise run test:publish` tries it with a registry on this machine.
-- No job has a secret, and none but the one that publishes may write anything.
+- No job of `ci.yaml` has a secret, and none but the one that publishes may write anything.
+- A release is the merge of the pull request that release-please keeps (`release-please.yaml`, the one workflow with a secret, which is in the
+  environment `release`, for `main` alone). It writes `CHANGELOG.md` and `.release-please-manifest.json`: never edit either. The version and the sections come
+  from the commit subjects on `main`, by `release-please-config.json`, which is also where `pr:title` reads its types.
 
 ## Writing in a workspace
 

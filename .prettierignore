@@ -11,8 +11,9 @@ api/openapi.json
 web/src/api/generated/
 web/src/editor/contract/generated/
 
-# git-cliff prepends to this on every release.
+# release-please writes these, in the pull request of every release, and not as oxfmt would.
 CHANGELOG.md
+.release-please-manifest.json
 
 # Lockfiles: cargo, mise and pnpm rewrite these wholesale.
 Cargo.lock
