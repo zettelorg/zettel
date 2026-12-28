@@ -9,7 +9,7 @@ use zettel_api::{
 
 use super::locate::placement;
 use super::{PageAccess, PageIds, part};
-use crate::access::{as_reader, named, readable_cte, readable_level};
+use crate::access::{account, as_reader, named, readable_cte, readable_level};
 use crate::codec::decode;
 use crate::editor::{How, editor};
 use crate::tenancy::person;
@@ -58,7 +58,9 @@ macro_rules! nodes {
                       AS parent_is_readable,
                     CASE WHEN CASE WHEN p.parent_id IS NULL THEN top.id ELSE above.access_list_id END
                               IN (SELECT id FROM readable) THEN p.position END AS position,
-                    p.title, p.other_names, p.icon, p.updated_at, p.edited_by,
+                    p.title, p.other_names, p.icon, p.updated_at, ",
+            $crate::access::account!("p.edited_by"),
+            " AS edited_by,
                     editor.display_name AS editor_name, p.edited_via, p.edited_token,
                     ",
             readable_level!("p.access_list_id"),
@@ -147,8 +149,13 @@ pub(super) async fn read_page(
     page: PageId,
 ) -> Result<Page, DbError> {
     let sql = nodes!(
-        ", p.created_at, p.created_by, creator.display_name AS creator_name,
-           p.trashed_at, p.trashed_by, trasher.display_name AS trasher_name",
+        concat!(
+            ", p.created_at, ",
+            account!("p.created_by"),
+            " AS created_by, creator.display_name AS creator_name, p.trashed_at, ",
+            account!("p.trashed_by"),
+            " AS trashed_by, trasher.display_name AS trasher_name"
+        ),
         concat!(
             named!("creator", "p.created_by"),
             named!("trasher", "p.trashed_by")

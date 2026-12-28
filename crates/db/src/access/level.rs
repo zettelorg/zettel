@@ -140,7 +140,9 @@ macro_rules! named {
 }
 pub(crate) use named;
 
-/// The id of an account as a column of such a statement, by the same rule: nothing for the assistant.
+/// The id of an account as a column of such a statement, by the same rule: nothing for the assistant. A
+/// statement selects the id of whoever did something through this, also beside a join by [`named`], so that it
+/// says itself that the id is withheld, and not only whatever reads the row.
 macro_rules! account {
     ($id:literal) => {
         concat!(

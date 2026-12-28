@@ -12,7 +12,7 @@ use super::announce::{announce_gone, announce_new, with_lists};
 use super::moves::relocate;
 use super::read::read_page;
 use super::{LivePage, PageInTrash, part};
-use crate::access::{as_reader, named, readable_cte, readable_level};
+use crate::access::{account, as_reader, named, readable_cte, readable_level};
 use crate::approval::hides_some_below;
 use crate::codec::decode;
 use crate::public::Publicity;
@@ -40,7 +40,9 @@ const TRASH: &str = concat!(
     readable_cte!(),
     "SELECT p.id, p.title, p.icon, ",
     readable_level!("p.access_list_id"),
-    " AS level, p.trashed_at, p.trashed_by,
+    " AS level, p.trashed_at, ",
+    account!("p.trashed_by"),
+    " AS trashed_by,
             trasher.display_name AS trasher_name,
             above.trashed_at IS NULL AS can_go_back
        FROM pages p
