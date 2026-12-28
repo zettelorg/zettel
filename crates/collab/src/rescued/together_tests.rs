@@ -166,6 +166,19 @@ fn a_stretch_that_reads_like_the_letters_behind_it_is_there_or_not() {
     }
 }
 
+/// "abdd" has lost its first "d" since, and "b" is waited for as well. The page writes "abdd" and no "b"
+/// of its own. The long text can end in two ways where it begins, and stands at one place all the same:
+/// the "b" in it is no text.
+#[test]
+fn a_text_that_can_end_in_two_ways_stands_at_one_place() {
+    let notes = [
+        without(unseen(&[(1, "abdd")]), &[(3, 1)]),
+        Remains::new(unseen(&[(6, "b")])),
+    ];
+    let page = added(&[(50, "abdd")]);
+    assert_eq!(left_of(&notes, &[(1, 4), (6, 1)], &page), ["", "b"]);
+}
+
 /// The places that are weighed at once are no more than a fixed number, however many letters could
 /// begin a text. Those behind them come in their turn.
 #[test]

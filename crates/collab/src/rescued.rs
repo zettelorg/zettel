@@ -25,12 +25,13 @@
 //!   decision, and of the others there is a note of their own. If the browser names an added letter as
 //!   well, it is lost itself, so it is no proof of anything until its own text has arrived.
 //! - **All texts are decided together.** No more places are taken for texts of the same letters than
-//!   there are such texts, and no letter is taken twice. A text is certain where its letters stand at no
+//!   there are such texts, and no letter is taken twice. A text is certain where its letters begin at no
 //!   more places than there are texts of them: such are taken first, all at once, and then the rest is
-//!   looked at again. A letter alone can be in many words, and is told from them only when the words are
-//!   known. Where the letters that are left can be texts in more than one way, the way is taken in which
-//!   the most letters are letters of a text. What that has not found when the steps are used up has not
-//!   arrived.
+//!   looked at again. If a stretch that has gone from such a text reads like the letters behind it, the
+//!   text is taken without it, and those letters are left for the rest. A letter alone can be in many
+//!   words, and is told from them only when the words are known. Where the letters that are left can be
+//!   texts in more than one way, the way is taken in which the most letters are letters of a text. What
+//!   that has not found when the steps are used up has not arrived.
 //!
 //! **What the room does not know explains nothing.** Letters that were named and of which no note has ever
 //! known, or of which the note is gone because nothing of it was left, or that had gone from a note when
@@ -187,12 +188,18 @@ impl<'a> Search<'a> {
         places
     }
 
-    /// Those of the places at which a text stands for certain: there are no more places for its letters
-    /// than there are texts of them. A letter alone can be found in many words, and then it is not known
-    /// which one it is before the words are told what they are.
+    /// Those of the places at which a text stands for certain: its letters begin at no more places than
+    /// there are texts of them. A text can end in more than one way where it begins, if a stretch that has
+    /// gone from it reads like the letters behind it. That is one place, and the text is taken without the
+    /// stretch: the letters are left for what is looked at next. A letter alone can be found in many
+    /// words, and then it is not known which one it is before the words are told what they are.
     fn certain(&self, places: &[Place]) -> Vec<Place> {
+        let begins = |place: &Place| (place.shape, place.letters.start);
+        // The ends of a text that begins at a letter come one after the other, the nearest first.
+        let ends = places.chunk_by(|one, other| begins(one) == begins(other));
+        let nearest: Vec<&Place> = ends.filter_map(<[Place]>::first).collect();
         let mut many = vec![0_usize; self.shapes.len()];
-        for place in places {
+        for place in &nearest {
             if let Some(many) = many.get_mut(place.shape) {
                 *many += 1;
             }
@@ -201,7 +208,7 @@ impl<'a> Search<'a> {
             let texts = self.shapes.get(place.shape).map(|shape| shape.open.len());
             many.get(place.shape) <= texts.as_ref()
         };
-        places.iter().filter(is_certain).cloned().collect()
+        nearest.into_iter().filter(is_certain).cloned().collect()
     }
 
     /// Looks once at all that was added. Returns whether there is reason to do so again: a text was found

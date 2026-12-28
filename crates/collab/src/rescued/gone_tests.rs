@@ -356,6 +356,23 @@ fn a_new_word_that_looks_like_a_lost_one_with_a_letter_more_takes_nothing_from_t
     }
 }
 
+/// A page types on behind the texts that it puts back, and types a new word that looks like one of them
+/// with a letter more. Each text stands together in its writing, whatever is behind it there.
+#[test]
+fn what_is_typed_behind_a_text_in_its_writing_takes_nothing_from_it() {
+    let notes = [
+        without(unseen(&[(2, "w5;w3;w7;")]), &[(5, 3)]),
+        Remains::new(unseen(&[(20, "w1;")])),
+    ];
+    let page = [
+        (50, "w13;"),
+        (60, "w1;, and more"),
+        (80, "w5;w3;w7;, and more"),
+    ];
+    let left = left_of(&notes, &[(2, 9), (20, 3)], &added(&page));
+    assert_eq!(left.concat(), "");
+}
+
 /// A note that has never had the word knows nothing of it. Named or not, it is not what may be between.
 #[test]
 fn a_note_that_never_had_a_word_says_nothing_of_it() {
