@@ -10,6 +10,7 @@ use zettel_db::DbError;
 use zettel_db::body::Fenced;
 use zettel_db::imports::{ImportedPage, NewItem, NewItemState, Progress};
 use zettel_test_support::fixtures::{Tags, paragraph};
+use zettel_test_support::until;
 
 use super::support::{Stage, file, note, page_of, page_with, put, read_note, report, text};
 use crate::support::eventually;
@@ -279,13 +280,11 @@ async fn the_last_links_wait_for_whoever_is_at_the_page() -> Result<()> {
     let end_the_edit = async {
         let waits = "SELECT pid::text FROM pg_stat_activity
                       WHERE datname = current_database() AND wait_event_type = 'Lock'";
-        // Without a lock nobody would ever wait: then this ends with what the links have come to.
-        for _ in 0..200 {
-            if !stage.texts(waits).await?.is_empty() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
+        // Without a lock nobody would ever wait, and this says so.
+        until("the links wait for the edit", async || {
+            Ok(!stage.texts(waits).await?.is_empty())
+        })
+        .await?;
         edit.commit().await?;
         anyhow::Ok(())
     };

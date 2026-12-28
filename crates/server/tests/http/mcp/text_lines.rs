@@ -4,8 +4,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use zettel_api::{PageId, TokenScope};
 use zettel_doc::blocks;
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Bodies, PageWorld, World, paragraph};
+use zettel_test_support::{TestDb, until_equal};
 
 use super::lines::{line, say};
 use super::{Assistant, trusted};
@@ -174,13 +174,13 @@ async fn a_line_of_before_does_not_do() -> Result<()> {
     let text = text.as_str().context("no text")?;
     ensure!(text.contains("One") && !text.contains("Line 1"), "{text}");
     let lines = "SELECT count(*)::text FROM token_activity WHERE operation = 'write_page' AND outcome = 'done'";
-    for _ in 0..100 {
-        if scene.db.texts(lines, &[]).await? == [Some("1".to_owned())] {
-            return scene.close().await;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    anyhow::bail!("it is not written down once")
+    until_equal(
+        "it is written down once",
+        &vec![Some("1".to_owned())],
+        async || scene.db.texts(lines, &[]).await,
+    )
+    .await?;
+    scene.close().await
 }
 
 /// Text is on its way to the page while the person thinks, and the model gets `body_changed` and not a line.

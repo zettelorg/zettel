@@ -95,6 +95,23 @@ export function pause(ms: number): Promise<void> {
   });
 }
 
+/** How many turns of the event loop `settle` lets pass: more than any chain of answers in a test is long. */
+const SETTLE_TURNS = 12;
+
+/**
+ * Lets everything run that is ready to run: what an answer sets off, what that draws, and whatever
+ * waits for no time. For a test that looks afterwards whether something did *not* happen. It counts
+ * turns of the event loop and no time, so a busy machine changes nothing about what it lets through.
+ * A timer of some length has not run afterwards.
+ */
+export async function settle(): Promise<void> {
+  for (let turn = 0; turn < SETTLE_TURNS; turn += 1) {
+    await new Promise((resolve) => {
+      system.setTimeout(resolve, 0);
+    });
+  }
+}
+
 const endings = new Set<() => unknown>();
 
 /**

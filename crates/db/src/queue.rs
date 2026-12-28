@@ -73,6 +73,18 @@ impl Queue {
     }
 }
 
+#[cfg(test)]
+impl Queue {
+    /// How many write in a workspace or wait to, for a test that waits until somebody has come.
+    pub(crate) fn places(&self, workspace: WorkspaceId) -> usize {
+        let locks = self.locks();
+        // The map has one of its own.
+        locks
+            .get(&workspace)
+            .map_or(0, |lock| Arc::strong_count(lock) - 1)
+    }
+}
+
 impl Drop for Place {
     fn drop(&mut self) {
         let mut locks = self.queue.locks();

@@ -9,8 +9,8 @@ use zettel_api::{
     ActivityOutcome, ApiErrorCode, ChangeKey, ParentRef, TokenActivity, TokenActivityPage,
     TokenReads, TokenScope, TokenVia,
 };
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Actor, PageWorld, World};
+use zettel_test_support::{TestDb, until_found, until_some};
 
 use super::{Assistant, trusted};
 use crate::support::App;
@@ -45,17 +45,14 @@ impl Scene {
 
     /// The same once every outcome is stored, which happens after the answers.
     async fn settled(&self, of: &Actor) -> Result<Vec<TokenActivity>> {
-        for _ in 0..200 {
+        until_some("every outcome is stored", async || {
             let entries = self.activity(of).await?;
-            if entries
+            let stored = entries
                 .iter()
-                .all(|it| it.outcome != ActivityOutcome::Unknown)
-            {
-                return Ok(entries);
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        anyhow::bail!("some outcomes are never stored")
+                .all(|it| it.outcome != ActivityOutcome::Unknown);
+            Ok(stored.then_some(entries))
+        })
+        .await
     }
 }
 
@@ -255,14 +252,12 @@ async fn what_a_token_may_not_do_is_listed_as_tried() -> Result<()> {
         code: ApiErrorCode::Forbidden,
     };
     let mcp = TokenVia::Mcp;
-    let mut found = Vec::new();
-    for _ in 0..200 {
-        found = scene.activity(member).await?;
-        if found.iter().map(|it| it.attempts).sum::<u32>() == 6 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let found = until_some("every attempt is counted", async || {
+        let found = scene.activity(member).await?;
+        let attempts = found.iter().map(|it| it.attempts).sum::<u32>();
+        Ok((attempts == 6).then_some(found))
+    })
+    .await?;
     let mut lines: Vec<_> = found
         .iter()
         .map(|it| {
@@ -313,14 +308,11 @@ async fn a_change_that_comes_twice_is_listed_once() -> Result<()> {
         assert_eq!(second.refused_as()?, (409, ApiErrorCode::AlreadyDone));
     }
     // What is written after an answer is written in no order, so a line of the second could come last.
-    let mut lines = Vec::new();
-    for _ in 0..200 {
-        lines = scene.activity(admin).await?;
-        if lines.len() == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let mut lines = until_some("both changes have their line", async || {
+        let lines = scene.activity(admin).await?;
+        Ok((lines.len() == 2).then_some(lines))
+    })
+    .await?;
     tokio::time::sleep(Duration::from_millis(100)).await;
     lines = scene.activity(admin).await.unwrap_or(lines);
     let found: Vec<_> = lines
@@ -395,14 +387,7 @@ async fn leave_half_way(scene: &Scene, assistant: &Assistant, page: Value) -> Re
 
 /// Returns once the question finds something, however slow the machine is.
 async fn some(db: &TestDb, question: &'static str) -> Result<()> {
-    let found = async {
-        while db.texts(question, &[]).await?.is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        anyhow::Ok(())
-    };
-    let limit = Duration::from_secs(20);
-    tokio::time::timeout(limit, found).await.context(question)?
+    until_found(db, question).await
 }
 
 /// A client that leaves half way has the line, and nobody says what became of it.

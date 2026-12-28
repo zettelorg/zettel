@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
@@ -13,8 +12,8 @@ use zettel_search_eval::corpus::{Corpus, LISTS, Page, ana_can_read};
 use zettel_search_eval::texts::page_id;
 use zettel_search_eval::titles::all;
 use zettel_server::{AppState, Config, Cpu, Search};
-use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{Bodies, Fixture, TestSpace, Tree, World, paragraph};
+use zettel_test_support::{TestDb, until};
 
 use super::Asker;
 
@@ -131,10 +130,10 @@ impl Library {
 
     /// The first answer comes before all pages are read, and says so.
     pub(super) async fn until_ready(&self) -> Result<()> {
-        while self.ana.search("plan").await?.0.index != IndexState::Ready {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        Ok(())
+        until("the index is ready", async || {
+            Ok(self.ana.search("plan").await?.0.index == IndexState::Ready)
+        })
+        .await
     }
 
     /// Another server takes its place.

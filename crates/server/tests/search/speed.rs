@@ -9,6 +9,7 @@
 
 use std::io::Write as _;
 use std::time::{Duration, Instant};
+use zettel_test_support::until;
 
 use anyhow::{Context as _, Result};
 use tempfile::TempDir;
@@ -68,9 +69,10 @@ async fn edits(library: &Library, corpus: &Corpus) -> Result<()> {
         let page = page_id(number).0.to_string();
         library.rename(&page, &title).await?;
         let began = Instant::now();
-        while library.first(&title).await?.as_deref() != Some(&title) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("a search finds the new title", async || {
+            Ok(library.first(&title).await?.as_deref() == Some(&title))
+        })
+        .await?;
         times.push(began.elapsed());
     }
     say("from a new title to a search that finds it", times)

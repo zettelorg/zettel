@@ -1,5 +1,6 @@
 use futures_util::stream;
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
+use zettel_test_support::passes;
 
 use super::*;
 
@@ -11,7 +12,7 @@ async fn whoever_says_nothing_for_a_minute_is_gone_and_a_pong_is_enough_to_stay(
     let begin = Instant::now();
     // Ten pongs, each almost too late, and then a frame.
     let pongs = stream::iter(0..=10).then(async |number| {
-        sleep(SILENCE - Duration::from_secs(1)).await;
+        passes(SILENCE - Duration::from_secs(1)).await;
         Ok(if number < 10 {
             Message::Pong(Bytes::new())
         } else {

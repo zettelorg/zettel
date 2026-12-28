@@ -196,10 +196,15 @@ impl Rig {
     }
 
     async fn until_locks(&self, table: &str, granted: &str, count: usize) -> Result<()> {
-        while self.locks(table, granted).await? < count {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        Ok(())
+        zettel_test_support::until_seen("the locks are there", async || {
+            let now = self.locks(table, granted).await?;
+            Ok(if now >= count {
+                zettel_test_support::Seen::Yes(())
+            } else {
+                zettel_test_support::Seen::NotYet(format!("{now} of {count} on {table}"))
+            })
+        })
+        .await
     }
 
     /// Nobody in workspace A gets to ask the database until this is dropped.

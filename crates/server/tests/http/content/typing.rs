@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, PageId};
 use zettel_server::Lane;
-use zettel_test_support::PageClient;
+use zettel_test_support::{PageClient, Seen, until, until_seen, until_some};
 
 use super::support::{Stage, append, exchange, replace};
 
@@ -37,19 +37,19 @@ struct Program<'a> {
 
 impl Program<'_> {
     async fn until_done(&self, make: impl AsyncFn() -> Result<Value>) -> Result<()> {
-        for _ in 0..400 {
+        until_seen("the program has written", async || {
             let answer = self.stage.write(self.page, make().await?).await?;
             if answer.status == StatusCode::OK {
-                return Ok(());
+                return Ok(Seen::Yes(()));
             }
             let code = answer.error()?.code;
             ensure!(
                 matches!(code, ApiErrorCode::BodyChanged | ApiErrorCode::PageBusy),
                 "{answer:?}"
             );
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        anyhow::bail!("somebody was always faster")
+            Ok(Seen::NotYet(format!("{code:?}")))
+        })
+        .await
     }
 
     async fn append(&self, count: usize) -> Result<()> {
@@ -190,18 +190,16 @@ async fn words_typed_into_what_a_program_removes_come_back() -> Result<()> {
     let gone = mia.browser.lines()?;
     ensure!(!gone.concat().contains("The plan"), "{gone:?}");
     drop(mia);
-    for _ in 0..800 {
+    let lines = until_some("her words are there", async || {
         let lines = stage.lines(page).await?;
-        if lines
+        let has_them = lines
             .iter()
-            .any(|line| line.contains("Not seen by the program"))
-        {
-            ensure!(lines.contains(&"Something else".to_owned()), "{lines:?}");
-            return stage.close().await;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    anyhow::bail!("her words are gone: {:?}", stage.lines(page).await?)
+            .any(|line| line.contains("Not seen by the program"));
+        Ok(has_them.then_some(lines))
+    })
+    .await?;
+    ensure!(lines.contains(&"Something else".to_owned()), "{lines:?}");
+    stage.close().await
 }
 
 /// An index is being made, and twenty people search, and none of that gets anywhere. Whoever types notices nothing:
@@ -257,13 +255,13 @@ async fn type_beside_searches(stage: &Stage) -> Result<()> {
             })
             .await?;
         }
-        while !stage
-            .lines(page)
-            .await?
-            .contains(&"Some words 4.".to_owned())
-        {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("her last words are there", async || {
+            Ok(stage
+                .lines(page)
+                .await?
+                .contains(&"Some words 4.".to_owned()))
+        })
+        .await?;
         let ready = stage.app.get("/api/ready").await?;
         ensure!(ready.status == StatusCode::OK, "{ready:?}");
         // Until now, nobody who searches has got an answer.

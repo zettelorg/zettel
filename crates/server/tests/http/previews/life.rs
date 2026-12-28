@@ -2,6 +2,7 @@
 
 use zettel_api::{DuplicatedPage, TokenScope};
 use zettel_db::previews::UNLINKED_MINUTES;
+use zettel_test_support::until_equal;
 
 use super::*;
 use crate::mcp::Assistant;
@@ -29,14 +30,10 @@ impl Stage {
 
     /// One answer of the database, as soon as it is `expected`.
     async fn until(&self, sql: &'static str, values: &[&str], expected: &str) -> Result<()> {
-        for _ in 0..1500 {
-            let found = self.db.texts(sql, values).await?;
-            if found == [Some(expected.to_owned())] {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        anyhow::bail!("{sql} is never {expected}")
+        until_equal(sql, &vec![Some(expected.to_owned())], async || {
+            self.db.texts(sql, values).await
+        })
+        .await
     }
 
     /// Waits until the server has read the text of a page, and found so many links to other sites in it.

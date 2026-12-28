@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, ensure};
 use zettel_api::{ImportId, ImportStatus, ParentRef};
-use zettel_e2e::{Member, Stage};
+use zettel_e2e::{Member, Stage, until};
 use zettel_test_support::page_client::Address;
 use zettel_test_support::trilium::{TriliumNote, export};
 use zettel_test_support::{Browser, PageClient};
@@ -151,9 +151,13 @@ async fn how_long_an_import_takes_and_others_wait() -> Result<()> {
         memory(&stage, "VmHWM:")?
     );
     let begun = Instant::now();
-    while !matches!(status(&owner, import).await?, ImportStatus::Ready { .. }) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    until("it is analysed", async || {
+        Ok(matches!(
+            status(&owner, import).await?,
+            ImportStatus::Ready { .. }
+        ))
+    })
+    .await?;
     println!(
         "analysed in {:?}, most {} MiB",
         begun.elapsed(),

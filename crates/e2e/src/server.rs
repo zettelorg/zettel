@@ -13,12 +13,12 @@ use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 use tokio::process::{Child, Command};
 use zettel_api::SetupToken;
+use zettel_test_support::patience;
 use zettel_test_support::shell::Ran;
 
 use crate::output::Output;
 use crate::port::free_address;
 use crate::programs::program;
-use crate::until::patience;
 
 /// Docker kills a container that has not stopped after this long.
 const STOP_LIMIT: Duration = Duration::from_secs(10);

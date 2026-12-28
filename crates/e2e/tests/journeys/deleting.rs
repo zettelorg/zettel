@@ -159,9 +159,10 @@ async fn delete(stage: &Stage, is_workspace: bool) -> Result<(Duration, Duration
             .await?;
     }
     let answered = asked.elapsed();
-    while count(stage, PAGES).await? + count(stage, WORKSPACES).await? > 0 {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    until("nothing of it is left", async || {
+        Ok(count(stage, PAGES).await? + count(stage, WORKSPACES).await? == 0)
+    })
+    .await?;
     Ok((answered, asked.elapsed()))
 }
 

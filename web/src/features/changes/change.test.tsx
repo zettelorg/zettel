@@ -8,6 +8,7 @@ import type { ApiErrorCode } from "@/api/types";
 import { deferred } from "@/test/deferred";
 import { errorStatuses } from "@/test/error-statuses";
 import { freshQueryClient } from "@/test/render-app";
+import { settle } from "@/test/rest";
 import { UiProvider } from "@/ui";
 
 import { READ_AFTER_MS, useChange, type ChangeOptions } from "./change";
@@ -295,7 +296,7 @@ describe("a change whose place has gone", () => {
     leave();
     vi.useRealTimers();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
     expect(toasts("Ana was not renamed. The server about conflict")).toHaveLength(0);
   });
 
@@ -335,7 +336,7 @@ describe("a change whose place has gone", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // Nor does a toast when the page goes right after.
     rerender(around(null));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await settle();
     expect(toasts("Ana was not renamed. The server about conflict")).toHaveLength(0);
   });
 });

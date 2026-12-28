@@ -8,6 +8,7 @@ use anyhow::Result;
 use tokio::time::Instant;
 use zettel_api::{PageServerMessage, StorageState};
 use zettel_collab::CloseReason;
+use zettel_test_support::passes;
 
 use super::rig::{Rig, ms, stored};
 use super::store::Fate;
@@ -339,7 +340,7 @@ async fn after_an_outage_everything_is_saved_within_seconds() -> Result<()> {
         for tab in &mut tabs {
             tab.write(&round.to_string()).await?;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        passes(Duration::from_secs(1)).await;
     }
     rig.store.decide(|_| Fate::Slow(ms(100)));
     rig.store.go_away(false);

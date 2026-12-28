@@ -71,9 +71,10 @@ async fn whoever_answers_no_ping_is_gone() -> Result<()> {
     )
     .await?;
     let rooms = rig.state.collab().rooms.clone().context("no rooms")?;
-    while rooms.watchers.count() > 0 {
-        tokio::time::sleep(ms(20)).await;
-    }
+    zettel_test_support::until("nobody is watched any more", async || {
+        Ok(rooms.watchers.count() == 0)
+    })
+    .await?;
     // He was asked, and nothing was said to him in the end: nobody is there to hear it.
     let mut heard = Vec::new();
     while let Some(Ok(message)) = asleep.stream.next().await {
