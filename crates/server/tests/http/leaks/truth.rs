@@ -68,6 +68,15 @@ const STATE: &str = "SELECT json_build_object(
       ORDER BY connection_id, workspace_id), '[]') FROM (TABLE ai_connection_workspaces UNION ALL
       SELECT w.id, c.id FROM workspaces w, ai_connections c
        WHERE c.reach = 'made_by_admins' AND w.made_by_admin) offered (workspace_id, connection_id)),
+  'open_spaces', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM spaces
+       WHERE assistant = 'open' AND (kind = 'team' OR owner_id IS NOT NULL)),
+  'asked_by', (SELECT coalesce(json_agg(json_build_array(a.workspace_id, a.user_id)
+      ORDER BY a.workspace_id, a.user_id), '[]')
+      FROM ai_agreements a JOIN ai_workspaces w ON w.workspace_id = a.workspace_id
+      JOIN ai_connections c ON c.id = w.connection_id AND c.origin = a.origin
+      JOIN workspaces made ON made.id = a.workspace_id
+     WHERE CASE WHEN c.reach = 'chosen' THEN (a.workspace_id, c.id) IN (TABLE ai_connection_workspaces)
+                ELSE made.made_by_admin END),
   'accounts', (SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM users))::text";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -146,9 +155,9 @@ pub(super) struct Tag {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(super) struct Import {
-    workspace: Uuid,
+    pub(super) workspace: Uuid,
     pub(super) id: Uuid,
-    by: Option<Uuid>,
+    pub(super) by: Option<Uuid>,
     file: String,
     root: Option<Uuid>,
     notes: Vec<Note>,
@@ -170,8 +179,8 @@ pub(super) struct Invite {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-struct Token {
-    id: Uuid,
+pub(super) struct Token {
+    pub(super) id: Uuid,
     user: Uuid,
     /// The only one it may go into.
     space: Option<Uuid>,
@@ -215,7 +224,7 @@ pub(super) struct Truth {
     pub(super) imports: Vec<Import>,
     pub(super) invites: Vec<Invite>,
     pub(super) public_links: Vec<PublicLink>,
-    tokens: Vec<Token>,
+    pub(super) tokens: Vec<Token>,
     sessions: Vec<(Uuid, Uuid)>,
     log: Vec<LogLine>,
     programs_did: Vec<Asked>,
@@ -225,6 +234,10 @@ pub(super) struct Truth {
     workspaces: Vec<Uuid>,
     /// To providers of language models, each with the workspace that may choose it.
     connections: Vec<(Uuid, Uuid)>,
+    /// The spaces that the assistant of the server may read.
+    pub(super) open_spaces: Vec<Uuid>,
+    /// Each workspace with a person for whom the assistant works there: it is on, and they have agreed.
+    pub(super) asked_by: Vec<(Uuid, Uuid)>,
     /// Everybody who was ever in a workspace. What they made still names them.
     #[serde(skip)]
     ever: BTreeSet<(Uuid, Uuid)>,
@@ -298,7 +311,7 @@ impl Truth {
     }
 
     /// The lists that count for a page, the nearest first.
-    fn lists_of(&self, page: &Page) -> Vec<&List> {
+    pub(super) fn lists_of(&self, page: &Page) -> Vec<&List> {
         let mut found = Vec::new();
         let mut at = Some(page);
         while let Some(page) = at {
@@ -337,87 +350,9 @@ impl Truth {
         self.most(page.workspace, user, &self.lists_of(page))
     }
 
-    fn person_on_space(&self, user: Uuid, space: &Space) -> i16 {
+    pub(super) fn person_on_space(&self, user: Uuid, space: &Space) -> i16 {
         let list = self.list_of_space(space.id);
         list.map_or(0, |list| self.most(space.workspace, user, &[list]))
-    }
-
-    /// Whether a program can still sign in. Everybody at a browser can.
-    pub(super) fn is_signed_in(&self, caller: &Caller) -> bool {
-        let is_there = |id| self.tokens.iter().any(|token| token.id == id);
-        caller.token().is_none_or(is_there)
-    }
-
-    /// What `caller` may do with a page: no more than a token's scope, and with one for a single space
-    /// only what is shared through that space. What is shared beyond it can be read at most, and what stands
-    /// alone not at all.
-    pub(super) fn on_page(&self, caller: &Caller, page: &Page) -> i16 {
-        if !self.is_signed_in(caller) {
-            return 0;
-        }
-        let level = self.person_on_page(caller.user, page).min(caller.ceiling);
-        let Some(space) = caller.only_in else {
-            return level;
-        };
-        let lists = self.lists_of(page);
-        let through_the_space = lists.last().is_some_and(|list| list.page.is_none());
-        match (page.space == space && through_the_space, lists.len()) {
-            (false, _) => 0,
-            (true, 1) => level,
-            (true, _) => level.min(VIEW),
-        }
-    }
-
-    pub(super) fn on_space(&self, caller: &Caller, space: &Space) -> i16 {
-        let is_elsewhere = caller.only_in.is_some_and(|only| only != space.id);
-        if is_elsewhere || !self.is_signed_in(caller) {
-            return 0;
-        }
-        self.person_on_space(caller.user, space).min(caller.ceiling)
-    }
-
-    /// Whether somebody who is no guest asks, with nothing that keeps them in one space.
-    fn is_full_member(&self, workspace: Uuid, caller: &Caller) -> bool {
-        let is_open = caller.only_with.is_none_or(|only| only == workspace);
-        let role = self.role(workspace, caller.user).filter(|_| is_open);
-        role.is_some_and(|role| role != "guest") && caller.only_in.is_none()
-    }
-
-    /// Everybody but guests knows all tags. A guest, and a program for one space, know of a tag by a page that
-    /// they can read.
-    pub(super) fn knows_tag(&self, caller: &Caller, tag: &Tag) -> bool {
-        let mut pages = tag.pages.iter().filter_map(|page| self.page(*page));
-        self.is_signed_in(caller)
-            && (self.is_full_member(tag.workspace, caller)
-                || pages.any(|page| self.on_page(caller, page) > 0))
-    }
-
-    /// An import is for whoever made it, and for admins, at a browser.
-    fn knows_import(&self, caller: &Caller, import: &Import) -> bool {
-        let is_admin = matches!(
-            self.role(import.workspace, caller.user),
-            Some("admin" | "owner")
-        );
-        caller.token().is_none()
-            && self.is_full_member(import.workspace, caller)
-            && (is_admin || import.by == Some(caller.user))
-    }
-
-    /// Whether this is a page, a space, a tag or an import that `caller` may not know of when they ask in
-    /// `workspace`: it is not theirs to open, or in another one.
-    pub(super) fn hides(&self, workspace: Uuid, caller: &Caller, id: Uuid) -> bool {
-        if let Some(page) = self.page(id) {
-            return page.workspace != workspace || self.on_page(caller, page) == 0;
-        }
-        if let Some(tag) = self.tags.iter().find(|tag| tag.id == id) {
-            return tag.workspace != workspace || !self.knows_tag(caller, tag);
-        }
-        if let Some(import) = self.imports.iter().find(|import| import.id == id) {
-            return import.workspace != workspace || !self.knows_import(caller, import);
-        }
-        let mut spaces = self.spaces.iter();
-        let space = spaces.find(|space| space.id == id);
-        space.is_some_and(|it| it.workspace != workspace || self.on_space(caller, it) == 0)
     }
 
     /// Whether nobody has full access to what this list is about any more.

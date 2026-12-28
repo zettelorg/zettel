@@ -35,12 +35,17 @@ pub(crate) enum Found<T> {
 }
 
 /// The content of a page for its reader. Whoever goes on to make something of it keeps the claim until that is
-/// done.
+/// done. A reader who is told of nobody gets a word where somebody is mentioned, in whatever shape the content
+/// is answered.
 pub(super) async fn read(
     state: &AppState,
     page: &PageAccess,
 ) -> Result<(Content, Claim), AppError> {
-    read_to_change(state, page, 0).await
+    let (mut content, claim) = read_to_change(state, page, 0).await?;
+    if !page.scope().names_people() {
+        blocks::without_people(&mut content.blocks);
+    }
+    Ok((content, claim))
 }
 
 /// The same for whoever needs so much memory more, for what is to become of the page.

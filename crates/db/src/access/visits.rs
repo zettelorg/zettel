@@ -108,14 +108,17 @@ impl Db {
         for (index, (visit, caller)) in visits.iter().zip(callers).enumerate() {
             let Some(caller) = caller else { continue };
             standings[index] = Standing::NoPage;
+            let space = match caller.reach() {
+                Reach::Workspace => None,
+                Reach::Space(space) => Some(space.0),
+                // `revalidate` knows nobody who shows its credential, so it does not come this far.
+                Reach::OpenToAssistant => continue,
+            };
             asked.push(index);
             people.push(caller.user_id().0);
             pages.push(visit.page.0);
             ceilings.push(caller.authority().ceiling().as_i16());
-            spaces.push(match caller.reach() {
-                Reach::Workspace => None,
-                Reach::Space(space) => Some(space.0),
-            });
+            spaces.push(space);
         }
         let rows: Vec<StandingRow> = sqlx::query_as(STANDINGS)
             .bind(workspace.0)

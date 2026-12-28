@@ -12,7 +12,8 @@ use crate::tree::tagged_part;
 use crate::{Constraint, Db, DbError, PageAccess, Scope};
 
 /// `WITH … seen AS (…)`, which has the tags that the caller may know of: all of them for a member who is no
-/// guest, and for everybody else those on a page that they can read, also if that is in the trash. A row has the
+/// guest, and for everybody else, a program for one space and the assistant among them, those on a page that
+/// they can read, also if that is in the trash. A row has the
 /// columns of `property_options`. Go on with a `SELECT`; its own values start at `$5`.
 macro_rules! seen_tags {
     () => {
@@ -22,7 +23,9 @@ macro_rules! seen_tags {
                SELECT o.* FROM property_options o
                  JOIN properties t ON t.workspace_id = $1 AND t.id = o.property_id AND t.role = 'tags'
                 WHERE o.workspace_id = $1
-                  AND (($4::uuid IS NULL AND EXISTS (SELECT 1 FROM me WHERE me.role <> 'guest'))
+                  AND ((",
+            $crate::access::goes_everywhere!(),
+            " AND EXISTS (SELECT 1 FROM me WHERE me.role <> 'guest'))
                        OR EXISTS (SELECT 1 FROM property_values v
                                     JOIN pages p ON p.workspace_id = $1 AND p.id = v.page_id
                                    WHERE v.workspace_id = $1 AND v.option_id = o.id

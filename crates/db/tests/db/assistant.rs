@@ -1,5 +1,6 @@
 //! Which provider a workspace uses, who has agreed, and which spaces are open.
 
+mod asks;
 mod reach;
 mod stale;
 mod told;
@@ -10,7 +11,7 @@ use zettel_api::{
     AiProvider, AiReach, AiTools, ApiErrorCode, Grantee, SpaceAssistant, SpaceId, WorkspaceId,
     WorkspaceRole,
 };
-use zettel_db::assistant::{NewKey, SealedKey, WantedConnection};
+use zettel_db::assistant::{AssistantFor, NewKey, SealedKey, WantedConnection};
 use zettel_db::{Db, InstanceAdmin, Refusal, Scope};
 use zettel_test_support::fixtures::{Actor, AssistantWorld, PageWorld, Tree, World};
 use zettel_test_support::{MIGRATOR, TestDb};
@@ -308,7 +309,7 @@ async fn everybody_agrees_for_themselves_and_for_one_address() -> Result<()> {
     db.agree_to_ai(&in_a, &cloud).await?;
     db.agree_to_ai(&in_a, &cloud).await?;
     let agreed = async |scope: &Scope, origin: &AiAddress| {
-        anyhow::Ok(db.agreed_to_ai(scope, origin).await?.is_some())
+        anyhow::Ok(agreed_to(&db, scope).await?.as_ref() == Some(origin))
     };
     assert!(agreed(&in_a, &cloud).await?);
     assert!(!agreed(&in_b, &cloud).await?, "another workspace");
@@ -334,6 +335,14 @@ async fn everybody_agrees_for_themselves_and_for_one_address() -> Result<()> {
         .await?;
     assert!(left.is_empty(), "of somebody who has left: {left:?}");
     test_db.close().await
+}
+
+/// Where the text of the caller goes with their agreement, as the one function says that everything asks.
+async fn agreed_to(db: &Db, scope: &Scope) -> Result<Option<AiAddress>> {
+    Ok(match db.assistant_for(scope).await? {
+        AssistantFor::Off | AssistantFor::NotForGuests | AssistantFor::NotAgreed { .. } => None,
+        AssistantFor::Agreed { used, .. } => Some(used.origin),
+    })
 }
 
 /// What a reader is told about a space.
@@ -417,8 +426,8 @@ async fn whoever_becomes_a_guest_has_opened_nothing_and_agreed_to_nothing() -> R
     }
     let again = scope(&db, member, world.a.id).await?;
     assert_eq!(told(&db, &again, private).await?, SpaceAssistant::Closed);
-    assert_eq!(db.agreed_to_ai(&again, &cloud).await?, None);
-    assert!(db.agreed_to_ai(&owner, &cloud).await?.is_some());
+    assert_eq!(agreed_to(&db, &again).await?, None);
+    assert_eq!(agreed_to(&db, &owner).await?, Some(cloud));
     test_db.close().await
 }
 

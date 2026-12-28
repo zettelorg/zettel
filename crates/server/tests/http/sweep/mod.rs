@@ -26,6 +26,7 @@ mod cases_tenancy;
 mod cases_versions;
 mod confined;
 mod effects;
+mod for_assistant;
 mod given;
 mod heard;
 mod levels;
@@ -483,6 +484,7 @@ async fn sweep(cases: Vec<Case>) -> Result<()> {
         if promise.in_space() {
             found.push(confined::check(case, promise).await);
         }
+        found.push(for_assistant::check(case, promise).await);
         for problem in found.into_iter().filter_map(Result::err) {
             problems.push(format!("{}: {problem:#}", case.op));
         }

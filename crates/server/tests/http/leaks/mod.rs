@@ -8,6 +8,7 @@ mod archives;
 mod assistants;
 mod chance;
 mod known;
+mod may;
 mod people;
 mod random;
 mod reads;
@@ -34,8 +35,10 @@ use self::truth::{EDIT, Truth};
 use crate::support::App;
 use crate::tenancy::{send, uri, world as two_workspaces};
 
-/// Gives every page, older version, space, file, tag, archive and imported note a name that is a mark.
-const NAMES: [&str; 9] = [
+/// Gives every page, older version, space, file, tag, archive, imported note and person a name that is a mark.
+const NAMES: [&str; 10] = [
+    "UPDATE users u SET display_name = 'PERSON-' || n.number || '.'
+       FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM users) n WHERE n.id = u.id",
     "UPDATE pages p SET title = 'SECRET-' || n.number || '.', other_names = ARRAY['SECRET-' || n.number || '.']
        FROM (SELECT id, row_number() OVER (ORDER BY id) AS number FROM pages) n WHERE n.id = p.id",
     "UPDATE pages p SET edited_by = p.created_by, edited_via = 'mcp', edited_token = 'TOKEN-' || n.number || '.'
@@ -107,6 +110,9 @@ async fn nobody_is_told(workspace: usize) -> Result<()> {
     ImportWorld::create(&stage.db, &stage.world.a, &pages).await?;
     ImportWorld::create(&stage.db, &stage.world.b, &elsewhere).await?;
     stage.add_programs(pages.closed.id).await?;
+    // The member of A opens their own space, and one team space of each workspace is open.
+    let open = [pages.team.id, pages.private.id, elsewhere.team.id];
+    stage.let_the_assistant_read(&open).await?;
     mark(&stage).await?;
     let truth = Truth::read(&stage.db).await?;
     let mut tally = Tally::default();

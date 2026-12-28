@@ -6,8 +6,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use sqlx::PgPool;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, PageId, TokenScope, WorkspaceId, WorkspaceName,
-    WorkspaceRole,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, PageId, TokenScope, TokenVia, WorkspaceId,
+    WorkspaceName, WorkspaceRole,
 };
 use zettel_db::{
     Authority, Channel, ClientInfo, Credential, Db, Principal, Reach, Refusal, SecretHash,
@@ -462,22 +462,19 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
     let pages = PageWorld::create(&test_db, &world.a).await?;
     let (a, team) = (&world.a, pages.team.id);
     for scope in TokenScope::ALL {
-        for (reach, agreed) in [
-            (Reach::Workspace, false),
-            (Reach::Workspace, true),
-            (Reach::Space(team), false),
-        ] {
-            let fits = match reach {
-                Reach::Workspace => !agreed || *scope != TokenScope::Read,
-                Reach::Space(_) => *scope <= TokenScope::Write,
+        for (space, agreed) in [(None, false), (None, true), (Some(team), false)] {
+            let fits = match space {
+                None => !agreed || *scope != TokenScope::Read,
+                Some(_) => *scope <= TokenScope::Write,
             };
             if !fits {
                 continue;
             }
-            let secret = match reach {
-                Reach::Workspace => a.api_token(&test_db, &a.owner, *scope).await?,
-                Reach::Space(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
+            let secret = match space {
+                None => a.api_token(&test_db, &a.owner, *scope).await?,
+                Some(space) => a.space_token(&test_db, &a.owner, *scope, space).await?,
             };
+            let reach = space.map_or(Reach::Workspace, Reach::Space);
             if agreed {
                 sqlx::query(
                     "UPDATE api_tokens SET mcp_writes_everywhere = TRUE WHERE last_four = $1",
@@ -486,11 +483,17 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 .execute(test_db.pool())
                 .await?;
             }
-            for channel in [Channel::Rest, Channel::Mcp] {
-                let is_lowered = channel == Channel::Mcp && reach == Reach::Workspace && !agreed;
+            let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
+            // The assistant shows the session of a person. No token is anybody on its way.
+            let as_the_assistant = db.principal_by_token(&hash, Channel::Assistant).await?;
+            assert!(as_the_assistant.is_none(), "{scope:?} {reach:?}");
+            for (channel, via) in [
+                (Channel::Rest, TokenVia::Rest),
+                (Channel::Mcp, TokenVia::Mcp),
+            ] {
+                let is_lowered = channel == Channel::Mcp && space.is_none() && !agreed;
                 let counts = if is_lowered { TokenScope::Read } else { *scope };
                 let what = format!("{scope:?} {reach:?} {agreed} {channel:?}");
-                let hash = SecretHash::of(&ApiTokenSecret::try_from(secret.clone())?);
                 let found = db.principal_by_token(&hash, channel).await?;
                 let found = found.context("valid")?;
                 // A connection that stays open is looked at in the same way.
@@ -498,14 +501,14 @@ async fn what_a_token_may_do_depends_on_its_reach_and_the_way_it_came() -> Resul
                 for principal in [found, again] {
                     let Credential::Token {
                         scope,
-                        reach: goes,
-                        channel: by,
+                        space: goes,
+                        via: by,
                         ..
                     } = principal.credential()
                     else {
                         anyhow::bail!("not a token");
                     };
-                    assert_eq!((*scope, *goes, *by), (counts, reach, channel), "{what}");
+                    assert_eq!((*scope, *goes, *by), (counts, space, via), "{what}");
                     let inside = db.enter(&principal, a.id).await?;
                     assert_eq!(inside.authority(), Authority::Token(counts), "{what}");
                     assert_eq!(inside.reach(), reach, "{what}");

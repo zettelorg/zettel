@@ -6,7 +6,7 @@ use tokio::task::JoinSet;
 use zettel_api::{ApiErrorCode, SpaceAssistant};
 use zettel_test_support::fixtures::{AssistantWorld, PageWorld};
 
-use super::{address, told};
+use super::{address, agreed_to, told};
 use crate::support::{refused_as, scope, world};
 use crate::tenancy::until_waiting;
 
@@ -65,7 +65,7 @@ async fn whoever_is_made_a_guest_while_they_wait_agrees_to_nothing_and_opens_not
             .await?;
     }
     let again = scope(&db, member, workspace).await?;
-    assert_eq!(db.agreed_to_ai(&again, &origin).await?, None);
+    assert_eq!(agreed_to(&db, &again).await?, None);
     assert_eq!(told(&db, &again, private).await?, SpaceAssistant::Closed);
     test_db.close().await
 }

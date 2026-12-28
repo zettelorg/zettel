@@ -7,7 +7,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 use zettel_api::{
     ApiTokenId, ApiTokenSecret, InstanceRole, McpWrites, SessionId, SpaceId, TokenReach,
-    TokenScope, UserId, WorkspaceId,
+    TokenScope, TokenVia, UserId, WorkspaceId,
 };
 
 use crate::codec::decode;
@@ -111,6 +111,8 @@ pub enum Reach {
     Workspace,
     /// This space only, without its restricted pages.
     Space(SpaceId),
+    /// The spaces that are open to the assistant, and no other.
+    OpenToAssistant,
 }
 
 /// Which way a request came. Only the server says so: nothing in a request can.
@@ -119,6 +121,20 @@ pub enum Channel {
     Rest,
     /// From an AI client. What it reads may tell it what to write.
     Mcp,
+    /// From the server's own assistant, which looks something up for the person who asked it. It comes with the
+    /// session of that person and with nothing else.
+    Assistant,
+}
+
+impl Channel {
+    /// How a program with an API token came, if one can come this way at all.
+    fn of_token(self) -> Option<TokenVia> {
+        match self {
+            Self::Rest => Some(TokenVia::Rest),
+            Self::Mcp => Some(TokenVia::Mcp),
+            Self::Assistant => None,
+        }
+    }
 }
 
 /// What a caller showed.
@@ -131,11 +147,15 @@ pub enum Credential {
     Token {
         id: ApiTokenId,
         workspace_id: WorkspaceId,
-        /// The one that counts on this channel, which may be less than the token's own.
+        /// The one that counts on this way in, which may be less than the token's own.
         scope: TokenScope,
-        reach: Reach,
-        channel: Channel,
+        /// The only space that the token is for.
+        space: Option<SpaceId>,
+        via: TokenVia,
     },
+    /// The session of a person, as the assistant of the server shows it: good for reading what that person
+    /// can read in the spaces that are open to it, and for nothing else.
+    Assistant { session: SessionId },
 }
 
 impl Principal {
@@ -163,15 +183,22 @@ impl Principal {
         match self.credential {
             Credential::Session { .. } => Authority::Session,
             Credential::Token { scope, .. } => Authority::Token(scope),
+            Credential::Assistant { .. } => Authority::Assistant,
         }
     }
 
     pub(crate) fn reach(&self) -> Reach {
         match self.credential {
             Credential::Session { .. } => Reach::Workspace,
-            Credential::Token { reach, .. } => reach,
+            Credential::Token { space, .. } => reach_of_token(space),
+            Credential::Assistant { .. } => Reach::OpenToAssistant,
         }
     }
+}
+
+/// Where a token goes that is for `space`, or for no space by name.
+pub(crate) fn reach_of_token(space: Option<SpaceId>) -> Reach {
+    space.map_or(Reach::Workspace, Reach::Space)
 }
 
 impl From<SessionPrincipal> for Principal {
@@ -324,27 +351,25 @@ pub(crate) fn stored_reach(space_id: Option<Uuid>, mcp_writes_everywhere: bool) 
 }
 
 impl TokenRow {
-    /// Whoever sent a request with this token by `channel`.
+    /// Whoever sent a request with this token by `via`.
     ///
     /// An AI client reads what other people wrote, and may do what that says. So a token for the whole
     /// workspace only reads there, unless whoever made it agreed otherwise. This is the one place that
     /// says so: everything further down goes by the scope it finds.
-    fn on(self, channel: Channel) -> Result<Principal, DbError> {
+    fn on(self, via: TokenVia) -> Result<Principal, DbError> {
         let agreed = stored_reach(self.space_id, self.mcp_writes_everywhere);
         let own_scope = decode(self.scope.as_str())?;
-        let (reach, scope) = match (agreed, channel) {
-            (TokenReach::Space { space_id }, Channel::Rest | Channel::Mcp) => {
-                (Reach::Space(space_id), own_scope)
+        let (space, scope) = match (agreed, via) {
+            (TokenReach::Space { space_id }, TokenVia::Rest | TokenVia::Mcp) => {
+                (Some(space_id), own_scope)
             }
             (
                 TokenReach::Workspace {
                     mcp: McpWrites::Refused,
                 },
-                Channel::Mcp,
-            ) => (Reach::Workspace, TokenScope::Read),
-            (TokenReach::Workspace { .. }, Channel::Rest | Channel::Mcp) => {
-                (Reach::Workspace, own_scope)
-            }
+                TokenVia::Mcp,
+            ) => (None, TokenScope::Read),
+            (TokenReach::Workspace { .. }, TokenVia::Rest | TokenVia::Mcp) => (None, own_scope),
         };
         Ok(Principal {
             user_id: UserId(self.user_id),
@@ -352,8 +377,8 @@ impl TokenRow {
                 id: ApiTokenId(self.id),
                 workspace_id: WorkspaceId(self.workspace_id),
                 scope,
-                reach,
-                channel,
+                space,
+                via,
             },
             change: None,
         })
@@ -372,20 +397,50 @@ impl Db {
         secret: &SecretHash<SessionSecret>,
         client: ClientInfo<'_>,
     ) -> Result<Option<SessionPrincipal>, DbError> {
-        let row: Option<SessionRow> = sqlx::query_as(session_where!("s.token_sha256 = $2"))
-            .bind(NOTE_USE_AFTER)
-            .bind(secret.as_bytes())
-            .fetch_optional(&self.pool)
-            .await?;
-        let Some(row) = row else { return Ok(None) };
+        let Some(row) = self.session_row(secret).await? else {
+            return Ok(None);
+        };
         if row.stale {
             self.note_use(Used::Session(SessionId(row.id)), client);
         }
         row.try_into().map(Some)
     }
 
+    /// The person of the session with this secret, as the assistant of the server asks for them: nobody if the
+    /// session is not valid. Whoever makes the request says that it is the assistant's
+    /// ([`Channel::Assistant`]). The person is at a browser meanwhile, and the server that asks for them does
+    /// not use their session: nothing is written down about it, neither when nor from where.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a query fails.
+    pub async fn assistant_by_session(
+        &self,
+        secret: &SecretHash<SessionSecret>,
+    ) -> Result<Option<Principal>, DbError> {
+        let row = self.session_row(secret).await?;
+        Ok(row.map(|row| Principal {
+            user_id: UserId(row.user_id),
+            credential: Credential::Assistant {
+                session: SessionId(row.id),
+            },
+            // It changes nothing, so there is nothing to name.
+            change: None,
+        }))
+    }
+
+    async fn session_row(
+        &self,
+        secret: &SecretHash<SessionSecret>,
+    ) -> Result<Option<SessionRow>, DbError> {
+        let found = sqlx::query_as(session_where!("s.token_sha256 = $2"))
+            .bind(NOTE_USE_AFTER)
+            .bind(secret.as_bytes());
+        Ok(found.fetch_optional(&self.pool).await?)
+    }
+
     /// The API token with this secret, if it is valid, for a request that came by `channel`. When it was used is written down afterwards, at
-    /// most once in 5 minutes.
+    /// most once in 5 minutes. No token is anybody on the way of the assistant, which shows a session.
     ///
     /// # Errors
     ///
@@ -395,6 +450,9 @@ impl Db {
         secret: &SecretHash<ApiTokenSecret>,
         channel: Channel,
     ) -> Result<Option<Principal>, DbError> {
+        let Some(via) = channel.of_token() else {
+            return Ok(None);
+        };
         let row: Option<TokenRow> = sqlx::query_as(token_where!("t.token_sha256 = $2"))
             .bind(NOTE_USE_AFTER)
             .bind(secret.as_bytes())
@@ -405,11 +463,12 @@ impl Db {
             let used = Used::Token(WorkspaceId(row.workspace_id), ApiTokenId(row.id));
             self.note_use(used, ClientInfo::default());
         }
-        row.on(channel).map(Some)
+        row.on(via).map(Some)
     }
 
     /// Looks the same credential up again by its id, for a connection that outlives a request.
-    /// `None` when the session or token has ended or expired, or the account is disabled.
+    /// `None` when the session or token has ended or expired, or the account is disabled, and always for the
+    /// assistant: nothing of it outlives a request, and whether it may still read is asked by [`Db::enter`].
     ///
     /// # Errors
     ///
@@ -430,7 +489,7 @@ impl Db {
             Credential::Token {
                 id,
                 workspace_id,
-                channel,
+                via,
                 ..
             } => {
                 let row: Option<TokenRow> =
@@ -440,8 +499,9 @@ impl Db {
                         .bind(workspace_id.0)
                         .fetch_optional(&self.pool)
                         .await?;
-                row.map(|row| row.on(channel)).transpose()
+                row.map(|row| row.on(via)).transpose()
             }
+            Credential::Assistant { .. } => Ok(None),
         }
     }
 
@@ -460,6 +520,7 @@ impl Db {
             match caller.credential {
                 Credential::Session { id, .. } => sessions.push(id.0),
                 Credential::Token { id, .. } => tokens.push(id.0),
+                Credential::Assistant { .. } => {}
             }
         }
         let sessions = sqlx::query_as(session_where!("s.id = ANY($2)"))
@@ -481,10 +542,12 @@ impl Db {
                 let person = row.map(SessionPrincipal::try_from).transpose()?;
                 Ok(person.map(Principal::from))
             }
-            Credential::Token { id, channel, .. } => {
+            Credential::Token { id, via, .. } => {
                 let row = tokens.get(&id.0).cloned();
-                row.map(|row| row.on(channel)).transpose()
+                row.map(|row| row.on(via)).transpose()
             }
+            // As for `revalidate`.
+            Credential::Assistant { .. } => Ok(None),
         });
         still.collect()
     }
