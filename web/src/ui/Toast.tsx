@@ -100,7 +100,7 @@ export function Toaster() {
   return (
     <BaseToast.Provider toastManager={manager} limit={3} timeout={5000}>
       <BaseToast.Portal>
-        <BaseToast.Viewport className="pointer-events-none fixed inset-x-2 bottom-2 z-(--layer-toast) flex flex-col-reverse gap-2 outline-none shell:inset-x-auto shell:right-4 shell:bottom-4 shell:w-[22.5rem]">
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-2 bottom-[max(0.5rem,var(--safe-bottom))] z-(--layer-toast) flex flex-col-reverse gap-2 outline-none shell:inset-x-auto shell:right-[max(1rem,var(--safe-right))] shell:bottom-[max(1rem,var(--safe-bottom))] shell:w-[22.5rem]">
           <ToastList />
         </BaseToast.Viewport>
       </BaseToast.Portal>
