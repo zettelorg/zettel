@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileText } from "lucide-react";
+import { ExternalLink, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { PageId } from "@/api/types";
@@ -51,13 +51,13 @@ const within = (href: string | null, inner: ReactNode): ReactNode =>
   href === null ? inner : <a href={href}>{inner}</a>;
 
 /**
- * The sign on a link that leaves this site, for a reader who is told: an arrow, and for a screen
- * reader the host, which the words of a link need not say.
+ * The sign on a link that leaves this site, for a reader who is told: the one that "Open in new
+ * tab" has in the app, and for a screen reader the host, which the words of a link need not say.
  */
 function Leaves({ host }: { host: string }) {
   return (
     <>
-      <Icon icon={ArrowUpRight} size="xs" className="rb-leaves" />
+      <Icon icon={ExternalLink} size="xs" className="rb-leaves" />
       <span className="sr-only"> (leaves this site for {host})</span>
     </>
   );

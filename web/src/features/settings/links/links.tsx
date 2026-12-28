@@ -52,17 +52,23 @@ const columns: Column<WorkspacePublicLink>[] = [
     id: "page",
     header: "Page",
     cell: (row) => (
-      <RowTitle
-        title={<PageOf row={row} />}
-        detail={
-          <>
-            {reaches[row.link.settings.shows]} · kept by <bdi>{row.link.kept_by.display_name}</bdi>
-            {!canEnd(row) && (
-              <span className="block">Somebody with full access to the page can end it.</span>
-            )}
-          </>
-        }
-      />
+      <>
+        <RowTitle
+          title={<PageOf row={row} />}
+          detail={
+            <>
+              {reaches[row.link.settings.shows]} · kept by{" "}
+              <bdi>{row.link.kept_by.display_name}</bdi>
+            </>
+          }
+        />
+        {/* Below the detail and not in it: that is cut after two lines, and this has to be read. */}
+        {!canEnd(row) && (
+          <span className="block text-xs text-pretty text-ink-muted">
+            Somebody with full access to the page can end it.
+          </span>
+        )}
+      </>
     ),
   },
   {

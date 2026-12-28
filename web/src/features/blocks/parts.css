@@ -113,11 +113,14 @@
     white-space: nowrap;
   }
 
-  /* The sign on a link that leaves this site: small, and of the colour of the link. */
+  /* The sign on a link that leaves this site: of the colour of the link, and as large as its
+     letters are, so that it is seen beside a heading and beside small print alike. */
   .rb-leaves {
     display: inline-block;
-    margin-inline-start: 0.1em;
-    vertical-align: -0.05em;
+    width: 0.8em;
+    height: 0.8em;
+    margin-inline-start: 0.2em;
+    vertical-align: -0.06em;
   }
 
   /* Code: a sunken fill and no colours. */
