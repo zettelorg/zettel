@@ -9,18 +9,19 @@ use zettel_test_support::fixtures::{PageWorld, World};
 use crate::collab::{Collab, WriterDb};
 use crate::{AppState, Config, Cpu, Memory};
 
-pub(super) struct Stage {
-    pub(super) test_db: TestDb,
-    pub(super) pages: PageWorld,
-    pub(super) state: AppState,
+pub(crate) struct Stage {
+    pub(crate) test_db: TestDb,
+    pub(crate) world: World,
+    pub(crate) pages: PageWorld,
+    pub(crate) state: AppState,
     /// Of the member, who can edit most pages.
-    pub(super) scope: Scope,
+    pub(crate) scope: Scope,
     pub(super) caller: Principal,
     lock: ServerLock,
 }
 
 impl Stage {
-    pub(super) async fn new() -> Result<Self> {
+    pub(crate) async fn new() -> Result<Self> {
         let test_db = TestDb::new().await?;
         let world = World::create(&test_db).await?;
         let pages = PageWorld::create(&test_db, &world.a).await?;
@@ -40,6 +41,7 @@ impl Stage {
         let scope = state.db().enter(&caller, world.a.id).await?;
         Ok(Self {
             test_db,
+            world,
             pages,
             state,
             scope,
@@ -48,7 +50,7 @@ impl Stage {
         })
     }
 
-    pub(super) async fn close(self) -> Result<()> {
+    pub(crate) async fn close(self) -> Result<()> {
         self.state.collab().stop().await;
         self.state.db().close().await;
         drop(self.lock);

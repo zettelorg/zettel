@@ -8,7 +8,7 @@ use tokio::net::TcpStream;
 use zettel_api::{FileId, PageId};
 use zettel_e2e::Member;
 
-/// A connection of its own, with a request about files.
+/// A connection of its own, with a request about files or for an export.
 pub(crate) struct Slow {
     stream: BufReader<TcpStream>,
 }
@@ -45,6 +45,11 @@ impl Slow {
     pub(crate) async fn download(who: &Member, page: PageId, file: FileId) -> Result<Self> {
         let rest = format!("pages/{}/files/{}", page.0, file.0);
         Self::ask(who, "GET", &rest, "connection: close\r\n").await
+    }
+
+    /// Asks for all pages as files in one archive, and reads nothing of it yet.
+    pub(crate) async fn export(who: &Member) -> Result<Self> {
+        Self::ask(who, "GET", "export", "connection: close\r\n").await
     }
 
     /// Reads all that is left of the answer. How many bytes that were.

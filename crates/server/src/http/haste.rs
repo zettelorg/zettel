@@ -3,15 +3,20 @@
 //! An answer that nobody reads stays in memory, and one that is read a byte at a time does so for as long as its reader
 //! likes. Whoever is signed in may be slow. A visitor may be anybody, and there is little room for all of them together.
 //! So whatever holds a part of that room is a [`Hurry`] of its connection as well, and for as long as there is one the
-//! connection has to move at [`LEAST_SPEED`](zettel_db::files::LEAST_SPEED), or it is closed.
+//! connection has to move at [`LEAST_SPEED`](zettel_db::files::LEAST_SPEED), or it is closed. An export is one of
+//! the few that run on a server at a time, so whoever takes one has to hurry as well, signed in or not.
 //!
 //! A file is not in memory. It has one of a few places, and a browser takes the pictures of a page on as many
 //! connections as it gets places, each of which then has a part of the line. So for files it is all that somebody takes
 //! at the same time that has to be so fast (`Together`), and not each connection.
 
+use std::convert::Infallible;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
 
 use super::speed::{Pace, WINDOW};
 
@@ -93,6 +98,16 @@ impl Haste {
         }
         let together = urgent.with_others.last().cloned();
         together.map_or(Measured::Nothing, Measured::All)
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for Haste {
+    type Rejection = Infallible;
+
+    /// That of the connection that the request came on. One without a connection, as from inside the server
+    /// or in a test, has one that nothing measures.
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(parts.extensions.get().cloned().unwrap_or_default())
     }
 }
 

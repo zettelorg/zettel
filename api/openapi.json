@@ -2773,6 +2773,14 @@
         ],
         "type": "string"
       },
+      "ExportFormat": {
+        "description": "What the pages of an export are written as. The archive has the files that Zettel reads back with either.\n\n- `markdown`: for other programs, and for people who edit.\n- `html`: to read in a browser, without any program.",
+        "enum": [
+          "markdown",
+          "html"
+        ],
+        "type": "string"
+      },
       "Favorite": {
         "properties": {
           "page_id": {
@@ -13494,6 +13502,74 @@
         "x-token": "read"
       }
     },
+    "/api/workspaces/{workspace_id}/export": {
+      "get": {
+        "description": "Folders are as the tree is, with the files of a page in a folder `_files` below it, and `zettel/` has what\nMarkdown and HTML cannot say (`docs/export.md`). It is written while it is read: the answer has no length,\nand it is whole only if its last entry is `zettel/export.json`. An admin gets no private page of somebody\nelse. Pages that went away while it ran are named in `Left out.txt`. `rate_limited`: one export at a time for\nan account, and four on a server. `conflict`: more pages than this server has memory to export at once. The\nconnection ends early, with no end of the archive, for somebody who is no longer let in, for a reader who\ntakes less than 16 KiB a second, and after twelve hours.",
+        "operationId": "download_workspace_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "description": "What the pages are written as; `markdown` if left out",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ExportFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "The archive"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads all pages of the workspace that the caller can open, as one ZIP.",
+        "tags": [
+          "exports"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
     "/api/workspaces/{workspace_id}/favorites": {
       "get": {
         "description": "A page that they cannot see any more, or that is in the trash, is left out.",
@@ -16450,6 +16526,82 @@
         "x-in-space": true,
         "x-level": "view",
         "x-token": "write"
+      }
+    },
+    "/api/workspaces/{workspace_id}/pages/{page_id}/export": {
+      "get": {
+        "description": "As for the whole workspace, with the page at the top. A page below one that the caller cannot open is not\nin it. `page_trashed`: the page is in the trash.",
+        "operationId": "download_page_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PageId"
+            }
+          },
+          {
+            "description": "What the pages are written as; `markdown` if left out",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ExportFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "The archive"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads a page and the pages below it that the caller can open, as one ZIP.",
+        "tags": [
+          "exports"
+        ],
+        "x-audience": "member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
       }
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/favorite": {
@@ -20140,6 +20292,82 @@
         "summary": "How many people can read a new page at the top of a space, and how many of them are guests.",
         "tags": [
           "spaces"
+        ],
+        "x-audience": "full_member",
+        "x-in-space": true,
+        "x-level": "view",
+        "x-token": "read"
+      }
+    },
+    "/api/workspaces/{workspace_id}/spaces/{space_id}/export": {
+      "get": {
+        "description": "As for the whole workspace, without a folder for the space. `not_found`: the caller cannot open the space.\nA guest has pages and no spaces: the export of the workspace has all of theirs.",
+        "operationId": "download_space_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "description": "What the pages are written as; `markdown` if left out",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ExportFormat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "The archive"
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "504": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "summary": "Downloads the pages of a space that the caller can open, as one ZIP.",
+        "tags": [
+          "exports"
         ],
         "x-audience": "full_member",
         "x-in-space": true,

@@ -11,6 +11,7 @@
 
 mod cases_assistant;
 mod cases_bodies;
+mod cases_exports;
 mod cases_files;
 mod cases_identity;
 mod cases_imports;
@@ -528,6 +529,11 @@ async fn sweep_versions() -> Result<()> {
 #[tokio::test]
 async fn sweep_files() -> Result<()> {
     sweep(cases_files::cases()).await
+}
+
+#[tokio::test]
+async fn sweep_exports() -> Result<()> {
+    sweep(cases_exports::cases()).await
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ use zettel_ops::{Answer as Documented, Body, Effect, Operation, Place};
 use zettel_server::{Cpu, Search};
 use zettel_test_support::TestDb;
 
+use super::archives;
 use super::known::{Known, marks};
 use super::people::{Caller, Stage};
 use super::truth::{File, Truth, VIEW};
@@ -96,8 +97,11 @@ fn whole_texts(answer: &Answer) -> Result<String> {
     }
     Ok(match serde_json::from_slice(&answer.body) {
         Ok(json) => whole(json).to_string(),
-        // The bytes of a file, or nothing.
-        Err(_) => std::str::from_utf8(&answer.body)?.to_owned(),
+        Err(_) => match archives::text(&answer.body)? {
+            Some(export) => export,
+            // The bytes of a file, or nothing.
+            None => std::str::from_utf8(&answer.body)?.to_owned(),
+        },
     })
 }
 
@@ -259,6 +263,9 @@ impl Reading<'_> {
                 (Place::Query, "warning") => queries.push("?warning=damaged_content".to_owned()),
                 (Place::Query, "disposition") => {
                     queries.extend(["", "?disposition=inline"].map(str::to_owned));
+                }
+                (Place::Query, "format") => {
+                    queries.extend(["", "?format=html"].map(str::to_owned));
                 }
                 // With the version before it, or with the page. The one before it is read by itself as well.
                 (Place::Query, "with") => queries.push("?with=now".to_owned()),
@@ -497,6 +504,9 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
     ensure!(tree["next"].is_null(), "the tree has more parts");
     let tree = levels(&tree["pages"])?;
     ensure!(tree == live, "the tree is {tree:?} and not {live:?}");
+    let export = format!("/api/workspaces/{workspace}/export");
+    let export = caller.get(&stage.app, &export).await?;
+    archives::has_only(&export.body, live.keys().copied().collect())?;
 
     // The server that has made all changes: its index is behind some of them.
     let search =
@@ -558,12 +568,14 @@ async fn complete(stage: &Stage, workspace: Uuid, truth: &Truth, caller: &Caller
 pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
     let rest = [
         "/audit",
+        "/export",
         "/pages",
         "/pages/{page_id}",
         "/pages/{page_id}/access",
         "/pages/{page_id}/audience",
         "/pages/{page_id}/backlinks",
         "/pages/{page_id}/body",
+        "/pages/{page_id}/export",
         "/pages/{page_id}/files",
         "/pages/{page_id}/markdown",
         "/pages/{page_id}/recovery",
@@ -575,6 +587,7 @@ pub(super) fn routes_with_titles(tally: &Tally) -> Vec<String> {
         "/search",
         "/spaces",
         "/spaces/{space_id}/audience",
+        "/spaces/{space_id}/export",
         "/tags",
         "/tags/{tag_id}/pages",
         "/trash",
