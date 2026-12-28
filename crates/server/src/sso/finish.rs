@@ -4,13 +4,14 @@ use std::time::{Instant, SystemTime};
 
 use zettel_api::{InviteToken, NewAccounts, ReturnPath, SsoFailure, UserId, WorkspaceSlug};
 use zettel_db::sso::{
-    Admit, Connecting, PendingSecret, SsoAttempt, SsoOutcome, SsoPurpose, SsoSession,
+    Admit, Connecting, GroupRules, KnownGroups, PendingSecret, SsoAttempt, SsoOutcome, SsoPurpose,
+    SsoSession, Unknown,
 };
 use zettel_db::{DbError, SecretHash, SessionSecret};
 use zettel_oidc::{Answer, FreshLogin, Login, Returned, SignIn};
 
 use super::landing::Landing;
-use super::person::{Newcomer, wanted};
+use super::person::Newcomer;
 use super::provider::SsoProviderState;
 use super::start::FRESH;
 use super::{cookie, logouts};
@@ -114,7 +115,7 @@ impl Finish<'_> {
         let rules = self.provider.rules();
         let signed_in = self.state.db().sso_sign_in(&person, &rules, admit, session);
         let (user, _) = self.settled(signed_in.await, &newcomer).await?;
-        self.join_by_group(user, &newcomer).await;
+        self.follow_groups(user, &newcomer, &token).await?;
         Ok(Landing::at(path, self.state.session_cookie().set(&secret)))
     }
 
@@ -131,7 +132,7 @@ impl Finish<'_> {
         let db = self.state.db();
         let joined = db.sso_accept_invite(&person, &rules, invite, session);
         let (user, slug) = self.settled(joined.await, newcomer).await?;
-        self.join_by_group(user, newcomer).await;
+        self.follow_groups(user, newcomer, &token).await?;
         let path = slug.map_or_else(|| "/".to_owned(), |slug| format!("/w/{}", slug.as_str()));
         Ok(Landing::at(path, self.state.session_cookie().set(&secret)))
     }
@@ -148,26 +149,33 @@ impl Finish<'_> {
         }
     }
 
-    /// Before the person sees the app, which would be empty without a workspace. A failure does not
-    /// keep them out: the next sign-in tries again.
-    async fn join_by_group(&self, user: UserId, newcomer: &Newcomer) {
-        let person = newcomer.at("");
-        let wanted = wanted(&self.provider.config().workspaces, person.groups);
-        if wanted.is_empty() {
-            return;
+    /// Before the person sees the app, which would be empty without a workspace, and before the browser gets
+    /// its cookie. If a rule could have taken something away and this failed, they are not let in: they would
+    /// keep what their groups no longer give. Otherwise the next sign-in tries again.
+    async fn follow_groups(
+        &self,
+        user: UserId,
+        newcomer: &Newcomer,
+        token: &SecretHash<SessionSecret>,
+    ) -> Result<(), SsoFailure> {
+        let rules = self.provider.config().group_rules();
+        if rules.is_empty() {
+            return Ok(());
         }
-        match self.state.db().join_by_group(user, &wanted).await {
+        let groups = known_groups(user, newcomer, rules);
+        let db = self.state.db();
+        match db.follow_groups(user, rules, groups).await {
             Ok(unknown) => {
-                for slug in unknown {
-                    let slug = slug.as_str();
-                    tracing::warn!(
-                        slug,
-                        "ZETTEL_OIDC_WORKSPACES names no workspace of this server"
-                    );
-                }
+                warn_of(&unknown);
+                Ok(())
             }
             Err(error) => {
-                server_trouble(error);
+                let failure = server_trouble(error);
+                if groups.is_none() || !rules.take_away() {
+                    return Ok(());
+                }
+                db.end_session(token).await.map_err(server_trouble)?;
+                Err(failure)
             }
         }
     }
@@ -223,6 +231,41 @@ impl Finish<'_> {
         }
         tracing::info!(user = %user.0, "the session at the provider ended during the sign-in");
         Err(SsoFailure::Expired)
+    }
+}
+
+fn warn_of(unknown: &Unknown) {
+    for slug in &unknown.workspaces {
+        let slug = slug.as_str();
+        tracing::warn!(
+            slug,
+            "a rule for single sign-on names no workspace of this server"
+        );
+    }
+    for rule in &unknown.groups {
+        tracing::warn!(%rule, "ZETTEL_OIDC_GROUPS names no group of that workspace: somebody has to make it");
+    }
+}
+
+/// `None` if the provider does not say, which has its line in the log if there is a rule that would want to know.
+fn known_groups<'a>(
+    user: UserId,
+    newcomer: &'a Newcomer,
+    rules: GroupRules<'_>,
+) -> Option<KnownGroups<'a>> {
+    match newcomer.groups() {
+        Ok(groups) => Some(groups),
+        Err(said) => {
+            if rules.name_a_group() {
+                tracing::warn!(
+                    user = %user.0,
+                    said,
+                    "the provider does not say which groups somebody is in, so no rule for a group changes \
+                     anything for them"
+                );
+            }
+            None
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! `ci-parity`: the local `mise run ci` gate and the CI workflow must run the same tasks.
 //!
 //! `[tasks.ci]` promises "if this passes locally, it passes in CI". That promise goes quietly false
-//! the day someone adds a job to `.gitea/workflows/ci.yaml` without adding the task to
+//! the day someone adds a job to `.github/workflows/ci.yaml` without adding the task to
 //! `[tasks.ci].depends` (or the reverse). This gate compares the two sets in both directions.
 //!
 //! It also reads the workflow's job shape (`ci_jobs`): every job with a `mise run` step must be in
@@ -11,10 +11,10 @@
 //!
 //! The steps themselves must have the one form in which a failing gate fails its step (`ci_steps`).
 //!
-//! The steps that only prepare a job (`SETUP_TASKS`: the tools, the CI cache) check nothing, so they
-//! are left out of the comparison, and so are those that publish (`PUBLISH_TASKS`), which have rules of
-//! their own (`ci_publish`). A workflow file where Gitea or the linters do not look
-//! (`misplaced_workflows`) fails too: it would sit there and gate nothing.
+//! The steps that only prepare something (`SETUP_TASKS`) check nothing, so they are left out of the
+//! comparison, and so are those that publish (`PUBLISH_TASKS`), which have rules of their own
+//! (`ci_publish`). A workflow file where GitHub or the linters do not look (`misplaced_workflows`) fails
+//! too: it would sit there and gate nothing.
 //!
 //! Both sets are checked for emptiness first: a renamed workflow or a reshaped `depends` would
 //! otherwise compare nothing to nothing and pass — so an empty set is a layout error (exit 2).
@@ -30,32 +30,14 @@ use crate::ci_steps;
 use crate::repo;
 use crate::report::{Report, Section};
 
-const WORKFLOW: &str = ".gitea/workflows/ci.yaml";
-/// Gitea ignores this directory as soon as `.gitea/workflows` exists.
-const IGNORED_WORKFLOWS: &str = ".github/workflows/";
-const WORKFLOWS: &str = ".gitea/workflows/";
+const WORKFLOW: &str = ".github/workflows/ci.yaml";
+const WORKFLOWS: &str = ".github/workflows/";
 const MISE: &str = ".mise/config.toml";
 
-/// The tasks a CI job runs to get ready, or to print statistics. None checks anything, and locally
-/// there is nothing for them to do. A task that can find a fault in the code is a gate and does not
-/// belong here.
-const SETUP_TASKS: &[&str] = &[
-    "ci:cache:setup",
-    "ci:cache:stats",
-    "ci:cargo-mirror",
-    "ci:compose",
-    "ci:crates",
-    "ci:docker-config",
-    "ci:image:cache",
-    "ci:image:push",
-    "ci:tests:build",
-    "ci:tests:fetch",
-    "ci:tools",
-    "ci:web:restore",
-    "ci:web:save",
-    // The UI gates depend on it. CI runs it on its own, without the credentials of the steps around it.
-    "web:install",
-];
+/// The tasks a CI job runs to get something ready, for itself or for another job. None checks anything,
+/// and locally there is nothing for them to do. A task that can find a fault in the code is a gate and does
+/// not belong here.
+const SETUP_TASKS: &[&str] = &["ci:image:layers", "ci:tests:build"];
 
 /// The tasks that give something to other people. They run only after everything has passed, and never
 /// locally.
@@ -125,15 +107,15 @@ pub(crate) struct Workflow {
     pub(crate) loose: Vec<String>,
 }
 
-/// The files of `listed` that look like workflows and are not where Gitea and `lint:workflows` read
-/// them: anything in [`IGNORED_WORKFLOWS`], and a `.yml` in [`WORKFLOWS`] (the linters take `*.yaml`).
+/// The files of `listed` in [`WORKFLOWS`] that GitHub or `lint:workflows` does not read: GitHub does not look
+/// into folders there, and the linters take `*.yaml`.
 pub(crate) fn misplaced_workflows(listed: &[String]) -> Vec<String> {
     listed
         .iter()
         .filter(|path| {
-            path.starts_with(IGNORED_WORKFLOWS)
-                || (path.starts_with(WORKFLOWS)
-                    && repo::extension(path).is_some_and(|ext| ext == "yml"))
+            path.strip_prefix(WORKFLOWS).is_some_and(|name| {
+                name.contains('/') || repo::extension(path).is_none_or(|ext| ext != "yaml")
+            })
         })
         .cloned()
         .collect()
@@ -168,7 +150,8 @@ fn publish_section(publishing: &Publishing) -> Section {
         publishing.wrong.clone(),
         format!(
             "A job that runs one of `PUBLISH_TASKS` (crates/xtask/src/ci_parity.rs) has \
-             `needs: [{CI_JOB}, …]` and `if: github.event_name == 'push'`, and runs no gate."
+             `needs: [{CI_JOB}, …]` and `{}`, and runs no gate. No other job may write anything to GitHub.",
+            ci_publish::ONLY_FROM_MAIN.trim()
         ),
     )
 }
@@ -228,8 +211,8 @@ pub(crate) fn evaluate(
         "workflow file(s) that do not run or are not linted",
         workflow.misplaced.clone(),
         format!(
-            "Move each to {WORKFLOWS} with the extension `.yaml`. Gitea ignores {IGNORED_WORKFLOWS} \
-             because {WORKFLOWS} exists, and `lint:workflows` reads `*.yaml` only."
+            "Move each to {WORKFLOWS} itself, with the extension `.yaml`. GitHub reads no folders in \
+             there, and `lint:workflows` reads `*.yaml` only."
         ),
     ));
     report.push(Section::new(
@@ -257,8 +240,8 @@ pub(crate) fn evaluate(
         format!("line(s) in {WORKFLOW} that can hide a failing gate or skip it"),
         workflow.loose.clone(),
         "Run a task as `run: mise run <task>` and nothing else on the line, without `if:` or \
-         `shell:`. Put what the step needs beyond that in the task. `if: always()` is for a set-up \
-         task only.",
+         `shell:`. Put what the step needs beyond that in the task. Only a step that moves files has an \
+         `if:`, and ZETTEL_SHARD is `${{ strategy.job-index }}/${{ strategy.job-total }}`, or tests are left out.",
     ));
     report.push(Section::new(
         format!("`continue-on-error` in {WORKFLOW}"),
@@ -284,10 +267,10 @@ fn read_workflow(root: &Path) -> Result<Workflow> {
     let text = repo::read(root, WORKFLOW)?;
     Ok(Workflow {
         tasks: workflow_tasks(&text),
-        jobs: ci_jobs::read(&text),
+        jobs: ci_jobs::read(&text, &setup_tasks()),
         publishing: ci_publish::read(&text, &publish_tasks(), &setup_tasks()),
         misplaced: misplaced_workflows(&repo::listed_files(root)?),
-        loose: ci_steps::loose(&text, &setup_tasks()),
+        loose: ci_steps::loose(&text),
     })
 }
 
@@ -485,23 +468,22 @@ mod tests {
     #[test]
     fn a_workflow_in_the_wrong_place_fails() {
         let listed = [
-            ".gitea/actionlint.yaml",
-            ".gitea/workflows/ci.yaml",
-            ".gitea/workflows/extra.yml",
-            ".github/workflows/ci.yml",
-            ".github/workflows/old.yaml",
+            ".github/actions/setup/action.yml",
+            ".github/workflows/ci.yaml",
+            ".github/workflows/extra.yml",
+            ".github/workflows/old/ci.yaml",
             "docs/.github/workflows/example.yml",
         ]
         .map(str::to_owned);
         let misplaced = misplaced_workflows(&listed);
-        assert_eq!(misplaced, listed[2..5]);
+        assert_eq!(misplaced, listed[2..4]);
 
         let workflow = Workflow {
             misplaced,
             ..workflow(&["a"], needed())
         };
         let text = failure(&workflow, &["a"], &[]);
-        assert!(text.contains("  .github/workflows/ci.yml"), "{text}");
+        assert!(text.contains("  .github/workflows/extra.yml"), "{text}");
     }
 
     #[test]

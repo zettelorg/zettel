@@ -44,6 +44,38 @@ pub struct Group {
     pub id: GroupId,
     pub name: GroupName,
     pub member_ids: Vec<UserId>,
+    pub filling: GroupFilling,
+}
+
+/// Who decides who is in a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub enum GroupFilling {
+    /// The admins of the workspace.
+    People,
+    /// The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor
+    /// put somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are
+    /// still in the group of the provider.
+    Provider {
+        /// Those whom somebody had put in before. No rule takes them out. A rule has put in all others.
+        by_hand_ids: Vec<UserId>,
+    },
+}
+
+/// What is to come for somebody who is not in a group any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterGroup {
+    /// They stay out until somebody puts them in.
+    StaysOut,
+    /// The sign-in provider fills the group. If they are still in its group there, they come back when they next
+    /// sign in through it.
+    MayComeBack,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct RemovedFromGroup {
+    pub afterwards: AfterGroup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
@@ -55,5 +87,6 @@ pub(crate) fn export(config: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     Member::export_all(config)?;
     UpdateMember::export_all(config)?;
     Group::export_all(config)?;
+    RemovedFromGroup::export_all(config)?;
     GroupInput::export_all(config)
 }

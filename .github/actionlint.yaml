@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/rhysd/actionlint/refs/heads/main/docs/config.schema.json
+#
+# `uses: $/.github/actions/…` is an action of this repository at the commit of the workflow, whatever a step has
+# written into the checkout. zizmor asks for this form, and actionlint 1.7.12 does not know it yet.
+paths:
+  .github/workflows/**:
+    ignore:
+      - 'specifying action "\$/\.github/actions/[a-z]+" in invalid format'

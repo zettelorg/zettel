@@ -14,10 +14,10 @@ mod workspaces;
 
 pub use activity::{ActivityLine, Intent, NewReads};
 pub(crate) use activity::{mark_done, note_done, note_old_place};
-pub(crate) use groups::NO_GROUP;
+pub(crate) use groups::{NO_GROUP, put_in_group, take_from_group};
 pub use invite_accept::Invitee;
 pub(crate) use invites::end_all_invites_of;
-pub(crate) use members::{NO_MEMBER, person};
+pub(crate) use members::{NO_MEMBER, give_role, has_other_owners, person, take_out};
 pub(crate) use new_workspaces::{LetInBy, keep_let_in};
 pub use new_workspaces::{NewWorkspaceRules, WorkspaceMakers};
 
@@ -43,11 +43,20 @@ async fn commit_people(
     readers: Option<Readers>,
     entry: &WorkspaceAudit<'_>,
 ) -> Result<(), DbError> {
-    prune_page_invites(&mut tx).await?;
+    finish_people(&mut tx, readers).await?;
     tx.audit(entry).await?;
+    tx.commit().await
+}
+
+/// The part of [`commit_people`] that is done once, for a change that has several lines in the log.
+pub(crate) async fn finish_people(
+    tx: &mut WorkspaceTx,
+    readers: Option<Readers>,
+) -> Result<(), DbError> {
+    prune_page_invites(tx).await?;
     tx.signal(WorkspaceSignal::MembersChanged);
     if let Some(readers) = readers {
         tx.access_changed(readers);
     }
-    tx.commit().await
+    Ok(())
 }

@@ -229,9 +229,10 @@ impl Db {
             sid: row.sid.as_deref(),
             email: email.as_ref(),
             display_name: None,
+            name: None,
             groups: &[],
         };
-        if !person.connect(tx.conn(), user).await? {
+        if !person.connect(tx.conn(), user, None).await? {
             return Err(Refusal::CONNECTED_ALREADY.into());
         }
         InstanceAudit::SsoConnected { user }

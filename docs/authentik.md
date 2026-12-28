@@ -29,7 +29,8 @@ Checked against authentik 2026.11.1. Replace `notes.example.org` with Zettel's a
 
 4. **Configure Bindings:** _Bind existing policy/group/user → Group_, and choose the group that may use Zettel. Without a binding,
    everyone in authentik may. Anybody else gets authentik's own page, "Permission denied", and never comes back to Zettel. That is also
-   true for a group of admins (section 4): its members need access too.
+   true for a group of admins (section 4): its members need access too. **Put everybody who may use Zettel in this one group,** whatever
+   other groups they are in: without it, a rule cannot take access away from everyone (section 5).
 5. **Review and Submit Application:** _Create Application_, then _View Provider_. This page has what section 2 asks for: the
    _Client ID_ and the _OpenID Configuration Issuer_. The secret is under _Edit_: press _Modify_ next to _Client Secret_, copy it and
    leave with _Cancel_.
@@ -80,17 +81,19 @@ only a sign-in does.
 
 ## 4. Optional
 
-| To                                                                   | Set                                                                                            |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| let everyone who may open the app have an account, without an invite | `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`                                                              |
-| put them into a workspace                                            | `ZETTEL_OIDC_WORKSPACES=family=smith-family:member` (authentik group, workspace address, role) |
-| let only server admins make workspaces                               | `ZETTEL_NEW_WORKSPACES=admins`                                                                 |
-| make a group server admins                                           | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                        |
-| skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                               |
-| allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                               |
+| To                                                                   | Set                                                                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| let everyone who may open the app have an account, without an invite | `ZETTEL_OIDC_NEW_ACCOUNTS=anyone`                                                                                   |
+| put them into a workspace, and take them out again                   | `ZETTEL_OIDC_WORKSPACES=family=smith-family:member:follow` (authentik group, workspace address, role, and `follow`) |
+| put them into a group of a workspace                                 | `ZETTEL_OIDC_GROUPS=parents=smith-family:Parents` (authentik group, workspace address, group there)                 |
+| let only server admins make workspaces                               | `ZETTEL_NEW_WORKSPACES=admins`                                                                                      |
+| make a group server admins                                           | `ZETTEL_OIDC_ADMIN_GROUP=zettel-admins`                                                                             |
+| skip Zettel's sign-in page                                           | `ZETTEL_OIDC_AUTO_REDIRECT=true`                                                                                    |
+| allow passwords for server admins only                               | `ZETTEL_PASSWORD_SIGN_IN=admins`                                                                                    |
 
 Somebody new whom no group puts into a workspace can make one of their own on the first page they see, unless
-[`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces) is `admins`. Make the workspaces that `ZETTEL_OIDC_WORKSPACES` names yourself: nobody but a server admin can take their addresses.
+[`ZETTEL_NEW_WORKSPACES`](configuration.md#zettel_new_workspaces) is `admins`. Somebody whom a rule made only a guest cannot. Make the workspaces
+that your rules name yourself: nobody but a server admin can take their addresses.
 
 [configuration.md](configuration.md#single-sign-on) has every variable, with what it can be and what Zettel says when it is wrong.
 
@@ -106,15 +109,97 @@ With `admins` the sign-in page shows no password form and does not mention one. 
 `https://notes.example.org/login?password`: write that address down. If the session of an admin ends while they have a page open, the dialog
 that asks them to sign in again takes their password, and what they have not saved stays. For everyone else it has only authentik.
 
-## 5. What authentik does not do for you
+**Names** follow authentik at each sign-in, until someone changes theirs in Zettel. Whoever made their account in Zettel and connected it later
+keeps the name from there, unless it is the same. So does an account that authentik made before Zettel followed names, if its name has changed
+in authentik since: Zettel cannot tell who changed it.
 
-- **Groups are read only when someone signs in through authentik.** Taking someone out of the admin group does not end the session
-  they have: they stay an admin in it until they next sign in, for 7 days at most (`ZETTEL_OIDC_SESSION_DAYS`). To end it at once,
-  disable the account in Zettel, or remove the admin role there after you have changed the group.
-- **Leaving a group never removes anyone from a workspace.** Remove them in Zettel yourself, and **take them out of the group
-  first**. Otherwise the group brings them back the next time they sign in, and nobody is told; the workspace's audit log says that they
-  joined through a group. With a rule for `*`, which is everyone, there is no group to leave: only disabling the account, or changing
-  the rule and restarting, keeps them out.
+### Rules for groups
+
+Separate several rules with a comma. `*` in the place of the group is everyone who signs in. Names are compared letter by letter:
+`Family` is not `family`.
+
+**Rules for a workspace** (`ZETTEL_OIDC_WORKSPACES`)
+
+- **Without `:follow`** a rule lets people in who are not in the workspace. That is all: it removes nobody and never changes a role, also not that of
+  somebody who was an admin by the rule and stepped down.
+- **With `:follow`** it also takes back what it gave. When someone who is no longer in the group signs in, they are removed from the workspace as if
+  an admin had done it: their API tokens for it stop working, their invites too, pages that were shared with them alone are shared
+  with them no more, and what is open on any of their devices closes at once. If they come back to the group, they are let in again, but what was
+  shared with them by hand is not given back, and neither are the pages of their private space: an admin finds those under **Pages without an owner** in
+  the settings of the workspace. While someone is in the group, the rule gives them its role at each sign-in, if theirs is lower.
+- **If several rules fit someone who is let in,** the highest role counts. Whoever leaves the group with the higher role keeps what the other one
+  gives.
+- **What someone in the workspace gave by hand stays.** That is everybody who was there before the rules or before Zettel could follow them, who was
+  invited, or who was given another role by an admin of the workspace: from then on the rules leave them alone. To let a rule decide about them,
+  remove them from the workspace, and the rule lets them in at their next sign-in. **That costs them** their API tokens, what was shared with them by hand
+  and their private pages, as above. The audit log says who came in by a rule. No rule removes an owner.
+- **If you delete a rule,** what it gave stays, until someone in the workspace takes it away or another rule with `:follow` lets the same person in. To take
+  it away, empty the group first and wait until its people have signed in.
+
+**Rules for a group of a workspace** (`ZETTEL_OIDC_GROUPS`)
+
+- Make the group in Zettel first, with exactly that name. A rule puts members of the workspace into it who are in the group at authentik, and takes them out
+  when they sign in and are not in it any more. It lets nobody into the workspace.
+- **Whoever was in the group by hand before the rule stays in it,** whatever their groups at authentik are. The rule never takes them out. The page of the
+  group shows who that is: "put in by hand before". Take those out once who should be there only by the rule.
+- From then on nobody can be put in by hand, and the group cannot be renamed or deleted. An admin can take anybody out.
+- **Several rules may fill one group.** A person stays for as long as any of them gives them the place. If you delete one of them, whoever has the place by
+  no other leaves it at their next sign-in. If you delete the last one, everybody who is in the group stays, and it is changed by hand again.
+
+**When a group gets a new name at authentik,** have both names in the rules for a while, before you rename it:
+`old=smith-family:member:follow, new=smith-family:member:follow`. Settings count after a restart, and whoever signs in between with a group that no rule
+names loses their place. Take the old one out when everybody has signed in.
+
+The workspace's audit log names the rule for everything that one did. **Server admin → Single sign-on** shows the rules as Zettel
+understands them, and Zettel's log says if one names a workspace or a group that there is not.
+
+## 5. How to take access away
+
+Begin at authentik: take the person out of the group of the rule, and **leave them in the common group** of everybody who may use Zettel
+(section 1, step 4). That is enough for what a rule with `:follow` or a rule for a group gave, when they next sign in with authentik. To have it at
+once, go on in Zettel:
+
+| To take away at once                 | Do in Zettel, after that                                    |
+| ------------------------------------ | ----------------------------------------------------------- |
+| a workspace that any rule gave       | remove them from the workspace                              |
+| a place in a group that a rule fills | take them out of the group: **Groups → Members → Take out** |
+| what somebody gave by hand           | remove them, or take them out of the group.                 |
+| everything                           | **disable the account** under Server admin → Users          |
+
+**Workspaces that somebody made themselves stay theirs,** whatever you take away, and whoever was let in as more than a guest can go on making them. Whoever should have neither
+gets their account disabled. **Server admin → Workspaces** shows who made which, and deletes one.
+
+**In this order.** Whoever is still in the group at authentik is let in again at their next sign-in, into the workspace and into the group. The same goes for
+a sign-in that they had begun before you changed the group: it may still have the old groups for up to 10 minutes. Look once more after that, or
+disable the account.
+
+**Somebody who leaves their only group keeps what they have.** authentik then names no group at all. That is also what a mistake in its settings
+looks like, for everybody at once, so Zettel takes nothing away and writes a line to its log. This is a safety net, and there is no setting for it.
+It is why everybody needs the common group: then a list without the group of a rule is never empty. Taking somebody out of the common group as well
+does **not** take anything away in Zettel. It only keeps them from signing in with authentik, and so from being looked at. Disable the
+account for that.
+
+**Whoever signs in with a password is not looked at.** While `ZETTEL_PASSWORD_SIGN_IN` is `everyone`, nothing makes somebody with a password go through
+authentik again. Set it to `admins`, or do the second step in Zettel. A password reset ends the connection and
+takes nothing else away. When someone connects their account by typing their password at the sign-in page, that sign-in does not look at their groups
+yet, and the next one does.
+
+**Whoever disconnects their account** (Security, _Disconnect_) loses all that rules gave at that moment, because no rule would ever look at them again:
+workspaces, places in groups and the role of a server admin. The question says so before. Someone who would leave a workspace without an owner has
+to make somebody else an owner first.
+
+Zettel treats a list that is empty, a list that is missing and something that is no list of names in the same way, and all of them are tested. Not
+tried with authentik itself is which of them it sends for somebody without a group.
+
+## 6. What authentik does not do for you
+
+- **Groups are read only when someone signs in through authentik.** Someone who is taken out of a group keeps everything until then: the
+  admin role and their workspaces, in all sessions, for 7 days at most (`ZETTEL_OIDC_SESSION_DAYS`) if authentik is the only way in. Whoever also
+  has **a password** can go on for as long as they like without authentik, and **API tokens** go on as well. So with rules that take
+  something away, set `ZETTEL_PASSWORD_SIGN_IN=admins`. Section 5 says how to take something away at once.
+- **Someone who is in no group at all loses nothing** but the role of a server admin: see section 5.
+- **With a rule for `*`,** which is everyone, there is no group to leave: only disabling the account, or changing
+  the rule and restarting, keeps someone out.
 - **Deactivating someone ends only the sessions that began at authentik**, within seconds. It does **not** end sessions that
   began with a password, it does **not** stop them signing in with a password (unless passwords are for admins only), and it does
   **not** stop their API tokens. **If someone leaves, disable the account in Zettel too.** That ends all of it.
@@ -124,7 +209,7 @@ that asks them to sign in again takes their password, and what they have not sav
 - **While authentik is down,** open sessions and passwords go on working. The sign-in page says that authentik does not answer. For
   the first ten seconds the button may still lead to an error page: go back to `https://notes.example.org/login?password`.
 
-## 6. When an account was broken into
+## 7. When an account was broken into
 
 An intruder who was signed in may have connected **their own** authentik account. That connection survives a new password, the end of the
 admin role and disabling the account: once the account is enabled, they sign in with it again. Only a **password reset** removes
@@ -141,7 +226,7 @@ A reset link that an admin made for somebody else stops working when the admin's
 For somebody who is an admin only through an authentik group, signing out there, being deactivated there or leaving the group does not
 stop it at once: it ends with their next sign-in, or after 24 hours.
 
-## 7. When something changes or goes wrong
+## 8. When something changes or goes wrong
 
 - **After a password reset** the account has to be connected to authentik again.
 - **You are locked out:** open `https://notes.example.org/login?password` as a server admin, or run

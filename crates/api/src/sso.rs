@@ -8,8 +8,8 @@ use utoipa::ToSchema;
 
 use crate::words::words;
 use crate::{
-    ConnectionId, DisplayName, EmailAddress, InviteRole, InviteToken, PasswordInput, ProviderKey,
-    ProviderName, ReturnPath, Timestamp, UserId, WorkspaceSlug,
+    ConnectionId, DisplayName, EmailAddress, GroupName, InviteRole, InviteToken, PasswordInput,
+    ProviderKey, ProviderName, ReturnPath, Timestamp, UserId, WorkspaceName, WorkspaceSlug,
 };
 
 /// Whose password signs them in.
@@ -183,6 +183,27 @@ pub enum Disconnect {
     Allowed,
     /// The account could not be opened any more.
     OnlyWayIn,
+    /// A workspace would have no owner any more: see [`Loss::LastOwner`].
+    LastOwner,
+}
+
+/// What somebody loses in a workspace who disconnects their account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[serde(tag = "what", rename_all = "snake_case")]
+pub enum Loss {
+    /// Their place in it: a rule for a group of the provider let them in.
+    Workspace,
+    /// The same, but they are its only owner. Somebody else has to be made one first.
+    LastOwner,
+    /// Their places in these groups. A guest may not know the names, and gets none.
+    Groups { names: Vec<GroupName> },
+}
+
+/// What the provider gave somebody in one workspace, by the rules for its groups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct ProviderGift {
+    pub workspace: WorkspaceName,
+    pub loss: Loss,
 }
 
 /// Whether an account is connected to a provider.
@@ -195,6 +216,10 @@ pub enum LinkState {
         email: Option<String>,
         last_used_at: Option<Timestamp>,
         disconnect: Disconnect,
+        /// What goes with the connection.
+        gifts: Vec<ProviderGift>,
+        /// Whether a group of the provider makes them an admin of this server, which goes as well.
+        is_server_admin: bool,
     },
 }
 
@@ -220,6 +245,19 @@ pub enum ProviderCheck {
     Failing { reason: String },
 }
 
+/// What a rule does about somebody who is not in its group any more when they sign in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupEffect {
+    /// Nothing. It only lets people in who are not in the workspace, and never changes a role.
+    Add,
+    /// It takes back what it gave them, and nothing else. It also changes the role that it gave when it
+    /// would give another one.
+    Follow,
+}
+
+words! { GroupEffect { Add = "add", Follow = "follow" } }
+
 /// People in a group of the provider join a workspace when they sign in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct GroupRule {
@@ -227,6 +265,43 @@ pub struct GroupRule {
     pub group: String,
     pub workspace: WorkspaceSlug,
     pub role: InviteRole,
+    pub effect: GroupEffect,
+}
+
+/// As it is written in the settings: `family=smith-family:member`, and `:follow` after it.
+impl fmt::Display for GroupRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            group,
+            workspace,
+            role,
+            effect,
+        } = self;
+        write!(f, "{group}={}:{}", workspace.as_str(), role.as_str())?;
+        match effect {
+            GroupEffect::Add => Ok(()),
+            GroupEffect::Follow => write!(f, ":{}", effect.as_str()),
+        }
+    }
+}
+
+/// A rule puts members of a workspace who are in a group of the provider into one of its groups, and takes them out
+/// again. It lets nobody into the workspace, and leaves those alone whom somebody had put in before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+pub struct GroupFill {
+    /// As the provider writes it. `*` is everyone who signs in.
+    pub group: String,
+    pub workspace: WorkspaceSlug,
+    /// The group in the workspace, letter by letter.
+    pub fills: GroupName,
+}
+
+/// As it is written in the settings: `parents=smith-family:Parents`.
+impl fmt::Display for GroupFill {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (workspace, fills) = (self.workspace.as_str(), self.fills.as_str());
+        write!(f, "{}={workspace}:{fills}", self.group)
+    }
 }
 
 /// How a provider is set up, for this server's admins. The client secret is not in it.
@@ -245,6 +320,7 @@ pub struct SsoSettings {
     /// The group whose members are admins of this server.
     pub admin_group: Option<String>,
     pub workspaces: Vec<GroupRule>,
+    pub groups: Vec<GroupFill>,
     /// How long a session that began at the provider lasts.
     pub session_days: u32,
     pub check: ProviderCheck,

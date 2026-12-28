@@ -111,7 +111,7 @@ async fn both_eras_get_the_same_tools_and_answers() {
     for era in ERAS {
         let list = result(&app, request(era, "tools/list", json!({}))).await;
         let tools = list["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 7, "{era:?}");
+        assert_eq!(tools.len(), 9, "{era:?}");
         assert!(tools.iter().any(|tool| tool["name"] == "find_tools"));
         // The fields that only the new version has.
         let is_new = era == Era::New;

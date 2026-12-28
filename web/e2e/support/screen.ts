@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-/** What `a11y.spec.ts` makes before it opens the screens, and what some of their addresses need. */
+/** What `a11y.ts` makes before it opens the screens, and what some of their addresses need. */
 export interface Made {
   invite: string;
   reset: string;

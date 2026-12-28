@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AccountSignIn } from "@/api/types";
+import type { AccountSignIn, ProviderGift } from "@/api/types";
 import { apiFailure, mockApi, type MockHandlers } from "@/test/api-mock";
 import { signedIn } from "@/test/people";
 import { renderApp } from "@/test/render-app";
@@ -187,6 +187,37 @@ describe("disconnecting", () => {
     expect(api.calls(UNLINK)).toEqual([{ path: { provider: "oidc" }, query: {}, body: null }]);
     expect(await row("authentik")).toHaveTextContent("Not connected.");
     expect(api.calls(LIST)).toHaveLength(2);
+  });
+
+  it("says before what goes with the connection", async () => {
+    const gifts: ProviderGift[] = [
+      { workspace: "Family", loss: { what: "workspace" } },
+      { workspace: "Work", loss: { what: "groups", names: ["Design", "Staff"] } },
+      { workspace: "Club", loss: { what: "groups", names: [] } },
+    ];
+    const { user } = open(accountSignIn(linked({ gifts, is_server_admin: true })));
+    await user.click(
+      within(await row("authentik")).getByRole("button", { name: "Disconnect authentik…" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect authentik?" });
+    expect(dialog).toHaveTextContent(
+      "You also lose what groups at authentik gave you: the workspace Family, your place in Design and Staff in the workspace Work, what is shared with a group of yours in the workspace Club, and the role of a server admin.",
+    );
+    expect(dialog).toHaveTextContent(/your private pages stay behind/);
+  });
+
+  it("names the workspace that needs another owner first", async () => {
+    const gifts: ProviderGift[] = [
+      { workspace: "Family", loss: { what: "last_owner" } },
+      { workspace: "Work", loss: { what: "workspace" } },
+    ];
+    open(accountSignIn(linked({ disconnect: "last_owner", gifts })));
+    const button = within(await row("authentik")).getByRole("button", {
+      name: "Disconnect authentik…",
+    });
+    expect(button).toHaveAccessibleDescription(
+      "You are the only owner of Family, and would leave it, because a group at authentik let you in. Make somebody else an owner there first.",
+    );
   });
 
   it("changes nothing when the person thinks better of it", async () => {

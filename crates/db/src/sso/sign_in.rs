@@ -57,8 +57,9 @@ pub enum SsoOutcome {
 impl Db {
     /// Signs somebody in through the provider, in one transaction. A refusal changes nothing.
     ///
-    /// The provider's group makes them an admin in this session, or no longer does. Nothing else about
-    /// a known account follows the provider.
+    /// The provider's group makes them an admin in this session, or no longer does. Their name follows the
+    /// provider unless they have changed it here. What else their groups give them is for
+    /// [`Db::follow_groups`], which comes next.
     ///
     /// # Errors
     ///
@@ -167,7 +168,7 @@ async fn create_account(
             Known::Unknown => Err(SsoFailure::EmailTaken),
         });
     }
-    if !person.connect(conn, user).await? {
+    if !person.connect(conn, user, Some(name)).await? {
         // The other tab was first, and the provider has changed the address in between.
         return Ok(Err(SsoFailure::Expired));
     }

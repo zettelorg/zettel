@@ -75,7 +75,12 @@ function member(n: number, display_name: string, role: Member["role"] = "member"
 describe("who can be added", () => {
   const members = [member(1, "Ana"), member(2, "Ben"), member(4, "Gus", "guest")];
   const groups: Group[] = [
-    { id: testId("GroupId", 1), name: "Design", member_ids: [testId("UserId", 2)] },
+    {
+      id: testId("GroupId", 1),
+      name: "Design",
+      member_ids: [testId("UserId", 2)],
+      filling: { by: "people" },
+    },
   ];
   const directory = { members, groups, everyone: "Family" };
 

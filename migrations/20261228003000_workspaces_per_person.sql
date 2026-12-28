@@ -21,13 +21,15 @@ UPDATE users u SET let_in = 'as_member'
     OR EXISTS (SELECT 1 FROM workspaces w WHERE w.created_by = u.id)
     OR EXISTS (SELECT 1 FROM audit_log l
                 WHERE l.subject_id = u.id
-                  AND (l.action IN ('member_role_changed', 'owner_recovered')
-                       OR (l.action IN ('member_joined', 'member_joined_by_group') AND l.detail <> 'guest')));
+                  AND (l.action IN ('member_role_changed', 'member_role_changed_by_group', 'owner_recovered')
+                       -- 'guest', or 'guest (staff=wiki:guest)' with the rule that did it.
+                       OR (l.action IN ('member_joined', 'member_joined_by_group') AND l.detail !~ '^guest( |$)')));
 -- An invite makes the account and the membership in one transaction, and so at the same moment.
 UPDATE users u SET let_in = 'by_provider'
  WHERE let_in IS NULL
    AND EXISTS (SELECT 1 FROM instance_audit_log i WHERE i.subject_id = u.id AND i.action = 'sso_account_created')
    AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = u.id AND m.joined_at = u.created_at)
+   AND NOT EXISTS (SELECT 1 FROM membership_rules r WHERE r.user_id = u.id)
    AND NOT EXISTS (SELECT 1 FROM audit_log l
                     WHERE l.subject_id = u.id
                       AND (l.action = 'member_joined_by_group'

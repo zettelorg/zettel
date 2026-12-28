@@ -76,8 +76,17 @@ pub async fn connect_with(
 
 impl PageClient {
     /// Opens a page with what `browser` has, and joins. It may be closed instead: see [`PageClient::gone`].
-    pub async fn join(at: Address, actor: &Actor, mut browser: Browser) -> Result<Self> {
-        let opened = connect(at, actor, ROOMY).await?;
+    pub async fn join(at: Address, actor: &Actor, browser: Browser) -> Result<Self> {
+        Self::join_with(at, (header::COOKIE, &actor.cookie()), browser).await
+    }
+
+    /// The same for whoever has this header.
+    pub async fn join_with(
+        at: Address,
+        credential: (HeaderName, &str),
+        mut browser: Browser,
+    ) -> Result<Self> {
+        let opened = connect_with(at, credential, ROOMY).await?;
         let stream = opened.map_err(|status| anyhow::anyhow!("refused with {status}"))?;
         let join = browser.join()?;
         let mut client = Self {

@@ -9,8 +9,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, ensure};
 use tokio::time::timeout;
 use zettel_api::{
-    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, InviteRole, NewWorkspace, Placement,
-    RestorePage, TokenScope, WorkspaceName, WorkspaceSlug,
+    AccessLevel, ApiErrorCode, ApiTokenSecret, Grantee, NewWorkspace, Placement, RestorePage,
+    TokenScope, WorkspaceName, WorkspaceSlug,
 };
 use zettel_db::approval::{Deed, Hidden};
 use zettel_db::body::start;
@@ -19,7 +19,7 @@ use zettel_test_support::TestDb;
 use zettel_test_support::fixtures::{BodyWorld, Fixture, ImportWorld, PageWorld, TagWorld, Tree};
 
 use crate::approver::Always;
-use crate::support::{handle, principal, refusal, refused_as, scope, session, world};
+use crate::support::{by_a_rule, handle, principal, refusal, refused_as, scope, session, world};
 use crate::tenancy::{tenant_rows, until_waiting};
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
@@ -168,8 +168,7 @@ async fn a_deleted_workspace_is_there_for_nobody() -> Result<()> {
                 .is_none()
         );
         // Whoever is not in it yet.
-        let joined = [(slug("a")?, InviteRole::Member)];
-        let unknown = db.join_by_group(world.outsider.id, &joined).await?;
+        let unknown = by_a_rule((&test_db, &db), world.outsider.id, "a:member").await?;
         assert_eq!(unknown, [slug("a")?], "{when}");
         jobs::are_for_others(&started, world.b.id)
             .await
@@ -393,12 +392,14 @@ async fn nobody_joins_a_workspace_that_was_deleted_meanwhile() -> Result<()> {
             .execute(&mut *deleting)
             .await?;
     }
-    let joined = [(slug("a")?, InviteRole::Member)];
     let deleting = async {
         until_waiting(&test_db, 1).await?;
         anyhow::Ok(deleting.commit().await?)
     };
-    let (joined, deleted) = tokio::join!(db.join_by_group(world.outsider.id, &joined), deleting);
+    let (joined, deleted) = tokio::join!(
+        by_a_rule((&test_db, &db), world.outsider.id, "a:member"),
+        deleting
+    );
     deleted?;
     joined?;
     assert!(!filled(&test_db, &world.a).await?.contains("memberships"));

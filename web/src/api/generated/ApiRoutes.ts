@@ -66,6 +66,7 @@ import type { PendingConnection } from "./PendingConnection";
 import type { ProviderKey } from "./ProviderKey";
 import type { RecentPage } from "./RecentPage";
 import type { RecoverBody } from "./RecoverBody";
+import type { RemovedFromGroup } from "./RemovedFromGroup";
 import type { ResetPassword } from "./ResetPassword";
 import type { RestorePage } from "./RestorePage";
 import type { RestrictPage } from "./RestrictPage";
@@ -122,7 +123,7 @@ export type ApiRoutes = {
   "DELETE /api/me/sign-in/{provider}": { path: { provider: ProviderKey }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}": { path: { workspace_id: WorkspaceId }; query: { confirm: WorkspaceSlug }; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/groups/{group_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId }; query: null; body: null; response: null };
-  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: null };
+  "DELETE /api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": { path: { workspace_id: WorkspaceId; group_id: GroupId; user_id: UserId }; query: null; body: null; response: RemovedFromGroup };
   "DELETE /api/workspaces/{workspace_id}/imports/{import_id}": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/imports/{import_id}/record": { path: { workspace_id: WorkspaceId; import_id: ImportId }; query: null; body: null; response: null };
   "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}": { path: { workspace_id: WorkspaceId; invite_id: InviteId }; query: null; body: null; response: null };

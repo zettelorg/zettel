@@ -187,15 +187,20 @@ describe("the rules, in words", () => {
     expect(list).toHaveTextContent(/To end it at once, also remove their admin role under Users\./);
   });
 
-  it("say who joins which workspace, and that leaving a group removes nobody", async () => {
+  it("say who joins which workspace, and what leaving a group does", async () => {
     open(() =>
       overview({
         providers: [
           settings({
             workspaces: [
-              { group: "family", workspace: testSlug("smith-family"), role: "member" },
-              { group: "*", workspace: testSlug("wiki"), role: "guest" },
-              { group: "ops", workspace: testSlug("infra"), role: "admin" },
+              {
+                group: "family",
+                workspace: testSlug("smith-family"),
+                role: "member",
+                effect: "add",
+              },
+              { group: "*", workspace: testSlug("wiki"), role: "guest", effect: "follow" },
+              { group: "ops", workspace: testSlug("infra"), role: "admin", effect: "follow" },
             ],
           }),
         ],
@@ -207,17 +212,41 @@ describe("the rules, in words", () => {
       /Members of the group family join the workspace smith-family as a member\./,
     );
     expect(list).toHaveTextContent(
-      /Everyone who signs in through authentik joins the workspace wiki as a guest\./,
+      /Everyone who signs in through authentik joins the workspace wiki as a guest, and has the role of this rule from then on\./,
     );
     expect(list).toHaveTextContent(
-      /Members of the group ops join the workspace infra as an admin\./,
+      /Members of the group ops join the workspace infra as an admin, for as long as they are in the group\./,
     );
-    expect(list).toHaveTextContent(/Leaving the group alone removes nobody from a workspace/);
+    expect(list).toHaveTextContent(
+      "ZETTEL_OIDC_WORKSPACES=family=smith-family:member, *=wiki:guest:follow, ops=infra:admin:follow",
+    );
+    expect(list).toHaveTextContent(/Whoever is in the group no more loses what the rule gave them/);
+    expect(list).toHaveTextContent(/unless authentik names no group of theirs at all/);
+    expect(list).toHaveTextContent(/A rule without :follow removes nobody/);
     expect(list).toHaveTextContent(
       /somebody removed only from the workspace joins again at their next sign-in/,
     );
     expect(list).toHaveTextContent(/take them out of both/);
     expect(list).not.toHaveTextContent(/adds anyone to a workspace/);
+  });
+
+  it("say which groups fill which, and only if there are any", async () => {
+    const [parents, all] = [
+      { group: "parents", workspace: testSlug("smith-family"), fills: "Grown-ups" },
+      { group: "*", workspace: testSlug("wiki"), fills: "Readers" },
+    ];
+    open(() => overview({ providers: [settings({ groups: [parents, all] })] }));
+    const list = await rules();
+    expect(list).toHaveTextContent(
+      /Members of the group parents are in the group Grown-ups of the workspace smith-family, if they are in the workspace\./,
+    );
+    expect(list).toHaveTextContent(
+      /Every member who signs in through authentik is in the group Readers of the workspace wiki\./,
+    );
+    expect(list).toHaveTextContent(
+      "ZETTEL_OIDC_GROUPS=parents=smith-family:Grown-ups, *=wiki:Readers",
+    );
+    expect(list).toHaveTextContent(/Whoever was in the group before the rule stays/);
   });
 
   it("count a single day as one", async () => {

@@ -1,7 +1,6 @@
 //! What a program writes, line by line.
 
 use std::io::Write as _;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, BufReader};
@@ -9,8 +8,7 @@ use tokio::process::Child;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
-/// How long to wait for a line. Longer than anything takes, even on a busy machine.
-const PATIENCE: Duration = Duration::from_secs(30);
+use crate::until::patience;
 
 /// Both outputs of a running program, in the order in which they arrive.
 #[derive(Debug)]
@@ -39,7 +37,7 @@ impl Output {
         let look = |lines: &Vec<String>| lines.iter().find_map(|line| find(line));
         let mut lines = self.lines.clone();
         let found = lines.wait_for(|lines| look(lines).is_some());
-        let found = match tokio::time::timeout(PATIENCE, found).await {
+        let found = match tokio::time::timeout(patience(), found).await {
             Ok(Ok(lines)) => look(&lines),
             // It has written everything it ever will.
             Ok(Err(_)) => None,

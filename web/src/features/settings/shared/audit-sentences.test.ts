@@ -49,6 +49,21 @@ describe("what the audit log says", () => {
       "member",
       "Cy joined as a member through a group at the sign-in provider.",
     ],
+    [
+      "member_joined_by_group",
+      "guest (staff (all)=home:guest)",
+      "Cy joined as a guest through a group at the sign-in provider, by the rule staff (all)=home:guest.",
+    ],
+    [
+      "member_role_changed_by_group",
+      "admin → member (family=home:member:follow)",
+      "The role of Cy changed from admin to member with their groups at the sign-in provider, by the rule family=home:member:follow.",
+    ],
+    [
+      "member_removed_by_group",
+      "family=home:member:follow",
+      "Cy was removed from the workspace, because the sign-in provider no longer lists them in the group of the rule family=home:member:follow.",
+    ],
     ["member_role_changed", "member → admin", "Ana changed the role of Cy from member to admin."],
     ["member_removed", null, "Ana removed Cy from the workspace."],
     ["member_left", null, "Cy left the workspace."],
@@ -58,6 +73,26 @@ describe("what the audit log says", () => {
     ["group_deleted", "Design", "Ana deleted the group Design."],
     ["group_member_added", "Design", "Ana added Cy to the group Design."],
     ["group_member_removed", "Design", "Ana removed Cy from the group Design."],
+    [
+      "group_member_added_by_group",
+      "parents=home:Parents",
+      "Cy is in a group here because of a group at the sign-in provider, by the rule parents=home:Parents.",
+    ],
+    [
+      "group_member_removed_by_group",
+      "parents=home:Parents",
+      "Cy is no longer in a group here, because the sign-in provider no longer lists them in the group of the rule parents=home:Parents.",
+    ],
+    [
+      "member_disconnected",
+      "family=home:member:follow",
+      "Cy disconnected their account from the sign-in provider, and left the workspace with it. The rule family=home:member:follow had let them in.",
+    ],
+    [
+      "group_member_disconnected",
+      "parents=home:Parents",
+      "Cy disconnected their account from the sign-in provider, and left a group here with it. The rule parents=home:Parents had put them in.",
+    ],
     ["invite_created", "guest", "Ana made an invite for a guest."],
     ["invite_link_renewed", null, "Ana made a new link for an invite."],
     ["invite_revoked", null, "Ana revoked an invite."],
@@ -88,7 +123,7 @@ describe("what the audit log says", () => {
   it("has a case above for every action there is", () => {
     // The compiler keeps `sentences` complete. This number keeps the table above complete: with
     // a new action, add its case there and count again.
-    expect(Object.keys(sentences)).toHaveLength(41);
+    expect(Object.keys(sentences)).toHaveLength(47);
   });
 
   it.each<[AuditAction, string]>([

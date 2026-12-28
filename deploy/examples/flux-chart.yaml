@@ -5,9 +5,7 @@ metadata:
   name: zettel
 spec:
   interval: 1h
-  url: oci://git.example.org/perf3ct/charts/zettel
-  secretRef:
-    name: zettel-registry
+  url: oci://ghcr.io/zettelorg/charts/zettel
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy

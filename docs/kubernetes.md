@@ -18,23 +18,44 @@ kubectl create namespace zettel
 kubectl config set-context --current --namespace zettel
 ```
 
-## 1. Get at the image and the chart
+## 1. Whether you need an account
 
-The registry only answers people who have an account there. Make a token with the one scope `read:package`, under **Settings →
-Applications**, and give it to Helm and to Kubernetes, with your own name in the place of `ana`. The first command asks for the token, and the
-second passes it on without showing it:
+The image is `ghcr.io/zettelorg/zettel`, and the chart is `oci://ghcr.io/zettelorg/charts/zettel`. This says whether anybody can have them:
 
 ```sh
-helm registry login git.example.org --username ana
-kubectl create secret generic zettel-registry --type kubernetes.io/dockerconfigjson \
-  --from-file .dockerconfigjson="$(helm env HELM_REGISTRY_CONFIG)"
+helm show chart oci://ghcr.io/zettelorg/charts/zettel --devel
 ```
 
-That file has every registry that Helm knows. If there are others in it, do this instead:
+If it shows the chart, go on with the next step. If it says `denied` or `unauthorized`, the packages are not public yet, and only people with access to
+the repository get them. In that case:
 
-```sh
-kubectl create secret docker-registry zettel-registry --docker-server git.example.org --docker-username ana --docker-password 'the token'
-```
+1. Make a token on GitHub, under **Settings → Developer settings → Personal access tokens → Tokens (classic)**, with the one scope `read:packages`.
+2. Give it to Helm and to Kubernetes, with your own name in the place of `ana`. The first command asks for the token, and the second passes it on
+   without showing it. It passes on every registry that Helm knows:
+
+   ```sh
+   helm registry login ghcr.io --username ana
+   kubectl create secret generic zettel-registry --type kubernetes.io/dockerconfigjson \
+     --from-file .dockerconfigjson="$(helm env HELM_REGISTRY_CONFIG)"
+   ```
+
+3. Add this to the values in step 3:
+
+   ```yaml
+   defaultPodOptions:
+     imagePullSecrets:
+       - name: zettel-registry
+   ```
+
+4. For the [backups](#backups), and whatever else uses the image in this namespace:
+
+   ```sh
+   kubectl patch serviceaccount default --patch '{"imagePullSecrets": [{"name": "zettel-registry"}]}'
+   ```
+
+5. With [Flux](#with-flux), add `secretRef: { name: zettel-registry }` under `spec` of the `OCIRepository` of this chart.
+
+Once they are public, none of this is needed, and you can take it away again.
 
 ## 2. Postgres
 
@@ -67,9 +88,6 @@ Zettel does not start with some addresses:
 Write a file `my-values.yaml`. For a first look this is enough:
 
 ```yaml
-defaultPodOptions:
-  imagePullSecrets:
-    - name: zettel-registry
 controllers:
   zettel:
     containers:
@@ -81,7 +99,7 @@ controllers:
 Then:
 
 ```sh
-helm install zettel oci://git.example.org/perf3ct/charts/zettel --devel --values my-values.yaml --wait --timeout 10m
+helm install zettel oci://ghcr.io/zettelorg/charts/zettel --devel --values my-values.yaml --wait --timeout 10m
 ```
 
 `--devel` asks for the newest build of `main`. There is no release yet. Once there is one, leave it out.
@@ -164,7 +182,7 @@ for the disk, on top of everything else, so raise `resources.limits.memory` in t
 ## Update
 
 ```sh
-helm upgrade zettel oci://git.example.org/perf3ct/charts/zettel --devel --values my-values.yaml --wait --timeout 1h
+helm upgrade zettel oci://ghcr.io/zettelorg/charts/zettel --devel --values my-values.yaml --wait --timeout 1h
 ```
 
 Make a backup first: an update can change the database, and an older Zettel does not start with a newer one. If nothing has changed there, this
@@ -264,7 +282,7 @@ What people see who had a page open is [the same as with Docker](backup.md#peopl
 - [flux-app-template.yaml](../deploy/examples/flux-app-template.yaml): app-template itself, with the same settings. New defaults of this chart do not come by
   themselves then.
 
-Both need the Secrets from above. Flux would start Zettel again while you put a backup back, so stop it first with
+Both need the Secret with the address of the database. Flux would start Zettel again while you put a backup back, so stop it first with
 `flux suspend helmrelease zettel`.
 
 ## If it does not start
@@ -275,16 +293,16 @@ kubectl describe pod --selector app.kubernetes.io/name=zettel
 kubectl logs deployment/zettel --tail 20
 ```
 
-| It says                                                          | which means                                                                                          |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ZETTEL_PUBLIC_URL is missing` (Helm)                            | The address is not in your values.                                                                   |
-| `ErrImagePull`, `ImagePullBackOff`                               | The registry did not accept the Secret `zettel-registry`, or `imagePullSecrets` does not name it.    |
-| `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                 |
-| `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                   |
-| `TLS upgrade required`                                           | The address insists on TLS, with `sslmode=require` or more.                                          |
-| `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                    |
-| `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices. |
-| `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                               |
+| It says                                                          | which means                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ZETTEL_PUBLIC_URL is missing` (Helm)                            | The address is not in your values.                                                                      |
+| `ErrImagePull`, `ImagePullBackOff`                               | The image is not public yet: [step 1](#1-whether-you-need-an-account). Or there is no way to `ghcr.io`. |
+| `CreateContainerConfigError`, `secret "zettel-db-app" not found` | There is no Secret with the address of the database.                                                    |
+| `DATABASE_URL does not lead to Postgres itself`                  | There is a pooler in between that shares sessions.                                                      |
+| `TLS upgrade required`                                           | The address insists on TLS, with `sslmode=require` or more.                                             |
+| `the search indexes live in memory`                              | It started, but cannot write to `ZETTEL_CACHE_DIR`. The end of the line says why.                       |
+| `another Zettel server is running on this database`              | Another one is still there. After the loss of a machine it can take a moment until Postgres notices.    |
+| `previously applied but is missing`                              | A newer Zettel has changed the database. Update, or put a backup back.                                  |
 
 ## Remove it
 

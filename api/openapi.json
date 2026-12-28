@@ -453,6 +453,14 @@
         ],
         "type": "object"
       },
+      "AfterGroup": {
+        "description": "What is to come for somebody who is not in a group any more.",
+        "enum": [
+          "stays_out",
+          "may_come_back"
+        ],
+        "type": "string"
+      },
       "ApiErrorBody": {
         "description": "The JSON body of every non-2xx API response.\n\nClients branch on `code`; `message` is for humans and logs and may change\nwithout notice.",
         "properties": {
@@ -683,14 +691,20 @@
           "member_joined",
           "member_joined_by_group",
           "member_role_changed",
+          "member_role_changed_by_group",
           "member_removed",
+          "member_removed_by_group",
+          "member_disconnected",
           "member_left",
           "owner_recovered",
           "group_created",
           "group_renamed",
           "group_deleted",
           "group_member_added",
+          "group_member_added_by_group",
           "group_member_removed",
+          "group_member_removed_by_group",
+          "group_member_disconnected",
           "invite_created",
           "invite_link_renewed",
           "invite_revoked",
@@ -1579,7 +1593,8 @@
       "Disconnect": {
         "enum": [
           "allowed",
-          "only_way_in"
+          "only_way_in",
+          "last_owner"
         ],
         "type": "string"
       },
@@ -1819,6 +1834,9 @@
       },
       "Group": {
         "properties": {
+          "filling": {
+            "$ref": "#/components/schemas/GroupFilling"
+          },
           "id": {
             "$ref": "#/components/schemas/GroupId"
           },
@@ -1835,9 +1853,83 @@
         "required": [
           "id",
           "name",
-          "member_ids"
+          "member_ids",
+          "filling"
         ],
         "type": "object"
+      },
+      "GroupEffect": {
+        "description": "What a rule does about somebody who is not in its group any more when they sign in.",
+        "enum": [
+          "add",
+          "follow"
+        ],
+        "type": "string"
+      },
+      "GroupFill": {
+        "description": "A rule puts members of a workspace who are in a group of the provider into one of its groups, and takes them out\nagain. It lets nobody into the workspace, and leaves those alone whom somebody had put in before.",
+        "properties": {
+          "fills": {
+            "$ref": "#/components/schemas/GroupName",
+            "description": "The group in the workspace, letter by letter."
+          },
+          "group": {
+            "description": "As the provider writes it. `*` is everyone who signs in.",
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceSlug"
+          }
+        },
+        "required": [
+          "group",
+          "workspace",
+          "fills"
+        ],
+        "type": "object"
+      },
+      "GroupFilling": {
+        "description": "Who decides who is in a group.",
+        "oneOf": [
+          {
+            "description": "The admins of the workspace.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "people"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The sign-in provider, by a rule in the settings of the server. Nobody can rename or delete the group, nor\nput somebody in. An admin can take somebody out, who comes back at their next sign-in there if they are\nstill in the group of the provider.",
+            "properties": {
+              "by": {
+                "enum": [
+                  "provider"
+                ],
+                "type": "string"
+              },
+              "by_hand_ids": {
+                "description": "Those whom somebody had put in before. No rule takes them out. A rule has put in all others.",
+                "items": {
+                  "$ref": "#/components/schemas/UserId"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "by_hand_ids",
+              "by"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "GroupId": {
         "description": "A group of members.",
@@ -1865,6 +1957,9 @@
       "GroupRule": {
         "description": "People in a group of the provider join a workspace when they sign in.",
         "properties": {
+          "effect": {
+            "$ref": "#/components/schemas/GroupEffect"
+          },
           "group": {
             "description": "As the provider writes it. `*` is everyone who signs in.",
             "type": "string"
@@ -1879,7 +1974,8 @@
         "required": [
           "group",
           "workspace",
-          "role"
+          "role",
+          "effect"
         ],
         "type": "object"
       },
@@ -3352,6 +3448,17 @@
                   "null"
                 ]
               },
+              "gifts": {
+                "description": "What goes with the connection.",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderGift"
+                },
+                "type": "array"
+              },
+              "is_server_admin": {
+                "description": "Whether a group of the provider makes them an admin of this server, which goes as well.",
+                "type": "boolean"
+              },
               "last_used_at": {
                 "oneOf": [
                   {
@@ -3371,6 +3478,8 @@
             },
             "required": [
               "disconnect",
+              "gifts",
+              "is_server_admin",
               "state"
             ],
             "type": "object"
@@ -3395,6 +3504,63 @@
           "kind"
         ],
         "type": "object"
+      },
+      "Loss": {
+        "description": "What somebody loses in a workspace who disconnects their account.",
+        "oneOf": [
+          {
+            "description": "Their place in it: a rule for a group of the provider let them in.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "workspace"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The same, but they are its only owner. Somebody else has to be made one first.",
+            "properties": {
+              "what": {
+                "enum": [
+                  "last_owner"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "what"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Their places in these groups. A guest may not know the names, and gets none.",
+            "properties": {
+              "names": {
+                "items": {
+                  "$ref": "#/components/schemas/GroupName"
+                },
+                "type": "array"
+              },
+              "what": {
+                "enum": [
+                  "groups"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "names",
+              "what"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Made": {
         "description": "What a change made.",
@@ -5037,6 +5203,22 @@
           }
         ]
       },
+      "ProviderGift": {
+        "description": "What the provider gave somebody in one workspace, by the rules for its groups.",
+        "properties": {
+          "loss": {
+            "$ref": "#/components/schemas/Loss"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceName"
+          }
+        },
+        "required": [
+          "workspace",
+          "loss"
+        ],
+        "type": "object"
+      },
       "ProviderKey": {
         "description": "A sign-in provider in an address: a lower-case ASCII letter, then letters, digits and\nhyphens.",
         "format": "provider-key",
@@ -5128,6 +5310,17 @@
         },
         "required": [
           "from"
+        ],
+        "type": "object"
+      },
+      "RemovedFromGroup": {
+        "properties": {
+          "afterwards": {
+            "$ref": "#/components/schemas/AfterGroup"
+          }
+        },
+        "required": [
+          "afterwards"
         ],
         "type": "object"
       },
@@ -6262,6 +6455,12 @@
             "description": "The name of this server at the provider.",
             "type": "string"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupFill"
+            },
+            "type": "array"
+          },
           "issuer": {
             "type": "string"
           },
@@ -6304,6 +6503,7 @@
           "logout_uri",
           "new_accounts",
           "workspaces",
+          "groups",
           "session_days",
           "check"
         ],
@@ -9186,7 +9386,7 @@
     },
     "/api/me/sign-in/{provider}": {
       "delete": {
-        "description": "Signs out every other session that began there. This one stays, without what the provider's\ngroup gave. `reauthenticate`: this session is older than 15 minutes. `not_found`: the account is\nnot connected. `conflict`: there would be no way in left.",
+        "description": "Takes away what the rules for the provider's groups gave: workspaces with everything in them that was the\nperson's own, places in groups, and the role of a server admin. `GET /api/me/sign-in` lists it before. Signs out\nevery other session that began there. This one stays.\n\n`reauthenticate`: this session is older than 15 minutes. `not_found`: the account is not connected.\n`conflict`: there would be no way in left. `last_owner`: a workspace would have no owner any more. Make\nsomebody else an owner there first.",
         "operationId": "disconnect_provider",
         "parameters": [
           {
@@ -10039,6 +10239,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}": {
       "delete": {
+        "description": "`conflict`: the sign-in provider fills it. That ends with the rule in the settings of the server.",
         "operationId": "delete_group",
         "parameters": [
           {
@@ -10108,7 +10309,7 @@
         "x-token": "admin"
       },
       "patch": {
-        "description": "`conflict`: another group has this name, whatever its case.",
+        "description": "`conflict`: another group has this name, whatever its case (`field` is `name`), or the sign-in\nprovider fills this one, so that nobody can rename it here.",
         "operationId": "rename_group",
         "parameters": [
           {
@@ -10200,7 +10401,7 @@
     },
     "/api/workspaces/{workspace_id}/groups/{group_id}/members/{user_id}": {
       "delete": {
-        "description": "Also succeeds when they are not in it.",
+        "description": "Also succeeds when they are not in it, but not for somebody who is not in the workspace.\n\nIf the sign-in provider fills the group, whoever is still in its group there comes back when they next sign in\nthrough it. Take them out there first.",
         "operationId": "remove_group_member",
         "parameters": [
           {
@@ -10238,7 +10439,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedFromGroup"
+                }
+              }
+            },
             "description": "The member is not in the group"
           },
           "400": {
@@ -10278,7 +10486,7 @@
         "x-token": "admin"
       },
       "put": {
-        "description": "Also succeeds when they are in it.",
+        "description": "Also succeeds when they are in it.\n\n`conflict`: the sign-in provider fills the group. People get into it there.",
         "operationId": "add_group_member",
         "parameters": [
           {
@@ -13688,6 +13896,7 @@
         "x-audience": "member",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       },
       "put": {
@@ -13780,6 +13989,7 @@
         "x-effect": "change",
         "x-in-space": true,
         "x-level": "edit",
+        "x-mcp": "core",
         "x-token": "write"
       }
     },
@@ -14636,6 +14846,7 @@
         "x-effect": "read",
         "x-in-space": true,
         "x-level": "view",
+        "x-mcp": "core",
         "x-token": "read"
       }
     },

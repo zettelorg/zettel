@@ -40,8 +40,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sqlx::PgConnection;
 use zettel_api::{
-    AccessListId, AuditEntryId, InstanceRole, UserId, WorkspaceId, WorkspaceName, WorkspaceRole,
-    WorkspaceSlug,
+    AccessListId, AuditEntryId, GroupRule, InstanceRole, UserId, WorkspaceId, WorkspaceName,
+    WorkspaceRole, WorkspaceSlug,
 };
 
 use crate::access::{open_general, welcome};
@@ -188,13 +188,15 @@ impl LockedTx {
         self.add(user, (role, LetInBy::People), &entry).await
     }
 
-    /// The same for somebody who is in a group of the sign-in provider, which the log says.
+    /// The same for somebody who is in a group of the sign-in provider. The log says by which rule. The
+    /// caller stores what the rules gave: without that, it would be a membership by hand.
     pub(crate) async fn join_by_group(
         self,
         user: UserId,
         role: WorkspaceRole,
+        rule: &GroupRule,
     ) -> Result<WorkspaceTx, DbError> {
-        let entry = WorkspaceAudit::MemberJoinedByGroup { user, role };
+        let entry = WorkspaceAudit::MemberJoinedByGroup { user, role, rule };
         self.add(user, (role, LetInBy::Rule), &entry).await
     }
 

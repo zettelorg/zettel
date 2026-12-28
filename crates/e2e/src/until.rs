@@ -5,8 +5,13 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use zettel_test_support::TestDb;
 
-/// Longer than anything takes, even on a busy machine.
-const PATIENCE: Duration = Duration::from_secs(30);
+/// Longer than anything takes, so that a test says what it waited for before nextest ends it: after a minute on
+/// the machine of a developer, and after six in CI, whose machines are several times slower.
+pub(crate) fn patience() -> Duration {
+    let in_ci = std::env::var_os("CI").is_some();
+    Duration::from_secs(if in_ci { 150 } else { 30 })
+}
+
 /// Between two looks.
 const MOMENT: Duration = Duration::from_millis(2);
 
@@ -22,7 +27,7 @@ pub async fn until(what: &str, mut is_so: impl AsyncFnMut() -> Result<bool>) -> 
         }
         anyhow::Ok(())
     };
-    let waited = tokio::time::timeout(PATIENCE, waiting).await;
+    let waited = tokio::time::timeout(patience(), waiting).await;
     waited.with_context(|| format!("it never came to this: {what}"))?
 }
 

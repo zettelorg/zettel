@@ -43,7 +43,9 @@ async fn call(stage: &Stage, token: &str, call: &serde_json::Value) -> Result<(G
     }
     let refusal: serde_json::Value = serde_json::from_slice(&answer)?;
     let code = &refusal["result"]["structuredContent"]["code"];
-    ensure!(*code == "page_busy" || *code == "rate_limited", "{refusal}");
+    // The last one is what a slow machine says while all connections to the database are in use.
+    let come_back = ["page_busy", "rate_limited", "unavailable"];
+    ensure!(come_back.iter().any(|it| *code == *it), "{refusal}");
     Ok((Got::ComeBack, 0))
 }
 

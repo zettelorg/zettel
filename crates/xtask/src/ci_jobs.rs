@@ -8,13 +8,15 @@
 
 use std::collections::BTreeSet;
 
+use crate::ci_parity::workflow_tasks;
+
 /// The job id of the required status check.
 pub(crate) const CI_JOB: &str = "ci";
 
 /// What `ci_parity` checks beyond the task sets.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Jobs {
-    /// Jobs (other than [`CI_JOB`]) with at least one `mise run` step.
+    /// Jobs (other than [`CI_JOB`]) with at least one `mise run` step that is more than set-up.
     pub(crate) gated: BTreeSet<String>,
     /// The `needs:` of [`CI_JOB`]; `None` when there is no such job or it needs nothing.
     pub(crate) needs: Option<BTreeSet<String>>,
@@ -165,16 +167,14 @@ pub(crate) fn job_bodies(text: &str) -> Vec<(&str, Vec<&str>)> {
     jobs
 }
 
-pub(crate) fn read(text: &str) -> Jobs {
+/// `setup` has the tasks that check nothing, so that a job may consist of them and be outside the verdict.
+pub(crate) fn read(text: &str, setup: &BTreeSet<String>) -> Jobs {
     let mut jobs = Jobs::default();
     for (id, body) in job_bodies(text) {
         if id == CI_JOB {
             jobs.needs = needs_of(body.iter().copied());
             jobs.checked = checked_results(&body);
-        } else if body
-            .iter()
-            .any(|line| !is_comment(line) && line.contains("mise run "))
-        {
+        } else if !workflow_tasks(&body.join("\n")).is_subset(setup) {
             jobs.gated.insert(id.to_owned());
         }
     }
@@ -190,6 +190,10 @@ pub(crate) fn read(text: &str) -> Jobs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(text: &str) -> Jobs {
+        super::read(text, &set(&["prepare"]))
+    }
 
     fn set(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|s| (*s).to_owned()).collect()
@@ -278,6 +282,17 @@ mod tests {
         assert!(!checked(&[other, "exit 1", "fi"]), "a cancelled job passes");
         let wrong = "if [ \"$x\" != \"success\" ]; then";
         assert!(!checked(&[wrong, "exit 1", "fi"]), "tests another variable");
+    }
+
+    #[test]
+    fn a_job_of_nothing_but_setup_tasks_gates_nothing() {
+        let with = |task: &str| {
+            format!(
+                "jobs:\n  a:\n    steps:\n      - run: mise run prepare\n      - run: mise run {task}\n"
+            )
+        };
+        assert!(read(&with("prepare")).gated.is_empty());
+        assert_eq!(read(&with("lint")).gated, set(&["a"]));
     }
 
     #[test]

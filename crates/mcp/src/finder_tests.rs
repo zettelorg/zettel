@@ -40,8 +40,50 @@ async fn words_find_the_tool_that_does_it() {
             "{query}: {names:?}"
         );
     }
-    assert_eq!(found("", &caller).await, Vec::<Value>::new());
-    assert_eq!(found("Zeppelin", &caller).await, Vec::<Value>::new());
+}
+
+/// What a list shows in short has to be found by its name, with everything.
+#[tokio::test]
+async fn a_name_finds_that_tool_and_all_that_is_known_about_it() {
+    let caller = caller(TokenScope::Admin);
+    for tool in tools().all() {
+        let entry = found(tool.name(), &caller).await;
+        let [entry] = entry.as_slice() else {
+            panic!("{}: {entry:?}", tool.name());
+        };
+        assert_eq!(entry["name"], tool.name());
+        assert_eq!(entry["description"], tool.text());
+        let schema = Value::Object(tool.schema().as_ref().clone());
+        assert_eq!(entry["input_schema"], schema, "{}", tool.name());
+    }
+    let several = found("`set_page_access`, restrict_page", &caller).await;
+    let names: Vec<_> = several.iter().map(|it| &it["name"]).collect();
+    assert_eq!(names, ["set_page_access", "restrict_page"]);
+}
+
+/// Nobody has to guess the right word: whoever finds nothing reads what there is.
+#[tokio::test]
+async fn whoever_finds_nothing_reads_the_names_of_what_they_may_use() {
+    for (query, scope) in [
+        ("", TokenScope::Admin),
+        ("Zeppelin", TokenScope::Admin),
+        ("Zeppelin", TokenScope::Read),
+    ] {
+        let caller = caller(scope);
+        let query = ("find_tools", json!({ "query": query }));
+        let answer = run(&tools(), query, &caller, &FakeApi::default()).await;
+        let answer = answer.unwrap();
+        assert_eq!(answer["tools"], json!([]));
+        assert!(answer["note"].as_str().unwrap().contains("ask again"));
+        let areas = answer["names"].as_object().unwrap().values();
+        let mut names: Vec<_> = areas.flat_map(|area| area.as_array().unwrap()).collect();
+        names.sort_unstable_by_key(|name| name.as_str());
+        let tools = tools();
+        let usable = tools.all().iter().filter(|tool| tool.is_for(&caller));
+        let usable: Vec<_> = usable.map(Tool::name).collect();
+        assert_eq!(names, usable);
+        assert!(answer.to_string().len() < 4000, "{answer}");
+    }
 }
 
 /// One entry of what `find_tools` answers.
@@ -58,11 +100,15 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     let reads = entry("list_members", &admin).await;
     assert_eq!(
         (&reads["effect"], &reads["call"]),
-        (&json!("read"), &json!("with `run_read_tool`"))
+        (
+            &json!("read"),
+            &json!("by its own name if it is in your list, or with `run_read_tool`")
+        )
     );
     assert_eq!(reads["input_schema"]["type"], "object");
     let changes = entry("duplicate_page", &admin).await;
-    assert_eq!(changes["call"], "with `run_tool`");
+    let how = "by its own name if it is in your list, or with `run_tool`";
+    assert_eq!(changes["call"], how);
     let for_all = entry("rename_group", &admin).await;
     assert!(
         for_all["call"]
@@ -72,7 +118,7 @@ async fn it_says_how_to_call_each_and_why_one_cannot_be() {
     );
     let shares = entry("set_page_access", &admin).await;
     assert!(shares["call"].as_str().unwrap().contains("by its own name"));
-    assert!(shares["input_schema"].is_null());
+    assert_eq!(shares["input_schema"]["type"], "object");
 
     let reader = caller(TokenScope::Read);
     for name in [
@@ -200,16 +246,22 @@ async fn wrong_arguments_name_themselves() {
 }
 
 #[test]
-fn a_program_that_only_reads_is_not_offered_to_change() {
-    let names = |scope| {
-        let definitions = definitions(&caller(scope));
+fn nobody_is_offered_a_finder_without_a_use_for_it() {
+    let names = |scope, shown| {
+        let (tools, caller) = (tools(), caller(scope));
+        let definitions = definitions(&tools, &caller, shown);
         definitions
             .map(|it| it.name.into_owned())
             .collect::<Vec<_>>()
     };
-    assert_eq!(names(TokenScope::Read), ["find_tools", "run_read_tool"]);
+    let core = Shown::Core;
     assert_eq!(
-        names(TokenScope::Write),
+        names(TokenScope::Read, core),
+        ["find_tools", "run_read_tool"]
+    );
+    assert_eq!(
+        names(TokenScope::Write, core),
         ["find_tools", "run_read_tool", "run_tool"]
     );
+    assert_eq!(names(TokenScope::Admin, Shown::All), ["find_tools"]);
 }

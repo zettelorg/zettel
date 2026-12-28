@@ -29,10 +29,9 @@ concurrency:
 jobs:
   lint:
     name: Conventional Commits
-    # A draft (on Gitea, a title that starts with "WIP:") has not had to settle its title yet, and the
-    # prefix itself would fail. Dropping it is an `edited` event, which brings the check back.
+    # A draft has not had to settle its title yet. `ready_for_review` brings the check back.
     if: github.event.pull_request.draft == false
-    runs-on: duck-runner-small
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       # The check is plain bash: install no tools.
@@ -43,13 +42,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Setup mise
-        uses: jdx/mise-action@9b200bcecbfd6303e69a4a261b2e09e3757440a7 # v5.2.0
-        with:
-          version: 2026.10.13
-          install: false
-          cache: false
-          github_token: ""
+      - name: Set up
+        uses: $/.github/actions/setup
       - run: mise run pr:title
         env:
           TITLE: ${{ github.event.pull_request.title }}

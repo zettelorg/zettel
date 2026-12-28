@@ -33,6 +33,11 @@ async fn settle_in(db: &Db, world: &World, fixture: &Fixture, n: u8) -> Result<S
     Ok(both)
 }
 
+/// A group of the provider let everybody in, everywhere.
+pub(super) const BY_A_RULE: &str =
+    "INSERT INTO membership_rules (workspace_id, user_id, provider_group, role, follows)
+     SELECT workspace_id, user_id, 'family', 'guest', TRUE FROM memberships";
+
 /// Workspace B, and what it held at the beginning.
 struct Untouched<'a> {
     db: &'a TestDb,
@@ -60,6 +65,7 @@ async fn nothing_done_in_one_workspace_reaches_into_the_other() -> Result<()> {
     }
     let both = settle_in(&db, &world, &world.a, 1).await?;
     let elsewhere = settle_in(&db, &world, &world.b, 2).await?;
+    test_db.run(BY_A_RULE, &[]).await?;
     let owner = scope(&db, &world.a.owner, world.a.id).await?;
     let b = Untouched {
         db: &test_db,

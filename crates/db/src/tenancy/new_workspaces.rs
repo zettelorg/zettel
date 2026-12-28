@@ -11,6 +11,10 @@
 //! - an admin of the server made the workspace in which they are, or were, a member;
 //! - a rule for a group of the sign-in provider made them a member, because an admin writes those rules;
 //! - they came through the provider by themselves, where everybody may, and no rule made only a guest of them.
+//!
+//! It says how somebody was let in, and not where they are now. So it stays when they leave, are removed, are taken out
+//! by a rule that follows its group, or disconnect from the provider: whoever was a member once has been let in, and a
+//! guest does not become more by losing even that.
 
 use std::sync::Arc;
 

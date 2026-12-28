@@ -34,7 +34,8 @@ async fn an_import_waits_for_postgres_and_goes_on() -> Result<()> {
     })
     .await?;
     let root = start(&member, import, stage.pages.team.top()).await?;
-    for pages in [20, 70] {
+    // After the first batch, and after the next one.
+    for pages in [20, 45] {
         until("some pages are there", async || {
             let made = "SELECT id::text FROM pages WHERE title LIKE 'Note %' OFFSET $1::int";
             // Beside those of the measure.

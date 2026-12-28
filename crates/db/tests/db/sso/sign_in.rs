@@ -41,7 +41,7 @@ async fn somebody_who_is_connected_signs_in_and_a_stranger_does_not() -> Result<
     assert_eq!(
         (me.email.as_str(), me.display_name.as_str()),
         ("ana@example.org", "Ana"),
-        "the account does not follow the provider"
+        "she has both from here, where she made her account"
     );
     let stored = "SELECT concat_ws(' ', i.email, o.sid, o.auth_time IS NULL,
                          s.expires_at - s.created_at, i.last_used_at IS NOT NULL)
@@ -80,6 +80,79 @@ async fn somebody_new_gets_an_account_without_a_password_or_a_workspace() -> Res
     // The next time they are known.
     assert_eq!(user(server.sign_in(&cy, Admit::Known, 2).await?)?, id);
     assert_eq!(server.log().await?.len(), 1);
+    server.test.close().await
+}
+
+/// What everybody sees somebody called, after each step.
+#[tokio::test]
+async fn a_name_from_the_provider_follows_it_until_somebody_changes_it_here() -> Result<()> {
+    let server = Server::new().await?;
+    let mut cy = Claims::of("Cy")?;
+    let id = user(server.sign_in(&cy, Admit::Anyone, 1).await?)?;
+    let called = async || {
+        let name = "SELECT display_name FROM users WHERE id = $1::uuid";
+        let name = server.test.texts(name, &[&id.0.to_string()]).await?;
+        name.into_iter().flatten().next().context("no account")
+    };
+    for (n, says, expected) in [
+        (2, Some("Cy Smith"), "Cy Smith"),
+        (3, None, "Cy Smith"),
+        (4, Some("Cy Jones"), "Cy Jones"),
+    ] {
+        cy.name = says.map(|name| name.to_owned().try_into()).transpose()?;
+        server.sign_in(&cy, Admit::Known, n).await?;
+        assert_eq!(called().await?, expected);
+    }
+
+    let own = by_secret(&server.db, &secret(4)).await?;
+    let own = own.context("signed in")?;
+    let change = async |name: &str| {
+        let name = name.to_owned().try_into()?;
+        anyhow::Ok(server.db.update_profile(&own, &name).await?)
+    };
+    change("Captain Cy").await?;
+    // Also when the provider says for a while what they have chosen here.
+    for (n, says) in [
+        (5, "Cy Jones"),
+        (6, "Cy Smith"),
+        (7, "Captain Cy"),
+        (8, "Cy Jones-Smith"),
+    ] {
+        cy.name = Some(says.to_owned().try_into()?);
+        server.sign_in(&cy, Admit::Known, n).await?;
+        assert_eq!(called().await?, "Captain Cy", "the provider says {says}");
+    }
+    server.test.close().await
+}
+
+/// It cannot tell whether somebody has changed the name before, unless it is the one that the provider says.
+#[tokio::test]
+async fn an_account_from_before_follows_if_it_has_the_name_of_the_provider() -> Result<()> {
+    let server = Server::new().await?;
+    let mut others = Vec::new();
+    for (n, name) in [(1, "Cy"), (2, "Dee")] {
+        let claims = Claims::of(name)?;
+        user(server.sign_in(&claims, Admit::Anyone, n).await?)?;
+        others.push((n, claims));
+    }
+    for sql in [
+        "UPDATE identities SET name = NULL",
+        "UPDATE users SET display_name = 'Deirdre' WHERE display_name = 'Dee'",
+    ] {
+        server.test.run(sql, &[]).await?;
+    }
+    for (more, suffix) in [(2, ""), (4, " Smith")] {
+        for (n, claims) in &others {
+            let mut claims = claims.clone();
+            let name = claims.name.as_ref().context("no name")?.as_str();
+            claims.name = Some(format!("{name}{suffix}").try_into()?);
+            server.sign_in(&claims, Admit::Known, n + more).await?;
+        }
+    }
+    let names = "SELECT display_name FROM users WHERE password_hash IS NULL ORDER BY 1";
+    let names: Vec<_> = server.test.texts(names, &[]).await?;
+    let names: Vec<_> = names.into_iter().flatten().collect();
+    assert_eq!(names, ["Cy Smith", "Deirdre"]);
     server.test.close().await
 }
 

@@ -114,6 +114,9 @@ pub(crate) enum Unnamed {
     SigningIn,
     /// The browser is signed out, once or twice.
     SigningOut,
+    /// What rules of the provider gave goes, one workspace after another, before the connection does. That comes last
+    /// and has the name. A second one finds the name first, and one after a crash goes on.
+    Disconnecting,
     /// The server itself, somebody at its command line, or the provider.
     Machine,
 }

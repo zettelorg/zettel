@@ -24,12 +24,7 @@ ARG CARGO_CHEF_VERSION=0.1.78
 FROM rust:${RUST_VERSION}-slim-trixie AS chef
 ARG CARGO_CHEF_VERSION
 WORKDIR /src
-# The two optional secrets, here and on the cargo steps below, are a crates.io mirror's configuration
-# and token (scripts/ci/cargo-mirror.sh). They exist only while the step runs, never in a layer.
-# Without them cargo downloads from crates.io, and Cargo.lock's checksums decide either way.
-RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
-    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
-    cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
+RUN cargo install cargo-chef --locked --version "${CARGO_CHEF_VERSION}"
 
 # --- find: the title search for the browser. All of crates/, because `--locked`
 # needs every member of the workspace. A change elsewhere in there compiles it
@@ -39,9 +34,7 @@ RUN rustup target add wasm32-unknown-unknown
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY scripts/find ./scripts/find
-RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
-    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
-    bash scripts/find/build.sh
+RUN bash scripts/find/build.sh
 
 # --- web: build the SPA with the exact pinned pnpm. Installed from the npm
 # registry (sha512-verified by npm), not via corepack: Node stopped bundling
@@ -72,9 +65,7 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 # Same binary and feature selection as the real build below, so everything
 # cooked here is reused and nothing extra (e.g. xtask's deps) is compiled.
-RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
-    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
-    cargo chef cook --release --locked -p zettel-server --bin zettel --features embed-ui --recipe-path recipe.json
+RUN cargo chef cook --release --locked -p zettel-server --bin zettel --features embed-ui --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # `sqlx::migrate!` embeds the SQL migrations at compile time too.
@@ -83,9 +74,7 @@ COPY migrations ./migrations
 COPY --from=web /web/dist ./web/dist
 # What `GET /api/info` answers. Here, so that another version compiles only what is below.
 ARG ZETTEL_VERSION=0.0.0-dev
-RUN --mount=type=secret,id=cargo-config,target=/usr/local/cargo/config.toml \
-    --mount=type=secret,id=cargo-credentials,target=/usr/local/cargo/credentials.toml \
-    cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
+RUN cargo build --release --locked -p zettel-server --bin zettel --features embed-ui
 # The runtime image has no shell that could make a folder.
 RUN install --directory --mode 0700 --owner 65532 --group 65532 /cache/zettel
 

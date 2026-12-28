@@ -241,6 +241,7 @@ fn defaults() -> BTreeMap<String, String> {
             "ZETTEL_OIDC_CLIENT_SECRET_FILE",
             needed("ZETTEL_OIDC_CLIENT_SECRET_FILE"),
         ),
+        ("ZETTEL_OIDC_GROUPS", none(sso.groups.is_empty())),
         ("ZETTEL_OIDC_ISSUER", none(bare.sso.is_none())),
         ("ZETTEL_OIDC_NAME", sso.name.as_str().to_owned()),
         (

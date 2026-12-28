@@ -37,12 +37,15 @@ pub struct AppState {
     sockets: TaskTracker,
 }
 
-/// The addresses that groups of the provider lead to are reserved, whether there is such a workspace or not.
+/// The addresses that rules for groups of the provider name are reserved, whether there is such a workspace or not.
 fn new_workspaces(config: &Config) -> NewWorkspaceRules {
-    let groups = config.sso.iter().flat_map(|sso| &sso.workspaces);
+    let joins = config.sso.iter().flat_map(|sso| &sso.workspaces);
+    let fills = config.sso.iter().flat_map(|sso| &sso.groups);
+    let named = joins.map(|rule| &rule.workspace);
+    let named = named.chain(fills.map(|rule| &rule.workspace));
     NewWorkspaceRules {
         makers: config.new_workspaces,
-        reserved: groups.map(|rule| rule.workspace.clone()).collect(),
+        reserved: named.cloned().collect(),
     }
 }
 

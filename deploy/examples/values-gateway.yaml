@@ -1,9 +1,4 @@
 # Zettel behind a Gateway (Gateway API), which has the certificate.
-defaultPodOptions:
-  # The registry wants to know who asks (docs/kubernetes.md).
-  imagePullSecrets:
-    - name: zettel-registry
-
 controllers:
   zettel:
     containers:

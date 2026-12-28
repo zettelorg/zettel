@@ -3,7 +3,9 @@
 use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use zettel_api::{ApiErrorCode, GroupRule, InviteRole, Me, PasswordSignIn, WorkspaceRole};
+use zettel_api::{
+    ApiErrorCode, GroupEffect, GroupRule, InviteRole, Me, PasswordSignIn, WorkspaceRole,
+};
 use zettel_oidc_mock::{Misbehaviour, Persona};
 use zettel_server::Config;
 use zettel_test_support::fixtures::Actor;
@@ -17,7 +19,7 @@ fn invite(token: &str) -> Value {
 }
 
 /// Two workspaces of Root's, and an invite into the first.
-async fn workspaces(rig: &Rig) -> Result<()> {
+pub(super) async fn workspaces(rig: &Rig) -> Result<()> {
     let root = rig.root.id.0.to_string();
     for sql in [
         "INSERT INTO workspaces (id, name, slug)
@@ -34,7 +36,7 @@ async fn workspaces(rig: &Rig) -> Result<()> {
     Ok(())
 }
 
-fn roles(me: &Me) -> Vec<(&str, WorkspaceRole)> {
+pub(super) fn roles(me: &Me) -> Vec<(&str, WorkspaceRole)> {
     me.workspaces
         .iter()
         .map(|workspace| (workspace.slug.as_str(), workspace.role))
@@ -108,6 +110,7 @@ fn rules(config: &mut Config) {
             group,
             workspace,
             role,
+            effect: GroupEffect::Add,
         })
     };
     if let Some(sso) = &mut config.sso {
@@ -123,7 +126,7 @@ fn rules(config: &mut Config) {
 }
 
 #[tokio::test]
-async fn groups_bring_people_into_workspaces_and_never_out() -> Result<()> {
+async fn a_rule_that_only_adds_brings_people_into_workspaces_and_never_out() -> Result<()> {
     let mut rig = Rig::with(rules).await?;
     workspaces(&rig).await?;
     rig.connect(&rig.ana, &rig.who).await?;
