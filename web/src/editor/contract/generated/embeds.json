@@ -19,12 +19,6 @@
       "referrer": "nothing"
     },
     {
-      "kind": "figma",
-      "name": "Figma",
-      "origin": "https://embed.figma.com",
-      "referrer": "nothing"
-    },
-    {
       "kind": "loom",
       "name": "Loom",
       "origin": "https://www.loom.com",
@@ -264,42 +258,6 @@
     },
     {
       "href": "https://www.figma.com/design/AbCdEf0123456789/A-name?node-id=1-2&t=x",
-      "embed": {
-        "kind": "figma",
-        "frame": "https://embed.figma.com/design/AbCdEf0123456789?embed-host=zettel&node-id=1-2"
-      }
-    },
-    {
-      "href": "https://www.figma.com/file/AbCdEf0123456789/A-name",
-      "embed": {
-        "kind": "figma",
-        "frame": "https://embed.figma.com/design/AbCdEf0123456789?embed-host=zettel"
-      }
-    },
-    {
-      "href": "https://figma.com/proto/AbCdEf0123456789",
-      "embed": {
-        "kind": "figma",
-        "frame": "https://embed.figma.com/proto/AbCdEf0123456789?embed-host=zettel"
-      }
-    },
-    {
-      "href": "https://www.figma.com/board/AbCdEf0123456789/A-board?node-id=0%3A1",
-      "embed": {
-        "kind": "figma",
-        "frame": "https://embed.figma.com/board/AbCdEf0123456789?embed-host=zettel"
-      }
-    },
-    {
-      "href": "https://www.figma.com/design/short",
-      "embed": null
-    },
-    {
-      "href": "https://www.figma.com/community/file/1234567890",
-      "embed": null
-    },
-    {
-      "href": "https://www.figma.com/design/AbCdEf..0123456789",
       "embed": null
     },
     {

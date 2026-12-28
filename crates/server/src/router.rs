@@ -12,8 +12,7 @@ use crate::openapi::{describe, describe_layers, describe_single_lines};
 use crate::{
     ApiError, AppState, Mcp, activity, assistant, audience, collab, content, docs, events, exports,
     files, http, identity, imports, mcp, meta, pages, personal, previews, public, search, sharing,
-    spa,
-    spaces, sso, tags, tenancy,
+    spa, spaces, sso, tags, tenancy,
 };
 
 /// Builds the full application router.

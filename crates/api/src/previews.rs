@@ -201,7 +201,9 @@ impl PreviewHost {
 fn is_host(text: &str) -> bool {
     let is_of_a_name =
         |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_');
-    let in_brackets = text.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+    let in_brackets = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
     match in_brackets {
         // An address of IPv6, in the one spelling that it has. One that only holds an address of IPv4 is written
         // as that.

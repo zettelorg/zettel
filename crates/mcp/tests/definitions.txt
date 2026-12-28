@@ -1299,8 +1299,9 @@ A page that is in the trash, that the caller cannot see or that does not exist i
 === list_previews
 Lists what the server has found behind links on a page, oldest first and 100 at a time.
 
-All texts in it come from other sites. A picture is downloaded like a file of the page. While one is fetched,
-its state is `waiting`, and `pages_changed` tells when that is over.
+The title and the description of each are words of other sites. `host` is whose server answered, as this server
+found it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and
+`pages_changed` tells when that is over.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {

@@ -4646,7 +4646,7 @@
         "type": "object"
       },
       "LinkPreviewContent": {
-        "description": "What the other site says about the page. All of its texts are plain text, never HTML.",
+        "description": "What was found behind the link. `title` and `description` are what the other site says about the page: plain\ntext, never HTML. `host` is whose server answered, as this server found it.",
         "properties": {
           "description": {
             "oneOf": [
@@ -4661,6 +4661,9 @@
           "fetched_at": {
             "$ref": "#/components/schemas/Timestamp"
           },
+          "host": {
+            "$ref": "#/components/schemas/PreviewHost"
+          },
           "picture": {
             "oneOf": [
               {
@@ -4671,9 +4674,6 @@
                 "type": "null"
               }
             ]
-          },
-          "site": {
-            "$ref": "#/components/schemas/PreviewSite"
           },
           "title": {
             "oneOf": [
@@ -4687,7 +4687,7 @@
           }
         },
         "required": [
-          "site",
+          "host",
           "fetched_at"
         ],
         "type": "object"
@@ -6657,12 +6657,11 @@
         "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
-      "PreviewSite": {
-        "description": "What another site calls itself, or the name of its server. Plain text of a stranger: one line, and all of\nit shows.",
-        "format": "single-line",
-        "maxLength": 100,
+      "PreviewHost": {
+        "description": "The name of the server that answered when a link was fetched, after every redirect, as an address has it:\n`example.org`, or its number. This server finds it out from the address. What the page calls itself is not\nkept, because any page can take the name of another.",
+        "format": "host-name",
+        "maxLength": 253,
         "minLength": 1,
-        "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F\\u2028-\\u202E\\u2066-\\u2069]*$",
         "type": "string"
       },
       "PreviewTitle": {
@@ -17769,7 +17768,7 @@
     },
     "/api/workspaces/{workspace_id}/pages/{page_id}/link-previews": {
       "get": {
-        "description": "All texts in it come from other sites. A picture is downloaded like a file of the page. While one is fetched,\nits state is `waiting`, and `pages_changed` tells when that is over.",
+        "description": "The title and the description of each are words of other sites. `host` is whose server answered, as this server\nfound it. A picture is downloaded like a file of the page. While one is fetched, its state is `waiting`, and\n`pages_changed` tells when that is over.",
         "operationId": "list_previews",
         "parameters": [
           {

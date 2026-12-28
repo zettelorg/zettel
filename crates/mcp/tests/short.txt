@@ -772,7 +772,7 @@ Gets up to 100 pages by their ids, without their content. `find_tools` with this
 === list_previews
 Lists what the server has found behind links on a page, oldest first and 100 at a time.
 
-All texts in it come from other sites. `find_tools` with this name has the rest.
+The title and the description of each are words of other sites. `find_tools` with this name has the rest.
 
 {"readOnlyHint":true,"destructiveHint":false,"openWorldHint":true}
 {
