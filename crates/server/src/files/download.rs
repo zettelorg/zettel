@@ -12,6 +12,7 @@ use zettel_db::public::Visitor;
 use zettel_db::{Db, DbError, PageAccess};
 
 use super::FileTurn;
+use crate::http::keeping;
 
 /// How long somebody may go on reading after their access was taken away.
 const LOOK_AGAIN: Duration = Duration::from_secs(10);
@@ -31,18 +32,6 @@ impl Reader {
             Self::Member(page) => db.is_still_readable(page, file).await,
             Self::Visitor(visitor, page) => db.visited_file(visitor, *page, file).await.map(drop),
         }
-    }
-}
-
-/// A piece that is on its way to a visitor, with the turn that it is a part of.
-struct Taken {
-    bytes: bytes::Bytes,
-    _turn: Arc<FileTurn>,
-}
-
-impl AsRef<[u8]> for Taken {
-    fn as_ref(&self) -> &[u8] {
-        &self.bytes
     }
 }
 
@@ -98,12 +87,8 @@ impl Download {
         }
         Ok(match self.reader {
             Reader::Member(_) => piece,
-            Reader::Visitor(..) => piece.map(|bytes| {
-                bytes::Bytes::from_owner(Taken {
-                    bytes,
-                    _turn: Arc::clone(&self.turn),
-                })
-            }),
+            // A piece that is on its way to a visitor has the turn that it is a part of.
+            Reader::Visitor(..) => piece.map(|bytes| keeping(bytes, Arc::clone(&self.turn))),
         })
     }
 }

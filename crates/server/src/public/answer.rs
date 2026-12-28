@@ -7,7 +7,7 @@
 //! meanwhile.
 //!
 //! - **Nobody can have much of it**, whatever addresses they have: a share counts for the /64 of an IPv6 address, and for
-//!   the /56 and the /48 around it, which is what a provider gives to one customer. See [`SHARES`].
+//!   the /56 and the /48 around it, which is what a provider gives to one customer. See [`Parts`].
 //! - **Nobody can have it for long:** as long as an answer has room, its connection has to move ([`Haste`]).
 //! - **What is larger than the share of one address has room of its own**, one at a time for each /48. It counts for all
 //!   that it takes. So a few very large pages keep out others like them, and no usual page.
@@ -25,7 +25,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use crate::app_error::AppError;
 use crate::http::fair::Key as _;
 use crate::http::turns::{COME_BACK, Lanes};
-use crate::http::{Haste, Hurry, Network};
+use crate::http::{Haste, Network, Parts, keeping};
 use crate::memory::Memory;
 
 const KIB: usize = 1 << 10;
@@ -34,33 +34,17 @@ const MIB: usize = 1 << 20;
 /// What is counted. An answer takes at least one, whatever its size, because the connection takes some as well.
 const UNIT: usize = 64 * KIB;
 
-/// The part of the room for one IPv4 address or one /64, for one /56 and for one /48: a sixteenth, a twelfth and an
-/// eighth. So eight customers of providers have to come together to fill it, and one who has a /56 leaves something for the
-/// others in the same /48.
-const SHARES: [usize; 3] = [16, 12, 8];
-
 /// The room for answers that are on their way. Clones share it.
 #[derive(Debug, Clone)]
 pub(crate) struct Unread {
     units: usize,
+    /// What one visitor has of it at most.
+    shares: Parts,
     usual: Arc<Semaphore>,
     by_network: Lanes<Network>,
     /// As much once more, for what is larger than a share.
     large: Arc<Semaphore>,
     large_by_network: Lanes<Network>,
-}
-
-/// An answer with the room that it takes. It is gone when nobody has a piece of it any more.
-struct Kept {
-    json: Vec<u8>,
-    _room: Vec<OwnedSemaphorePermit>,
-    _hurry: Hurry,
-}
-
-impl AsRef<[u8]> for Kept {
-    fn as_ref(&self) -> &[u8] {
-        &self.json
-    }
 }
 
 impl Unread {
@@ -69,6 +53,7 @@ impl Unread {
         let units = (memory.bytes() / 16).clamp(16 * MIB, 128 * MIB) / UNIT;
         Self {
             units,
+            shares: Parts::of(units),
             usual: Arc::new(Semaphore::new(units)),
             by_network: Lanes::default(),
             large: Arc::new(Semaphore::new(units)),
@@ -91,25 +76,21 @@ impl Unread {
             serde_json::to_vec(answer).map_err(|error| AppError::Internal(error.into()))?;
         json.shrink_to_fit();
         let units = json.len().div_ceil(UNIT).max(1);
-        let kept = Bytes::from_owner(Kept {
-            json,
-            _room: self.room(network, units)?,
-            _hurry: haste.hurry(),
-        });
-        Ok(respond(kept))
+        // The answer with the room that it takes, until nobody has a piece of it any more.
+        let room = self.room(network, units)?;
+        Ok(respond(keeping(json, (room, haste.hurry()))))
     }
 
     fn room(&self, network: Network, units: usize) -> Result<Vec<OwnedSemaphorePermit>, AppError> {
-        let is_large = units > self.units / SHARES[0];
+        let is_large = units > self.shares.nearest();
         if is_large {
             let own = self.large_by_network.lane(network.largest(), 1);
             // One that takes more than all of it goes alone.
             let units = units.min(self.units);
             return Ok(vec![take(own, 1)?, take(Arc::clone(&self.large), units)?]);
         }
-        let networks = network.and_around().zip(SHARES);
-        let shares = networks.map(|(network, part)| {
-            let share = self.by_network.lane(network, self.units / part);
+        let shares = self.shares.around(network).map(|(network, share)| {
+            let share = self.by_network.lane(network, share);
             take(share, units)
         });
         let mut taken = shares.collect::<Result<Vec<_>, _>>()?;
@@ -244,9 +225,10 @@ mod tests {
             tenths => format!("{}.{} MiB", tenths / 10, tenths % 10),
         };
         for (memory, name) in [(256, "256 MiB"), (1024, "1 GiB"), (2048, "2 GiB and more")] {
-            let units = Unread::with(Memory::from_mib(memory)).units;
-            let mut expected = vec![name.to_owned(), mib(units)];
-            expected.extend(SHARES.map(|part| mib(units / part)));
+            let Unread { units, shares, .. } = Unread::with(Memory::from_mib(memory));
+            let [of_56, of_48] = shares.wider();
+            let expected = [units, shares.nearest(), of_56, of_48].map(mib);
+            let expected = [vec![name.to_owned()], expected.to_vec()].concat();
             let row = format!("| {name} ");
             let row = written.lines().find(|line| line.starts_with(&row));
             let cells = row.unwrap().trim_matches('|').split('|');

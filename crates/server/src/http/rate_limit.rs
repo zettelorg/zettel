@@ -96,13 +96,24 @@ pub(crate) struct Network {
 }
 
 impl Network {
+    /// The network of so many bits around `ip`. Nothing else makes one, so two ways to write an address are one network
+    /// everywhere: an IPv4 address inside IPv6 (`::ffff:192.0.2.1`) is the IPv4 address, and an IPv4 address is a network
+    /// by itself, however many bits are asked for. The other ways to put an IPv4 address into an IPv6 one, such as 6to4,
+    /// are left as they are: each gives one /48 at most, which counts as one.
+    fn of(ip: Option<IpAddr>, prefix: u32) -> Self {
+        let ip = ip.map(|ip| match ip.to_canonical() {
+            IpAddr::V4(v4) => IpAddr::V4(v4),
+            IpAddr::V6(v6) => {
+                let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
+                IpAddr::V6(Ipv6Addr::from_bits(bits))
+            }
+        });
+        Self { ip, prefix }
+    }
+
     /// The narrowest network around `ip`: whoever is one person, as far as can be known.
     pub(crate) fn nearest(ip: Option<IpAddr>) -> Self {
-        let nearest = Self::around(ip).next().map(|(_, network)| network);
-        nearest.unwrap_or(Self {
-            ip: None,
-            prefix: PREFIXES[0].0,
-        })
+        Self::of(ip, PREFIXES[0].0)
     }
 
     /// It and the wider ones around it, the narrowest first. IPv4 has only itself.
@@ -113,25 +124,15 @@ impl Network {
     /// Every network around `ip` that has a limit, the narrowest first, and how many times the size of
     /// the limit applies. IPv4 has only the first.
     pub(super) fn around(ip: Option<IpAddr>) -> impl Iterator<Item = (u32, Self)> {
-        let ip = ip.map(|ip| ip.to_canonical());
+        // The wider ones are around the narrowest, which has settled what kind of address it is.
+        let Self { ip, .. } = Self::nearest(ip);
         let count = if ip.is_some_and(|ip| ip.is_ipv6()) {
             PREFIXES.len()
         } else {
             1
         };
-        PREFIXES
-            .into_iter()
-            .take(count)
-            .map(move |(prefix, times)| {
-                let ip = ip.map(|ip| match ip {
-                    IpAddr::V4(v4) => IpAddr::V4(v4),
-                    IpAddr::V6(v6) => {
-                        let bits = v6.to_bits() & (u128::MAX << (128 - prefix));
-                        IpAddr::V6(Ipv6Addr::from_bits(bits))
-                    }
-                });
-                (times, Self { ip, prefix })
-            })
+        let prefixes = PREFIXES.into_iter().take(count);
+        prefixes.map(move |(prefix, times)| (times, Self::of(ip, prefix)))
     }
 }
 

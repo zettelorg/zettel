@@ -51,9 +51,11 @@ large pages all the time, an import that needs nearly all of that memory may not
 Whoever reads a page by a [public link](configuration.md#zettel_public_links) has no account, so what they take counts for their address. They have
 room and places of their own: however many of them come, nobody who is signed in waits for them or is refused.
 
+Of what all visitors have, one IPv4 address or one /64 of IPv6 gets a sixteenth at most, a /56 a twelfth and a /48 an eighth: a provider gives
+a whole /56 or /48 to one customer. That is so for pages and for files alike.
+
 **Pages.** A page that is on its way to a visitor stays in memory until they have taken it. All such pages together get a sixteenth of the
-server's memory, 16 MiB at least and 128 MiB at most. One IPv4 address or one /64 of IPv6 has a sixteenth of that, a /56 a twelfth and a /48 an
-eighth: a provider gives a whole /56 or /48 to one customer.
+server's memory, 16 MiB at least and 128 MiB at most.
 
 | Memory of the server | For all visitors | One IPv4 address or /64 | One /56  | One /48 |
 | -------------------- | ---------------- | ----------------------- | -------- | ------- |
@@ -64,7 +66,7 @@ eighth: a provider gives a whole /56 or /48 to one customer.
 A page that is larger than the part of one address has as much room once more, which only such pages share. One address, or one /48, gets one of
 them at a time.
 
-**Files.** Visitors download 48 files at a time: 6 for one IPv4 address or /64, 7 for a /56 and 8 for a /48. The next ones wait for up to 50
+**Files.** Visitors download 48 files at a time: 3 for one IPv4 address or /64, 4 for a /56 and 6 for a /48. The next ones wait for up to 50
 seconds.
 
 Whoever finds no room is told `rate_limited`, and to come back a second later.
@@ -75,8 +77,8 @@ holds for people who are signed in.
 
 - A page counts by itself. On a line of 128 kbit/s or more, a page of any size arrives. On a slower one it arrives only if it is through
   within the first minute: about 500 KiB at 64 kbit/s. Pages are compressed on their way, so that is a long page.
-- Files count together, all that one address takes at the same time, because a browser fetches six pictures at once and each of them has a
-  sixth of the line. Below 128 kbit/s a file arrives only if it is through within a minute.
+- Files count together, all that one address takes at the same time, because a browser fetches several pictures at once and each of them has
+  a part of the line. Below 128 kbit/s a file arrives only if it is through within a minute.
 
 **Behind a proxy** the address is the one that the proxy names, so without [`ZETTEL_TRUSTED_PROXIES`](configuration.md#zettel_trusted_proxies)
 all visitors are one address and share the part of one. A proxy that takes a whole answer at once and passes it on at the pace of its reader, as

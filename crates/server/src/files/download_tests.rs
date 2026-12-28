@@ -137,17 +137,20 @@ async fn one_household_leaves_places_for_the_files_of_others() {
         let turn = tokio::time::timeout(Duration::from_secs(1), files.visit(network, &haste));
         turn.await.ok()?.ok()
     };
+    let [_, of_48] = VISITS.around else {
+        panic!("{:?}", VISITS.around);
+    };
     let mut held = Vec::new();
     for number in 0..40 {
         let ip = Ipv6Addr::new(0x2001, 0xdb8, 1, number << 6, 0, 0, 0, 1);
         held.extend(visit(ip).await);
     }
-    assert_eq!(held.len(), 8);
+    assert_eq!(held.len(), *of_48);
     for number in 2..7 {
         let ip = Ipv6Addr::new(0x2001, 0xdb8, number, 0, 0, 0, 0, 1);
         held.extend(visit(ip).await);
     }
-    assert_eq!(held.len(), 13);
+    assert_eq!(held.len(), of_48 + 5);
     assert!(taking.look_in().is_some(), "they may take their time");
     held.clear();
     assert!(taking.look_in().is_none());
@@ -187,6 +190,7 @@ fn what_visitors_get_is_as_it_is_written_down() {
         panic!("{:?}", VISITS.around);
     };
     let (wait, least) = (PATIENCE.as_secs(), zettel_db::files::LEAST_SPEED / 1024);
+    assert_eq!(Taking::WINDOW.as_secs(), 60, "it says a minute");
     for sentence in [
         format!(
             "Visitors download {all} files at a time: {each} for one IPv4 address or /64, {of_56} for a /56 and {of_48} for a /48."

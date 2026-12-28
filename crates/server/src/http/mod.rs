@@ -10,6 +10,7 @@ pub(crate) mod fair;
 mod file_bytes;
 mod haste;
 mod headers;
+mod keeping;
 mod layers;
 pub(crate) mod lines;
 mod once;
@@ -31,6 +32,7 @@ pub(crate) use extract::{
 pub(crate) use file_bytes::FileBytes;
 pub(crate) use haste::Together;
 pub use haste::{Haste, Hurry, Taking};
+pub(crate) use keeping::keeping;
 pub(crate) use layers::{TIME_LIMIT, without_secrets};
 pub(crate) use once::Named;
 pub(crate) use origin::is_from_elsewhere;
@@ -39,7 +41,7 @@ pub(crate) use shares::{Share, Shares};
 pub(crate) use stream_body::{Chunks, announced};
 pub(crate) use upgrade::{Pace, last_word, upgrade_required};
 pub(crate) use values::{check_values, weigh_request};
-pub(crate) use visits::{Network, Visit};
+pub(crate) use visits::{Network, Parts, Visit};
 
 use std::time::Duration;
 

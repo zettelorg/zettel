@@ -27,7 +27,7 @@ use crate::app_error::AppError;
 use crate::http::connections::TOTAL;
 use crate::http::fair::{FairLine, Place, Size};
 use crate::http::turns::{Lanes, Room};
-use crate::http::{Haste, Hurry, Network, Together};
+use crate::http::{Haste, Hurry, Network, Parts, Together};
 
 pub(crate) use findings::Findings;
 pub(crate) use receive::receive;
@@ -63,19 +63,24 @@ const DOWNLOADS: Size = Size {
     crowd: TOTAL - 280,
 };
 
-/// For visitors with public links, who have places of their own: they never wait for somebody who is signed in, nor
-/// the other way round. Whatever addresses somebody has, at most a sixth is theirs, and less than that for a /56, so that
-/// the others in the same /48 find some.
+/// How many files visitors with public links download at the same time. They have places of their own: they never
+/// wait for somebody who is signed in, nor the other way round.
+const VISITORS_AT_ONCE: usize = 48;
+
+/// What one of them has of those at most, whatever addresses they have: the same part as of the room for pages.
+const OF_ONE_VISITOR: Parts = Parts::of(VISITORS_AT_ONCE);
+const OF_WIDER_NETWORKS: [usize; 2] = OF_ONE_VISITOR.wider();
+
 const VISITS: Size = Size {
     in_all: Room {
-        running: 48,
+        running: VISITORS_AT_ONCE,
         waiting: 52,
     },
     for_each: Room {
-        running: 6,
+        running: OF_ONE_VISITOR.nearest(),
         waiting: 48,
     },
-    around: &[7, 8],
+    around: &OF_WIDER_NETWORKS,
     crowd: 200,
 };
 

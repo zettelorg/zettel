@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use super::speed::{Patience, Speed};
+use super::speed::{Pace, WINDOW};
 
 /// How many bytes somebody has taken on all their connections that have to hurry for a file. Clones share it.
 #[derive(Debug, Clone, Default)]
@@ -43,9 +43,8 @@ impl Together {
 struct Urgent {
     /// Those for which this connection has to be fast enough by itself.
     alone: usize,
-    /// Those for which it is enough that all connections of somebody are, and what those have taken.
-    shared: usize,
-    together: Option<Together>,
+    /// For each of those for which it is enough that all connections of somebody are: what all of them have taken.
+    with_others: Vec<Together>,
 }
 
 /// What has to be fast enough.
@@ -56,10 +55,10 @@ enum Measured {
 }
 
 /// What a [`Hurry`] counts as.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 enum Counted {
     Alone,
-    Shared,
+    With(Together),
 }
 
 /// The answers of one connection that cannot wait. Every request has that of its connection with it; clones share it.
@@ -77,20 +76,13 @@ impl Haste {
     /// For a file. `together` is what whoever asked for it takes on all their connections.
     #[must_use]
     pub(crate) fn hurry_with(&self, together: &Together) -> Hurry {
-        let mut urgent = self.urgent();
-        urgent.shared += 1;
-        urgent.together = Some(together.clone());
-        Hurry(self.clone(), Counted::Shared)
+        self.urgent().with_others.push(together.clone());
+        Hurry(self.clone(), Counted::With(together.clone()))
     }
 
     /// Nothing that holds the lock can leave it half changed, so a panic does not spoil it.
     fn urgent(&self) -> MutexGuard<'_, Urgent> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn is_on(&self) -> bool {
-        let urgent = self.urgent();
-        urgent.alone + urgent.shared > 0
     }
 
     /// An answer in memory is never counted with others, whatever else is on the connection.
@@ -99,12 +91,12 @@ impl Haste {
         if urgent.alone > 0 {
             return Measured::Connection;
         }
-        let together = urgent.together.clone();
+        let together = urgent.with_others.last().cloned();
         together.map_or(Measured::Nothing, Measured::All)
     }
 }
 
-/// For as long as it is there the connection has to move.
+/// For as long as it is there the connection has to move. Dropped, it counts no more: nothing else ends it.
 #[derive(Debug)]
 pub struct Hurry(Haste, Counted);
 
@@ -114,10 +106,10 @@ impl Drop for Hurry {
         let mut urgent = haste.urgent();
         match counted {
             Counted::Alone => urgent.alone = urgent.alone.saturating_sub(1),
-            Counted::Shared => {
-                urgent.shared = urgent.shared.saturating_sub(1);
-                if urgent.shared == 0 {
-                    urgent.together = None;
+            Counted::With(together) => {
+                let others = &mut urgent.with_others;
+                if let Some(own) = others.iter().position(|other| other.is(together)) {
+                    others.swap_remove(own);
                 }
             }
         }
@@ -129,28 +121,24 @@ impl Drop for Hurry {
 pub struct Taking {
     haste: Haste,
     window: Duration,
-    speed: Speed,
+    pace: Pace,
     /// How much all connections had taken when this one looked the last time.
     seen: Option<(Together, usize)>,
 }
 
 impl Taking {
+    /// How often it is looked at, as for a file that comes in.
+    pub const WINDOW: Duration = WINDOW;
+
     /// It is looked at whenever the server has waited for `window` in all. Time in which it does not wait does not count.
     #[must_use]
     pub fn new(window: Duration) -> Self {
         Self {
             haste: Haste::default(),
             window,
-            speed: Self::from_now(window),
+            pace: Pace::new(window),
             seen: None,
         }
-    }
-
-    fn from_now(window: Duration) -> Speed {
-        Speed::new(Patience {
-            silence: window,
-            window,
-        })
     }
 
     /// For the requests of the connection.
@@ -163,7 +151,7 @@ impl Taking {
     pub fn is_fast_enough(&mut self, waited: Duration, bytes: usize) -> bool {
         let came = match self.haste.measured() {
             Measured::Nothing => {
-                self.speed = Self::from_now(self.window);
+                self.pace = Pace::new(self.window);
                 self.seen = None;
                 return true;
             }
@@ -173,7 +161,7 @@ impl Taking {
             }
             Measured::All(together) => self.of_all(together, bytes),
         };
-        self.speed.note(waited, came).is_ok()
+        self.pace.note(waited, came).is_ok()
     }
 
     /// What all connections have taken since this one looked the last time, with `bytes` of its own.
@@ -190,7 +178,10 @@ impl Taking {
     /// How long the server can go on waiting until it has to look. `None`: nobody has to hurry.
     #[must_use]
     pub fn look_in(&self) -> Option<Duration> {
-        self.haste.is_on().then(|| self.speed.look_in())
+        match self.haste.measured() {
+            Measured::Nothing => None,
+            Measured::Connection | Measured::All(_) => Some(self.pace.look_in()),
+        }
     }
 }
 
@@ -222,7 +213,7 @@ mod tests {
         open.len()
     }
 
-    /// A browser takes six pictures at once, and each has a sixth of the line.
+    /// A browser takes several pictures at once, and each has a part of the line.
     #[test]
     fn the_files_of_somebody_have_to_be_fast_enough_together() {
         let together = Together::default();

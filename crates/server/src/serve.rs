@@ -41,8 +41,7 @@ impl Patience {
     /// Docker kills a container 10 seconds after it asked it to stop.
     pub(crate) const DEFAULT: Self = Self {
         idle: Duration::from_secs(30),
-        // As for uploads. A train may go through a tunnel.
-        slow: Duration::from_secs(60),
+        slow: Taking::WINDOW,
         stop: Duration::from_secs(8),
     };
 }
