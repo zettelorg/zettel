@@ -385,7 +385,8 @@ async fn the_version_of_the_code_that_runs_makes_its_own_projection() -> Result<
     server.close().await
 }
 
-/// A document may hold it, and Postgres takes it nowhere.
+/// A document may hold it, and Postgres takes it nowhere. Not in the id of a block: no update gives a
+/// block a name that is no id.
 #[tokio::test]
 async fn a_page_with_a_nul_character_is_projected() -> Result<()> {
     let server = Server::start().await?;
@@ -394,7 +395,7 @@ async fn a_page_with_a_nul_character_is_projected() -> Result<()> {
     let element = |name| {
         let text = Element::new(name).with_child(TextRun::new("c\0d"));
         let text = text
-            .with_attribute("id", "a\0b")
+            .with_attribute("id", name)
             .with_attribute("language", "e\0f");
         Node::from(text.with_attribute("href", "https://a.example/\0"))
     };
