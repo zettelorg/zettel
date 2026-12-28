@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, Selection, type Transaction } from "@tiptap/pm/state";
 
-import { createRandomId, type CreateId } from "./ids";
+import { createRandomId, type CreateId, readId } from "./ids";
 import { changedHere } from "./origin";
 
 const carriesId = (node: Node): boolean => node.type.spec.attrs?.["id"] !== undefined;
@@ -14,14 +14,14 @@ interface Run {
   blocks: Node[];
 }
 
-/** Blocks without an id, and later copies of an id that is already taken. */
+/** Blocks without an id, those whose id is none, and later copies of an id that is already taken. */
 function findBlocksToName(doc: Node): Run[] {
   const seen = new Set<string>();
   const runs: Run[] = [];
   doc.forEach((node, from) => {
     if (!carriesId(node)) return;
-    const id: unknown = node.attrs["id"];
-    if (typeof id === "string" && !seen.has(id)) {
+    const id = readId(node.attrs["id"]);
+    if (id !== null && !seen.has(id)) {
       seen.add(id);
       return;
     }

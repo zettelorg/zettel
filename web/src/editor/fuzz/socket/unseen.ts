@@ -88,7 +88,7 @@ export interface Placed extends Unseen {
 
 /** The name, with a number behind it if another block has it already. */
 function freeName(name: string, blocks: readonly Y.XmlElement[]): string {
-  const taken = new Set(blocks.map(blockId));
+  const taken = new Set<string | null>(blocks.map(blockId));
   let free = name;
   for (let number = 1; taken.has(free); number++) free = `${name}.${number}`;
   return free;

@@ -2,6 +2,8 @@ import type { Editor } from "@tiptap/core";
 import type { Command } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
 
+import type { BlockId } from "@/api/types";
+
 import { type FlatBlock, idOf, readBlocks, subtreeEnd } from "../flat/model";
 import type { StepName } from "./stepNames";
 
@@ -56,7 +58,7 @@ export function blockWithId(editor: Editor, id: string | null): FlatBlock | null
 }
 
 /** The id of the block at that place in the list, to remember the block by. */
-export function idAt(editor: Editor, index: number): string | null {
+export function idAt(editor: Editor, index: number): BlockId | null {
   const node = editor.state.doc.maybeChild(index);
   return node ? idOf(node) : null;
 }

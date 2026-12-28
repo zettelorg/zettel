@@ -19,6 +19,7 @@ import {
   stubPreviews,
 } from "./testing";
 import { upload } from "./uploads";
+import { madeId } from "../../schema/ids";
 
 closePagesAfterEach();
 beforeEach(() => {
@@ -123,7 +124,7 @@ describe("the uploads of a document, asked before pictures and files are fetched
     expect(told).toHaveBeenCalled();
     told.mockClear();
     stop();
-    act(() => upload(page.doc, files.store, "b0", png()));
+    act(() => upload(page.doc, files.store, madeId("b0"), png()));
     expect(told).not.toHaveBeenCalled();
     expect(uploads.pending()).toBe(1);
   });
@@ -138,7 +139,7 @@ describe("the uploads of a document, asked before pictures and files are fetched
     slow.lazy.demand();
     await slow.arrive();
     expect(told).not.toHaveBeenCalled();
-    act(() => upload(page.doc, fakeFiles().store, "b0", png()));
+    act(() => upload(page.doc, fakeFiles().store, madeId("b0"), png()));
     expect(told).toHaveBeenCalled();
     expect(stopped).not.toHaveBeenCalled();
   });
@@ -148,7 +149,7 @@ describe("the uploads of a document, asked before pictures and files are fetched
     const page = openFiles(pageOf(picture(), line("a")), files.store);
     const told = vi.fn();
     const stop = uploadsOf(page.doc).subscribe(told);
-    act(() => upload(page.doc, files.store, "pic", png()));
+    act(() => upload(page.doc, files.store, madeId("pic"), png()));
     expect(uploadsOf(page.doc).pending()).toBe(1);
     expect(told).toHaveBeenCalledTimes(1);
     stop();
@@ -168,7 +169,7 @@ describe("a document that is given up for another one of the same page", () => {
     const files = fakeFiles();
     const page = pageOf(picture(), line("a"));
     const [old, next] = [openStored(page), openStored(page, { clientId: 200 })];
-    act(() => upload(old.doc, files.store, "pic", png()));
+    act(() => upload(old.doc, files.store, madeId("pic"), png()));
     passFilesOn(old.doc, next.doc);
     expect(uploadsOf(next.doc).pending()).toBe(1);
   });

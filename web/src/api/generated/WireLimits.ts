@@ -5,6 +5,8 @@ export type WireLimits = {
   doc_schema_version: 3;
   document_bytes: 16777216;
   file_name_chars: 255;
+  id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+  id_chars: 200;
   import_bytes: 8589934592;
   link_chars: 2048;
   max_indent: 32;

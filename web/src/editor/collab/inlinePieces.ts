@@ -1,6 +1,9 @@
 import * as Y from "yjs";
 
-import { elementIn, originalId } from "./blocks";
+import type { BlockId } from "@/api/types";
+
+import { originalId, readId } from "../schema/ids";
+import { elementIn } from "./blocks";
 import { inlineNodeAsText, isInlineNode } from "../schema/inline";
 
 /** Marks by the name Yjs stores them under. */
@@ -71,9 +74,9 @@ export function lastAttribute(element: Y.XmlElement, name: string): unknown {
 }
 
 /** The id of a block, dead or alive, or of the one that it is a copy of. */
-export function nameOf(block: Y.XmlElement): string | null {
-  const id = lastAttribute(block, "id");
-  return typeof id === "string" ? originalId(id) : null;
+export function nameOf(block: Y.XmlElement): BlockId | null {
+  const id = readId(lastAttribute(block, "id"));
+  return id === null ? null : originalId(id);
 }
 
 export function lastAttributes(element: Y.XmlElement): Attributes {

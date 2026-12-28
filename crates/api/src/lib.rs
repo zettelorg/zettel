@@ -102,8 +102,8 @@ pub use audience::Audience;
 pub use audit::{AuditAction, AuditEntry, AuditPage, AuditVia};
 pub use blocks::{
     Block, BlockColor, BlockContent, BlockId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
-    HtmlHeight, ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError, TableCell, TableRow,
-    TextExchange, TextKind, ThreadId, TodoState,
+    HtmlHeight, ID_ALPHABET, ImageWidth, Indent, Inline, Mark, MarkdownLoss, NumberError,
+    TableCell, TableRow, TextExchange, TextKind, ThreadId, TodoState,
 };
 pub use body::{
     LastGoodBody, MarkdownBody, MarkdownVersion, PageBody, PageList, PageVersion, RecoverBody,

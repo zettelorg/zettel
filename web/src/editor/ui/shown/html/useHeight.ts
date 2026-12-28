@@ -1,6 +1,7 @@
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { useState } from "react";
 
+import type { BlockId } from "@/api/types";
 import { clamp } from "@/lib/clamp";
 
 import { idOf } from "../../../flat/model";
@@ -34,14 +35,17 @@ export function follow(own: Own | null, said: number): Own {
   return { height, isGrowing, turns: own.turns + (isGrowing === own.isGrowing ? 0 : 1) };
 }
 
-/** How high blocks were when they were last drawn, so that one that is drawn again does not jump. */
-const known = new Map<string, Own>();
+/**
+ * How high blocks were when they were last drawn, so that one that is drawn again does not jump.
+ * Those without a name share one.
+ */
+const known = new Map<BlockId | null, Own>();
 
 const within = (height: number): number =>
   clamp(Math.round(height), HTML_HEIGHT.min, HTML_HEIGHT.max);
 
 /** The height by itself: that of what is shown, within limits. */
-function useOwnHeight(id: string, said: number | null): number {
+function useOwnHeight(id: BlockId | null, said: number | null): number {
   if (said !== null) known.set(id, follow(known.get(id) ?? null, said));
   return known.get(id)?.height ?? UNKNOWN;
 }
@@ -56,7 +60,7 @@ export function useHeight(
   room: RefObject<HTMLElement | null>,
   said: number | null,
 ) {
-  const own = useOwnHeight(idOf(node) ?? "", said);
+  const own = useOwnHeight(idOf(node), said);
   const attribute: unknown = node.attrs["height"];
   const stored = typeof attribute === "number" ? within(attribute) : null;
   const [dragged, setDragged] = useState<number | null>(null);

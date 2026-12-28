@@ -62,9 +62,12 @@ wire_text! {
 branded!(BlockId);
 branded!(ThreadId);
 
+/// The characters that the id of a block, a mention or a comment thread is made of. Browsers keep what they
+/// know of a block under its id, so they read ids by this rule too: the UI gets it with [`crate::WIRE_LIMITS`].
+pub const ID_ALPHABET: &str = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+
 fn is_id(text: &str) -> bool {
-    text.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    text.bytes().all(|b| ID_ALPHABET.as_bytes().contains(&b))
 }
 
 impl BlockId {

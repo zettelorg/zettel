@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { pageServerMessage, parseId, parseText, restored, timestamp } from "./boundary";
 import source from "./boundary.ts?raw";
+import { limits } from "./limits";
 import type { PageServerMessage, WorkspaceId, WorkspaceSummary } from "./types";
 
 const ids = Object.keys(import.meta.glob("./generated/*Id.ts")).map((path) =>
@@ -109,6 +110,32 @@ describe("a position", () => {
 
   it.each([undefined, "", "a", "a ", "a-", "aé", "0".repeat(201)])("is not read from %j", (raw) => {
     expect(parseText("Position", raw)).toBeNull();
+  });
+});
+
+// The rule of `BlockId` and `ThreadId` in `crates/api`, from the characters and the length that the server
+// gives with its limits.
+describe("an id in a document", () => {
+  const brands = ["BlockId", "ThreadId"] as const;
+
+  it("is made of the characters of the server, and of no other", () => {
+    for (let code = 0; code < 0x300; code++) {
+      const character = String.fromCharCode(code);
+      const isOne = limits.id_alphabet.includes(character);
+      for (const brand of brands) {
+        expect(parseText(brand, character) !== null, `${brand} of character ${code}`).toBe(isOne);
+        expect(parseText(brand, `a${character}a`) !== null, `${brand} with ${code}`).toBe(isOne);
+      }
+    }
+  });
+
+  it("is as long as the server lets it be", () => {
+    for (const brand of brands) {
+      expect(parseText(brand, "")).toBeNull();
+      expect(parseText(brand, "x".repeat(limits.id_chars))).not.toBeNull();
+      expect(parseText(brand, "x".repeat(limits.id_chars + 1))).toBeNull();
+      expect(parseText(brand, `${"x".repeat(limits.id_chars)}\n`)).toBeNull();
+    }
   });
 });
 

@@ -19,4 +19,6 @@ export const limits = {
   other_name_chars: 200,
   search_text_chars: 500,
   search_filters: 20,
+  id_chars: 200,
+  id_alphabet: "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
 } as const satisfies WireLimits;

@@ -8,6 +8,7 @@ import { openBody, pageBodyOptions } from "../collab/body";
 import type { MergeGuard } from "../collab/mergeGuard";
 import { readBlocks } from "../flat/model";
 import { shownPage } from "../fuzz/page";
+import { madeId } from "../schema/ids";
 import { storedPage } from "../fuzz/seed";
 import { sharedFiles } from "./files/lazy";
 import { sharedFormat } from "./format/lazy";
@@ -83,7 +84,7 @@ export function openStored(
   Y.applyUpdate(doc, page);
   prepare?.(doc);
   let created = 0;
-  const { guard, extensions } = openBody(doc, () => `n${clientId}-${created++}`);
+  const { guard, extensions } = openBody(doc, () => madeId(`n${clientId}-${created++}`));
   const element = document.createElement("div");
   document.body.append(element);
   const made: Editor[] = [];

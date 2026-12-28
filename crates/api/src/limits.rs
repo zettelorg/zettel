@@ -2,7 +2,10 @@
 
 use serde::Serialize;
 
-use crate::{FileName, Indent, LinkHref, OtherName, PageEdit, SearchRequest, SearchText, TagName};
+use crate::{
+    BlockId, FileName, ID_ALPHABET, Indent, LinkHref, OtherName, PageEdit, SearchRequest,
+    SearchText, TagName,
+};
 
 /// What [`WIRE_LIMITS`] holds. It is not part of any request or answer: the UI gets the numbers when
 /// its types are generated.
@@ -33,6 +36,10 @@ pub struct WireLimits {
     pub other_name_chars: usize,
     pub search_text_chars: usize,
     pub search_filters: usize,
+    /// Of the id of a block, a mention or a comment thread in a document.
+    pub id_chars: usize,
+    /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
+    pub id_alphabet: &'static str,
 }
 
 const MIB: usize = 1 << 20;
@@ -54,6 +61,8 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     other_name_chars: OtherName::MAX_CHARS,
     search_text_chars: SearchText::MAX_CHARS,
     search_filters: SearchRequest::MAX_FILTERS,
+    id_chars: BlockId::MAX_CHARS,
+    id_alphabet: ID_ALPHABET,
 };
 
 #[cfg(test)]
@@ -77,6 +86,8 @@ mod tests {
             "other_name_chars": 200,
             "search_text_chars": 500,
             "search_filters": 20,
+            "id_chars": 200,
+            "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }
