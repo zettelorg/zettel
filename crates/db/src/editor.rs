@@ -86,3 +86,55 @@ async fn write(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAME: &str = "Shopping script";
+
+    fn through(via: &str) -> How {
+        How {
+            via: Some(via.to_owned()),
+            token: Some(NAME.to_owned()),
+        }
+    }
+
+    /// The kind of program is for everybody who can read the page. What its owner called the token is only for those
+    /// who can edit the page.
+    #[test]
+    fn every_reader_learns_the_kind_and_only_an_editor_the_name() -> Result<(), DbError> {
+        let readers = [
+            (AccessLevel::View, false),
+            (AccessLevel::Comment, false),
+            (AccessLevel::Edit, true),
+            (AccessLevel::Full, true),
+        ];
+        for (reader, edits) in readers {
+            let token: Option<TokenName> = edits.then(|| decode(NAME.to_owned())).transpose()?;
+            let script = through("rest").told_to(reader)?;
+            let named = EditedThrough::Rest {
+                token: token.clone(),
+            };
+            assert_eq!(script, Some(named), "{reader:?}");
+            let assistant = through("mcp").told_to(reader)?;
+            assert_eq!(assistant, Some(EditedThrough::Mcp { token }), "{reader:?}");
+            let import = through(IMPORT).told_to(reader)?;
+            assert_eq!(import, Some(EditedThrough::Import), "{reader:?}");
+            assert_eq!(How::default().told_to(reader)?, None, "{reader:?}");
+        }
+        Ok(())
+    }
+
+    /// A token that was gone when the edit was stored has no name for anybody.
+    #[test]
+    fn a_token_that_is_gone_has_no_name() -> Result<(), DbError> {
+        let how = How {
+            via: Some("mcp".to_owned()),
+            token: None,
+        };
+        let told = how.told_to(AccessLevel::Full)?;
+        assert_eq!(told, Some(EditedThrough::Mcp { token: None }));
+        Ok(())
+    }
+}
