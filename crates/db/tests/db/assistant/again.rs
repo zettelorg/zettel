@@ -1,13 +1,15 @@
 //! What of a conversation goes to a provider again, and when a question that is being answered ends.
 //!
-//! Every test has two answers from before: one that rests on a page of the team's space, and one that rests on
-//! nothing. The question that is running was given something of another page there.
+//! Every test has two answers from before: one for which the model read a page of the team's space, and one
+//! after it for which it read nothing, and which was written with the first one before it. The question that is
+//! running was given something of another page there.
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AccessLevel, AiChoice, AiTurnFailure, Grantee, PageId, SpaceAssistant, WorkspaceRole,
+    AccessLevel, AiChoice, AiTurnFailure, Grantee, PageId, RestorePage, SpaceAssistant,
+    WorkspaceRole,
 };
-use zettel_db::assistant::{RunningTurn, TurnEnd};
+use zettel_db::assistant::{Over, RunningTurn, TurnEnd};
 use zettel_test_support::fixtures::{AssistantWorld, Tree};
 
 use super::address;
@@ -26,9 +28,17 @@ fn everything() -> Sent {
     )
 }
 
-/// What is left when the pages of the team's space are not there for the assistant.
-fn without_the_pages(given: PageId) -> Sent {
-    (vec![FROM_NOTHING.to_owned()], 1, vec![given])
+/// Some pages, by id.
+fn pages(mut pages: Vec<PageId>) -> Vec<PageId> {
+    pages.sort_by_key(|page| page.0);
+    pages
+}
+
+/// What is left when the pages of the team's space are not there for the assistant: neither answer, because
+/// the second one was written with the first one before it. Both pages are gone for the running question,
+/// the one that it was given and the one that it has from the answers.
+fn without_the_pages(t: &Asking) -> Sent {
+    (Vec::new(), 2, pages(vec![t.pages.child, t.pages.root]))
 }
 
 /// Neither answer: both went under an agreement that does not stand any more, or to another address.
@@ -56,7 +66,7 @@ async fn nothing_of_a_space_goes_again_once_it_is_closed_to_the_assistant() -> R
     let team = t.pages.team.id;
     let closed = SpaceAssistant::Closed;
     t.db.set_space_assistant(&t.owner, team, closed).await?;
-    assert_eq!(t.may_send(&turn).await?, without_the_pages(t.pages.child));
+    assert_eq!(t.may_send(&turn).await?, without_the_pages(&t));
     // It is asked each time, and is about now.
     let open = SpaceAssistant::Open;
     t.db.set_space_assistant(&t.owner, team, open).await?;
@@ -72,7 +82,7 @@ async fn nothing_of_a_page_goes_again_once_it_is_shared_away_from_the_person() -
     let nobody = "DELETE FROM access_grants
                    WHERE access_list_id = $1::uuid AND user_id IS NULL AND group_id IS NULL";
     assert_eq!(t.test_db.run(nobody, &[&list]).await?, 1);
-    assert_eq!(t.may_send(&turn).await?, without_the_pages(t.pages.child));
+    assert_eq!(t.may_send(&turn).await?, without_the_pages(&t));
     // The owner still reads it. That is of no use to the member's conversation.
     let tree = Tree::new(&t.test_db, &t.world.a);
     tree.grant(t.pages.team.list, Grantee::Everyone, AccessLevel::View)
@@ -92,12 +102,8 @@ async fn nothing_of_a_page_goes_again_once_it_is_in_the_trash_or_gone() -> Resul
 
     // The page below goes with the one above it.
     t.db.trash_page(&t.owner, t.pages.root).await?;
-    let (answers, left_out, mut gone) = t.may_send(&turn).await?;
-    gone.sort_by_key(|page| page.0);
-    let mut expected = vec![t.pages.child, never_there];
-    expected.sort_by_key(|page| page.0);
-    assert_eq!((answers, left_out), (vec![FROM_NOTHING.to_owned()], 1));
-    assert_eq!(gone, expected);
+    let all = pages(vec![t.pages.child, t.pages.root, never_there]);
+    assert_eq!(t.may_send(&turn).await?, (Vec::new(), 2, all));
     t.test_db.close().await
 }
 
@@ -197,14 +203,26 @@ async fn a_question_ends_when_its_person_signs_out_or_the_assistant_is_another_o
 
     db.choose_assistant(&t.owner, None).await?;
     assert_eq!(t.ends(&turn).await?, switched_off);
+    // Whoever only looks whether it is over, while a provider is writing, is told the same and takes nothing.
+    let used = t.kept().await?;
+    assert_eq!(
+        db.is_ai_turn_over(&turn).await?,
+        switched_off.map(Over::End)
+    );
+    assert_eq!(t.kept().await?, used);
     // On again as it was, nobody has taken anything back.
     db.choose_assistant(&t.owner, Some(&choice(AssistantWorld::MODEL)?))
         .await?;
     assert_eq!(t.may_send(&turn).await?, everything());
+    assert_eq!(db.is_ai_turn_over(&turn).await?, None);
 
     db.end_session(&session_hash(&a.member)?).await?;
     let signed_out = AiTurnFailure::SignedOut;
     assert_eq!(t.ends(&turn).await?, failed(signed_out));
+    assert_eq!(
+        db.is_ai_turn_over(&turn).await?,
+        failed(signed_out).map(Over::End)
+    );
     // The server stores how it ended for them, though nobody is signed in.
     t.end(turn, TurnEnd::Failed { why: signed_out }, "It is")
         .await?;
@@ -218,6 +236,7 @@ async fn a_question_whose_conversation_is_deleted_or_whose_person_has_left_is_no
     t.db.delete_ai_conversation(&t.member, t.conversation)
         .await?;
     assert_eq!(t.ends(&turn).await?, None);
+    assert_eq!(t.db.is_ai_turn_over(&turn).await?, Some(Over::NotThere));
     t.test_db.close().await?;
 
     let (t, turn) = begin().await?;
@@ -246,5 +265,177 @@ async fn only_what_was_answered_goes_again() -> Result<()> {
     let (answers, left_out, gone) = t.may_send(&next).await?;
     assert_eq!(answers, [FROM_A_PAGE, FROM_NOTHING, "First of all"]);
     assert_eq!((left_out, gone), (0, Vec::new()));
+    t.test_db.close().await
+}
+
+/// What the questions of the member's conversation rest on, in their order: for each the numbers of its pages,
+/// with a mark on those that it has from earlier answers.
+async fn rests_on(t: &Asking) -> Result<Vec<String>> {
+    let sql = "SELECT coalesce(string_agg(s.number || CASE WHEN s.from_before THEN '*' ELSE '' END, ' '
+                                          ORDER BY s.number), '')
+                 FROM ai_turns q LEFT JOIN ai_sources s ON s.workspace_id = q.workspace_id AND s.turn_id = q.id
+                WHERE q.conversation_id = $1::uuid GROUP BY q.id ORDER BY q.id";
+    let conversation = t.conversation.0.to_string();
+    let rows = t.test_db.texts(sql, &[&conversation]).await?;
+    Ok(rows.into_iter().flatten().collect())
+}
+
+const ON_THE_THIRD: &str = "The rent is due on the third [[s1]].";
+const AS_A_LIST: &str = "- the rent: on the third";
+const SHORTER: &str = "The third.";
+
+/// "Say that again as a list" reads no page, and says all that the answer before it said. So it rests on
+/// what that one rests on, and so does whatever repeats it in turn.
+#[tokio::test]
+async fn an_answer_that_repeats_an_earlier_one_goes_again_only_while_that_one_may() -> Result<()> {
+    let t = Asking::begin().await?;
+    let root = t.pages.root;
+    t.answered(ON_THE_THIRD, &[root]).await?;
+    t.answered(AS_A_LIST, &[]).await?;
+    t.answered(SHORTER, &[]).await?;
+    assert_eq!(rests_on(&t).await?, ["1", "1*", "1*"]);
+    let all = || {
+        [ON_THE_THIRD, AS_A_LIST, SHORTER]
+            .map(str::to_owned)
+            .to_vec()
+    };
+    let turn = t.ask("And the deposit?").await?;
+    assert_eq!(t.may_send(&turn).await?, (all(), 0, Vec::new()));
+    assert_eq!(rests_on(&t).await?, ["1", "1*", "1*", "1*"]);
+
+    // The page is closed to the assistant: none of the three says again what was on it.
+    let team = t.pages.team.id;
+    let closed = SpaceAssistant::Closed;
+    t.db.set_space_assistant(&t.owner, team, closed).await?;
+    let none = (Vec::new(), 3, vec![root]);
+    assert_eq!(t.may_send(&turn).await?, none);
+    // Nor to a question that begins now, which rests on nothing by that.
+    t.end(turn, TurnEnd::Stopped, "").await?;
+    let next = t.ask("And now?").await?;
+    assert_eq!(t.may_send(&next).await?, (Vec::new(), 3, Vec::new()));
+    assert_eq!(rests_on(&t).await?, ["1", "1*", "1*", "1*", ""]);
+    // Their person still reads all of them.
+    let read: Vec<_> = t.turns().await?;
+    let read: Vec<_> = read.iter().map(|turn| turn.answer.as_str()).collect();
+    assert_eq!(read, [ON_THE_THIRD, AS_A_LIST, SHORTER, "", ""]);
+    assert_eq!(t.turns().await?[2].sources, [(1, root)]);
+
+    let open = SpaceAssistant::Open;
+    t.db.set_space_assistant(&t.owner, team, open).await?;
+    assert_eq!(t.may_send(&next).await?, (all(), 0, Vec::new()));
+    // In the trash, and shared away from the person: the same.
+    t.db.trash_page(&t.owner, root).await?;
+    assert_eq!(t.may_send(&next).await?, none);
+    t.db.restore_page(&t.owner, root, &RestorePage::Original)
+        .await?;
+    assert_eq!(t.may_send(&next).await?, (all(), 0, Vec::new()));
+    let nobody = "DELETE FROM access_grants
+                   WHERE access_list_id = $1::uuid AND user_id IS NULL AND group_id IS NULL";
+    let list = t.pages.team.list.0.to_string();
+    assert_eq!(t.test_db.run(nobody, &[&list]).await?, 1);
+    assert_eq!(t.may_send(&next).await?, none);
+    t.test_db.close().await
+}
+
+/// A page that the model reads in a turn which has it from an earlier answer already is one of the turn's own
+/// from then on, with the number that it has.
+#[tokio::test]
+async fn a_page_from_an_earlier_answer_that_is_read_again_keeps_its_number() -> Result<()> {
+    let t = Asking::begin().await?;
+    let (root, child) = (t.pages.root, t.pages.child);
+    t.answered(ON_THE_THIRD, &[root]).await?;
+    let mut turn = t.ask("And the deposit?").await?;
+    assert_eq!(t.go_ahead(&turn, 100).await?.from_before(), [(1, root)]);
+    assert_eq!(turn.give(child), Some(2));
+    assert_eq!(t.go_ahead(&turn, 100).await?.from_before(), [(1, root)]);
+    assert_eq!(rests_on(&t).await?, ["1", "1* 2"]);
+    // The model reads the page of before itself, after the last call: that is written down with the answer.
+    assert_eq!(turn.give(root), Some(1));
+    t.end(turn, TurnEnd::Done, "Two months [[s2]].").await?;
+    assert_eq!(rests_on(&t).await?, ["1", "1 2"]);
+    let stored = t.turns().await?;
+    assert_eq!(stored[1].sources, [(1, root), (2, child)]);
+    assert!(stored[1].from_before.is_empty(), "{stored:?}");
+
+    // The same before a call. The turn names the page itself from then on.
+    let mut next = t.ask("Thanks").await?;
+    let both = [(1, root), (2, child)];
+    assert_eq!(t.go_ahead(&next, 100).await?.from_before(), both);
+    assert_eq!(next.give(root), Some(1));
+    let may = t.go_ahead(&next, 100).await?;
+    assert_eq!(
+        (may.from_before(), next.cited(1)),
+        (&[(2, child)][..], Some(root))
+    );
+    assert_eq!(rests_on(&t).await?, ["1", "1 2", "1 2*"]);
+    assert_eq!(t.turns().await?[2].from_before, [child]);
+    // A page that is gone is not named any more, also not as what an answer rested on.
+    t.db.trash_page(&t.owner, child).await?;
+    let may = t.go_ahead(&next, 100).await?;
+    assert_eq!((may.from_before(), may.gone()), (&[][..], &[child][..]));
+    assert_eq!(may.left_out(), 1);
+    t.test_db.close().await
+}
+
+/// An answer goes again to the address that it went to, whatever the agreements say: two of them can be of
+/// the same moment.
+#[tokio::test]
+async fn an_answer_goes_to_no_other_address_under_an_agreement_of_the_same_moment() -> Result<()> {
+    let (t, turn) = begin().await?;
+    t.end(turn, TurnEnd::Stopped, "").await?;
+    let elsewhere = "http://127.0.0.1:10";
+    let agreed = "INSERT INTO ai_agreements (workspace_id, user_id, origin, agreed_at)
+                  SELECT workspace_id, user_id, $2, agreed_at FROM ai_agreements WHERE user_id = $1::uuid";
+    let member = t.world.a.member.id.0.to_string();
+    assert_eq!(t.test_db.run(agreed, &[&member, elsewhere]).await?, 1);
+    let moved = "UPDATE ai_connections SET origin = $2, address = $2 || '/v1' WHERE id = $1::uuid";
+    let connection = t.assistant.connection.0.to_string();
+    t.test_db.run(moved, &[&connection, elsewhere]).await?;
+    let there = t.ask("And the deposit?").await?;
+    assert_eq!(t.may_send(&there).await?, nothing_of_before());
+    t.test_db.close().await
+}
+
+/// The pages of a question that is being answered, as they are written down: number, page and the state of
+/// the question.
+async fn written_down(t: &Asking, turn: &RunningTurn) -> Result<Vec<String>> {
+    let sql = "SELECT concat_ws(' ', s.number, s.page_id, q.state)
+                 FROM ai_sources s JOIN ai_turns q ON q.workspace_id = s.workspace_id AND q.id = s.turn_id
+                WHERE s.turn_id = $1::uuid ORDER BY s.number";
+    let rows = t.test_db.texts(sql, &[&turn.id().0.to_string()]).await?;
+    Ok(rows.into_iter().flatten().collect())
+}
+
+/// Whether an answer may go to a provider again is decided by the pages that are written down for it. So a
+/// page is written down before a call can carry its text, and not when the answer is stored.
+#[tokio::test]
+async fn a_page_is_written_down_before_a_call_can_carry_its_text() -> Result<()> {
+    let t = Asking::begin().await?;
+    let (root, child) = (t.pages.root, t.pages.child);
+    let mut turn = t.ask("What is due?").await?;
+    let line = |number: u32, page: PageId, state: &str| format!("{number} {} {state}", page.0);
+
+    // The model has asked for the page, and nothing has gone to it yet.
+    assert_eq!(turn.give(child), Some(1));
+    assert!(written_down(&t, &turn).await?.is_empty());
+    // Whoever is about to call the provider asks first, and by then it is there.
+    t.may_send(&turn).await?;
+    assert_eq!(written_down(&t, &turn).await?, [line(1, child, "running")]);
+    assert_eq!([turn.give(root), turn.give(child)], [Some(2), Some(1)]);
+    t.may_send(&turn).await?;
+    let both = |state: &str| [line(1, child, state), line(2, root, state)];
+    assert_eq!(written_down(&t, &turn).await?, both("running"));
+
+    // A page that the model was told of after the last call is written down with the answer.
+    let late = t.pages.extended;
+    assert_eq!(turn.give(late), Some(3));
+    let id = turn.id();
+    t.end(turn, TurnEnd::Stopped, "On the third [[s1]].")
+        .await?;
+    let sql = "SELECT concat_ws(' ', number, page_id) FROM ai_sources WHERE turn_id = $1::uuid ORDER BY number";
+    let stored = t.test_db.texts(sql, &[&id.0.to_string()]).await?;
+    let wanted = [(1, child), (2, root), (3, late)]
+        .map(|(number, page)| Some(format!("{number} {}", page.0)));
+    assert_eq!(stored, wanted);
     t.test_db.close().await
 }

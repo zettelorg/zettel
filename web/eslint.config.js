@@ -9,7 +9,7 @@ import tseslint from "typescript-eslint";
 const BOUNDARY = "src/api/boundary.ts";
 /** The one module that may use the network, and the boundary's `responseBody`. */
 const CLIENT = "src/api/client.ts";
-/** The one module that may import the generated files, to re-export them. */
+/** The module that re-exports the generated files. Only it and its parts may import them. */
 const BARREL = "src/api/types.ts";
 /** The parts that it is made of where one file would be too long. Only the barrel imports one. */
 const BARREL_PARTS = "src/api/types-*.ts";
@@ -72,7 +72,7 @@ const generatedImports = {
 };
 /** @type {ImportBan} */
 const barrelParts = {
-  regex: "(?:^|/)types-[a-z]+(?:\\.\\w+)?$",
+  regex: "(?:^|/)types-[\\w-]+(?:\\.\\w+)?$",
   message: `Import API types from ${BARREL}, not from one of its parts.`,
 };
 /** @type {ImportBan} */

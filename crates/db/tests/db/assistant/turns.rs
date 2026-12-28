@@ -2,10 +2,13 @@
 
 use anyhow::{Context as _, Result};
 use zettel_api::{
-    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, PageId, WorkspaceRole,
+    AiTurnFailure, AiTurnId, AiTurnStanding, AiTurnState, ApiErrorCode, PageId, WIRE_LIMITS,
+    WorkspaceRole,
 };
 use zettel_db::Refusal;
-use zettel_db::assistant::{AnswerText, AskedTurn, Ended, GoOn, Lookup, NotBegun, Tokens, TurnEnd};
+use zettel_db::assistant::{
+    AnswerText, AskedTurn, Ended, GoOn, LONGEST_TURN, Limit, Lookup, NotBegun, Tokens, TurnEnd,
+};
 
 use super::asked::{Asking, answer, question, talk};
 use crate::support::{refusal, refused_as, scope};
@@ -47,7 +50,7 @@ async fn a_question_is_stored_when_it_is_asked_and_once_more_with_all_of_its_ans
         output: 300,
     };
     let text = answer("On the third [[s2]].");
-    let ended = t.db.end_ai_turn(turn, TurnEnd::Done, &text, used).await?;
+    let ended = t.db.end_ai_turn(&turn, TurnEnd::Done, &text, used).await?;
     assert_eq!(ended, Ended::Stored);
 
     let stored = t.turns().await?;
@@ -96,7 +99,9 @@ async fn each_way_a_turn_ends_is_read_as_it_was_stored() -> Result<()> {
         TurnEnd::Declined,
         TurnEnd::OverLimit {
             resets_at: tomorrow,
+            limit: Limit::Workspace,
         },
+        TurnEnd::Interrupted,
         TurnEnd::Failed {
             why: AiTurnFailure::NotReached,
         },
@@ -116,9 +121,9 @@ async fn each_way_a_turn_ends_is_read_as_it_was_stored() -> Result<()> {
     // A long answer is stored up to what a row takes, by characters.
     let long = "é".repeat(AnswerText::MAX_CHARS + 1);
     let turn = t.ask("Everything, please").await?;
-    let long = AnswerText::cut(long);
+    let long = AnswerText::of(&long);
     let ended =
-        t.db.end_ai_turn(turn, TurnEnd::CutOff, &long, Tokens::default());
+        t.db.end_ai_turn(&turn, TurnEnd::CutOff, &long, Tokens::default());
     assert_eq!(ended.await?, Ended::Stored);
     let stored = t.turns().await?;
     let kept = stored.last().context("no turn")?.answer.as_str();
@@ -237,7 +242,7 @@ async fn a_turn_that_the_server_stopped_in_is_said_to_be_interrupted_at_the_next
     let t = Asking::begin().await?;
     t.answered("On the third.", &[]).await?;
     let mut turn = t.ask("And the deposit?").await?;
-    turn.give(t.pages.root);
+    turn.give(t.pages.root).context("no room")?;
     t.may_send(&turn).await?;
 
     assert_eq!(t.db.interrupt_ai_turns().await?, 1);
@@ -245,17 +250,18 @@ async fn a_turn_that_the_server_stopped_in_is_said_to_be_interrupted_at_the_next
     let stored = t.turns().await?;
     let states: Vec<_> = stored.iter().map(|turn| turn.state).collect();
     assert_eq!(states, [AiTurnState::Done, AiTurnState::Interrupted]);
+    // Of the answer nothing is there. The page that the model was given is: something of it went to the provider.
     assert_eq!(
-        (stored[1].answer.as_str(), stored[1].sources.len()),
-        ("", 0)
+        (stored[1].answer.as_str(), &stored[1].sources[..]),
+        ("", &[(1, t.pages.root)][..])
     );
 
     // Whatever still held the turn stores nothing over that, and is not told to go on.
-    let late = t.db.go_on_with_ai_turn(&turn, 100).await?;
+    let late = t.db.go_on_with_ai_turn(&turn, |_| 100).await?;
     assert!(matches!(late, GoOn::NotThere), "{late:?}");
     let text = answer("Two months");
     let late =
-        t.db.end_ai_turn(turn, TurnEnd::Done, &text, Tokens::default());
+        t.db.end_ai_turn(&turn, TurnEnd::Done, &text, Tokens::default());
     assert_eq!(late.await?, Ended::NotThere);
     assert_eq!(t.turns().await?, stored);
 
@@ -283,5 +289,142 @@ async fn a_turn_rests_on_no_more_pages_than_a_row_takes() -> Result<()> {
         (stored[0].sources.len(), stored[0].looked_up.len()),
         (300, 200)
     );
+    t.test_db.close().await
+}
+
+/// What a model writes can have characters in it that no row takes, or that show nothing and turn around what
+/// is beside them. They are left out where its text comes in, so no answer keeps a turn from ending.
+#[tokio::test]
+async fn nothing_that_a_model_writes_keeps_a_turn_from_ending() -> Result<()> {
+    let t = Asking::begin().await?;
+    let turn = t.ask("When is the rent due?").await?;
+    let wrote = "On the\0 third\u{202e}.\u{1b}[31m\r\n\tPaid \u{2066}by\u{2069} Mia\u{7f}\u{85}.";
+    let text = AnswerText::of(wrote);
+    assert_eq!(text.as_str(), "On the third.[31m\n\tPaid by Mia.");
+    let ended =
+        t.db.end_ai_turn(&turn, TurnEnd::Done, &text, Tokens::default());
+    assert_eq!(ended.await?, Ended::Stored);
+    assert_eq!(t.turns().await?[0].answer, text);
+    // What is read back is what goes to the provider again.
+    let next = t.ask("Thanks").await?;
+    assert_eq!(t.may_send(&next).await?.0, [text.as_str()]);
+    t.test_db.close().await
+}
+
+/// Something about the end of a turn that the database does not take.
+const NO_LOOKUP_IS_STORED: &str = "
+    CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'not this one'; END $$;
+    CREATE TRIGGER refuse BEFORE INSERT ON ai_lookups FOR EACH ROW EXECUTE FUNCTION refuse();";
+
+/// While a question is `running` its person asks nothing else. So whoever answers it keeps it until its end
+/// is stored, and can always store one: an end that says nothing of what a provider wrote.
+#[tokio::test]
+async fn a_turn_whose_end_cannot_be_stored_is_ended_without_its_answer() -> Result<()> {
+    let t = Asking::begin().await?;
+    let mut turn = t.ask("When is the rent due?").await?;
+    turn.give(t.pages.root).context("no room")?;
+    t.may_send(&turn).await?;
+    turn.look_up(Lookup::Tags);
+    t.test_db.load(NO_LOOKUP_IS_STORED).await?;
+    let text = answer("On the third [[s1]].");
+    let none = Tokens::default();
+    let failed = t.db.end_ai_turn(&turn, TurnEnd::Done, &text, none).await;
+    assert!(failed.is_err(), "{failed:?}");
+    // Nothing of it is stored, and the question is still being answered.
+    let state_of = async || {
+        let stored = t.turns().await?;
+        anyhow::Ok((stored[0].state, stored[0].answer.as_str().to_owned()))
+    };
+    assert_eq!(state_of().await?, (AiTurnState::Running, String::new()));
+    let busy = t.try_ask("And the deposit?").await;
+    assert_eq!(refused_as(busy), Some(ApiErrorCode::Conflict));
+
+    assert_eq!(t.db.fail_ai_turn(&turn).await?, Ended::Stored);
+    let other = AiTurnState::Failed {
+        why: AiTurnFailure::Other,
+    };
+    assert_eq!(state_of().await?, (other, String::new()));
+    let stored = t.turns().await?;
+    // The page that something went to the provider of was written down before.
+    assert_eq!(stored[0].sources, [(1, t.pages.root)]);
+    assert!(stored[0].looked_up.is_empty());
+    // The end is stored once.
+    assert_eq!(t.db.fail_ai_turn(&turn).await?, Ended::NotThere);
+    let late = t.db.end_ai_turn(&turn, TurnEnd::Done, &text, none).await?;
+    assert_eq!(late, Ended::NotThere);
+    assert_eq!(t.turns().await?, stored);
+    t.ask("And the deposit?").await?;
+    t.test_db.close().await
+}
+
+/// A server that lost a question without stopping, or that could not reach the database at its end, leaves
+/// it `running`. Its person is not kept waiting for the next start of a server.
+#[tokio::test]
+async fn a_question_that_runs_for_longer_than_one_may_ends_when_its_person_asks_the_next()
+-> Result<()> {
+    let t = Asking::begin().await?;
+    let lost = t.ask("When is the rent due?").await?;
+    let text = question("And mine?")?;
+    let asked = AskedTurn {
+        conversation: talk(&t.db, &t.owner, "Mine").await?,
+        question: &text,
+        instead_of: None,
+    };
+    let theirs = t.db.begin_ai_turn(&t.owner, asked).await?;
+    assert!(theirs.is_ok(), "{theirs:?}");
+    let began = "UPDATE ai_turns SET started_at = now() - make_interval(secs => $1::float8)";
+    let longest = LONGEST_TURN.as_secs();
+
+    // A minute less than a turn may take: somebody may still be answering it.
+    let almost = (longest - 60).to_string();
+    assert_eq!(t.test_db.run(began, &[&almost]).await?, 2);
+    let busy = t.try_ask("And the deposit?").await;
+    assert_eq!(refused_as(busy), Some(ApiErrorCode::Conflict));
+    // A minute more: nobody is.
+    let over = (longest + 60).to_string();
+    assert_eq!(t.test_db.run(began, &[&over]).await?, 2);
+    t.ask("And the deposit?").await?;
+    let stored = t.turns().await?;
+    let states: Vec<_> = stored.iter().map(|turn| turn.state).collect();
+    assert_eq!(states, [AiTurnState::Interrupted, AiTurnState::Running]);
+
+    // Whatever still held it stores nothing over that, and is not told to go on.
+    let late = t.db.go_on_with_ai_turn(&lost, |_| 100).await?;
+    assert!(matches!(late, GoOn::NotThere), "{late:?}");
+    let (text, none) = (answer("On the third."), Tokens::default());
+    let late = t.db.end_ai_turn(&lost, TurnEnd::Done, &text, none).await?;
+    assert_eq!(late, Ended::NotThere);
+    assert_eq!(t.db.fail_ai_turn(&lost).await?, Ended::NotThere);
+    assert_eq!(t.turns().await?, stored);
+    // The question of somebody else is theirs to ask after: nobody ends it for them.
+    let running = "SELECT count(*)::text FROM ai_turns WHERE state = 'running'";
+    assert_eq!(t.test_db.texts(running, &[]).await?, [Some("2".to_owned())]);
+    t.test_db.close().await
+}
+
+/// A conversation is read in parts from its end. A part has as many questions as weigh no more than it may:
+/// an answer by its characters, and a page that it rests on by what a page takes at most.
+#[tokio::test]
+async fn a_part_of_a_conversation_weighs_no_more_than_it_may() -> Result<()> {
+    let t = Asking::begin().await?;
+    let half = "x".repeat(WIRE_LIMITS.assistant_part_chars / 2);
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        ids.push(t.answered(&half, &[]).await?);
+    }
+    let part = async |before| {
+        let read = t.db.ai_conversation(&t.member, t.conversation, before);
+        let read = read.await?;
+        let turns: Vec<_> = read.turns.iter().map(|turn| turn.id).collect();
+        anyhow::Ok((turns, read.earlier))
+    };
+    // Two of them are exactly what a part may weigh.
+    assert_eq!(part(None).await?, (ids[1..].to_vec(), Some(ids[1])));
+    assert_eq!(part(Some(ids[1])).await?, (ids[..1].to_vec(), None));
+    // With a page that the last one rests on, it is more. The last one is always there.
+    let last = t.answered(&half, &[t.pages.root]).await?;
+    assert_eq!(part(None).await?, (vec![last], Some(last)));
+    assert_eq!(part(Some(last)).await?, (ids[1..].to_vec(), Some(ids[1])));
     t.test_db.close().await
 }

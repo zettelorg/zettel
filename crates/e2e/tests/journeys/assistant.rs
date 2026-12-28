@@ -236,12 +236,17 @@ async fn what_somebody_asked_is_theirs_and_a_killed_server_leaves_a_question_tha
     assert_eq!(kept.len(), 2);
     let deleted = format!("assistant delete-conversation {} --yes", begun.id.0);
     shell.run(&deleted).await?.printed();
+    let kept: Vec<AiConversation> = json(&shell, "assistant list-conversations").await?;
+    let kept: Vec<_> = kept.iter().map(|it| it.id).collect();
+    assert_eq!(kept, [asked]);
 
-    // Whoever leaves the workspace leaves nothing of it behind.
+    // Whoever leaves the workspace leaves nothing behind of what they asked. How much of the day they used
+    // stays, so that nobody has a new day by leaving and coming back.
     owner.call("remove_member", &[&a.member.id]).done().await?;
     let left = "SELECT 'left' FROM ai_conversations UNION ALL SELECT 'left' FROM ai_turns
-                UNION ALL SELECT 'left' FROM ai_sources UNION ALL SELECT 'left' FROM ai_lookups
-                UNION ALL SELECT 'left' FROM ai_usage";
+                UNION ALL SELECT 'left' FROM ai_sources UNION ALL SELECT 'left' FROM ai_lookups";
     assert_eq!(stage.db.texts(left, &[]).await?, []);
+    let used = "SELECT counted::text FROM ai_usage";
+    assert_eq!(stage.db.texts(used, &[]).await?, [Some("1500".to_owned())]);
     stage.end().await
 }

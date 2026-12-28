@@ -8,6 +8,7 @@ import type { Timestamp } from "./Timestamp";
  */
 export type AiConversation = { id: AiConversationId, title: AiConversationTitle, created_at: Timestamp, 
 /**
- * When its last question was asked. The list has the latest first.
+ * When its last question was asked, or when it was made if nothing was asked yet. The list has the latest
+ * first.
  */
 used_at: Timestamp, };

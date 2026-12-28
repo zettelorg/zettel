@@ -70,6 +70,20 @@ impl AssistantWorld {
         Ok(Self { connection })
     }
 
+    /// Points every connection at `origin`, where a provider of a test is, speaking chat completions, with
+    /// what everybody has agreed to. What was asked before went elsewhere.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a statement does.
+    pub async fn at(db: &TestDb, origin: &str) -> anyhow::Result<()> {
+        let sql = "UPDATE ai_connections SET address = $1 || '/v1', origin = $1";
+        db.run(sql, &[origin]).await?;
+        db.run("UPDATE ai_agreements SET origin = $1", &[origin])
+            .await?;
+        Ok(())
+    }
+
     /// One more model of the connection, which the workspace may choose instead.
     ///
     /// # Errors

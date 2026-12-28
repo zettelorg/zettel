@@ -2,8 +2,10 @@
 
 /// Tables that keep rows of a deleted workspace until those are removed. **Nothing reads one of them for
 /// somebody who is no member, and no job does.** Whoever adds a table decides that, and says it here.
-pub(super) const UNTIL_REMOVED: [&str; 29] = [
+pub(super) const UNTIL_REMOVED: [&str; 30] = [
     "ai_connection_workspaces",
+    // Numbers of days that are over, which are only read for a member who asks. `Db::clean_up` thins them.
+    "ai_usage",
     "ai_workspaces",
     "access_grants",
     "access_lists",

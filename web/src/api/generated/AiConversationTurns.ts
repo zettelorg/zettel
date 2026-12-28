@@ -4,7 +4,8 @@ import type { AiTurn } from "./AiTurn";
 import type { AiTurnId } from "./AiTurnId";
 
 /**
- * A conversation with up to 20 of its questions and their answers, the oldest of them first.
+ * A conversation with a part of its questions and their answers, the oldest of them first: up to 20
+ * (`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).
  */
 export type AiConversationTurns = { conversation: AiConversation, turns: Array<AiTurn>, 
 /**

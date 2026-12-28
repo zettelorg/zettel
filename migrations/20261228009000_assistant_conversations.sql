@@ -60,14 +60,17 @@ CREATE INDEX ai_turns_conversation ON ai_turns (conversation_id, id);
 -- One question at a time in a conversation.
 CREATE UNIQUE INDEX ai_turns_one_running ON ai_turns (conversation_id) WHERE state = 'running';
 
--- The pages of which the model was given something in a turn: a title, a snippet or the text. A page has one
--- number in a conversation, which the answer names it by. No foreign key to the page: a turn rests on a page
--- also when that one is gone for good, and is not sent again then.
+-- The pages that a turn rests on: those of which the model was given something in it (a title, a snippet or the
+-- text), and those that the earlier answers rest on which went to the model with it. A page has one number in a
+-- conversation, which the answer names it by. No foreign key to the page: a turn rests on a page also when that
+-- one is gone for good, and is not sent again then.
 CREATE TABLE ai_sources (
     workspace_id UUID NOT NULL,
     turn_id UUID NOT NULL,
     page_id UUID NOT NULL,
     number INTEGER NOT NULL,
+    -- The model was given nothing of the page in this turn: an earlier answer that went along rests on it.
+    from_before BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (workspace_id, turn_id, page_id),
     CONSTRAINT ai_sources_number_check CHECK (number > 0),
     CONSTRAINT ai_sources_turn_fkey FOREIGN KEY (workspace_id, turn_id) REFERENCES ai_turns ON DELETE CASCADE
@@ -89,8 +92,10 @@ CREATE TABLE ai_lookups (
     CONSTRAINT ai_lookups_turn_fkey FOREIGN KEY (workspace_id, turn_id) REFERENCES ai_turns ON DELETE CASCADE
 );
 
--- How much a member has used of a connection on one day of UTC. Numbers only. `counted` is what the limits of
--- the connection look at. No foreign key to the connection: what was used was used.
+-- How much an account has used of a connection in a workspace on one day of UTC. Numbers only. `counted` is what
+-- the limits of the connection look at. It goes with the workspace and with the account, and not with the
+-- membership: whoever leaves and comes back has the day that they had. No foreign key to the connection: what
+-- was used was used.
 CREATE TABLE ai_usage (
     workspace_id UUID NOT NULL,
     user_id UUID NOT NULL,
@@ -102,7 +107,8 @@ CREATE TABLE ai_usage (
     output_tokens BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (workspace_id, user_id, connection_id, day),
     CONSTRAINT ai_usage_check CHECK (counted >= 0 AND input_tokens >= 0 AND cached_tokens >= 0 AND output_tokens >= 0),
-    CONSTRAINT ai_usage_member_fkey FOREIGN KEY (workspace_id, user_id) REFERENCES memberships ON DELETE CASCADE
+    CONSTRAINT ai_usage_workspace_fkey FOREIGN KEY (workspace_id) REFERENCES workspaces ON DELETE CASCADE,
+    CONSTRAINT ai_usage_user_fkey FOREIGN KEY (user_id) REFERENCES users ON DELETE CASCADE
 );
 CREATE INDEX ai_usage_day ON ai_usage (day);
 

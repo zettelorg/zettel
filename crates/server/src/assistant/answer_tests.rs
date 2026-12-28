@@ -157,6 +157,30 @@ fn no_address_that_a_model_wrote_is_one_for_a_screen() {
     assert!(!kinds.contains(&known.0.to_string()), "{sent}");
 }
 
+/// A link whose text has a line break in it is one link: its address is said once, behind all of it, and a
+/// page that it leads to is named once.
+#[test]
+fn a_link_of_several_lines_is_one_link() {
+    let known = PageId::generate();
+    let sources = [(3, known)];
+    let address = "https://example.org/plan";
+    for text in ["two<br>lines", "two  \nlines", "two\\\nlines"] {
+        let blocks = as_blocks(&format!("[{text}]({address}) and more"), &sources);
+        let expected = format!("twolines ({address}) and more");
+        assert_eq!(shown(&blocks), expected, "{text:?}");
+        let breaks = pieces(&blocks).into_iter();
+        let breaks = breaks.filter(|piece| matches!(piece, AiInline::LineBreak));
+        assert_eq!(breaks.count(), 1, "{text:?}");
+
+        let blocks = as_blocks(&format!("[{text}](zettel:page/{})", known.0), &sources);
+        assert_eq!(cites(&blocks), [3], "{text:?}");
+    }
+    // Two links with a break between them are two.
+    let blocks = as_blocks(&format!("[one]({address})<br>[two]({address}/b)"), &sources);
+    let expected = format!("one ({address})two ({address}/b)");
+    assert_eq!(shown(&blocks), expected);
+}
+
 #[test]
 fn an_answer_that_is_no_markdown_is_its_characters() {
     assert_eq!(as_blocks("", &[]), []);

@@ -3,6 +3,7 @@ import type { AiPage } from "./AiPage";
 import type { SearchText } from "./SearchText";
 
 /**
- * Something that the model looked up. What it found is not here.
+ * Something that the model looked up. What it found is not here. `Debug` says what kind it is, and not the
+ * words: they are a model's.
  */
 export type AiLookup = { "at": "search", words: SearchText, } | { "at": "page", page: AiPage, } | { "at": "spaces" } | { "at": "tags" } | { "at": "recent" };

@@ -5,6 +5,7 @@
 //! its person, and not for the assistant. It goes with the membership.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
@@ -63,8 +64,8 @@ impl TryFrom<ConversationRow> for AiConversation {
     }
 }
 
-/// A conversation with some of what was asked in it.
-#[derive(Debug)]
+/// A conversation with some of what was asked in it. `Debug` says how much of it there is, and neither its title
+/// nor the title of a page.
 pub struct StoredConversation {
     pub conversation: AiConversation,
     /// The oldest first.
@@ -74,6 +75,16 @@ pub struct StoredConversation {
     /// Those of the pages that `turns` name which the caller can read now, as they see them. A page that is
     /// not here is not there for them: they have lost it, or it is in the trash or gone.
     pub pages: Vec<PageNode>,
+}
+
+impl fmt::Debug for StoredConversation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("StoredConversation");
+        shown.field("id", &self.conversation.id);
+        shown.field("turns", &self.turns.len());
+        shown.field("earlier", &self.earlier);
+        shown.field("pages", &self.pages.len()).finish()
+    }
 }
 
 /// The caller's conversation `id`, if they have it.

@@ -1,16 +1,22 @@
-//! How much of a connection a member and a workspace have used on a day, and whether they may use more.
+//! How much of a connection an account and a workspace have used on a day, and whether they may use more.
 //!
 //! A connection has two limits for a day of UTC: for one member of a workspace, and for all of the workspace.
 //! What counts is what the provider says it read anew and wrote: `counted`. Before a call nobody knows that
 //! number, so the call takes what it is about to send and [`FOR_THE_ANSWER`] beforehand ([`reserve`]), under the
-//! lock of the workspace, and only if both sums are below their limits then. Afterwards the number is put
-//! right ([`Db::settle_ai_usage`]). So twenty questions at once pass a limit by one call at most, and a server
-//! that stops in between has counted too much, never too little. A row goes after 400 days (`cleanup.rs`).
+//! lock of the workspace, and only if neither sum passes its limit with it ([`refused`]). Afterwards the number
+//! is put right ([`Db::settle_ai_usage`]). So no call is let through that does not fit into the day as it is
+//! counted then, twenty questions at once take no more than one after the other, and a server that stops in
+//! between has counted too much, never too little.
+//!
+//! The numbers belong to the account and the workspace, not to the membership: whoever leaves a workspace and
+//! comes back has the day that they had, and so has the workspace. A row goes after 400 days (`cleanup.rs`),
+//! or with its workspace or its account.
 
 use sqlx::PgConnection;
 use sqlx::types::time::{Date, OffsetDateTime};
 use zettel_api::{AiConnectionId, Timestamp, UserId, WorkspaceId};
 
+use super::asking::MaySend;
 use crate::{Db, DbError};
 
 /// What a call counts for beside what it sends, until the provider has said what the answer was.
@@ -44,20 +50,27 @@ impl Tokens {
     }
 }
 
-/// Whether a member may use more of a connection today.
+/// One of the two limits that a connection has for a day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Room {
-    Left {
-        /// Today, in UTC.
-        day: Date,
-    },
-    UsedUp {
-        resets_at: Timestamp,
-    },
+pub enum Limit {
+    /// What one member of a workspace may use.
+    Person,
+    /// What everybody in a workspace may use together.
+    Workspace,
 }
 
+/// Why something does not fit into a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NoRoom {
+    /// With it, more would be counted today than this limit allows. Tomorrow it may fit.
+    Today { limit: Limit, resets_at: Timestamp },
+    /// It is more than this limit allows in a whole day, so no day has room for it.
+    Never { limit: Limit },
+}
+
+/// What is counted today, and what may be.
 #[derive(sqlx::FromRow)]
-struct RoomRow {
+struct Day {
     person_limit: i64,
     workspace_limit: i64,
     person: i64,
@@ -66,16 +79,15 @@ struct RoomRow {
     resets_at: OffsetDateTime,
 }
 
-/// What `person` and their workspace have left of `connection` today. `None` if the connection is gone.
+/// What `person` and their workspace have used of `connection` today. `None` if the connection is gone.
 ///
 /// Whoever decides by this holds the lock of the workspace, so nobody takes anything meanwhile.
-pub(super) async fn room(
+async fn today(
     conn: &mut PgConnection,
-    workspace: WorkspaceId,
-    person: UserId,
+    (workspace, person): (WorkspaceId, UserId),
     connection: AiConnectionId,
-) -> Result<Option<Room>, DbError> {
-    let row: Option<RoomRow> = sqlx::query_as(
+) -> Result<Option<Day>, DbError> {
+    let day = sqlx::query_as(
         "SELECT c.person_daily_tokens AS person_limit, c.workspace_daily_tokens AS workspace_limit,
                 coalesce(sum(u.counted) FILTER (WHERE u.user_id = $2), 0)::bigint AS person,
                 coalesce(sum(u.counted), 0)::bigint AS workspace,
@@ -89,24 +101,45 @@ pub(super) async fn room(
     )
     .bind(workspace.0)
     .bind(person.0)
-    .bind(connection.0)
-    .fetch_optional(conn)
-    .await?;
-    Ok(row.map(|row| {
-        if row.person < row.person_limit && row.workspace < row.workspace_limit {
-            Room::Left { day: row.day }
-        } else {
-            Room::UsedUp {
-                resets_at: row.resets_at.into(),
-            }
-        }
-    }))
+    .bind(connection.0);
+    Ok(day.fetch_optional(conn).await?)
+}
+
+/// Why `taking` tokens more do not fit into `day`, if they do not: the one rule for both limits. What is taken
+/// may fill a limit to the last token, and not pass it.
+fn refused(day: &Day, taking: i64) -> Option<NoRoom> {
+    let limits = [
+        (Limit::Person, day.person, day.person_limit),
+        (Limit::Workspace, day.workspace, day.workspace_limit),
+    ];
+    let never = limits.iter().find(|(_, _, most)| taking > *most);
+    if let Some((limit, _, _)) = never {
+        return Some(NoRoom::Never { limit: *limit });
+    }
+    let today = limits
+        .iter()
+        .find(|(_, used, most)| used.saturating_add(taking) > *most);
+    today.map(|(limit, _, _)| NoRoom::Today {
+        limit: *limit,
+        resets_at: day.resets_at.into(),
+    })
+}
+
+/// Whether `person` may begin a question today: whether one token is left of both limits. `None` if the
+/// connection is gone.
+pub(super) async fn room(
+    conn: &mut PgConnection,
+    by: (WorkspaceId, UserId),
+    connection: AiConnectionId,
+) -> Result<Option<Result<(), NoRoom>>, DbError> {
+    let day = today(conn, by, connection).await?;
+    Ok(day.map(|day| refused(&day, 1).map_or(Ok(()), Err)))
 }
 
 /// What one call to a provider has taken beforehand. [`Db::settle_ai_usage`] takes it back for what the call
 /// used. One that nobody settles stays counted.
 #[derive(Debug)]
-pub struct Reservation {
+pub(super) struct Reservation {
     workspace: WorkspaceId,
     person: UserId,
     connection: AiConnectionId,
@@ -114,16 +147,21 @@ pub struct Reservation {
     counted: i64,
 }
 
-/// Takes `about_to_send` tokens and [`FOR_THE_ANSWER`] for a call by `person`, on a day that [`room`] has
-/// said there is room on, in the same transaction.
+/// Takes `about_to_send` tokens and [`FOR_THE_ANSWER`] of today for a call by `person`, if both limits have
+/// room for that. `None` if the connection is gone.
 pub(super) async fn reserve(
     conn: &mut PgConnection,
     (workspace, person): (WorkspaceId, UserId),
     connection: AiConnectionId,
-    day: Date,
     about_to_send: u32,
-) -> Result<Reservation, DbError> {
+) -> Result<Option<Result<Reservation, NoRoom>>, DbError> {
+    let Some(day) = today(conn, (workspace, person), connection).await? else {
+        return Ok(None);
+    };
     let counted = i64::from(about_to_send) + i64::from(FOR_THE_ANSWER);
+    if let Some(no_room) = refused(&day, counted) {
+        return Ok(Some(Err(no_room)));
+    }
     sqlx::query(
         "INSERT INTO ai_usage (workspace_id, user_id, connection_id, day, counted)
          VALUES ($1, $2, $3, $4, $5)
@@ -133,34 +171,30 @@ pub(super) async fn reserve(
     .bind(workspace.0)
     .bind(person.0)
     .bind(connection.0)
-    .bind(day)
+    .bind(day.day)
     .bind(counted)
     .execute(conn)
     .await?;
-    Ok(Reservation {
+    Ok(Some(Ok(Reservation {
         workspace,
         person,
         connection,
-        day,
+        day: day.day,
         counted,
-    })
+    })))
 }
 
 impl Db {
-    /// Puts what a call has taken beforehand right, now that the provider has said what it used: nothing, if
-    /// the call never got an answer.
+    /// Puts what the call of `sent` has taken beforehand right, now that the provider has said what it used:
+    /// nothing, if the call never got an answer. It takes the go-ahead, so a call is settled once.
     ///
-    /// The server does this after a call, for whoever asked. It decides nothing, so it takes no lock, and a
-    /// member who has left meanwhile has no row to put right.
+    /// The server does this after a call, for whoever asked. It decides nothing, so it takes no lock.
     ///
     /// # Errors
     ///
     /// Fails if the statement fails.
-    pub async fn settle_ai_usage(
-        &self,
-        reserved: Reservation,
-        used: Tokens,
-    ) -> Result<(), DbError> {
+    pub async fn settle_ai_usage(&self, sent: MaySend, used: Tokens) -> Result<(), DbError> {
+        let reserved = sent.reserved;
         let counted = i64::try_from(used.counted()).unwrap_or(i64::MAX);
         sqlx::query(
             "UPDATE ai_usage
@@ -186,6 +220,42 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn day(person: i64, workspace: i64) -> Day {
+        Day {
+            person_limit: 10_000,
+            workspace_limit: 12_000,
+            person,
+            workspace,
+            day: Date::MIN,
+            resets_at: OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    fn limit_of(no_room: Option<NoRoom>) -> Option<(Limit, bool)> {
+        no_room.map(|no_room| match no_room {
+            NoRoom::Today { limit, .. } => (limit, true),
+            NoRoom::Never { limit } => (limit, false),
+        })
+    }
+
+    #[test]
+    fn a_limit_may_be_filled_and_not_passed() {
+        assert_eq!(refused(&day(0, 0), 10_000), None);
+        assert_eq!(refused(&day(4_000, 4_000), 6_000), None);
+        let person = Some((Limit::Person, true));
+        assert_eq!(limit_of(refused(&day(4_000, 4_000), 6_001)), person);
+        assert_eq!(limit_of(refused(&day(10_000, 10_000), 1)), person);
+        // The workspace has used more than this person: others were asking as well.
+        let workspace = Some((Limit::Workspace, true));
+        assert_eq!(limit_of(refused(&day(0, 11_000), 1_001)), workspace);
+        assert_eq!(refused(&day(0, 11_000), 1_000), None);
+        // More than a whole day has, however little is used.
+        assert_eq!(
+            limit_of(refused(&day(0, 0), 10_001)),
+            Some((Limit::Person, false))
+        );
+    }
 
     #[test]
     fn what_is_read_from_the_cache_does_not_count() {

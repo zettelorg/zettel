@@ -7,30 +7,41 @@ use sqlx::types::time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
     AiConversationId, AiModelName, AiQuestion, AiTurnFailure, AiTurnId, AiTurnStanding,
-    AiTurnState, PageId, SearchText, Timestamp, WorkspaceId,
+    AiTurnState, PageId, SearchText, Timestamp, WIRE_LIMITS, WorkspaceId, may_be_written,
 };
 
 use crate::DbError;
 use crate::codec::decode;
 
-/// How many questions of a conversation one answer has.
-const PART: usize = 20;
+/// How many questions of a conversation one answer has at most.
+const PART: usize = WIRE_LIMITS.assistant_part_turns;
 
-/// What a model wrote, as far as it came. `Debug` does not show it: an answer says what is on pages.
+/// What one page that a turn names weighs in a part of a conversation, in characters: the most that its title,
+/// its id and its icon take on the way to a screen.
+const PAGE_WEIGHT: i64 = 700;
+
+/// What a model wrote, as far as it came, and as it can be stored and shown. `Debug` does not show it: an
+/// answer says what is on pages.
+///
+/// Only [`AnswerText::of`] makes one from what a provider sent, and what is read from the database was one. So
+/// nothing that ends a turn meets a character that the database does not take.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct AnswerText(String);
 
 impl AnswerText {
     /// The most characters that are stored. `ai_turns_answer_check` says the same.
-    pub const MAX_CHARS: usize = 200_000;
+    pub const MAX_CHARS: usize = WIRE_LIMITS.assistant_answer_chars;
 
-    /// `text`, or its beginning if it is longer than what is stored.
+    /// What a model `wrote`, without the characters that a question may not have either
+    /// ([`may_be_written`]), and its beginning if that is longer than what is stored.
+    ///
+    /// Such a character is left out, and the answer is not refused for it: it shows nothing, and whoever
+    /// can make a model write one, by a page that it reads, could otherwise end every question about that
+    /// page.
     #[must_use]
-    pub fn cut(text: String) -> Self {
-        match text.char_indices().nth(Self::MAX_CHARS) {
-            Some((end, _)) => Self(text[..end].to_owned()),
-            None => Self(text),
-        }
+    pub fn of(wrote: &str) -> Self {
+        let kept = wrote.chars().filter(|c| may_be_written(*c));
+        Self(kept.take(Self::MAX_CHARS).collect())
     }
 
     #[must_use]
@@ -114,6 +125,9 @@ pub struct StoredTurn {
     pub standing: AiTurnStanding,
     /// The pages that it rests on, by their numbers in the conversation.
     pub sources: Vec<(u32, PageId)>,
+    /// Those of them of which the model was given nothing in this turn: an earlier answer rests on them, and
+    /// went to the model with the question.
+    pub from_before: Vec<PageId>,
     pub looked_up: Vec<Lookup>,
     pub model: AiModelName,
     pub started_at: Timestamp,
@@ -139,6 +153,8 @@ struct TurnRow {
     standing: String,
     model: String,
     started_at: OffsetDateTime,
+    /// How many turns were looked at for the part that this row is in.
+    there: i64,
 }
 
 impl TryFrom<TurnRow> for StoredTurn {
@@ -154,6 +170,7 @@ impl TryFrom<TurnRow> for StoredTurn {
             state: state.ok_or_else(|| unknown("state of a turn"))?,
             standing: decode(row.standing.as_str())?,
             sources: Vec::new(),
+            from_before: Vec::new(),
             looked_up: Vec::new(),
             model: decode(row.model)?,
             started_at: row.started_at.into(),
@@ -165,33 +182,55 @@ fn unknown(what: &'static str) -> DbError {
     DbError::Internal(anyhow::anyhow!("a stored value is no {what}"))
 }
 
-/// Up to [`PART`] turns of a conversation before `before`, the oldest first, and where to go on.
+/// The last turns of a conversation before `before`, the oldest first, and where to go on: up to [`PART`], and
+/// only as many as weigh no more than a part may together (`WIRE_LIMITS.assistant_part_chars`). The last one
+/// is always there, whatever it weighs.
 pub(super) async fn turns_before(
     pool: &sqlx::PgPool,
     workspace: WorkspaceId,
     conversation: AiConversationId,
     before: Option<AiTurnId>,
 ) -> Result<(Vec<StoredTurn>, Option<AiTurnId>), DbError> {
+    // The weights are added up from the newest on, and no answer that is not sent is read.
     let rows: Vec<TurnRow> = sqlx::query_as(
-        "SELECT id, question, answer, state, failure, resets_at, standing, model, started_at
-           FROM ai_turns
-          WHERE workspace_id = $1 AND conversation_id = $2 AND ($3::uuid IS NULL OR id < $3)
-          ORDER BY id DESC LIMIT $4",
+        "WITH last AS (
+           SELECT t.id, char_length(t.answer) + $6 * (
+                    (SELECT count(*) FROM ai_sources s
+                      WHERE s.workspace_id = t.workspace_id AND s.turn_id = t.id)
+                  + (SELECT count(*) FROM ai_lookups l
+                      WHERE l.workspace_id = t.workspace_id AND l.turn_id = t.id)) AS weight
+             FROM ai_turns t
+            WHERE t.workspace_id = $1 AND t.conversation_id = $2 AND ($3::uuid IS NULL OR t.id < $3)
+            ORDER BY t.id DESC LIMIT $4
+         ), weighed AS (
+           SELECT id, sum(weight) OVER newest_first AS so_far, row_number() OVER newest_first AS place,
+                  count(*) OVER () AS there
+             FROM last WINDOW newest_first AS (ORDER BY id DESC)
+         )
+         SELECT t.id, t.question, t.answer, t.state, t.failure, t.resets_at, t.standing, t.model,
+                t.started_at, w.there
+           FROM weighed w JOIN ai_turns t ON t.workspace_id = $1 AND t.id = w.id
+          WHERE w.place = 1 OR (w.place < $4 AND w.so_far <= $5)
+          ORDER BY t.id DESC",
     )
     .bind(workspace.0)
     .bind(conversation.0)
     .bind(before.map(|turn| turn.0))
     .bind(i64::try_from(PART + 1).unwrap_or(i64::MAX))
+    .bind(i64::try_from(WIRE_LIMITS.assistant_part_chars).unwrap_or(i64::MAX))
+    .bind(PAGE_WEIGHT)
     .fetch_all(pool)
     .await?;
-    let has_earlier = rows.len() > PART;
-    let turns = rows.into_iter().take(PART).map(StoredTurn::try_from);
+    // One more was looked at than a part has, so more than are sent means that there are earlier ones.
+    let there = rows.first().map_or(0, |row| row.there);
+    let has_earlier = i64::try_from(rows.len()).is_ok_and(|sent| sent < there);
+    let turns = rows.into_iter().map(StoredTurn::try_from);
     let mut turns: Vec<StoredTurn> = turns.collect::<Result<_, _>>()?;
     turns.reverse();
     let earlier = turns.first().filter(|_| has_earlier).map(|turn| turn.id);
     let ids: Vec<Uuid> = turns.iter().map(|turn| turn.id.0).collect();
     let sources = sqlx::query_as(
-        "SELECT turn_id, page_id, number FROM ai_sources
+        "SELECT turn_id, page_id, number, from_before FROM ai_sources
           WHERE workspace_id = $1 AND turn_id = ANY($2) ORDER BY number",
     );
     let sources = sources.bind(workspace.0).bind(&ids).fetch_all(pool);
@@ -200,13 +239,16 @@ pub(super) async fn turns_before(
           WHERE workspace_id = $1 AND turn_id = ANY($2) ORDER BY step",
     );
     let looked_up = looked_up.bind(workspace.0).bind(&ids).fetch_all(pool);
-    let (sources, looked_up): (Vec<(Uuid, Uuid, i32)>, Vec<LookupRow>) =
+    let (sources, looked_up): (Vec<SourceRow>, Vec<LookupRow>) =
         tokio::try_join!(sources, looked_up)?;
     let mut by_id: BTreeMap<Uuid, &mut StoredTurn> =
         turns.iter_mut().map(|turn| (turn.id.0, turn)).collect();
-    for (turn, page, number) in sources {
+    for (turn, page, number, is_from_before) in sources {
         if let Some(turn) = by_id.get_mut(&turn) {
             turn.sources.push((decode(number)?, PageId(page)));
+            if is_from_before {
+                turn.from_before.push(PageId(page));
+            }
         }
     }
     for (turn, kind, words, page) in looked_up {
@@ -217,5 +259,9 @@ pub(super) async fn turns_before(
     }
     Ok((turns, earlier))
 }
+
+/// A row of `ai_sources`: the turn, the page that it rests on, the number of that page in the conversation,
+/// and whether the turn has it from an earlier answer.
+pub(super) type SourceRow = (Uuid, Uuid, i32, bool);
 
 type LookupRow = (Uuid, String, Option<String>, Option<Uuid>);

@@ -86,7 +86,8 @@ async fn a_conversation_is_there_for_its_person_and_for_nobody_else() -> Result<
     let renamed = db.rename_ai_conversation(&t.member, t.conversation, &more);
     assert_eq!(renamed.await?.title, more);
     db.delete_ai_conversation(&t.member, t.conversation).await?;
-    assert_eq!(t.kept().await?, [Some("0 0 0 0 0".to_owned())]);
+    // What it used of the day is not taken back.
+    assert_eq!(t.kept().await?, [Some("0 0 0 0 1".to_owned())]);
     let again = db.delete_ai_conversation(&t.member, t.conversation).await;
     assert_eq!(refusal(again)?, Refusal::NO_CONVERSATION);
     t.test_db.close().await
@@ -151,12 +152,42 @@ async fn conversations_go_with_the_membership_and_stay_while_somebody_is_a_guest
     let kept = db.ai_conversation(&back, t.conversation, None).await?;
     assert_eq!(kept.turns.len(), 2);
 
-    assert_eq!(t.kept().await?, [Some("2 2 1 0 1".to_owned())]);
+    assert_eq!(t.kept().await?, [Some("2 2 2 0 1".to_owned())]);
     db.remove_member(&t.owner, member).await?;
-    assert_eq!(t.kept().await?, [Some("1 0 0 0 0".to_owned())]);
+    // How much they used of the day stays: see `limits.rs`.
+    assert_eq!(t.kept().await?, [Some("1 0 0 0 1".to_owned())]);
     assert_eq!(db.ai_conversations(&t.owner).await?[0].id, of_owner);
     // Their session is good, and they are a stranger here now.
     let gone = db.enter(&principal(db, &a.member).await?, a.id).await;
     assert_eq!(refusal(gone)?, Refusal::NO_WORKSPACE);
+    t.test_db.close().await
+}
+
+/// A request is let in with the role that its person had a moment before. What counts is the role that they
+/// have once the request has the lock of the workspace.
+#[tokio::test]
+async fn whoever_is_made_a_guest_while_their_request_waits_changes_no_conversation() -> Result<()> {
+    let t = Asking::begin().await?;
+    let (db, a) = (&t.db, &t.world.a);
+    db.change_role(&t.owner, a.member.id, WorkspaceRole::Guest)
+        .await?;
+    let before = t.kept().await?;
+    let forbidden = Some(ApiErrorCode::Forbidden);
+    let new = NewAiConversation {
+        title: title("One more")?,
+    };
+    let made = db.create_ai_conversation(&t.member, &new).await;
+    assert_eq!(refused_as(made), forbidden);
+    let mine = title("Mine")?;
+    let renamed = db.rename_ai_conversation(&t.member, t.conversation, &mine);
+    assert_eq!(refused_as(renamed.await), forbidden);
+    let deleted = db.delete_ai_conversation(&t.member, t.conversation).await;
+    assert_eq!(refused_as(deleted), forbidden);
+    assert_eq!(t.kept().await?, before);
+    let titles = "SELECT title FROM ai_conversations";
+    assert_eq!(
+        t.test_db.texts(titles, &[]).await?,
+        [Some("Rent".to_owned())]
+    );
     t.test_db.close().await
 }

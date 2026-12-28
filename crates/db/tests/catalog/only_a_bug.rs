@@ -4,8 +4,10 @@
 /// log: the hash of a random secret, an account or workspace that was looked up in the same
 /// transaction, a row that is replaced on purpose (`password_resets_user_key`) or added to when it is
 /// there (`token_activity_refused`), the tree of pages and their access lists and files, which only change
-/// under the workspace's lock, or what is on a page, which is stored by statements that find the page first.
-pub(super) const ONLY_A_BUG: [&str; 117] = [
+/// under the workspace's lock, what is on a page, which is stored by statements that find the page first, or
+/// the one question that the assistant is answering (`ai_turns_one_running`), which is looked for under the
+/// workspace's lock before another one begins.
+pub(super) const ONLY_A_BUG: [&str; 118] = [
     "access_grants.access_grants_granted_by_fkey",
     "access_grants.access_grants_grantee_key",
     "access_grants.access_grants_list_fkey",
@@ -26,7 +28,8 @@ pub(super) const ONLY_A_BUG: [&str; 117] = [
     "ai_sources.ai_sources_turn_fkey",
     "ai_turns.ai_turns_conversation_fkey",
     "ai_turns.ai_turns_one_running",
-    "ai_usage.ai_usage_member_fkey",
+    "ai_usage.ai_usage_user_fkey",
+    "ai_usage.ai_usage_workspace_fkey",
     "ai_workspaces.ai_workspaces_model_fkey",
     "ai_workspaces.ai_workspaces_workspace_id_fkey",
     "api_tokens.api_tokens_member_fkey",

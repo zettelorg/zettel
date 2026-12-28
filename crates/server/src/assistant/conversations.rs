@@ -85,7 +85,8 @@ pub(crate) async fn create_assistant_conversation(
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Gets one of the caller's conversations with up to 20 of its questions and their answers.
+/// Gets one of the caller's conversations with the last of its questions and their answers: up to 20, and fewer
+/// when they are long.
 ///
 /// An answer names the pages that it rests on by numbers. Each of them is as the caller may know it now: one that
 /// they cannot open any more has neither an id nor a title.
@@ -186,7 +187,9 @@ impl Readable {
     fn page(&self, page: PageId) -> AiPage {
         match self.0.get(&page) {
             Some(page) => AiPage::Readable {
-                page: Box::new(page.clone()),
+                id: page.id,
+                title: page.title.clone(),
+                icon: page.icon.clone(),
             },
             None => AiPage::Hidden,
         }
@@ -209,6 +212,7 @@ impl Readable {
         let sources = turn.sources.iter().map(|(number, page)| AiSource {
             number: *number,
             page: self.page(*page),
+            from_earlier: turn.from_before.contains(page),
         });
         AiTurn {
             id: turn.id,

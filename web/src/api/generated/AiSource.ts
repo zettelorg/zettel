@@ -9,4 +9,9 @@ export type AiSource = {
  * What the answer calls it: see [`AiInline::Cite`]. The same page has the same number in all of a
  * conversation.
  */
-number: number, page: AiPage, };
+number: number, page: AiPage, 
+/**
+ * Whether the model was given nothing of the page for this answer: an earlier answer rests on it, and
+ * this one was written with that one before it.
+ */
+from_earlier: boolean, };

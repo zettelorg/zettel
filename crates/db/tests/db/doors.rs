@@ -164,8 +164,10 @@ fn whatever_is_changed_without_a_transaction_is_listed() -> Result<()> {
     }
     let listed = set([
         // The server ends a question that somebody asked: one statement that finds it running, and the second
-        // one finds it ended. At its start it says the same of all that a server before it left running.
+        // one finds it ended, whichever of the two it was. At its start it says the same of all that a server
+        // before it left running.
         "assistant/turns.rs: end_ai_turn",
+        "assistant/turns.rs: fail_ai_turn",
         "assistant/turns.rs: interrupt_ai_turns",
         // What a call to a provider took beforehand is put right once, by a value that only that call has.
         "assistant/usage.rs: settle_ai_usage",

@@ -4,9 +4,11 @@
 use anyhow::{Context as _, Result, ensure};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-use zettel_api::{AiConversation, AiConversationId, AiConversationTurns, ApiErrorCode};
+use zettel_api::{
+    AiConversation, AiConversationId, AiConversationTurns, ApiErrorCode, WIRE_LIMITS,
+};
 use zettel_test_support::TestDb;
-use zettel_test_support::fixtures::{AssistantWorld, PageWorld, World};
+use zettel_test_support::fixtures::{AssistantWorld, PageWorld, Tree, World};
 
 use crate::support::{Answer, App};
 use crate::tenancy::{send, uri};
@@ -146,17 +148,31 @@ async fn an_answer_is_read_as_text_with_the_pages_that_it_rests_on() -> Result<(
         "{inline:?}"
     );
 
-    // The page as the member sees it now: where it is and what it is called.
+    // The page as the member sees it now: which it is and what it is called.
     let child = stage.pages.child.0.to_string();
-    let source = &turn["sources"][0];
-    assert_eq!(source["number"], 1);
-    assert_eq!(source["page"]["kind"], "readable");
-    assert_eq!(source["page"]["page"]["id"], child.as_str());
-    assert_eq!(source["page"]["page"]["title"], "Budget");
+    let page = json!({ "kind": "readable", "id": child, "title": "Budget", "icon": null });
+    let source = json!({ "number": 1, "page": page, "from_earlier": false });
+    assert_eq!(turn["sources"], json!([source]));
     let looked_up = json!({ "at": "search", "words": "rent due" });
     assert_eq!(turn["looked_up"][0], looked_up);
-    assert_eq!(turn["looked_up"][1]["at"], "page");
-    assert_eq!(turn["looked_up"][1]["page"]["page"]["id"], child.as_str());
+    assert_eq!(turn["looked_up"][1], json!({ "at": "page", "page": page }));
+
+    // An answer that was written with this one before it rests on the page as well, and says so.
+    let next = "WITH next AS (
+                  INSERT INTO ai_turns (workspace_id, id, conversation_id, question, answer, state,
+                                        connection_id, origin, agreed_at, model, ended_at)
+                  SELECT t.workspace_id, uuidv7(), t.conversation_id, 'Shorter', 'The third [[s1]].', 'done',
+                         t.connection_id, t.origin, t.agreed_at, t.model, now()
+                    FROM ai_turns t RETURNING workspace_id, id
+                ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number, from_before)
+                  SELECT next.workspace_id, next.id, s.page_id, s.number, TRUE FROM next, ai_sources s";
+    assert_eq!(stage.db.run(next, &[]).await?, 1);
+    let read = stage.read("").await?;
+    let shorter = &read["turns"][1];
+    let source = json!({ "number": 1, "page": page, "from_earlier": true });
+    assert_eq!(shorter["sources"], json!([source]));
+    let cite = json!({ "type": "cite", "number": 1 });
+    assert_eq!(shorter["answer"][0]["content"]["text"][1], cite);
     stage.db.close().await
 }
 
@@ -304,7 +320,136 @@ async fn a_long_conversation_is_read_in_parts_from_its_end() -> Result<()> {
     assert_eq!(first["turns"][0]["sources"][0]["number"], 1);
     assert_eq!(middle["turns"][0]["sources"], json!([]));
 
-    let bad = stage.read("?before=soon").await;
-    assert!(bad.is_err(), "{bad:?}");
+    let uri = stage.one(stage.conversation) + "?before=soon";
+    let member = &stage.world.a.member;
+    let bad = send(&stage.app, member, Method::GET, &uri, Value::Null).await?;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{bad:?}");
+    stage.db.close().await
+}
+
+/// More questions of the one conversation, each with an answer of `chars` characters: `Question 2` and so on.
+const MORE: &str = "INSERT INTO ai_turns (workspace_id, id, conversation_id, question, answer, state,
+                                          connection_id, origin, agreed_at, model, ended_at)
+                    SELECT t.workspace_id, uuidv7(), t.conversation_id, 'Question ' || n,
+                           repeat('x', $2::int), 'done', t.connection_id, t.origin, t.agreed_at, t.model, now()
+                      FROM ai_turns t, generate_series(2, $1::int) n
+                     WHERE t.question = 'When is the rent due?' ORDER BY n";
+
+/// The first and the last question of a part, and where the one before it ends.
+fn ends(part: &Value) -> Result<(String, String, Option<String>)> {
+    let turns = part["turns"].as_array().context("no turns")?;
+    let asked = |turn: Option<&Value>| {
+        let question = turn.and_then(|turn| turn["question"].as_str());
+        question.map(str::to_owned).context("no question")
+    };
+    let earlier = part["earlier"].as_str().map(str::to_owned);
+    Ok((asked(turns.first())?, asked(turns.last())?, earlier))
+}
+
+/// A part has as many questions as weigh no more than it may: an answer by its characters, and whatever it
+/// names by what a page takes at most.
+#[tokio::test]
+async fn a_part_of_a_conversation_is_no_longer_than_it_may_weigh() -> Result<()> {
+    let stage = Stage::new().await?;
+    let part = WIRE_LIMITS.assistant_part_chars;
+    let (turns, each) = (
+        WIRE_LIMITS.assistant_part_turns,
+        part / WIRE_LIMITS.assistant_part_turns,
+    );
+    let more = (turns + 6).to_string();
+    stage.db.run(MORE, &[&more, &each.to_string()]).await?;
+    // As many as a part has at most, which together weigh exactly what it may.
+    let (first, last, _) = ends(&stage.read("").await?)?;
+    assert_eq!(
+        (first.as_str(), last.as_str()),
+        ("Question 7", "Question 26")
+    );
+
+    // One character more, and the oldest of them waits for the next part.
+    let longer = "UPDATE ai_turns SET answer = answer || 'x' WHERE question = 'Question 26'";
+    stage.db.run(longer, &[]).await?;
+    let (first, _, earlier) = ends(&stage.read("").await?)?;
+    assert_eq!(first, "Question 8");
+    let earlier = earlier.context("there are more")?;
+    let (first, last, earlier) = ends(&stage.read(&format!("?before={earlier}")).await?)?;
+    assert_eq!(
+        (first.as_str(), last.as_str()),
+        ("When is the rent due?", "Question 7")
+    );
+    assert_eq!(earlier, None);
+
+    // A question that names many pages is as heavy as a long answer. The last one comes whatever it weighs.
+    let heavy = "WITH heavy AS (
+                   INSERT INTO ai_turns (workspace_id, id, conversation_id, question, answer, state,
+                                         connection_id, origin, agreed_at, model, ended_at)
+                   SELECT t.workspace_id, uuidv7(), t.conversation_id, 'Everything', 'Here.', 'done',
+                          t.connection_id, t.origin, t.agreed_at, t.model, now()
+                     FROM ai_turns t WHERE t.question = 'Question 2' RETURNING workspace_id, id
+                 ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number)
+                   SELECT heavy.workspace_id, heavy.id, uuidv7(), n FROM heavy, generate_series(1, 300) n";
+    assert_eq!(stage.db.run(heavy, &[]).await?, 300);
+    let last = stage.read("").await?;
+    let (first, _, earlier) = ends(&last)?;
+    assert_eq!(
+        (first.as_str(), last["turns"].as_array().map(Vec::len)),
+        ("Everything", Some(1))
+    );
+    let earlier = earlier.context("there are more")?;
+    let (_, last, _) = ends(&stage.read(&format!("?before={earlier}")).await?)?;
+    assert_eq!(last, "Question 26");
+    stage.db.close().await
+}
+
+/// The most that one answer of the server about a conversation takes, in bytes. An answer of the assistant is
+/// sent as blocks, which take more than its text: a letter with a mark of its own is a piece by itself.
+const LARGEST_PART: usize = 8 << 20;
+
+/// The longest answer that is stored, written so that it takes the most on its way, which names as many pages
+/// as a question can, each with the longest title.
+#[tokio::test]
+async fn the_largest_part_of_a_conversation_is_as_large_as_it_is_said_to_be() -> Result<()> {
+    let stage = Stage::new().await?;
+    let tree = Tree::new(&stage.db, &stage.world.a);
+    tree.many(stage.pages.root, 600).await?;
+    for emptied in ["DELETE FROM ai_sources", "DELETE FROM ai_lookups"] {
+        stage.db.run(emptied, &[]).await?;
+    }
+    // The model was given 300 of them, and the turn has 300 from the answers before it. It read 200.
+    let named = "WITH many AS (
+                   SELECT p.workspace_id, p.id, row_number() OVER (ORDER BY p.id) AS n
+                     FROM pages p WHERE p.title LIKE 'Page %'
+                 ), read AS (
+                   INSERT INTO ai_lookups (workspace_id, turn_id, step, kind, page_id)
+                   SELECT many.workspace_id, t.id, many.n, 'page', many.id FROM many, ai_turns t WHERE many.n <= 200
+                 ) INSERT INTO ai_sources (workspace_id, turn_id, page_id, number, from_before)
+                   SELECT many.workspace_id, t.id, many.id, many.n, many.n > 300 FROM many, ai_turns t";
+    assert_eq!(stage.db.run(named, &[]).await?, 600);
+    // The longest title and the longest icon, of characters that take four bytes each.
+    let long = "UPDATE pages SET title = repeat('𝄞', 500), icon = repeat('𝄞', 16)
+                 WHERE title LIKE 'Page %'";
+    assert_eq!(stage.db.run(long, &[]).await?, 600);
+    // It names each page that it has from before, and every letter after that has a mark of its own.
+    let cites: String = (301..=600).map(|n| format!("[[s{n}]] ")).collect();
+    let most = WIRE_LIMITS.assistant_answer_chars;
+    let marked = "*a* ".repeat((most - cites.chars().count()) / 4);
+    let answer = format!("{cites}{marked}");
+    ensure!(most - answer.chars().count() < 4, "it is not the longest");
+    stage.answered(&answer).await?;
+
+    let uri = stage.one(stage.conversation);
+    let member = &stage.world.a.member;
+    let read = send(&stage.app, member, Method::GET, &uri, Value::Null).await?;
+    ensure!(read.status == StatusCode::OK, "{}", read.status);
+    let size = read.body.len();
+    let turns: AiConversationTurns = read.json()?;
+    let turn = turns.turns.first().context("no turn")?;
+    assert_eq!((turn.sources.len(), turn.looked_up.len()), (600, 200));
+    let text = String::from_utf8_lossy(&read.body);
+    assert_eq!(text.matches(r#""type":"cite""#).count(), 300);
+    assert_eq!(text.matches(r#""kind":"readable""#).count(), 800);
+    assert!(
+        (LARGEST_PART / 2..=LARGEST_PART).contains(&size),
+        "one part takes {size} bytes"
+    );
     stage.db.close().await
 }

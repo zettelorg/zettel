@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result, bail};
 use zettel_api::{AiConversationId, AiQuestion, AiTurnId, NewAiConversation, PageId};
 use zettel_db::assistant::{
-    AnswerText, AskedTurn, Ended, GoOn, NotBegun, RunningTurn, StoredTurn, Tokens, TurnEnd,
+    AnswerText, AskedTurn, Ended, GoOn, MaySend, NotBegun, RunningTurn, StoredTurn, Tokens, TurnEnd,
 };
 use zettel_db::{Db, DbError, Scope};
 use zettel_test_support::TestDb;
@@ -25,8 +25,8 @@ pub(super) struct Asking {
     pub(super) conversation: AiConversationId,
 }
 
-/// What a call to the provider may carry: the earlier answers, how many were left out, and the pages of the
-/// running turn that are gone.
+/// What a call to the provider may carry: the earlier answers, how many were left out, and the pages that the
+/// running turn rests on which are gone, by id.
 pub(super) type Sent = (Vec<String>, u32, Vec<PageId>);
 
 pub(super) fn question(text: &str) -> Result<AiQuestion> {
@@ -34,7 +34,7 @@ pub(super) fn question(text: &str) -> Result<AiQuestion> {
 }
 
 pub(super) fn answer(text: &str) -> AnswerText {
-    AnswerText::cut(text.to_owned())
+    AnswerText::of(text)
 }
 
 impl Asking {
@@ -80,12 +80,15 @@ impl Asking {
         }
     }
 
-    /// A question of the member that was answered with `text`, from `rests_on`.
-    pub(super) async fn answered(&self, text: &str, rests_on: &[PageId]) -> Result<AiTurnId> {
+    /// A question of the member that was answered with `text`, after the model was given something of
+    /// `reads`. Like every answer it was written with the earlier ones before it that might go along.
+    pub(super) async fn answered(&self, text: &str, reads: &[PageId]) -> Result<AiTurnId> {
         let mut turn = self.ask("And then?").await?;
-        for page in rests_on {
+        self.may_send(&turn).await?;
+        for page in reads {
             turn.give(*page).context("too many pages")?;
         }
+        self.may_send(&turn).await?;
         let id = turn.id();
         self.end(turn, TurnEnd::Done, text).await?;
         Ok(id)
@@ -93,28 +96,33 @@ impl Asking {
 
     pub(super) async fn end(&self, turn: RunningTurn, end: TurnEnd, text: &str) -> Result<()> {
         let none = Tokens::default();
-        let ended = self.db.end_ai_turn(turn, end, &answer(text), none).await?;
+        let ended = self.db.end_ai_turn(&turn, end, &answer(text), none).await?;
         anyhow::ensure!(ended == Ended::Stored, "{ended:?}");
         Ok(())
     }
 
+    /// Asks before a call to the provider that sends about `tokens`. Fails if the turn may not go on.
+    pub(super) async fn go_ahead(&self, turn: &RunningTurn, tokens: u32) -> Result<MaySend> {
+        match self.db.go_on_with_ai_turn(turn, |_| tokens).await? {
+            GoOn::Send(may) => Ok(*may),
+            other @ (GoOn::End(_) | GoOn::NotThere) => bail!("it may not go on: {other:?}"),
+        }
+    }
+
     /// Asks before a call to the provider, and gives back what the call would have taken of the day.
     pub(super) async fn may_send(&self, turn: &RunningTurn) -> Result<Sent> {
-        let may = match self.db.go_on_with_ai_turn(turn, 100).await? {
-            GoOn::Send(may) => may,
-            other @ (GoOn::End(_) | GoOn::NotThere) => bail!("it may not go on: {other:?}"),
-        };
-        let answers = may.earlier.iter().map(|it| it.answer.as_str().to_owned());
-        let sent = (answers.collect(), may.left_out, may.gone);
-        self.db
-            .settle_ai_usage(may.reserved, Tokens::default())
-            .await?;
+        let may = self.go_ahead(turn, 100).await?;
+        let answers = may.earlier().iter().map(|it| it.answer.as_str().to_owned());
+        let mut gone = may.gone().to_vec();
+        gone.sort_by_key(|page| page.0);
+        let sent = (answers.collect(), may.left_out(), gone);
+        self.db.settle_ai_usage(may, Tokens::default()).await?;
         Ok(sent)
     }
 
     /// How the turn ends when it asks before a call. Fails if it may go on.
     pub(super) async fn ends(&self, turn: &RunningTurn) -> Result<Option<TurnEnd>> {
-        match self.db.go_on_with_ai_turn(turn, 100).await? {
+        match self.db.go_on_with_ai_turn(turn, |_| 100).await? {
             GoOn::End(end) => Ok(Some(end)),
             GoOn::NotThere => Ok(None),
             GoOn::Send(may) => bail!("it may go on: {may:?}"),

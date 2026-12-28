@@ -8,12 +8,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use utoipa::ToSchema;
 
-use crate::newtypes::{composed, is_forbidden, redacted_debug, wire_name};
+use crate::newtypes::{composed, is_forbidden, is_invisible, redacted_debug, wire_name};
 use crate::text::wire_text;
 use crate::words::words;
 use crate::{
-    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, HeadingLevel,
-    Indent, PageNode, SearchText, Timestamp, TodoState,
+    AiConversationId, AiModelName, AiTurnId, CellKind, CellSpan, CodeLanguage, HeadingLevel, Icon,
+    Indent, PageId, PageTitle, SearchText, Timestamp, TodoState,
 };
 
 wire_name! {
@@ -25,7 +25,7 @@ wire_text! {
     /// What somebody asks the assistant: text of several lines. White space around it is removed.
     AiQuestion {
         what: "question",
-        rule: "characters, of which none is a control character but a line break or a tab",
+        rule: "characters that show something, with no control character but a line break or a tab",
         format: "several-lines",
         chars: 1..=8000,
         normalize: |raw| composed(&raw.replace("\r\n", "\n")),
@@ -38,9 +38,15 @@ wire_text! {
 redacted_debug!(AiQuestion);
 
 fn is_several_lines(text: &str) -> bool {
-    !text
-        .chars()
-        .any(|c| c != '\n' && c != '\t' && is_forbidden(c))
+    text.chars().all(may_be_written) && !text.chars().all(is_invisible)
+}
+
+/// Whether a question and an answer may have `c`: every character but the control characters other than a
+/// line break and a tab, the line separators, and those that turn the direction of the text around them. The
+/// database stores no NUL, and the others show nothing or make an address read as another one.
+#[must_use]
+pub fn may_be_written(c: char) -> bool {
+    c == '\n' || c == '\t' || !is_forbidden(c)
 }
 
 /// A conversation with the assistant, in the list of them.
@@ -49,7 +55,8 @@ pub struct AiConversation {
     pub id: AiConversationId,
     pub title: AiConversationTitle,
     pub created_at: Timestamp,
-    /// When its last question was asked. The list has the latest first.
+    /// When its last question was asked, or when it was made if nothing was asked yet. The list has the latest
+    /// first.
     pub used_at: Timestamp,
 }
 
@@ -65,7 +72,8 @@ pub struct AiConversationEdit {
     pub title: AiConversationTitle,
 }
 
-/// A conversation with up to 20 of its questions and their answers, the oldest of them first.
+/// A conversation with a part of its questions and their answers, the oldest of them first: up to 20
+/// (`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiConversationTurns {
     pub conversation: AiConversation,
@@ -74,16 +82,18 @@ pub struct AiConversationTurns {
     pub earlier: Option<AiTurnId>,
 }
 
-/// One question and its answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what
+/// is on pages.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiTurn {
     pub id: AiTurnId,
     pub question: AiQuestion,
-    /// Empty while the model has said nothing, or when it never did.
+    /// Empty while the question is `running`: it is stored when that ends. Also empty when the model said
+    /// nothing, or when the server stopped in the middle.
     pub answer: Vec<AiBlock>,
     pub state: AiTurnState,
     pub standing: AiTurnStanding,
-    /// The pages of which the model was given something, by their numbers in this conversation.
+    /// The pages that the answer rests on, by their numbers in this conversation.
     pub sources: Vec<AiSource>,
     /// What the model looked up, in its order.
     pub looked_up: Vec<AiLookup>,
@@ -228,22 +238,28 @@ pub struct AiSource {
     /// conversation.
     pub number: u32,
     pub page: AiPage,
+    /// Whether the model was given nothing of the page for this answer: an earlier answer rests on it, and
+    /// this one was written with that one before it.
+    pub from_earlier: bool,
 }
 
-/// A page as whoever reads the conversation may know it now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// A page as whoever reads the conversation may know it now. `Debug` does not show its title.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AiPage {
     Readable {
-        page: Box<PageNode>,
+        id: PageId,
+        title: PageTitle,
+        icon: Option<Icon>,
     },
     /// One that the reader cannot open any more, or that is in the trash or gone. Neither its id nor its title
     /// is sent.
     Hidden,
 }
 
-/// Something that the model looked up. What it found is not here.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// Something that the model looked up. What it found is not here. `Debug` says what kind it is, and not the
+/// words: they are a model's.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "at", rename_all = "snake_case")]
 pub enum AiLookup {
     /// It searched the pages. The words are the model's.
@@ -260,8 +276,8 @@ pub enum AiLookup {
     Recent,
 }
 
-/// One block of an answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// One block of an answer. `Debug` shows its kind and how long it is, and none of its text.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiBlock {
     pub indent: Indent,
     pub content: AiContent,
@@ -269,7 +285,7 @@ pub struct AiBlock {
 
 /// What a block of an answer is. There is no picture, no file, no link and no HTML that is shown among
 /// these, whatever the model wrote: of those only the text is left.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AiContent {
     Paragraph {
@@ -304,12 +320,12 @@ pub enum AiContent {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiTableRow {
     pub cells: Vec<AiTableCell>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 pub struct AiTableCell {
     pub kind: CellKind,
     pub columns: CellSpan,
@@ -317,8 +333,8 @@ pub struct AiTableCell {
     pub text: Vec<AiInline>,
 }
 
-/// A piece of a line of an answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
+/// A piece of a line of an answer. `Debug` shows how long it is, and none of its text.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AiInline {
     /// Characters to show. Nothing in them is followed: an address that the model wrote is here as its
@@ -362,7 +378,16 @@ mod tests {
         let asked = AiQuestion::try_from("  What is due?\r\n\tAnd when?\n".to_owned()).unwrap();
         assert_eq!(asked.as_str(), "What is due?\n\tAnd when?");
         assert_eq!(format!("{asked:?}"), "AiQuestion(..)");
-        for bad in ["", " \n ", "a\u{202e}b", "bell\u{7}", &"x".repeat(8001)] {
+        let blank = "\u{2800}\n\u{200b}";
+        for bad in [
+            "",
+            " \n ",
+            "\u{200b}",
+            blank,
+            "a\u{202e}b",
+            "bell\u{7}",
+            &"x".repeat(8001),
+        ] {
             let refused = AiQuestion::try_from(bad.to_owned()).unwrap_err();
             assert!(
                 refused

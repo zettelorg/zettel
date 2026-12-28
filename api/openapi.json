@@ -520,7 +520,7 @@
         "type": "object"
       },
       "AiBlock": {
-        "description": "One block of an answer.",
+        "description": "One block of an answer. `Debug` shows its kind and how long it is, and none of its text.",
         "properties": {
           "content": {
             "$ref": "#/components/schemas/AiContent"
@@ -983,7 +983,7 @@
           },
           "used_at": {
             "$ref": "#/components/schemas/Timestamp",
-            "description": "When its last question was asked. The list has the latest first."
+            "description": "When its last question was asked, or when it was made if nothing was asked yet. The list has the latest\nfirst."
           }
         },
         "required": [
@@ -1019,7 +1019,7 @@
         "type": "string"
       },
       "AiConversationTurns": {
-        "description": "A conversation with up to 20 of its questions and their answers, the oldest of them first.",
+        "description": "A conversation with a part of its questions and their answers, the oldest of them first: up to 20\n(`WIRE_LIMITS.assistant_part_turns`), and fewer when they are long (`WIRE_LIMITS.assistant_part_chars`).",
         "properties": {
           "conversation": {
             "$ref": "#/components/schemas/AiConversation"
@@ -1088,7 +1088,7 @@
         "type": "object"
       },
       "AiInline": {
-        "description": "A piece of a line of an answer.",
+        "description": "A piece of a line of an answer. `Debug` shows how long it is, and none of its text.",
         "oneOf": [
           {
             "description": "Characters to show. Nothing in them is followed: an address that the model wrote is here as its\ncharacters.",
@@ -1277,7 +1277,7 @@
         "type": "string"
       },
       "AiLookup": {
-        "description": "Something that the model looked up. What it found is not here.",
+        "description": "Something that the model looked up. What it found is not here. `Debug` says what kind it is, and not the\nwords: they are a model's.",
         "oneOf": [
           {
             "description": "It searched the pages. The words are the model's.",
@@ -1583,22 +1583,36 @@
         "type": "object"
       },
       "AiPage": {
-        "description": "A page as whoever reads the conversation may know it now.",
+        "description": "A page as whoever reads the conversation may know it now. `Debug` does not show its title.",
         "oneOf": [
           {
             "properties": {
+              "icon": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Icon"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "$ref": "#/components/schemas/PageId"
+              },
               "kind": {
                 "enum": [
                   "readable"
                 ],
                 "type": "string"
               },
-              "page": {
-                "$ref": "#/components/schemas/PageNode"
+              "title": {
+                "$ref": "#/components/schemas/PageTitle"
               }
             },
             "required": [
-              "page",
+              "id",
+              "title",
               "kind"
             ],
             "type": "object"
@@ -1749,6 +1763,10 @@
       "AiSource": {
         "description": "A page that an answer rests on.",
         "properties": {
+          "from_earlier": {
+            "description": "Whether the model was given nothing of the page for this answer: an earlier answer rests on it, and\nthis one was written with that one before it.",
+            "type": "boolean"
+          },
           "number": {
             "description": "What the answer calls it: see [`AiInline::Cite`]. The same page has the same number in all of a\nconversation.",
             "format": "int32",
@@ -1761,7 +1779,8 @@
         },
         "required": [
           "number",
-          "page"
+          "page",
+          "from_earlier"
         ],
         "type": "object"
       },
@@ -1874,10 +1893,10 @@
         "type": "string"
       },
       "AiTurn": {
-        "description": "One question and its answer.",
+        "description": "One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what\nis on pages.",
         "properties": {
           "answer": {
-            "description": "Empty while the model has said nothing, or when it never did.",
+            "description": "Empty while the question is `running`: it is stored when that ends. Also empty when the model said\nnothing, or when the server stopped in the middle.",
             "items": {
               "$ref": "#/components/schemas/AiBlock"
             },
@@ -1900,7 +1919,7 @@
             "$ref": "#/components/schemas/AiQuestion"
           },
           "sources": {
-            "description": "The pages of which the model was given something, by their numbers in this conversation.",
+            "description": "The pages that the answer rests on, by their numbers in this conversation.",
             "items": {
               "$ref": "#/components/schemas/AiSource"
             },
@@ -15249,7 +15268,7 @@
             "$ref": "#/components/responses/ApiError"
           }
         },
-        "summary": "Gets one of the caller's conversations with up to 20 of its questions and their answers.",
+        "summary": "Gets one of the caller's conversations with the last of its questions and their answers: up to 20, and fewer\nwhen they are long.",
         "tags": [
           "assistant"
         ],

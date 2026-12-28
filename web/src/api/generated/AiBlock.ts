@@ -3,6 +3,6 @@ import type { AiContent } from "./AiContent";
 import type { Indent } from "./Indent";
 
 /**
- * One block of an answer.
+ * One block of an answer. `Debug` shows its kind and how long it is, and none of its text.
  */
 export type AiBlock = { indent: Indent, content: AiContent, };

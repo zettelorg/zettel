@@ -134,6 +134,11 @@ describe("eslint refuses", () => {
     for (const path of ["src/api/keys.ts", "src/api/types-assistant.ts"]) {
       expect(await broken(path, part), path).toContain("no-restricted-imports");
     }
+    // A name of two words, or with a digit in it, is a part as well.
+    for (const name of ["types-link-previews", "types-v2"]) {
+      const other = `export * from "./${name}";`;
+      expect(await broken("src/api/keys.ts", other), name).toContain("no-restricted-imports");
+    }
   });
 
   it("the code of a screen that is fetched where no test waits for it", async () => {

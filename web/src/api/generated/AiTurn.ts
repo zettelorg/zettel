@@ -10,15 +10,17 @@ import type { AiTurnState } from "./AiTurnState";
 import type { Timestamp } from "./Timestamp";
 
 /**
- * One question and its answer.
+ * One question and its answer. `Debug` shows how much there is of it, and none of its text: an answer says what
+ * is on pages.
  */
 export type AiTurn = { id: AiTurnId, question: AiQuestion, 
 /**
- * Empty while the model has said nothing, or when it never did.
+ * Empty while the question is `running`: it is stored when that ends. Also empty when the model said
+ * nothing, or when the server stopped in the middle.
  */
 answer: Array<AiBlock>, state: AiTurnState, standing: AiTurnStanding, 
 /**
- * The pages of which the model was given something, by their numbers in this conversation.
+ * The pages that the answer rests on, by their numbers in this conversation.
  */
 sources: Array<AiSource>, 
 /**

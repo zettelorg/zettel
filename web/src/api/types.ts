@@ -2,7 +2,7 @@
  * Every type that crosses the HTTP boundary, and what each route takes (`ApiRoutes`), re-exported
  * from the files `mise run gen` makes out of the Rust code.
  *
- * This barrel is the only module allowed to import from `./generated/` (an
+ * This barrel and its parts are the only modules allowed to import from `./generated/` (an
  * eslint rule enforces it), and `types.test.ts` fails if a generated type is
  * missing here. Never declare a type for API JSON by hand: change the Rust type
  * and regenerate. The barrel lives outside `generated/` because the generator

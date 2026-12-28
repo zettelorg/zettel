@@ -10,8 +10,8 @@ use zettel_api::{
     AccessLevel, AiConversationTitle, AiQuestion, AiTurnFailure, AiTurnStanding, AiTurnState,
     BlockColor, CommentQuote, DisplayName, EmailAddress, FileName, GroupName, GuestLevel, Icon,
     ImportItemFilter, InstanceRole, InviteLabel, InviteRole, Made, PageTitle, Position, ReturnPath,
-    SpaceName, TagName, ThreadAnchor, ThreadState, TokenName, TokenScope, TokenVia, VersionName,
-    WorkspaceName, WorkspaceRole, WorkspaceSlug,
+    SearchText, SpaceName, TagName, ThreadAnchor, ThreadState, TokenName, TokenScope, TokenVia,
+    VersionName, WorkspaceName, WorkspaceRole, WorkspaceSlug,
 };
 
 use zettel_test_support::fixtures::{
@@ -150,6 +150,11 @@ async fn columns_hold_the_longest_text_and_no_more() -> Result<()> {
         column::<AiQuestion>(
             "UPDATE ai_turns SET question = $1",
             wide(AiQuestion::MAX_CHARS),
+        )?,
+        // Only a search has words.
+        column::<SearchText>(
+            "UPDATE ai_lookups SET words = $1 WHERE kind = 'search'",
+            wide(SearchText::MAX_CHARS),
         )?,
         // Only a thread about words has them.
         column::<CommentQuote>(

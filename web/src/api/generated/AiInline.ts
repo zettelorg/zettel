@@ -2,6 +2,6 @@
 import type { AiMark } from "./AiMark";
 
 /**
- * A piece of a line of an answer.
+ * A piece of a line of an answer. `Debug` shows how long it is, and none of its text.
  */
 export type AiInline = { "type": "text", text: string, marks: Array<AiMark>, } | { "type": "line_break" } | { "type": "cite", number: number, };
