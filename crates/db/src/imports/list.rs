@@ -1,9 +1,9 @@
 //! What people see of imports.
 
 use anyhow::anyhow;
-use sqlx::FromRow;
 use sqlx::postgres::PgArguments;
 use sqlx::query::QueryAs;
+use sqlx::{FromRow, PgConnection};
 use time::OffsetDateTime;
 use uuid::Uuid;
 use zettel_api::{
@@ -263,6 +263,36 @@ impl TryFrom<ItemRow> for ImportItem {
     }
 }
 
+/// What [`Db::import`] gives, asked on `conn`.
+///
+/// A transaction that answers with the import reads it with this before its `COMMIT`: whoever looks after it
+/// says that the database is gone, of a change that is stored.
+pub(super) async fn import_on(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    import: ImportId,
+) -> Result<Import, DbError> {
+    let row = as_viewer::<ImportRow>(imports!("AND i.id = $4"), scope).bind(import.0);
+    let row = row.fetch_optional(&mut *conn).await?;
+    with_existing(conn, scope, row.ok_or(Refusal::NO_IMPORT)?).await
+}
+
+async fn with_existing(
+    conn: &mut PgConnection,
+    scope: &Scope,
+    row: ImportRow,
+) -> Result<Import, DbError> {
+    // Everybody has one that is ready, at most.
+    let existing = match row.created_by.filter(|_| row.status == "ready") {
+        Some(creator) => {
+            let import = (scope.workspace_id(), ImportId(row.id));
+            existing(conn, import, UserId(creator)).await?
+        }
+        None => Existing::default(),
+    };
+    row.shown(&existing)
+}
+
 impl Db {
     /// The caller's imports, the newest 100 first. An admin gets those of everybody, without what they are about.
     ///
@@ -272,23 +302,12 @@ impl Db {
     pub async fn imports(&self, scope: &Scope) -> Result<Vec<Import>, DbError> {
         let rows =
             as_viewer::<ImportRow>(imports!("ORDER BY i.id DESC LIMIT $4"), scope).bind(LISTED);
+        let mut conn = self.pool.acquire().await?;
         let mut imports = Vec::new();
-        for row in rows.fetch_all(&self.pool).await? {
-            imports.push(self.with_existing(scope, row).await?);
+        for row in rows.fetch_all(&mut *conn).await? {
+            imports.push(with_existing(&mut conn, scope, row).await?);
         }
         Ok(imports)
-    }
-
-    async fn with_existing(&self, scope: &Scope, row: ImportRow) -> Result<Import, DbError> {
-        // Everybody has one that is ready, at most.
-        let existing = match row.created_by.filter(|_| row.status == "ready") {
-            Some(creator) => {
-                let import = (scope.workspace_id(), ImportId(row.id));
-                existing(&self.pool, import, UserId(creator)).await?
-            }
-            None => Existing::default(),
-        };
-        row.shown(&existing)
     }
 
     /// One of the imports that [`Db::imports`] lists.
@@ -298,10 +317,8 @@ impl Db {
     /// [`Refusal::NO_IMPORT`] for one of somebody else as well, unless the caller is an admin. Otherwise fails
     /// if the query fails.
     pub async fn import(&self, scope: &Scope, import: ImportId) -> Result<Import, DbError> {
-        let row = as_viewer::<ImportRow>(imports!("AND i.id = $4"), scope).bind(import.0);
-        let row = row.fetch_optional(&self.pool).await?;
-        self.with_existing(scope, row.ok_or(Refusal::NO_IMPORT)?)
-            .await
+        let mut conn = self.pool.acquire().await?;
+        import_on(&mut conn, scope, import).await
     }
 
     /// The items of one of the caller's imports: the first 500, or those that follow `after`. An import that

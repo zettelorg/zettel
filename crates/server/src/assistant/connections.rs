@@ -90,8 +90,7 @@ pub(crate) async fn add_assistant_connection(
     let id = AiConnectionId::generate();
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
-    state.db().add_ai_connection(&admin, id, wanted).await?;
-    let added = state.db().ai_connection(&admin, id).await?;
+    let added = state.db().add_ai_connection(&admin, id, wanted).await?;
     Ok((StatusCode::CREATED, Json(shown(state.assistant(), added))))
 }
 
@@ -130,9 +129,8 @@ pub(crate) async fn change_assistant_connection(
 ) -> Result<Json<AiConnection>, AppError> {
     let ready = Ready::new(state.assistant(), id, &input)?;
     let wanted = ready.wanted(&input);
-    state.db().change_ai_connection(&admin, id, wanted).await?;
+    let changed = state.db().change_ai_connection(&admin, id, wanted).await?;
     state.assistant().checks.forget(id);
-    let changed = state.db().ai_connection(&admin, id).await?;
     Ok(Json(shown(state.assistant(), changed)))
 }
 

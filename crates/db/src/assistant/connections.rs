@@ -190,6 +190,51 @@ async fn record(
     entry.record(tx.conn(), actor).await
 }
 
+/// What is stored of the connections, by name: of all of them, or of `only`.
+async fn stored(
+    conn: &mut PgConnection,
+    only: Option<AiConnectionId>,
+) -> Result<Vec<StoredConnection>, DbError> {
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, name, provider, address, origin, key_sealed, reach, person_daily_tokens,
+                workspace_daily_tokens
+           FROM ai_connections WHERE $1::uuid IS NULL OR id = $1 ORDER BY lower(name), id",
+    )
+    .bind(only.map(|id| id.0))
+    .fetch_all(&mut *conn)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut models = models_of(conn, &ids).await?;
+    let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT c.connection_id, w.id FROM ai_connection_workspaces c
+           JOIN workspaces w ON w.id = c.workspace_id
+          WHERE w.deleted_at IS NULL AND c.connection_id = ANY($1) ORDER BY lower(w.name), w.id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut chosen = HashMap::<_, Vec<_>>::new();
+    for (connection, workspace) in pairs {
+        chosen
+            .entry(connection)
+            .or_default()
+            .push(WorkspaceId(workspace));
+    }
+    let connections = rows.into_iter().map(|row| {
+        let models = models.remove(&row.id).unwrap_or_default();
+        let chosen = chosen.remove(&row.id).unwrap_or_default();
+        row.with(models, chosen)
+    });
+    connections.collect()
+}
+
+/// One connection as the transaction that has written it sees it, for its answer. Whoever answers with a
+/// look after the `COMMIT` says that the database is gone, of a change that is stored.
+async fn written(tx: &mut WriteTx, id: AiConnectionId) -> Result<StoredConnection, DbError> {
+    let found = stored(tx.conn(), Some(id)).await?.pop();
+    Ok(found.ok_or(Refusal::NO_AI_CONNECTION)?)
+}
+
 impl Db {
     /// Every connection, by name.
     ///
@@ -201,35 +246,7 @@ impl Db {
         _: &InstanceAdmin,
     ) -> Result<Vec<StoredConnection>, DbError> {
         let mut conn = self.pool.acquire().await?;
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, name, provider, address, origin, key_sealed, reach, person_daily_tokens,
-                    workspace_daily_tokens
-               FROM ai_connections ORDER BY lower(name), id",
-        )
-        .fetch_all(&mut *conn)
-        .await?;
-        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let mut models = models_of(&mut conn, &ids).await?;
-        let pairs: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT c.connection_id, w.id FROM ai_connection_workspaces c
-               JOIN workspaces w ON w.id = c.workspace_id
-              WHERE w.deleted_at IS NULL ORDER BY lower(w.name), w.id",
-        )
-        .fetch_all(&mut *conn)
-        .await?;
-        let mut chosen = HashMap::<_, Vec<_>>::new();
-        for (connection, workspace) in pairs {
-            chosen
-                .entry(connection)
-                .or_default()
-                .push(WorkspaceId(workspace));
-        }
-        let connections = rows.into_iter().map(|row| {
-            let models = models.remove(&row.id).unwrap_or_default();
-            let chosen = chosen.remove(&row.id).unwrap_or_default();
-            row.with(models, chosen)
-        });
-        connections.collect()
+        stored(&mut conn, None).await
     }
 
     /// One of them.
@@ -274,7 +291,7 @@ impl Db {
         workspaces.collect()
     }
 
-    /// Stores a new connection under `id`, for which its key was sealed.
+    /// Stores a new connection under `id`, for which its key was sealed, and says what is stored of it.
     ///
     /// # Errors
     ///
@@ -285,7 +302,7 @@ impl Db {
         admin: &InstanceAdmin,
         id: AiConnectionId,
         wanted: WantedConnection<'_>,
-    ) -> Result<(), DbError> {
+    ) -> Result<StoredConnection, DbError> {
         retry(|| self.add_ai_connection_once(admin, id, wanted)).await
     }
 
@@ -294,7 +311,7 @@ impl Db {
         admin: &InstanceAdmin,
         id: AiConnectionId,
         wanted: WantedConnection<'_>,
-    ) -> Result<(), DbError> {
+    ) -> Result<StoredConnection, DbError> {
         let key = match wanted.key {
             NewKey::Keep => return Err(Refusal::KEY_IS_FOR_ANOTHER_ADDRESS.into()),
             NewKey::None => None,
@@ -323,7 +340,9 @@ impl Db {
         let entry = InstanceAudit::AiConnectionAdded { id, name, origin };
         record(&mut tx, admin, entry).await?;
         tx.tell_made(Made::AiConnection { connection_id: id });
-        tx.commit().await
+        let added = written(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(added)
     }
 
     /// Makes a connection what `wanted` says.
@@ -338,7 +357,7 @@ impl Db {
         admin: &InstanceAdmin,
         id: AiConnectionId,
         wanted: WantedConnection<'_>,
-    ) -> Result<(), DbError> {
+    ) -> Result<StoredConnection, DbError> {
         retry(|| self.change_ai_connection_once(admin, id, wanted)).await
     }
 
@@ -347,7 +366,7 @@ impl Db {
         admin: &InstanceAdmin,
         id: AiConnectionId,
         wanted: WantedConnection<'_>,
-    ) -> Result<(), DbError> {
+    ) -> Result<StoredConnection, DbError> {
         let mut tx = self.write(admin).await?;
         begin(&mut tx, admin).await?;
         if !lock(tx.conn(), id).await? {
@@ -398,7 +417,9 @@ impl Db {
             let entry = InstanceAudit::AiConnectionKeyChanged { id, name };
             record(&mut tx, admin, entry).await?;
         }
-        tx.commit().await
+        let changed = written(&mut tx, id).await?;
+        tx.commit().await?;
+        Ok(changed)
     }
 
     /// Deletes a connection with its key. Workspaces that used it are without the assistant, and are told.

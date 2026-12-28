@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 use zettel_api::{
     AccessLevel, ApiErrorCode, Import, ImportId, ImportReport, Made, PageTitle, ReportedLabels,
@@ -10,7 +10,7 @@ use zettel_api::{
 };
 
 use super::job::{ChosenTag, ImportChoices};
-use super::list::import_room;
+use super::list::{import_on, import_room};
 use crate::access::{as_person, as_reader, readable_cte};
 use crate::public::Publicity;
 use crate::tags::ensure_tags;
@@ -101,12 +101,12 @@ pub(super) struct Existing {
 
 /// What would be marked if `creator` started the import now.
 pub(super) async fn existing(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     (workspace, import): (WorkspaceId, ImportId),
     creator: UserId,
 ) -> Result<Existing, DbError> {
     let counted = as_person::<Existing>(COUNT_EXISTING, workspace, creator, AccessLevel::Full);
-    Ok(counted.bind(import.0).fetch_one(pool).await?)
+    Ok(counted.bind(import.0).fetch_one(conn).await?)
 }
 
 #[derive(FromRow)]
@@ -206,9 +206,9 @@ impl Db {
         import: ImportId,
         start: &StartImport,
     ) -> Result<Import, DbError> {
-        retry(|| self.start_import_once(scope, import, start)).await?;
+        let started = retry(|| self.start_import_once(scope, import, start)).await?;
         self.imports_due.notify_one();
-        self.import(scope, import).await
+        Ok(started)
     }
 
     async fn start_import_once(
@@ -216,7 +216,7 @@ impl Db {
         scope: &Scope,
         import: ImportId,
         start: &StartImport,
-    ) -> Result<(), DbError> {
+    ) -> Result<Import, DbError> {
         let mut tx = self.write_in(scope).await?;
         tx.require(WorkspaceRole::Member)?;
         let import_row = seen(&mut tx, import).await?;
@@ -259,6 +259,8 @@ impl Db {
         marked.fetch_all(tx.conn()).await?;
         check_room(&mut tx, import, start.unlinked_attachments).await?;
         tx.tell_made(Made::Page { page_id: root });
-        tx.commit().await
+        let started = import_on(tx.conn(), scope, import).await?;
+        tx.commit().await?;
+        Ok(started)
     }
 }
