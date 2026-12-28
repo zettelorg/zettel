@@ -113,10 +113,10 @@ describe("a position", () => {
   });
 });
 
-// The rule of `BlockId` and `ThreadId` in `crates/api`, from the characters and the length that the server
-// gives with its limits.
+// The rule of `BlockId` in `crates/api`, from the characters and the length that the server gives with its
+// limits.
 describe("an id in a document", () => {
-  const brands = ["BlockId", "ThreadId"] as const;
+  const brands = ["BlockId"] as const;
 
   it("is made of the characters of the server, and of no other", () => {
     for (let code = 0; code < 0x300; code++) {

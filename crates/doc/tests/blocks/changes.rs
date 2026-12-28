@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TableRow, ThreadId};
+use zettel_api::{Block, BlockColor, BlockContent, Inline, Mark, TableRow};
 use zettel_doc::blocks::{read, replace};
 use zettel_doc::engine::{
     Attributes, ClientId, DocEngine, Edit, Element, MarkName, Node, NodePath, OctoEngine, Stored,
@@ -416,7 +416,7 @@ fn many_comments_on_many_pieces_are_written_once() {
         run.marks.extend(commented("", id).marks);
     }
     let comment = |id: &String| Mark::Comment {
-        thread_id: ThreadId::try_from(id.clone()).unwrap(),
+        thread_id: crate::support::thread(id),
     };
     let marks: Vec<_> = ids.iter().map(comment).collect();
     let wanted = line(&[marked(&words("that"), &marks)]);

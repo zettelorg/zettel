@@ -2,7 +2,8 @@
 //!
 //! Every kind of block, mark and piece of a line is decided about here by itself, so a new one is no text for
 //! visitors until somebody has thought about it. What names something that the link does not show loses its id.
-//! The words themselves stay as they were written.
+//! The words themselves stay as they were written, and a line is in as many pieces as if what was left out had
+//! never been there.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +13,7 @@ use zettel_api::{
     PublicBlock, PublicContent, PublicInline, PublicMark, PublicPageRef, PublicTableCell,
     PublicTableRow, StoredFile, TableCell, TableRow, UserId,
 };
+use zettel_doc::blocks::canonical_line;
 
 use crate::app_error::AppError;
 
@@ -107,8 +109,23 @@ impl<'a> Known<'a> {
         }
     }
 
+    /// Without the marks that a visitor does not get.
+    fn shown(&self, inline: Inline) -> Inline {
+        match inline {
+            Inline::Text { text, mut marks } => {
+                marks.retain(|mark| self.mark(mark.clone()).is_some());
+                Inline::Text { text, marks }
+            }
+            Inline::LineBreak | Inline::Mention { .. } | Inline::PageLink { .. } => inline,
+        }
+    }
+
+    /// A mark that is left out leaves no seam: the pieces of text on its two sides are one piece again, or
+    /// their number and their lengths would say where a comment begins and ends.
     fn line(&self, line: Vec<Inline>) -> Vec<PublicInline> {
-        line.into_iter().map(|inline| self.inline(inline)).collect()
+        let shown: Vec<Inline> = line.into_iter().map(|inline| self.shown(inline)).collect();
+        let joined = canonical_line(&shown).into_iter();
+        joined.map(|inline| self.inline(inline)).collect()
     }
 
     fn row(&self, row: TableRow) -> PublicTableRow {

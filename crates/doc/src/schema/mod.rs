@@ -15,7 +15,7 @@ pub use describe::{
 };
 pub(crate) use names::{AS_HTML, MarkKind, NodeKind, attribute};
 
-use crate::engine::Config;
+use crate::engine::{Config, MarkHolders};
 
 /// The version of the schema. A client with another version may not edit, because an editor deletes
 /// what its schema does not have. Raise it with any change to [`describe()`].
@@ -33,10 +33,17 @@ pub fn text_holders() -> [&'static str; 4] {
     .map(NodeKind::name)
 }
 
+/// The nodes whose text may have marks, as [`describe()`] says it of each.
+fn mark_holders() -> MarkHolders {
+    let nodes = describe().nodes;
+    let with_marks = nodes.iter().filter(|(_, node)| node.marks);
+    with_marks.map(|(name, _)| *name).collect()
+}
+
 /// How the engine has to be set up to hold a page.
 #[must_use]
 pub fn engine_config() -> Config {
-    Config::new(text_holders())
+    Config::new(text_holders()).with_marks_in(mark_holders())
 }
 
 #[cfg(test)]
@@ -55,6 +62,16 @@ mod tests {
         let mut holders = text_holders();
         holders.sort_unstable();
         assert_eq!(with_text, holders);
+    }
+
+    #[test]
+    fn code_takes_no_marks_and_every_line_does() {
+        let config = engine_config();
+        let takes: Vec<_> = text_holders()
+            .into_iter()
+            .filter(|name| config.mark_holders.contains(name))
+            .collect();
+        assert_eq!(takes, ["textBlock", "tableCell", "tableHeader"]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use zettel_api::UserId;
 use zettel_doc::engine::DocEngine;
 
 use super::Room;
-use super::io::{EditRefused, Plan, ReloadReason};
+use super::io::{Allowance, EditRefused, Plan, ReloadReason, Signed};
 use super::log::{Along, NewRow};
 use crate::batch::{EditTicket, Origin, Receipt};
 use crate::document::EditFailure;
@@ -18,7 +18,9 @@ impl<E: DocEngine> Room<E> {
     pub(super) fn edit(&mut self, plan: Plan, author: UserId, ticket: EditTicket) {
         let is_full = !self.has_room_for(author, plan.bytes);
         let has_numbers = self.log.head() < LogSeq::LAST_FOR_EDITS;
-        if is_full || !has_numbers || !self.starting_over.is_open() {
+        // In its own name an account writes what it may write. Here the server writes for somebody who may not.
+        let is_paused = plan.signed == Signed::ByTheServer && self.only_reads(author);
+        if is_full || is_paused || !has_numbers || !self.starting_over.is_open() {
             return self.answer(ticket, Err(EditRefused::Busy));
         }
         // Whatever waits in the slot is in the document, and nobody has seen it.
@@ -27,15 +29,26 @@ impl<E: DocEngine> Room<E> {
             return;
         };
         let writer = document.client();
-        let Plan { make, receipt, .. } = plan;
+        let Plan {
+            make,
+            receipt,
+            signed,
+            bytes: _,
+        } = plan;
         match document.edit(|tree| make(tree, at)) {
             Ok(updates) if updates.is_empty() => self.edited_nothing(ticket, author, receipt),
             Ok(updates) => {
                 let origin = Origin { writer, peer: None };
-                let through = receipt.as_ref().and_then(|receipt| receipt.through);
+                let (author_of_rows, through) = match signed {
+                    Signed::ByWhoAsked => {
+                        let through = receipt.as_ref().and_then(|receipt| receipt.through);
+                        (Some(author), through)
+                    }
+                    Signed::ByTheServer => (None, None),
+                };
                 let row = |update| NewRow {
                     update,
-                    author: Some(author),
+                    author: author_of_rows,
                     through,
                     origin,
                 };
@@ -57,6 +70,15 @@ impl<E: DocEngine> Room<E> {
                 self.answer(ticket, Err(EditRefused::Busy));
                 self.reload(ReloadReason::Fault(fault));
             }
+        }
+    }
+
+    /// Whether the account has caused so many faults that it writes nothing for now.
+    fn only_reads(&self, account: UserId) -> bool {
+        let allowance = self.allowances.get(&account).copied();
+        match allowance.unwrap_or(Allowance::Everything) {
+            Allowance::Reading => true,
+            Allowance::Everything | Allowance::KnownClients | Allowance::Full => false,
         }
     }
 

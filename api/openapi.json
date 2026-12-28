@@ -9291,10 +9291,8 @@
         "type": "object"
       },
       "ThreadId": {
-        "description": "The comment thread that a stretch of text belongs to.",
-        "format": "thread-id",
-        "maxLength": 200,
-        "minLength": 1,
+        "description": "A comment thread. The words that it is about carry it as a mark.",
+        "format": "uuid",
         "type": "string"
       },
       "Timestamp": {

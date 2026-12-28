@@ -104,7 +104,10 @@ fn ids_and_languages_keep_their_limits() {
     let good = ["a", "k3j9x0a7b2c1", &longest, "k3j9x0a7b2c1.1234567-89"];
     let bad = ["", &too_long, "a b", "é", "a/b", "a\0", "<a>"];
     assert_text::<BlockId>(&good, &bad);
-    assert_text::<ThreadId>(&good, &bad);
+    // A thread is a row of the database, and its id is a UUID like that of a page.
+    let thread = "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1";
+    assert_text::<ThreadId>(&[thread], &good);
+    assert_text::<ThreadId>(&[], &bad);
 
     let longest = "a".repeat(40);
     let too_long = "a".repeat(41);

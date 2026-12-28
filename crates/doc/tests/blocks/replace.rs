@@ -1,8 +1,6 @@
 //! Changing a page into another version of itself.
 
-use zettel_api::{
-    Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, ThreadId, TodoState,
-};
+use zettel_api::{Block, BlockColor, BlockContent, HtmlHeight, Inline, Mark, TextKind, TodoState};
 use zettel_doc::blocks::{WriteError, check_new, read, replace};
 use zettel_doc::engine::{
     AttrValue, DocEngine, Edit, Element, Node, NodePath, OctoEngine, TextRun,
@@ -275,7 +273,7 @@ fn a_changed_block_keeps_the_comments_it_has() {
     assert_eq!(runs[0], commented("one", "t"));
 
     // One that is not in the page cannot come in like this.
-    let other = ThreadId::try_from("u".to_owned()).unwrap();
+    let other = crate::support::thread("u");
     wanted[1].content = BlockContent::Paragraph {
         text: vec![marked("b", &[Mark::Comment { thread_id: other }])],
     };

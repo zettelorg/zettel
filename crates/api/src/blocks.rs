@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::newtypes::branded;
 use crate::text::wire_text;
 use crate::words::words;
-use crate::{FileId, Icon, LinkHref, PageId, UserId};
+use crate::{FileId, Icon, LinkHref, PageId, ThreadId, UserId};
 
 wire_text! {
     /// The identity of a block, or of a mention, within its page. The editor makes ids too, so they
@@ -21,21 +21,6 @@ wire_text! {
         what: "block id",
         rule: "ASCII letters, digits, dots, hyphens and underscores",
         format: "block-id",
-        chars: 1..=200,
-        normalize: |raw| raw,
-        accept: is_id,
-        read: as_str,
-        typescript: (as = "<Self as crate::newtypes::Branded>::Brand"),
-    }
-}
-
-wire_text! {
-    /// The comment thread that a stretch of text belongs to.
-    #[derive(Debug, PartialOrd, Ord)]
-    ThreadId {
-        what: "thread id",
-        rule: "ASCII letters, digits, dots, hyphens and underscores",
-        format: "thread-id",
         chars: 1..=200,
         normalize: |raw| raw,
         accept: is_id,
@@ -60,9 +45,8 @@ wire_text! {
 }
 
 branded!(BlockId);
-branded!(ThreadId);
 
-/// The characters that the id of a block, a mention or a comment thread is made of. Browsers keep what they
+/// The characters that the id of a block or a mention is made of. Browsers keep what they
 /// know of a block under its id, so they read ids by this rule too: the UI gets it with [`crate::WIRE_LIMITS`].
 pub const ID_ALPHABET: &str = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 

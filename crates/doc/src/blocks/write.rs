@@ -8,11 +8,11 @@ use zettel_api::{
     TableRow, TextKind, ThreadId, TodoState,
 };
 
+use super::comment::comment_mark;
 use super::lines::lines;
 use super::outline::canonical;
 use crate::engine::{
-    AttrValue, Attributes, Element, Mark as StoredMark, MarkName, MarkValue, Marks, Node, Number,
-    TextRun,
+    AttrValue, Attributes, Element, MarkName, MarkValue, Marks, Node, Number, TextRun,
 };
 use crate::schema::{AS_HTML, MarkKind, NodeKind, attribute};
 
@@ -355,8 +355,7 @@ pub(super) fn write_marks(marks: &[Mark], threads: &Threads<'_>) -> Result<Marks
             ),
             Mark::Comment { thread_id } if threads.contains(thread_id) => {
                 // The one mark that can be on the same text twice.
-                let id = [(attribute::THREAD_ID, Some(thread_id.as_str()))];
-                let comment = StoredMark::overlapping(MarkKind::Comment.name(), &id);
+                let comment = comment_mark(*thread_id);
                 written.insert(comment.name, MarkValue::Attributes(comment.attributes));
                 continue;
             }

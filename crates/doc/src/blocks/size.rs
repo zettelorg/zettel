@@ -51,8 +51,9 @@ fn of_line(line: &[Inline]) -> usize {
 fn of_mark(mark: &Mark) -> usize {
     let text = match mark {
         Mark::Link { href } => href.as_str().len(),
-        Mark::Comment { thread_id } => thread_id.as_str().len(),
-        Mark::Bold
+        // The id of a thread is in the mark itself.
+        Mark::Comment { .. }
+        | Mark::Bold
         | Mark::Italic
         | Mark::Underline
         | Mark::Strike

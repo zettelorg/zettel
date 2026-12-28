@@ -2,7 +2,6 @@
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, CellSpan, Inline, Mark, TableCell, TableRow,
-    ThreadId,
 };
 use zettel_doc::blocks::{SeedError, WriteError, read, seed, seed_again, write};
 use zettel_doc::engine::{AttrValue, ClientId, DocEngine, Element, Node, OctoEngine, Stored};
@@ -34,7 +33,7 @@ fn unsupported() -> BlockContent {
 }
 
 fn comment() -> Inline {
-    let thread_id = ThreadId::try_from("t".to_owned()).unwrap();
+    let thread_id = crate::support::thread("t");
     marked("a", &[Mark::Comment { thread_id }])
 }
 
@@ -255,7 +254,7 @@ fn a_page_that_is_too_large_is_refused() {
 #[test]
 fn a_page_begins_again_with_everything_that_could_be_read() {
     let comment = Mark::Comment {
-        thread_id: "t1".to_owned().try_into().unwrap(),
+        thread_id: crate::support::thread("t1"),
     };
     let commented = BlockContent::Paragraph {
         text: vec![marked("word", &[comment])],

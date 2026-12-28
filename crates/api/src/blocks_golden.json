@@ -25,7 +25,7 @@
             { "type": "code" },
             { "type": "link", "href": "https://example.org" },
             { "type": "color", "text": "rose", "background": null },
-            { "type": "comment", "thread_id": "t-1" }
+            { "type": "comment", "thread_id": "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1" }
           ]
         },
         { "type": "line_break" },

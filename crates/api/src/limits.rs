@@ -36,10 +36,17 @@ pub struct WireLimits {
     pub other_name_chars: usize,
     pub search_text_chars: usize,
     pub search_filters: usize,
-    /// Of the id of a block, a mention or a comment thread in a document.
+    /// Of the id of a block or a mention in a document.
     pub id_chars: usize,
     /// The characters that such an id is made of. Whoever edits a page makes ids and reads them.
     pub id_alphabet: &'static str,
+    /// How much text one comment may be about: UTF-16 units, which is what a selection in a browser counts in,
+    pub comment_range_units: usize,
+    /// and the pieces of text that they are in. A line has one, and one more after each line break and mention.
+    pub comment_range_texts: usize,
+    /// How many comments may be about the same letter. Of more than that, which only a document written by hand
+    /// has, a reader gets the first by their ids.
+    pub comment_overlap: usize,
 }
 
 const MIB: usize = 1 << 20;
@@ -63,6 +70,9 @@ pub const WIRE_LIMITS: WireLimits = WireLimits {
     search_filters: SearchRequest::MAX_FILTERS,
     id_chars: BlockId::MAX_CHARS,
     id_alphabet: ID_ALPHABET,
+    comment_range_units: 5_000,
+    comment_range_texts: 100,
+    comment_overlap: 20,
 };
 
 #[cfg(test)]
@@ -88,6 +98,9 @@ mod tests {
             "search_filters": 20,
             "id_chars": 200,
             "id_alphabet": "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",
+            "comment_range_units": 5_000,
+            "comment_range_texts": 100,
+            "comment_overlap": 20,
         });
         assert_eq!(serde_json::to_value(WIRE_LIMITS).unwrap(), json);
     }

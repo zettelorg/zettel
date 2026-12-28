@@ -9,9 +9,9 @@ use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use serde::Serialize;
 use serde_json::{Value, json};
-use zettel_api::{Block, href_cases};
-use zettel_doc::blocks::{read, write};
-use zettel_doc::engine::{ClientId, DocEngine as _, Edit, OctoEngine};
+use zettel_api::{Block, Inline, Mark, ThreadId, href_cases};
+use zettel_doc::blocks::{COMMENT_RANGE, canonical_line, comment_mark, lines_mut, read, write};
+use zettel_doc::engine::{ClientId, DocEngine as _, Edit, OctoEngine, TextRange};
 use zettel_doc::schema::{describe, engine_config};
 
 /// Every frame on the socket of a page, in bytes and in words. The tests of `zettel-collab` keep it, and the
@@ -25,16 +25,29 @@ pub(crate) fn render() -> Result<BTreeMap<String, String>> {
         ("hrefs.json".to_owned(), pretty(&href_cases())?),
         ("frames.json".to_owned(), FRAMES.to_owned()),
     ]);
-    for (number, (name, blocks)) in example_pages().into_iter().enumerate() {
+    let pages = example_pages();
+    // Each under an id of its own, so that a test can put several into one document. Not a random one:
+    // the bytes have to be the same every time.
+    let client = |number: usize| ClientId::new(u64::try_from(number).ok()?);
+    let last = client(pages.len() + 1).context("a client id")?;
+    for (number, (name, blocks)) in pages.into_iter().enumerate() {
         let blocks: Vec<Block> =
             serde_json::from_value(blocks).with_context(|| format!("the page {name}"))?;
-        // Each under an id of its own, so that a test can put several into one document. Not a random
-        // one: the bytes have to be the same every time.
-        let client = ClientId::new(u64::try_from(number)? + 1).context("a client id")?;
-        files.insert(format!("rust-{name}.json"), page(client, &blocks)?);
+        let own = client(number + 1).context("a client id")?;
+        files.insert(format!("rust-{name}.json"), page(own, &blocks, None)?);
+        if name == COMMENTED {
+            let thread: ThreadId = serde_json::from_value(json!(THREAD))?;
+            let commented = page(last, &blocks, Some(thread))?;
+            files.insert("rust-commented.json".to_owned(), commented);
+        }
     }
     Ok(files)
 }
+
+/// The page that is there a second time, with a comment from its first letter to its last. It has code
+/// between its lines, which takes no mark: an editor would delete it.
+const COMMENTED: &str = "every-block";
+const THREAD: &str = "0190b2f0-7c3a-7e4b-9a51-0242ac120004";
 
 fn pretty(value: &impl Serialize) -> Result<String> {
     Ok(serde_json::to_string_pretty(value)? + "\n")
@@ -44,20 +57,28 @@ fn pretty(value: &impl Serialize) -> Result<String> {
 /// colors of a text come out one way or the other. The file has the same one every time.
 const TRIES: usize = 64;
 
-/// The blocks of a page, and the update that puts them into an empty document.
-fn page(client: ClientId, blocks: &[Block]) -> Result<String> {
-    let mut updates = Vec::new();
+/// The blocks of a page, and the update that puts them into an empty document. With a thread, the server
+/// then puts the mark of its comment on all of the page, and the blocks are what is read after that.
+fn page(client: ClientId, blocks: &[Block], thread: Option<ThreadId>) -> Result<String> {
+    let mut pages = Vec::new();
     for _ in 0..TRIES {
-        updates.push(update(client, blocks)?);
+        pages.push(update(client, blocks, thread)?);
     }
-    let update = updates.into_iter().min().context("no update")?;
+    let (update, blocks) = pages
+        .into_iter()
+        .min_by(|a, b| a.0.cmp(&b.0))
+        .context("no update")?;
     let mut page = json!({ "blocks": blocks, "update": BASE64_STANDARD.encode(update) });
     // Whether `serde_json` keeps the order of fields depends on what else is built with it.
     page.sort_all_objects();
     pretty(&page)
 }
 
-fn update(client: ClientId, blocks: &[Block]) -> Result<Vec<u8>> {
+fn update(
+    client: ClientId,
+    blocks: &[Block],
+    thread: Option<ThreadId>,
+) -> Result<(Vec<u8>, Vec<Block>)> {
     let mut document = OctoEngine::create(client, engine_config())?;
     let nodes = write(blocks)?;
     document.edit(document.revision(), &Edit::ReplaceAll { nodes })?;
@@ -65,7 +86,37 @@ fn update(client: ClientId, blocks: &[Block]) -> Result<Vec<u8>> {
         read(&document.tree()?) == blocks,
         "the page is not written in the one form that is read: {blocks:?}"
     );
-    Ok(document.encode_snapshot()?.into_bytes())
+    if let Some(thread) = thread {
+        let edit = Edit::AddMark {
+            range: TextRange::everything(),
+            mark: comment_mark(thread),
+            most: COMMENT_RANGE,
+        };
+        document.edit(document.revision(), &edit)?;
+    }
+    let read = read(&document.tree()?);
+    ensure!(
+        without_comments(&read) == blocks,
+        "a comment changed more of the page than its marks: {read:?}"
+    );
+    Ok((document.encode_snapshot()?.into_bytes(), read))
+}
+
+/// The blocks without the marks of comments, which is all that a comment may add to a page.
+fn without_comments(blocks: &[Block]) -> Vec<Block> {
+    let mut blocks = blocks.to_vec();
+    let lines = blocks
+        .iter_mut()
+        .flat_map(|block| lines_mut(&mut block.content));
+    for line in lines {
+        for inline in line.iter_mut() {
+            if let Inline::Text { marks, .. } = inline {
+                marks.retain(|mark| !matches!(mark, Mark::Comment { .. }));
+            }
+        }
+        *line = canonical_line(line);
+    }
+    blocks
 }
 
 /// Pages that have everything that can be written, once at least.

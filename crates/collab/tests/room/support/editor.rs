@@ -43,8 +43,11 @@ impl Editor {
         }
     }
 
-    pub(crate) fn receive(&mut self, update: &[u8]) {
+    /// Takes what others wrote. Yjs tidies up after marks that came from elsewhere, where they are on nothing any
+    /// more, and that is a change of this editor like any other: the updates that it has to send for it.
+    pub(crate) fn receive(&mut self, update: &[u8]) -> Vec<Vec<u8>> {
         self.doc.apply_update_from_binary_v1(update).unwrap();
+        std::mem::take(&mut self.sent.lock().unwrap())
     }
 
     /// Makes one change, which is one update.

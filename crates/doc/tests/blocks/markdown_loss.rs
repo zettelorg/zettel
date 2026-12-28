@@ -2,7 +2,7 @@
 
 use zettel_api::{
     Block, BlockColor, BlockContent, CellKind, HeadingLevel, HtmlHeight, ImageWidth, Inline, Mark,
-    MarkdownLoss, TableRow, ThreadId, TodoState,
+    MarkdownLoss, TableRow, TodoState,
 };
 use zettel_doc::markdown::render;
 
@@ -242,7 +242,7 @@ fn what_markdown_has_no_place_for_is_named() {
         text: Some(BlockColor::Rose),
         background: None,
     };
-    let thread_id = ThreadId::try_from("t".to_owned()).unwrap();
+    let thread_id = crate::support::thread("t");
     let image = BlockContent::Image {
         file_id: Some(file_id()),
         alt: "a".to_owned(),

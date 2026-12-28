@@ -10,6 +10,11 @@ export interface PageCase {
 const page = "0190b2f0-7c3a-7e4b-9a51-0242ac120002";
 const file = "0190b2f0-7c3a-7e4b-9a51-0242ac120003";
 const user = "0190b2f0-7c3a-7e4b-9a51-0242ac120001";
+/** Two comment threads. The server reads a mark only with the id of one, in these letters. */
+export const threads = {
+  first: "0190b2f0-7c3a-7e4b-9a51-0242ac1200a1",
+  second: "0190b2f0-7c3a-7e4b-9a51-0242ac1200a2",
+};
 
 const text = (id: string, attrs: Record<string, unknown>, ...content: JSONContent[]) => ({
   type: "textBlock",
@@ -103,7 +108,7 @@ const inline: PageCase = {
         { type: "code" },
         { type: "link", attrs: { href: "https://example.org" } },
         { type: "color", attrs: { text: "rose", background: null } },
-        { type: "comment", attrs: { threadId: "t-1" } },
+        { type: "comment", attrs: { threadId: threads.first } },
       ),
       { type: "hardBreak" },
       { type: "mention", attrs: { id: "m1", userId: user } },
@@ -126,7 +131,7 @@ const inline: PageCase = {
             { type: "code" },
             { type: "link", href: "https://example.org" },
             { type: "color", text: "rose", background: null },
-            { type: "comment", thread_id: "t-1" },
+            { type: "comment", thread_id: threads.first },
           ],
         },
         { type: "line_break" },
@@ -147,16 +152,16 @@ export const editedBlocks = [
   block("y", 1, {
     type: "paragraph",
     text: [
-      { type: "text", text: "t", marks: [{ type: "comment", thread_id: "t-1" }] },
+      { type: "text", text: "t", marks: [{ type: "comment", thread_id: threads.first }] },
       {
         type: "text",
         text: "w",
         marks: [
-          { type: "comment", thread_id: "t-1" },
-          { type: "comment", thread_id: "t-2" },
+          { type: "comment", thread_id: threads.first },
+          { type: "comment", thread_id: threads.second },
         ],
       },
-      { type: "text", text: "o", marks: [{ type: "comment", thread_id: "t-2" }] },
+      { type: "text", text: "o", marks: [{ type: "comment", thread_id: threads.second }] },
     ],
   }),
 ];
