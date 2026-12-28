@@ -278,3 +278,22 @@ fn what_stands_beside_a_text_is_not_between_its_letters() {
     let page = [(50, "hel, lo"), (60, "w5;1w3;w1;")];
     assert_ne!(left(&texts, &claims, &page).concat(), "", "{page:?}");
 }
+
+/// A page puts back a sentence with a word in it that was deleted since, and types a new word in front of it,
+/// which looks like a word of the sentence with a letter more: "w13;" and "w1;". Read as that word, it would
+/// take one of the three letters that the sentence needs between its own.
+#[test]
+fn a_new_word_that_looks_like_a_lost_one_with_a_letter_more_takes_nothing_from_the_sentence() {
+    let texts = [
+        unseen(&[(9, "w3;"), (12, "1"), (6, "w2;"), (2, "w1;")]),
+        unseen(&[(16, "1")]),
+    ];
+    // "w6;" was under 13..16.
+    let claims = [(2, 3), (6, 3), (9, 4), (13, 3), (16, 1)];
+    for new in ["w13;", "w1-;", "-w1;", "w1;-"] {
+        let page = [(16, "1"), (19, "1w3;w6;1w2;w1;"), (34, new)];
+        assert_eq!(left(&texts, &claims, &page).concat(), "", "{new}");
+        let page = [(16, "1"), (19, new), (34, "1w3;w6;1w2;w1;")];
+        assert_eq!(left(&texts, &claims, &page).concat(), "", "{new}");
+    }
+}

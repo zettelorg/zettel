@@ -25,17 +25,20 @@
 //! note. Those of them that are between the letters of a text are the "others" of the rule, and all pieces
 //! together have no more of these than were named without a note.
 //!
-//! A piece is read with as few letters of no text as it takes, and the piece that needs the fewest of them
-//! between the letters of a text is read first. A letter that is passed over although it is one of a text
-//! leaves the rest of that text to stand for another one: "cat" without its "c" is "at", and if "at" was named
-//! and never sent, it would count as there, and nobody would put it back. Read with the fewest, the letters
-//! that are there are all the texts that they can be, and the room puts back what is not among them. A page
-//! that has sent all that it names loses nothing either way. But what one piece passes over without need is
-//! missing for the next one, whose text is on the page twice then.
+//! A piece is read with as few letters of no text as it takes. A letter that is passed over although it is one
+//! of a text leaves the rest of that text to stand for another one: "cat" without its "c" is "at", and if "at"
+//! was named and never sent, it would count as there, and nobody would put it back. Read with the fewest, the
+//! letters that are there are all the texts that they can be, and the room puts back what is not among them. A
+//! page that has sent all that it names loses nothing either way. But what one piece passes over without need
+//! is missing for the next one, whose text is on the page twice then. So the piece of which the most letters are
+//! read as texts is read first, and of two such the one that needs fewer between the letters of a text: a new
+//! word that looks like a lost one with a letter more, "w13;" beside "w1;", would take from a sentence what
+//! that needs for the word that was deleted in it.
 //!
 //! What cannot be read like this is looked for one text at a time: where it stands together, and then with
 //! letters in between.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -332,8 +335,9 @@ impl<'a> Search<'a> {
     }
 
     /// Reads the parts that are nothing but named texts, and then those that have letters of no text in them
-    /// as well: the ones that need the fewest of those between the letters of a text first. It reads each of
-    /// these again then, because the parts before it have taken texts and letters.
+    /// as well: the ones of which the most is read as texts that are looked for first, and of those the ones
+    /// that need the fewest between the letters of a text. It reads each of these again then, because the parts
+    /// before it have taken texts and letters.
     fn read_parts(&mut self) {
         let parts = (0..self.added.parts.len()).rev();
         for part in parts.clone() {
@@ -347,11 +351,13 @@ impl<'a> Search<'a> {
         self.added.steps -= kept;
         let fewest = |part| {
             let reading = self.added.read_with_fewest(part, &self.texts)?;
-            Some((reading.inside, reading.passed, part))
+            let read = reading.owners.iter();
+            let read = read.filter(|(_, text)| self.texts.is_open(*text)).count();
+            Some((Reverse(read), reading.inside, reading.passed, part))
         };
         let mut parts: Vec<_> = parts.filter_map(fewest).collect();
-        parts.sort_by_key(|(inside, passed, _)| (*inside, *passed));
-        for (inside, passed, part) in parts {
+        parts.sort_by_key(|(read, inside, passed, _)| (*read, *inside, *passed));
+        for (_, inside, passed, part) in parts {
             if inside <= self.added.unknown {
                 self.read_part(part, passed);
             }
@@ -417,7 +423,7 @@ pub(crate) fn arrived(
     let mut pieces: Vec<_> = texts.iter().flat_map(|text| pieces(text, &named)).collect();
     // Long texts first: or a single letter could be found in the middle of a word that is wanted too.
     // And of those the newest, because it has the fewest later letters to be found in.
-    pieces.sort_by_key(|piece| std::cmp::Reverse((piece.letters.len(), piece.last())));
+    pieces.sort_by_key(|piece| Reverse((piece.letters.len(), piece.last())));
     let known = pieces.iter().flat_map(|piece| &piece.clocks);
     let known: u64 = known.map(|range| range.end - range.start).sum();
     let unknown = count(&named).saturating_sub(known);
